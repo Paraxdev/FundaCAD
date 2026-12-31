@@ -3,6 +3,7 @@
 //! the bundled ones are ported to Rust and a third party plugin's manifest and geometry still load.
 
 pub mod browse;
+mod calls;
 pub mod catalog;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod device_tick;
@@ -14,6 +15,7 @@ pub mod gamepad;
 #[cfg(test)]
 mod gears;
 pub mod icons;
+mod ledger;
 pub mod logic;
 pub mod manager;
 pub mod manifest;
@@ -129,6 +131,8 @@ pub const RAIL_ALIASES: &[(&str, &str, &str)] = &[
     ("FundaCAD.Gears", "gear", "gear"),
     ("FundaCAD.Gears", "belt-pulley", "belt-pulley"),
     ("FundaCAD.Gears", "printed-bearing", "printed-bearing"),
+    ("FundaCAD.Printing", "open-in-slicer", "open-in-slicer"),
+    ("FundaCAD.Printing", "update-in-slicer", "update-in-slicer"),
     ("FundaCAD.PrintToolbox", "print-teardrop", "print-teardrop"),
     ("FundaCAD.PrintToolbox", "print-roof-bridge", "print-roof-bridge"),
     ("FundaCAD.PrintToolbox", "print-counterbore-bridge", "print-counterbore-bridge"),

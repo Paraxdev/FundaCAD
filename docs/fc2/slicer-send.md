@@ -1,20 +1,25 @@
 # Send to Slicer
 
-FundaCAD.Printing's Send to Slicer (`open-in-slicer`) and Update in Slicer (`update-in-slicer`) commands. The code is
-in `crates/fundacad-app/src/plugins/printing/` (`slicer.rs`, `project.rs`, `mod.rs`).
+FundaCAD.Printing's Send to Slicer (`open-in-slicer`) and Update in Slicer (`update-in-slicer`) commands. The panel and
+the steps of a send are the package's own, `plugins/FundaCAD.Printing/logic-rs`, so they work in every build. It calls
+`program.list`, `doc.export` and `program.start` ([plugin-api.md](plugin-api.md#reaching-outside-the-app)), whose code
+is in `crates/fundacad-app/src/plugins/calls/` on top of `plugins/printing/` (`slicer.rs`, `project.rs`, `presets.rs`).
+A build with the feature `dev-plugins` runs the older dialog in `plugins/printing/mod.rs` in its place.
 
-## The dialog
+The first send to a slicer asks whether the plugin may start it. The answer is kept and can be changed on the plugin's
+row in Preferences, Plugins.
+
+## The panel
 
 - Slicer: every OrcaSlicer, Bambu Studio and PrusaSlicer install found (Program Files and `%LOCALAPPDATA%\Programs` on
   Windows, `/Applications` and `~/Applications` bundles on macOS, packaged binaries, Flatpak exports and AppImages in
-  `~/Applications` or `~/.local/bin` on Linux), plus the program `slicer_path` names when it is none of them. All three
+  `~/Applications` or `~/.local/bin` on Linux), plus every program picked with Choose program. All three
   open the Orca project 3MF; only Orca gets the user's Orca machine preset flattened into it.
 - File name: the staged file's name, by default the last one sent, else the document's name, else its file name.
 - Mesh resolution: the Low, Medium and High faceting presets of Export.
 - Include hidden bodies: off by default, hidden bodies stay out of the project.
 
-The slicer, mesh resolution and hidden bodies choice are kept in the plugin's `slicer.json` beside FundaCAD 1's
-`slicer_path` and `orca_datadir` (`mesh`, `include_hidden`).
+The slicer, mesh resolution and hidden bodies choice are kept in the plugin's settings.
 
 ## Colors
 
@@ -43,8 +48,8 @@ Update in Slicer repeats the last send of the open document with the same choice
 ## Printing
 
 Most printers have no API FundaCAD could reach, so printing goes through the slicer: slice there and send from its
-Device tab (Bambu, OctoPrint, PrusaLink, Moonraker). The direct Moonraker path stays for Klipper printers added under
-Printers: Send to Printer takes the sliced G-code with filament mapping.
+Device tab (Bambu, OctoPrint, PrusaLink, Moonraker). The direct Moonraker path for Klipper printers, Send to Printer
+with its filament mapping, is only in builds with `dev-plugins` until the package has it.
 
 ## Linux and `orcaslicer://`
 

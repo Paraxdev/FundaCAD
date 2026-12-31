@@ -474,7 +474,7 @@ pub fn edited_line(now: u64, at: u64) -> String {
 }
 
 /// How long ago, or the date once it is a week back.
-fn when(now: u64, at: u64) -> String {
+pub(crate) fn when(now: u64, at: u64) -> String {
     ago(now, at).1
 }
 

@@ -103,8 +103,9 @@ fn variants(id: &str, label: &str, glyph: &str, children: &[ToolItem], hint: Hin
 }
 
 /// FundaCAD.Printing's commands on the Print tile, as `(id, glyph)`.
-pub const PRINT_TOOLS: [(&str, &str); 4] = [
+pub const PRINT_TOOLS: [(&str, &str); 5] = [
     ("open-in-slicer", "export"),
+    ("update-in-slicer", "export"),
     ("send-to-printer", "printing/print"),
     ("printer-camera", "camera"),
     ("printers", "settings"),

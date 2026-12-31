@@ -4,7 +4,7 @@
 
 #[cfg(test)]
 #[path = "keystore_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(not(target_os = "android"))]
 use keyring::{Entry, Error};
@@ -70,6 +70,23 @@ pub fn save(plugin: &str, keys: &Keys) -> Result<(), String> {
 pub fn forget(plugin: &str) -> Result<(), String> {
     delete(&entry(plugin, ACCESS)?)?;
     delete(&entry(plugin, SECRET)?)
+}
+
+/// The keychain's name for key `name` of a package, apart from the Onshape plugin's own.
+fn package_entry(plugin: &str, name: &str) -> Result<Entry, String> {
+    entry(plugin, &format!("package/{name}"))
+}
+
+pub fn read(plugin: &str, name: &str) -> Result<Option<String>, String> {
+    get(&package_entry(plugin, name)?)
+}
+
+pub fn keep(plugin: &str, name: &str, value: &str) -> Result<(), String> {
+    set(&package_entry(plugin, name)?, value)
+}
+
+pub fn erase(plugin: &str, name: &str) -> Result<(), String> {
+    delete(&package_entry(plugin, name)?)
 }
 
 /// Android's key store is not wired in yet, so keys cannot be saved there.

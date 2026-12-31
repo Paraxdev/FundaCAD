@@ -212,10 +212,11 @@ The vocabulary stays the MCP server's (`crates/fundacad-mcp/src/server.rs`), as 
 | `settings.get/set` (plugin-scoped) | none |
 | `assets.read(name)` | none |
 | `dialog.open-file`, `dialog.save-file` | files.read, files.write |
-| `secret.get/set/delete` (OS keystore, scoped to the id) | secrets (new) |
-| `http.request` to a manifest host, HTTPS, public addresses, redirects back to the plugin | network |
-| `http.request` to a private or link-local address | network.local |
-| `process.spawn(program-choice, args)`, program picked or confirmed once by the person | process.spawn |
+| `secret.ask/has/forget` (OS keystore, scoped to the id, put into a request's headers by the host and never shown to the plugin) | secrets (new) |
+| `http.send` to a manifest host, HTTPS, public addresses, redirects back to the plugin | network |
+| `http.send` to a private or link-local address | network.local |
+| `program.list/pick/start`, a program found or picked, confirmed once by the person | process.spawn |
+| `doc.info`, `doc.export` into a folder the host keeps | document.read, files.write |
 | `device.gamepads()`, `view.fly(velocity)` | device.input |
 | `timer.every(ms)`, `log`, `invalidate`, `notify`, `notify.with` | none |
 
@@ -234,7 +235,7 @@ Kept from today: document.read, document.write, document.history, geometry.build
 | Texture | yes | feature form with conditions, `file` row for the heightmap |
 | PrintToolbox | yes, ported | 8 feature forms with `visibleWhen`, a `form` object for the rail icon, adding at once and the Overhang card's build direction, an optional bodies target taking every body picked, a `hint` per faces target; its eight commands keep the rail tool ids; the app carries no native toolbox any more |
 | Screws | yes, ported | a `shape` preview, a search and a list of sizes in a side panel, `drag` and `place` with face snap, `menu.register` for Fastener Specs, `mover.register` and `shape.replace` to re-place on drag; the app carries no native Fasteners any more |
-| Onshape | mostly | `http.request` with headers (HMAC signing in wasm), `secret.*`, `doc.import` of STEP bytes with the link as source, modal surface |
+| Onshape | mostly | `http.send` with a request signed by the host, since `secret.ask` keeps the key from the plugin, `doc.import` of STEP bytes with the link as source, modal surface |
 | Printing | mostly | `network.local`, `image` refreshed by bytes, `process.spawn` for the slicer, status pill, exporter stays in `geometry.wasm` |
 | Gamepad | not yet | `frame` events at display rate, `device.gamepads`, `view.fly`, `command.run`; the host keeps `gilrs` |
 | Organic | not yet | the full view handle set with drags, value popup at a handle, `list` with nested chains, per-frame budget for drag feedback |

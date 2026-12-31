@@ -174,6 +174,15 @@ pub fn open_at(page: Page, window: &mut Window, cx: &mut App) {
     cx.refresh_windows();
 }
 
+#[cfg(feature = "shot")]
+pub fn scroll_for_shot(down: f32, cx: &mut App) {
+    let Some(open) = view(cx) else { return };
+    open.update(cx, |p, cx| {
+        p.scroll.set_offset(gpui::point(px(0.), px(-down)));
+        cx.notify();
+    });
+}
+
 fn close(window: &mut Window, cx: &mut App) {
     let Some(open) = cx.default_global::<Open>().0.take() else { return };
     match open.read(cx).restore.clone() {

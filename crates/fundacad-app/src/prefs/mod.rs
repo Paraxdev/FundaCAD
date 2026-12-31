@@ -27,6 +27,8 @@ use crate::settings;
 use crate::theme::{self, custom, Contrast, Theme};
 use crate::viewport::look::Tangent;
 
+#[cfg(feature = "shot")]
+pub use view::scroll_for_shot;
 pub(crate) use view::{checkbox, chip, key_slider, row};
 pub use view::{open_at, view, Page};
 

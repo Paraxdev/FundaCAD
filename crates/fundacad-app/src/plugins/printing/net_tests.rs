@@ -10,17 +10,17 @@ const LOOPBACK: Link = Link(|ip| ip.is_loopback());
 
 /// What the mock printer was sent.
 #[derive(Debug)]
-struct Seen {
+pub(crate) struct Seen {
     head: String,
     body: Vec<u8>,
 }
 
 impl Seen {
-    fn line(&self) -> &str {
+    pub(crate) fn line(&self) -> &str {
         self.head.lines().next().unwrap_or_default()
     }
 
-    fn header(&self, name: &str) -> Option<String> {
+    pub(crate) fn header(&self, name: &str) -> Option<String> {
         self.head.lines().find_map(|l| {
             let (k, v) = l.split_once(':')?;
             k.eq_ignore_ascii_case(name).then(|| v.trim().to_owned())
@@ -29,7 +29,7 @@ impl Seen {
 }
 
 /// A printer on 127.0.0.1 answering each request with the next of `replies`, (status, content type, body).
-fn mock(replies: Vec<(u16, &'static str, &'static str)>) -> (u16, mpsc::Receiver<Seen>) {
+pub(crate) fn mock(replies: Vec<(u16, &'static str, &'static str)>) -> (u16, mpsc::Receiver<Seen>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let (tx, rx) = mpsc::channel();

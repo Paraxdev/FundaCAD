@@ -227,6 +227,8 @@ fn the_package_logic_offers_each_rail_tool_and_starts_its_form() {
         settings: None,
         broker: Box::new(crate::plugins::logic::NoDocument),
         generators: Default::default(),
+        hosts: Vec::new(),
+        ledger: Default::default(),
     };
     let mut logic = Logic::load(toolbox_logic(), setup).unwrap();
     logic.activate("en").unwrap();
