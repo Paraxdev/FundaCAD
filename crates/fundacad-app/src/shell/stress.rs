@@ -94,6 +94,8 @@ pub struct StressPanel {
     loaded: Option<Value>,
     /// The viewport's count of documents opened when the setup was read.
     opened: u64,
+    /// The mesh the loads' facings were last read from.
+    faced: Option<Arc<Body>>,
     fields: HashMap<Key, Field>,
     more_open: bool,
     details_open: bool,
@@ -159,8 +161,14 @@ fn field_live(key: &Key, s: &Setup) -> bool {
     }
 }
 
-/// By Debug text, so a blank field the Run did not need (NaN) reads as unchanged.
+/// By Debug text, so a blank field the Run did not need (NaN) reads as unchanged. How the faces lie is the model's.
 fn same_setup(a: &Setup, b: &Setup) -> bool {
+    let own = |s: &Setup| {
+        let mut s = s.clone();
+        s.loads.iter_mut().for_each(|l| l.faces.facings.clear());
+        s
+    };
+    let (a, b) = (own(a), own(b));
     a == b || format!("{a:?}") == format!("{b:?}")
 }
 
@@ -229,6 +237,7 @@ impl StressPanel {
             this.retry_save(cx);
             if this.open {
                 this.load(cx);
+                this.face_loads(cx);
                 this.sync_view(cx);
                 cx.notify();
             } else if this.setup.is_some() && this.viewport.read(cx).opened() != this.opened {
@@ -266,6 +275,7 @@ impl StressPanel {
             setup: None,
             loaded: None,
             opened: 0,
+            faced: None,
             fields: HashMap::new(),
             more_open: false,
             details_open: false,
@@ -300,6 +310,7 @@ impl StressPanel {
         self.open = true;
         self.step = Step::Setup;
         self.load(cx);
+        self.face_loads(cx);
         self.sync_view(cx);
         self.viewport.update(cx, |v, cx| v.open_card(None, cx));
         cx.notify();
@@ -354,7 +365,30 @@ impl StressPanel {
         }
         self.loaded = saved;
         self.opened = opened;
+        self.faced = None;
         self.fields.clear();
+    }
+
+    /// Reads how the loads' faces lie off the body as it is built now. A face not found keeps what it had.
+    fn face_loads(&mut self, cx: &App) {
+        let Some(s) = self.setup.as_mut() else { return };
+        let bodies = self.viewport.read(cx).bodies();
+        let Some(b) = bodies.iter().find(|b| Some(&b.id) == s.body.as_ref()) else { return };
+        if self.faced.as_ref().is_some_and(|f| Arc::ptr_eq(f, b)) {
+            return;
+        }
+        let shapes = arrows::face_shapes(b);
+        for l in &mut s.loads {
+            for (sel, facing) in l.faces.selectors.iter().zip(&mut l.faces.facings) {
+                let faces = arrows::faces_of(b, &shapes, sel);
+                let shapes = || faces.iter().filter_map(|f| shapes.get(f));
+                let area: f64 = shapes().map(|f| f.area).sum();
+                if area > 0. {
+                    *facing = Some((shapes().map(|f| f.normal).sum::<glam::DVec3>().to_array(), area));
+                }
+            }
+        }
+        self.faced = Some(b.clone());
     }
 
     /// What a run of the last document left, which holds its model.
