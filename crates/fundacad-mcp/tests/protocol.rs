@@ -427,6 +427,28 @@ fn a_loft_holds_its_ends_straight() {
     assert!(rs[6].text.contains("the end profile does not lie on a flat face"), "{}", rs[6].text);
 }
 
+#[test]
+fn a_split_cuts_with_a_sketch_and_a_plane_at_once() {
+    let rs = drive(&[
+        ("feature_add", json!({"feature": {"id": "bx1", "type": "box", "length": 40, "width": 30, "height": 20}})),
+        (
+            "feature_add",
+            json!({"feature": {"id": "sk1", "type": "sketch", "plane": "XY",
+                "entities": [{"type": "line", "id": "l", "x1": 5, "y1": -40, "x2": 5, "y2": 40}]}}),
+        ),
+        (
+            "feature_add",
+            json!({"feature": {"id": "sp1", "type": "split", "keep": "both", "cutters": [{"sketch": "sk1"}]}}),
+        ),
+        ("build", json!({})),
+        ("feature_update", json!({"id": "sp1", "patch": {"cutters": [{"sketch": "sk1"}, {"plane": "XY"}]}})),
+        ("build", json!({})),
+    ]);
+    for (at, volume) in [(3, "vol 15000 mm3"), (3, "vol 9000 mm3"), (5, "vol 7500 mm3"), (5, "vol 4500 mm3")] {
+        assert!(rs[at].text.contains(volume), "{}", rs[at].text);
+    }
+}
+
 /// The build writes the tracked face's extent in, and the hole then rides the
 /// top of the box up when its height parameter grows.
 #[test]

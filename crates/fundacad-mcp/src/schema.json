@@ -1340,11 +1340,12 @@
    "notes": "Body ids are body1, body2, ..., NOT feature ids. Call `build` and read the body list before writing one. An intersect REPLACES the target with the overlap and fails when there is none, so it is not a clash check: use the `interference` tool for that."
   },
   "split": {
-   "summary": "Cut bodies with a plane.",
+   "summary": "Cut bodies with a plane, or with several planes, faces, bodies and sketches at once.",
    "fields": {
-    "plane": "PlaneSpec",
+    "plane": "PlaneSpec; may be absent when `cutters` has any",
     "planeId": "or a datumPlane feature id",
-    "keep": "\"top\" (the side the plane normal points to; on XZ that is -Y), \"bottom\" or \"both\"",
+    "cutters": "optional list of more things to cut with, together with the plane: {\"plane\": \"XY\" or a datumPlane id}, {\"face\": face selector} (the whole surface it lies on), {\"body\": id} (its skin, the body stays) or {\"sketch\": id} (its curves, run along the sketch normal)",
+    "keep": "\"top\" (the side the plane normal points to; on XZ that is -Y), \"bottom\" or \"both\". With `cutters` the top is what lies in front of every one: outside a body or a closed sketch curve, off the outside of a face. The bottom is all the rest",
     "body": "optional single body id; `bodies` wins when both are set",
     "bodies": "optional list of body ids; absent = the active body. An id that does not exist is dropped",
     "groupSides": "optional bool"
@@ -1354,7 +1355,8 @@
     "type": "split",
     "plane": "XY",
     "keep": "both"
-   }
+   },
+   "notes": "Every cutter has to go through the body or end on another cutter: a sketch line that stops inside the body is refused. A body cannot be cut by itself."
   },
   "separate": {
    "summary": "Turn each disjoint solid of a body into a body of its own.",

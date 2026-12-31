@@ -229,6 +229,7 @@ fn a_linear_arrow_for_another_axis_spaces_the_copies_one_body_length_along_it() 
 fn split_draft_and_face_offset_get_one_normal_arrow_unless_bound() {
     assert_eq!(kind(&json!({"type": "split", "plane": "XY"})), Some(Kind::Split));
     assert_eq!(kind(&json!({"type": "split", "planeId": "dp", "offset": 2})), None);
+    assert_eq!(kind(&json!({"type": "split", "cutters": [{"sketch": "s1"}]})), None);
     assert_eq!(kind(&json!({"type": "draft", "angle": 3})), Some(Kind::Draft));
     assert_eq!(kind(&json!({"type": "offsetFace", "distance": "t"})), None);
     assert!(Kind::OffsetFace.along_normal() && !Kind::Move.along_normal());

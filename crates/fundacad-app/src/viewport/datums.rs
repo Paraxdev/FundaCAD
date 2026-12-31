@@ -93,18 +93,19 @@ impl Viewport {
     /// The planes the running feature's needed fields hold by name.
     fn arm_planes(&self) -> Vec<String> {
         let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return Vec::new() };
+        let mut out = Vec::new();
         if let Some(id) =
             crate::tools::feature(doc, &tool.feature).and_then(|f| f.get("planeId")).and_then(|p| p.as_str())
         {
-            return vec![id.to_string()];
+            out.push(id.to_string());
         }
-        tool.need
-            .iter()
-            .flat_map(|t| crate::tools::entries(doc, &tool.feature, t.field))
-            .filter_map(|e| {
-                e.get("plane").and_then(|p| p.as_str()).map(str::to_string).or(e.as_str().map(str::to_string))
-            })
-            .collect()
+        let armed = tool.arm.filter(|a| *a == crate::tools::cutters::CUTTERS);
+        let named =
+            tool.need.iter().chain(&armed).flat_map(|t| crate::tools::entries(doc, &tool.feature, t.field)).filter_map(
+                |e| e.get("plane").and_then(|p| p.as_str()).map(str::to_string).or(e.as_str().map(str::to_string)),
+            );
+        out.extend(named);
+        out
     }
 
     /// The datum marks as triangles, and whether they go over the model: FundaCAD 1 tests them against it except

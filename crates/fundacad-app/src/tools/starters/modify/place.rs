@@ -21,6 +21,7 @@ pub const AXIS: Target = Target { field: "axisRef", kind: PickKind::Edge, many: 
 pub fn offer(tool: &str, s: &Selection) -> Option<Target> {
     let has = |f: fn(&Pick) -> bool| s.picks.iter().any(f);
     match tool {
+        "split" if has(|p| matches!(p, Pick::Sketch { .. } | Pick::Area { .. })) => None,
         "split" | "mirror" if !has(|p| matches!(p, Pick::Face { .. } | Pick::Plane { .. })) => Some(PLANE),
         "pattern-circular" if !has(|p| matches!(p, Pick::Face { .. } | Pick::Edge { .. })) => Some(AXIS),
         _ => None,

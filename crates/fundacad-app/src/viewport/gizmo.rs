@@ -272,7 +272,12 @@ pub fn kind(f: &Value) -> Option<Kind> {
         "patternRect" => (Kind::Rect, &["spacingX", "spacingY"]),
         "patternCircular" => (Kind::Circular, &["angle"]),
         // A split on a datum plane goes where the datum goes, the inspector shows it no offset either.
-        "split" if f.get("planeId").and_then(Value::as_str).is_none_or(str::is_empty) => (Kind::Split, &["offset"]),
+        "split" if f.get("planeId").and_then(Value::as_str).is_none_or(str::is_empty) => {
+            if f.as_object().is_some_and(crate::tools::cutters::only) {
+                return None;
+            }
+            (Kind::Split, &["offset"])
+        }
         "draft" => (Kind::Draft, &["angle"]),
         // pressPullTool.ts pushes its one face along the normal as an offset face does, with the same arrow.
         "offsetFace" | "press-pull" => (Kind::OffsetFace, &["distance"]),

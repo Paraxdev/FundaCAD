@@ -415,7 +415,8 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
             i18n::t("tool.datum.offsetFrom")
         }
         ("datumPlane", _) => i18n::t("tool.datum.planeFrom"),
-        ("split", _) => i18n::t("tool.split.cutBy"),
+        ("split", _) if arm.field == "cutters" => i18n::t("tool.split.cutWith"),
+        ("split", PickKind::Plane) => i18n::t("tool.split.cutBy"),
         ("patternPath" | "pipe", PickKind::Edge) => {
             tr!("tool.pattern.pickPath", touch = if crate::ui::touch_prompt() { "yes" } else { "no" })
         }

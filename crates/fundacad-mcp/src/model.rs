@@ -962,6 +962,7 @@ const REFERENCE_FIELDS: &[(&str, &[(&str, &str)])] = &[
     ("pipe", &[("path", "sketch")]),
     ("rib", &[("sketch", "sketch")]),
     ("loft", &[("sketches", "sketch")]),
+    ("split", &[("cutters", "sketch")]),
     ("patternLinear", &[("features", "")]),
     ("patternCircular", &[("features", "")]),
     ("patternPath", &[("path", "sketch"), ("features", "")]),

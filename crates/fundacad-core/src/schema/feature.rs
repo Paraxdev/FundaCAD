@@ -537,11 +537,27 @@ feature_struct!(
     }
 );
 
+/// One more thing a split cuts with. Read by its key, a face by its selector.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum SplitCutter {
+    /// XY, XZ, YZ or a datum plane's id.
+    Plane { plane: String },
+    /// Every curve of the sketch, run along its normal.
+    Sketch { sketch: String },
+    /// The skin of a body, which stays.
+    Body { body: String },
+    /// The whole surface the face lies on.
+    Face { face: Selector },
+}
+
 feature_struct!(Split {
     #[serde(default, skip_serializing_if = "Option::is_none")] plane: Option<PlaneSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")] plane_id: Option<String>,
     /// Moves the plane along its normal, absent is 0.
     #[serde(default, skip_serializing_if = "Option::is_none")] offset: Option<Num>,
+    /// These cut together with the plane, which may then be absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")] cutters: Option<Vec<SplitCutter>>,
     keep: SplitKeep,
     #[serde(default, skip_serializing_if = "Option::is_none")] body: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] bodies: Option<Vec<String>>,

@@ -33,6 +33,7 @@ mod rib;
 pub mod sketch;
 mod solid_ops;
 mod split;
+mod split_cutters;
 mod sweep_turn;
 pub mod text_on_face;
 pub mod thin;

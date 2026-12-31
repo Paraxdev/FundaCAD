@@ -369,7 +369,7 @@ pub fn placed(doc: &mut Doc, id: &str, target: Target, value: Value) -> Result<V
         f.insert("regions".into(), json!([point]));
         return Ok(json!(sketch));
     }
-    if takes_plane(doc, id, target.field) {
+    if takes_plane(doc, id, target.field) && !target.many {
         return Ok(plane_placed(doc, id, value));
     }
     if ty(doc, id) == "joint" {
@@ -430,7 +430,7 @@ pub fn placed(doc: &mut Doc, id: &str, target: Target, value: Value) -> Result<V
 
 /// Whether a click on a drawn plane fills `field`, a datum plane's own plane.
 pub fn takes_plane(doc: &Doc, id: &str, field: &str) -> bool {
-    ty(doc, id) == "datumPlane" && field == PLANE.field
+    ty(doc, id) == "datumPlane" && field == PLANE.field || ty(doc, id) == "split" && field == "cutters"
 }
 
 /// A face keeps its selector beside the plane, which after_pick writes from the face. A world plane is the plane, a

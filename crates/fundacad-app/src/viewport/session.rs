@@ -30,6 +30,7 @@ pub(super) fn row_label(
 ) -> (String, bool) {
     match (found, entry.as_str()) {
         (found, Some(id)) => (body(id), found.is_some()),
+        (Some(Pick::Body { body: id }), _) => (body(id), true),
         (Some(p @ (Pick::Face { .. } | Pick::Edge { .. })), _) => {
             let what = match p {
                 Pick::Face { .. } => i18n::t("tool.target.face"),
@@ -421,8 +422,10 @@ impl Viewport {
             }
             return;
         }
-        let (Some(tool), Some(value)) = (self.tool.as_ref(), tools::entry(&pick)) else { return };
-        let Some(arm) = tool.arm else { return };
+        let Some((tool, arm)) = self.tool.as_ref().and_then(|t| Some((t, t.arm?))) else { return };
+        let cutting = arm == tools::cutters::CUTTERS;
+        let value = if cutting { tools::cutters::entry(&pick) } else { tools::entry(&pick) };
+        let Some(value) = value else { return };
         // The pushed face is clicked anywhere on it, not only at the point its selector holds.
         let pushed = arm == tools::build::UP_TO
             && self.doc().is_some_and(|d| {
@@ -472,6 +475,9 @@ impl Viewport {
                 r.pick(d, p.clone(), had.is_some().then(|| p.clone()))?;
             }
             if had.is_none() {
+                if cutting {
+                    tools::cutters::first_picked(r, d);
+                }
                 tools::build::after_pick(d, &feature, field, &picked);
                 if threading {
                     tools::thread::picked(d, &feature, round.as_ref())?;
@@ -619,7 +625,13 @@ impl Viewport {
         Some(
             entries
                 .iter()
-                .map(|e| row_label(e, resolve(&self.scene, self.picking.lines(), e).as_ref(), &body))
+                .map(|e| match resolve(&self.scene, self.picking.lines(), e) {
+                    Some(Pick::Plane { id }) => (super::mirror::plane_label(doc, &id), self.plane_of(&id).is_some()),
+                    Some(Pick::Sketch { feature: id }) => {
+                        (crate::timeline::labels::name_of(doc, &id), tools::feature(doc, &id).is_some())
+                    }
+                    found => row_label(e, found.as_ref(), &body),
+                })
                 .collect(),
         )
     }
