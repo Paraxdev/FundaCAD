@@ -98,13 +98,13 @@ With Line, Rectangle or Circle armed in a sketch, see [Draw with keys](../sketch
 | Tab, Shift+Tab after arrows | Next and previous snap near the cursor |
 | X `@5,3` | 5 along X and 3 along Y from the last point |
 
-Next Face, Previous Face, Next Edge, Previous Edge and Browse Faces and Edges have no key until you give them one. They are in the Edit menu and the command palette. The keys inside the Geometry list are on [the Items card](../model/items.md#keys-in-the-list).
+Next Face, Previous Face, Next Edge, Previous Edge and Browse Faces and Edges have no key until you give them one. They are in the command palette (Ctrl+K).
 
-Show Last Message in the command palette says the newest message again and shows it again, for a message that went by too fast. It has no key.
+Show Last Message in the command palette shows the newest message again, for one that went by too fast. It has no key.
 
-Describe Model and Describe Selection read the model and the selection as text, see [the view as text](../model/picking.md#the-view-as-text). They are in the View menu and the command palette, and have no key until you give them one.
+Describe Model and Describe Selection read the model and the selection as text, see [the view as text](../model/picking.md#the-view-as-text). They are in the command palette, and have no key until you give them one.
 
-Show Console in the command palette opens the console and puts focus on its heading. Ctrl+` does the same, except inside a text box, where they open it without taking focus. Closing the console puts focus back where it was. A screen reader says Error, Warning or Info before each line.
+Ctrl+` opens and closes the [console](console.md).
 
 ## Value box keys
 
@@ -116,7 +116,7 @@ In the distance and angle boxes of Extrude and Press/Pull, and the size box of F
 | Shift+Up, Shift+Down | A finer step |
 | Page Up, Page Down | Ten steps |
 
-An empty box steps from 0. A box that holds a parameter name or an expression is left as typed, and a step past what the box takes is refused and said. Ctrl+Z takes a step back.
+An empty box steps from 0. A box that holds a parameter name or an expression is left as typed, and a step past what the box takes is refused. Ctrl+Z takes a step back.
 
 ## Mouse
 
