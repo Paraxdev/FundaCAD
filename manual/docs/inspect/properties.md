@@ -31,6 +31,4 @@ A body with an open shell, or with faces that point the wrong way, has no inside
 
 Its Volume, Center of mass and print estimate are left out. Surface area and Bounding box still show.
 
-## Properties of a step
-
-Clicking a step in the History opens its own properties, a different panel from this one. It follows the language picked in [Preferences](../reference/preferences.md), in its row names, choices, hints and notes, and it keeps its units as symbols. Typing a number works as before. A name you gave a step stays as you typed it, and the saved file is the same in every language.
+To change the numbers of a step instead, see [History](../model/timeline.md).
