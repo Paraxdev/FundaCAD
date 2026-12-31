@@ -12,7 +12,7 @@ The color of the curves tells you how free the sketch still is:
 
 The top of the palette says the same in words, such as "3 shapes can still move" or "Fully defined". Hover the line to light up what is loose, click it to select those shapes. Polygons, slots and text always count as loose, no rule reaches them.
 
-The names above are the dark default. The light themes use deeper shades so the curves show on a pale ground, and Color-Blind Safe uses its own blue, yellow and off-white, chosen so the states stay apart for every kind of color blindness. Switching theme repaints every sketch, open or not.
+These are the colors of the dark themes. The light ones use deeper shades, and Color-Blind Safe has its own blue, yellow and off-white.
 
 ## Add a constraint
 
@@ -49,26 +49,25 @@ A point is a line end, a corner, a center or the sketch origin. It lights up und
 
 ## Remove a rule from the drawing
 
-Click a rule's icon on the sketch to select it. Its shapes light up, and its row in the Relations list is marked as current. Press **Delete** to remove it, and the sketch says "Deleted" and the rule's name. **Ctrl+Z** brings it back, and **Escape** or a click elsewhere drops the selection. An icon on a pattern opens the pattern instead.
+Click a rule's icon on the sketch to delete it, and press **Ctrl+Z** if you want it back. Rest the pointer on the icon first to see which shapes it holds. An icon on a pattern opens the pattern instead.
+
+A rule that came from a snap, such as an end placed on a line, is a loose one: it gives way when an edit needs it to. Click its icon to keep it for good, and click again to delete it.
 
 ## The Relations list
 
 The palette lists every rule under **Relations**, one row each. It shows while **Show Constraints** is on.
 
-1. The line on top says how free the sketch is, such as "2 degrees of freedom" or "Fully defined". When it changes, it is spoken too, and conflicting rules are said as an alert. Opening a sketch says nothing.
-2. Each row is a button. Tab to it, or hover it, to light up what it holds. Enter, Space or a click selects those shapes.
-3. A row says its state in words as well as color: "conflicting" for a rule that cannot hold, "redundant" for one that repeats another, "reference" for a measure that does not drive.
-4. Each rule has its own **Delete** button, named after the rule, such as "Delete Distance 12.5 mm, Line 1 and Line 3". It shows when you hover the row or Tab into it. With a row focused, Delete or Backspace does the same. Focus then moves to the row that took its place, or the one above.
-5. A dashed icon marks ends held only by where they sit, listed as "implied". There is nothing to delete there.
-6. The row of the rule you selected on the sketch is marked as current.
+1. The line on top says how free the sketch is, such as "2 degrees of freedom" or "Fully defined".
+2. Hover a row to light up the shapes it holds, click it to select the first of them.
+3. The cross on a row deletes the rule. The pin beside it, on rules marked "snapped", keeps a loose one for good.
+4. A row says so when its rule conflicts with others or repeats one. Delete one of them to clear it.
+5. Rows marked "implied" are ends that sit on the same spot. There is nothing to delete there.
 
 ## The Shapes list
 
-**Shapes** sits above the dimensions, closed until you open it, and shows while **Show Constraints** is on. Each shape has a row that says which ways it can still move: "free in X", "free in X and Y", "free in size", "free in X, Y and size", or "fixed". A construction shape says so too, as in "Line 3, construction, free in X".
+**Shapes** sits above the dimensions, closed until you open it. Each shape has a row that says which ways it can still move: "free in X", "free in X and Y", "free in size", "free in X, Y and size", or "fixed". A construction shape says so too, as in "Line 3, construction, free in X".
 
-1. Tab to a row, or hover it, to light the shape. Enter, Space or a click selects it.
-2. The words follow your edits after a short pause. While rules conflict, the rows say nothing about freedom and the line on top of the Relations list says why.
-3. X and Y are the sketch's own axes. A rotated rectangle reads "fixed", and polygons, slots and text have no freedom words.
+Hover a row to light the shape, click it to select it. X and Y are the sketch's own axes. Polygons, slots and text have no freedom words, and while rules conflict no row has any.
 
 ## Loose ends
 
@@ -77,8 +76,8 @@ A sketch that will not extrude usually has a gap. The top of the palette counts 
 1. **Red dot**: an end that touches nothing. A ring marks the one the view went to.
 2. **Amber dot**: an end that meets another curve, but no rule holds it there.
 
-**Tie Loose Ends**, next to Constrain, ties every amber end in one step you can undo. When red ends sit close together, up to a tenth of the sketch's size and at most 10 mm, it offers **Close gap** to tie them across. Farther apart, draw a line to close them.
+**Tie Loose Ends**, the last entry of Constrain, ties every amber end in one step you can undo. When red ends sit close together, up to a tenth of the sketch's size and at most 10 mm, it offers **Close gap** to tie them across. Farther apart, draw a line to close them.
 
-When Extrude finds no closed profile, its message offers the same buttons. On a small gap, press Extrude again to get a thin wall along the lines instead.
+When Extrude finds no closed area, its message says how many ends are open.
 
 ![Amber dots on the corners of an outline drawn without snapping, and red dots on a line whose ends touch nothing](../img/sketch-loose-ends.png)
