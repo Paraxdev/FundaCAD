@@ -38,13 +38,13 @@ pub const PRINT: [Tile; 3] = [
     tile(ExportFormat::ThreeMfProject, "palette"),
 ];
 pub const CAD: [Tile; 1] = [tile(ExportFormat::Step, "body")];
-pub const VIEW: [Tile; 1] = [tile(ExportFormat::Glb, "camera")];
+pub const VIEW: [Tile; 2] = [tile(ExportFormat::Glb, "camera"), tile(ExportFormat::Obj, "material")];
 pub const FLAT: [Tile; 2] = [tile(ExportFormat::Dxf, "sketch"), tile(ExportFormat::Svg, "pen")];
 
 /// What the file holds, what it leaves out and the unit its numbers are in.
 pub fn info(s: &ExportSettings) -> String {
     let unit = match s.format {
-        ExportFormat::Stl | ExportFormat::ThreeMf => s.unit,
+        f if f.takes_unit() => s.unit,
         ExportFormat::Glb => "m",
         _ => "mm",
     };
@@ -54,6 +54,7 @@ pub fn info(s: &ExportSettings) -> String {
         ExportFormat::ThreeMfProject => tr!("export.info.3mfProject", unit = unit),
         ExportFormat::Step => tr!("export.info.step", unit = unit),
         ExportFormat::Glb => tr!("export.info.glb", unit = unit),
+        ExportFormat::Obj => tr!("export.info.obj", unit = unit),
         ExportFormat::Dxf | ExportFormat::Svg => tr!("export.info.flat", unit = unit),
     }
 }

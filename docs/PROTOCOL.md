@@ -288,19 +288,22 @@ Rebuilds (from the warm in-worker cache, not a cold rebuild) and writes one file
 
 ```jsonc
 { "op": "export", "id": "...", "document": { /* CadDocument */ },
-  "format": "step" | "stl" | "3mf" | "glb",
+  "format": "step" | "stl" | "3mf" | "glb" | "obj",
   "path": "/abs/path/out.step", "body": "<bodyId>", "separate": false,
-  "palette": [ { "color": "#rrggbb" }, ... ],    // optional, GLB per-body color slots
-  "bodyColors": { "<bodyId>": 0 },               // optional, body id -> palette index, GLB only
+  "palette": [ { "color": "#rrggbb" }, ... ],    // optional, GLB and OBJ per-body color slots
+  "bodyColors": { "<bodyId>": 0 },               // optional, body id -> palette index
   "mesh": { "surfaceDeviation": 0.02, "normalDeviation": 17.2,
             "maxEdgeLength": 0, "unit": "mm", "binary": true } }   // optional
 ```
 
 `body` (export just one body) and `separate` (write every live body to its own file, in
 a NEW SIBLING FOLDER named after `path`'s own stem, not `<base>-<name>.<ext>`) are
-optional. `palette`/`bodyColors` matter only for `glb`: a body absent from
+optional. `palette`/`bodyColors` matter only for `glb` and `obj`, and there only for
+a body that wears no material of the document (`bodyMaterial`, `faceMaterials`): one absent from
 `bodyColors`, or given an out-of-range index, falls back to palette slot `0` if one
-exists, else no color override. `mesh` fields are each independently clamped rather
+exists, else no color override. A material brings its color, metalness, roughness, emission and
+the pictures laid by the mesh's own texture coordinates. `obj` writes an `.mtl` file and the
+pictures next to `path`, replacing files of those names only when `path` itself exists already. `mesh` fields are each independently clamped rather
 than rejected: `surfaceDeviation` mm in `[1e-4, 10]` (default `0.02`, the largest gap
 between the body and a facet), `normalDeviation` degrees in `[0.5, 90]` (default about
 `17.2`, i.e. `0.3` rad, the largest angle between neighboring facets), `maxEdgeLength`
@@ -915,6 +918,8 @@ Reply:
   "color": "#rrggbb",          // omitted, not null, when the file carries no color
   "nodes": [ { "name": "...", "parent": 0, "color": "#rrggbb" }, ... ],  // STEP assemblies only
   "parts": [ { "node": 0, "faces": 12, "faceColors": "<packed>", "color": "#rrggbb" }, ... ],  // STEP assemblies only
+  "materials": [ { "name": "Oak", "color": "#rrggbb", "metalness": 0, "roughness": 0.5, "pictures": [ { "slot": "baseColor", "image": "<blob hash>" }, ... ] }, ... ],  // mesh files with materials
+  "worn": [ [0, 1, null], ... ],  // per body, the index in materials of each face
   "notes": [ "Housing 4: 5 faces did not close into a solid and stay a surface, 4 open edges" ]  // omitted when there is nothing to say
 }
 ```
@@ -943,6 +948,12 @@ stays as the file has it and the note says how many edges are off, how far, and 
 they were not redrawn, because a section or a mesh can gap there. Redrawing one solid
 stops after 10 s and a whole read after 30 s, the rest stays as the file has it, and a
 cancel stops it like any other step of the read.
+`materials` and `worn` come from glTF and OBJ files. The app adds them to the document's
+material library and to `bodyMaterial` or `faceMaterials`, an engine host that does not
+want them leaves them out. A picture is read only from inside the file or from a file in the
+same folder or below it. The texture coordinates stay with the mesh itself, a mesh whose
+materials lay pictures by them comes in as a reference mesh.
+
 `notes` says each of these in a sentence led by the body's
 name, what did not close first. The app stores them on the feature, and every
 rebuild repeats them as `importNote` diagnostics. A product that already holds a solid is not sewn, and
@@ -963,9 +974,9 @@ mend gets no note and keeps the build's warning. A document whose blob is
 already stored keeps it as it is, inside out or not: a face selector saved against it
 carries the normal it had, and the build keeps reporting it as `insideOut`.
 
-The engine peeks the file's own reported triangle count and refuse past 150,000 for
-STL/3MF, and past the same count once parsed for OBJ, before building any B-rep. GLB
-import additionally refuses a file whose glTF keeps geometry in a buffer other than the
+A mesh becomes an editable solid up to 150,000 triangles. Above that, and below it where the
+mesh is too curved for that many flat faces, it comes in as a reference mesh with `scan: true`
+and a note that says so, up to 10 million triangles. GLB import additionally refuses a file whose glTF keeps geometry in a buffer other than the
 embedded one ("this glTF keeps its geometry in an external buffer, only a
 self-contained .glb imports"): the engine's hand-written GLB reader only ever looks at
 the embedded BIN chunk. STL/3MF/OBJ import has no OCCT reader

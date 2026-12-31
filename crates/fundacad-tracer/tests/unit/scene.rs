@@ -152,8 +152,8 @@ fn matrices_go_row_major() {
 }
 
 #[test]
-fn the_inst_pack_is_ten_vec4_with_relief_and_emitters_off() {
-    assert_eq!(std::mem::size_of::<GpuInst>(), 160);
+fn the_inst_pack_is_nine_vec4_with_relief_and_emitters_off() {
+    assert_eq!(std::mem::size_of::<GpuInst>(), 144);
     let xf = [2., 0., 0., 1., 0., 1., 0., 2., 0., 0., 1., 3.];
     let i = pack_inst(&xf, [10, 20, 30, 40], 5, 3);
     assert_eq!(i.o2w, xf);
@@ -161,7 +161,7 @@ fn the_inst_pack_is_ten_vec4_with_relief_and_emitters_off() {
     assert_eq!(i.base, [10, 20, 5, 30]);
     assert_eq!(i.extra, [40, 3, 0, NO_EMITTERS]);
     assert_eq!(i.extra[2] & (INST_RELIEF | INST_EMITTERS), 0);
-    assert_eq!((i.relief0, i.relief1), ([0.0; 4], [0.0; 4]));
+    assert_eq!(i.coords, [0; 4]);
 }
 
 #[test]

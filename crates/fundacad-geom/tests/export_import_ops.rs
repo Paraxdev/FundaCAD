@@ -149,8 +149,8 @@ fn export_one_body_separate_bodies_and_refusals() {
         .call(json!({"id": 3, "op": "export", "document": two_bodies(), "format": "stl", "path": one, "body": "nope"}));
     assert_eq!(r["error"]["message"], "body 'nope' not found to export");
 
-    let r = c.call(json!({"id": 4, "op": "export", "document": two_bodies(), "format": "obj", "path": one}));
-    assert_eq!(r["error"]["message"], "unknown export format: obj");
+    let r = c.call(json!({"id": 4, "op": "export", "document": two_bodies(), "format": "ply", "path": one}));
+    assert_eq!(r["error"]["message"], "unknown export format: ply");
 
     let broken = json!({"features": [{"id": "x", "type": "box", "length": 0, "width": 1, "height": 1}]});
     let r = c.call(json!({"id": 5, "op": "export", "document": broken, "format": "stl", "path": one}));

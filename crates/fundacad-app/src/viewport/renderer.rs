@@ -1920,8 +1920,10 @@ impl Renderer {
                     .map(|b| (b, fundacad_tracer::wear::reach(p.used())))
                 {
                     Some((b, [outer, inner])) if outer + inner > 0.0 => {
-                        // The wear map keeps only the look, so a graph that drives more runs in the scene itself.
-                        let number = if p.drives() { 0.0 } else { super::wear_map::number(edge_revision, slot) };
+                        // The wear map keeps only the look, so a graph that drives more, or shows a picture by the
+                        // body's own coordinates, runs in the scene itself.
+                        let number =
+                            if p.drives() || p.carried() { 0.0 } else { super::wear_map::number(edge_revision, slot) };
                         [b as f32, outer, inner, number]
                     }
                     _ => [0.0; 4],

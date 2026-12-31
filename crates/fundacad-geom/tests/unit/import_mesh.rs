@@ -1,4 +1,4 @@
-use fundacad_geom::import::mesh::*;
+use fundacad_geom::import::obj::obj_triangles;
 
 #[test]
 fn obj_faces_fan_and_count_back() {

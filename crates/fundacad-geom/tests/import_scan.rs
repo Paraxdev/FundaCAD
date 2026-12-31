@@ -221,7 +221,7 @@ fn mixed_obj_whitespace_counts_the_same_faces_before_import() {
     let text = "v 0 0 0\nv\t1 0 0\n  v 1 1 0\n\tv 0 1 0\n  f 1 2 3\nf\t1 3 4\n";
     std::fs::write(&path, text).unwrap();
     assert_eq!(import::mesh::peek_triangle_count(&path, "obj").unwrap(), Some(2));
-    let (_, indices) = import::mesh::obj_triangles(text).unwrap();
+    let (_, indices) = import::obj::obj_triangles(text).unwrap();
     assert_eq!(indices, [0, 1, 2, 0, 2, 3]);
 }
 

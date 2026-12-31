@@ -10,6 +10,7 @@ pub enum ExportFormat {
     ThreeMfProject,
     Step,
     Glb,
+    Obj,
     Dxf,
     Svg,
 }
@@ -22,7 +23,7 @@ pub struct FormatInfo {
     pub exts: &'static [&'static str],
 }
 
-pub const FORMATS: [FormatInfo; 7] = [
+pub const FORMATS: [FormatInfo; 8] = [
     FormatInfo { format: ExportFormat::Stl, value: "stl", label: "STL (*.stl)", exts: &["stl"] },
     FormatInfo { format: ExportFormat::ThreeMf, value: "3mf", label: "3MF (*.3mf)", exts: &["3mf"] },
     FormatInfo {
@@ -33,6 +34,7 @@ pub const FORMATS: [FormatInfo; 7] = [
     },
     FormatInfo { format: ExportFormat::Step, value: "step", label: "STEP (*.step, *.stp)", exts: &["step", "stp"] },
     FormatInfo { format: ExportFormat::Glb, value: "glb", label: "GLB glTF (*.glb)", exts: &["glb"] },
+    FormatInfo { format: ExportFormat::Obj, value: "obj", label: "OBJ (*.obj)", exts: &["obj"] },
     FormatInfo { format: ExportFormat::Dxf, value: "dxf", label: "DXF R12 (*.dxf)", exts: &["dxf"] },
     FormatInfo { format: ExportFormat::Svg, value: "svg", label: "SVG (*.svg)", exts: &["svg"] },
 ];
@@ -56,7 +58,7 @@ impl ExportFormat {
 
     /// Faceting means something only to a format written as triangles.
     pub fn is_mesh(self) -> bool {
-        matches!(self, ExportFormat::Stl | ExportFormat::ThreeMf | ExportFormat::ThreeMfProject | ExportFormat::Glb)
+        matches!(self, ExportFormat::Stl | ExportFormat::ThreeMf | ExportFormat::ThreeMfProject) || self.takes_looks()
     }
 
     /// A drawing of one sketch or flat face rather than of bodies.
@@ -64,14 +66,19 @@ impl ExportFormat {
         matches!(self, ExportFormat::Dxf | ExportFormat::Svg)
     }
 
+    /// The document's materials with their pictures.
+    pub fn takes_looks(self) -> bool {
+        matches!(self, ExportFormat::Glb | ExportFormat::Obj)
+    }
+
     /// One material per body, from the document's palette and body colours.
     pub fn takes_colors(self) -> bool {
-        matches!(self, ExportFormat::Glb | ExportFormat::ThreeMfProject)
+        self == ExportFormat::ThreeMfProject || self.takes_looks()
     }
 
     /// GLB is metres by convention and viewers expect it, so it takes no unit, and a slicer project is millimetres.
     pub fn takes_unit(self) -> bool {
-        matches!(self, ExportFormat::Stl | ExportFormat::ThreeMf)
+        matches!(self, ExportFormat::Stl | ExportFormat::ThreeMf | ExportFormat::Obj)
     }
 }
 
@@ -82,6 +89,7 @@ pub fn format_of_path(path: &str) -> ExportFormat {
         "stl" => ExportFormat::Stl,
         "3mf" => ExportFormat::ThreeMf,
         "glb" => ExportFormat::Glb,
+        "obj" => ExportFormat::Obj,
         "dxf" => ExportFormat::Dxf,
         "svg" => ExportFormat::Svg,
         _ => ExportFormat::Step,

@@ -23,6 +23,7 @@ use crate::files::drop::Plan;
 use crate::i18n::tr;
 use crate::overlay::{self, Choice, Toast};
 use crate::viewport::build_wait::{build_progress, BuildWait, Waited};
+use crate::viewport::import_looks::Looks;
 
 type Baked = (String, LinkStat, Map<String, Value>);
 
@@ -379,7 +380,8 @@ impl Shell {
         if features.is_empty() {
             return Err(tr!("import.noGeometry"));
         }
-        self.viewport.update(cx, |v, cx| v.add_imported(features, cx))
+        let looks = Looks::of(reply);
+        self.viewport.update(cx, |v, cx| v.add_imported(features, looks, cx))
     }
 
     pub(super) fn start_insert(&mut self, window: &mut Window, cx: &mut Context<Self>) {

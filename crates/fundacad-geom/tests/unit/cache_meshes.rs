@@ -20,6 +20,7 @@ fn an_artifact_round_trips_and_junk_is_a_miss() {
 fn an_edge_keeps_its_curvature_per_mm_of_radius_and_of_chord() {
     let full = FullBody {
         positions: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        uvs: Some(vec![0.0, 0.25, 1.0, 0.25, 0.5, 2.0]),
         indices: vec![0, 1, 2],
         face_ids: vec![0],
         edges: vec![

@@ -14,7 +14,8 @@ const BATCH: usize = 1 << 14;
 
 const MAIN: &str = r#"
 struct Params { count: u32, edges: u32, foot: f32, worn: u32 }
-struct Point { p: vec3f, h: f32, n: vec3f, pad: f32 }
+// `h` holds u until the height is there.
+struct Point { p: vec3f, h: f32, n: vec3f, v: f32 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read> program: array<vec4f>;
 @group(0) @binding(2) var<storage, read_write> points: array<Point>;
@@ -46,6 +47,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     graph_wear(at.p, at.n, 0u, last);
   }
   g_foot = params.foot;
+  g_uv = vec2f(at.h, at.v);
   points[id.x].h = graph_run(at.p, at.n, at.n).height.x;
 }
 "#;
@@ -68,12 +70,14 @@ impl GraphHeights {
 
     /// The program's height in mm at each point and normal. `program` ends with its body's row, `edges` are the body's
     /// [`wear::field`] rows, needed when the program measures to them, and `foot` the mm between points, under which a
-    /// pattern fades to its mean. `stop` is asked between batches and gives an empty answer.
+    /// pattern fades to its mean. `uvs` are the points' texture coordinates, empty for none. `stop` is asked between
+    /// batches and gives an empty answer.
     pub fn heights(
         &self,
         program: &[[f32; 4]],
         edges: &[[f32; 4]],
         points: &[([f32; 3], [f32; 3])],
+        uvs: &[[f32; 2]],
         foot: f32,
         stop: &dyn Fn() -> bool,
     ) -> Result<Vec<f32>, Failure> {
@@ -84,13 +88,17 @@ impl GraphHeights {
         let first = rows.len() as u32;
         rows.extend_from_slice(if worn { edges } else { &[] });
         let mut out = Vec::with_capacity(points.len());
-        for batch in points.chunks(BATCH) {
+        for (b, batch) in points.chunks(BATCH).enumerate() {
             if stop() {
                 return Ok(vec![]);
             }
             let data: Vec<u8> = batch
                 .iter()
-                .flat_map(|(p, n)| [p[0], p[1], p[2], 0.0, n[0], n[1], n[2], 0.0])
+                .enumerate()
+                .flat_map(|(i, (p, n))| {
+                    let [u, v] = uvs.get(b * BATCH + i).copied().unwrap_or([1e30; 2]);
+                    [p[0], p[1], p[2], u, n[0], n[1], n[2], v]
+                })
                 .flat_map(f32::to_le_bytes)
                 .collect();
             let groups = [batch.len().div_ceil(WORKGROUP) as u32, 1];

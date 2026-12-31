@@ -24,7 +24,17 @@ pub fn sew_triangles(positions: &[f64], indices: &[u32]) -> Result<Shape, Error>
 /// One face holding only these triangles, no surface: a read-only reference
 /// scan that never takes part in a boolean.
 pub fn triangulation_face(positions: &[f64], indices: &[u32]) -> Result<Shape, Error> {
-    own(ffi::mesh_import_triangulation_face(positions, indices)?)
+    triangulation_face_with(positions, indices, &[], &[])
+}
+
+/// `triangulation_face` with two texture coordinates and a normal per vertex, either slice empty for none.
+pub fn triangulation_face_with(
+    positions: &[f64],
+    indices: &[u32],
+    uvs: &[f32],
+    normals: &[f32],
+) -> Result<Shape, Error> {
+    own(ffi::mesh_import_triangulation_face(positions, indices, uvs, normals)?)
 }
 
 /// `ShapeUpgrade_UnifySameDomain` merging faces and edges, the input back when

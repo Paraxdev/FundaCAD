@@ -673,7 +673,7 @@ impl Tracer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        // Room for one element of the largest bound struct (Inst, 160 bytes):
+        // Room for one element of the largest bound struct (Inst, 144 bytes):
         // frames run before the first scene lands.
         let empty = |d: &wgpu::Device| storage(d, 256, wgpu::BufferUsages::empty());
         let shading = Shading {
@@ -686,6 +686,7 @@ impl Tracer {
             order: empty(&device),
             offsets: HashMap::new(),
             worn: Default::default(),
+            coords: Default::default(),
         };
         let mut accel = GpuAccel { device: device.clone(), queue: queue.clone(), hw, tlas: None };
         if hw {

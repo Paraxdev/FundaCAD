@@ -35,7 +35,13 @@ fn write(pos: &[f64], idx: &[u32], path: &Path, fmt: &str) {
         "ascii.stl" => stl::write_ascii_file(pos, idx, path).unwrap(),
         "3mf" => threemf::write_file(pos, idx, "millimeter", path).unwrap(),
         "glb" => glb::write_file(
-            &[glb::GlbMesh { name: Some("Part".into()), positions: pos, indices: idx, color: Some("#3366cc".into()) }],
+            &[glb::GlbMesh {
+                name: Some("Part".into()),
+                positions: pos,
+                indices: idx,
+                color: Some("#3366cc".into()),
+                ..Default::default()
+            }],
             path,
         )
         .unwrap(),

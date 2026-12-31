@@ -134,6 +134,16 @@ impl Program {
         !self.1.is_empty()
     }
 
+    /// Whether it shows a picture by the texture coordinates a body carries.
+    pub fn carried(&self) -> bool {
+        self.used()
+            .iter()
+            .skip(1)
+            .step_by(2)
+            .zip(self.used().iter().skip(2).step_by(2))
+            .any(|(h, k)| h[0] == PICTURE && k[0] < 0.0)
+    }
+
     /// Puts the program after `rows` for a body whose box is `lo` to `hi`, which its pictures are projected from, and
     /// whose own number is `number`, with what is `near` it and how far the body has been moved since. The body's own
     /// row: its steps, 0 for none, its first row, then what it draws as numbers to compare.
@@ -202,6 +212,7 @@ fn picture_settings(n: &Node, bends: bool, on_face: bool) -> f32 {
     };
     let (projection, repeat) =
         if side == 0 { (at("projection", &PROJECTIONS), at("repeat", &REPEATS)) } else { (1, 2) };
+    let projection = if n.choice("projection") == "own" { 0 } else { projection };
     let (projection, axis, side) = if on_face { (1, 2, 0) } else { (projection, axis, side) };
     let bits = projection
         | axis << 2
@@ -610,13 +621,20 @@ impl<'a> Compiler<'a> {
     }
 
     fn picture(&mut self, n: &Node, bends: bool) -> Option<V> {
-        let at = self.place_of(n)?;
+        let own = n.choice("projection") == "own";
+        let at = if own { None } else { self.place_of(n)? };
         let how = if n.choice("use") == "asColor" { Use::Color } else { Use::Data };
         let id = n.text("image").map_or(0, |hash| pictures::number(hash, how));
         let on_face = at.is_some_and(|v| self.laid.get(&v).is_some_and(|l| l.face.is_some()));
         let settings = picture_settings(n, bends, on_face);
-        let a = self.konst([settings, param(n, "blend"), param(n, "strength"), 0.0])?;
-        let k = [param(n, "width").max(0.01), param(n, "turn"), param(n, "offsetX"), param(n, "offsetY")];
+        let (a, k) = if own {
+            let a = [settings, param(n, "tilesY"), param(n, "strength"), param(n, "tilesX")];
+            (a, [-param_default("picture", "width"), param(n, "turn"), param(n, "shiftX"), param(n, "shiftY")])
+        } else {
+            let k = [param(n, "width").max(0.01), param(n, "turn"), param(n, "offsetX"), param(n, "offsetY")];
+            ([settings, param(n, "blend"), param(n, "strength"), 0.0], k)
+        };
+        let a = self.konst(a)?;
         self.step(Op { code: PICTURE, dst: None, a: Some(a), b: None, t: None, at, w: id as f32, k })
     }
 

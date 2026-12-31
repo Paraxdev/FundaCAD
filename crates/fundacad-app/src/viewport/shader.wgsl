@@ -70,6 +70,8 @@ struct Varying {
   @location(3) selected: f32,
   // how far a Displacement moved the surface here
   @location(4) lift: vec3<f32>,
+  // the body's own texture coordinates, 1e30 for none
+  @location(5) uv: vec2<f32>,
 }
 
 fn placed(p: vec3<f32>) -> vec3<f32> {
@@ -85,6 +87,7 @@ fn vs(
   @location(3) mask: f32,
   @location(4) selected: vec2<f32>,
   @location(5) lift: f32,
+  @location(6) uv: vec2<f32>,
 ) -> Varying {
   var out: Varying;
   let world = placed(position + body.offset.xyz * mask);
@@ -94,6 +97,7 @@ fn vs(
   out.face = face;
   out.selected = mix(selected.x, selected.y, body.fade.z);
   out.lift = out.normal * lift;
+  out.uv = uv;
   return out;
 }
 

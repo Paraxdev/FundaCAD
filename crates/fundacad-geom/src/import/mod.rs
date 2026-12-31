@@ -10,12 +10,14 @@ pub mod gltf;
 pub mod heal2d;
 pub mod ifc;
 pub mod mesh;
+pub mod obj;
 pub mod off;
 pub mod packed;
 mod planar_solid;
 pub mod ply;
 pub mod rhino;
 pub mod scan;
+pub mod scene;
 pub mod stage;
 pub mod step_refs;
 pub mod svg;
@@ -445,7 +447,7 @@ pub fn import_geometry_in(
                 scan::admit(ntri)?;
             }
             if fmt == "obj" {
-                outward(mesh::read_obj(p)?)
+                obj::read_obj(p, store)?
             } else if fmt == "stl" {
                 outward(mesh::import_stl(p)?)
             } else if peek.is_some() {
@@ -456,18 +458,13 @@ pub fn import_geometry_in(
             }
         }
         "glb" => {
-            let mut imported = mesh::read_glb(p, mm_per_unit)?;
-            if let Some(c) = std::fs::read(p).ok().and_then(|d| mesh::glb_dominant_color(&d)) {
-                imported.fields.insert("color".into(), json!(c));
-            }
-            outward(imported)
+            let data = std::fs::read(p).map_err(|e| e.to_string())?;
+            let (json, bin) = gltf::split_glb(&data)?;
+            mesh::read_gltf(&json, &[std::borrow::Cow::Borrowed(bin)], mm_per_unit, p, store)?
         }
         "gltf" => {
-            let (mut imported, color) = mesh::read_gltf(p, mm_per_unit)?;
-            if let Some(c) = color {
-                imported.fields.insert("color".into(), json!(c));
-            }
-            outward(imported)
+            let (json, buffers) = gltf::load_gltf(p)?;
+            mesh::read_gltf(&json, &buffers, mm_per_unit, p, store)?
         }
         "ply" | "off" => {
             let data = std::fs::read(p).map_err(|e| e.to_string())?;

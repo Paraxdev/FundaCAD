@@ -369,9 +369,10 @@ inline bool mesh_access_face_plane_normal(const MeshAccess &m, int32_t face, rus
 // Nodes placed in world space and 0-based triangles as stored. With
 // `with_normals` the surface normals are computed onto the triangulation first
 // and placed like the nodes; they follow the surface, not the face orientation.
+// `uvs` are the texture coordinates of a face without a surface, a scan's.
 inline bool mesh_access_face_triangulation(const MeshAccess &m, int32_t face, bool with_normals,
                                            rust::Vec<double> &nodes, rust::Vec<int32_t> &tris,
-                                           rust::Vec<double> &normals) {
+                                           rust::Vec<double> &normals, rust::Vec<float> &uvs) {
   try {
     const TopoDS_Face &f = m.faces.at(face);
     TopLoc_Location loc;
@@ -414,6 +415,15 @@ inline bool mesh_access_face_triangulation(const MeshAccess &m, int32_t face, bo
           normals.push_back(d.Y());
           normals.push_back(d.Z());
         }
+      }
+    }
+    TopLoc_Location at;
+    if (tri->HasUVNodes() && BRep_Tool::Surface(f, at).IsNull()) {
+      uvs.reserve(2 * n);
+      for (Standard_Integer i = 1; i <= n; ++i) {
+        const gp_Pnt2d p = tri->UVNode(i);
+        uvs.push_back(static_cast<float>(p.X()));
+        uvs.push_back(static_cast<float>(p.Y()));
       }
     }
     return true;

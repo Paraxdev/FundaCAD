@@ -18,6 +18,8 @@ pub struct Mesh {
     /// The B-rep face of each triangle, empty when the mesh has none; the denoise stops at a change of face.
     pub faces: Vec<u32>,
     pub relief: Option<Relief>,
+    /// The texture coordinates of each vertex, v down, 1e30 where a face has none.
+    pub uvs: Option<Vec<[f32; 2]>>,
 }
 
 /// What a material's Displacement moved a mesh from.
@@ -179,7 +181,7 @@ pub const RAY_GLASS: u32 = 16;
 /// `GpuInst::extra[3]` for a body without an emitter table.
 pub const NO_EMITTERS: u32 = u32::MAX;
 
-/// Ten vec4s, 160 bytes, the layout the shader's `Inst` struct reads.
+/// Nine vec4s, 144 bytes, the layout the shader's `Inst` struct reads.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GpuInst {
@@ -190,10 +192,8 @@ pub struct GpuInst {
     pub base: [u32; 4],
     /// node base, material count, INST_ flag bits, emitter table offset
     pub extra: [u32; 4],
-    /// relief axis xyz, pitch mm
-    pub relief0: [f32; 4],
-    /// relief origin mm, depth, tint jitter, cavity
-    pub relief1: [f32; 4],
+    /// One more than the row of the position buffer the texture coordinates start at, 0 for none.
+    pub coords: [u32; 4],
 }
 
 /// One instance of a body whose mesh starts at `mesh` (vertex, index,
@@ -204,8 +204,7 @@ pub fn pack_inst(xf: &[f32; 12], mesh: [u32; 4], mat_base: u32, mat_count: u32) 
         w2o: inverse(xf),
         base: [mesh[0], mesh[1], mat_base, mesh[2]],
         extra: [mesh[3], mat_count, 0, NO_EMITTERS],
-        relief0: [0.0; 4],
-        relief1: [0.0; 4],
+        coords: [0; 4],
     }
 }
 

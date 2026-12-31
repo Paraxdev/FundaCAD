@@ -441,6 +441,30 @@ inline double bo_extent(const TopoDS_Shape &s) {
   return m;
 }
 
+// `bo_face_fp` of a face without a surface, a scan's: its triangles' area and
+// the centre of that area.
+inline bool bo_scan_fp(const TopoDS_Face &face, const TopLoc_Location &loc, rust::Slice<double> out) {
+  TopLoc_Location own;
+  Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, own);
+  if (tri.IsNull()) return false;
+  double area = 0.0;
+  gp_XYZ sum(0.0, 0.0, 0.0);
+  for (Standard_Integer i = 1; i <= tri->NbTriangles(); ++i) {
+    Standard_Integer n1, n2, n3;
+    tri->Triangle(i).Get(n1, n2, n3);
+    const gp_XYZ a = tri->Node(n1).XYZ(), b = tri->Node(n2).XYZ(), c = tri->Node(n3).XYZ();
+    const double part = 0.5 * (b - a).Crossed(c - a).Modulus();
+    area += part;
+    sum += (a + b + c) * (part / 3.0);
+  }
+  if (!(area > 0.0) || !std::isfinite(area)) return false;
+  gp_Pnt centre(sum / area);
+  if (!own.IsIdentity()) centre.Transform(own.Transformation());
+  if (!loc.IsIdentity()) centre.Transform(loc.Transformation());
+  out[0] = area; out[1] = centre.X(); out[2] = centre.Y(); out[3] = centre.Z();
+  return true;
+}
+
 // (area, centre) of a face in its own frame, then the location applied, as
 // defeature.py `_face_fp` computes it before rounding.
 inline bool bo_face_fp(const TopoDS_Shape &shape, rust::Slice<double> out) {
@@ -452,7 +476,7 @@ inline bool bo_face_fp(const TopoDS_Shape &shape, rust::Slice<double> out) {
     // A reference scan's face is a bare triangulation. BRepGProp_Face::Normal
     // dereferences the missing surface: Windows turns that into a caught
     // exception, Linux segfaults.
-    if (surf.IsNull()) return false;
+    if (surf.IsNull()) return bo_scan_fp(face, loc, out);
     GProp_GProps props;
     BRepGProp::SurfaceProperties(face, props);
     gp_Pnt c;

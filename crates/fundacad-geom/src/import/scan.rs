@@ -117,10 +117,14 @@ pub fn scan_objects(objs: Vec<MeshObject>) -> Result<super::Imported, String> {
 }
 
 pub fn scan_imported(pos: &[f64], idx: &[u32]) -> Result<super::Imported, String> {
-    let shape = scan_shape(pos, idx)?;
+    Ok(reference(scan_shape(pos, idx)?, idx.len() / 3, REFERENCE_NOTE))
+}
+
+/// The answer for a scan, `note` saying why it is one.
+pub fn reference(shape: Shape, triangles: usize, note: &str) -> super::Imported {
     let mut fields = Map::new();
     fields.insert("scan".into(), json!(true));
-    fields.insert("triangles".into(), json!(idx.len() / 3));
-    super::push_note(&mut fields, REFERENCE_NOTE.into());
-    Ok(super::Imported { shape, fields })
+    fields.insert("triangles".into(), json!(triangles));
+    super::push_note(&mut fields, note.into());
+    super::Imported { shape, fields }
 }

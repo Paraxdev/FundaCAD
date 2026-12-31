@@ -377,55 +377,7 @@ fn threemf_meshes(path: &Path) -> Result<Vec<MeshObject>, String> {
     Ok(out)
 }
 
-pub fn obj_triangles(text: &str) -> Result<Triangles, String> {
-    let mut verts: Vec<[f64; 3]> = Vec::new();
-    let mut tris: Vec<i64> = Vec::new();
-    for line in text.lines() {
-        let mut fields = line.split_whitespace();
-        let kind = fields.next();
-        if kind == Some("v") {
-            if let (Some(x), Some(y), Some(z)) = (fields.next(), fields.next(), fields.next()) {
-                let f = |s: &str| s.parse::<f64>().map_err(|_| format!("could not convert string to float: '{s}'"));
-                verts.push([f(x)?, f(y)?, f(z)?]);
-            }
-        } else if kind == Some("f") {
-            let mut idx = Vec::new();
-            for tok in fields {
-                let s = tok.split('/').next().unwrap_or("");
-                if s.is_empty() {
-                    continue;
-                }
-                let i: i64 = s.parse().map_err(|_| format!("invalid literal for int() with base 10: '{s}'"))?;
-                idx.push(if i > 0 { i - 1 } else { verts.len() as i64 + i });
-            }
-            let fan = idx.len().saturating_sub(2) as u64;
-            if (tris.len() / 3) as u64 + fan > super::scan::MAX_SCAN_TRIANGLES {
-                return Err(super::scan::too_dense_for_a_scan((tris.len() / 3) as u64 + fan));
-            }
-            for k in 1..idx.len().saturating_sub(1) {
-                tris.extend([idx[0], idx[k], idx[k + 1]]);
-            }
-        }
-    }
-    if verts.is_empty() || tris.is_empty() {
-        return Err("no triangles found in the OBJ file".into());
-    }
-    let n = verts.len() as i64;
-    if tris.iter().any(|&i| i < 0 || i >= n) {
-        return Err("the OBJ file references vertices that do not exist".into());
-    }
-    Ok((verts.into_iter().flatten().collect(), tris.into_iter().map(|i| i as u32).collect()))
-}
-
 /// The base colour of the material covering the most triangles, `#RRGGBB` in sRGB.
-pub fn glb_dominant_color(data: &[u8]) -> Option<String> {
-    if data.len() < 20 || u32::from_le_bytes(data[0..4].try_into().ok()?) != 0x4654_6C67 {
-        return None;
-    }
-    let jlen = u32::from_le_bytes(data[12..16].try_into().ok()?) as usize;
-    gltf_dominant_color(&serde_json::from_slice(data.get(20..20 + jlen)?).ok()?)
-}
-
 pub fn gltf_dominant_color(doc: &serde_json::Value) -> Option<String> {
     let materials = doc.get("materials")?.as_array().filter(|m| !m.is_empty())?;
     let empty = Vec::new();
@@ -767,15 +719,6 @@ fn sew_3mf(objs: &[MeshObject]) -> Result<super::Imported, Unfit> {
     Ok(super::Imported { shape: kernel::compound(solids.iter()), fields })
 }
 
-/// An editable OBJ when possible, otherwise a reference scan for dense meshes.
-pub fn read_obj(path: &Path) -> Result<super::Imported, String> {
-    let (pos, idx) = read_triangles(path, "obj")?;
-    if (idx.len() / 3) as u64 > MAX_IMPORT_TRIANGLES {
-        return dense_part(&pos, &idx);
-    }
-    sew_or_scan(&pos, &idx)
-}
-
 /// Every 3MF object together in one soup.
 pub fn read_triangles(path: &Path, fmt: &str) -> Result<Triangles, String> {
     match fmt {
@@ -789,50 +732,55 @@ pub fn read_triangles(path: &Path, fmt: &str) -> Result<Triangles, String> {
             }
             Ok((pos, idx))
         }
-        _ => obj_triangles(&String::from_utf8_lossy(&std::fs::read(path).map_err(|e| e.to_string())?)),
+        _ => super::obj::obj_triangles(&String::from_utf8_lossy(&std::fs::read(path).map_err(|e| e.to_string())?)),
     }
 }
 
 pub(super) fn sew_or_scan(pos: &[f64], idx: &[u32]) -> Result<super::Imported, String> {
-    let ntri = (idx.len() / 3) as u64;
-    match super::scan::route(ntri) {
-        super::scan::Route::Editable => editable_or_scan(sew_triangles(pos, idx), pos, idx),
-        super::scan::Route::Scan => {
-            super::scan::admit(ntri)?;
-            super::scan::scan_imported(pos, idx)
-        }
-        super::scan::Route::Refused(why) => Err(why),
+    match editable(pos, idx)? {
+        Some(solid) => Ok(solid),
+        None => super::scan::scan_imported(pos, idx),
     }
 }
 
-pub fn read_glb(path: &Path, mm_per_unit: Option<f64>) -> Result<super::Imported, String> {
-    let data = std::fs::read(path).map_err(|e| e.to_string())?;
-    let (json, bin) = super::gltf::split_glb(&data)?;
-    sew_gltf(&json, &[std::borrow::Cow::Borrowed(bin)], mm_per_unit)
+/// The sewn model, None where the triangles are too dense or curved for one.
+pub(super) fn editable(pos: &[f64], idx: &[u32]) -> Result<Option<super::Imported>, String> {
+    let ntri = (idx.len() / 3) as u64;
+    if super::scan::route(ntri) != super::scan::Route::Editable {
+        super::scan::admit(ntri)?;
+        return Ok(None);
+    }
+    match sew_triangles(pos, idx) {
+        Err(Unfit::Dense(_)) => Ok(None),
+        sewn => Ok(Some(super::Imported { shape: sewn?, fields: serde_json::Map::new() })),
+    }
 }
 
-pub fn read_gltf(path: &Path, mm_per_unit: Option<f64>) -> Result<(super::Imported, Option<String>), String> {
-    let (json, buffers) = super::gltf::load_gltf(path)?;
-    Ok((sew_gltf(&json, &buffers, mm_per_unit)?, gltf_dominant_color(&json)))
-}
-
-fn sew_gltf(
+pub fn read_gltf(
     json: &serde_json::Value,
     buffers: &[std::borrow::Cow<'_, [u8]>],
     mm_per_unit: Option<f64>,
+    path: &Path,
+    store: &super::blobstore::BlobStore,
 ) -> Result<super::Imported, String> {
-    let (pos, idx) = match mm_per_unit {
-        Some(mm) => super::gltf::read_gltf(json, buffers, mm)?,
+    let mesh = match mm_per_unit {
+        Some(mm) => super::gltf::read_mesh(json, buffers, mm)?,
         None => {
-            let metres = super::gltf::read_gltf(json, buffers, 1000.0)?;
-            if super::gltf::max_extent(&metres.0) > GLB_MM_AS_UNITS_ABOVE {
-                super::gltf::read_gltf(json, buffers, 1.0)?
+            let metres = super::gltf::read_mesh(json, buffers, 1000.0)?;
+            if super::gltf::max_extent(&metres.pos) > GLB_MM_AS_UNITS_ABOVE {
+                super::gltf::read_mesh(json, buffers, 1.0)?
             } else {
                 metres
             }
         }
     };
-    sew_or_scan(&pos, &idx)
+    let mut pictures = super::scene::Pictures::new(store, path);
+    let scene = super::gltf::read_scene(json, buffers, mesh, &mut pictures);
+    let mut imported = super::scene::imported(scene, editable)?;
+    if let Some(c) = gltf_dominant_color(json) {
+        imported.fields.insert("color".into(), serde_json::json!(c));
+    }
+    Ok(imported)
 }
 
 /// Least squares `M y = r` for a small symmetric positive semidefinite `M`, dropping

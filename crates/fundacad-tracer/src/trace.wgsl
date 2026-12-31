@@ -63,10 +63,8 @@ struct Inst {
   base: vec4u,
   // node base, material count, flags (bit 0 relief, bit 1 emitters), emitter table offset
   extra: vec4u,
-  // axis xyz, pitch
-  relief0: vec4f,
-  // origin, depth, tint jitter, cavity
-  relief1: vec4f,
+  // x: one more than the row of pos its texture coordinates start at, 0 for none
+  coords: vec4u,
 }
 struct Mat {
   base: vec4f, emission: vec4f, pbr: vec4f, attenuation: vec4f, coat: vec4f, specular: vec4f, sheen: vec4f,
@@ -1284,6 +1282,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
       let qn = normalize(ns.x * it.o2w0.xyz + ns.y * it.o2w1.xyz + ns.z * it.o2w2.xyz);
       let qv = -normalize(vec3f(dot(it.w2o0.xyz, d), dot(it.w2o1.xyz, d), dot(it.w2o2.xyz, d)));
       if (G_EDGES && m.graph.z + m.graph.w > 0.0) { graph_wear(q, qn, u32(m.graph.y) - 1u, m.graph.zw); }
+      graph_carried(it, ib, h.bary);
       let go = graph_surface(q, qn, qv);
       albedo = mix(albedo, go.base.rgb, go.base.w);
       roughness = mix(roughness, go.rough.x, go.rough.y);

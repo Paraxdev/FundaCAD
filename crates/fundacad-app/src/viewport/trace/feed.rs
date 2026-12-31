@@ -144,6 +144,7 @@ pub fn mesh_of(b: &Body, faces: &[(u32, Finish)]) -> Mesh {
         let i = v as usize * 3;
         [b.positions[i], b.positions[i + 1], b.positions[i + 2]]
     };
+    let carried = b.uvs.as_ref().filter(|t| t.len() / 2 == b.positions.len() / 3);
     if let Some(n) = b.normals.as_ref().filter(|n| n.len() == b.positions.len()) {
         return Mesh {
             positions: b.positions.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect(),
@@ -153,6 +154,7 @@ pub fn mesh_of(b: &Body, faces: &[(u32, Finish)]) -> Mesh {
             colors: None,
             faces,
             relief: None,
+            uvs: carried.map(|t| t.as_chunks().0.to_vec()),
         };
     }
     let mut positions = Vec::with_capacity(tris * 3);
@@ -166,7 +168,9 @@ pub fn mesh_of(b: &Body, faces: &[(u32, Finish)]) -> Mesh {
         normals.extend([n; 3]);
     }
     let indices = (0..positions.len() as u32).collect();
-    Mesh { indices, positions, normals, groups: group, colors: None, faces, relief: None }
+    let uvs =
+        carried.map(|t| b.indices[..tris * 3].iter().map(|&v| [t[v as usize * 2], t[v as usize * 2 + 1]]).collect());
+    Mesh { indices, positions, normals, groups: group, colors: None, faces, relief: None, uvs }
 }
 
 /// The view as the tracer frames it. An orthographic view starts its rays as far behind the eye as the viewport

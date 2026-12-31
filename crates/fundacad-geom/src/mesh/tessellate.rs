@@ -15,6 +15,24 @@ pub struct Tessellation {
     pub face_ids: Vec<u32>,
     /// Present for the display tessellation that produced at least one face.
     pub normals: Option<Vec<f64>>,
+    /// Two texture coordinates per vertex, `NO_UV` where a face has none. `None` when no face has any.
+    pub uvs: Option<Vec<f32>>,
+}
+
+pub use fundacad_protocol::body::NO_UV;
+
+impl Tessellation {
+    /// Coordinates for the vertices added since the last call, none given meaning they have none.
+    pub(super) fn add_uvs(&mut self, given: &[f32]) {
+        let want = self.positions.len() / 3 * 2;
+        if given.is_empty() && self.uvs.is_none() {
+            return;
+        }
+        let uvs = self.uvs.get_or_insert_with(Vec::new);
+        uvs.resize(want.saturating_sub(given.len()), NO_UV);
+        uvs.extend_from_slice(given);
+        uvs.resize(want, NO_UV);
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -89,6 +107,7 @@ pub fn tessellate_with(
             let from = out.positions.len();
             out.normals = normals.take();
             super::passes::append(&mut out, fid as u32, &m, params.display);
+            out.add_uvs(&[]);
             normals = out.normals.take();
             if let Some(j) = &join {
                 j.settle(&mut out.positions[from..]);
@@ -111,13 +130,16 @@ pub fn tessellate_with(
         let ntri = t.len() / 3;
         let (pos, t) = if params.display {
             let is_plane = access.face_plane_normal(fid).is_some();
-            let face = crate::bench::phase("display_face", || display_face(tri.nodes, t, &tri.normals, flip, is_plane));
+            let seams = tri.uvs.is_empty();
+            let face =
+                crate::bench::phase("display_face", || display_face(tri.nodes, t, &tri.normals, flip, is_plane, seams));
             normals.get_or_insert_with(Vec::new).extend_from_slice(&face.normals);
             (face.positions, face.triangles)
         } else {
             (tri.nodes, t)
         };
         out.positions.extend_from_slice(&pos);
+        out.add_uvs(&tri.uvs);
         out.indices.extend(t.iter().map(|i| i + base));
         out.face_ids.extend(std::iter::repeat(fid as u32).take(ntri));
     }
@@ -226,8 +248,16 @@ fn norm(a: [f64; 3]) -> f64 {
 }
 
 /// OCCT's normals ignore a REVERSED face, so they are flipped with the winding and checked against area
-/// weighted facet normals. Seam copies merge only when normals agree, so a cone apex keeps its copies.
-fn display_face(nodes: Vec<f64>, tris: Vec<u32>, surface_normals: &[f64], flip: bool, is_plane: bool) -> DisplayFace {
+/// weighted facet normals. Seam copies merge only when normals agree, so a cone apex keeps its copies, and
+/// not at all without `seams`, where a copy has texture coordinates of its own.
+fn display_face(
+    nodes: Vec<f64>,
+    tris: Vec<u32>,
+    surface_normals: &[f64],
+    flip: bool,
+    is_plane: bool,
+    seams: bool,
+) -> DisplayFace {
     let n = nodes.len() / 3;
     let p = |i: u32| {
         let i = i as usize * 3;
@@ -278,7 +308,7 @@ fn display_face(nodes: Vec<f64>, tris: Vec<u32>, surface_normals: &[f64], flip: 
         }
     }
 
-    let (positions, triangles, nn) = weld(nodes, tris, nn);
+    let (positions, triangles, nn) = if seams { weld(nodes, tris, nn) } else { (nodes, tris, nn) };
     DisplayFace { positions, triangles, normals: nn.iter().flatten().copied().collect() }
 }
 
@@ -365,6 +395,7 @@ mod tests {
             indices: vec![0, 1, 2, 3, 4, 5, 0, 3, 4],
             face_ids: vec![0, 1, 1],
             normals: None,
+            uvs: None,
         };
         let near = [[0.0, 0.0, 0.0], [1e-5, 0.0, 0.0]];
         // Too far apart to be one point the mesher folded.

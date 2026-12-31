@@ -121,6 +121,7 @@ mod ground;
 mod highlight;
 mod hole_spots;
 pub mod import_colors;
+pub mod import_looks;
 pub mod inertia;
 pub mod inspecting;
 mod issues;

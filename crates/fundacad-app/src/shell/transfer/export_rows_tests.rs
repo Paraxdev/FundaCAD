@@ -18,7 +18,7 @@ fn every_format_has_one_tile() {
 #[test]
 fn a_format_asks_only_what_it_uses() {
     let rows = |f, scope: BodyScope, selected: &[&str], bodies| asks(f, &scope, &start(selected), bodies);
-    for f in [Stl, ThreeMf, ThreeMfProject, Glb] {
+    for f in [Stl, ThreeMf, ThreeMfProject, Glb, Obj] {
         assert_eq!(rows(f, BodyScope::All, &[], 1), [Ask::Quality], "{f:?}");
         assert_eq!(rows(f, BodyScope::All, &[], 2), [Ask::Quality, Ask::Files], "{f:?}");
     }
@@ -35,7 +35,7 @@ fn a_format_asks_only_what_it_uses() {
 #[test]
 fn the_fold_holds_what_the_format_takes() {
     assert_eq!(more(Stl), [More::Unit, More::Encoding, More::Facets]);
-    assert_eq!(more(ThreeMf), [More::Unit, More::Facets]);
+    assert_eq!((more(ThreeMf), more(Obj)), (vec![More::Unit, More::Facets], vec![More::Unit, More::Facets]));
     assert_eq!((more(ThreeMfProject), more(Glb)), (vec![More::Facets], vec![More::Facets]));
     assert_eq!(more(Step), []);
     assert_eq!((more(Dxf), more(Svg)), (vec![More::Tolerance], vec![More::Tolerance]));
@@ -46,7 +46,7 @@ fn the_folded_line_sums_up_its_values() {
     let of = |format| ExportSettings { format, ..Default::default() };
     assert_eq!(
         FORMATS.map(|f| more_summary(&of(f.format))),
-        ["mm, binary", "mm", "0.02 mm / 15°", "", "0.02 mm / 15°", "0.01 mm", "0.01 mm"]
+        ["mm, binary", "mm", "0.02 mm / 15°", "", "0.02 mm / 15°", "mm", "0.01 mm", "0.01 mm"]
     );
     let mut s = ExportSettings { unit: "in", binary: false, tolerance: 0.25, ..of(Stl) };
     s.pick_refinement(Refinement::Low);
@@ -62,12 +62,12 @@ fn the_fold_opens_on_a_value_the_format_uses_and_only_then() {
     let d = ExportSettings::default;
     let changed = |s: ExportSettings| FORMATS.map(|f| more_changed(&ExportSettings { format: f.format, ..s.clone() }));
     let (y, n) = (true, false);
-    assert_eq!(changed(d()), [n; 7]);
-    assert_eq!(changed(ExportSettings { unit: "cm", ..d() }), [y, y, n, n, n, n, n]);
-    assert_eq!(changed(ExportSettings { binary: false, ..d() }), [y, n, n, n, n, n, n]);
-    assert_eq!(changed(ExportSettings { refinement: Refinement::Custom, ..d() }), [y, y, y, n, y, n, n]);
-    assert_eq!(changed(ExportSettings { refinement: Refinement::High, ..d() }), [n; 7]);
-    assert_eq!(changed(ExportSettings { tolerance: 0.02, ..d() }), [n, n, n, n, n, y, y]);
+    assert_eq!(changed(d()), [n; 8]);
+    assert_eq!(changed(ExportSettings { unit: "cm", ..d() }), [y, y, n, n, n, y, n, n]);
+    assert_eq!(changed(ExportSettings { binary: false, ..d() }), [y, n, n, n, n, n, n, n]);
+    assert_eq!(changed(ExportSettings { refinement: Refinement::Custom, ..d() }), [y, y, y, n, y, y, n, n]);
+    assert_eq!(changed(ExportSettings { refinement: Refinement::High, ..d() }), [n; 8]);
+    assert_eq!(changed(ExportSettings { tolerance: 0.02, ..d() }), [n, n, n, n, n, n, y, y]);
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn the_info_line_names_the_unit_the_file_is_written_in() {
     let line = |format, unit| info(&ExportSettings { format, unit, ..Default::default() });
     for f in FORMATS.iter().map(|f| f.format) {
         let unit = match f {
-            Stl | ThreeMf => "in",
+            Stl | ThreeMf | Obj => "in",
             Glb => "m",
             _ => "mm",
         };
