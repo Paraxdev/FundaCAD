@@ -301,6 +301,18 @@ pub fn drive_of(f: &Value) -> Option<(&'static str, Option<f64>)> {
     }
 }
 
+/// Writes the least and the most the drive may read, None to take one away.
+pub fn set_limits(doc: &mut Doc, id: &str, limits: [Option<f64>; 2]) -> Result<(), String> {
+    let f = feature_mut(doc, id)?;
+    for (key, limit) in ["min", "max"].into_iter().zip(limits) {
+        match limit {
+            Some(v) => f.insert(key.into(), json!(v)),
+            None => f.shift_remove(key),
+        };
+    }
+    Ok(())
+}
+
 /// Where the build says the drive stands, the only place an unset value can start from.
 pub fn stands_at(result: &Map<String, Value>, id: &str) -> Option<f64> {
     result.get("datumMarks")?.get(id)?.get("value")?.as_f64().filter(|v| v.is_finite())

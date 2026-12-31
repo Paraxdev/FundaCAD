@@ -63,6 +63,8 @@ pub enum ChipSpec {
     Style,
     /// Split's side to keep, a press walks both, top and bottom.
     Keep,
+    /// Whether a drag of a joint or a drive stops where two parts touch, a preference the feature never holds.
+    StopAtContact,
 }
 
 const fn f(field: &'static str, label: Label, icon: Option<&'static str>) -> FieldSpec {
@@ -164,6 +166,7 @@ pub fn more_chips(ty: &str) -> &'static [ChipSpec] {
         "offsetFace" => &[ChipSpec::Total],
         "rib" | "emboss" => &[ChipSpec::Flip],
         "textOnFace" => &[ChipSpec::Align, ChipSpec::Style],
+        "joint" | "mechanism" => &[ChipSpec::StopAtContact],
         _ => &[],
     }
 }
@@ -275,6 +278,7 @@ pub fn chip_face(chip: ChipSpec, f: &Value) -> (String, bool) {
             };
             (i18n::t(word), keep != "both")
         }
+        ChipSpec::StopAtContact => (i18n::t("tool.joint.contact"), crate::viewport::contact_stop::on()),
     }
 }
 
@@ -306,6 +310,7 @@ pub fn chip_tip(chip: ChipSpec, ty: &str) -> Option<String> {
         ChipSpec::Align => Some(i18n::t("textTool.alignment")),
         ChipSpec::Style => Some(i18n::t("textTool.style")),
         ChipSpec::Keep => Some(i18n::t("field.keep")),
+        ChipSpec::StopAtContact => Some(i18n::t("tool.joint.contactTip")),
         _ => None,
     }
 }
@@ -338,7 +343,7 @@ pub fn step_value(value: f64, step: f64, by: i32) -> f64 {
 }
 
 /// The option field a press of the switch sets and its new value, None for the profile and the continuity, whose chips
-/// take their own presses, and for Total, which the host toggles.
+/// take their own presses, and for Total and StopAtContact, which the host toggles.
 pub fn chip_press(chip: ChipSpec, f: &Value) -> Option<(&'static str, Value)> {
     Some(match chip {
         ChipSpec::Symmetric => ("symmetric", json!(f.get("symmetric").and_then(Value::as_bool) != Some(true))),
@@ -350,7 +355,7 @@ pub fn chip_press(chip: ChipSpec, f: &Value) -> Option<(&'static str, Value)> {
         ChipSpec::Profile => return None,
         ChipSpec::Continuity => return None,
         ChipSpec::Copy => ("copy", json!(ty(f) != "duplicate")),
-        ChipSpec::Total => return None,
+        ChipSpec::Total | ChipSpec::StopAtContact => return None,
         ChipSpec::Hand => {
             let left = f.get("hand").and_then(Value::as_str) == Some("left");
             ("hand", json!(if left { "right" } else { "left" }))

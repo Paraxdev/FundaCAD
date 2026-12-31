@@ -297,6 +297,7 @@ impl Jobs for GeomJobs {
             "measure" => crate::measure::measure_result(req, &EngineWatch(ctx)),
             "topology" => crate::topology::topology_result(req, &EngineWatch(ctx)),
             "interference" => crate::inspect::interference_result(req, &EngineWatch(ctx)),
+            "motionRange" => crate::motion::motion_range_result(req, &EngineWatch(ctx)),
             "stress" => crate::stress::stress_result(req, &EngineWatch(ctx)),
             "printability" => crate::printcheck::op::printability_result(req, &EngineWatch(ctx)),
             "faceAxis" => crate::features::axis_push::face_axis_result(req, &EngineWatch(ctx)),

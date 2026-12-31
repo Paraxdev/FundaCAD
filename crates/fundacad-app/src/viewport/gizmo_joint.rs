@@ -21,6 +21,7 @@ pub(super) struct Handles {
     feature: String,
     grab: Option<Grab>,
     hot: Option<Part>,
+    pub(super) stops: super::contact_stop::Stops,
 }
 
 struct Grab {
@@ -45,6 +46,10 @@ pub(super) struct Frame {
 pub(super) fn frame_of((origin, dir): (DVec3, DVec3), [offset, angle]: [f64; 2]) -> Frame {
     let up = if dir.z.abs() < 0.9 { DVec3::Z } else { DVec3::X };
     Frame { at: origin + dir * offset, dir, zero: up.cross(dir).normalize(), offset, angle, only: None }
+}
+
+fn field_of(part: Part) -> &'static str {
+    joint::VALUES[usize::from(part == Part::Arc)]
 }
 
 fn dragged(part: Part, from: f64, delta: f64, per_px: f64, fine: bool) -> f64 {
@@ -91,6 +96,7 @@ impl Viewport {
         self.begin_tool(i18n::t("tool.joint"), label, id.to_string(), Vec::new(), |_| Ok(()), cx)?;
         self.mark_ambient(true);
         self.joint = Handles::default();
+        self.stops_look(cx);
         Ok(())
     }
 
@@ -164,8 +170,10 @@ impl Viewport {
         };
         let (Some(held), Some(tool)) = (held, self.tool.as_ref()) else { return false };
         let grab = Some(Grab { from, last: from, held });
-        self.joint = Handles { feature: tool.feature.clone(), grab, hot: Some(part) };
+        self.joint.feature = tool.feature.clone();
+        (self.joint.grab, self.joint.hot) = (grab, Some(part));
         self.hover = None;
+        self.stops_look(cx);
         cx.notify();
         true
     }
@@ -186,14 +194,20 @@ impl Viewport {
             Held::Arrow { root, .. } => self.mm_per_px(root),
             Held::Arc { .. } => 0.0,
         };
-        let value = dragged(held.part(), from, delta, per_px, fine);
+        let field = field_of(held.part());
+        let value = self.stopped(field, dragged(held.part(), from, delta, per_px, fine), cx);
         let Some(g) = self.joint.grab.as_mut() else { return true };
         g.held = now;
-        if g.last == value {
-            return true;
+        if g.last != value {
+            self.joint_write(field, value, cx);
         }
-        g.last = value;
-        let field = joint::VALUES[usize::from(held.part() == Part::Arc)];
+        true
+    }
+
+    pub(super) fn joint_write(&mut self, field: &'static str, value: f64, cx: &mut Context<Self>) {
+        if let Some(g) = self.joint.grab.as_mut() {
+            g.last = value;
+        }
         let written = match self.drive_frame() {
             Some(_) => self.drive_write(value, cx),
             None => self.run_edit(|r, d| ax::write(d, &r.feature, |f| ax::with_value(f, field, value)), cx),
@@ -201,19 +215,23 @@ impl Viewport {
         if let Some(Err(why)) = written {
             self.say(why, cx);
         }
-        true
     }
 
     pub(super) fn joint_release(&mut self, cx: &mut Context<Self>) -> bool {
         if self.joint.grab.take().is_none() {
             return false;
         }
+        self.stops_look(cx);
         cx.notify();
         true
     }
 
     pub(super) fn joint_held(&self) -> bool {
         self.joint.grab.is_some() && self.ours_joint()
+    }
+
+    pub(super) fn joint_held_field(&self) -> Option<&'static str> {
+        self.joint.grab.as_ref().filter(|_| self.ours_joint()).map(|g| field_of(g.held.part()))
     }
 
     pub(super) fn joint_cursor(&self) -> Option<CursorStyle> {

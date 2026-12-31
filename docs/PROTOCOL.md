@@ -482,6 +482,29 @@ is tested for overlap or for clearance: an empty `pairs` beside `unchecked` is n
 clear result. A body whose box reaches no other is never listed, it overlaps nothing
 whatever it is.
 
+### `motionRange`
+
+How far one value of a `joint` or a `mechanism` runs each way before two bodies meet. The document is not
+changed, and `min` and `max` of the step are left out of account.
+
+```jsonc
+{ "op": "motionRange", "id": "...", "document": { /* CadDocument */ },
+  "feature": "f5", "field": "angle",   // or "offset"
+  "value": 15,          // optional, where to start from, else the step's own value
+  "budget": 120,        // optional, ms after which it answers with what it has
+  "so_far": { /* the last reply */ } }   // optional, goes on from there
+```
+
+Reply:
+```jsonc
+{ "done": true, "value": 15,
+  "low":  { "at": -261.83, "end": "contact", "done": true, "a": "body2", "aName": "...", "b": "body4", "bName": "..." },
+  "high": { "at": 90, "end": "stuck", "done": true },   // "contact" | "stuck", the linkage locks | "free"
+  "movers": ["body2"], "pressed": [], "checks": 31 }    // for `so_far`, and how many positions were built
+```
+`at` is the furthest clear value found, to 0.01. Bodies that touch where the motion starts, or are in each other
+by more than 0.02 mm there, do not end it. A side with `done` false is still being looked at.
+
 ### `faceAnchor`
 
 Where a picked point sits on one face, in the terms a `textOnFace` stores: the

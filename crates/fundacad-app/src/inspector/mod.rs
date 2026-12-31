@@ -224,6 +224,15 @@ pub fn rows(doc: &Map<String, Value>, id: &str, issues: &[FeatureIssue]) -> Vec<
                 _ => {}
             }
         }
+        if ty == "mechanism" {
+            let read = |k: &str| f.get(k).and_then(Value::as_f64);
+            let value = options::drive_field(f).and_then(read);
+            (row.rule.at_least, row.rule.at_most) = match row.field.as_str() {
+                "min" => (None, value.or(read("max"))),
+                "max" => (value.or(read("min")), None),
+                _ => (read("min"), read("max")),
+            };
+        }
         out.push(Row::Number(row));
     }
     out

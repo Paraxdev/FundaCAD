@@ -544,6 +544,7 @@ impl Shell {
         let (title, feature, arm) = (s.title.clone(), s.feature.clone(), s.arm);
         let missing = v.doc().and_then(|d| s.missing(d));
         let (listed, has) = (v.target_rows(), v.holds_targets());
+        let range = v.motion_range();
         let all = || self.source.as_ref().map(|d| self.tool_rows(d, &feature, cx)).unwrap_or_default();
         let rows = beside.unwrap_or_else(all);
         let centre = rows.iter().position(super::hole_offset::ends);
@@ -579,6 +580,7 @@ impl Shell {
                 .on_click(cx.listener(|this, _, window, cx| this.centre_hole(window, cx)));
             rows.insert(i + 1, div().flex().justify_end().child(el).into_any_element());
         }
+        rows.extend(range.map(|r| self.range_section(t, &r, cx)));
         let head = div()
             .flex()
             .items_center()

@@ -11,7 +11,7 @@ use crate::i18n::{self, tr};
 use crate::tools::{self, joint, mechanism};
 
 pub(super) struct Drive {
-    feature: String,
+    pub(super) feature: String,
     pub(super) field: &'static str,
     /// Kept from the last build that had one, as a value the linkage cannot reach builds none.
     axis: (DVec3, DVec3),
@@ -82,6 +82,7 @@ impl Viewport {
         self.mark_ambient(true);
         self.joint = Handles::default();
         self.drive = Some(drive);
+        self.stops_look(cx);
         Ok(())
     }
 

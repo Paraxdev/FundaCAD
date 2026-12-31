@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use super::super::test_app::{open_shell, wait};
 use super::super::Shell;
 use crate::i18n::{self, tr};
+use crate::viewport::contact_stop::End;
 use crate::viewport::Viewport;
 
 /// Links lie in a plane that is turned and moved whole, so no axis of theirs is a world one.
@@ -674,4 +675,95 @@ fn an_expression_on_the_drive_opens_the_value_rows(app: &mut TestAppContext) {
         assert_eq!(r.rows(), ["f13"], "{row}");
     }
     assert_eq!(r.steps(), start);
+}
+
+/// The four bar with a block standing in the crank's way on one side of it.
+fn blocked() -> Value {
+    let links = four_bar(AS_MADE);
+    let mut start = with(&links, &[four_bar_step(&links, json!({"drive": "pin1"}))]);
+    let block = Link { from: polar(9.0, 112.0), to: polar(13.0, 112.0), z: 5.0 };
+    let mut more = features(&[block]);
+    for (f, id) in more.as_array_mut().unwrap().iter_mut().zip(["f14", "f15", "f16"]) {
+        f["id"] = json!(id);
+        if f["type"] == "move" {
+            f["bodies"] = json!(["body5"]);
+        }
+    }
+    start.as_array_mut().unwrap().append(more.as_array_mut().unwrap());
+    start
+}
+
+#[gpui::test]
+fn a_drag_stops_where_two_parts_touch_unless_told_not_to(app: &mut TestAppContext) {
+    let start = blocked();
+    let Some(mut r) = rig(app, start.clone(), json!({})) else { return };
+    r.built(|v| v.bodies().len() == 5);
+    r.double("step-f13");
+    r.handle();
+    r.built(|v| v.stop_ends("angle").is_some());
+    let ends = r.read(|v| v.stop_ends("angle")).unwrap();
+    let at = r.made()["angle"].as_f64().unwrap();
+    // The block is met first on its own side of the crank, which way round the picked edge decides.
+    let near = ends.iter().min_by(|a, b| (a.0 - at).abs().total_cmp(&(b.0 - at).abs())).unwrap().clone();
+    let (stop, End::Contact(a, b)) = near else { panic!("{ends:?}") };
+    assert!((20.0..62.0).contains(&(stop - at).abs()), "{at} {ends:?}");
+    let way = (stop - at).signum();
+
+    let over = |r: &mut Rig| r.read(|v| v.joint_turn(&[way * 10.0, way * 35.0, way * 75.0]));
+    let (from, stops) = over(&mut r);
+    r.drag(from, &stops);
+    assert_eq!(r.made()["angle"], json!(stop));
+    assert_eq!(r.said(), Some(tr!("tool.joint.touch", a = a.as_str(), b = b.as_str())));
+    r.drop_at(stops[2]);
+    r.keys("escape");
+    assert_eq!(r.steps(), start);
+
+    r.double("step-f13");
+    r.handle();
+    r.cx.update(|_, cx| r.v.update(cx, |v, cx| v.toggle_contact_stop(cx)));
+    let (from, stops) = over(&mut r);
+    r.drag(from, &stops);
+    let past = r.made()["angle"].as_f64().unwrap();
+    assert!((past - stop) * way > 5.0, "{past} is past {stop}");
+    r.drop_at(stops[2]);
+}
+
+#[gpui::test]
+fn the_range_becomes_the_limits_and_they_hold_the_drag(app: &mut TestAppContext) {
+    let start = blocked();
+    let Some(mut r) = rig(app, start.clone(), json!({})) else { return };
+    r.built(|v| v.bodies().len() == 5);
+    r.double("step-f13");
+    r.handle();
+    assert!(r.cx.debug_bounds("motion-range").is_some());
+    r.built(|v| v.stop_ends("angle").is_some());
+    let found = r.read(|v| v.motion_range()).unwrap().to_set();
+    assert!(r.cx.debug_bounds("range-clear").is_none());
+    r.row("range-set");
+    assert_eq!(["min", "max"].map(|k| r.made()[k].as_f64()), found);
+    assert!(r.cx.debug_bounds("range-set").is_none(), "nothing left to set");
+    let turned = r.made()["angle"].as_f64().unwrap();
+    r.keys("enter");
+    assert_eq!(r.running(), None);
+    let kept = r.made();
+    assert_eq!(kept["min"].as_f64().zip(kept["max"].as_f64()), found[0].zip(found[1]), "{kept}");
+    r.undo();
+    assert_eq!(r.steps(), start, "one undo step");
+
+    // The step's own limits hold a drag with nothing in the way too.
+    let mut limited = start.clone();
+    limited[12]["min"] = json!(turned - 20.0);
+    limited[12]["max"] = json!(turned + 20.0);
+    let mut doc = r.read(|v| v.doc().unwrap().clone());
+    doc.insert("features".into(), limited.clone());
+    r.cx.update(|_, cx| r.v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    r.built(|v| v.bodies().len() == 5);
+    r.double("step-f13");
+    r.handle();
+    let (from, stops) = r.read(|v| v.joint_turn(&[-15.0, -40.0]));
+    r.drag(from, &stops);
+    assert!((r.made()["angle"].as_f64().unwrap() - (turned - 20.0)).abs() < 1e-9, "{}", r.made());
+    r.drop_at(stops[1]);
+    r.row("range-clear");
+    assert_eq!((r.made().get("min"), r.made().get("max")), (None, None));
 }
