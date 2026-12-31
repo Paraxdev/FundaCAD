@@ -1,6 +1,7 @@
 //! The parts shown apart, a state of this view alone: the model, its export and the saved file never see it.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use glam::Vec3;
@@ -33,8 +34,8 @@ pub(super) struct Exploding {
     memo: RefCell<Option<Placed>>,
 }
 
-/// The offsets worked out last, with the scene and the settings they belong to.
-type Placed = (u64, Explode, Arc<Vec<Vec3>>);
+/// The offsets worked out last, with the scene they belong to.
+type Placed = (u64, Arc<Vec<Vec3>>);
 
 impl Viewport {
     pub fn exploded(&self) -> Option<&Explode> {
@@ -89,6 +90,7 @@ impl Viewport {
     }
 
     fn parts_moved(&mut self) {
+        self.inspect.exploding.memo.take();
         self.picking.last_ray.set(None);
         self.picking.hover_edge = None;
         self.hover = None;
@@ -120,13 +122,14 @@ impl Viewport {
     pub(super) fn apart(&self) -> Arc<Vec<Vec3>> {
         let Some(e) = self.exploded() else { return Arc::default() };
         let mut memo = self.inspect.exploding.memo.borrow_mut();
-        if let Some((_, _, at)) = memo.as_ref().filter(|(r, m, _)| *r == self.scene.revision && m == e) {
+        if let Some((_, at)) = memo.as_ref().filter(|(r, _)| *r == self.scene.revision) {
             return at.clone();
         }
-        let spread = |id: &String| e.parts.as_ref().is_none_or(|p| p.contains(id));
+        let parts: Option<HashSet<&String>> = e.parts.as_ref().map(|p| p.iter().collect());
+        let spread = |id: &String| parts.as_ref().is_none_or(|p| p.contains(id));
         let boxes: Vec<_> = self.scene.bodies.iter().map(|b| b.extent().filter(|_| spread(&b.source.id))).collect();
         let at = Arc::new(offsets(&boxes, e.way, e.distance));
-        *memo = Some((self.scene.revision, e.clone(), at.clone()));
+        *memo = Some((self.scene.revision, at.clone()));
         at
     }
 

@@ -109,6 +109,28 @@ fn the_parts_stay_apart_when_a_gizmo_move_was_still_open(app: &mut TestAppContex
 }
 
 #[gpui::test]
+fn thousands_of_selected_parts_are_spread_without_a_wait(app: &mut TestAppContext) {
+    let (v, cx) = shown(app);
+    let many: Vec<Arc<Body>> = (0..4000)
+        .map(|i| {
+            let at = Vec3::X * i as f32;
+            Arc::new(Body { id: format!("body{i}"), ..block(at, at + Vec3::ONE, "ex1") })
+        })
+        .collect();
+    let ids: Vec<String> = many.iter().map(|b| b.id.clone()).collect();
+    act(&v, cx, |v, cx| {
+        v.show(&many);
+        v.set_selection(ids.iter().map(|b| Pick::Body { body: b.clone() }).collect(), cx);
+        v.set_explode(along_x(Some(ids), 10.0), cx);
+        let start = std::time::Instant::now();
+        assert_eq!(v.apart_of(0), Vec3::X * -10.0);
+        assert!(v.selection_centre().is_some());
+        let took = start.elapsed();
+        assert!(took < std::time::Duration::from_millis(100), "{took:?}");
+    });
+}
+
+#[gpui::test]
 fn curvature_combs_go_with_their_part(app: &mut TestAppContext) {
     let (v, cx) = shown(app);
     act(&v, cx, |v, cx| {
