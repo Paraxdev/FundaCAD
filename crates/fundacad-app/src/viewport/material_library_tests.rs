@@ -6,7 +6,7 @@ use super::super::material::{self, finish_of, id_of, library, name_of, own_finis
 use super::super::material_groups::{group_of, SHIPPED};
 use super::super::material_library::{built_in, retired, shipped, RETIRED_LENS, SET, SET_KEY};
 use super::super::shader_graph::{Graph, GRAPH_KEY};
-use super::super::shader_program::{blend::Whole, drawn, patterns, tools, vectors, CODES};
+use super::super::shader_program::{blend::Whole, drawn, grain, patterns, tools, vectors, CODES};
 use super::{ASSIGN_KEY, LIBRARY_KEY};
 
 fn doc(list: Vec<Value>) -> Doc {
@@ -84,8 +84,9 @@ fn every_graph_of_a_built_in_material_is_drawn_whole() {
         assert!(linked.clone().all(|k| drawn(k)), "{id}: {:?}", linked.collect::<Vec<_>>());
         for i in 0..program.ops() {
             let code = program.0[1 + 2 * i][0];
-            let known =
-                [&CODES[..], &vectors::CODES, &tools::CODES, &patterns::CODES].iter().any(|c| c.contains(&code));
+            let known = [&CODES[..], &vectors::CODES, &tools::CODES, &patterns::CODES, &grain::CODES]
+                .iter()
+                .any(|c| c.contains(&code));
             assert!(known, "{id} emits {code}");
             assert!(wgsl.contains(&format!("case {}u", code as u32)), "{id} op {code} is not interpreted");
         }
