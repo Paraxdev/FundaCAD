@@ -768,6 +768,7 @@ impl Render for Shell {
                 }
                 .into(),
                 selection: v.selection_readout(),
+                measured: v.quick_readout(),
                 prompt: tool_chrome::said_line(v, compact, hints, prompt.is_some()),
             };
             status::readouts(t, readouts, window)

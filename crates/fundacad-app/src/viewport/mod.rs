@@ -161,6 +161,7 @@ pub mod power;
 mod profile_walk;
 mod profiles;
 mod push_faces;
+mod quick_measure;
 mod radial_drag;
 mod reach;
 pub mod refimages;
@@ -556,6 +557,7 @@ pub struct Viewport {
     tool: Option<ToolRun>,
     gizmo: gizmo::Gizmo,
     inspect: inspecting::Inspecting,
+    quick: quick_measure::Quick,
     blend: Option<blend::Blend>,
     /// The cursor is over the edge drag's handle, which lights it.
     blend_hot: bool,
@@ -684,6 +686,7 @@ impl Viewport {
             tool: None,
             gizmo: Default::default(),
             inspect: Default::default(),
+            quick: Default::default(),
             blend: None,
             blend_hot: false,
             blend_ask: None,
@@ -2174,6 +2177,7 @@ impl Render for Viewport {
         self.win.pace.began = Some(std::time::Instant::now());
         self.sync_sketch_chrome(cx);
         self.settle_lit();
+        self.quick_watch(cx);
         self.sync_touch_keyboard(window);
         if self.section_watch() {
             let id = cx.entity_id();

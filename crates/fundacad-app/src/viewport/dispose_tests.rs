@@ -253,6 +253,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         tool,
         gizmo: _,
         inspect,
+        quick: _,
         blend,
         blend_hot,
         blend_ask,

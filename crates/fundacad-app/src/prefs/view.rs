@@ -6,13 +6,13 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::direct_edit;
 use super::label_size::{self, LabelSize};
 use super::mcp::{self, Host};
 use super::navigation::{self, PivotPref, Smoothing, TwoFinger, Wheel};
 use super::render_mode::{self, RenderMode};
 use super::rotation::{self, Rotation};
 use super::units::{self, Unit};
+use super::{direct_edit, quick_measure};
 use super::{Background, SIZES};
 use crate::commands::{self, MODAL};
 use crate::diag::logfile::{self, Level as LogLevel};
@@ -537,6 +537,13 @@ impl PrefsWindow {
             cell(switch_card("edge-drag", t("prefs.edgeDrag.title"), t("prefs.edgeDrag.hint"), edit.edge_drag, |cx| {
                 direct_edit::set(cx, |d| d.edge_drag = !d.edge_drag)
             })),
+            cell(switch_card(
+                "quick-measure",
+                t("prefs.quickMeasure.title"),
+                t("prefs.quickMeasure.hint"),
+                quick_measure::on(),
+                |cx| quick_measure::set(!quick_measure::on(), cx),
+            )),
             cell(
                 PrefsCard::new("pc-scrolling", t("prefs.scrolling.title"))
                     .control(wheels)

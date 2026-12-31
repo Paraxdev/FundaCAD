@@ -7,6 +7,7 @@ mod language;
 pub mod lighter;
 pub mod mcp;
 pub mod navigation;
+pub mod quick_measure;
 pub mod radial;
 pub mod render_mode;
 pub mod rotation;
@@ -327,6 +328,7 @@ pub fn reset_toast(done: Result<std::path::PathBuf, String>) -> Toast {
 fn apply_stored() {
     navigation::apply();
     direct_edit::apply();
+    quick_measure::apply();
     crate::viewport::dwell::apply_stored();
     crate::viewport::apply_stored_fov();
     tangent().set();
