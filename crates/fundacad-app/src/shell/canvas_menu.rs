@@ -276,8 +276,8 @@ impl Shell {
         rows.push(act(&shell, i18n::t("ctx.plane.hide"), hide(Category::Planes, id)));
         if !world {
             let id = id.to_string();
-            rows.push(MenuRow::Item(MenuItem::call(i18n::t("ctx.plane.delete"), move |_, cx| {
-                let _ = shell.update(cx, |s, cx| s.delete_rows(vec![id.clone()], cx));
+            rows.push(MenuRow::Item(MenuItem::call(i18n::t("ctx.plane.delete"), move |w, cx| {
+                let _ = shell.update(cx, |s, cx| s.ask_delete_rows(vec![id.clone()], w, cx));
             })));
         }
         rows

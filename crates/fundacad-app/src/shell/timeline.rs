@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use fundacad_client::Doc;
+use fundacad_core::step_uses::maker;
 use gpui::*;
 use gpui_kit::component::input::{InputEvent, InputState};
 
@@ -365,7 +366,7 @@ pub(super) fn seeds<'b>(
     let mut makers: HashMap<&str, Vec<usize>> = HashMap::new();
     if wants_bodies {
         for (key, body) in doc.get("bodyIds").and_then(|m| m.as_object()).into_iter().flatten() {
-            let (Some(body), Some((f, _))) = (body.as_str(), key.rsplit_once(':')) else { continue };
+            let (Some(body), Some(f)) = (body.as_str(), maker(key)) else { continue };
             if let Some(&i) = at.get(f) {
                 makers.entry(body).or_default().push(i);
             }
@@ -782,7 +783,7 @@ impl Shell {
             }
             Act::RollBefore => self.roll_to(at, cx),
             Act::RollHere => self.roll_to(at + 1, cx),
-            Act::Delete => self.delete_rows(targets, cx),
+            Act::Delete => self.ask_delete_rows(targets, window, cx),
         }
         cx.notify();
     }
@@ -811,7 +812,7 @@ impl Shell {
         );
     }
 
-    /// Deletes the steps as one undo step. Never refused, as in FundaCAD 1: the status names what used them instead.
+    /// Deletes the steps as one undo step, the status naming what used them.
     pub(super) fn delete_rows(&mut self, targets: Vec<String>, cx: &mut Context<Self>) {
         if !self.end_edit_for(&targets, cx) {
             return;

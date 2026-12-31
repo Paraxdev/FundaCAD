@@ -49,7 +49,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
             let _ = shell.update(cx, |s, cx| s.drop_history_picks(cx));
             return;
         }
-        let _ = shell.update(cx, |s, cx| s.delete_faces_picked(cx) || s.delete_history_picked(cx));
+        let _ = shell.update(cx, |s, cx| s.delete_faces_picked(cx) || s.delete_history_picked(window, cx));
     });
 }
 
@@ -78,7 +78,7 @@ impl Shell {
                 self.act(items::Act::DeleteLights(None), window, cx);
             }
         } else {
-            self.delete_rows_of_items(keys, lights, cx);
+            self.ask_delete_items(keys, lights, window, cx);
         }
         if self.items.selection.keys.is_empty() {
             self.drop_history_picks(cx);
@@ -105,12 +105,12 @@ impl Shell {
         true
     }
 
-    fn delete_history_picked(&mut self, cx: &mut Context<Self>) -> bool {
+    fn delete_history_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let picked = self.picked_steps(cx);
         if picked.is_empty() || !self.view_ctl.history_shown() || self.source.is_none() || self.delete_waits(cx) {
             return false;
         }
-        self.delete_rows(picked, cx);
+        self.ask_delete_rows(picked, window, cx);
         cx.notify();
         true
     }

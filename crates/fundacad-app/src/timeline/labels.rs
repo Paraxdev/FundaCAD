@@ -172,13 +172,20 @@ pub fn deleted_line(before: &Map<String, Value>, gone: &[String], users: &[Strin
         _ => String::new(),
     };
     let head = tr!("feature.deleted", n = gone.len(), step = step);
-    let names: Vec<String> = users.iter().map(|u| name_of(before, u)).collect();
-    let users = match &names[..] {
-        [] => return head,
+    if users.is_empty() {
+        return head;
+    }
+    let users: Vec<String> = users.iter().map(|u| name_of(before, u)).collect();
+    tr!("feature.deletedUsers", head = head, users = named(&users), n = gone.len())
+}
+
+/// `names` as one list for a sentence.
+pub fn named(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
         [one] => one.clone(),
         [rest @ .., last] => tr!("pick.list.last", before = rest.join(", "), last = last.as_str()),
-    };
-    tr!("feature.deletedUsers", head = head, users = users, n = gone.len())
+    }
 }
 
 /// The line the status shows after an undo or a redo.

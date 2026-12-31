@@ -1,5 +1,6 @@
 //! The workspace: a 36px title bar over the stage, where the 3D view runs full bleed and every panel floats over it.
 
+mod ask_delete;
 mod blend_panel;
 mod body_rows;
 mod build_chip;

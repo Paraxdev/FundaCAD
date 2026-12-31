@@ -267,7 +267,7 @@ fn made_only_by(doc: &Doc, body: &str, gone: &[String]) -> bool {
         .into_iter()
         .flatten()
         .filter(|(_, b)| b.as_str() == Some(body))
-        .filter_map(|(key, _)| key.rsplit_once(':').map(|(f, _)| f))
+        .filter_map(|(key, _)| fundacad_core::step_uses::maker(key))
         .peekable();
     makers.peek().is_some() && makers.all(|f| gone.iter().any(|g| g == f))
 }

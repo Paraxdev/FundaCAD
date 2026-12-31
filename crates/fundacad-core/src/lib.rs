@@ -13,5 +13,6 @@ pub mod migrate;
 pub mod params;
 pub mod qos;
 pub mod schema;
+pub mod step_uses;
 
 pub use schema::CadDocument;
