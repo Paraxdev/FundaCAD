@@ -359,11 +359,13 @@ impl StressPanel {
         self.arrow = None;
         self.placing = None;
         if other_doc {
+            self.lit = None;
             self.forget_results();
         }
         self.loaded = saved;
         self.opened = opened;
         self.fields.clear();
+        self.sync_lit(cx);
     }
 
     /// What a run of the last document left, which holds its model.

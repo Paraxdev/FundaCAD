@@ -295,6 +295,21 @@ fn the_row_under_the_pointer_lights_its_faces_and_the_hint_names_what_is_missing
     over(cx, "stress-support-1");
     let hint = |cx: &mut VisualTestContext| cx.update(|_, cx| panel.read(cx).hint());
     assert_eq!(hint(cx), "The load has no faces yet, place it on the body or use selected faces.");
+    let setup = cx.update(|_, cx| panel.read(cx).setup.clone());
+    cx.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.loaded = Some(json!({}));
+            p.load(cx);
+        })
+    });
+    assert_eq!(lit(cx), None, "the setup an undo brings back has no faces");
+    cx.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.setup = setup;
+            p.sync_lit(cx);
+        })
+    });
+    assert!(lit(cx).is_some());
     cx.update(|_, cx| panel.update(cx, |p, cx| p.close(cx)));
     assert_eq!(lit(cx), None);
 }
