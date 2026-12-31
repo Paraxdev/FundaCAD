@@ -126,7 +126,7 @@ fn brackets_light_faces_body_after_body_and_enter_and_space_take_them() {
 }
 
 #[test]
-fn shift_turns_the_brackets_to_edges_and_planes_and_enter_on_a_plane_starts_a_sketch() {
+fn shift_turns_the_brackets_to_edges_vertices_and_planes_and_enter_on_a_plane_starts_a_sketch() {
     let mut app = TestAppContext::single();
     let Some((v, shell, cx)) = open(&mut app) else { return };
     keys(cx, "] shift-]");
@@ -134,6 +134,12 @@ fn shift_turns_the_brackets_to_edges_and_planes_and_enter_on_a_plane_starts_a_sk
     assert_eq!(cx.read(|cx| shell.read(cx).items.geo.kind()), GeomKind::Edges);
     keys(cx, "] ] enter");
     assert_eq!(picks(&shell, cx), ["e:a:1"]);
+    keys(cx, "} ]");
+    assert_eq!(lit(&shell, cx).as_deref(), Some("v:a:0"));
+    assert_eq!(said(&v, cx).as_deref(), Some("Lid: Vertex 1, X 3.5, Y -7.25, Z 1.5 mm"));
+    keys(cx, "enter");
+    assert_eq!((lit(&shell, cx).as_deref(), picks(&shell, cx).len()), (Some("v:a:0"), 1), "no tool takes it");
+    assert!(cx.read(crate::overlay::toasts)[0].starts_with("A vertex is taken by Datum Point"));
     keys(cx, "} ]");
     assert_eq!(lit(&shell, cx).as_deref(), Some("p:o:XY"));
     keys(cx, "] enter");
@@ -145,6 +151,22 @@ fn shift_turns_the_brackets_to_edges_and_planes_and_enter_on_a_plane_starts_a_sk
     assert_eq!(plane, (true, json!("XZ")));
     keys(cx, "]");
     assert_eq!(lit(&shell, cx), None, "an open sketch keeps the brackets");
+}
+
+#[test]
+fn a_tool_that_asks_for_points_steps_the_vertices_and_takes_them() {
+    let mut app = TestAppContext::single();
+    let Some((v, shell, cx)) = open(&mut app) else { return };
+    cx.update(|_, cx| crate::shell::start_tool(&v, crate::tools::tool("datum-axis").unwrap(), cx));
+    keys(cx, "] enter");
+    assert!(cx.read(|cx| v.read(cx).point_picking()));
+    keys(cx, "]");
+    assert_eq!(lit(&shell, cx).as_deref(), Some("v:a:1"), "it goes on from the vertex taken");
+    keys(cx, "enter");
+    let axis = feature(&v, cx);
+    assert_eq!(axis["type"], "datumAxis");
+    let ends = cx.read(|cx| v.read(cx).doc().unwrap()["features"][0].to_string());
+    assert!(ends.contains("start") && ends.contains("end"), "{ends}");
 }
 
 #[test]

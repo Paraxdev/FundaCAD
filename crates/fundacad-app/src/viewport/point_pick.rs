@@ -75,6 +75,12 @@ fn ring(window: &mut Window, at: Vec2, r: f32, width: f32, color: Hsla) {
     stroke(window, &pts, width, color);
 }
 
+/// The point a click takes.
+pub(super) fn mark(window: &mut Window, at: Vec2, color: Hsla) {
+    dot(window, at, 4.5, color);
+    ring(window, at, 9.0, 1.5, color);
+}
+
 impl Viewport {
     pub fn point_picking(&self) -> bool {
         self.point_pick.is_some()
@@ -154,7 +160,7 @@ impl Viewport {
         self.point_pick_show(None, cx);
     }
 
-    fn point_pick_show(&mut self, live: Option<(Spot, PointKind)>, cx: &mut Context<Self>) {
+    pub(super) fn point_pick_show(&mut self, live: Option<(Spot, PointKind)>, cx: &mut Context<Self>) {
         if let Some(pick) = self.point_pick.as_mut().filter(|p| p.live != live) {
             pick.live = live;
             cx.notify();
@@ -169,7 +175,7 @@ impl Viewport {
         }
     }
 
-    fn take_spot(&mut self, spot: Spot, cx: &mut Context<Self>) {
+    pub fn take_spot(&mut self, spot: Spot, cx: &mut Context<Self>) {
         let Some(pick) = self.point_pick.as_ref() else { return };
         let why = if pick.taken.iter().any(|s| s.at.distance(spot.at) < 1e-4) {
             Some("tool.datum.need.differentSpots")
@@ -306,8 +312,7 @@ impl Viewport {
         if let Some((p, snapped)) = live {
             if snapped {
                 dot(window, p, 6.0, bg);
-                dot(window, p, 4.5, hover);
-                ring(window, p, 9.0, 1.5, hover);
+                mark(window, p, hover);
             } else {
                 ring(window, p, 5.0, 3.5, bg);
                 ring(window, p, 5.0, 1.5, hover);

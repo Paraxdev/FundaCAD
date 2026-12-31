@@ -41,12 +41,12 @@ These keys are one way to pick, among clicking in the view and the [Geometry tab
 | Key | What it does |
 | --- | --- |
 | `]`, `[` | Step to the next or previous row and light it. The name is spoken, and nothing is selected yet. |
-| Shift+`]`, Shift+`[` | Switch what the brackets step through: Faces, Edges or Planes. |
+| Shift+`]`, Shift+`[` | Switch what the brackets step through: Faces, Edges, Vertices or Planes. |
 | Enter | Select the lit row only. On a lit plane, start a sketch. While a tool waits for a pick, give it the lit row. |
 | Space | Add or remove the lit row. While a tool waits for a pick, give it the lit row. |
 | Esc | Put the light out and clear the selection. |
 
-The brackets walk the Geometry tab's list, with its body and its filters, and wrap at the ends. The readout shows the lit row until the light goes out, with a tool waiting too, and moving the pointer over the view puts it out. A tool that is waiting for a face, edge or plane takes the brackets too, and Enter or Space then gives it the lit row, which puts the light out. What it took is spoken, and a refusal is spoken with the kinds it takes. While a sketch is open, a choice menu is up, or a tool is open that takes no rows, these keys do nothing.
+The brackets walk the Geometry tab's list, with its body and its filters, and wrap at the ends. The readout shows the lit row until the light goes out, with a tool waiting too, and moving the pointer over the view puts it out. A tool that is waiting for a face, edge or plane takes the brackets too, and Enter or Space then gives it the lit row, which puts the light out. A tool that asks for points steps the vertices, whatever the list shows. What it took is spoken, and a refusal is spoken with the kinds it takes. While a sketch is open, a choice menu is up, or a tool is open that takes no rows, these keys do nothing.
 
 They work with Single key shortcuts off, as long as focus is on the 3D view. With it on, they also work when focus is nowhere in particular, say after a click or a finished tool.
 
@@ -73,10 +73,9 @@ A tool started with nothing picked takes a row too, so you can start it first an
 
 ### What still needs a pointer
 
-1. Vertices are not listed and cannot be stepped to.
-2. A tool that is already running takes a face or an edge from the brackets or the Geometry tab's list, see [the list of what each takes](items.md#the-geometry-tab). A click in the view is still needed for a round face's tangent plane, a Stress spot, a Hole's next positions, one profile out of several for Revolve or Sweep, and the view cube's Set from face, which is on its right click menu only.
-3. Stepping follows the list. There is no step to the face next door, and no way to walk by size.
-4. The view does not turn to a stepped face, and a face behind another shows no light. Its name is still spoken and shown on the readout, and [X](#seeing-through) sees through to it.
+1. A tool that is already running takes a face or an edge from the brackets or the Geometry tab's list, see [the list of what each takes](items.md#the-geometry-tab). A click in the view is still needed for a round face's tangent plane, a Stress spot, a Hole's next positions, one profile out of several for Revolve or Sweep, and the view cube's Set from face, which is on its right click menu only.
+2. Stepping follows the list. There is no step to the face next door, and no way to walk by size.
+3. The view does not turn to a stepped face, and a face behind another shows no light. Its name is still spoken and shown on the readout, and [X](#seeing-through) sees through to it.
 
 These keys have not been tried yet with a screen reader. In browse mode a screen reader may keep the brackets for itself.
 

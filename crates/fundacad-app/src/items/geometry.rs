@@ -1,4 +1,4 @@
-//! The Geometry list: the faces, edges and planes of one body, read off its mesh on the client. The engine's
+//! The Geometry list: the faces, edges, vertices and planes of one body, read off its mesh on the client. The engine's
 //! topology reply (exact surfaces, sizes, face runs) is not asked for, so a face is flat, a cylinder or curved by its
 //! triangle normals alone.
 
@@ -16,6 +16,7 @@ pub enum GeomKind {
     #[default]
     Faces,
     Edges,
+    Vertices,
     Planes,
 }
 
@@ -24,6 +25,7 @@ impl GeomKind {
         match self {
             GeomKind::Faces => "faces",
             GeomKind::Edges => "edges",
+            GeomKind::Vertices => "vertices",
             GeomKind::Planes => "planes",
         }
     }
@@ -32,6 +34,7 @@ impl GeomKind {
         t(match self {
             GeomKind::Faces => "geometry.list.kind.faces",
             GeomKind::Edges => "geometry.list.kind.edges",
+            GeomKind::Vertices => "geometry.list.kind.vertices",
             GeomKind::Planes => "geometry.list.kind.planes",
         })
     }
@@ -44,12 +47,12 @@ impl GeomKind {
         match self {
             GeomKind::Faces => &[RowType::Flat, RowType::Cylinder, RowType::Curved],
             GeomKind::Edges => &[RowType::Straight, RowType::Round, RowType::CurvedEdge],
-            GeomKind::Planes => &[],
+            GeomKind::Vertices | GeomKind::Planes => &[],
         }
     }
 }
 
-pub const KINDS: [GeomKind; 3] = [GeomKind::Faces, GeomKind::Edges, GeomKind::Planes];
+pub const KINDS: [GeomKind; 4] = [GeomKind::Faces, GeomKind::Edges, GeomKind::Vertices, GeomKind::Planes];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowType {
@@ -150,7 +153,7 @@ fn facing_words(f: (Facing, u32)) -> String {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeomRow {
-    /// `f:<body>:<face>`, `e:<body>:<slot>`, `p:o:<plane>` or `p:<feature>`.
+    /// `f:<body>:<face>`, `e:<body>:<slot>`, `v:<body>:<n>`, `p:o:<plane>` or `p:<feature>`.
     pub key: String,
     pub kind: GeomKind,
     pub index: usize,
@@ -372,6 +375,56 @@ pub fn edge_rows(body: &Body) -> Vec<GeomRow> {
                 row_type: Some(row_type),
                 facing: None,
             }
+        })
+        .collect()
+}
+
+/// A corner of a body, the start or the `last` point of its edge `edge`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vertex {
+    pub at: Vec3,
+    pub edge: usize,
+    pub last: bool,
+}
+
+/// Ends of edges this close are one vertex.
+const VERTEX_TOL_MM: f32 = 1e-3;
+
+/// Where edges end, each place once in the order of the edges. A closed edge has a seam and no vertex.
+pub fn vertices(lines: &[Vec<Vec3>]) -> Vec<Vertex> {
+    let cell = |p: Vec3| (p / VERTEX_TOL_MM).round().as_i64vec3();
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<Vertex> = Vec::new();
+    for (edge, line) in lines.iter().enumerate() {
+        let (Some(&a), Some(&b)) = (line.first(), line.last()) else { continue };
+        if a.distance(b) <= VERTEX_TOL_MM {
+            continue;
+        }
+        for (at, last) in [(a, false), (b, true)] {
+            // Rounding error can put one corner in two neighboring cells.
+            let near = [-0.25, 0.25].map(|d| at + Vec3::splat(d * VERTEX_TOL_MM));
+            if !near.iter().any(|p| seen.contains(&cell(*p))) {
+                out.push(Vertex { at, edge, last });
+            }
+            seen.extend(near.map(cell));
+        }
+    }
+    out
+}
+
+pub fn vertex_rows(body: &Body) -> Vec<GeomRow> {
+    let c = |v: f32| format!("{}", (v * 100.0).round() / 100.0 + 0.0);
+    vertices(&edge_polylines(body))
+        .iter()
+        .enumerate()
+        .map(|(i, v)| GeomRow {
+            key: format!("v:{}:{i}", body.id),
+            kind: GeomKind::Vertices,
+            index: i,
+            label: tr!("pick.name.vertex", n = i + 1),
+            hint: format!("X {}, Y {}, Z {} mm", c(v.at.x), c(v.at.y), c(v.at.z)),
+            row_type: None,
+            facing: None,
         })
         .collect()
 }

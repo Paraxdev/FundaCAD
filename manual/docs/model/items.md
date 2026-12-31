@@ -32,13 +32,14 @@ Clicking an element selects every body inside it, and its eye hides or shows the
 
 ## The Geometry tab
 
-The Geometry tab, beside Items, lists the faces, edges and planes of a body in words. It is one way to find and pick them, clicking in the view is another, and both make the same selection. Browse Faces and Edges, in the Edit menu and the command palette, opens the tab and puts focus on the list.
+The Geometry tab, beside Items, lists the faces, edges, vertices and planes of a body in words. It is one way to find and pick them, clicking in the view is another, and both make the same selection. Browse Faces and Edges, in the Edit menu and the command palette, opens the tab and puts focus on the list.
 
 | Row | Beside it |
 | --- | --- |
 | Flat face 4 | 60 by 40 mm, facing up, Extrude 1 |
 | Hole 7 | diameter 10 mm, 20 mm long, Hole 1 |
 | Straight edge 11 | 40 mm, faces 4 and 7 |
+| Vertex 3 | X 30, Y 20, Z 0 mm |
 | XY plane | origin |
 
 The number is the row's place on its body, and it can change after a build. The list also holds faces and edges a click cannot reach because something is in front of them. Hidden bodies, and edges hidden by the tangent edge setting, are left out.
@@ -46,8 +47,8 @@ The number is the row's place on its body, and it can change after a build. The 
 ### What it lists
 
 1. Body picks the body to list. It follows the selection, and changing it leaves the selection alone.
-2. Faces, Edges and Planes pick the list. Planes holds the origin planes and your datum planes.
-3. Type and Facing narrow the list. Edges have no facing, and planes have only Facing.
+2. Faces, Edges, Vertices and Planes pick the list. A vertex is where edges end, and Datum Point, Datum Axis and Plane, 3 Pts take it from its row. Planes holds the origin planes and your datum planes.
+3. Type and Facing narrow the list. Edges have no facing, planes have only Facing, and vertices have neither.
 4. Size at least compares a flat face's long side, the diameter of a cylinder, sphere or torus, an edge's length, and for any other face the square root of its area.
 5. Clear filters appears when nothing matches.
 
@@ -79,7 +80,7 @@ Delete and Backspace do nothing here, so a key press in the list never removes a
 8. Measure and a mechanism joint: faces and edges.
 9. Stress, Click faces: faces.
 10. Editing a feature's faces, edges or bodies: rows from the lists, a second row of the same takes it out.
-11. Points for a datum plane, point or axis: a datum point row.
+11. Points for a datum plane, point or axis: a vertex row or a datum point row.
 
 A row the tool cannot use is refused aloud, and the pick keeps waiting.
 
