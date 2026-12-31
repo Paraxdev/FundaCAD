@@ -129,8 +129,10 @@ impl Default for BodyDesc {
 impl BodyDesc {
     /// The ray mask the shader culls by: RAY_CAMERA, RAY_SHADOW, RAY_GLASS or RAY_NO_SHADOW, and RAY_BOUNCE.
     pub fn ray_mask(&self) -> u32 {
-        let glass =
-            self.materials.iter().any(|m| m.transmission.unwrap_or(0.0) * (1.0 - m.metalness.unwrap_or(0.0)) > 0.0);
+        let clear = |m: &PageMaterial| {
+            m.opacity.unwrap_or(1.0) < 1.0 || m.transmission.unwrap_or(0.0) * (1.0 - m.metalness.unwrap_or(0.0)) > 0.0
+        };
+        let glass = self.materials.iter().any(clear);
         RAY_BOUNCE
             | if self.camera { RAY_CAMERA } else { 0 }
             | match (self.cast_shadow, glass) {

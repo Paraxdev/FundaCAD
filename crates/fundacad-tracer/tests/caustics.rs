@@ -65,18 +65,7 @@ fn render(t: &mut Tracer, ball: PageMaterial, caustics: bool) -> Vec<[f32; 3]> {
         sky_bottom: [0.02; 3],
         ..Look::default()
     });
-    let bodies = vec![
-        common::place("ball", "ball.1", 1.0, [0.0, 0.0, 1.0], ball),
-        common::place("floor", "floor.1", 1.0, [0.0; 3], common::matte([0.7; 3])),
-    ];
-    for key in t.set_bodies(bodies) {
-        let mesh = if key.starts_with("ball") { common::sphere(1.0, 96, 48) } else { common::floor(20.0) };
-        t.add_mesh(&key, mesh);
-    }
-    t.apply();
-    t.render_samples(SPP);
-    assert_eq!(t.samples(), SPP, "{:?}", t.fault());
-    let img = t.read_hdr();
+    let img = trace(t, ball);
     if let Ok(dir) = std::env::var("TRACER_DUMP") {
         let px: Vec<u8> = img
             .iter()
@@ -89,6 +78,22 @@ fn render(t: &mut Tracer, ball: PageMaterial, caustics: bool) -> Vec<[f32; 3]> {
         std::fs::write(name, fundacad_tracer::encode_png(W, H, &px).unwrap()).unwrap();
     }
     img
+}
+
+/// The ball over the floor under the look the tracer has.
+fn trace(t: &mut Tracer, ball: PageMaterial) -> Vec<[f32; 3]> {
+    let bodies = vec![
+        common::place("ball", "ball.1", 1.0, [0.0, 0.0, 1.0], ball),
+        common::place("floor", "floor.1", 1.0, [0.0; 3], common::matte([0.7; 3])),
+    ];
+    for key in t.set_bodies(bodies) {
+        let mesh = if key.starts_with("ball") { common::sphere(1.0, 96, 48) } else { common::floor(20.0) };
+        t.add_mesh(&key, mesh);
+    }
+    t.apply();
+    t.render_samples(SPP);
+    assert_eq!(t.samples(), SPP, "{:?}", t.fault());
+    t.read_hdr()
 }
 
 /// The mean colour within `r` pixels of a world point, and the brightest luminance there.
@@ -183,4 +188,29 @@ fn a_view_tracing_beside_a_picture_leaves_the_picture_its_photons() {
     let (want, got) = (bright(&alone, K, SPOT), bright(&beside, K, SPOT));
     println!("{:?}: {slices} slices, {want} alone, {got} beside the view", t.path());
     assert!((got - want).abs() < 0.05 * want, "{want} alone, {got} beside the view");
+}
+
+/// Light samples and bounces have to agree on what a body with an opacity lets through, whatever the light.
+#[test]
+fn a_see_through_body_dims_the_light_behind_it_by_its_opacity() {
+    let Some(mut t) = tracer() else { return };
+    let ghost = |opacity: f32| PageMaterial { opacity: Some(opacity), ..common::matte([0.0; 3]) };
+    let look = |sun: f32, sky: f32| Look {
+        sun_dir: [1.0, 0.0, 1.0],
+        sun_color: [sun; 3],
+        sky_top: [sky; 3],
+        sky_bottom: [sky; 3],
+        ..Look::default()
+    };
+    render(&mut t, ghost(1.0), true);
+    for (name, look) in [("sun", look(2.0, 0.0)), ("sky", look(0.0, 0.5))] {
+        t.set_look(look);
+        let mut at = |opacity| around(&trace(&mut t, ghost(opacity)), SPOT, 4).0[1];
+        let (open, solid, half) = (at(0.0), at(1.0), at(0.25));
+        let want = solid + (open - solid) * 0.75 * 0.75;
+        println!("{name}: open {open}, solid {solid}, a quarter {half}, wanted about {want}");
+        let clear = around(&trace(&mut t, ghost(0.0)), LIT, 4).0[1];
+        assert!((open - clear).abs() < 0.05 * clear, "{name}: nothing is there, {open} beside {clear}");
+        assert!((half - want).abs() < 0.08 * open, "{name}: {half}, wanted {want}");
+    }
 }

@@ -184,3 +184,13 @@ fn glass_casting_shadows_leaves_the_opaque_shadow_mask_for_its_own() {
     assert_eq!(off.ray_mask() & (RAY_SHADOW | RAY_GLASS | RAY_NO_SHADOW), RAY_NO_SHADOW);
     assert!(glass.ray_mask() <= 0xff, "the TLAS mask is 8 bits");
 }
+
+#[test]
+fn a_body_with_an_opacity_lets_light_samples_look_past_it() {
+    let of = |opacity| BodyDesc {
+        materials: vec![PageMaterial { opacity: Some(opacity), ..Default::default() }],
+        ..BodyDesc::default()
+    };
+    assert_eq!(of(0.25).ray_mask() & (RAY_SHADOW | RAY_GLASS), RAY_GLASS);
+    assert_eq!(of(1.0).ray_mask() & (RAY_SHADOW | RAY_GLASS), RAY_SHADOW);
+}
