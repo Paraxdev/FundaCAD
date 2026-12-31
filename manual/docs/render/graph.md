@@ -73,7 +73,18 @@ To bend a wave into marble, add a scaled noise to the position with Vector math 
 3. Set the pores. Oak and ash carry them in the pale part of a ring, walnut and beech all over it.
 4. Turn up Knots for rustic pine and fir.
 
-**Wood strands** lays flat pieces of wood over each other, for OSB and particle board.
+**Wood strands** lays flat pieces of wood over each other, for OSB and particle board. Bamboo and plywood in the library read their strips and plies from a script.
+
+## Write a pattern as a script
+
+The Script node runs a pattern written in Open Shading Language. Bamboo, Birch plywood, Denim and Leather in the library carry one, open them to see how.
+
+1. Add a Script node and click its script row.
+2. Pick one of the patterns under Start from a pattern, open an .osl file, or write your own.
+3. Press Apply. The node gets the inputs and outputs the script names.
+4. Wire its outputs like those of any other node.
+
+A line the script fails on is underlined, with the reason below the text. The script is kept in the material, so it goes along when you export it.
 
 ## Mix two materials
 

@@ -17,6 +17,8 @@ pub enum Global {
     I,
     /// The place laid out flat on the surface, in the same units, the third 0.
     Uv,
+    /// How wide a piece of the surface one sample stands for, in the same units.
+    Foot,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -157,6 +159,8 @@ pub struct Builder {
     whole: Vec<bool>,
     /// The least and the most any of the three can be, by which a loop's end or a branch is known early.
     span: Vec<Span>,
+    /// How much each value changes over one sample, where it was asked for.
+    wide: HashMap<V, V>,
 }
 
 type Span = [f32; 2];
@@ -256,7 +260,7 @@ impl Builder {
         }
         let even = match s {
             Step::Const(k) => all(k, k[0]),
-            Step::Weigh(..) | Step::Noise(..) => true,
+            Step::Weigh(..) | Step::Noise(..) | Step::Global(Global::Foot) => true,
             Step::Global(_) | Step::Input(_) | Step::Join(..) | Step::Hash(..) => false,
             Step::Two(Two::Cross, ..) | Step::One(One::Unit, _) => false,
             Step::Scale(a, _, k) => self.even[a] && all(k, k[0]),
@@ -298,6 +302,7 @@ impl Builder {
         match *s {
             Step::Const(k) => hull(k),
             Step::Global(Global::N | Global::I) => [-1.0, 1.0],
+            Step::Global(Global::Foot) => [0.0, f32::INFINITY],
             Step::Global(_) | Step::Input(_) => ANY,
             Step::One(o, a) => match o {
                 One::Sign | One::Sin | One::Cos | One::Unit => [-1.0, 1.0],
@@ -337,6 +342,46 @@ impl Builder {
             Step::Mix(..) => ANY,
             Step::Pick(a, b, _) => hull([a, b].into_iter().flat_map(of)),
             Step::Noise(..) | Step::Hash(_) => [0.0, 1.0],
+        }
+    }
+
+    /// How much `v` changes over the width of one sample, at most: what is flat on the surface gives 0.
+    pub fn wide(&mut self, v: V) -> V {
+        let mut todo = vec![v];
+        while let Some(&v) = todo.last() {
+            let first = todo.len();
+            if !self.wide.contains_key(&v) {
+                todo.extend(self.steps[v].reads().filter(|r| !self.wide.contains_key(r)));
+                if todo.len() == first {
+                    let w = self.widened(self.steps[v]);
+                    self.wide.insert(v, w);
+                }
+            }
+            if todo.len() == first {
+                todo.pop();
+            }
+        }
+        self.wide[&v]
+    }
+
+    /// [`Builder::wide`] of a step whose own values are worked out.
+    fn widened(&mut self, step: Step) -> V {
+        let w: Vec<V> = step.reads().map(|r| self.wide[&r]).collect();
+        match step {
+            Step::Global(Global::P | Global::Uv) => self.global(Global::Foot),
+            Step::Const(_) | Step::Global(_) | Step::Input(_) | Step::Hash(_) => self.num(0.0),
+            Step::One(One::Floor | One::Ceil | One::Round | One::Trunc | One::Sign, _) => self.num(0.0),
+            Step::Two(Two::Less | Two::Same, ..) => self.num(0.0),
+            Step::Scale(_, by, _) => self.scale(w[0], by.abs(), [0.0; 3]),
+            Step::Weigh(_, k) => self.weigh(w[0], k.map(f32::abs)),
+            Step::Join(..) => self.join(w[0], w[1], w[2]),
+            Step::Two(Two::Mul, a, b) => {
+                let (a, b) = (self.one(One::Abs, a), self.one(One::Abs, b));
+                let (x, y) = (self.two(Two::Mul, a, w[1]), self.two(Two::Mul, b, w[0]));
+                self.two(Two::Add, x, y)
+            }
+            Step::Two(Two::Add | Two::Sub, ..) => self.two(Two::Add, w[0], w[1]),
+            _ => w.into_iter().reduce(|a, b| self.two(Two::Max, a, b)).unwrap_or_else(|| self.num(0.0)),
         }
     }
 

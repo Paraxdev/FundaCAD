@@ -1,0 +1,73 @@
+// A bamboo board: strips glued side by side and in layers, each with a tone of its own and a node across it every so
+// often. The bundles of fiber are dark dots where a strip is cut across and long lines where it is cut along.
+// Sizes are in mm with one unit of the script set to 1 mm. Wire the size of the Body node into Size of the part and
+// the strips run along the longest side.
+shader Bamboo(
+    vector size = vector(200, 80, 15) [[ string label = "Size of the part" ]],
+    float strip = 20 [[ string label = "Strip width", float min = 2, float max = 100 ]],
+    float layer = 5 [[ string label = "Layer height", float min = 0.5, float max = 50 ]],
+    float every = 230 [[ string label = "Between nodes", float min = 10, float max = 600 ]],
+    float bundles = 0.6 [[ string label = "Fiber bundles", float min = 0, float max = 1 ]],
+    color light = color(0.72, 0.5, 0.22),
+    color dark = color(0.4, 0.23, 0.08),
+    output color Color = 0,
+    output float height = 0)
+{
+    // Turn the place, so that q[2] runs along the strips, q[0] across them and q[1] through the layers.
+    point q = P;
+    vector s = size;
+    if (s[0] >= s[1] && s[0] >= s[2]) {
+        q = point(P[1], P[2], P[0]);
+        s = vector(size[1], size[2], size[0]);
+    } else if (s[1] >= s[2]) {
+        q = point(P[2], P[0], P[1]);
+        s = vector(size[2], size[0], size[1]);
+    }
+    if (s[0] < s[1])
+        q = point(q[1], q[0], q[2]);
+
+    // How many mm one sample covers. What is finer than that is faded out below, or it would flicker.
+    float seen = filterwidth(P[0]);
+
+    // The strip this place lies in, every second layer set off by half a strip, and three numbers only it has.
+    float up = q[1] / layer + 0.5;
+    float row = floor(up);
+    float across = q[0] / strip + 0.5 * mod(row, 2);
+    float which = floor(across);
+    vector own = cellnoise(point(which, row, 7));
+
+    // How far the closest glue line is.
+    float fx = across - which, fy = up - row;
+    float edge = min(min(fx, 1 - fx) * strip, min(fy, 1 - fy) * layer);
+    float glue = 1 - smoothstep(0.03, 0.12 + seen, edge);
+    // From far off the strips melt into one tone.
+    float melt = smoothstep(0.3, 0.8, seen / layer);
+    glue = mix(glue, 0.05, melt);
+    float tone = mix(own[1], 0.5, melt);
+
+    // The nodes: a dark line with a pale swelling around it.
+    float z = q[2] / every + own[0];
+    float along = (z - floor(z + 0.5)) * every + 1.6 * (noise(0.25 * q + 40 * own) - 0.5);
+    float swell = exp(-along * along / 7);
+    float line = exp(-along * along / 0.35) * (1 - melt);
+
+    // The bundles, one in most cells of a grid across the strip, closer together toward the outside of the stem.
+    float cell = 1.15;
+    float gx = q[0] / cell + 0.7 * noise(point(0.3 * q[0], 0.3 * q[1], 0.02 * q[2])) + 9 * own[1];
+    float gy = q[1] / cell + 0.7 * noise(point(0.3 * q[1], 0.3 * q[0], 0.02 * q[2] + 5)) + 9 * own[2];
+    vector r = cellnoise(point(floor(gx), floor(gy), 3));
+    float far = hypot(gx - floor(gx) - 0.3 - 0.4 * r[0], gy - floor(gy) - 0.3 - 0.4 * r[1]);
+    float wide = 0.12 + 0.12 * r[2], soft = max(seen / cell, 0.08);
+    float there = r[2] < bundles * mix(0.6, 1.2, fy);
+    float bundle = there * (1 - smoothstep(wide - soft, wide + soft, far));
+    bundle = mix(bundle, 0.09 * bundles, smoothstep(0.25, 0.7, seen / cell)) * (1 - 0.7 * swell);
+
+    // Fibers a third of a mm wide and a few cm long.
+    float fiber = noise(point(3 * q[0], 3 * q[1], 0.04 * q[2]) + 50 * own) - 0.5;
+    fiber *= 1 - smoothstep(0.1, 0.4, seen);
+
+    Color = mix(light, dark, clamp(0.06 + 0.3 * tone + 0.3 * fiber, 0, 1));
+    Color = mix(Color, dark, clamp(0.75 * bundle + 0.65 * line, 0, 1)) * (1 + 0.08 * (swell - line));
+    Color = mix(Color, 0.45 * dark, 0.7 * glue);
+    height = 0.7 + 0.2 * swell - 0.25 * line - 0.12 * bundle - 0.4 * glue;
+}

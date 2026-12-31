@@ -1,11 +1,11 @@
 use gpui::TestAppContext;
 use serde_json::json;
 
-use super::{line_span, now, row, said, text_of, with_ext, Writer};
+use super::{line_span, now, pattern, put, row, said, text_of, with_ext, Writer};
 use crate::i18n::t as t_;
 use crate::shell::render_dock::shader_editor::pointer_tests::{rig, Rig, MATERIAL};
 use crate::viewport::shader_graph::Edit;
-use crate::viewport::shader_program::script::{CODE, STARTER};
+use crate::viewport::shader_program::script::{CODE, STARTER, UNIT, UNIT_MM};
 
 const RED: &str = "shader Red(output color c = 0) { c = color(1, 0, 0); }";
 
@@ -171,4 +171,27 @@ fn a_broken_script_warns_on_its_row(app: &mut TestAppContext) {
     let shown = row(&g, g.node(&id).unwrap());
     assert!(shown.warns && shown.note.unwrap() != t_("shader.script.edit"));
     r.cx.update(|_, cx| assert!(cx.try_global::<Writer>().is_none_or(|w| w.0.is_none())));
+}
+
+#[gpui::test]
+fn a_pattern_that_is_picked_brings_its_unit_along(app: &mut TestAppContext) {
+    let Some((mut r, id)) = with_script(app) else { return };
+    let before = r.doc();
+    r.write(&id);
+    assert!(r.cx.debug_bounds("script-pattern").is_some(), "the patterns are offered");
+    for (name, _) in fundacad_osl::PATTERNS {
+        let label = t_(&format!("shader.script.pattern.{name}"));
+        assert!(!label.starts_with("shader."), "{name}");
+        r.cx.update(|window, cx| put(pattern(name).unwrap(), Some(1.0), window, cx));
+        r.redraw();
+        assert!(r.cx.update(|_, cx| now(cx).unwrap().read.is_ok()), "{name} reads");
+    }
+    r.keys("ctrl-enter");
+    let last = fundacad_osl::PATTERNS.last().unwrap().0;
+    assert_eq!(r.code(&id), pattern(last).unwrap());
+    let g = r.graph();
+    assert_eq!(g.node(&id).unwrap().number(UNIT, UNIT_MM), 1.0);
+    assert!(crate::viewport::shader_program::report(&g).undrawn.is_empty());
+    r.undo();
+    assert_eq!(r.doc(), before, "one step");
 }
