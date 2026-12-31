@@ -246,6 +246,26 @@ pub struct Files {
     left_out: bool,
     /// Steps of the document that are not built here, as the title bar counts them.
     missing: usize,
+    /// Open while a save is on its way to the disk.
+    writing: Option<async_channel::Receiver<()>>,
+}
+
+/// A save to be made off the UI thread.
+struct Write {
+    path: PathBuf,
+    doc: Doc,
+    blob_dir: Option<PathBuf>,
+    carried: Vec<(Carried, PathBuf)>,
+    /// The viewport's count of opened documents, another one takes nothing over from this save.
+    opened: u64,
+}
+
+impl Write {
+    fn run(&self) -> Result<Option<crate::home::thumbs::Stamp>, String> {
+        let binary = is_binary_doc_path(&self.path);
+        write_as(&self.path, binary, &self.doc, self.blob_dir.as_deref(), &self.carried)?;
+        Ok(crate::home::thumbs::stamp(&self.path))
+    }
 }
 
 impl Files {
@@ -270,6 +290,7 @@ impl Files {
             copy_name: None,
             left_out: false,
             missing: 0,
+            writing: None,
         }
     }
 
@@ -290,8 +311,13 @@ impl Files {
         self.is_at(path).then(|| self.viewport.read(cx).doc().map(crate::home::versions::live_summary)).flatten()
     }
 
+    /// There is work that is not on disk, or not yet.
     pub fn dirty(&self) -> bool {
-        self.dirty
+        self.dirty || self.writing()
+    }
+
+    fn writing(&self) -> bool {
+        self.writing.as_ref().is_some_and(|w| !w.is_closed())
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -355,7 +381,12 @@ impl Files {
     /// The document shown now is the one on disk at `path`.
     fn mark_saved(&mut self, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         self.viewport.update(cx, |v, _| v.faces_saved());
-        self.saved = self.viewport.read(cx).doc_for_save().map(|d| d.into_owned());
+        let saved = self.viewport.read(cx).doc_for_save().map(|d| d.into_owned());
+        self.now_on_disk(path, saved, window, cx);
+    }
+
+    fn now_on_disk(&mut self, path: Option<PathBuf>, saved: Option<Doc>, window: &mut Window, cx: &mut Context<Self>) {
+        self.saved = saved;
         self.path = path;
         self.checked = None;
         self.unpictured = None;
@@ -520,28 +551,56 @@ impl Files {
         opened(true, cx);
     }
 
-    fn write_now(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn start_write(&mut self, path: PathBuf, cx: &mut Context<Self>) -> Option<(Write, async_channel::Sender<()>)> {
         let viewport = self.viewport.read(cx);
-        let Some(doc) = viewport.doc_for_save() else {
+        let Some(doc) = viewport.doc_for_save().map(|d| d.into_owned()) else {
             overlay::toast(cx, Toast::warning(t(NOT_SAVABLE)));
-            return false;
+            return None;
         };
-        let binary = is_binary_doc_path(&path);
-        let carried = viewport.read_beside().map_or(&[][..], |r| &r.carried);
-        let left_out = !binary && !carried.is_empty();
-        match write_as(&path, binary, &doc, viewport.blob_dir(), carried) {
-            Ok(()) => {
-                recent::note(cx, &path);
-                self.take_picture(path.clone(), crate::home::thumbs::stamp(&path), cx);
-                self.mark_saved(Some(path), window, cx);
-                self.left_out = left_out;
-                true
-            }
+        let write = Write {
+            path,
+            doc,
+            blob_dir: viewport.blob_dir().map(Path::to_path_buf),
+            carried: viewport.read_beside().map(|r| r.carried.clone()).unwrap_or_default(),
+            opened: viewport.opened(),
+        };
+        let (ends, writing) = async_channel::bounded(1);
+        self.writing = Some(writing);
+        Some((write, ends))
+    }
+
+    /// Takes over what a save wrote, which the document may have been edited past by now.
+    fn end_write(
+        &mut self,
+        write: Write,
+        wrote: Result<Option<crate::home::thumbs::Stamp>, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.writing = None;
+        cx.notify();
+        let Write { path, doc, carried, opened, .. } = write;
+        let taken = match wrote {
+            Ok(taken) => taken,
             Err(e) => {
                 overlay::toast(cx, Toast::error(tr!("files.saveFailed", path = path.display().to_string(), error = e)));
-                false
+                return false;
             }
+        };
+        recent::note(cx, &path);
+        if self.viewport.read(cx).opened() != opened {
+            return true;
         }
+        self.viewport.update(cx, |v, _| {
+            if v.doc_for_save().is_some_and(|d| *d == doc) {
+                v.faces_saved();
+            }
+        });
+        self.take_picture(path.clone(), taken, cx);
+        let left_out = !is_binary_doc_path(&path) && !carried.is_empty();
+        self.now_on_disk(Some(path), Some(doc), window, cx);
+        self.left_out = left_out;
+        true
     }
 }
 
@@ -577,7 +636,31 @@ fn opened(done: bool, cx: &mut App) {
     }
 }
 
+/// Waits for a save on its way to the disk, which reads the geometry of the document that is open now.
+async fn written(files: &Entity<Files>, cx: &mut AsyncWindowContext) {
+    while let Ok(Some(writing)) = cx.update(|_, cx| files.read(cx).writing.clone().filter(|w| !w.is_closed())) {
+        let _ = writing.recv().await;
+    }
+}
+
+async fn write_now(files: &Entity<Files>, path: PathBuf, cx: &mut AsyncWindowContext) -> bool {
+    written(files, cx).await;
+    let Ok(Some((write, ends))) = cx.update(|_, cx| files.update(cx, |f, cx| f.start_write(path, cx))) else {
+        return false;
+    };
+    let (write, wrote) = cx
+        .background_spawn(async move {
+            let wrote = write.run();
+            (write, wrote)
+        })
+        .await;
+    let ok = cx.update(|window, cx| files.update(cx, |f, cx| f.end_write(write, wrote, window, cx)));
+    drop(ends);
+    ok.unwrap_or(false)
+}
+
 async fn may_discard(files: &Entity<Files>, question: String, cx: &mut AsyncWindowContext) -> bool {
+    written(files, cx).await;
     let dirty = cx.update(|_, cx| files.read(cx).dirty).unwrap_or(false);
     ask_discard(dirty, question, Some(files), cx).await
 }
@@ -855,7 +938,7 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
             Leave::Stay => return false,
         }
     };
-    cx.update(|window, cx| files.update(cx, |f, cx| f.write_now(target, window, cx))).unwrap_or(false)
+    write_now(files, target, cx).await
 }
 
 pub fn save(files: Entity<Files>, as_new: bool, window: &mut Window, cx: &mut App) {
@@ -885,7 +968,7 @@ pub(crate) async fn ask_close(question: String, cx: &mut AsyncWindowContext) -> 
 /// Asks to save before the window closes with unsaved changes. Returns whether it may close now.
 pub fn should_close(files: &Entity<Files>, window: &mut Window, cx: &mut App) -> bool {
     let f = files.read(cx);
-    if f.closing || !f.dirty {
+    if f.closing || !f.dirty() {
         crate::recovery::give_up(cx);
         return true;
     }
@@ -893,12 +976,20 @@ pub fn should_close(files: &Entity<Files>, window: &mut Window, cx: &mut App) ->
     if f.close_asked {
         return false;
     }
-    let question = tr!("unsaved.beforeClose", name = f.name().to_string());
     files.update(cx, |f, _| f.close_asked = true);
     let files = files.clone();
     window
         .spawn(cx, async move |cx| {
-            let answer = ask_close(question, cx).await;
+            written(&files, cx).await;
+            let asks = cx.update(|_, cx| {
+                let f = files.read(cx);
+                f.dirty.then(|| tr!("unsaved.beforeClose", name = f.name().to_string()))
+            });
+            let answer = match asks {
+                Ok(Some(question)) => ask_close(question, cx).await,
+                Ok(None) => Close::Discard,
+                Err(_) => Close::Stay,
+            };
             let _ = cx.update(|_, cx| files.update(cx, |f, _| f.close_asked = false));
             let go = match answer {
                 Close::Save => save_async(&files, false, cx).await,
