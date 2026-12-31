@@ -4903,7 +4903,7 @@
   "plugins.sandbox.asks": "Elle vous demande votre accord avant de contacter une adresse ou de lancer un programme pour la première fois.",
   "plugins.ask.network": "Autoriser « {name} » à se connecter à {host} ? Elle pourra y envoyer et en recevoir des données jusqu'à ce que vous retiriez cet accord dans Préférences, Extensions.",
   "plugins.ask.local": "Autoriser « {name} » à se connecter à {host} sur votre réseau local ? Elle pourra y envoyer et en recevoir des données jusqu'à ce que vous retiriez cet accord dans Préférences, Extensions.",
-  "plugins.ask.program": "Autoriser « {name} » à lancer {program} ? Le programme s'exécute avec un accès complet à votre ordinateur, et « {name} » pourra le relancer jusqu'à ce que vous retiriez cet accord dans Préférences, Extensions.",
+  "plugins.ask.program": "Autoriser « {name} » à lancer {program} ? Il s'exécute avec un accès complet à votre ordinateur, et vous pouvez retirer cet accord dans Préférences, Extensions.",
   "plugins.ask.key": "« {name} » demande la clé « {key} ». Elle est conservée dans le trousseau de cet ordinateur, envoyée uniquement à {origin} et jamais montrée à l'extension.",
   "plugins.ask.allow": "Autoriser",
   "plugins.ask.refuse": "Ne pas autoriser",

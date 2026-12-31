@@ -4903,7 +4903,7 @@
   "plugins.sandbox.asks": "Le pregunta antes de conectarse por primera vez a una dirección o iniciar un programa.",
   "plugins.ask.network": "¿Permitir que «{name}» se conecte a {host}? Podrá enviar y recibir datos allí hasta que lo retire en Preferencias, Complementos.",
   "plugins.ask.local": "¿Permitir que «{name}» se conecte a {host} en su red local? Podrá enviar y recibir datos allí hasta que lo retire en Preferencias, Complementos.",
-  "plugins.ask.program": "¿Permitir que «{name}» inicie {program}? El programa se ejecuta con acceso completo a su equipo y «{name}» podrá volver a iniciarlo hasta que lo retire en Preferencias, Complementos.",
+  "plugins.ask.program": "¿Permitir que «{name}» inicie {program}? Se ejecuta con acceso completo a su equipo, y puede retirar el permiso en Preferencias, Complementos.",
   "plugins.ask.key": "«{name}» pide la clave «{key}». Se guarda en el llavero de este equipo, se envía solo a {origin} y nunca se muestra al complemento.",
   "plugins.ask.allow": "Permitir",
   "plugins.ask.refuse": "No permitir",

@@ -4903,7 +4903,7 @@
   "plugins.sandbox.asks": "Es fragt Sie, bevor es eine Adresse zum ersten Mal erreicht oder ein Programm startet.",
   "plugins.ask.network": "Darf „{name}“ sich mit {host} verbinden? Das Plug-in kann dort Daten senden und empfangen, bis Sie das unter Einstellungen, Plug-ins zurücknehmen.",
   "plugins.ask.local": "Darf „{name}“ sich mit {host} in Ihrem lokalen Netzwerk verbinden? Das Plug-in kann dort Daten senden und empfangen, bis Sie das unter Einstellungen, Plug-ins zurücknehmen.",
-  "plugins.ask.program": "Darf „{name}“ das Programm {program} starten? Es läuft mit vollem Zugriff auf Ihren Computer, und „{name}“ kann es erneut starten, bis Sie das unter Einstellungen, Plug-ins zurücknehmen.",
+  "plugins.ask.program": "Darf „{name}“ das Programm {program} starten? Es läuft mit vollem Zugriff auf Ihren Computer, zurücknehmen können Sie das unter Einstellungen, Plug-ins.",
   "plugins.ask.key": "„{name}“ fragt nach dem Schlüssel „{key}“. Er bleibt im Schlüsselbund dieses Computers, wird nur an {origin} gesendet und dem Plug-in nie gezeigt.",
   "plugins.ask.allow": "Erlauben",
   "plugins.ask.refuse": "Nicht erlauben",
