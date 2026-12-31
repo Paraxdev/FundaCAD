@@ -458,6 +458,11 @@ impl Viewport {
         let picked = pick.clone();
         let threading = field == "face"
             && self.doc().and_then(|d| tools::feature(d, &tool.feature)).is_some_and(|f| f["type"] == "thread");
+        let drilling = field == "face"
+            && self.doc().and_then(|d| tools::feature(d, &tool.feature)).is_some_and(|f| f["type"] == "hole");
+        if drilling && had.is_none() && !self.flat_face(&pick) {
+            return self.say(i18n::t("tool.hole.curvedEsc"), cx);
+        }
         let round = threading.then(|| self.round_face(&pick)).flatten();
         let patches = self.patch_entries(&pick, had.as_ref());
         let edit = |r: &mut ToolRun, d: &mut tools::Doc| {

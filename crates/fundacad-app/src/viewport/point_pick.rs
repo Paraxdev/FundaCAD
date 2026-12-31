@@ -200,7 +200,8 @@ impl Viewport {
         self.point_snap_kind(position).map(|(spot, _)| spot)
     }
 
-    /// pointSnap.ts: a corner, edge middle, datum point or face centre near the cursor, else the surface under it.
+    /// pointSnap.ts: a corner, edge middle, datum point or a flat face's centre near the cursor, else the surface
+    /// under it.
     fn point_snap_kind(&self, position: Point<Pixels>) -> Option<(Spot, PointKind)> {
         let cursor = vec2(position);
         let to = self.projector();
@@ -233,19 +234,16 @@ impl Viewport {
         if let Some(h) = self.pick_ray(o, d) {
             let body = self.scene.bodies.get(h.body);
             let centre = body.and_then(|b| Some((b, super::gizmo::face_centre(b, h.face)?)));
-            if let Some((b, c, away)) = centre.and_then(|(b, c)| Some((b, c, near(c)?))) {
-                // The engine puts a curved face's reference at its UV middle, away from this centre.
-                let source = match level(b, h.face, c) {
-                    true => Source::Face(h.body, h.face, h.point, h.normal),
-                    false => Source::Bare,
-                };
-                found.push((PointKind::Centre, away, c, source));
+            let centre = centre.and_then(|(b, c)| Some((b, c, near(c)?)));
+            // A curved face's centre lies off the face, a cylinder's on its axis.
+            if let Some((_, c, away)) = centre.filter(|(b, c, _)| level(b, h.face, *c)) {
+                found.push((PointKind::Centre, away, c, Source::Face(h.body, h.face, h.point, h.normal)));
             }
             found.push((PointKind::Surface, 0.0, h.point, Source::Bare));
         }
         // Ranked as pick_point does, and the sight test is a ray cast, so it stops at the first point in sight.
         found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.total_cmp(&b.1)));
-        // A round face's centre lies inside the body, so it is not held to the sight test.
+        // A face's centre may lie under what stands on the face, so it is not held to the sight test.
         let (kind, _, at, source) =
             found.into_iter().find(|(kind, _, p, _)| *kind <= PointKind::Centre || !self.behind_model(*p))?;
         let by = match source {

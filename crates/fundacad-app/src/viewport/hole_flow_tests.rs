@@ -199,3 +199,19 @@ fn esc_in_a_drag_puts_the_spot_back_and_another_document_lets_it_go(app: &mut Te
     cx.run_until_parked();
     assert_eq!(features(&v, cx), json!([]));
 }
+
+#[gpui::test]
+fn a_hole_leaves_a_round_face_alone_and_says_why(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let mut round = crate::files::new_document();
+    round.insert("features".into(), json!([{"id": "c1", "type": "cylinder", "radius": 14.0, "height": 40.0}]));
+    load(&v, cx, round);
+    let (side, _) = spot(&v, cx, |p| matches!(p, Pick::Face { normal, .. } if normal[2].abs() < 0.05));
+    start(&v, cx, "hole");
+    let id = running(&v, cx).expect("a running hole").0;
+    let was = step(&v, cx, &id);
+    click(&v, cx, side);
+    assert_eq!(step(&v, cx, &id), was);
+    let said = v.read_with(cx, |v, _| v.said.clone());
+    assert_eq!(said, Some(crate::i18n::t("tool.hole.curvedEsc")));
+}
