@@ -79,15 +79,17 @@ impl Session {
         held: bool,
     ) -> Result<Option<u64>, String> {
         let signed = self.signed.clone();
+        let before = Arc::new(self.doc.clone());
+        let had = before.clone();
         let f = Arc::new(move |d: &mut Doc| {
             f(d)?;
+            crate::home::versions::keep_history(d, &had);
             if let Some(s) = &signed {
                 s.apply(d);
             }
             crate::tools::thread::keep_groove(d);
             Ok(())
         });
-        let before = self.doc.clone();
         f(&mut self.doc)?;
         let edited = match held {
             true => self.client.edit_held(move |d| f(d)),
@@ -96,7 +98,7 @@ impl Session {
         match &edited {
             Ok(Some(r)) => self.sent = self.sent.max(*r),
             Ok(None) => {}
-            Err(_) => self.doc = before,
+            Err(_) => self.doc = Arc::unwrap_or_clone(before),
         }
         edited
     }

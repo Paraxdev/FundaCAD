@@ -209,6 +209,31 @@ fn a_branch_starts_at_the_version_it_is_named_from_and_keeps_its_own_versions() 
 }
 
 #[test]
+fn a_document_kept_from_before_a_save_does_not_take_the_version_away() {
+    let mut now = part();
+    commit(&mut now, "First", 100).unwrap();
+    let older = now.clone();
+    let first = live_summary(&now).versions[0].id.clone();
+    start_branch(&mut now, "lid", &first).unwrap();
+    now["features"].as_array_mut().unwrap().pop();
+    commit(&mut now, "Second", 200).unwrap();
+    let mut light = older.clone();
+    lighten(&mut light);
+    for stale in [older, light, part()] {
+        let mut d = stale.clone();
+        keep_history(&mut d, &now);
+        assert_eq!(d[REPO]["versions"], now[REPO]["versions"]);
+        assert_eq!((&d["features"], branch_names(&live_summary(&d)).len()), (&stale["features"], 2));
+    }
+    let mut grown = now.clone();
+    grown.insert("features".into(), json!([]));
+    assert_eq!(commit(&mut grown, "Third", 300), Ok(true));
+    let was = grown.clone();
+    keep_history(&mut grown, &now);
+    assert_eq!(grown, was);
+}
+
+#[test]
 fn a_newer_apps_history_is_left_as_it_is() {
     let mut d = part();
     let later = json!({ "format": 9, "packs": ["AAAA"], "versions": { "v1": {} } });

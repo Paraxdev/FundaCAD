@@ -400,3 +400,17 @@ pub fn carry_history(step: &mut Doc, now: &Doc) {
     }
     step.insert(REPO.into(), repo);
 }
+
+/// Gives `doc` the history of `had` when it holds less of it, as a document kept from before a version was saved does.
+pub fn keep_history(doc: &mut Doc, had: &Doc) {
+    let size = |d: &Doc, key: &str| match d.get(REPO).and_then(|r| r.get(key)) {
+        None => 0,
+        Some(Value::Array(list)) => list.len(),
+        Some(Value::Object(map)) => map.len(),
+        Some(_) => 1,
+    };
+    let known = had.get(REPO).and_then(Value::as_object);
+    if known.is_some_and(|r| r.keys().any(|k| size(doc, k) < size(had, k))) {
+        carry_history(doc, had);
+    }
+}

@@ -93,6 +93,25 @@ fn enter_saves_a_version_with_its_message_and_says_so_when_nothing_changed(app: 
 }
 
 #[gpui::test]
+fn an_edit_put_back_to_before_a_save_keeps_the_version(app: &mut TestAppContext) {
+    let Some(mut w) = opened(app) else { return };
+    w.enter(MESSAGE, "First fit");
+    let before = w.cx.update(|_, cx| w.vp.read(cx).doc().unwrap().clone());
+    w.set_width(20);
+    w.enter(MESSAGE, "Wider");
+    w.cx.update(|_, cx| {
+        w.vp.update(cx, |v, cx| {
+            let f = move |d: &mut fundacad_client::Doc| {
+                d.clone_from(&before);
+                Ok(())
+            };
+            v.edit_step(None, None, f, cx).unwrap()
+        })
+    });
+    assert_eq!((w.width(), w.history().versions.len()), (Some(10), 2));
+}
+
+#[gpui::test]
 fn an_older_version_opens_and_a_branch_starts_from_it_in_one_undo_step_each(app: &mut TestAppContext) {
     let Some(mut w) = opened(app) else { return };
     w.enter(MESSAGE, "Narrow");
