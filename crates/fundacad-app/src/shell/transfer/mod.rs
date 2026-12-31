@@ -9,6 +9,7 @@ mod export_view;
 mod import;
 pub(super) mod logic;
 mod picker;
+mod zipped;
 
 #[cfg(test)]
 mod busy_tests;
