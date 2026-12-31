@@ -53,7 +53,7 @@ impl Held {
 
 /// Top level keys the engine never reads, so an edit of only these has nothing to build. The materials and body paint
 /// are render only, as in FundaCAD 1, and an export reads them from the document it is sent.
-const UNBUILT_KEYS: [&str; 11] = [
+const UNBUILT_KEYS: [&str; 12] = [
     "environment",
     "referenceImages",
     "materials",
@@ -64,6 +64,7 @@ const UNBUILT_KEYS: [&str; 11] = [
     "bodyColors",
     "palette",
     "renderLights",
+    "renderCameras",
     "bodyRender",
 ];
 

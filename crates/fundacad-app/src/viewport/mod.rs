@@ -26,6 +26,7 @@ pub mod build_wait;
 #[path = "build_wait_tests.rs"]
 mod build_wait_tests;
 mod camera;
+pub mod cameras;
 mod canvas_open;
 mod carry_on;
 mod choice;
@@ -810,6 +811,8 @@ impl Viewport {
         w.trace.forget();
         // FundaCAD 1's documentSwap.ts: the workspace belongs to the sitting with a document, the next starts in Model.
         w.display.enter(studio::Workspace::Model);
+        display::publish(w.display.projection);
+        camera::apply_stored_fov();
         w.display.trace.pano = None;
         display::set_sketch_flat(false);
         display::set_orbiting(false);

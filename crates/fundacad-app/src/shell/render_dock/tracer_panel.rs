@@ -32,8 +32,8 @@ const FIELD_W: f32 = S_7 * 2.;
 const DOT: f32 = S_1;
 /// How far a pressable row and the dot reach into that padding.
 const OUT: f32 = -S_2;
-/// The section's place in the Camera tab, after Lens, Depth of field and Picture.
-const SECTION: usize = 3;
+/// The section's place in the Camera tab, after Saved views, Lens, Depth of field and Picture.
+const SECTION: usize = 4;
 const RESOLUTIONS: [f32; 4] = [0., 0.5, 0.75, 1.];
 
 struct Typed {

@@ -22,6 +22,7 @@ mod picture_rows;
 pub(super) mod previews;
 mod printed;
 pub(crate) mod ramp_editor;
+mod saved_views;
 pub(crate) mod script_node;
 pub(crate) mod shader_editor;
 pub(crate) mod source_picker;
@@ -323,6 +324,7 @@ pub(super) fn focus_lost(viewport: &Entity<Viewport>, window: &Window, cx: &App)
 /// The delete command's first taker, true while the material library has the keys.
 pub(crate) fn delete_picked(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> bool {
     env_names::delete_focused(viewport, window, cx)
+        || saved_views::delete_focused(viewport, window, cx)
         || (library_shown(viewport, cx) && materials::mat_library::delete_picked(viewport, window, cx))
 }
 
@@ -718,6 +720,7 @@ thread_local! {
 pub(super) fn forget_document(cx: &mut App) {
     value_field::cancel(cx);
     shader_editor::forget_document(cx);
+    saved_views::forget(cx);
     materials::forget_document(cx);
 }
 
@@ -937,6 +940,7 @@ impl Shell {
                 vec![pane("rd-scroll").children(self.environment_tab(t, cx)).into_any_element()]
             }
             Tab::Camera => {
+                saved_views::prepare(&self.viewport, cx);
                 let body = pane("rd-scroll").children(self.camera_tab(t, cx));
                 vec![tracer_panel::scrolled(body, cx).into_any_element()]
             }
@@ -1132,17 +1136,16 @@ impl Shell {
     }
 
     fn camera_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
-        let fov = crate::viewport::stored_fov();
+        let fov = crate::viewport::fov_y().to_degrees();
         let set_fov: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
             let deg = slider_value(FOV_MIN, FOV_MAX, 1., f);
-            if (crate::viewport::stored_fov() - deg).abs() > 1e-3 {
+            if (crate::viewport::fov_y().to_degrees() - deg).abs() > 1e-3 {
                 crate::viewport::store_fov(deg);
                 cx.refresh_windows();
             }
         });
         let state = cx.try_global::<DockState>();
-        let (edges, references, saving) =
-            state.map_or((false, false, false), |s| (s.edges, s.references, s.saving));
+        let (edges, references, saving) = state.map_or((false, false, false), |s| (s.edges, s.references, s.saving));
         let (wanted, job) = state.map_or((true, None), |s| (s.traced, s.job));
         let can_trace = path_traced(&self.viewport, cx) || job.is_some();
         let traced = (wanted && can_trace) || job.is_some();
@@ -1229,6 +1232,7 @@ impl Shell {
             hint(t, t_("render.camera.blurTraced")).into_any_element(),
         ];
         let mut tab = vec![
+            saved_views::section(t, &self.viewport, cx),
             section(
                 t,
                 "render.camera.lens",

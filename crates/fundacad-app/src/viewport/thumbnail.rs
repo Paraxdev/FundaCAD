@@ -106,6 +106,10 @@ pub fn still_size(w: f32, h: f32, scale: f32, limits: (u32, u64)) -> Option<(u32
 impl Viewport {
     /// The picture of what is shown, queued on the GPU, None for an empty model or with no GPU.
     pub fn thumbnail(&mut self) -> Option<Picture> {
+        self.with_own_lens(Self::own_thumbnail)
+    }
+
+    fn own_thumbnail(&mut self) -> Option<Picture> {
         let cam = camera(self.scene.aabb()?)?;
         // Home cards and versions show the model, not the analysis on screen when it was saved.
         let mut look =

@@ -326,6 +326,8 @@ pub struct Display {
     pub xray: bool,
     pub wireframe: bool,
     pub projection: Projection,
+    /// The settings' projection while a saved view shows its own.
+    own_projection: Option<Projection>,
     /// The Sketch Palette's switches, which the Snapping popover shows too.
     pub sketch: Palette,
     pub workspace: Workspace,
@@ -393,6 +395,7 @@ impl Display {
             away: Away::load(Workspace::Render),
             studio: Studio::load(),
             trace: super::trace::TracePrefs::load(),
+            own_projection: None,
             zebra: false,
             stripes: settings::read(STRIPES_KEY).unwrap_or_default(),
             body_colors: false,
@@ -406,7 +409,7 @@ impl Display {
         self.away.save(self.workspace.other());
         settings::write(MATCAP_KEY, &self.matcap);
         settings::write(TINT_KEY, &self.matcap_tint);
-        settings::write(PROJECTION_KEY, &self.projection);
+        settings::write(PROJECTION_KEY, &self.own_projection());
         settings::write(SKETCH_KEY, &self.sketch);
         settings::write(STRIPES_KEY, &self.stripes);
         self.studio.save();
@@ -419,9 +422,23 @@ impl Display {
             return;
         }
         self.workspace = w;
+        if let Some(own) = self.own_projection.take() {
+            self.projection = own;
+        }
         std::mem::swap(&mut self.view_mode, &mut self.away.view_mode);
         std::mem::swap(&mut self.kept_mode, &mut self.away.kept_mode);
         std::mem::swap(&mut self.overlays, &mut self.away.overlays);
+    }
+
+    /// Draws with the projection of a saved view until Render is left or another is picked.
+    pub(super) fn lend(&mut self, projection: Projection) {
+        self.own_projection.get_or_insert(self.projection);
+        self.projection = projection;
+    }
+
+    /// The projection the settings hold.
+    pub(super) fn own_projection(&self) -> Projection {
+        self.own_projection.unwrap_or(self.projection)
     }
 
     /// The mode as someone chose it, which the settings then hold.
@@ -467,7 +484,7 @@ pub(super) fn projection() -> Projection {
     }
 }
 
-fn publish(p: Projection) {
+pub(super) fn publish(p: Projection) {
     PROJECTION.set(p);
 }
 
@@ -494,9 +511,15 @@ impl Viewport {
         &self.win.display
     }
 
-    pub fn set_display(&mut self, d: Display, cx: &mut Context<Self>) {
-        if d == self.win.display {
+    pub fn set_display(&mut self, mut d: Display, cx: &mut Context<Self>) {
+        let now = &self.win.display;
+        if d == *now {
             return;
+        }
+        if d.workspace != now.workspace {
+            super::camera::apply_stored_fov();
+        } else if d.projection != now.projection {
+            d.own_projection = None;
         }
         d.save();
         publish(d.projection);

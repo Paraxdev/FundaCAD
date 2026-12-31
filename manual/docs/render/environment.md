@@ -1,6 +1,6 @@
 # Environment and camera
 
-The Environment tab of the Render workspace sets the room and the light around the part. The Camera tab sets the lens and saves a picture.
+The Environment tab of the Render workspace sets the room and the light around the part. The Camera tab keeps views, sets the lens and saves a picture.
 
 ## Pick a room
 
@@ -54,6 +54,18 @@ Denoise and Tracer on this tab set up Path traced, see [View modes](view-modes.m
 2. Depth of field: Blur is off at zero. Turn it up, then pick an Aperture from f/1.4 to f/22. What the view is centered on stays sharp, so aim at what you want in focus.
 
 A straight-on view has no lens, so neither setting does anything there.
+
+## Save a view
+
+A saved view keeps where the camera stands, the field of view, the projection and the shape of the picture. Saved views belong to the document, so they are there on another computer too.
+
+1. Set up the view, then press Save this view under Saved views in the Camera tab.
+2. Press a saved view to go back to it. The one on screen is highlighted.
+3. To name it, right-click it and pick Rename, or press F2 while it has the keys. Enter keeps the name, Escape drops it.
+4. To change it, go to the new view, right-click the saved one and pick Update to this view.
+5. To remove it, right-click it and pick Delete, or press Delete while it has the keys.
+
+Undo takes back saving, renaming, updating and deleting, one step each. Going to a saved view changes nothing in the document, and your own field of view and projection come back when you leave Render.
 
 ## Save a picture
 

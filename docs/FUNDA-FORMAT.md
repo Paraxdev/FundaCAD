@@ -54,6 +54,14 @@ document has imported bodies, one more top-level key comes last:
   plugin's edit of the open document, keeps the cut on screen whatever cut the
   edit holds. Unknown fields are kept, and a version without the key carries it
   as an unknown top level key.
+- `renderCameras` is the list of saved views of the Render workspace, one entry
+  per view: `id` (`camera-1`, ...), `name`, `target` (the point the camera turns
+  about, mm), `yaw` and `pitch` (radians), `distance` (mm from the target),
+  `fov` (vertical degrees), `projection` (`auto`, `persp` or `ortho`) and
+  `picture` (`[width, height]` in pixels, absent for a picture in the view's own
+  shape). The engine never reads it. An entry the reader cannot read and unknown
+  fields are kept, and a version without the key carries it as an unknown top
+  level key.
 - A sketch `bspline` entity is a control point curve: `poles` (`x`, `y`, each a
   number or a parameter name), `degree` (default 3, rounded and lowered to the
   pole count less one), `closed` (default false) and `knots`, the distinct knot
