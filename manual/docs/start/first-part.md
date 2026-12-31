@@ -2,13 +2,11 @@
 
 This makes a plate 40 mm by 20 mm and 5 mm thick, with a 6 mm hole, and exports it for your slicer.
 
-For a first part with a guide on screen at every step, start [Your first bracket](first-bracket.md) from Home.
-
 ## Sketch it
 
 1. On Home, click **Blank**.
 2. Press S and click the XY tile beside the origin, the one lying flat on the floor.
-3. Press R and click two opposite corners.
+3. Press R and click two opposite corners. You can also type the width, Tab, then the height.
 
 ![A rectangle being drawn with 40 typed for its width](../img/rectangle-size.png)
 
@@ -28,10 +26,10 @@ For a first part with a guide on screen at every step, start [Your first bracket
 
 ## Change your mind
 
-Click the Extrude step in the History and change 5 to 8, the plate follows. To round an edge, press F, click the edge and type a radius.
+Double-click the Extrude step in the History and change 5 to 8, the plate follows. To round an edge, press F, click the edge and type a radius.
 
 ## Save and export
 
-Ctrl+S saves a `.funda` file that keeps the whole history. Ctrl+E opens the Export window, where STL with Millimeter and Medium suits most slicers.
+Ctrl+S saves a `.funda` file that keeps the whole history. Ctrl+E opens the Export window, where STL at Medium quality suits most slicers.
 
 ![The Export window with its formats and STL at Medium quality](../img/export-window.png)
