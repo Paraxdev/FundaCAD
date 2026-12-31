@@ -839,7 +839,7 @@ fn with_python_defaults(raw: &Value) -> Option<Value> {
     let obj = raw.as_object()?;
     let t = obj.get("type")?.as_str()?;
     let defaults: &[(&str, Value)] = match t {
-        "extrude" | "sweep" => &[("operation", json!("new"))][..],
+        "extrude" | "sweep" | "pipe" => &[("operation", json!("new"))][..],
         "scale" => &[("factor", json!(1))][..],
         "revolve" => &[("axis", json!("Z")), ("angle", json!(360))][..],
         "removeBody" => &[("bodies", json!([]))][..],

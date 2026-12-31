@@ -997,6 +997,32 @@ pub fn sweep(profile: &Shape, path: &Shape) -> KResult<Shape> {
     )
 }
 
+/// The part of an edge between two fractions of its length.
+pub fn edge_part(edge: &Shape, from: f64, to: f64) -> KResult<Shape> {
+    run(
+        "BRepBuilderAPI_MakeEdge (part)",
+        || format!("edge={}, from={from}, to={to}", describe(edge)),
+        || fo::fo_edge_part(edge.raw(), from, to),
+    )
+}
+
+/// The first edge, the arc of `radius` that rounds the corner at `p` and the second edge, both edges in the plane of
+/// `normal`.
+pub fn corner_arc(first: &Shape, second: &Shape, p: [f64; 3], normal: [f64; 3], radius: f64) -> KResult<Vec<Shape>> {
+    run(
+        "ChFi2d_FilletAPI",
+        || {
+            format!(
+                "first={}, second={}, p={p:?}, normal={normal:?}, radius={radius}",
+                describe(first),
+                describe(second)
+            )
+        },
+        || fo::fo_corner_arc(first.raw(), second.raw(), p[0], p[1], p[2], normal[0], normal[1], normal[2], radius),
+    )
+    .map(|c| children(&c))
+}
+
 /// `(zmin, zmax)` of the shape in a frame at `origin` whose z is `dir`.
 pub fn axial_extent(s: &Shape, origin: [f64; 3], dir: [f64; 3]) -> Option<(f64, f64)> {
     let mut out = [0.0; 2];

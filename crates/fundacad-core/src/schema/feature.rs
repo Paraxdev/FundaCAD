@@ -342,6 +342,21 @@ feature_struct!(Sweep {
 });
 
 feature_struct!(
+    /// A round tube along a sketch's curves (`path`) or a chain of model edges (`edges`), `diameter` across its outside.
+    Pipe {
+        #[serde(default, skip_serializing_if = "Option::is_none")] path: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] edges: Option<OneOrMany<Selector>>,
+        diameter: Num,
+        /// The wall. Absent means solid.
+        #[serde(default, skip_serializing_if = "Option::is_none")] thickness: Option<Num>,
+        /// Of the pipe's middle line at a sharp corner. Absent or 0 leaves the corner mitered.
+        #[serde(default, skip_serializing_if = "Option::is_none")] bend_radius: Option<Num>,
+        operation: Operation,
+        #[serde(default, skip_serializing_if = "Option::is_none")] targets: Option<Vec<String>>,
+    }
+);
+
+feature_struct!(
     /// The reference (`planeId`, else `face`, else `plane`) shifted by `shiftX`, `shiftY` and `offset` along its own
     /// axes, then turned there: `tiltX` about its x, `tiltY` about the new y, `spin` about the new normal, in degrees.
     DatumPlane {
@@ -817,6 +832,7 @@ tagged_enum! {
         Loft(Loft) = "loft",
         Rib(Rib) = "rib",
         Sweep(Sweep) = "sweep",
+        Pipe(Pipe) = "pipe",
         DatumPlane(DatumPlane) = "datumPlane",
         DatumPoint(DatumPoint) = "datumPoint",
         DatumAxis(DatumAxis) = "datumAxis",
@@ -869,6 +885,7 @@ macro_rules! each_known {
             Feature::Loft($f) => $e,
             Feature::Rib($f) => $e,
             Feature::Sweep($f) => $e,
+            Feature::Pipe($f) => $e,
             Feature::DatumPlane($f) => $e,
             Feature::DatumPoint($f) => $e,
             Feature::DatumAxis($f) => $e,

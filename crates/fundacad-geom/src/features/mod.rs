@@ -20,8 +20,10 @@ mod joint;
 mod keep_blends;
 mod loft_sweep;
 mod mechanism;
+mod path;
 pub mod pattern;
 mod pattern_path;
+mod pipe;
 mod press_pull;
 mod primitives;
 pub mod regrow;
@@ -80,6 +82,7 @@ fn handle(ctx: &mut Ctx, f: &Feature) -> FResult {
         Feature::Chamfer(b) => blend::chamfer(ctx, b),
         Feature::Loft(l) => loft_sweep::loft(ctx, l),
         Feature::Sweep(s) => loft_sweep::sweep(ctx, s),
+        Feature::Pipe(p) => pipe::pipe(ctx, p),
         Feature::PatternRect(p) => pattern::pattern_rect(ctx, p),
         Feature::PatternLinear(p) => pattern::pattern_linear(ctx, p),
         Feature::PatternCircular(p) => pattern::pattern_circular(ctx, p),

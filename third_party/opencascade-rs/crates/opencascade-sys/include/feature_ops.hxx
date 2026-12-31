@@ -9,6 +9,9 @@
 #include <BRepBuilderAPI_TransitionMode.hxx>
 #include <BRepLib.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
+#include <ChFi2d_FilletAPI.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
+#include <Geom_Curve.hxx>
 #include <Geom2d_Line.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <Geom_CylindricalSurface.hxx>
@@ -255,4 +258,58 @@ inline BoShape fo_screw_sweep(const TopoDS_Shape &wire, double px, double py, do
       return bo_own(mk.Shape());
   };
   BO_GUARD(return run();)
+}
+
+// The part of an edge between two fractions of its length, travelled as the edge is.
+inline BoShape fo_edge_part_impl(const TopoDS_Edge &e, double from, double to) {
+  BRepAdaptor_Curve c(e);
+  double f, l;
+  Handle(Geom_Curve) curve = BRep_Tool::Curve(e, f, l);
+  if (curve.IsNull()) throw std::runtime_error("Standard_NullObject");
+  bool forward = e.Orientation() == TopAbs_FORWARD;
+  double a = forward ? from : 1.0 - to, b = forward ? to : 1.0 - from;
+  double length = GCPnts_AbscissaPoint::Length(c);
+  GCPnts_AbscissaPoint pa(c, length * a, f), pb(c, length * b, f);
+  if (!pa.IsDone() || !pb.IsDone()) throw std::runtime_error("StdFail_NotDone");
+  TopoDS_Edge part =
+      BRepBuilderAPI_MakeEdge(curve, a <= 0.0 ? f : pa.Parameter(), b >= 1.0 ? l : pb.Parameter()).Edge();
+  return bo_own(forward ? part : part.Reversed());
+}
+
+inline BoShape fo_edge_part(const TopoDS_Shape &edge, double from, double to) {
+  BO_GUARD(return fo_edge_part_impl(TopoDS::Edge(edge), from, to);)
+}
+
+// The arc of `radius` that rounds the corner two coplanar edges make at `p`, as [first edge, arc, second edge], each
+// edge cut back to the arc.
+template <class Fillet>
+inline BoShape fo_corner_arc_by(const TopoDS_Edge &first, const TopoDS_Edge &second, const gp_Pnt &p,
+                                const gp_Pln &plane, double radius) {
+  Fillet mk(first, second, plane);
+  if (!mk.Perform(radius) || mk.NbResults(p) < 1) throw std::runtime_error("StdFail_NotDone");
+  TopoDS_Edge a, b;
+  TopoDS_Edge arc = mk.Result(p, a, b);
+  if (arc.IsNull() || a.IsNull() || b.IsNull()) throw std::runtime_error("StdFail_NotDone");
+  BoShape out = bo_compound_new();
+  bo_compound_add(*out, a);
+  bo_compound_add(*out, arc);
+  bo_compound_add(*out, b);
+  return out;
+}
+
+// The analytic fillet of a line and an arc gives up on some corners the general one rounds.
+inline BoShape fo_corner_arc_impl(const TopoDS_Edge &first, const TopoDS_Edge &second, const gp_Pnt &p,
+                                  const gp_Pln &plane, double radius) {
+  try {
+    return fo_corner_arc_by<ChFi2d_FilletAPI>(first, second, p, plane, radius);
+  } catch (...) {
+    return fo_corner_arc_by<ChFi2d_FilletAlgo>(first, second, p, plane, radius);
+  }
+}
+
+inline BoShape fo_corner_arc(const TopoDS_Shape &first, const TopoDS_Shape &second, double px, double py, double pz,
+                             double nx, double ny, double nz, double radius) {
+  BO_GUARD(
+      gp_Pnt p(px, py, pz);
+      return fo_corner_arc_impl(TopoDS::Edge(first), TopoDS::Edge(second), p, gp_Pln(p, gp_Dir(nx, ny, nz)), radius);)
 }

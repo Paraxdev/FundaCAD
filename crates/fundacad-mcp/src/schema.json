@@ -228,6 +228,28 @@
     "operation": "new"
    }
   },
+  "pipe": {
+   "summary": "Run a round pipe, solid or with a wall, along a sketch's curves or a chain of model edges. No profile sketch is needed.",
+   "fields": {
+    "path": "id of a sketch above this pipe whose lines, arcs and splines join into one path, open or closed. Give `path` or `edges`, not both",
+    "edges": "list of edge Selectors whose edges join into one path, open or closed, in any order",
+    "diameter": "Num, mm across the outside, greater than 0",
+    "thickness": "optional Num, mm of wall, less than half the diameter. Absent makes the pipe solid",
+    "bendRadius": "optional Num, mm, the radius the middle of the pipe takes round a sharp corner of the path, greater than half the diameter. Absent or 0 leaves the corner mitered",
+    "operation": "How the new material joins what is already there (default \"new\"): \"new\" makes a separate body, \"join\" fuses into the target, \"cut\" subtracts from it, \"intersect\" keeps only the overlap.\nWithout `targets`, a join/cut/intersect acts on EVERY visible body the new shape overlaps, not just the nearest one. That is what someone dragging a face across two parts means; it is not what building a second part beside a first one means. Set `targets` whenever more than one body exists. \"Overlaps\" is judged by bounding boxes, and an intersect REPLACES each body it hits with the overlap, so it is not a clash check.\nOn extrude, sweep and pipe `operation` is REQUIRED; everywhere else it defaults to \"new\".",
+    "targets": "Optional list of body ids [\"body1\", ...] that a join/cut/intersect is allowed to touch. Bodies not named are left alone even where the new shape passes straight through them. Ignored when `operation` is \"new\". A join that names targets and reaches none of them is an error rather than a quietly-created extra body.\nBody ids are handed out AT BUILD TIME, so read them back from `build` or `inspect` rather than assuming them. Once built, a body keeps its id when other features are added, removed or switched off, and a join keeps the id of the body it merges into."
+   },
+   "example": {
+    "id": "pi1",
+    "type": "pipe",
+    "path": "sk1",
+    "diameter": 12,
+    "thickness": 1.5,
+    "bendRadius": 18,
+    "operation": "new"
+   },
+   "notes": "The path runs through the middle of the pipe. Refused with the reason: a curve or a bendRadius no larger than half the diameter, a line too short for the bends on its ends, a pipe that touches or crosses itself, and a wall that leaves no hole. A closed path gives a closed ring of pipe. A path sketch holding several chains follows the longest one."
+  },
   "loft": {
    "summary": "Blend through two or more profiles in order.",
    "fields": {
@@ -1441,7 +1463,7 @@
     "spacing": "Num",
     "axis": "\"X\", \"Y\" or \"Z\"",
     "bodies": "optional list of body ids",
-    "features": "optional list of feature ids, INSTEAD of bodies: repeat what those features cut or joined rather than a whole body. A hole, or an extrude, revolve, sweep or loft whose operation is cut or join, or a rib, or press-pull that cut or joined, or another pattern with features. They must be above this pattern."
+    "features": "optional list of feature ids, INSTEAD of bodies: repeat what those features cut or joined rather than a whole body. A hole, or an extrude, revolve, sweep, pipe or loft whose operation is cut or join, or a rib, or press-pull that cut or joined, or another pattern with features. They must be above this pattern."
    },
    "example": {
     "id": "pln1",
@@ -1460,7 +1482,7 @@
     "axis": "\"X\", \"Y\" or \"Z\" (the world axis through the origin), a line {\"origin\":[x,y,z], \"dir\":[x,y,z]} such as the vertical line through a part's center, or {\"datum\": \"<id>\"} naming a datumAxis above this pattern (never the bare id)",
     "axisRef": "optional Selector naming what the axis follows, re-resolved every rebuild: a straight edge (its line), a round edge (its center line), a cylindrical or conical face (its axis) or a flat face (its normal through the middle of the face); is preferred over `axis`, which must then be the line {\"origin\", \"dir\"} it resolves to, the cache it falls back to",
     "bodies": "optional list of body ids",
-    "features": "optional list of feature ids, INSTEAD of bodies: repeat what those features cut or joined rather than a whole body. A hole, or an extrude, revolve, sweep or loft whose operation is cut or join, or a rib, or press-pull that cut or joined, or another pattern with features. They must be above this pattern."
+    "features": "optional list of feature ids, INSTEAD of bodies: repeat what those features cut or joined rather than a whole body. A hole, or an extrude, revolve, sweep, pipe or loft whose operation is cut or join, or a rib, or press-pull that cut or joined, or another pattern with features. They must be above this pattern."
    },
    "example": {
     "id": "pc1",
@@ -1487,7 +1509,7 @@
     "orientation": "optional \"follow\" (default, copies turn with the path) or \"keep\" (copies stay turned as the original)",
     "reverse": "optional Bool, run the other way: from the far end of an open path, the other way round a closed one",
     "bodies": "optional list of body ids",
-    "features": "optional list of feature ids, INSTEAD of bodies: repeat what those features cut or joined rather than a whole body. A hole, or an extrude, revolve, sweep or loft whose operation is cut or join, or a rib, or press-pull that cut or joined, or another pattern with features. They must be above this pattern."
+    "features": "optional list of feature ids, INSTEAD of bodies: repeat what those features cut or joined rather than a whole body. A hole, or an extrude, revolve, sweep, pipe or loft whose operation is cut or join, or a rib, or press-pull that cut or joined, or another pattern with features. They must be above this pattern."
    },
    "example": {
     "id": "pp1",
@@ -1508,7 +1530,7 @@
     "spacingX": "Num",
     "spacingY": "Num",
     "bodies": "optional list of body ids",
-    "features": "optional list of feature ids, INSTEAD of bodies: repeat what those features cut or joined rather than a whole body. A hole, or an extrude, revolve, sweep or loft whose operation is cut or join, or a rib, or press-pull that cut or joined, or another pattern with features. They must be above this pattern."
+    "features": "optional list of feature ids, INSTEAD of bodies: repeat what those features cut or joined rather than a whole body. A hole, or an extrude, revolve, sweep, pipe or loft whose operation is cut or join, or a rib, or press-pull that cut or joined, or another pattern with features. They must be above this pattern."
    },
    "example": {
     "id": "pr1",

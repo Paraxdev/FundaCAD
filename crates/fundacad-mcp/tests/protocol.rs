@@ -349,6 +349,30 @@ fn a_hole_repeats_along_a_path_sketch() {
     assert!(rs[8].text.contains("nope"), "{}", rs[8].text);
 }
 
+#[test]
+fn a_pipe_runs_along_a_path_sketch() {
+    let path = json!({"id": "sk1", "type": "sketch", "plane": "XY", "entities": [
+        {"type": "line", "id": "l", "x1": 0, "y1": 0, "x2": 40, "y2": 0},
+        {"type": "line", "id": "m", "x1": 40, "y1": 0, "x2": 40, "y2": 30}]});
+    let rs = drive(&[
+        ("feature_add", json!({"feature": path})),
+        ("param_set", json!({"name": "d", "expr": 8})),
+        (
+            "feature_add",
+            json!({"feature": {"id": "pi1", "type": "pipe", "path": "sk1", "diameter": "d",
+                                                "operation": "new"}}),
+        ),
+        ("build", json!({})),
+        ("feature_update", json!({"id": "pi1", "patch": {"thickness": 5}})),
+        ("build", json!({})),
+        ("feature_update", json!({"id": "pi1", "patch": {"path": "nope"}})),
+    ]);
+    // A slice of 16 pi mm2 times 70 mm of path.
+    assert!(rs[3].text.contains("vol 3518.58 mm3"), "{}", rs[3].text);
+    assert!(rs[5].text.contains("it has to be thinner than 4 mm"), "{}", rs[5].text);
+    assert!(rs[6].text.contains("nope"), "{}", rs[6].text);
+}
+
 /// The build writes the tracked face's extent in, and the hole then rides the
 /// top of the box up when its height parameter grows.
 #[test]
