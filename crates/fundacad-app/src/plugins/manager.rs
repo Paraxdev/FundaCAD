@@ -65,6 +65,20 @@ pub fn install(window: &mut Window, cx: &mut App) {
     }
 }
 
+/// The `plugin:` step of a shot.
+#[cfg(feature = "shot")]
+pub fn for_shot(spec: &str, window: &mut Window, cx: &mut App) {
+    let parts: Vec<&str> = spec.split(',').collect();
+    let [id, surface, node] = parts[..] else {
+        cx.default_global::<Page>().showing = Some(spec.to_owned());
+        return crate::prefs::open_at(crate::prefs::Page::Plugins, window, cx);
+    };
+    let Some(r) = super::running::running(cx, id) else { return log::error!("shot: {id} is not running") };
+    let (surface, node) = (surface.to_owned(), node.to_owned());
+    let press = super::logic::UiEvent { surface, node, action: "press".into(), value: "null".into() };
+    super::running::send(&r, super::logic::Event::Ui(press), cx);
+}
+
 pub fn open_package(path: &Path, window: &mut Window, cx: &mut App) {
     open_packages(vec![path.to_owned()], window, cx);
 }
@@ -386,6 +400,7 @@ fn row(t_: &Theme, f: &Found, last: bool, cx: &mut App) -> AnyElement {
     let state = [tr!("plugins.version", version = m.version.clone()), origin];
     let uses_label = if showing { t("plugins.uses.hide") } else { t("plugins.uses.show") };
     let flip = id.clone();
+    let access = (showing && !f.native).then(|| calls::show::access(m, t_, cx)).flatten();
     let jobs = super::running::running(cx, &id).and_then(|r| calls::show::jobs(&r, "prefs", t_));
     let toggle_uses = Button::new(rid("uses"), uses_label).variant(Variant::Link).on_click(move |_, _, cx| {
         let p = cx.default_global::<Page>();
@@ -409,6 +424,7 @@ fn row(t_: &Theme, f: &Found, last: bool, cx: &mut App) -> AnyElement {
         .when(showing, |d| {
             d.child(uses(t_, m, t("plugins.itCan"), f.native).children(f.engine_part().map(|p| caption(t_, p))))
         })
+        .children(access)
         .children(settings)
         .children(reset)
         .into_any_element()
