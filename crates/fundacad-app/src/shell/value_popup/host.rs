@@ -106,13 +106,14 @@ impl Shell {
             }
             popup = popup.field(field);
         }
-        let measured = v.offset_thickness().is_some();
+        let (measured, round) = (v.offset_thickness().is_some(), v.round_push());
         let chips = chip.into_iter().chain(spec::more_chips(ty).iter().copied());
         let sketches = crate::tools::sketch_move::carries(&f);
         let styled = crate::shell::text_fonts::next_style(&f, v.fonts()).is_some();
         let fits = |c: &ChipSpec| match c {
             ChipSpec::Total => measured,
             ChipSpec::Copy => !sketches,
+            ChipSpec::Mode => !round,
             ChipSpec::Style => styled,
             _ => true,
         };

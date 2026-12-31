@@ -29,6 +29,15 @@ pub fn rows(rows: &mut [Row], id: &str, size: Option<RoundSize>) {
     }
 }
 
+/// Drops what a round's resize has no use for: a taper or a mode of its own would end it.
+pub fn resizing(rows: &mut Vec<Row>) {
+    rows.retain(|r| match r {
+        Row::Number(n) => n.field != "taper",
+        Row::Choice(c) => c.field != "mode",
+        _ => true,
+    });
+}
+
 pub fn unsize(target: Target, typed: f64, size: Option<RoundSize>) -> (Target, f64) {
     match (target, size) {
         (Target::Field { feature, key }, Some(s)) if key == KEY => {

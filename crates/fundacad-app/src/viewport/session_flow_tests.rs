@@ -769,3 +769,24 @@ fn emboss_moves_on_the_same_face_in_one_pick_and_cancel_restores_the_anchor(app:
     keys(&v, cx, "escape");
     assert_eq!(step(&v, cx, "mark"), before);
 }
+
+#[gpui::test]
+fn a_press_pull_on_a_round_face_offers_no_taper_and_no_mode(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let mut round = crate::files::new_document();
+    round.insert("features".into(), json!([{"id": "c1", "type": "cylinder", "radius": 14.0, "height": 40.0}]));
+    load(&v, cx, round);
+    for (normal_z, shaped) in [(1.0, true), (0.0, false)] {
+        let of = |p: &Pick| matches!(p, Pick::Face { normal, .. } if (normal[2] - normal_z).abs() < 0.05);
+        let (_, face) = spot(&v, cx, of);
+        cx.update(|_, cx| v.update(cx, |v, cx| v.set_selection(vec![face], cx)));
+        start(&v, cx, "presspull");
+        let id = running(&v, cx).expect("the tool runs").0;
+        let mut shown = |name: String| cx.debug_bounds(Box::leak(name.into_boxed_str())).is_some();
+        assert!(shown(format!("tool:{id}:field:0")));
+        // The settings chip stands last, so a second chip is the mode's.
+        assert_eq!((shown(format!("tool:{id}:field:1")), shown("popup-chip-1".into())), (shaped, shaped));
+        keys(&v, cx, "escape");
+        keys(&v, cx, "escape");
+    }
+}
