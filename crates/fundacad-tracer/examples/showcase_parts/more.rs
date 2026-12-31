@@ -376,7 +376,7 @@ pub fn lights() -> Scene {
     lamps.push(area([695.0, 500.0, 260.0], [0.0, 500.0, 260.0], 300.0, 160.0, 120.0, [0.45, 0.7, 1.0]));
     lamps.push(area([0.0, 820.0, 515.0], [0.0, 820.0, 0.0], 500.0, 200.0, 140.0, [1.0, 0.97, 0.92]));
     lamps.push(area([0.0, 990.0, 40.0], [0.0, 900.0, 200.0], 1200.0, 40.0, 60.0, [1.0, 0.4, 0.7]));
-    // Lamps 17 to 20: four spots on the frames, past the tracer's sixteen, so the frames stay unlit.
+    // Lamps 17 to 20: four spots, one on each frame.
     for i in 0..4 {
         let x = -450.0 + 300.0 * i as f32;
         lamps.push(spot([x, 700.0, 515.0], [x, 1000.0, 320.0], 22.0, 0.1, 2.0, 400.0, [1.0, 1.0, 1.0]));
