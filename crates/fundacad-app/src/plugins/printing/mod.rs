@@ -651,6 +651,8 @@ impl Printing {
         let mut settings = ExportSettings { format: ExportFormat::ThreeMfProject, ..Default::default() };
         settings.pick_refinement(prefs.mesh);
         let orca = install.kind.takes_orca_presets();
+        let mut running = serde_json::Map::new();
+        vp.export_whole(&mut running);
         self.last_send = Some(LastSend { blob_dir: link.blob_dir.clone(), install: install.clone(), prefs, name });
         self.slicing = true;
         overlay::toast(cx, Toast::info(tr!("printing.slicer.exporting", program = &install.label)));
@@ -671,6 +673,7 @@ impl Printing {
             if let Some(p) = &presets {
                 fields.insert("settings".into(), serde_json::Value::Object(p.iter().cloned().collect()));
             }
+            fields.extend(running);
             let result = client.export(fields).map_err(|r| tr!("printing.slicer.exportFailed", reason = &r.message))?;
             let written = fundacad_client::transfer::export::written_paths(&result);
             Ok::<_, String>((written.first().map_or(path, PathBuf::from), presets.is_some()))

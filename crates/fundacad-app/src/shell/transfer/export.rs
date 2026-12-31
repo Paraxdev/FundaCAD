@@ -239,9 +239,10 @@ impl Shell {
                 return;
             }
             let colors = colors.as_ref().map(|(palette, body_colors)| Colors { palette, body_colors });
-            let fields = export_fields(&settings, &scope, &start, flat.as_ref(), &path, colors);
+            let mut fields = export_fields(&settings, &scope, &start, flat.as_ref(), &path, colors);
             let client = link.client.clone();
             let Ok((token, stop)) = this.update_in(cx, |s, w, cx| {
+                s.viewport.read(cx).export_whole(&mut fields);
                 s.set_busy(tr!("export.busy", name = base_name.clone()), link.client.clone(), w, cx)
             }) else {
                 return;

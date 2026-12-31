@@ -157,6 +157,17 @@ impl Viewport {
         Some(std::borrow::Cow::Owned(section::for_save(&held, self.inspect.section.as_ref()).into_owned()))
     }
 
+    /// Puts the document as a save writes it into the fields of an export while an edit runs, since the engine's own
+    /// copy may be rolled back to before the edited step.
+    pub fn export_whole(&self, fields: &mut Map<String, Value>) {
+        if self.tool.is_none() && self.blend.is_none() {
+            return;
+        }
+        if let Some(doc) = self.doc_for_save() {
+            fields.insert("document".into(), Value::Object(doc.into_owned()));
+        }
+    }
+
     fn body_eyes(&self) -> std::collections::BTreeMap<String, bool> {
         let built: Vec<items::BodyRef> = self.built.iter().map(|b| items::BodyRef::of(b)).collect();
         self.doc().map(|d| items::vis_rows(d, &built, items::Category::Bodies)).unwrap_or_default()

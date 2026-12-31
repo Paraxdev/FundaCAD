@@ -311,7 +311,8 @@ impl Client {
 
     /// An `export` of the open document. `fields` carry the format, the path and the options [`transfer::export`]
     /// builds. Bodies come from the document cut at the rollback marker, a sketch or face goes whole as in FundaCAD 1,
-    /// since the engine reads a flat source straight from the document and a suppressed sketch still exports.
+    /// since the engine reads a flat source straight from the document and a suppressed sketch still exports. A
+    /// `document` in `fields` goes in place of the open one.
     pub fn export(&self, fields: Map<String, Value>) -> Answer {
         self.ask("export", fields, true)
     }
@@ -618,7 +619,8 @@ impl Driver {
 
     fn request(&mut self, op: String, mut fields: Map<String, Value>, with_doc: bool, reply: Sender<Answer>) {
         if with_doc {
-            let Some(d) = self.doc.as_ref() else {
+            let given = fields.remove("document");
+            let Some(d) = given.as_ref().and_then(Value::as_object).or(self.doc.as_ref()) else {
                 let _ = reply.send(Err(refused("no document is open")));
                 return;
             };
