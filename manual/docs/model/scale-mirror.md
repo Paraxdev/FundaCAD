@@ -1,6 +1,6 @@
 # Scale and mirror
 
-Scale and Mirror sit under Move on the rail.
+Scale and Mirror are under Transform on the rail, next to Move.
 
 ## Scale
 

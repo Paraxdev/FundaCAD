@@ -1,6 +1,6 @@
 # Planes and axes
 
-The tools under Construct on the rail make reference geometry. It builds no solid, it gives you somewhere to sketch, or a plane or axis to cut, mirror or spin around.
+Plane, Axis and Datum Point, under Create on the rail, make reference geometry. It builds no solid, it gives you somewhere to sketch, or a plane or axis to cut, mirror or spin around.
 
 ![A block with an offset plane above it](../img/planes-on-block.png)
 
