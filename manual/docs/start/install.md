@@ -2,17 +2,15 @@
 
 FundaCAD 2 is early and experimental. Some features are still missing or broken, so keep backups of your parts. There is no account to make.
 
-![The Updates page of Preferences with its Channel buttons and Check now](../img/updates-page.png)
-
-The builds are not code signed, so each system warns you once.
-
-Want something settled? [FundaCAD 1](#fundacad-1) stays the stable choice, and both can sit on one computer.
+The builds are not code signed, so each system warns you once. Want something settled? [FundaCAD 1](#fundacad-1) stays the stable choice, and both can sit on one computer.
 
 ## Download
 
-1. **Stable**: there is no finished FundaCAD 2 version yet. A finished version gets its own release named after it, such as `v2.0.0`, on the [releases page](https://github.com/Paraxdev/fundacad/releases).
-2. **Release Candidate**: the next finished version, out early for testing. Each one gets its own release, such as `v2.0.0-rc.1`, on the same page, and the [download page](https://fundacad.dev/download/) offers the newest one until that version is finished.
-3. **Develop**: the [v2-experimental release](https://github.com/Paraxdev/fundacad/releases/tag/v2-experimental), rebuilt as changes land, for trying them early. Some things in it may not work yet.
+The [download page](https://fundacad.dev/download/) offers the newest build. There are three channels:
+
+1. **Stable**: finished versions, such as `v2.0.0`. There is none for FundaCAD 2 yet.
+2. **Release Candidate**: the next finished version, out early for testing, such as `v2.0.0-rc.1`.
+3. **Develop**: the [v2-experimental release](https://github.com/Paraxdev/fundacad/releases/tag/v2-experimental), rebuilt as changes land. Some things in it may not work yet.
 
 The file names below are the same in all three, except the Android app, which only Develop has.
 
@@ -21,7 +19,7 @@ The file names below are the same in all three, except the Android app, which on
 1. Run `fundacad-2-experimental-windows-x64-setup.exe`. It installs for your user only, no admin rights needed.
 2. When Windows protects your PC, click More info, then Run anyway.
 
-The installer adds a Start menu entry and an uninstaller, and opens `.funda`, `.fundacad`, `.fundab` and `.fplugin` files with FundaCAD 2. If you give `.funda` or `.fundab` files to another app later, updates leave that choice alone.
+The installer adds a Start menu entry and an uninstaller, and opens `.funda`, `.fundacad`, `.fundab` and `.fplugin` files with FundaCAD 2.
 
 The other Windows files:
 
@@ -70,26 +68,33 @@ The app does not update itself. Install the newer APK over the old one, your fil
 
 ## Plugins
 
-Plugins are not inside the app. Each one is a `.fplugin` file on the same release, the same file for every system. Open it in FundaCAD 2 or drop it on the window, and FundaCAD asks before it installs it. Preferences > Plugins > Get plugins lists them too, see [Plugins](../plugins/index.md).
+Plugins are not inside the app. Get them in Preferences > Plugins > Get plugins, see [Plugins](../plugins/index.md). Each one is also a `.fplugin` file on the same release, the same for every system, which you can drop on the window.
 
 ## Updates
 
 When a new build is out, a message says so. Restart & update installs it, after asking you to save your changes. Your files and settings stay.
 
-Preferences > Updates sets when and where FundaCAD looks:
+The Updates page of Preferences has these choices:
 
 1. **Check for updates automatically** is on to start with. Off, nothing is sent until you choose Help > Check for Updates….
 2. **Check** picks Every launch, Daily or Weekly. Daily is the default.
-3. **Channel** picks Stable, Release Candidate or Develop. A build starts on the channel it came from. Stable gets finished versions only. Release Candidate gets the next version early for testing, then the finished version. Develop gets every new build first, and some things in it may not work yet. Changing the channel can install an older version.
-4. **Check now** looks at once, and the page says when it last looked.
+3. **Channel** picks Stable, Release Candidate or Develop, as [above](#download). Changing it can install an older version.
 
-The installer, the portable exe, the AppImage and the Mac app update themselves. The zip, the tar.gz, the `.deb`, the `.rpm` and the Flatpak do not: install the newer file over the old one, or update through Flatpak or your package manager. Their Updates page says so.
+![The Updates page of Preferences with its Channel buttons and Check now](../img/updates-page.png)
 
-## If FundaCAD fails to start
+The installer, the portable exe, the AppImage and the Mac app update themselves. For the others, install the newer file over the old one, or update through Flatpak or your package manager.
 
-When two starts in a row fail to show the window, the next one is in safe mode. Plugins, saved preferences and work recovery are off. Nothing saved is changed.
+## If FundaCAD does not start properly
 
-Click Restart normally on the banner to leave it. To start in safe mode yourself, add `--safe-mode` to the command that starts FundaCAD, or set `FUNDACAD_SAFE_MODE=1`.
+After two starts in a row that never showed the window, or three that closed soon after, FundaCAD asks what to do.
+
+| Choice | What it does |
+| --- | --- |
+| Start normally | Tries again as before |
+| Start in safe mode | Starts with default settings and no plugins, and changes nothing |
+| Reset settings | Backs up your settings, then starts fresh. Your documents stay |
+
+If safe mode works, a plugin or a setting is the cause. Restart normally on the banner leaves it. To start in safe mode yourself, add `--safe-mode` to the command that starts FundaCAD, or set `FUNDACAD_SAFE_MODE=1`.
 
 ## Where FundaCAD keeps its files
 
