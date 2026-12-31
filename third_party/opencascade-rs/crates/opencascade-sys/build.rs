@@ -80,6 +80,11 @@ Set FUNDACAD_ALLOW_WINDOWS_GNU=1 to build it anyway.
         println!("cargo:rustc-link-lib=dylib=advapi32");
     }
 
+    // OCCT writes its messages to the system log there.
+    if target.contains("android") {
+        println!("cargo:rustc-link-lib=dylib=log");
+    }
+
     // Every bridge file in src/, so a new bridge needs no edit here. A build
     // script binary shared between checkouts then builds whichever set of
     // bridges the checkout it runs in has.
@@ -168,7 +173,7 @@ Set FUNDACAD_ALLOW_WINDOWS_GNU=1 to build it anyway.
 /// member of that name in the toolkit library listed here. A copy of the
 /// library with the member swapped is searched before the kernel's own, so the
 /// link itself does not change and neither does the shared kernel install.
-const OCCT_PATCHES: &[(&str, &str)] = &[("ShapeAnalysis_Surface", "TKShHealing"), ("BRepBndLib", "TKTopAlgo"), ("BRepFill_TrimSurfaceTool", "TKBool"), ("BRepMesh_MeshAlgoFactory", "TKMesh")];
+const OCCT_PATCHES: &[(&str, &str)] = &[("ShapeAnalysis_Surface", "TKShHealing"), ("ShapeUpgrade_UnifySameDomain", "TKShHealing"), ("BRepBndLib", "TKTopAlgo"), ("BRepFill_TrimSurfaceTool", "TKBool"), ("BRepMesh_MeshAlgoFactory", "TKMesh")];
 
 fn patch_occt(occt: &OcctConfig) -> std::path::PathBuf {
     use std::path::{Path, PathBuf};
@@ -195,10 +200,18 @@ fn patch_occt(occt: &OcctConfig) -> std::path::PathBuf {
         assert!(got.status.success(), "{cmd:?} failed: {}", String::from_utf8_lossy(&got.stderr));
         String::from_utf8_lossy(&got.stdout).into_owned()
     };
+    let mut patched = std::collections::HashSet::new();
     for (source, toolkit) in OCCT_PATCHES {
         let objects = build.clone().file(format!("occt-patch/{source}.cxx")).compile_intermediates();
-        let original = occt.library_dir.join(static_lib_file(toolkit));
         let copy = out.join(static_lib_file(toolkit));
+        // A second member of the same toolkit goes into the copy the first one made.
+        let original = if !patched.insert(toolkit) {
+            let before = out.join(format!("before-{source}.lib"));
+            std::fs::rename(&copy, &before).unwrap();
+            before
+        } else {
+            occt.library_dir.join(static_lib_file(toolkit))
+        };
         let members = if msvc {
             run(build.get_archiver().arg("/NOLOGO").arg("/LIST").arg(&original))
         } else {
@@ -227,6 +240,9 @@ fn patch_occt(occt: &OcctConfig) -> std::path::PathBuf {
             std::fs::copy(&original, &copy).unwrap();
             run(build.get_archiver().arg("d").arg(&copy).arg(&member));
             run(build.get_archiver().arg("rs").arg(&copy).args(&objects));
+        }
+        if original.starts_with(&out) {
+            let _ = std::fs::remove_file(&original);
         }
     }
     out

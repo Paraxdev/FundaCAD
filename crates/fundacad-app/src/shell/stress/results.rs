@@ -4,7 +4,7 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::verdict::{deflection_note, plain_warning, verdict, Level, SAFE_MARGIN};
+use super::verdict::{deflection_note, plain_warning, verdict, Level};
 use super::StressPanel;
 use crate::shell::inspect::{action, line};
 use crate::shell::view_controls::units::unit;
@@ -63,7 +63,7 @@ impl StressPanel {
             );
         }
 
-        let v = verdict(r.safety, r.peak_place, SAFE_MARGIN, self.weak_marked());
+        let v = verdict(r.told, self.weak_marked());
         let (rule, head) = match v.level {
             Level::Holds => (t.ok, t.text),
             Level::Marginal => (t.warn, t.warn.mix(0.6, t.text)),

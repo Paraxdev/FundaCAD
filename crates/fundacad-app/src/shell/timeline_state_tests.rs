@@ -19,11 +19,12 @@ fn rows(keys: &[&str]) -> Rows {
 fn one_plain_step_gets_the_full_menu_without_reset_or_remove() {
     let d = doc();
     assert_eq!(
-        menu(&d, &strings(&["bore"]), |_| false),
+        menu(&d, &strings(&["bore"]), |_| false, None),
         vec![
             on(Act::Edit, "Edit"),
             Entry::Item { act: Some(Act::Rename), label: "Rename".into(), keys: "F2", danger: false },
             on(Act::Suppress(true), "Suppress"),
+            on(Act::Condition, "Add condition"),
             on(Act::RollBefore, "Roll back before this"),
             on(Act::RollHere, "Roll to here"),
             on(Act::Note, "Add note"),
@@ -38,7 +39,7 @@ fn a_named_suppressed_step_with_a_note_offers_reset_unsuppress_and_remove() {
     let mut d = doc();
     d["suppressed"] = json!(["base", "lone"]);
     d.insert("featureNotes".into(), json!({"base": "check the fillet"}));
-    let labels: Vec<String> = menu(&d, &strings(&["base"]), |_| false)
+    let labels: Vec<String> = menu(&d, &strings(&["base"]), |_| false, None)
         .into_iter()
         .map(|e| match e {
             Entry::Item { label, .. } => label,
@@ -60,14 +61,41 @@ fn a_named_suppressed_step_with_a_note_offers_reset_unsuppress_and_remove() {
             "Delete"
         ])
     );
-    assert!(menu(&d, &strings(&["base"]), |_| false).contains(&on(Act::Suppress(false), "Unsuppress")));
+    assert!(menu(&d, &strings(&["base"]), |_| false, None).contains(&on(Act::Suppress(false), "Unsuppress")));
+}
+
+#[test]
+fn a_condition_is_edited_and_removed_where_there_is_one_and_never_added_to_a_sketch() {
+    let mut d = doc();
+    let has = |d: &serde_json::Map<String, serde_json::Value>, id: &str| -> Vec<Act> {
+        let of = |e: Entry| match e {
+            Entry::Item { act, .. } => act.filter(|a| matches!(a, Act::Condition | Act::RemoveCondition)),
+            Entry::Separator => None,
+        };
+        menu(d, &strings(&[id]), |_| false, None).into_iter().filter_map(of).collect()
+    };
+    assert_eq!(has(&d, "base"), []);
+    assert_eq!(has(&d, "pad"), [Act::Condition]);
+    d["features"][0]["activeWhen"] = json!(0);
+    d["features"][1]["activeWhen"] = json!("w");
+    for id in ["base", "pad"] {
+        assert_eq!(has(&d, id), [Act::Condition, Act::RemoveCondition]);
+    }
+}
+
+#[test]
+fn a_step_that_lost_a_reference_offers_the_new_pick_first() {
+    let first = |lost| menu(&doc(), &strings(&["round"]), |_| false, lost).swap_remove(0);
+    assert_eq!(first(Some(false)), on(Act::Repick, "Re-pick face…"));
+    assert_eq!(first(Some(true)), on(Act::Repick, "Re-pick edge…"));
+    assert_eq!(first(None), on(Act::Edit, "Edit"));
 }
 
 #[test]
 fn several_steps_get_the_shared_items_and_the_single_ones_off() {
     let d = doc();
     let off = |label: &str| Entry::Item { act: None, label: label.into(), keys: "", danger: false };
-    let three = menu(&d, &strings(&["pad", "round", "lone"]), |_| false);
+    let three = menu(&d, &strings(&["pad", "round", "lone"]), |_| false, None);
     assert_eq!(
         three,
         vec![
@@ -80,8 +108,11 @@ fn several_steps_get_the_shared_items_and_the_single_ones_off() {
     );
     let mut all = doc();
     all["suppressed"] = json!(["lone", "round"]);
-    assert_eq!(menu(&all, &strings(&["round", "lone"]), |_| false)[1], on(Act::Suppress(false), "Unsuppress these 2"));
-    assert!(menu(&d, &[], |_| false).is_empty());
+    assert_eq!(
+        menu(&all, &strings(&["round", "lone"]), |_| false, None)[1],
+        on(Act::Suppress(false), "Unsuppress these 2")
+    );
+    assert!(menu(&d, &[], |_| false, None).is_empty());
 }
 
 #[test]
@@ -135,12 +166,12 @@ fn a_field_left_as_it_was_writes_nothing() {
 #[test]
 fn a_plugins_step_offers_edit_only_while_its_package_runs() {
     let d = json!({"features": [{"id": "nb", "type": "organic", "nodes": [], "chains": []}]});
-    let m = menu(d.as_object().unwrap(), &strings(&["nb"]), |_| false);
+    let m = menu(d.as_object().unwrap(), &strings(&["nb"]), |_| false, None);
     assert!(!m.contains(&on(Act::Edit, "Edit")));
-    let m = menu(d.as_object().unwrap(), &strings(&["nb"]), |ty| ty == "organic");
+    let m = menu(d.as_object().unwrap(), &strings(&["nb"]), |ty| ty == "organic", None);
     assert_eq!(m[0], on(Act::Edit, "Edit"));
     assert!(
-        menu(&doc(), &strings(&["bore"]), |_| false).contains(&on(Act::Edit, "Edit")),
+        menu(&doc(), &strings(&["bore"]), |_| false, None).contains(&on(Act::Edit, "Edit")),
         "the app's own step always does"
     );
 }
@@ -287,4 +318,30 @@ fn a_thousand_bodies_picked_seed_each_maker_once() {
     assert_eq!(got.own.len(), n, "every box made one of the bodies first");
     assert!(got.near.is_empty(), "a step that made one body first is never also only near");
     assert!(took < std::time::Duration::from_secs(1), "one pass over the bodies, took {took:?}");
+}
+
+#[test]
+fn an_explicit_jump_reveals_only_its_step_without_changing_the_related_filter() {
+    let mut d = doc();
+    d.insert("historyGroups".into(), json!({"hole": "Recess", "bore": "Recess"}));
+    let mut timeline = super::Timeline { doc: d.into(), ..Default::default() };
+    timeline.tools.folded.insert("hole".into());
+    let picked = strings(&["round"]);
+    let near = related(&timeline.doc, &picked);
+    assert_eq!(near, Some(strings(&["pad", "round"])));
+    let drawn = |timeline: &super::Timeline, seeds: &[String]| {
+        let layout = timeline.layout(seeds, related(&timeline.doc, seeds).as_deref());
+        crate::timeline::ids(&timeline.doc).into_iter().filter(|id| layout.shown.contains(id)).collect::<Vec<_>>()
+    };
+    assert_eq!(drawn(&timeline, &picked), strings(&["pad", "round"]));
+    timeline.show_step("bore".into(), picked.clone());
+    assert_eq!(timeline.reveal.take().as_deref(), Some("bore"));
+    assert_eq!(timeline.rows.sole(), Some("bore"));
+    assert!(!timeline.tools.folded.contains("hole"));
+    assert_eq!(drawn(&timeline, &picked), strings(&["pad", "bore", "round"]));
+    assert_eq!(drawn(&timeline, &strings(&["lid"])), strings(&["lid"]));
+    timeline.rows = rows(&["pad"]);
+    assert_eq!(drawn(&timeline, &picked), strings(&["pad", "round"]));
+    assert_eq!(related(&timeline.doc, &picked), near);
+    assert!(!timeline.related_off);
 }

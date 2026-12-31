@@ -134,7 +134,7 @@ fn the_rectangle_variants_write_one_rectangle() {
     );
     let e = drawn(Tool::Rectangle3, &[(0.0, 0.0), (0.0, 10.0), (-4.0, 3.0)]);
     assert_eq!(e.entities[0]["angle"].as_f64(), Some(90.0));
-    assert!(e.constraints.is_empty());
+    assert!(e.constraints.iter().all(|c| c["type"] == "fix"), "{:?}", e.constraints);
 }
 
 #[test]
@@ -362,4 +362,101 @@ fn a_tangent_arc_to_a_point_almost_straight_ahead_or_behind_is_none() {
         assert_eq!(tangent_arc_mid(a, dir, end(-7e-3)), None, "{along}");
         assert!(tangent_arc_mid(a, dir, end(0.05)).is_some(), "{along}");
     }
+}
+
+#[test]
+fn a_center_or_a_slot_end_drawn_on_the_origin_snap_is_held_there_until_its_fix_goes() {
+    let (o, far) = (p(0.3, -0.2), p(18.3, 13.9));
+    for (tool, clicks, held, at) in [
+        (Tool::CenterRectangle, vec![o, far], 4, far),
+        (Tool::Polygon, vec![o, far], 0, far),
+        (Tool::Slot, vec![o, p(20.0, 0.0), p(10.0, 5.0)], 0, p(10.0, 5.0)),
+        (Tool::Slot, vec![p(20.0, 0.0), o, p(10.0, 5.0)], 1, p(10.0, 5.0)),
+    ] {
+        let mut e = drawn(tool, &[]);
+        for q in clicks {
+            e.click(q, PPM);
+        }
+        let id = e.entities[0]["id"].as_str().unwrap().to_string();
+        assert_eq!(e.constraints, [json!({"type": "fix", "e": id, "p": held})], "{tool:?}");
+        assert!(e.solved.ok && e.solved.conflicts.is_empty() && e.solved.over.is_empty());
+        assert_eq!(e.fix_points(&id).iter().find(|(k, _)| *k == held).unwrap().1, DVec2::ZERO);
+        let was = e.entities.clone();
+        let pull = |e: &mut Editor| {
+            e.arm(Tool::Select);
+            e.body_start(at, 1.0);
+            e.drag_snapped(at + p(9.0, 4.0), PPM, false);
+            e.drag_end()
+        };
+        assert_eq!((pull(&mut e), &e.entities), (None, &was), "{tool:?}");
+        assert_eq!(e.notice.take(), Some(crate::i18n::t("sketch.mode.pointFixed")));
+        e.constraints.clear();
+        e.resolve(false);
+        assert!(pull(&mut e).is_some() && e.entities != was, "{tool:?}");
+    }
+}
+
+#[test]
+fn a_slot_keeps_its_fixed_end_when_its_length_is_typed() {
+    for (clicks, ends) in
+        [([p(0.3, -0.2), p(20.0, 0.0)], [0.0, 0.0, 34.0, 0.0]), ([p(20.0, 0.0), p(0.3, -0.2)], [34.0, 0.0, 0.0, 0.0])]
+    {
+        let mut e = drawn(Tool::Slot, &[]);
+        for q in clicks.into_iter().chain([p(10.0, 5.0)]) {
+            e.click(q, PPM);
+        }
+        let id = e.entities[0]["id"].as_str().unwrap().to_string();
+        e.set_dim(&format!("entities.{id}.length"), 34.0).unwrap();
+        let at = ["x1", "y1", "x2", "y2"].map(|k| e.entities[0][k].as_f64().unwrap());
+        assert!(at.iter().zip(ends).all(|(a, b)| (a - b).abs() < 1e-9), "{at:?}");
+    }
+}
+
+#[test]
+fn a_point_drawn_on_the_origin_snap_is_held_there() {
+    // The world origin lies at (-3, 4) of this sketch.
+    let plane = json!({"origin": [3.0, 0.0, -4.0], "normal": [0.0, -1.0, 0.0], "xdir": [1.0, 0.0, 0.0]});
+    let start = || {
+        let mut d = json!({"features": []}).as_object().cloned().unwrap();
+        add_sketch(&mut d, plane.clone()).unwrap();
+        let mut e = Editor::open(&d, "sketch1").unwrap();
+        e.snap_grid = false;
+        e
+    };
+    let fixes = |e: &Editor| -> Vec<Value> { e.constraints.iter().filter(|c| c["type"] == "fix").cloned().collect() };
+    let far = p(18.3, 13.9);
+    for (tool, clicks, held) in [
+        (Tool::Line, vec![p(-2.6, 4.3), far], 0),
+        (Tool::Line, vec![far, p(-2.6, 4.3)], 1),
+        (Tool::Rectangle, vec![p(-2.6, 4.3), far], 0),
+        (Tool::Circle, vec![p(-2.6, 4.3), far], 0),
+        (Tool::Point, vec![p(-2.6, 4.3)], 0),
+    ] {
+        let mut e = start();
+        e.arm(tool);
+        for q in clicks {
+            e.click(q, PPM);
+        }
+        assert_eq!(fixes(&e), [json!({"type": "fix", "e": e.entities[0]["id"], "p": held})], "{tool:?}");
+        assert!(e.solved.conflicts.is_empty() && e.solved.over.is_empty());
+        e.arm(Tool::Select);
+        assert!(e.drag_start(p(-3.0, 4.0), 1.0));
+        e.drag_to(p(-9.0, 1.5));
+        let at = e.solved.entities[0].ref_point(held).unwrap();
+        assert!(p(at.x, at.y).distance(p(-3.0, 4.0)) < 1e-6, "{tool:?} left the origin for {at:?}");
+    }
+
+    let mut e = start();
+    e.arm(Tool::Line);
+    for q in [p(-2.6, 4.3), far, p(30.2, -6.1)] {
+        e.click(q, PPM);
+    }
+    assert_eq!(fixes(&e).len(), 1);
+    // A shape given up at the origin leaves nothing for the next one.
+    e.arm(Tool::Line);
+    e.click(p(-2.6, 4.3), PPM);
+    e.escape();
+    e.click(p(40.0, 41.0), PPM);
+    e.click(p(61.0, 52.0), PPM);
+    assert_eq!(fixes(&e).len(), 1);
 }

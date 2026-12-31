@@ -2,6 +2,7 @@
 //! on, and a frame loop on the UI feeds its motion to the viewport's eased goal.
 
 mod config;
+#[cfg_attr(target_os = "android", path = "reader_android.rs")]
 mod reader;
 
 #[cfg(test)]
@@ -27,12 +28,13 @@ use crate::viewport::{View, Viewport};
 use config::{Action, Axis, Binding, Config, Mode, Press};
 
 pub const ID: &str = "FundaCAD.SpaceMouse";
-const SETTINGS_KEY: &str = "spacemouse";
+pub const SETTINGS_KEY: &str = "spacemouse";
 
 pub const NATIVE: Native = Native {
     manifest: include_str!("../../../../../plugins/FundaCAD.SpaceMouse/manifest.json"),
     install,
     settings: Some(section),
+    reset: Some(|cx| set_config(cx, |c| *c = Config::default())),
 };
 
 struct State {

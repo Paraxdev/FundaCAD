@@ -4,9 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use fundacad_client::transfer::files::{base_name, import_format, DOC_EXTS, IMPORT_EXTS};
-use fundacad_client::transfer::import::{
-    asks_for_unit, feature_ids, free_ids, import_features, import_fields, unit_choices,
-};
+use fundacad_client::transfer::import::{asks_for_unit, free_ids, import_features, import_fields, unit_choices};
 use fundacad_client::transfer::insert::{
     bake, insert_feature, refresh_link, same_path, stale_links, stat_file, unlink, InsertError, InsertMode, LinkStat,
     Source, StaleLinks,
@@ -25,6 +23,7 @@ use crate::files::drop::Plan;
 use crate::i18n::tr;
 use crate::overlay::{self, Choice, Toast};
 use crate::viewport::build_wait::{build_progress, BuildWait, Waited};
+use crate::viewport::import_looks::Looks;
 
 type Baked = (String, LinkStat, Map<String, Value>);
 
@@ -46,7 +45,7 @@ fn read_and_bake(client: &Client, path: &str, blob_dir: &Path, stop: &Stop) -> R
     let n = N.fetch_add(1, Ordering::Relaxed);
     let temp = std::env::temp_dir().join(format!("fundacad-insert-{}-{n}.step", std::process::id()));
     let temp = temp.to_string_lossy().into_owned();
-    let baked = bake(client, &Source { path, text: &text, stat }, &temp, || stop.is_set());
+    let baked = bake(&client.of(stop.1), &Source { path, text: &text, stat }, &temp, || stop.is_set());
     let _ = std::fs::remove_file(&temp);
     baked.map(|b| (text, stat, b))
 }
@@ -135,7 +134,7 @@ impl Shell {
             self.import_paths(paths, ImportInto::New { light: None }, window, cx).detach();
         } else {
             let imports = paths.into_iter().map(PathBuf::from).collect();
-            let plan = Plan { open: None, imports, environments: vec![], skipped: vec![], rejected: vec![] };
+            let plan = Plan { imports, ..crate::files::drop::plan(&[]) };
             self.take_drop(plan, None, window, cx);
         }
     }
@@ -227,10 +226,10 @@ impl Shell {
                 }
                 let format = import_format(&path);
                 let fields = import_fields(&path, format, unit);
-                let client = link.client.clone();
+                let (client, asked) = (link.client.clone(), stop.1);
                 let (tx, rx) = std::sync::mpsc::channel();
                 let _ = this.update(cx, |s, cx| s.viewport.update(cx, |v, _| v.forget_stage()));
-                cx.background_spawn(async move { tx.send(client.request("import", fields)) }).detach();
+                cx.background_spawn(async move { tx.send(client.of(asked).request("import", fields)) }).detach();
                 // The request's `importing` frames reach the viewport's event queue, the dialog polls the latest.
                 let answer = loop {
                     if let Ok(a) = rx.try_recv() {
@@ -326,7 +325,7 @@ impl Shell {
                 s.end_busy(token, w, cx);
                 if cancelled_build {
                     link.client.cancel_build();
-                    let toast = match import_cancel(added, changes_after, s.viewport.read(cx).changes()) {
+                    let toast = match import_cancel(added, changes_after, s.viewport.read(cx).own_changes()) {
                         // The document it took the place of is gone, so the import stays rather than an empty one.
                         _ if into_new => tr!("import.rebuildCancelled"),
                         ImportCancel::Undo(n) => {
@@ -360,14 +359,14 @@ impl Shell {
         match self.add_imported(&file.reply, file.format, &file.path, cx) {
             Ok(r) => {
                 landed.added += 1;
-                landed.changes_after = self.viewport.read(cx).changes();
+                landed.changes_after = self.viewport.read(cx).own_changes();
                 landed.revision = r.or(landed.revision);
             }
             Err(e) => landed.failed.push(import_failed(&file.path, e)),
         }
     }
 
-    fn add_imported(
+    pub(super) fn add_imported(
         &mut self,
         reply: &Map<String, Value>,
         format: &str,
@@ -376,12 +375,13 @@ impl Shell {
     ) -> Result<Option<u64>, String> {
         let features = {
             let doc = self.viewport.read(cx).doc().ok_or_else(|| tr!("field.problem.noDocument"))?;
-            import_features(reply, format, path, &feature_ids(doc))
+            import_features(reply, format, path, &crate::tools::taken_ids(doc))
         };
         if features.is_empty() {
             return Err(tr!("import.noGeometry"));
         }
-        self.viewport.update(cx, |v, cx| v.edit(move |d| append_features(d, &features), cx))
+        let looks = Looks::of(reply);
+        self.viewport.update(cx, |v, cx| v.add_imported(features, looks, cx))
     }
 
     pub(super) fn start_insert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -431,7 +431,7 @@ impl Shell {
                 let added = baked.map_err(|e| insert_error_text(&e)).and_then(|(text, stat, baked)| {
                     let feature = {
                         let doc = s.viewport.read(cx).doc().ok_or_else(|| Some(tr!("field.problem.noDocument")))?;
-                        let id = free_ids(feature_ids(doc), 1).remove(0);
+                        let id = free_ids(crate::tools::taken_ids(doc), 1).remove(0);
                         insert_feature(&id, &Source { path: &path, text: &text, stat }, mode, &baked)
                     };
                     s.viewport

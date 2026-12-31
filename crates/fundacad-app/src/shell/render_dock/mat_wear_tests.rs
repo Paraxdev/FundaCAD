@@ -128,3 +128,61 @@ fn a_typed_value_after_a_drag_is_an_undo_step_of_its_own(app: &mut TestAppContex
         }
     }
 }
+
+#[gpui::test]
+fn the_finer_settings_write_the_material_each_as_one_undo_step(app: &mut TestAppContext) {
+    let Some((_files, vp, cx)) = test_app::open(app, None) else { return };
+    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(3000.)));
+    let start = json!({"id": "m-a", "name": "A", "color": "#336699"});
+    let mut doc = crate::files::new_document();
+    doc.insert("materials".into(), json!([start.clone()]));
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    cx.update(|window, cx| crate::commands::run("materials", window, cx));
+    cx.run_until_parked();
+    click("rd-mat-m-a", cx);
+    let undo = if cfg!(target_os = "macos") { "cmd-z" } else { "ctrl-z" };
+    let drawn = |name: &'static str, cx: &mut VisualTestContext| cx.debug_bounds(name).is_some();
+    assert!(!drawn("rd-val-specular", cx), "folded while nothing is changed");
+    for section in ["rd-sec-glass", "rd-sec-subsurface", "rd-sec-highlight", "rd-sec-sheen"] {
+        click(section, cx);
+    }
+
+    click("rd-mat-thinWall", cx);
+    assert_eq!(entry(&vp, cx)["thinWalled"], json!(true));
+    cx.simulate_keystrokes(undo);
+    cx.run_until_parked();
+    assert_eq!(entry(&vp, cx), start);
+
+    assert!(!drawn("rd-val-subsurfaceRadiusG", cx));
+    click("rd-mat-reach", cx);
+    typed("rd-val-subsurfaceRadiusG", "0.6", cx);
+    assert_eq!(entry(&vp, cx)["subsurfaceRadius"], json!([1, 0.6, 0.1]));
+    click("rd-mat-reach", cx);
+    assert!(!drawn("rd-val-subsurfaceRadiusG", cx));
+    cx.simulate_keystrokes(undo);
+    cx.run_until_parked();
+
+    click("rd-soft-jade", cx);
+    let jade = entry(&vp, cx);
+    assert_eq!((&jade["color"], &jade["subsurfaceScale"]), (&json!("#6fb58a"), &json!(2)));
+    cx.simulate_keystrokes(undo);
+    cx.run_until_parked();
+    assert_eq!(entry(&vp, cx), start, "a pick is one step");
+
+    click("rd-ior-diamond", cx);
+    assert_eq!(entry(&vp, cx)["ior"], json!(2.42));
+    click("rd-ior-water", cx);
+    assert_eq!(entry(&vp, cx)["ior"], json!(1.33));
+    for want in [json!(2.42), Value::Null] {
+        cx.simulate_keystrokes(undo);
+        cx.run_until_parked();
+        assert_eq!(entry(&vp, cx)["ior"], want, "each pick is a step of its own");
+    }
+
+    typed("rd-val-specular", "0.4", cx);
+    typed("rd-val-anisotropyRotation", "45", cx);
+    typed("rd-val-sheen", "0.5", cx);
+    let want = json!({"id": "m-a", "name": "A", "color": "#336699",
+        "specularIntensity": 0.4, "anisotropyRotation": 45, "sheen": 0.5});
+    assert_eq!(entry(&vp, cx), want);
+}

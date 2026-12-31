@@ -1,54 +1,84 @@
 # The node editor
 
-The Material nodes editor shows a material as a graph of small blocks called nodes. It is the same material the Material tab shows as fields, so a change in one shows in the other. It opens over the lower part of the view, with your part above it as a live preview.
+The node editor shows a material as a chain of small blocks called nodes. Use it when a material needs more than one pattern or picture. The Material tab shows the same material as fields, and a change in one shows in the other.
 
-![The node editor with a Noise pattern node wired into the material](../img/render-node-editor.png)
+![The node editor with three nodes, Marble, Material and Surface out](../img/material-nodes.png)
 
 ## Open it
 
-1. In the Render workspace, pick a material on the Material tab.
-2. Press Edit nodes beside its name.
+1. In the Render workspace, click a material on the Material tab.
+2. Press Nodes beside its name. The editor opens over the lower part of the view, with your part above it.
 3. Close puts it away. Every change is an undo step.
 
-A new graph has a Material node wired into Surface out. The Material node holds the material's Color, Metalness, Roughness, IOR, Glass, Translucency, Emission and Clearcoat.
+A new material has one Material node wired into Surface out. Its inputs are the sections of [the Material tab](editing.md#the-settings).
 
 ## Add and wire nodes
 
 1. Press Add, or Shift+A for a menu at the pointer. Type to search the list.
-2. Drag from a node's output dot to an input dot of another node.
-3. Drag off a wired input to unplug it, or hold Ctrl and right drag across wires to cut them.
+2. Drag from a dot on the right of a node to a dot on the left of another.
+3. Drag off a wired input to unplug it.
 
-| Kind | Nodes |
+| Kind | What it is for |
 | --- | --- |
-| Pattern | Picture, Noise pattern, Cell pattern, Wave pattern, Scratch pattern, Brushed pattern |
-| Color | Gradient, Two color blend, Blend, Color |
-| Convert | Edge angle, Calculate, Bump |
-| Input | Number |
-
-Calculate takes Add, Subtract, Multiply, Minimum, Maximum or Power. Bump turns a height into a bumped normal for the Material node's Normal input.
+| Patterns | Noise, cells, waves, scratches, brick, tiles, checker, dots, wood, marble, flakes or a Picture |
+| Edges | Edge wear, Edge angle and Ambient occlusion find edges and corners |
+| Color | Turn a number into a color with Gradient, or blend and change colors |
+| Math | Calculate, Remap a range, a fixed Number, or Switch between inputs |
+| Vectors | Move, turn and bend a pattern |
+| Surface | Bump for relief, Mix materials and Library material |
 
 ## Put a picture on a part
 
-1. Add a Picture node and click its File row, or drop a PNG, JPEG or WebP on the canvas. A file dropped on a Picture node replaces its picture.
-2. Wire Color into the Material node's Color. Value is the picture's lightness and Alpha its transparency.
-3. Set Width in mm. The height follows the picture's shape.
+1. Add a Picture node and click its File row, or drop a PNG, JPEG or WebP on the editor.
+2. Wire its Color into the Material node's Color.
+3. Set Width in mm. The height follows.
+4. Set Projection. Box covers all six sides, Flat, Cylinder and Sphere wrap the picture around the part.
 
-Box puts the picture on from six sides and Edge blend softens where they meet. Flat, Cylinder and Sphere wrap it around the middle of the part. Repeat set to Once places it a single time, for a logo, and the material shows around it.
+For a label on one side, set Projection to **Decal (+)** or **Decal (−)** and choose the axis. Z with **Decal (+)** is the top. A decal appears once, and its transparent pixels show the material.
 
-Set Use as to Data for a roughness map, and to Normal map for a normal map, which adds a Normal output. For relief from a height map, wire Value into Bump.
+Set Use as to Normal map for a normal map, or to Data for a roughness map. The picture is kept inside the document.
 
-The picture is kept inside the .funda file and in an exported material library. If a File row says the file is missing, choose it again.
+## Add relief
 
-An input the renderers do not draw yet is listed under the material on the Material tab.
+1. Add a Bump node.
+2. Wire a pattern's Value into its Height, and its Normal into the Material node's Normal.
 
-## Find your way around
+Bump changes only how the light falls. The outline of the part stays smooth.
+
+## Size and place a pattern
+
+Every size is in mm. A pattern too small to see from where you stand turns into its average color, so it does not flicker.
+
+1. Unplugged, a pattern sits at the point of the surface. Wire something into its Position to read it elsewhere.
+2. **Move, turn, scale** moves the pattern, turns it around X, Y and Z, or enlarges it.
+3. **Position** gives the point itself, measured In the model, From the body center or In the body's box. Take the body center when copies of a part should all look the same.
+4. **Body** gives each body a random number, so copies can differ.
+
+To bend a wave into marble, add a scaled noise to the position with Vector math and wire the result into the Position of a Wave pattern. Marble in the library shows how.
+
+## Mix two materials
+
+1. On the Material tab, press Mix with… and pick the second material.
+2. In the editor, wire a pattern or a picture into Amount. 0 shows A and 1 shows B.
+
+A Library material node follows every edit of the material it names. Chipped paint on steel in the library is made this way, open it to see how.
+
+## Drive glass and glow
+
+Every input of the Material node takes a wire, so one part can be clear in one place and frosted in another. A number wired into Emission sets how strongly it glows, a color is the light itself. Dispersion shows in Path traced only.
+
+When a graph is too big to draw, the Material tab names the inputs it leaves out. Take some nodes out.
+
+## Keys
 
 | Key or mouse | What it does |
 | --- | --- |
-| Middle drag | Pan |
-| Wheel | Zoom |
-| Home | Frame every node |
+| Middle drag, wheel | Pan, zoom |
+| Home | Show every node |
 | Shift+A | Add a node |
-| X or Delete | Delete the selected nodes |
-| M | Mute a node, so it passes its input straight on |
+| X or Delete | Delete the picked nodes |
+| Shift+D | Duplicate them |
+| Ctrl+G | Fold them into a group |
+| F2 | Rename a node |
+| M | Mute a node, so it passes its input on |
 | Ctrl+right drag | Cut wires |

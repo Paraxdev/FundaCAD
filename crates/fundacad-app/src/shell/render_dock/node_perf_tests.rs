@@ -23,7 +23,7 @@ fn time(name: &str, mut f: impl FnMut()) {
 
 fn doc() -> material::Doc {
     let mut d = material::Doc::new();
-    material::assign(&mut d, &["body1".into()], Some("m-concrete"));
+    material::assign(&mut d, &["body1".into()], Some("concrete"));
     d
 }
 
@@ -31,9 +31,9 @@ fn doc() -> material::Doc {
 #[ignore]
 fn costs_per_frame_and_per_step() {
     let d = doc();
-    let g = shader_graph::of_doc(Some(&d), "m-concrete").unwrap();
+    let g = shader_graph::of_doc(Some(&d), "concrete").unwrap();
     println!("concrete: {} nodes, document {} bytes", g.nodes.len(), json!(d).to_string().len());
-    time("graph read for the editor", || drop(black_box(shader_graph::of_doc(Some(&d), "m-concrete"))));
+    time("graph read for the editor", || drop(black_box(shader_graph::of_doc(Some(&d), "concrete"))));
     time("library read", || drop(black_box(material::library(Some(&d)))));
     let lib = material::library(Some(&d));
     time("finishes of the library", || {
@@ -45,15 +45,15 @@ fn costs_per_frame_and_per_step() {
     time("value step on the document", || {
         n += 0.01;
         let edit = Edit::Param { id: "mottle".into(), key: "scale".into(), value: json!(n) };
-        shader_graph::apply(&mut e, "m-concrete", &edit).unwrap();
+        shader_graph::apply(&mut e, "concrete", &edit).unwrap();
     });
     time("position step on the document", || {
         n += 1.0;
-        shader_graph::apply(&mut e, "m-concrete", &Edit::Place(vec![("mottle".into(), (n, 0.0))])).unwrap();
+        shader_graph::apply(&mut e, "concrete", &Edit::Place(vec![("mottle".into(), (n, 0.0))])).unwrap();
     });
     time("node drag step in the editor", || {
         n += 1.0;
-        let mut g = shader_graph::of_doc(Some(&d), "m-concrete").unwrap();
+        let mut g = shader_graph::of_doc(Some(&d), "concrete").unwrap();
         g.place(&[("mottle".into(), (n, 0.0))]);
         black_box(shader_guide::wire_under(&g, "mottle"));
     });

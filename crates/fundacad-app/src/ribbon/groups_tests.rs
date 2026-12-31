@@ -12,7 +12,7 @@ fn the_rail_has_seven_categories_after_sketch() {
     let labels: Vec<&str> = MODEL.iter().map(|g| g.label).collect();
     assert_eq!(labels, ["Create", "Modify", "Combine", "Transform", "Assemble", "Inspect", "Insert"]);
     assert!(group("Print").is_none());
-    assert_eq!(&actions("Create")[..6], ["extrude", "revolve", "sweep", "loft", "rib", "web"]);
+    assert_eq!(&actions("Create")[..7], ["extrude", "revolve", "sweep", "pipe", "loft", "rib", "web"]);
     assert_eq!(
         actions("Modify"),
         [
@@ -22,17 +22,22 @@ fn the_rail_has_seven_categories_after_sketch() {
             "shell",
             "draft",
             "offset-face",
+            "fill-surface",
             "thicken",
             "hole",
             "thread",
             "text-on-face",
+            "emboss",
             "texture"
         ]
     );
     assert_eq!(actions("Combine"), ["boolean-union", "boolean-subtract", "boolean-intersect", "split", "separate"]);
     assert_eq!(&actions("Transform")[..3], ["move", "scale", "mirror"]);
     assert_eq!(actions("Assemble"), ["joint", "mechanism", "parameters"]);
-    assert_eq!(&actions("Insert")[..4], ["import", "insert-document", "insert-reference-image", "fasteners"]);
+    assert_eq!(
+        &actions("Insert")[..5],
+        ["import", "insert-document", "insert-reference-image", "fasteners", "standard-thread"]
+    );
 }
 
 #[test]
@@ -78,6 +83,18 @@ fn every_glyph_is_in_the_icon_pack() {
         .filter(|g| Assets.load(&crate::ui::icon_path(g)).ok().flatten().is_none())
         .collect();
     assert!(missing.is_empty(), "missing icons: {missing:?}");
+}
+
+#[test]
+fn the_plugin_rail_glyphs_ship_both_theme_layers() {
+    for tool in MODEL.iter().flat_map(leaves).chain(PRINT.iter().copied()) {
+        if tool.glyph.contains('/') {
+            let path = crate::ui::icon_path(tool.glyph);
+            assert!(crate::assets::ships(&path), "missing {path}");
+            let accent = crate::ui::accent_path(&path).unwrap();
+            assert!(crate::assets::ships(&accent), "missing {accent}");
+        }
+    }
 }
 
 #[test]

@@ -67,7 +67,7 @@ fn tidy(v: f64) -> f64 {
 }
 
 pub fn opens(tool: Tool) -> bool {
-    matches!(tool, Tool::Line | Tool::Rectangle | Tool::Circle)
+    matches!(tool, Tool::Line | Tool::Rectangle | Tool::Circle | Tool::Ellipse)
 }
 
 /// Whether a key opens the box: Enter always, a digit, -, . or @ only while single key shortcuts are on.
@@ -326,8 +326,12 @@ impl super::Editor {
         if !self.dims_in.as_ref().is_some_and(|d| d.pts.iter().copied().eq(self.clicks.iter().map(|c| c.p))) {
             self.dims_in = None;
         }
+        let step = self.dims_in.as_mut()?.key(key, ch, back, length_unit);
+        if let Some(n) = self.sides_field().filter(|f| f.text.is_some()).map(|f| f.value.unwrap_or(f.live)) {
+            self.polygon_sides = n as u32;
+        }
         let d = self.dims_in.as_mut()?;
-        match d.key(key, ch, back, length_unit) {
+        match step {
             super::dim_fields::Step::Pass => None,
             super::dim_fields::Step::Kept => {
                 if key == "enter" {
@@ -337,6 +341,37 @@ impl super::Editor {
             }
             super::dim_fields::Step::Commit => Some(self.dims_end().and_then(|p| self.place_typed(p))),
         }
+    }
+
+    /// The size box's tick: the typed size, else the shape as it is drawn. On a chain's last point it ends the chain.
+    pub fn size_ok(&mut self, length_unit: f64) -> Option<String> {
+        if let Some(done) = self.dims_key("enter", None, false, length_unit) {
+            return done;
+        }
+        let (last, at) = (self.clicks.last()?.p, self.cursor.as_ref()?.p);
+        if self.chain_going() && last.distance(at) < super::draw::SMALLEST {
+            self.clicks.clear();
+            self.dims_in = None;
+            return None;
+        }
+        self.place_shown()
+    }
+
+    /// Whether the point in flight is the end of a line drawn before it.
+    pub fn chain_going(&self) -> bool {
+        self.tool == Tool::Line && self.clicks.first().is_some_and(|c| c.p.distance(self.chain_start) > 1e-3)
+    }
+
+    /// Takes the next point where the shape in flight is shown to end, with the snap it is shown on.
+    pub fn place_shown(&mut self) -> Option<String> {
+        if let Some(p) = self.dims_end() {
+            return self.place_typed(p);
+        }
+        let at = self.cursor.clone()?;
+        let p = at.p;
+        let r = self.click_at(at, p, super::snap::PIXEL_TOL / self.pick_tol, false);
+        self.track_dims();
+        r
     }
 
     /// Places a typed point as a click there, with no snapping to what is near it.

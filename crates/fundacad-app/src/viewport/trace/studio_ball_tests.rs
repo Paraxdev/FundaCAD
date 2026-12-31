@@ -1,5 +1,6 @@
 use super::rooms::linear;
 use super::studio_ball::*;
+use super::studio_object::mesh as object;
 use fundacad_tracer::{LampKind, PageMaterial};
 use std::collections::HashMap;
 
@@ -84,11 +85,38 @@ fn the_bend_and_wall_face_the_camera() {
 }
 
 #[test]
-fn the_ball_rests_on_the_floor() {
-    let lowest = ball().positions.iter().map(|p| p[2] + CENTRE[2]).fold(f32::MAX, f32::min);
-    assert!(near(lowest, 0.0), "{lowest}");
-    let widest = ball().positions.iter().map(|p| len(*p)).fold(0.0, f32::max);
-    assert!(near(widest, RADIUS));
+fn the_object_rests_on_the_floor_and_is_as_wide_as_the_rig_expects() {
+    let m = object();
+    let lowest = m.positions.iter().map(|p| p[2] + CENTRE[2]).fold(f32::MAX, f32::min);
+    assert!(lowest.abs() < 1e-3, "{lowest}");
+    let widest = m.positions.iter().map(|p| len(*p)).fold(0.0, f32::max);
+    assert!((RADIUS..RADIUS * 1.13).contains(&widest), "{widest}");
+}
+
+#[test]
+fn the_object_is_closed_faces_out_and_keeps_its_smooth_normals() {
+    let m = object();
+    assert_eq!(m.faces.len() * 3, m.indices.len());
+    assert!(m.indices.iter().all(|&i| (i as usize) < m.positions.len()));
+    assert_eq!(m.faces.iter().collect::<std::collections::HashSet<_>>().len(), 108);
+    let place = |i: u32| m.positions[i as usize].map(f32::to_bits);
+    let mut sides: HashMap<_, i32> = HashMap::new();
+    let mut volume = 0.0;
+    for t in m.indices.chunks_exact(3) {
+        let [a, b, c] = [0, 1, 2].map(|k| m.positions[t[k] as usize]);
+        let (u, v) = (sub(b, a), sub(c, a));
+        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        volume += dot(a, n) / 6.0;
+        for k in 0..3 {
+            let normal = m.normals[t[k] as usize];
+            assert!((len(normal) - 1.0).abs() < 1e-3);
+            assert!(len(n) < 1e-3 || dot(n, normal) > 0.0, "{a:?} {b:?} {c:?} {normal:?}");
+            let (p, q) = (place(t[k]), place(t[(k + 1) % 3]));
+            *sides.entry((p.min(q), p.max(q))).or_default() += if p < q { 1 } else { -1 };
+        }
+    }
+    assert!(sides.values().all(|&n| n == 0), "{} open sides", sides.values().filter(|&&n| n != 0).count());
+    assert!((3600.0..4190.0).contains(&volume), "{volume}");
 }
 
 #[test]
@@ -135,7 +163,7 @@ fn the_material_reaches_the_ball_unchanged() {
     };
     let b = bodies(m.clone());
     let ids: Vec<&str> = b.iter().map(|d| d.id.as_str()).collect();
-    assert_eq!(ids, ["studio-ball", "studio-sweep"]);
+    assert_eq!(ids, ["studio-object", "studio-sweep"]);
     assert_eq!(b[0].materials, vec![m]);
     assert_eq!(b[1].materials, vec![floor_material()]);
     assert_eq!(&b[0].matrix[12..15], &CENTRE);
@@ -146,22 +174,16 @@ fn the_material_reaches_the_ball_unchanged() {
 }
 
 #[test]
-fn the_render_is_version_four_at_160_px_and_256_samples() {
-    assert_eq!((RENDER_VERSION, SIDE, SAMPLES), (4, 160, 256));
+fn the_render_is_version_seven_at_160_px_and_256_samples() {
+    assert_eq!((RENDER_VERSION, SIDE, SAMPLES), (7, 160, 256));
 }
 
 #[test]
-fn a_material_that_reads_edges_is_shown_on_the_box_and_any_other_on_the_ball() {
-    let plain = PageMaterial {
-        graph: vec![[1.0, 0.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0], [3.0, 2.0, 0.5, 0.0]],
-        ..Default::default()
-    };
-    let worn = PageMaterial {
-        graph: vec![[1.0, 0.0, 0.0, 0.0], [40.0, 0.0, 0.0, 0.0], [1.5, 0.5, 0.0, 1.0]],
-        ..Default::default()
-    };
-    assert_eq!(bodies(plain)[0].key, "studio-ball");
-    assert_eq!(bodies(worn)[0].key, "studio-box");
+fn a_material_that_reads_edges_finds_them_on_the_object() {
+    let [outer, inner] = fundacad_tracer::wear::stretches(&object());
+    let long = |s: &&fundacad_tracer::wear::Stretch| s.a.distance(s.b) > 0.5;
+    assert!(outer.iter().filter(long).count() >= 36, "{} outer", outer.len());
+    println!("{} outer {} inner", outer.len(), inner.len());
 }
 
 #[test]
@@ -189,7 +211,7 @@ fn the_soft_box_is_closed_faces_out_and_has_its_rounds_for_edges() {
 
 #[test]
 #[ignore = "needs a GPU"]
-fn the_turned_box_wears_like_the_same_box_built_turned() {
+fn a_turned_box_wears_like_the_same_box_built_turned() {
     use fundacad_tracer::Tracer;
     let f = crate::viewport::material::finish_of(&serde_json::json!({"id": "m", "color": "#2f5f8f", "metalness": 0,
         "roughness": 0.45, "wearAmount": 1.0, "wearWidth": 1.5, "wearBreakup": 0}))
@@ -201,14 +223,17 @@ fn the_turned_box_wears_like_the_same_box_built_turned() {
         stage(&mut t, worn.clone(), (160, 160));
         let mut list = bodies(worn.clone());
         list[0].materials = vec![m.clone()];
-        let place = list[0].matrix;
-        if built {
-            list[0].key = "built".into();
-            list[0].matrix = list[1].matrix;
-        }
+        let (s, c) = 0.6f32.sin_cos();
+        let place = [c, s, 0.0, 0.0, -s, c, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 7.6, 1.0];
+        list[0].key = "box".into();
+        list[0].matrix = if built { list[1].matrix } else { place };
         for key in t.set_bodies(list) {
-            assert_eq!(key, "built");
+            assert_eq!(key, "box");
             let mut mesh = soft_box([7.6; 3], 0.8);
+            if !built {
+                t.add_mesh(&key, mesh);
+                continue;
+            }
             let turn = |p: [f32; 3], w: f32| {
                 [0, 1, 2].map(|k| place[k] * p[0] + place[4 + k] * p[1] + place[8 + k] * p[2] + place[12 + k] * w)
             };
@@ -229,4 +254,28 @@ fn the_turned_box_wears_like_the_same_box_built_turned() {
     let (off, wears) = (differ(&turned, &built), differ(&turned, &plain));
     println!("{off} pixels differ, {wears} wear");
     assert!(wears > 500 && off * 50 < wears, "{off} of {wears}");
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn a_sheet_of_materials_on_the_object() {
+    use fundacad_tracer::{Quality, Tracer};
+    let var = |k: &str, or: &str| std::env::var(k).unwrap_or_else(|_| or.into());
+    let dir =
+        std::path::PathBuf::from(var("SHEET_DIR", &std::env::temp_dir().join("fundacad-object").to_string_lossy()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let shipped = fundacad_core::material_library::shipped();
+    let mut t = Tracer::new(Default::default()).unwrap();
+    for id in var("SHEET", "chrome").split(',') {
+        let row = shipped.iter().find(|m| m["id"] == id).expect(id);
+        let m = super::feed::page_material(Some(&crate::viewport::material::finish_of(row).unwrap()));
+        stage(&mut t, m, (SIDE, SIDE));
+        let mut p = t.begin_picture(SIDE, SIDE, SAMPLES, Quality::Standard).unwrap();
+        while !t.trace_picture(&mut p, std::time::Duration::from_millis(200)) {}
+        p.denoise();
+        let px = t.finish_picture(p);
+        let shades: std::collections::HashSet<&[u8]> = px.chunks(4).collect();
+        assert!(shades.len() > 200, "{id} is flat");
+        image::RgbaImage::from_raw(SIDE, SIDE, px).unwrap().save(dir.join(format!("{id}.png"))).unwrap();
+    }
 }

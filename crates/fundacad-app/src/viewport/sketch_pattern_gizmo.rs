@@ -12,10 +12,10 @@ use super::gizmo::feel;
 use super::Viewport;
 use crate::i18n;
 use crate::motion::{self, Wash};
-use crate::shell::value_popup::{self, corner_caret, Field};
+use crate::shell::value_popup::{self, corner_caret, Field, PILL_PAD};
 use crate::sketch::pattern::gizmo::Grip;
 use crate::sketch::pattern::{fields, Pending, Unit, CENTRE_GRAB_PX};
-use crate::theme::{inner_radius, Theme, FLOAT_CHIP_RADIUS, S_0, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_TITLE, S_0, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::tokens::FS_10_5;
 
 const SWEEP_GRAB_PX: f32 = 11.;
@@ -24,15 +24,12 @@ const HANDLE_R: f32 = 6.;
 const HANDLE_CORNER: f32 = 3.5;
 const HANDLE_RING: f32 = 1.5;
 const WHEEL_LINE_PX: f32 = 20.;
-const NAME_TEXT: f32 = 10.;
 const ARC_STEPS: usize = 72;
 const ARROW_HEAD: f32 = 11.;
 const ARROW_HALF: f32 = 4.;
 /// Pixels of sideways drag per count.
 const SCRUB_STEP_PX: f32 = 14.;
 const SCRUB_SLOP_PX: f32 = 3.;
-const CHIP_H: f32 = 24.;
-const CHIP_PAD: f32 = 3.;
 /// The clear space between a handle's grab reach and a chip beside it.
 const CHIP_GAP: f32 = 6.;
 const CARET_W: f32 = 14.;
@@ -283,7 +280,7 @@ impl Viewport {
         let Some(q) = self.sketch.as_ref().and_then(|e| e.pattern.as_ref()) else { return };
         let Some((_, inputs)) = self.sketch_ui.pattern_fields.as_ref() else { return };
         for (name, input) in inputs {
-            let want = q.value(name).map(super::sketch_pattern::field_text).unwrap_or_default();
+            let want = super::sketch_pattern::shown(q, name);
             if input.read(cx).value() != want.as_str() {
                 input.update(cx, |i, cx| i.set_value(want, window, cx));
             }
@@ -334,10 +331,11 @@ impl Viewport {
                 Unit::Length => "mm",
                 Unit::Angle => "°",
             };
-            let h = CHIP_H + 2. * CHIP_PAD;
+            let cell = value_popup::cell_h(cx);
+            let h = cell + 2. * PILL_PAD;
             let w = self.sketch_ui.pattern_chip_w.get(name).copied().unwrap_or_else(|| {
-                let chars = input.read(cx).value().chars().count() + unit.chars().count();
-                2. * CHIP_PAD + CHIP_H + value_popup::input_w(chars) + CARET_W
+                let said = format!("{}{unit}", input.read(cx).value());
+                2. * PILL_PAD + 2. * cell + value_popup::value_w(&said, FS_TITLE, window) + CARET_W
             });
             let Some(at) = spot(name, glam::Vec2::new(w, h)) else { continue };
             let open = self.sketch_ui.pattern_menu == Some(*name);
@@ -351,8 +349,8 @@ impl Viewport {
                 .relative()
                 .flex()
                 .items_center()
-                .h(px(CHIP_H + 2. * CHIP_PAD))
-                .p(px(CHIP_PAD))
+                .h(px(h))
+                .p(px(PILL_PAD))
                 .rounded(px(FLOAT_CHIP_RADIUS))
                 .squircle()
                 .bg(t.float_chip_bg)
@@ -382,6 +380,9 @@ impl Viewport {
                 )
                 .when(count, |d| {
                     d.on_scroll(move |e, window, cx| {
+                        if e.source == gpui::ScrollSource::Touch {
+                            return;
+                        }
                         cx.stop_propagation();
                         let dy = e.delta.pixel_delta(px(WHEEL_LINE_PX)).y.as_f32();
                         if dy == 0. {
@@ -392,6 +393,9 @@ impl Viewport {
                         });
                     })
                 });
+            let problem = super::sketch_pattern::field_problem(q, def, input, cx)
+                .map(|why| value_popup::problem_line(&t, why.into(), format!("pattern-chip:{name}"), None));
+            let body = div().flex().flex_col().items_start().gap(px(S_1)).child(body).children(problem);
             layer = layer.child(deferred(anchored().position(at).snap_to_window_with_margin(px(S_3)).child(body)));
             if open {
                 layer = layer.child(self.pattern_menu(&t, q, name, point(at.x, at.y + px(MENU_GAP)), this.clone()));
@@ -458,7 +462,7 @@ impl Viewport {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let scrubbing = self.sketch_ui.pattern_scrub.as_ref().is_some_and(|s| s.name == name && s.moved);
-        let color = if open || scrubbing { t.accent_hot } else { t.text_mute };
+        let color = if open || scrubbing { t.accent_hot } else { t.text_dim };
         let tip: SharedString =
             i18n::t(if count { "sketch.pattern.countTip" } else { "sketch.pattern.sweepTip" }).into();
         let el = div()
@@ -466,17 +470,17 @@ impl Viewport {
             .flex()
             .flex_none()
             .items_center()
-            .h(px(CHIP_H))
-            .px(px(S_1))
-            .rounded(px(inner_radius(FLOAT_CHIP_RADIUS, CHIP_PAD)))
+            .h(px(value_popup::cell_h(cx)))
+            .px(px(S_2))
+            .rounded(px(value_popup::CELL_R))
             .squircle()
-            .text_size(px(NAME_TEXT))
-            .font_weight(FontWeight::BOLD)
+            .text_size(px(FS_MICRO))
+            .font_weight(crate::theme::W_MEDIUM)
             .text_color(color)
-            .when(open || scrubbing, |d| d.bg(t.accent.mix(0.24, t.panel)))
+            .when(open || scrubbing, |d| d.bg(t.accent_tint_2))
             .cursor(if count { CursorStyle::ResizeLeftRight } else { CursorStyle::PointingHand })
             .map(|d| match icon {
-                Some(i) => d.child(crate::ui::icon(i, 11., color)),
+                Some(i) => d.child(crate::ui::icon(i, 14., color)),
                 None => d.child(i18n::t(label)),
             })
             .tooltip(crate::ui::tooltip::text(tip))
@@ -519,7 +523,7 @@ impl Viewport {
                 .items_center()
                 .justify_between()
                 .gap(px(S_2))
-                .h(px(CHIP_H))
+                .h(px(crate::ui::compact::press(24.)))
                 .px(px(S_2))
                 .rounded(px(FLOAT_CHIP_RADIUS))
                 .squircle()

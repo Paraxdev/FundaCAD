@@ -205,7 +205,12 @@ impl Viewport {
     /// Add edge, FC1's promptAddMember: a click on an edge already adds it, so this only says so.
     pub fn add_blend_edge(&mut self, cx: &mut Context<Self>) {
         let Some(m) = self.blend_members() else { return };
-        self.hint(tr!("fillet.addPrompt", kind = m.kind), cx);
+        let prompt = if crate::ui::touch_prompt() {
+            crate::i18n::t("tool.fillet.tapEdge")
+        } else {
+            tr!("fillet.addPrompt", kind = m.kind)
+        };
+        self.hint(prompt, cx);
     }
 
     /// The running blend's saved edges, None when no fillet or chamfer runs.

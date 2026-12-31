@@ -8,8 +8,8 @@ const ON_ACCENT: Rgb = Rgb::hex(0x00140d);
 
 #[test]
 fn the_accent_layer_sits_beside_the_icon() {
-    assert_eq!(accent_path("icons/forge/extrude.svg").as_deref(), Some("icons/forge/extrude.accent.svg"));
-    assert_eq!(accent_path("icons/forge/extrude"), None);
+    assert_eq!(accent_path("icons/app/extrude.svg").as_deref(), Some("icons/app/extrude.accent.svg"));
+    assert_eq!(accent_path("icons/app/extrude"), None);
 }
 
 #[test]

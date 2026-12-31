@@ -2,19 +2,22 @@
 //! on XY, and 3DFACE, polyface and polygon mesh POLYLINEs and MESH one triangle object per layer.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::f64::consts::TAU;
+use std::f64::consts::{FRAC_PI_2, TAU};
 
 use indexmap::IndexMap;
 use serde_json::{json, Value};
 
-use super::mesh::{MeshObject, MAX_IMPORT_TRIANGLES};
+use super::limits;
+use super::mesh::MeshObject;
 
 pub const MAX_SKETCH_ENTITIES: usize = 20_000;
 const BINARY_SENTINEL: &[u8] = b"AutoCAD Binary DXF\r\n\x1a\0";
 const MAX_INSERT_DEPTH: usize = 16;
 /// Group codes walked plus INSERT array cells, so nested arrays of skipped, empty or heavy blocks still cost.
 /// A drawing walked once costs about its own group codes, which a text DXF under the import cap holds fewer of.
-const MAX_DXF_WORK: u64 = super::MAX_IMPORT_FILE_BYTES / 4;
+fn max_work() -> u64 {
+    limits::current().file_bytes / 4
+}
 
 pub struct DxfRead {
     pub sketches: Vec<(String, Vec<Value>)>,
@@ -383,6 +386,7 @@ enum E {
     Line(P2, P2),
     Arc(P2, P2, P2),
     Circle(P2, f64),
+    Ellipse { c: P2, rx: f64, ry: f64, angle: f64 },
     Bsp { poles: Vec<P2>, degree: usize, knots: Vec<f64>, closed: bool },
     Fit(Vec<P2>),
     Point(P2),
@@ -394,7 +398,7 @@ struct Out {
     meshes: IndexMap<String, (Vec<f64>, Vec<u32>)>,
     skipped: BTreeMap<String, usize>,
     acis: BTreeMap<String, usize>,
-    ellipses: usize,
+    ellipse_arcs: usize,
     rational: usize,
     tilted: usize,
     flattened: usize,
@@ -413,7 +417,7 @@ fn xy(p: [f64; 3]) -> P2 {
 
 impl Out {
     fn full(&self) -> bool {
-        self.count > MAX_SKETCH_ENTITIES || self.tris as u64 > MAX_IMPORT_TRIANGLES || self.work > MAX_DXF_WORK
+        self.count > MAX_SKETCH_ENTITIES || self.tris as u64 > limits::current().triangles || self.work > max_work()
     }
 
     fn push(&mut self, layer: &str, e: E) {
@@ -434,7 +438,7 @@ impl Out {
     }
 
     /// `c + u cos t + v sin t` for `t` from `t0` over `sweep`, mapped by `m`: a circle or arc when the image stays
-    /// round, else a B-spline ellipse or a fit spline. `ends` are the exact end points of a bulge.
+    /// round, else an ellipse or a fit spline. `ends` are the exact end points of a bulge.
     #[allow(clippy::too_many_arguments)]
     fn conic(
         &mut self,
@@ -470,27 +474,20 @@ impl Out {
             }
             return;
         }
-        self.ellipses += 1;
         if full {
-            let n = if size <= 100.0 {
-                32
-            } else if size <= 2000.0 {
-                64
-            } else {
-                128
-            };
-            #[allow(clippy::cast_precision_loss)]
-            let h = TAU / n as f64;
-            let k = 2.0 / ((4.0 + 2.0 * h.cos()) / 6.0 + (46.0 * (h / 2.0).cos() + 2.0 * (1.5 * h).cos()) / 48.0);
-            #[allow(clippy::cast_precision_loss)]
-            let poles = (0..n)
-                .map(|i| {
-                    let t = i as f64 * h;
-                    [cu[0] + k * (uu[0] * t.cos() + vv[0] * t.sin()), cu[1] + k * (uu[1] * t.cos() + vv[1] * t.sin())]
-                })
-                .collect();
-            self.push(layer, E::Bsp { poles, degree: 3, knots: Vec::new(), closed: true });
+            // A skewed block leaves `uu` and `vv` out of square, the axes are where the curve is farthest and nearest.
+            let t = (2.0 * (uu[0] * vv[0] + uu[1] * vv[1])).atan2(lu * lu - lv * lv) / 2.0;
+            let [a, b] = [t, t + FRAC_PI_2].map(|t| {
+                let p = pt(t);
+                [p[0] - cu[0], p[1] - cu[1]]
+            });
+            let (rx, ry) = (a[0].hypot(a[1]), b[0].hypot(b[1]));
+            if ry > 1e-9 * rx {
+                let angle = a[1].atan2(a[0]).to_degrees().rem_euclid(180.0);
+                self.push(layer, E::Ellipse { c: cu, rx, ry, angle });
+            }
         } else {
+            self.ellipse_arcs += 1;
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
             let n = ((sweep.abs() / 6f64.to_radians()).ceil() as usize).max(8);
             #[allow(clippy::cast_precision_loss)]
@@ -719,12 +716,12 @@ impl Walker<'_> {
             return;
         }
         let s = [e.f(41, 1.0), e.f(42, 1.0), e.f(43, 1.0)];
-        let head = mul(&mul(&mul(m, &translate(e.p(10))), &ocs(e.normal())), &rot_z(e.f(50, 0.0).to_radians()));
+        let head = mul(&mul(&mul(m, &ocs(e.normal())), &translate(e.p(10))), &rot_z(e.f(50, 0.0).to_radians()));
         let tail = mul(&scale(s), &translate(block.base.map(|x| -x)));
         let (cols, rows) = (count(e.i(70, 1)).max(1), count(e.i(71, 1)).max(1));
         let cells = rows.checked_mul(cols).map_or(u64::MAX, |n| u64::try_from(n).unwrap_or(u64::MAX));
-        if cells > MAX_DXF_WORK - self.out.work.min(MAX_DXF_WORK) {
-            self.out.work = MAX_DXF_WORK + 1;
+        if cells > max_work() - self.out.work.min(max_work()) {
+            self.out.work = max_work() + 1;
             return;
         }
         self.stack.push(name);
@@ -980,7 +977,7 @@ fn extent(ents: &[E]) -> f64 {
                 add(*b, 0.0);
             }
             E::Arc(a, b, c) => [a, b, c].into_iter().for_each(|p| add(*p, 0.0)),
-            E::Circle(c, r) => add(*c, *r),
+            E::Circle(c, r) | E::Ellipse { c, rx: r, .. } => add(*c, *r),
             E::Bsp { poles: pts, .. } | E::Fit(pts) => pts.iter().for_each(|p| add(*p, 0.0)),
             E::Point(p) => add(*p, 0.0),
         }
@@ -1059,6 +1056,7 @@ fn weld(ents: Vec<E>) -> Welded {
                 key(1, &[*lo, *hi, *m])
             }
             E::Circle(c, r) => key(2, &[*c, [*r, 0.0]]),
+            E::Ellipse { c, rx, ry, angle } => key(6, &[*c, [*rx, *ry], [*angle, 0.0]]),
             E::Bsp { poles, .. } => key(3, poles),
             E::Fit(pts) => key(4, pts),
             E::Point(p) => key(5, &[*p]),
@@ -1087,6 +1085,9 @@ fn entity_json(e: &E, id: usize) -> Value {
             json!({"id": id, "type": "arc", "x1": s[0], "y1": s[1], "x2": e[0], "y2": e[1], "mx": m[0], "my": m[1]})
         }
         E::Circle(c, r) => json!({"id": id, "type": "circle", "x": c[0], "y": c[1], "radius": r}),
+        E::Ellipse { c, rx, ry, angle } => {
+            json!({"id": id, "type": "ellipse", "x": c[0], "y": c[1], "rx": rx, "ry": ry, "angle": angle})
+        }
         E::Bsp { poles, degree, knots, closed } => {
             let mut v = json!({"id": id, "type": "bspline", "poles": poles.iter().map(|p| pt(*p)).collect::<Vec<_>>(), "degree": degree});
             if *closed {
@@ -1113,9 +1114,10 @@ pub fn read_dxf(data: &[u8]) -> Result<DxfRead, String> {
     let mut walker = Walker { blocks: &d.blocks, out: Out::default(), stack: Vec::new(), layer_names: HashMap::new() };
     walker.walk(&d.entities, &scale([mm; 3]), None);
     let o = walker.out;
-    if o.work > MAX_DXF_WORK {
+    if o.work > max_work() {
         return Err(format!(
-            "this DXF repeats its blocks into more than {MAX_DXF_WORK} values and array cells, too much to import. Explode or split the drawing in the source app and import the part you need"
+            "this DXF repeats its blocks into more than {} values and array cells, too much to import. Explode or split the drawing in the source app and import the part you need",
+            max_work()
         ));
     }
     if o.count > MAX_SKETCH_ENTITIES {
@@ -1123,9 +1125,10 @@ pub fn read_dxf(data: &[u8]) -> Result<DxfRead, String> {
             "this DXF has more than {MAX_SKETCH_ENTITIES} lines and curves, too many for a usable sketch. Split the drawing in the source app and import the part you need"
         ));
     }
-    if o.tris as u64 > MAX_IMPORT_TRIANGLES {
+    let triangles = limits::current().triangles;
+    if o.tris as u64 > triangles {
         return Err(format!(
-            "this DXF has more than {MAX_IMPORT_TRIANGLES} 3D face triangles, too many to import as editable bodies. Split the drawing in the source app and import the part you need"
+            "this DXF has more than {triangles} 3D face triangles, too many to import as editable bodies. Split the drawing in the source app and import the part you need"
         ));
     }
     let mut notes = Vec::new();
@@ -1151,8 +1154,8 @@ pub fn read_dxf(data: &[u8]) -> Result<DxfRead, String> {
         let list: Vec<String> = o.skipped.iter().map(|(k, n)| format!("{n} {k}")).collect();
         notes.push(format!("skipped what is not geometry: {}", list.join(", ")));
     }
-    if o.ellipses > 0 {
-        notes.push(format!("{} became B-splines", plural(o.ellipses, "ellipse", "ellipses")));
+    if o.ellipse_arcs > 0 {
+        notes.push(format!("{} became fit splines", plural(o.ellipse_arcs, "elliptical arc", "elliptical arcs")));
     }
     if o.rational > 0 {
         notes.push(format!("{} became fit splines", plural(o.rational, "rational spline", "rational splines")));

@@ -108,7 +108,7 @@ pub(super) fn trace_layout(device: &wgpu::Device, path: Path) -> wgpu::BindGroup
 
 impl Tracer {
     pub(super) fn bind_group(&mut self) -> wgpu::BindGroup {
-        if let Some(b) = &self.bind {
+        if let Some((_, b)) = self.bind.as_ref().filter(|(made, _)| *made == self.lights_made) {
             return b.clone();
         }
         let s = &self.shading;
@@ -145,7 +145,7 @@ impl Tracer {
             layout: &self.pipes.trace_bgl,
             entries: &e,
         });
-        self.bind = Some(b.clone());
+        self.bind = Some((self.lights_made, b.clone()));
         b
     }
 }
@@ -153,13 +153,13 @@ impl Tracer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gpu::pipelines::{trace_source, Extras};
+    use crate::gpu::pipelines::{trace_source, Draws, Extras};
+
+    const ALL: Extras = Extras { rich: true, draws: Draws::Patterns, wear: true, lobes: true, printed: true };
 
     /// What the assembled kernel declares: slot, name and kind per global.
     fn declared(path: Path) -> Vec<(u32, String, Kind)> {
-        let m =
-            naga::front::wgsl::parse_str(&trace_source(path, false, Extras { rich: true, pictures: true, wear: true }))
-                .expect("the trace kernel parses");
+        let m = naga::front::wgsl::parse_str(&trace_source(path, false, ALL)).expect("the trace kernel parses");
         let mut v: Vec<_> = m
             .global_variables
             .iter()
@@ -203,9 +203,7 @@ mod tests {
     }
 
     fn span(path: Path, name: &str) -> u32 {
-        let m =
-            naga::front::wgsl::parse_str(&trace_source(path, false, Extras { rich: true, pictures: true, wear: true }))
-                .unwrap();
+        let m = naga::front::wgsl::parse_str(&trace_source(path, false, ALL)).unwrap();
         let mut l = naga::proc::Layouter::default();
         l.update(m.to_ctx()).unwrap();
         let (h, _) = m.types.iter().find(|(_, t)| t.name.as_deref() == Some(name)).expect(name);
@@ -215,8 +213,8 @@ mod tests {
     #[test]
     fn the_kernel_reads_the_packed_strides() {
         for path in [Path::Software, Path::RayQuery] {
-            assert_eq!(span(path, "Mat"), 160, "{path:?}");
-            assert_eq!(span(path, "Inst"), 160, "{path:?}");
+            assert_eq!(span(path, "Mat"), 192, "{path:?}");
+            assert_eq!(span(path, "Inst"), 144, "{path:?}");
             assert_eq!(span(path, "Mat") as usize, std::mem::size_of::<crate::material::GpuMaterial>());
             assert_eq!(span(path, "Inst") as usize, std::mem::size_of::<crate::scene::GpuInst>());
         }

@@ -1,6 +1,6 @@
 //! Crash autosave and recovery, FundaCAD 1's src/io/recovery.ts. While the document has unsaved changes a snapshot
-//! is written 30 s after the last edit, at most 2 min behind a busy session. It goes once nothing is unsaved, and on
-//! start what a crashed app left is offered back.
+//! is written 30 s after the last edit, at most 2 min behind a busy session, and at once when a phone hides or ends
+//! the app. It goes once nothing is unsaved, and on start what a crashed app left is offered back.
 
 mod clock;
 pub mod store;
@@ -10,7 +10,7 @@ mod tests;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use gpui::*;
@@ -53,6 +53,9 @@ pub struct Autosave {
     clock: Clock,
     /// Set as the work is given up, so a write still running does not bring the slot back.
     stop: Arc<AtomicBool>,
+    /// Counts what is done to the slot, and `done` is the last that was, so an older write never lands on a newer.
+    turn: u64,
+    done: Arc<Mutex<u64>>,
 }
 
 /// Holds the autosave for the app's life, nothing else keeps it.
@@ -81,8 +84,20 @@ fn install_in(dir: PathBuf, viewport: &Entity<Viewport>, files: &Entity<Files>, 
         own,
         clock: Clock::default(),
         stop: Arc::default(),
+        turn: 0,
+        done: Arc::default(),
     });
     cx.set_global(Current(autosave.clone()));
+    let weak = autosave.downgrade();
+    cx.on_app_lifecycle(move |phase, cx| {
+        let ending = match phase {
+            AppLifecyclePhase::Inactive | AppLifecyclePhase::Background => false,
+            AppLifecyclePhase::Disconnected => true,
+            AppLifecyclePhase::Foreground | AppLifecyclePhase::Active => return,
+        };
+        let _ = weak.update(cx, |a, cx| a.leave(ending, cx));
+    })
+    .detach();
     let weak = autosave.downgrade();
     window
         .spawn(cx, async move |cx| loop {
@@ -115,8 +130,10 @@ impl Autosave {
         self.delete(adopted);
     }
 
-    fn delete(&self, adopted: Option<String>) {
+    fn delete(&mut self, adopted: Option<String>) {
         let Some(own) = &self.own else { return };
+        self.turn += 1;
+        *self.done.lock().unwrap_or_else(PoisonError::into_inner) = self.turn;
         own.clear();
         if let Some(id) = adopted {
             store::discard(own.dir(), &id);
@@ -127,26 +144,57 @@ impl Autosave {
         if self.own.is_none() {
             return;
         }
-        let (dirty, source) = {
-            let f = self.files.read(cx);
-            (f.dirty(), f.path().map(PathBuf::from))
-        };
+        let (dirty, changes) = (self.files.read(cx).dirty(), self.viewport.read(cx).changes());
+        let next = self.clock.next(dirty, changes, Instant::now());
+        self.act(next, false, cx);
+    }
+
+    /// The system hides the app and may end it any time. When `ending` it does so right after this.
+    fn leave(&mut self, ending: bool, cx: &mut Context<Self>) {
+        if self.own.is_none() {
+            return;
+        }
+        if ending {
+            // A write that runs or waits elsewhere may not get to its end.
+            self.clock.writing = None;
+        }
+        let (dirty, changes) = (self.files.read(cx).dirty(), self.viewport.read(cx).changes());
+        let next = self.clock.leaving(dirty, changes, Instant::now());
+        self.act(next, ending, cx);
+    }
+
+    fn act(&mut self, next: Next, now: bool, cx: &mut Context<Self>) {
         let viewport = self.viewport.read(cx);
-        let changes = match self.clock.next(dirty, viewport.changes(), Instant::now()) {
+        let changes = match next {
             Next::Wait => return,
             Next::Clear { adopted } => return self.delete(adopted),
             Next::Write(changes) => changes,
         };
-        let (Some(doc), Some(own)) = (viewport.doc().cloned(), &self.own) else {
-            self.clock.writing = false;
+        let (Some(doc), Some(own)) = (viewport.doc_for_save().map(std::borrow::Cow::into_owned), &self.own) else {
+            self.clock.writing = None;
             return;
         };
         let blob_dir = viewport.blob_dir().map(PathBuf::from);
+        let carried = viewport.read_beside().map(|r| r.carried.clone()).unwrap_or_default();
         let (dir, id) = (own.dir().to_path_buf(), own.id().to_owned());
+        let source = self.files.read(cx).path().map(PathBuf::from);
         let envelope = Envelope { source, saved_at: store::now_ms() };
-        let stop = self.stop.clone();
-        let task = cx
-            .background_spawn(async move { store::write_slot(&dir, &id, &doc, blob_dir.as_deref(), &envelope, &stop) });
+        self.turn += 1;
+        let (stop, turn, done) = (self.stop.clone(), self.turn, self.done.clone());
+        let write = move || {
+            let mut done = done.lock().unwrap_or_else(PoisonError::into_inner);
+            if *done > turn {
+                return Ok(());
+            }
+            store::write_slot(&dir, &id, &doc, blob_dir.as_deref(), &carried, &envelope, &stop)?;
+            *done = turn;
+            Ok(())
+        };
+        if now {
+            let result = write();
+            return self.wrote(changes, result, cx);
+        }
+        let task = cx.background_spawn(async move { write() });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |a, cx| a.wrote(changes, result, cx));

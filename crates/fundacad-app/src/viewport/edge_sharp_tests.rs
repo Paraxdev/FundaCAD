@@ -171,7 +171,7 @@ fn a_press_becomes_a_fillet_only_past_the_threshold_and_across_the_edge() {
     assert_eq!(intent(Vec2::new(-12.0, 3.0), along), Intent::Blend);
     assert_eq!(intent(Vec2::new(0.0, 12.0), along), Intent::Pass, "along the edge");
     assert_eq!(intent(Vec2::new(3.0, 9.0), along), Intent::Pass);
-    assert_eq!(intent(Vec2::new(1.0, 1.5), along), Intent::Wait, "too short to read a direction");
+    assert_eq!(intent(Vec2::new(1.0, 3.5), along), Intent::Wait, "too short to read a direction");
     assert_eq!(intent(Vec2::new(12.0, 0.0), None), Intent::Pass, "an edge seen end on");
 }
 

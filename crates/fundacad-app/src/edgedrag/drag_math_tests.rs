@@ -3,14 +3,14 @@ use serde_json::{json, Value};
 
 use super::*;
 
-fn scrub(grab_signed: f64, grab_proj: f64, proj: f64, step: f64, limit: f64) -> f64 {
-    scrub_signed(&Scrub { grab_signed, grab_proj, proj, step, limit })
+fn scrub(grab_signed: f64, proj: f64, per_px: f64, fine: bool, limit: f64) -> f64 {
+    scrub_signed(&Scrub { grab_signed, grab_proj: 0.0, proj, per_px, fine, rates: [1.0; 2], limit })
 }
 
 #[test]
-fn each_treatment_names_its_field_and_letter() {
-    assert_eq!((Treatment::Fillet.field(), Treatment::Fillet.letter()), ("radius", "R"));
-    assert_eq!((Treatment::Chamfer.field(), Treatment::Chamfer.letter()), ("distance", "D"));
+fn each_treatment_names_its_field_and_size() {
+    assert_eq!((Treatment::Fillet.field(), Treatment::Fillet.size_key()), ("radius", "field.radius"));
+    assert_eq!((Treatment::Chamfer.field(), Treatment::Chamfer.size_key()), ("distance", "field.distance"));
     assert_eq!(Treatment::Fillet.other().other(), Treatment::Fillet);
     assert_eq!(Treatment::Chamfer.label(), "Chamfer");
 }
@@ -85,6 +85,62 @@ fn a_too_large_blend_says_what_it_fits_up_to() {
 }
 
 #[test]
+fn a_refusal_still_searched_claims_neither_too_large_nor_no_size() {
+    let kernel = "Fillet failed on Box: Failed creating a fillet, try a smaller value";
+    for code in [None, Some("blendTooLarge"), Some("blendHasNoEnd")] {
+        let said = waiting_reason(Treatment::Fillet, 1, code, kernel);
+        assert_eq!(said, "The fillet does not fit this edge at this size");
+    }
+    let many = waiting_reason(Treatment::Chamfer, 2, None, kernel);
+    assert_eq!(many, "The chamfer does not fit these edges at this size");
+    let sized = waiting_reason(Treatment::Fillet, 1, Some("blendTooLarge"), "It fits up to 4.99mm");
+    assert_eq!(sized, "Radius too large for the faces around this edge, it fits up to 4.99 mm");
+    let smooth = waiting_reason(Treatment::Fillet, 1, Some("edgeAlreadySmooth"), "x");
+    assert_eq!(smooth, "This edge is already smooth, there is no corner to round");
+}
+
+#[test]
+fn a_dropped_size_search_is_due_again_until_it_answers() {
+    let (big, small) = (json!({"type": "fillet", "radius": 14}), json!({"type": "fillet", "radius": 10}));
+    let (at_big, at_small) = (feature_key(&big), feature_key(&small));
+    let mut o = Outcomes::default();
+    o.note(Some(&big), Reply::Refused("waiting".into()));
+    o.owe(&big, 3);
+    assert_eq!(o.search_due(&at_big, Some(&big)), None, "it runs already");
+    o.note(Some(&small), Reply::Built);
+    assert_eq!(o.search_due(&at_small, None), None);
+    assert_eq!(o.search_due(&at_big, None), Some(3), "the edit back to 10 dropped it");
+    assert_eq!(o.search_due(&at_big, Some(&small)), Some(3));
+    o.reword(&big, "it fits up to 12 mm");
+    assert_eq!(o.search_due(&at_big, None), None);
+    o.owe(&big, 4);
+    o.forget();
+    assert_eq!(o.search_due(&at_big, None), None);
+}
+
+#[test]
+fn a_size_found_later_replaces_the_refusal_that_named_none() {
+    let said = |m: &str| refusal_reason(Treatment::Fillet, 1, Some("blendTooLarge"), m);
+    let waiting = said("Fillet of 35mm failed: it does not fit the faces here");
+    assert_eq!(waiting, "Radius too large for the faces around this edge");
+    let found = said("Fillet failed. It fits up to 19.9mm");
+    let (sent, other) = (json!({"type": "fillet", "radius": 35.5}), json!({"type": "fillet", "radius": 41.5}));
+    let mut o = Outcomes::default();
+    o.note(Some(&sent), Reply::Refused(waiting.clone()));
+    o.note(Some(&other), Reply::Refused("the faces do not meet".into()));
+    o.refresh(Some(&feature_key(&sent)));
+    assert_eq!(o.refusal.as_deref(), Some(waiting.as_str()));
+    o.reword(&sent, &found);
+    assert_eq!(o.refusal.as_deref(), Some("Radius too large for the faces around this edge, it fits up to 19.9 mm"));
+    assert_eq!(o.verdict(&feature_key(&sent)), Verdict::Refused);
+    o.refresh(Some(&feature_key(&other)));
+    o.reword(&sent, "changed");
+    assert_eq!(o.refusal.as_deref(), Some("the faces do not meet"), "another refusal on screen stays");
+    o.reword(&json!({"type": "fillet", "radius": 7.5}), "changed");
+    assert!(!o.refresh(Some(&feature_key(&other))));
+}
+
+#[test]
 fn other_refusals_never_say_go_smaller() {
     let smooth = refusal_reason(Treatment::Fillet, 1, Some("edgeAlreadySmooth"), "x");
     assert_eq!(smooth, "This edge is already smooth, there is no corner to round");
@@ -111,23 +167,37 @@ fn a_chosen_value_is_floored_and_held_in_bounds() {
 }
 
 #[test]
-fn the_scrub_is_relative_to_the_grab_and_snapped() {
-    assert_eq!(scrub(2.0, 10.0, 10.0, 0.5, 50.0), 2.0);
-    assert_eq!(scrub(2.0, 10.0, 11.0, 0.5, 50.0), 3.0);
-    assert_eq!(scrub(0.0, 0.0, 12.6, 0.5, 50.0), 12.5);
-    assert_eq!(scrub(0.0, 0.0, 1.26, 0.5, 50.0), 1.3, "a tenth of the size when that is finer");
-    assert_eq!(scrub(0.0, 0.0, 0.3, 0.1, 50.0), 0.3);
+fn the_scrub_is_relative_to_the_grab_and_steps_less_than_a_pixel() {
+    assert_eq!(scrub(2.337, 0.0, 0.1, false, 50.0), 2.337);
+    assert_eq!(scrub(2.337, 0.923, 0.1, false, 50.0), 3.3);
+    assert_eq!(scrub(2.337, 0.923, 0.1, true, 50.0), 3.26);
+    assert_eq!(scrub(0.0, 12.63, 0.1, false, 50.0), 12.6);
 }
 
 #[test]
-fn the_scrub_passes_through_zero_with_a_dead_zone() {
-    assert_eq!(scrub(1.0, 0.0, -3.0, 0.5, 50.0), -2.0);
-    assert_eq!(scrub(0.0, 0.0, 0.4, 0.5, 50.0), 0.0);
-    assert_eq!(scrub(0.0, 0.0, -0.4, 0.5, 50.0), 0.0);
-    assert_eq!(scrub(0.0, 0.0, 99.0, 0.5, 5.0), 5.0);
-    assert_eq!(scrub(0.0, 0.0, -99.0, 0.5, 5.0), -5.0);
-    assert_eq!(scrub(0.0, 0.0, 120.0, 0.5, 5.0), scrub(0.0, 0.0, 99.0, 0.5, 5.0));
-    assert_eq!(scrub(0.0, f64::NAN, 1.0, 0.5, 5.0), 0.0);
+fn the_scrub_passes_through_zero_and_stops_at_the_limit() {
+    assert_eq!(scrub(1.0, -3.22, 0.02, false, 50.0), -2.22);
+    assert_eq!([0.15, -0.15].map(|p| scrub(0.0, p, 0.1, false, 50.0)), [0.0, 0.0]);
+    assert_eq!([99.0, 120.0, -99.0].map(|p| scrub(0.0, p, 0.5, false, 5.0)), [5.0, 5.0, -5.0]);
+    assert_eq!(scrub(f64::NAN, 1.0, 0.5, false, 5.0), 0.0);
+}
+
+#[test]
+fn each_side_of_the_origin_grows_at_its_own_rate() {
+    let at = |grab: f64, proj: f64| {
+        let v = scrub_signed(&Scrub {
+            grab_signed: grab,
+            grab_proj: 0.0,
+            proj,
+            per_px: 0.01,
+            fine: false,
+            rates: [2.5, 1.5],
+            limit: 90.0,
+        });
+        (v * 100.0).round() / 100.0
+    };
+    assert_eq!([at(0.0, 1.2), at(0.0, -1.2)], [3.0, -1.8]);
+    assert_eq!(at(2.5, -2.2), -1.8, "back over the origin it changes rate there");
 }
 
 #[test]
@@ -140,28 +210,6 @@ fn the_side_of_the_origin_picks_the_treatment() {
     assert_eq!(switch_treatment(Treatment::Chamfer, 30.0, b), (Treatment::Fillet, 5.0));
     assert_eq!(seed_value(Treatment::Fillet, b), 2.0);
     assert_eq!(seed_value(Treatment::Chamfer, value_bounds(Some(1.0))), 0.5);
-}
-
-#[test]
-fn the_step_is_a_round_number_of_a_few_pixels() {
-    assert_eq!(snap_step(0.1, false), 0.5);
-    assert_eq!(snap_step(0.03, false), 0.2);
-    assert!((snap_step(0.03, true) - 0.02).abs() < 1e-12);
-    assert_eq!(snap_step(0.5, false), 2.0);
-}
-
-/// The report: at the usual zoom a fillet near 0.2 mm jumped by 0.25 and near 0.5 mm by 0.1.
-#[test]
-fn a_small_blend_drags_in_steps_a_tenth_of_its_size() {
-    assert!((size_step(0.2) - 0.02).abs() < 1e-12);
-    assert!((size_step(0.5) - 0.05).abs() < 1e-12);
-    assert_eq!(size_step(30.0), 2.0);
-    let at =
-        |raw: f64| scrub_signed(&Scrub { grab_signed: 1.0, grab_proj: 0.0, proj: raw - 1.0, step: 0.05, limit: 100.0 });
-    assert!((at(0.213) - 0.22).abs() < 1e-9, "{}", at(0.213));
-    assert!((at(0.512) - 0.5).abs() < 1e-9, "{}", at(0.512));
-    assert!((at(0.537) - 0.55).abs() < 1e-9, "{}", at(0.537));
-    assert_eq!(at(12.3), 12.3);
 }
 
 #[test]

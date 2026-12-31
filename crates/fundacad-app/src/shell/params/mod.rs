@@ -12,13 +12,15 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
+use super::layout::{self, Edge, Part};
 use crate::i18n;
 use crate::motion::{glass_in, hover_bg, row_bg, Leave};
 use crate::theme::{
     inner_radius, ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, FS_SMALL, R_LG, S_0, S_1, S_2, S_3, S_4,
     T_FAST, W_SEMIBOLD,
 };
-use crate::ui::{icon_button, solid_card, text};
+use crate::ui::field::{self, Check};
+use crate::ui::{compact, icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use rows::{value_text, Row, Rows};
 use state::{Change, Col, Key, Notes};
@@ -67,7 +69,7 @@ impl ParamsPanel {
         let escape = cx.intercept_keystrokes(move |e, window, cx| {
             if e.keystroke.key == "escape"
                 && !e.keystroke.modifiers.modified()
-                && !crate::shell::panel_keys::escape_kept()
+                && !crate::shell::panel_keys::key_kept()
                 && !crate::ui::select::is_open(cx)
             {
                 let _ = panel.update(cx, |p, cx| {
@@ -254,25 +256,33 @@ impl ParamsPanel {
         window: &Window,
         cx: &App,
     ) -> crate::motion::Transition<Stateful<Div>> {
-        let field = self.fields.get(key);
-        let focused = field.is_some_and(|f| f.input.focus_handle(cx).is_focused(window));
+        let typed = self.fields.get(key);
+        let focused = typed.is_some_and(|f| f.input.focus_handle(cx).is_focused(window));
         let problem = self.notes.problems.contains_key(key);
-        let (rest, lit) = if problem { (t.error, t.error) } else { (t.control_edge, t.accent) };
+        let check = if problem { Check::Error } else { Check::Fine };
         let colour = if stale { t.warn } else { t.text };
         let id = SharedString::from(format!("param-field:{key:?}"));
         let el = div()
             .id(id.clone())
             .debug_selector(|| id.to_string())
-            .h(px(FIELD_H))
+            .h(px(compact::press(FIELD_H)))
             .min_w_0()
             .px(px(S_2))
             .flex()
             .items_center()
             .rounded(px(R_LG))
             .squircle()
-            .bg(t.field_bg)
             .border_1()
-            .when_some(field, |d, f| {
+            .when_some(typed, |d, f| {
+                let d = match key {
+                    Key::NewExpr => super::numpad::bind(d, &f.input, super::numpad::kind(self.unit)),
+                    Key::Row(name, Col::Expr) => super::numpad::bind(
+                        d,
+                        &f.input,
+                        super::numpad::kind(crate::inspector::expr::known().unit(name).unwrap_or("")),
+                    ),
+                    _ => d,
+                };
                 d.child(
                     Input::new(&f.input)
                         .appearance(false)
@@ -283,7 +293,7 @@ impl ParamsPanel {
                         .p_0(),
                 )
             });
-        crate::motion::toggle(id, focused, el, move |d, m| d.border_color(crate::motion::mix(rest, lit, m.on)))
+        crate::motion::toggle(id, focused, el, field::paint(t, check))
     }
 
     /// The value cell: what a typed expression comes to, else the stored value.
@@ -369,7 +379,8 @@ impl ParamsPanel {
                     let el = text(t, FS_MICRO)
                         .id(unit)
                         .px(px(S_2))
-                        .h(px(FIELD_H - 6.))
+                        .h(px(compact::press(FIELD_H - 6.)))
+                        .when(compact::on(), |d| d.min_w(px(compact::TARGET)).justify_center())
                         .flex()
                         .items_center()
                         .rounded(px(inner_radius(R_LG, S_0)))
@@ -388,7 +399,7 @@ impl ParamsPanel {
         let add = text(t, FS_SMALL)
             .id("params-add-el")
             .debug_selector(|| "params-add".into())
-            .h(px(FIELD_H))
+            .h(px(compact::press(FIELD_H)))
             .px(px(S_3))
             .flex()
             .flex_none()
@@ -431,15 +442,23 @@ impl ParamsPanel {
 impl Render for ParamsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let fade = if self.open { Some(1.) } else { self.leave.opacity(T_FAST, window, cx) };
-        let Some(fade) = fade else { return div().into_any_element() };
+        let hosted = layout::hosted(Part::Parameters);
+        let Some(fade) = fade.filter(|_| self.open || !hosted) else { return div().into_any_element() };
         self.refresh(window, cx);
         self.ensure_fields(window, cx);
-        let size = window.viewport_size();
-        let window_w = super::stage_w(window);
+        // Placed in the window's pixels, drawn in its own.
+        let z = window.area_zoom();
+        let height = window.viewport_size().height * z;
+        let window_w = super::stage_w(window) * z;
         let card = if super::inspect::shown(self.viewport.read(cx)) { place::card_w(window_w) } else { 0. };
-        let stage_h = (size.height - px(super::titlebar::HEIGHT) - super::status::reach()) / px(1.);
-        let (left, top, width) = place::place(window_w, stage_h, card, place::card_h());
-        let room = px((stage_h - top - FLOAT_GAP).max(0.));
+        let stage_h = match compact::on() {
+            true => super::sheets::stage_h(),
+            false => (height - super::status::reach()).as_f32() - super::titlebar::HEIGHT - layout::bar(),
+        };
+        let place::Place { left, top, w: width, most } = place::place(window_w, stage_h, card, place::card_h());
+        let room = px((stage_h - top - FLOAT_GAP).max(0.) / z);
+        let [left, top, width, most] = [left, top, width, most].map(|v| v / z);
+        let width = if hosted { layout::width(Part::Parameters) } else { width };
         let t = cx.theme().clone();
         let t = &t;
         let head = div()
@@ -471,16 +490,27 @@ impl Render for ParamsPanel {
         }
         body = body.child(text(t, FS_MICRO).mt(px(S_3)).text_color(t.text_mute).child(i18n::t(HINT)));
         let card = solid_card(t)
+            .debug_selector(|| "params-panel".into())
             .bg(t.float_bg_solid)
             .w(px(width))
-            .max_h((size.height * 0.7).min(room))
+            .map(|d| match compact::on() {
+                true => d.max_h(room),
+                false if hosted => layout::fitted(Part::Parameters, d),
+                false => d.max_h((height * 0.7 / z).min(room)),
+            })
             .p(px(S_4))
-            .child(head)
+            .child(layout::handle(Part::Parameters, head))
             .child(div().id("params-body").flex().flex_col().min_h_0().overflow_scroll().child(body));
         let region = super::regions::Region::Panel(super::regions::Panel::Parameters);
         let card = glass_in("params-in", card).into_any_element();
         let card = if self.open { super::regions::around(region, card, window, cx) } else { div().child(card) };
-        card.absolute()
+        if hosted {
+            return layout::frame(Part::Parameters, card).into_any_element();
+        }
+        let edges = (self.open && !compact::on())
+            .then(|| [true, false].map(|left| layout::edge(Part::Parameters, Edge::Centered(left), width, most, cx)));
+        card.children(edges.into_iter().flatten())
+            .absolute()
             .top(px(top))
             .left(px(left))
             .opacity(fade)

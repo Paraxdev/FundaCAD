@@ -1,9 +1,11 @@
 //! Each tool's argument schema, written by hand because the descriptions are the tool: an agent
 //! decides what to send from them, so they stay word for word those of the Python server.
 
+use fundacad_core::stress_materials::MATERIALS;
 use rmcp::model::JsonObject;
 use serde_json::{json, Value};
 
+use crate::materials::{Field, FIELDS, FLAGS};
 use crate::upload::IMPORT_FORMATS;
 
 pub const EXPORT_FORMATS: &[&str] = &["step", "stl", "3mf", "dxf", "svg"];
@@ -343,6 +345,13 @@ pub fn stress() -> JsonObject {
                      "description": "in MPa (N per square mm), pushing into the faces along \
                                      their inward normal"}
     }});
+    let names: Vec<&str> = MATERIALS.iter().map(|m| m.name).collect();
+    let material = format!(
+        "a preset by name (default PLA): {}; or your own {{E, nu, yield, ultimate, elongation, density, name}}: E and \
+         the strengths in MPa, elongation at break in % (under 10 it snaps), density in g/cm3. Without a strength there \
+         is no safety factor, without density no gravity",
+        names.join(", ")
+    );
     object(
         json!({
             "body": {"type": "string",
@@ -377,17 +386,16 @@ pub fn stress() -> JsonObject {
             "loads": {"anyOf": [{"type": "array", "items": load}, {"type": "object"}],
                       "description": "what pushes on the part, each {faces, force} or {faces, \
                                       pressure}, never both, with `spots` in place of `faces` \
-                                      for a place with no face of its own. One load without a \
-                                      list is taken \
-                                      too. A load only on fixed faces does nothing to the part. \
+                                      for a place with no face of its own. A load only on fixed \
+                                      faces does nothing to the part. \
                                       May be left out when `gravity` is on"},
             "material": {"type": ["string", "object"],
-                         "description": "a preset by name (default PLA): PLA, PETG, ABS, ASA, \
-                                         PA12 nylon, PC, aluminum 6061-T6, steel S235; or \
-                                         your own {E, nu, yield, density, name} with E and \
-                                         yield in MPa, nu the Poisson's ratio and density in \
-                                         g/cm3. Without yield there is no safety factor, \
-                                         without density no gravity"},
+                         "description": material},
+            "made": {"type": "string", "enum": ["printed", "resin", "molded", "metal"],
+                     "description": "must fit the material. Ask when unclear"},
+            "layers": {"type": "array", "items": {"type": "number"},
+                       "description": "[x, y, z], the way a printed part's layers stack, [0, 0, 1] when it \
+                                       prints as it stands. Leave out for one even material"},
             "size": {"type": "number",
                      "description": "element size in mm (default: from the part's \
                                      volume and thickness). Smaller is finer and slower"},
@@ -422,54 +430,42 @@ pub fn stress() -> JsonObject {
 }
 
 pub fn material_list() -> JsonObject {
-    object(json!({}), &[])
+    object(json!({"ids": {"type": "array", "items": {"type": "string"}, "description": "only these, in full"}}), &[])
 }
 
 pub fn material_set() -> JsonObject {
     let number = |what: &str| json!({"type": ["number", "null"], "description": what});
-    let bare_number = json!({"type": ["number", "null"]});
-    let bare_colour = json!({"type": ["string", "null"]});
-    object(
-        json!({
-            "id": {"type": "string",
-                   "description": "edits this material when the document has it, other fields stay. A new id creates it; left out, one is made from the name"},
-            "from": {"type": "string", "description": "start from a copy of this document or starter material's look"},
-            "name": {"type": "string", "description": "shown in Render"},
-            "color": {"type": "string", "description": "base color, \"#rrggbb\""},
-            "metalness": number("0 to 1, 0 is plastic or paint, 1 is bare metal"),
-            "roughness": number("0 to 1, 0 is a mirror, 1 is chalk"),
-            "opacity": number("0 to 1, 1 is solid, glass about 0.25"),
-            "emissive": number("0 to 1, glow in the material's own color"),
-            "castsLight": {"type": ["boolean", "null"]},
-            "clearcoat": number("0 to 1, a gloss coat, as on car paint"),
-            "ior": number("1 to 2.5: water 1.33, glass 1.5"),
-            "thickness": bare_number,
-            "attenuationColor": bare_colour,
-            "attenuationDistance": bare_number,
-            "dispersion": bare_number,
-            "scatterDistance": bare_number,
-            "clearcoatRoughness": bare_number,
-            "iridescence": bare_number,
-            "iridescenceThickness": bare_number,
-            "iridescenceIor": bare_number,
-            "specularColor": bare_colour,
-            "sheen": bare_number,
-            "anisotropy": bare_number,
-            "flakes": bare_number,
-            "flakeSize": bare_number,
-            "wearAmount": bare_number,
-            "wearWidth": bare_number,
-            "wearBreakup": bare_number,
-            "wearColor": bare_colour,
-            "wearMetalness": bare_number,
-            "wearRoughness": bare_number,
-            "dirtAmount": bare_number,
-            "dirtColor": bare_colour,
-            "surface": {"type": ["object", "null"]},
-            "surfaceGraph": {"type": ["object", "null"]}
-        }),
-        &[],
-    )
+    let mut fields = json!({
+        "id": {"type": "string",
+               "description": "edits this material when the document has it, other fields stay. A new id creates it; left out, one is made from the name"},
+        "from": {"type": "string", "description": "start from a copy of this material's look"},
+        "name": {"type": "string", "description": "shown in Render"},
+        "group": {"type": ["string", "null"]},
+        "color": {"type": "string", "description": "base color, \"#rrggbb\""},
+        "metalness": number("0 to 1, 0 is plastic or paint, 1 is bare metal"),
+        "roughness": number("0 to 1, 0 is a mirror, 1 is chalk"),
+        "opacity": number("0 to 1, 1 is solid, glass about 0.25"),
+        "emissive": number("0 to 1, glow in the material's own color"),
+        "clearcoat": number("0 to 1, a gloss coat, as on car paint"),
+        "ior": number("1 to 2.5: water 1.33, glass 1.5"),
+        "subsurfaceRadius": {"type": ["array", "null"], "items": {"type": "number"}},
+        "surface": {"type": ["object", "null"]},
+        "surfaceGraph": {"type": ["object", "null"]}
+    });
+    // `schema` with the type "material" says what the rest mean.
+    for f in FIELDS {
+        let (key, kind) = match f {
+            Field::Num { key, .. } => (key, "number"),
+            Field::Hex(key) => (key, "string"),
+        };
+        if fields.get(key).is_none() {
+            fields[key] = json!({"type": [kind, "null"]});
+        }
+    }
+    for (key, _) in FLAGS {
+        fields[key] = json!({"type": ["boolean", "null"]});
+    }
+    object(fields, &[])
 }
 
 pub fn material_remove() -> JsonObject {

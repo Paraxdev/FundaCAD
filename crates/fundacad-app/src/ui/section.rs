@@ -67,6 +67,52 @@ impl RenderOnce for SectionHeader {
     }
 }
 
+/// A caption that opens and closes what stands under it.
+#[derive(IntoElement)]
+pub struct FoldHeader {
+    ctl: Ctl,
+    text: SharedString,
+}
+
+impl FoldHeader {
+    pub fn new(id: impl Into<ElementId>, text: impl Into<SharedString>, open: bool) -> Self {
+        FoldHeader { ctl: Ctl::new(id), text: text.into() }.selected(open)
+    }
+}
+
+impl Control for FoldHeader {
+    fn ctl(&mut self) -> &mut Ctl {
+        &mut self.ctl
+    }
+}
+
+pub fn fold_look(t: &Theme, s: Status) -> Look {
+    let mut l = look(t, Section::Caption);
+    l.pad = Pad::ZERO;
+    l.h = Some(t.hit(28.));
+    l.radius = R_MD;
+    l.squircle = true;
+    l.fg = lerp(t.text_mute, t.text, s.hot());
+    if s.disabled {
+        l.opacity = DISABLED;
+    }
+    l.focus_ring(t, s.focus)
+}
+
+impl RenderOnce for FoldHeader {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = cx.theme().clone();
+        let FoldHeader { mut ctl, text } = self;
+        let caret = if ctl.status.on > 0.5 { "caretDown" } else { "caretRight" };
+        let text: SharedString = text.to_uppercase().into();
+        let el = ctl.stop(window, cx).w_full().flex().items_center().justify_between().gap(px(S_2));
+        stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
+            let l = fold_look(&t, s);
+            l.apply(d).child(div().min_w_0().truncate().child(text.clone())).child(super::icon(caret, 12., l.fg))
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Divider {
     #[default]

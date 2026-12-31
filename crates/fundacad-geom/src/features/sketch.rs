@@ -4,12 +4,12 @@
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
-use fundacad_core::schema::{FillRule, Num, ProjectedCurve, SketchEntity, SketchFeature, SketchPattern};
+use fundacad_core::schema::{FillRule, Num, ProjectedCurve, SketchEntity, SketchFeature, SketchPattern, Text};
 use opencascade::primitives::Shape;
 
 use super::face_anchor::{face_anchor_plane, Placement};
 use super::thin::{Curve, Piece};
-use crate::builder::plane::{plane_of, PlaneRef};
+use crate::builder::plane::{plane_of, PlaneRecord, PlaneRef};
 use crate::builder::{py_g, Ctx, FResult, Fail, SketchEntry};
 use crate::kernel::{self, BoolKind, Frame, Kind};
 
@@ -27,7 +27,7 @@ enum Ent {
     Polygon { x: f64, y: f64, r: f64, sides: f64, angle: f64 },
     Slot { a: [f64; 2], b: [f64; 2], w: f64 },
     Projected(ProjectedCurve),
-    Text(Box<fundacad_core::schema::Text>),
+    Text(Box<Text>),
     Other,
 }
 
@@ -231,7 +231,45 @@ fn hexagon_lines(cx: f64, cy: f64, r: f64, id: &str) -> Vec<Item> {
         .collect()
 }
 
+/// More copies than this are refused, a mistyped count would hold the build until the memory runs out.
+const MOST_COPIES: f64 = 100_000.0;
+
+fn refuse_too_many(copies: f64) -> FResult<()> {
+    if copies > MOST_COPIES {
+        return Err(Fail::msg(format!(
+            "the pattern would make {copies:.0} copies, it takes at most {MOST_COPIES:.0}: lower its count"
+        )));
+    }
+    Ok(())
+}
+
+/// The steps of a ring's copies, the other side after when `symmetric`, none on a turn already taken. The app's
+/// ring_steps matches.
+#[allow(clippy::cast_precision_loss, clippy::cast_sign_loss, clippy::cast_possible_truncation)]
+fn ring_steps(count: i64, deg: f64, symmetric: bool) -> Vec<i64> {
+    let on = |d: i64| {
+        let d = (d as f64 * deg).rem_euclid(360.0);
+        d < 1e-6 || d > 360.0 - 1e-6
+    };
+    let turns: Vec<i64> = (1..2 * count).filter(|d| on(*d)).collect();
+    let mut kept = vec![false; 2 * count.max(0) as usize];
+    let mut steps: Vec<i64> = Vec::new();
+    for k in (1..count).chain(if symmetric { 1 - count..0 } else { 0..0 }.rev()) {
+        let taken = if turns.len() < steps.len() {
+            turns.iter().flat_map(|d| [k - d, k + d]).any(|j| j.abs() < count && kept[(j + count) as usize])
+        } else {
+            steps.iter().any(|&j| on(k - j))
+        };
+        if !on(k) && !taken {
+            kept[(k + count) as usize] = true;
+            steps.push(k);
+        }
+    }
+    steps
+}
+
 /// `_expand_pattern`: derived entities with ids `<pattern id>#<n>`.
+#[allow(clippy::cast_precision_loss)]
 fn expand_pattern(
     ctx: &Ctx,
     pat: &SketchPattern,
@@ -260,6 +298,8 @@ fn expand_pattern(
             let (co, si) = (ang.cos(), ang.sin());
             let srcs = sources(&p.sources);
             // Symmetric repeats the copies on the other side of the sources too.
+            let sides = if p.symmetric == Some(true) { 2.0 } else { 1.0 };
+            refuse_too_many(sides * cx as f64 * sides * cy as f64 * srcs.len().max(1) as f64)?;
             let back = |n: i64| if p.symmetric == Some(true) { 1 - n } else { 0 };
             for i in back(cx)..cx {
                 for j in back(cy)..cy {
@@ -286,21 +326,9 @@ fn expand_pattern(
             let step = if full { total / count as f64 } else { total / (count - 1).max(1) as f64 }.to_radians();
             let (cx, cy) = (v(&p.cx)?, v(&p.cy)?);
             let srcs = sources(&p.sources);
-            // Steps as the app's ring_steps: the other side after, none on a turn already taken.
             let symmetric = p.symmetric == Some(true) && !full;
-            let deg = step.to_degrees();
-            let mut steps: Vec<i64> = Vec::new();
-            for k in (1..count).chain(if symmetric { 1 - count..0 } else { 0..0 }.rev()) {
-                #[allow(clippy::cast_precision_loss)]
-                let on = |j: i64| {
-                    let d = ((k - j) as f64 * deg).rem_euclid(360.0);
-                    d < 1e-6 || d > 360.0 - 1e-6
-                };
-                if !on(0) && !steps.iter().any(|&j| on(j)) {
-                    steps.push(k);
-                }
-            }
-            for k in steps {
+            refuse_too_many(if symmetric { 2.0 } else { 1.0 } * count as f64 * srcs.len().max(1) as f64)?;
+            for k in ring_steps(count, step.to_degrees(), symmetric) {
                 for s in &srcs {
                     let id = did(&p.id);
                     #[allow(clippy::cast_precision_loss)]
@@ -310,6 +338,7 @@ fn expand_pattern(
         }
         SketchPattern::BoltCircle(p) => {
             let count = py_round(v(&p.count)?).max(1);
+            refuse_too_many(count as f64)?;
             let (r, rad) = (v(&p.bcd)? / 2.0, v(&p.diameter)? / 2.0);
             let (cx, cy) = (v(&p.cx)?, v(&p.cy)?);
             for k in 0..count {
@@ -325,6 +354,7 @@ fn expand_pattern(
         }
         SketchPattern::GridHoles(p) => {
             let (nx, ny) = (py_round(v(&p.count_x)?).max(1), py_round(v(&p.count_y)?).max(1));
+            refuse_too_many(nx as f64 * ny as f64)?;
             let (sx, sy, rad) = (v(&p.spacing_x)?, v(&p.spacing_y)?, v(&p.diameter)? / 2.0);
             let (cx, cy) = (v(&p.cx)?, v(&p.cy)?);
             for i in 0..nx {
@@ -340,6 +370,7 @@ fn expand_pattern(
         SketchPattern::HexHoles(p) | SketchPattern::Honeycomb(p) => {
             let honeycomb = matches!(pat, SketchPattern::Honeycomb(_));
             let rings = py_round(v(&p.rings)?).max(0);
+            refuse_too_many(3.0 * rings as f64 * (rings as f64 + 1.0) + 1.0)?;
             let (s, rad) = (v(&p.spacing)?, v(&p.diameter)? / 2.0);
             let (cx, cy) = (v(&p.cx)?, v(&p.cy)?);
             let h = s * 3f64.sqrt() / 2.0;
@@ -609,17 +640,16 @@ fn face_of_loop(edge: &Shape) -> FResult<Shape> {
     Ok(kernel::face_from_wire(&wire)?)
 }
 
-/// `_faces_from_edges`: closed loops as faces turned to face +Z.
-fn faces_from_edges(edges: &[Shape]) -> Vec<Shape> {
+/// `_faces_from_edges`: closed loops as faces turned to face +Z, and the edges that join into none.
+fn faces_from_edges(edges: &[Shape]) -> (Vec<Shape>, Vec<Shape>) {
     let Ok(wires) = kernel::wires_from_edges(edges, 1e-9) else {
-        return Vec::new();
+        return (Vec::new(), edges.to_vec());
     };
-    let mut out = Vec::new();
+    let (mut out, mut open) = (Vec::new(), Vec::new());
     for w in wires {
-        if !kernel::wire_closed(&w) {
-            continue;
-        }
-        let Ok(face) = kernel::face_from_wire(&w) else {
+        let face = if kernel::wire_closed(&w) { kernel::face_from_wire(&w).ok() } else { None };
+        let Some(face) = face else {
+            open.extend(kernel::subshapes(&w, Kind::Edge));
             continue;
         };
         let up = match kernel::face_normal_mid(&face) {
@@ -628,11 +658,11 @@ fn faces_from_edges(edges: &[Shape]) -> Vec<Shape> {
         };
         out.push(up);
     }
-    out
+    (out, open)
 }
 
-/// The arrangement cells inside an odd number of the outlines.
-fn evenodd_cells(cells: &[Shape], outlines: &[Shape], edges: &[Shape]) -> Vec<Shape> {
+/// The arrangement cells whose count of outlines around them passes `keep`.
+fn cells_by_depth(cells: &[Shape], outlines: &[Shape], edges: &[Shape], keep: fn(usize) -> bool) -> Vec<Shape> {
     let boxes: Vec<Option<[f64; 6]>> = outlines.iter().map(kernel::bbox).collect();
     let margin = 1e-6 * kernel::bbox_diagonal(&kernel::compound(edges)).max(1.0);
     let mut kept = Vec::new();
@@ -655,7 +685,7 @@ fn evenodd_cells(cells: &[Shape], outlines: &[Shape], edges: &[Shape]) -> Vec<Sh
                     && kernel::face_contains(o, [x, y, 0.0], 1e-7)
             })
             .count();
-        if depth % 2 == 1 {
+        if keep(depth) {
             kept.push(cell);
         }
     }
@@ -800,13 +830,28 @@ pub fn build(ctx: &Ctx, f: &SketchFeature, followed: Option<Placement>) -> FResu
 
     let Parts { items, mut faces, edges, all_edges, text_local, curves } = parts(ctx, f)?;
 
+    let mut open = Vec::new();
     if !edges.is_empty() {
-        faces.extend(faces_from_edges(&edges));
+        let (closed, rest) = faces_from_edges(&edges);
+        faces.extend(closed);
+        open = rest;
     }
     let cells = if all_edges.is_empty() { Vec::new() } else { kernel::subdivide(&all_edges) };
-    if matches!(f.fill_rule, Some(FillRule::EvenOdd)) && !faces.is_empty() {
-        faces = evenodd_cells(&cells, &faces, &all_edges);
+    // Lines that cross without sharing their ends enclose an area too, and it counts where no closed shape
+    // lies. A sketch of nothing but lines takes every cell further down.
+    let mut crossed = Vec::new();
+    let closed = !faces.is_empty() || !text_local.is_empty();
+    if closed && !open.is_empty() {
+        let areas = kernel::subdivide(&open);
+        if !areas.is_empty() {
+            let inside = cells_by_depth(&cells, &areas, &all_edges, |n| n > 0);
+            crossed = cells_by_depth(&inside, &faces, &all_edges, |n| n == 0);
+        }
     }
+    if matches!(f.fill_rule, Some(FillRule::EvenOdd)) && !faces.is_empty() {
+        faces = cells_by_depth(&cells, &faces, &all_edges, |n| n % 2 == 1);
+    }
+    faces.extend(crossed);
     faces.extend(text_local.iter().cloned());
 
     let mut located: Vec<Shape> = Vec::new();
@@ -872,22 +917,37 @@ fn hole_points(items: &[Item], plane: &Frame) -> Vec<[f64; 3]> {
 
 /// Stitches fragments parted by less than a printed layer so the whole path
 /// is followed, keeping the longest when the paths are genuinely separate.
-const PATH_STITCH_TOL: f64 = 1e-3;
+pub(super) const PATH_STITCH_TOL: f64 = 1e-3;
 
 /// `_path_wire`: the free edges as one located wire, for a sweep path.
 fn path_wire(edges: &[Shape], plane: &Frame) -> Option<Shape> {
+    plane.locate(&path_chains(edges).ok()?.into_iter().next()?).ok()
+}
+
+/// Edges joined end to end into wires, the longest first.
+pub(super) fn path_chains(edges: &[Shape]) -> FResult<Vec<Shape>> {
     if edges.is_empty() {
-        return None;
+        return Ok(Vec::new());
     }
-    let wires = kernel::wires_from_edges(edges, PATH_STITCH_TOL).ok()?;
-    let mut best: Option<(f64, &Shape)> = None;
-    for w in &wires {
-        let len = kernel::length(w);
-        if best.map_or(true, |(b, _)| len > b) {
-            best = Some((len, w));
-        }
-    }
-    plane.locate(best?.1).ok()
+    let mut wires: Vec<(f64, Shape)> =
+        kernel::wires_from_edges(edges, PATH_STITCH_TOL)?.into_iter().map(|w| (kernel::length(&w), w)).collect();
+    wires.sort_by(|a, b| b.0.total_cmp(&a.0));
+    Ok(wires.into_iter().map(|(_, w)| w).collect())
+}
+
+fn drawn_texts(f: &SketchFeature) -> impl Iterator<Item = &Text> {
+    f.entities.iter().filter_map(|e| match e {
+        SketchEntity::Text(t) if t.construction != Some(true) && !t.text.trim().is_empty() => Some(t),
+        _ => None,
+    })
+}
+
+fn draws_text(f: &SketchFeature) -> bool {
+    drawn_texts(f).next().is_some()
+}
+
+fn fonts_of(f: &SketchFeature) -> impl Iterator<Item = &str> {
+    drawn_texts(f).filter_map(|t| t.font.as_deref())
 }
 
 pub fn handle(ctx: &mut Ctx, f: &SketchFeature) -> FResult {
@@ -896,8 +956,27 @@ pub fn handle(ctx: &mut Ctx, f: &SketchFeature) -> FResult {
         ctx.sketch_planes.insert(f.id.clone(), p.wire());
     }
     let entry = build(ctx, f, followed)?;
+    if draws_text(f) && crate::text::fonts::library().is_empty() {
+        const NO_FONT: &str = "no font was found on this device, so the text of this sketch cannot be drawn";
+        if entry.sketch.is_none() && entry.edges.is_empty() {
+            return Err(Fail::msg(NO_FONT));
+        }
+        ctx.advise(&f.id, "textNoFont", NO_FONT.to_string());
+    } else if let Some((code, line)) = crate::text::fonts::library().missing(fonts_of(f)) {
+        ctx.advise(&f.id, code, line);
+    }
     ctx.sketches.insert(f.id.clone(), entry);
     Ok(())
+}
+
+/// The sketch of a step that ran before this rebuild took over. The bodies have moved on since, so a face it
+/// follows is not looked up again, the plane it was found on then is the right one.
+pub fn restore(ctx: &mut Ctx, f: &SketchFeature) {
+    let found: Option<PlaneRecord> = ctx.sketch_planes.get(&f.id).and_then(|p| serde_json::from_value(p.clone()).ok());
+    let followed = found.map(|p| Placement { origin: p.origin, normal: p.normal, xdir: p.xdir });
+    if let Ok(entry) = build(ctx, f, followed) {
+        ctx.sketches.insert(f.id.clone(), entry);
+    }
 }
 
 /// `_require_sketch`.
@@ -1041,11 +1120,7 @@ pub fn profile_cuts_result(req: &serde_json::Map<String, serde_json::Value>) -> 
     fundacad_protocol::JobResult::Json(reply.as_object().cloned().unwrap_or_default())
 }
 
-/// `_region_face_at`: the smallest cell containing the point, else the nearest.
-fn region_face_at(cells: &[Cell], p: [f64; 3]) -> Option<Shape> {
-    if cells.is_empty() {
-        return None;
-    }
+fn containing_face(cells: &[Cell], p: [f64; 3]) -> Option<Shape> {
     let mut best: Option<&Cell> = None;
     for c in cells {
         let Some(bb) = c.bbox else { continue };
@@ -1057,8 +1132,26 @@ fn region_face_at(cells: &[Cell], p: [f64; 3]) -> Option<Shape> {
             best = Some(c);
         }
     }
-    if let Some(b) = best {
-        return Some(b.face.clone());
+    best.map(|b| b.face.clone())
+}
+
+/// A missing sweep profile must not switch to a neighboring area. The point is where the area was when it was picked,
+/// so it moves onto a plane that has moved since, and the only area of a sketch needs no point at all.
+pub(super) fn sweep_region(ctx: &Ctx, entry: &SketchEntry, p: [f64; 3]) -> Option<Shape> {
+    let cells = region_cells(ctx, entry);
+    if let [only] = &cells[..] {
+        return Some(only.face.clone());
+    }
+    let point = glam::DVec3::from(p);
+    let normal = glam::DVec3::from(entry.plane.z);
+    let height = (point - glam::DVec3::from(entry.plane.origin)).dot(normal);
+    containing_face(&cells, (point - normal * height).to_array())
+}
+
+/// `_region_face_at`: the smallest cell containing the point, else the nearest.
+fn region_face_at(cells: &[Cell], p: [f64; 3]) -> Option<Shape> {
+    if let Some(face) = containing_face(cells, p) {
+        return Some(face);
     }
     let dist = |c: &Cell| {
         kernel::face_area_centre(&c.face)
@@ -1182,8 +1275,7 @@ fn outline_frame(
             let a = p.get(k)?.as_array()?;
             Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
         };
-        let rec =
-            crate::builder::plane::PlaneRecord { origin: v3("origin")?, xdir: v3("xdir")?, normal: v3("normal")? };
+        let rec = PlaneRecord { origin: v3("origin")?, xdir: v3("xdir")?, normal: v3("normal")? };
         return plane_of(PlaneRef::Record(rec), &built.datum_planes).ok();
     }
     match datum {

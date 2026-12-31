@@ -67,6 +67,8 @@ fn load_with(tool: &'static str, settings: Option<PathBuf>) -> (Logic, Outbox) {
         settings,
         broker: Box::new(Running(tool)),
         generators: Default::default(),
+        hosts: Vec::new(),
+        ledger: Default::default(),
     };
     let mut l = Logic::load(gears_logic(), setup).unwrap();
     l.activate("en").unwrap();

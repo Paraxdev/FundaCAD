@@ -56,6 +56,7 @@ fn spot(v: &Entity<Viewport>, cx: &mut VisualTestContext, body: &str, n: Vec3) -
 
 /// Of the faces of `body` looking along `n`, the one furthest that way for `side` 1, the deepest for -1.
 fn spot_by(v: &Entity<Viewport>, cx: &mut VisualTestContext, body: &str, n: Vec3, side: f32) -> (Point<Pixels>, Pick) {
+    let card = cx.debug_bounds("tool-settings").unwrap_or_default();
     cx.update(|_, cx| {
         let v = v.read(cx);
         let b = v.win.bounds;
@@ -70,7 +71,7 @@ fn spot_by(v: &Entity<Viewport>, cx: &mut VisualTestContext, body: &str, n: Vec3
         (0..120)
             .flat_map(|j| (0..120).map(move |i| (i, j)))
             .map(|(i, j)| b.origin + point(b.size.width * (i as f32 / 120.), b.size.height * (j as f32 / 120.)))
-            .filter(|at| clear(v, *at))
+            .filter(|at| clear(v, *at) && !card.contains(at))
             .filter_map(|at| face(at).and_then(|(f, m, p)| Some((at, f, m?, p))))
             .filter(|(at, f, ..)| {
                 [(-9., 0.), (9., 0.), (0., -9.), (0., 9.)]
@@ -107,13 +108,14 @@ fn mesh(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> Vec<Vec<f32>> {
 }
 
 fn off_model(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> Point<Pixels> {
+    let card = cx.debug_bounds("tool-settings").unwrap_or_default();
     cx.update(|_, cx| {
         let v = v.read(cx);
         let b = v.win.bounds;
         (50..150)
             .flat_map(|j| (50..150).map(move |i| (i, j)))
             .map(|(i, j)| b.origin + point(b.size.width * (i as f32 / 200.), b.size.height * (j as f32 / 200.)))
-            .find(|at| clear(v, *at) && v.picks_ranked(*at, v.edge_reach()) == (None, None))
+            .find(|at| clear(v, *at) && !card.contains(at) && v.picks_ranked(*at, v.edge_reach()) == (None, None))
             .unwrap()
     })
 }
@@ -205,7 +207,7 @@ fn a_shell_refuses_its_inner_walls_and_drops_an_opened_face_by_its_rim(app: &mut
     let f = json!({"type": "shell", "thickness": 2, "faces": [top.selector(), front.selector()]});
     let Pick::Face { point, normal, .. } = &top else { unreachable!() };
     let rim = Pick::Face { body: "body1".into(), face: 40, point: *point, normal: *normal };
-    let left = super::push_faces::tap_face(&f, &before, Some(&rim));
+    let left = super::push_faces::tap_face(&f, &before, Some(&rim), &Default::default());
     let mut one = f.clone();
     one["faces"] = json!([front.selector()]);
     assert_eq!(left, Some(super::push_faces::Tap::Set(one)));

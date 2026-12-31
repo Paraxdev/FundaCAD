@@ -199,3 +199,34 @@ fn esc_in_a_drag_puts_the_spot_back_and_another_document_lets_it_go(app: &mut Te
     cx.run_until_parked();
     assert_eq!(features(&v, cx), json!([]));
 }
+
+#[gpui::test]
+fn an_export_while_an_early_step_is_reopened_holds_every_step(app: &mut TestAppContext) {
+    use fundacad_client::transfer::export::{export_fields, BodyScope, ExportSettings, ExportStart};
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let hole = json!({"id": "f3", "type": "hole", "diameter": 5.0, "extent": "through", "holeType": "simple", "standard": "custom",
+        "face": {"kind": "face", "by": "nearest", "body": "body1", "point": [7.0, -4.0, 13.0]},
+        "points": [[7.0, -4.0, 13.0]]});
+    let later = json!({"id": "f4", "type": "box", "length": 3.0, "width": 3.0, "height": 60.0});
+    load(&v, cx, doc(&[hole, later]));
+    let dir = std::env::temp_dir().join(format!("fundacad-app-test-{}-hole-export", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let export = |name: &str, cx: &mut VisualTestContext| {
+        let path = dir.join(name);
+        let start = ExportStart { scope: BodyScope::All, selected: Vec::new(), base: "part".into() };
+        let settings = ExportSettings::default();
+        let mut fields = export_fields(&settings, &start.scope, &start, None, &path.to_string_lossy(), None);
+        let client = cx.update(|_, cx| {
+            let v = v.read(cx);
+            v.export_whole(&mut fields);
+            v.session_link(None).unwrap().client
+        });
+        client.export(fields).map_err(|e| e.message).unwrap();
+        std::fs::metadata(path).unwrap().len()
+    };
+    let whole = export("whole.stl", cx);
+    assert!(open_step(&v, cx, "f3"));
+    assert_eq!(cx.update(|_, cx| v.read(cx).doc().unwrap()["rollback"].clone()), json!(3), "the pick is armed");
+    assert_eq!(export("reopened.stl", cx), whole);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

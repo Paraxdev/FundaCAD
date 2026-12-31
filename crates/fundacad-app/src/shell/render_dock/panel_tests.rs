@@ -6,6 +6,7 @@ use super::materials::mat_library;
 use super::{tab_now, Tab};
 use crate::shell::test_app;
 use crate::viewport::material;
+use crate::viewport::material_groups as groups;
 use crate::viewport::panorama::{self, DocEnv, Pano};
 use crate::viewport::studio::Workspace;
 use crate::viewport::Viewport;
@@ -45,6 +46,27 @@ fn materials_lands_on_the_material_tab_from_any_other(app: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn the_environment_tab_says_when_realtime_leaves_lights_out(app: &mut TestAppContext) {
+    use crate::viewport::lights::{put, Kind, Light};
+    use crate::viewport::studio_lamps::MAX;
+    let Some((vp, cx)) = open(app) else { return };
+    // Tall enough that the whole tab shows without scrolling.
+    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(2400.)));
+    for (many, said) in [(MAX, false), (MAX + 1, true)] {
+        let mut doc = crate::files::new_document();
+        (0..many).for_each(|i| put(&mut doc, &Light::new(Kind::Point, &format!("light{i}"), "")));
+        cx.update(|_, cx| {
+            vp.update(cx, |v, cx| {
+                v.open_doc(doc, cx).unwrap();
+                v.ignore_builds();
+            })
+        });
+        run("render-tab-environment", cx);
+        assert_eq!(cx.debug_bounds("rd-section-items.folder.lights").is_some(), said, "{many}");
+    }
+}
+
+#[gpui::test]
 fn an_imported_panorama_ends_the_aim_and_takes_its_controls_away(app: &mut TestAppContext) {
     let Some((vp, cx)) = open(app) else { return };
     // Tall enough that the whole tab shows without scrolling.
@@ -79,25 +101,32 @@ fn a_picked_material_and_a_new_one_come_into_view(app: &mut TestAppContext) {
     let Some((vp, cx)) = open(app) else { return };
     run("materials", cx);
     let shown = |name: &'static str, cx: &mut VisualTestContext| cx.debug_bounds(name).unwrap();
-    let library = shown("rd-library", cx);
     let ids = |cx: &VisualTestContext| -> Vec<String> {
         cx.read(|cx| material::library(vp.read(cx).doc()).iter().filter_map(material::id_of).map(Into::into).collect())
     };
     let tile = |id: &str| -> &'static str { format!("rd-mat-{id}").leak() };
     let first = tile(&ids(cx)[2]);
-    let before = shown(first, cx);
+    let tall = shown("rd-library", cx);
     let at = tile_top(first, cx);
-    cx.simulate_click(at, Modifiers::none());
-    cx.run_until_parked();
-    assert_eq!(cx.read(|cx| mat_library::picks(cx).keys), [ids(cx)[2].clone()]);
-    assert_eq!(shown(first, cx), before, "the tile stays under a double click");
-    assert_eq!(shown("rd-library", cx), library, "so do the tiles at its lower edge");
+    for click_count in [1, 2] {
+        let (button, position, modifiers) = (gpui::MouseButton::Left, at, Modifiers::none());
+        cx.simulate_event(gpui::MouseDownEvent { button, position, modifiers, click_count, first_mouse: false });
+        cx.simulate_event(gpui::MouseUpEvent { button, position, modifiers, click_count });
+        cx.run_until_parked();
+        let picked = cx.read(|cx| mat_library::picks(cx).keys);
+        assert_eq!(picked, [ids(cx)[2].clone()], "press {click_count}");
+    }
+    let (library, picked) = (shown("rd-library", cx), shown(first, cx));
+    assert!(library.bottom() < tall.bottom(), "the fields take their room from the library");
+    let picture = picked.top() + gpui::px(super::materials::mat_tiles::TILE_PICTURE);
+    assert!(picked.top() >= library.top() && picture <= library.bottom(), "{picked:?} in {library:?}");
     let (details, apply) = (shown("rd-details", cx), shown("rd-apply", cx));
     assert!(details.top() >= library.top() && details.size.height > gpui::px(200.), "{details:?}");
     assert!(apply.top() >= details.bottom() && apply.bottom() < gpui::px(1000.), "{apply:?}");
 
     let old = ids(cx);
-    let last = tile(old.last().unwrap());
+    let metals = cx.read(|cx| groups::members(&material::library(vp.read(cx).doc()), Some("metal")));
+    let last = tile(metals.last().unwrap());
     assert!(shown(last, cx).top() > shown("rd-library", cx).bottom(), "the library's end is scrolled away");
     cx.update(|_, cx| mat_library::add_blank(&vp, cx));
     cx.run_until_parked();
@@ -479,7 +508,7 @@ fn the_foots_menu_acts_on_the_picked_material(app: &mut TestAppContext) {
     click("menu-Duplicate", cx);
     assert_eq!(names(cx), 3);
     click("rd-mat-more", cx);
-    for row in ["menu-Import\u{2026}", "menu-Export\u{2026}", "menu-Delete"] {
+    for row in ["menu-Import\u{2026}", "menu-Export library\u{2026}", "menu-Delete"] {
         assert!(cx.debug_bounds(row).is_some(), "{row}");
     }
 }
@@ -520,6 +549,8 @@ fn the_library_keeps_its_height_and_a_whole_row_of_tiles_whatever_is_used(app: &
             doc.insert("faceMaterials".into(), worn.into());
             cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
             run("materials", cx);
+            cx.update(|_, cx| mat_library::set_picks(mat_library::only("m-b"), cx));
+            redraw(cx);
             redraw(cx);
             let (band, pane) = (cx.debug_bounds("rd-mat-divider").unwrap(), cx.debug_bounds("rd-library").unwrap());
             let tile = cx.debug_bounds("rd-mat-m-a").unwrap();

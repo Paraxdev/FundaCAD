@@ -1,0 +1,10 @@
+[package]
+name = "fundacad-osl"
+description = "A reader for the pattern part of Open Shading Language: a script to a flat list of steps a renderer can draw"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]

@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use blake2::digest::{Update, VariableOutput};
 use blake2::Blake2bVar;
+use fundacad_core::body_ids::Event;
 use serde_json::Value;
 
 pub fn hash_hex(parts: &[&[u8]]) -> String {
@@ -176,11 +177,11 @@ fn reads_visibility(f: &Value) -> bool {
 /// Bump when a feature, kernel patch or default can change the shape a document builds to, so older
 /// checkpoints miss. Re-recording tests/golden is the usual sign, and `GOLDEN_DIGESTS` fails until both move.
 /// A false bump costs one cold reopen, a missed one stale geometry, so bump when unsure.
-pub const GEOMETRY_VERSION: u32 = 4;
+pub const GEOMETRY_VERSION: u32 = 5;
 
 /// Bump when what a checkpoint holds, or how `checkpoint.rs` reads one back,
 /// changes: a field it lacks comes back empty without an error.
-pub const CACHE_FORMAT: u32 = 1;
+pub const CACHE_FORMAT: u32 = 2;
 
 /// `_env_sig`: everything outside the document that shapes geometry, so an app update finds the last one's
 /// checkpoints. Plugins are keyed per feature in `chain_keys`. `FUNDACAD_ENV_SIG` overrides it.
@@ -288,9 +289,32 @@ pub fn chain_keys(
     keys
 }
 
+/// Which body each id means so far. The document's `bodyIds` decides that and no chain key holds it, so the same
+/// features under another map can call two different shapes by one id.
+#[derive(Debug, Clone, Default)]
+pub struct Numbering {
+    seen: usize,
+    hash: String,
+}
+
+impl Numbering {
+    pub fn of(events: &[Event]) -> String {
+        Numbering::default().follow(events).to_owned()
+    }
+
+    /// `events` is the list last followed, longer or the same.
+    pub fn follow(&mut self, events: &[Event]) -> &str {
+        for e in events.iter().skip(self.seen) {
+            self.hash = hash_hex(&[self.hash.as_bytes(), e.key.as_bytes(), b"\0", e.id.as_bytes()]);
+        }
+        self.seen = events.len();
+        &self.hash
+    }
+}
+
 /// `_blob_key`: one feature can modify several bodies, so the body id is mixed in.
-pub fn blob_key(chain_key: &str, body_id: &str) -> String {
-    hash_hex(&[chain_key.as_bytes(), b":", body_id.as_bytes()])
+pub fn blob_key(chain_key: &str, numbering: &str, body_id: &str) -> String {
+    hash_hex(&[chain_key.as_bytes(), b":", numbering.as_bytes(), b":", body_id.as_bytes()])
 }
 
 #[cfg(test)]

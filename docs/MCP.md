@@ -225,15 +225,14 @@ private copy and every `build` reply say so, naming both commits. In
 | value | what it does |
 | --- | --- |
 | `auto` (default) | live if a window is open, private if not |
-| `attach` | live, or refuse to start. For a host meant to work on the open document and nothing else, where falling back quietly would look like the edits are being ignored |
+| `attach` | live, or refuse to start, and refuse the calls on a document once the window is gone. For a host meant to work on the open document and nothing else, where falling back quietly would look like the edits are being ignored |
 | `standalone` | private, always, even with a window open |
 
 An explicit `FUNDACAD_ENGINE_TOKEN` (with `FUNDACAD_ENGINE_PORT`) in the
 environment is preferred over all three: someone who sets it is pointing this at a specific
 engine on purpose, and it is how the probe scripts in this repository drive a
-session they can watch. (The retired `FUNDACAD_SIDECAR_` names and the `SINDRI_`
-and `SINDRICAD_` spellings still answer, for a shell profile no rename in here
-can reach.)
+session they can watch. (The retired `FUNDACAD_SIDECAR_` names still
+answer, for a shell profile no rename in here can reach.)
 
 ### How it finds a running window
 
@@ -244,7 +243,8 @@ reads it and then does the thing that actually settles the question: dials that
 port with that token and pings. The file is a hint, it survives a crash, so a
 stale one costs one connect and is then ignored. An assistant that started
 before the app did asks again while the answer can still change, and switches
-to the open document once one appears.
+to the open document once one appears. Work it changed on its private copy
+meanwhile stays in hand until a `doc_save`, then it switches too.
 
 The token being on disk is a real change and is documented where it is written.
 It is written user-only, so anything that can read it can already read the user's
@@ -328,18 +328,18 @@ environment, is left alone.
 | `schema` | every feature type, its fields, an example and its traps. Read first. |
 | `doc_new` / `doc_open` / `doc_save` / `doc_get` / `doc_set` | the document. `doc_open` of a file from a newer FundaCAD adds a `note:` line naming the feature types this build does not know; they are kept and saved with the file. An older file holding an old feature type gets a note to open and save it in the app first, since MCP does not update old files. `doc_get` gives the geometry only (features, parameters, paramDefs, bodyIds, version), so `doc_set` replaces those and keeps the open document's other parts (stress study, environment, palette, materials, elements, reference images, body and face overlays) unless the document sent names them; a key sent as null clears it. On a long document `doc_get` folds and leaves out rows, see Long replies below. `doc_new` and `doc_open` still replace everything |
 | `param_set` / `param_remove` | the parameter table (this is what makes it parametric) |
-| `feature_add` / `feature_update` / `feature_remove` / `feature_move` | the timeline |
+| `feature_add` / `feature_update` / `feature_remove` / `feature_move` | the timeline. The reply of `feature_remove` names the later steps that needed the removed one |
 | `edit` | several of the above and `param_set` in one call, all or nothing, optionally building once at the end |
 | `sketch_merge` | replace overlapping closed shapes of a sketch with the lines, arcs and circles around their union, so an extrude picks it with one `regions` point; replies with that point |
 | `build` | rebuild, and say what came out and what failed. After the first build it lists only the bodies that changed; `full` lists them all, one row per body. A feature of a type this build does not know (a file from a newer FundaCAD) reads `SKIPPED (id): unknown feature type: X, kept in the document but not built`, and like a failure it sets isError |
 | `interference` | which bodies overlap and by how much, and which come closer than a clearance, once or at every step of a parameter (`sweep`). A body that is not a closed solid is named as not checked, with why. Changes nothing |
 | `section` | cut the bodies with a plane: the outline as closed loops of points, and area, centroid, second moments, section modulus and polar moment for beam checks |
-| `stress` | a linear static stress analysis of one body: hold faces (`fixed`, or `supports` that are fixed, pinned or slider), load others with a force or a pressure, add its weight with `gravity`, pick a material, and get the peak von Mises stress and where, the largest deflection, the safety factor against yield, the load balance with the reaction at each support, warnings, and a PNG colored by stress. Changes nothing |
+| `stress` | a linear static stress analysis of one body: hold faces (`fixed`, or `supports` that are fixed, pinned or slider), load others with a force or a pressure, add its weight with `gravity`, say how it is `made`, of what `material` and how its `layers` stack, and get a verdict (how safe, where it gives first and how), the peak von Mises stress and where, the largest deflection, the safety factor, the load balance with the reaction at each support, warnings, and a PNG colored by stress. Changes nothing |
 | `printability` | what would go wrong printing the parts on an FDM printer: overhangs past 45 deg, walls under two nozzle widths, floors under two layers, gaps that would fuse, long bridges and open shells, each with its face and a `view` focus. As modeled or laid flat as `export` would. Changes nothing |
 | `inspect` | exact volume, area, bbox, and every face and edge with a ready-made selector |
 | `measure` | exact measurements on the B-rep. One thing (`a`): a face's surface, area, outward normal, radius and axis; an edge's length, direction, circle and arc; a body's volume, area and size. Two (`a`, `b`): the minimum distance with both closest points, the gap between parallel planar faces (a wall), center to center or axis to axis distance (a hole pitch), and the angle between planes, straight edges and axes. A thing is a face or edge selector from `inspect` with its `body`, `{body, face: n}` or `{body, edge: n}` (inspect's F and E numbers, for the current build only), a body id or name, or `{point: [x, y, z]}`; `want` narrows it to `distance`, `angle` or `centers`. Text in mm and degrees to 3 places, then a `raw:` line with the unrounded reply. Changes nothing |
-| `material_list` | the render materials of the document with every set field, which bodies and faces wear each, and the starter materials to copy from. Changes nothing. The stress tool's material is another thing and is not here, and names a saved face that a rebuild left on no face |
-| `material_set` | create or edit one render material with any field the app has, including `surface` and `surfaceGraph` as the node editor saves them; `schema("material")` explains the finer fields and the patterns. An `id` that exists edits it and keeps the fields left out, a field sent as null goes back to its default, `from` starts from a copy. Values are normalized like the app's (`src/document/materials.ts`, pinned by `tests/vectors/materials.json`) and the reply says what was clamped or dropped; an unknown field or a graph the app could not compile is refused |
+| `material_list` | the render materials the document made or wears with every set field and what wears each, then the ids of the shipped materials by group (`ids` shows the fields of the ones asked for). Changes nothing. The stress tool's material is another thing and is not here, and names a saved face that a rebuild left on no face |
+| `material_set` | create or edit one render material with any field the app has, including `surface` and `surfaceGraph` as the node editor saves them; `schema("material")` explains the finer fields and the patterns. An `id` that exists edits it and keeps the fields left out, a field sent as null goes back to its default, `from` starts from a copy, `group` is where the library shows it. Values are normalized like the app's (`src/document/materials.ts`, pinned by `tests/vectors/materials.json`) and the reply says what was clamped or dropped; an unknown field or a graph the app could not compile is refused |
 | `material_remove` | delete materials by id, along with the body and face assignments that wore them |
 | `material_assign` | put a material on `bodies` and `faces`, or clear them with material null. A face is a selector from `inspect` with its `body`, or `{body, face: n}`. It is saved with the print the app finds the face by, so it stays on its face through a later fillet. Faces are refused while the document has `rollback` or `suppressed` set, since the MCP builds the whole timeline and its face numbers would not be the app's |
 | `view` | a PNG: orthographic, flat-shaded, with sections, body filtering and zoom. Bodies and faces show the plain color of their assigned material, not its metal or glass shading |
@@ -399,8 +399,7 @@ works with the window set to Share, read only as well as Share, and allow edits,
 and never changes the document. It refuses by name rather than showing nothing:
 in `standalone` (which never attaches to a window), when no window shares its
 document, with an engine older than guide mode, and with a window that does not
-take the step within 3 s. The user's side is in the manual,
-`manual/docs/ai/guide.md`.
+take the step within 3 s. FundaCAD 2's window does not draw steps yet.
 
 ### Supports and gravity in `stress`
 
@@ -436,10 +435,22 @@ face split for it first. A spot smaller than the elements is taken as about
 one of them, with a warning, and one that is nowhere near the body is refused.
 
 `gravity: true` pulls with 9.81 m/s2 along -Z, or give `[gx, gy, gz]` in m/s2.
-It needs the material's density in g/cm3: the presets carry one (PLA 1.24,
-PETG 1.27, ABS 1.04, ASA 1.07, PA12 nylon 1.01, PC 1.20, aluminum 6061-T6
-2.70, steel S235 7.85) and a material of your own takes `density`. With gravity
+It needs the material's density in g/cm3: the presets carry one and a material
+of your own takes `density`. With gravity
 on, `loads` may be left out. `[0, 0, 0]` pulls nowhere and counts as no gravity.
+
+`made` is `printed`, `resin`, `molded` or `metal`, and `material` a preset made
+that way or your own `{E, nu, yield, ultimate, elongation, density, name}`. The
+tool's schema names the presets, how each can be made, its figures and their source are in
+`crates/fundacad-core/src/stress_materials.rs`. For a printed part `layers` is the
+direction its layers stack in, `[0, 0, 1]` when it prints as it stands: the part is
+then weaker and a little softer across them. Leave it out for one even material.
+
+The second line of the summary is the verdict the app's panel gives: `holds, about
+3.2x safe`, or `likely to split between layers`, `snap` or `bend for good` with the
+place. Bending is judged against 1.5x, snapping and splitting against 2x. A
+material that stretches less than 10 % before it breaks snaps. TPU and the
+flexible resin have no strength to judge by, so only their deflection counts.
 
 The summary adds a `weight` line when gravity is on, and the reaction at each
 support, in the order `fixed` then `supports`, when there is more than one.

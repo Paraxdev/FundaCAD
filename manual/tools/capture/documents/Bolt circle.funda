@@ -1,0 +1,11 @@
+{
+  "version": 10,
+  "features": [
+    { "id": "s", "type": "sketch", "name": "Flange", "plane": "XY",
+      "entities": [
+        { "type": "circle", "id": "c1", "radius": 40, "x": 0, "y": 0 },
+        { "type": "circle", "id": "c2", "radius": 14, "x": 0, "y": 0 }
+      ] },
+    { "id": "e", "type": "extrude", "name": "Flange", "sketch": "s", "distance": 8, "operation": "new", "regions": [[27, 0, 0]] }
+  ]
+}

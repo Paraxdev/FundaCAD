@@ -20,6 +20,8 @@ pub const FOV_MAX: f32 = 70.0;
 pub const FOV_DEFAULT: f32 = 45.0;
 /// A full turn per viewport height, FundaCAD 1's ORBIT_PER_HEIGHT.
 const ORBIT_PER_HEIGHT: f32 = TAU;
+/// A lower view turns no faster than one this tall, on a phone held sideways a thumb would spin the model.
+const ORBIT_LOWEST: f32 = 600.0;
 /// The share of the view's width and height left clear on each side of a fitted box.
 pub const FIT_MARGIN: f32 = 0.12;
 
@@ -41,6 +43,10 @@ const FOV_KEY: &str = "fov";
 
 pub fn stored_fov() -> f32 {
     as_fov(crate::settings::read(FOV_KEY))
+}
+
+pub fn apply_stored_fov() {
+    set_fov(stored_fov());
 }
 
 pub fn store_fov(deg: f32) {
@@ -156,7 +162,7 @@ impl Camera {
 
     /// Orbit about `pivot`, a full turn per view height, so the pivot keeps its pixel.
     pub fn orbit_about(&mut self, pivot: Vec3, delta: Vec2, height: f32) {
-        let rate = ORBIT_PER_HEIGHT / height.max(1.0);
+        let rate = ORBIT_PER_HEIGHT / height.max(ORBIT_LOWEST);
         let yaw = self.yaw - delta.x * rate;
         let pitch = (self.pitch + delta.y * rate).clamp(-PITCH_LIMIT, PITCH_LIMIT);
         self.target = self.target_turned(pivot, yaw, pitch);

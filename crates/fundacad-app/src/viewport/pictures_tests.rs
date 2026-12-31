@@ -75,6 +75,27 @@ fn each_format_is_stored_by_hash_and_packed_for_the_program_that_names_it() {
 }
 
 #[test]
+fn a_body_takes_its_picture_on_when_it_lands() {
+    let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+    let (dir, path) = file("worn.png", 23, 17, 64, ImageFormat::Png);
+    let hash = store(&path, &dir.0).unwrap().hash;
+    let doc = serde_json::json!({
+        "materials": [{"id": "m-worn", "name": "Worn", "color": "#808080", "surfaceGraph": {"nodes": [
+            {"id": "p", "type": "picture", "params": {"image": hash}},
+            {"id": "bsdf", "type": "principled", "in": {"baseColor": "p"}},
+            {"id": "out", "type": "output", "in": {"surface": "bsdf"}}], "output": "out"}}],
+        "bodyMaterial": {"body1": "m-worn"}
+    });
+    let shown = || {
+        let worn = crate::viewport::material::per_body(doc.as_object(), ["body1"].into_iter());
+        super::shader_program::pictures_in(worn[0].as_ref().unwrap().graph.used()).collect::<Vec<_>>()
+    };
+    assert!(shown().is_empty());
+    load_now(&dir.0);
+    assert_eq!(shown(), [number(&hash, Use::Color)]);
+}
+
+#[test]
 fn a_missing_and_a_broken_file_say_so_and_draw_the_checker() {
     let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
     let dir = Scratch::new();
@@ -205,4 +226,26 @@ fn storing_a_picture_past_the_largest_texture_says_it_is_drawn_smaller() {
         let (dir, path) = file("wide.png", w, 3, 154, ImageFormat::Png);
         assert_eq!(store(&path, &dir.0).unwrap().smaller, smaller, "{w}");
     }
+}
+
+#[test]
+fn a_body_wears_its_picture_once_it_has_loaded() {
+    let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+    let (dir, path) = file("worn.png", 9, 9, 177, ImageFormat::Png);
+    let hash = store(&path, &dir.0).unwrap().hash;
+    let doc = serde_json::json!({
+        "materials": [{"id": "m-p", "name": "P", "color": "#ffffff", "surfaceGraph": {"nodes": [
+            {"id": "p", "type": "picture", "params": {"image": hash}},
+            {"id": "bsdf", "type": "principled", "in": {"baseColor": "p"}},
+            {"id": "out", "type": "output", "in": {"surface": "bsdf"}}
+        ], "output": "out"}}],
+        "bodyMaterial": {"b1": "m-p"}
+    });
+    let worn = || {
+        let f = crate::viewport::material::per_body(doc.as_object(), ["b1"].into_iter()).remove(0).unwrap();
+        super::shader_program::pictures_in(f.graph.used()).collect::<Vec<_>>()
+    };
+    assert!(worn().is_empty(), "nothing is drawn before it is decoded");
+    load_now(&dir.0);
+    assert_eq!(worn(), [number(&hash, Use::Color)]);
 }

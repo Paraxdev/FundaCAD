@@ -6,19 +6,25 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::direct_edit;
+use super::label_size::{self, LabelSize};
+use super::limit_card::LimitCard;
 use super::mcp::{self, Host};
 use super::navigation::{self, PivotPref, Smoothing, TwoFinger, Wheel};
+use super::own_color::{self, Own};
 use super::render_mode::{self, RenderMode};
+use super::rotation::{self, Rotation};
 use super::units::{self, Unit};
+use super::{direct_edit, quick_measure};
 use super::{Background, SIZES};
 use crate::commands::{self, MODAL};
 use crate::diag::logfile::{self, Level as LogLevel};
+use crate::engine::limits;
 use crate::files::dialog::file_dialog;
 use crate::home::background::{self as home_bg, Background as HomeBg};
-use crate::i18n::{self, t, tr};
+use crate::i18n::{t, tr};
 use crate::motion::{self, mix, Transition};
 use crate::overlay::{self, Choice, NoticeTime, Toast, NOTICE_TIME_KEY};
+use crate::shell::layout::{self, Area};
 use crate::shell::render_dock::{slider, slider_frac, slider_value};
 use crate::theme::{self, custom, ActiveTheme as _, Contrast, Rgb, Theme};
 use crate::ui::button::{Button, Size, Variant};
@@ -28,7 +34,9 @@ use crate::ui::reach::{self, reached, Reached};
 use crate::ui::toggle::SwitchKind;
 use crate::ui::tokens::*;
 
-use crate::ui::{card, icon, text, Choice as Opt, Control as _, IconButton, PrefsCard, Segmented, Select, Switch};
+use crate::ui::{
+    card, compact, icon, text, Choice as Opt, Control as _, IconButton, PrefsCard, Segmented, Select, Switch,
+};
 use crate::viewport::dwell;
 use crate::viewport::look::Tangent;
 use crate::viewport::studio::{BRIGHTNESS_STEP, MAX_BRIGHTNESS, MIN_BRIGHTNESS};
@@ -107,6 +115,9 @@ pub struct PrefsWindow {
     theme_error: Option<String>,
     /// Why the last Home picture was refused.
     home_image_error: Option<String>,
+    /// Why the last language file was refused.
+    pub(super) language_error: Option<String>,
+    limits: Option<Entity<LimitCard>>,
     host: Host,
     scroll: ScrollHandle,
     nav_scroll: ScrollHandle,
@@ -135,7 +146,7 @@ pub fn open(window: &mut Window, cx: &mut App) {
 pub fn open_at(page: Page, window: &mut Window, cx: &mut App) {
     if let Some(open) = view(cx) {
         open.update(cx, |p, cx| {
-            p.page = page;
+            p.turn_to(page, window, cx);
             p.scroll.set_offset(Point::default());
             cx.notify();
         });
@@ -150,6 +161,8 @@ pub fn open_at(page: Page, window: &mut Window, cx: &mut App) {
         restore,
         theme_error: None,
         home_image_error: None,
+        language_error: None,
+        limits: None,
         host: Host::ClaudeCode,
         scroll: ScrollHandle::new(),
         nav_scroll: ScrollHandle::new(),
@@ -166,8 +179,18 @@ pub fn open_at(page: Page, window: &mut Window, cx: &mut App) {
     cx.refresh_windows();
 }
 
+#[cfg(feature = "shot")]
+pub fn scroll_for_shot(down: f32, cx: &mut App) {
+    let Some(open) = view(cx) else { return };
+    open.update(cx, |p, cx| {
+        p.scroll.set_offset(gpui::point(px(0.), px(-down)));
+        cx.notify();
+    });
+}
+
 fn close(window: &mut Window, cx: &mut App) {
     let Some(open) = cx.default_global::<Open>().0.take() else { return };
+    open.update(cx, |p, cx| p.leave_limits(window, cx));
     match open.read(cx).restore.clone() {
         Some(f) => window.focus(&f, cx),
         None => window.blur(cx),
@@ -176,13 +199,31 @@ fn close(window: &mut Window, cx: &mut App) {
 }
 
 impl PrefsWindow {
+    fn turn_to(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_limits(window, cx);
+        self.page = page;
+        cx.notify();
+    }
+
+    /// The card of the limits, made with the window its fields need and kept while its page is open.
+    pub(super) fn limit_card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<LimitCard> {
+        self.limits.get_or_insert_with(|| cx.new(|cx| LimitCard::new(window, cx))).clone()
+    }
+
+    fn leave_limits(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(card) = self.limits.take() {
+            card.update(cx, |c, cx| c.leave(window, cx));
+        }
+    }
+
     fn on_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
         let m = k.modifiers;
         if k.key == "escape" && !(m.control || m.platform || m.shift || m.alt) {
             cx.stop_propagation();
             // close reads this window, which is being updated while its key handler runs.
-            if !crate::ui::select::close_open(cx) {
+            let typed = self.limits.clone().is_some_and(|l| l.update(cx, |l, cx| l.escape(window, cx)));
+            if !typed && !crate::ui::select::close_open(cx) && !crate::ui::colour_picker::close_open(cx) {
                 window.defer(cx, close);
             }
         } else if let Some(back) = reach::tab(e) {
@@ -193,8 +234,9 @@ impl PrefsWindow {
 
     fn upload_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.theme_error = None;
-        let dialog =
-            file_dialog(window).set_title(t("prefs.theme.upload")).add_filter(t("prefs.theme.filter"), &["json"]);
+        let dialog = file_dialog(window)
+            .set_title(t("prefs.theme.upload"))
+            .add_filter(t("prefs.theme.filter"), &["css", "json"]);
         cx.spawn_in(window, async move |this, cx| {
             let Some(picked) = dialog.pick_file().await else { return };
             let path = picked.path().to_path_buf();
@@ -208,6 +250,34 @@ impl PrefsWindow {
             let _ = this.update(cx, |this, cx| {
                 let done = read.and_then(|text| super::add_theme(&text, &name, cx));
                 this.theme_error = done.err().map(|p| p.message());
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn export_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.theme_error = None;
+        cx.notify();
+        let name = match crate::files::safe_name(&theme::state(cx).exported().label) {
+            name if name.is_empty() => t("prefs.theme.customFallback"),
+            name => name,
+        };
+        let dialog = file_dialog(window)
+            .set_title(t("prefs.theme.export"))
+            .set_file_name(format!("{name}.css"))
+            .add_filter(t("prefs.theme.filter"), &["css"]);
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(picked) = dialog.save_file().await else { return };
+            let path = super::css_path(picked.path());
+            let _ = this.update(cx, |this, cx| {
+                match super::export_theme(&path, cx) {
+                    Ok(()) => {
+                        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        overlay::toast(cx, Toast::info(tr!("export.wroteOne", name = name.as_str())));
+                    }
+                    Err(p) => this.theme_error = Some(p.message()),
+                }
                 cx.notify();
             });
         })
@@ -266,30 +336,75 @@ impl PrefsWindow {
         .detach();
     }
 
+    fn ask_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut body = tr!("prefs.resetAll.body", n = crate::settings::KEEP as i64);
+        let changed = limits::changed();
+        if !changed.is_empty() {
+            body = format!("{body} {}", tr!("prefs.resetAll.limits", limits = limits::names(&changed)));
+        }
+        let choices = vec![
+            Choice::danger(t("prefs.resetAll.confirm")).icon("history").hint(body),
+            Choice::plain(t("common.cancel")),
+        ];
+        let answer = overlay::confirm(window, cx, t("prefs.resetAll.ask"), choices);
+        cx.spawn_in(window, async move |_, cx| {
+            if answer.recv().await.ok().flatten() == Some(0) {
+                let _ = cx.update(|window, cx| {
+                    let done = super::reset_all(window, cx);
+                    overlay::toast(cx, super::reset_toast(done));
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn ask_reset_access(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let choices = vec![
+            Choice::danger(t("prefs.access.resetAction")).icon("history").hint(t("prefs.access.resetBody")),
+            Choice::plain(t("common.cancel")),
+        ];
+        let answer = overlay::confirm(window, cx, t("prefs.access.resetTitle"), choices);
+        cx.spawn_in(window, async move |_, cx| {
+            if answer.recv().await.ok().flatten() == Some(0) {
+                let _ = cx.update(|_, cx| {
+                    super::reset_access(cx);
+                    overlay::toast(cx, Toast::info(t("prefs.access.resetDone")));
+                });
+            }
+        })
+        .detach();
+    }
+
     fn appearance(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let lang = i18n::setting();
-        let mut langs = vec![(i18n::SYSTEM.to_string(), t("prefs.theme.system"))];
-        langs.extend(i18n::choices().into_iter().map(|c| (c.code, c.native)));
-        let language = select("prefs-language", langs, &lang, |code, _, cx| {
-            let _ = i18n::choose(cx, &code);
-        });
         let state = theme::state(cx);
         let choice = state.settings().choice.clone();
-        let active_custom = state.custom().iter().any(|c| c.id == choice);
+        let uploaded = state.custom().iter().find(|c| c.id == choice);
+        let active_custom = uploaded.is_some();
+        let short = uploaded.and_then(|c| theme::shortfall::describe(&theme::shortfall::of(&c.palette)));
         let themes: Vec<(String, String)> = state
             .entries()
             .into_iter()
             .map(|e| {
-                let label = if e.id == theme::SYSTEM_ID { t("prefs.theme.system") } else { e.label.to_string() };
+                let label = match theme::palette::shipped(&e.id) {
+                    Some(s) => t(s.label_key),
+                    None if e.id == theme::SYSTEM_ID => t("prefs.theme.system"),
+                    None => e.label.to_string(),
+                };
                 (e.id.to_string(), label)
             })
             .collect();
         let theme_select =
             select("prefs-theme", themes, &choice, |pick, _, cx| super::set_theme(cx, |s| s.choice = pick));
-        let mut actions = vec![button("theme-upload", t("prefs.theme.upload"))
-            .icon("import")
-            .on_click(cx.listener(|this, _, w, cx| this.upload_theme(w, cx)))
-            .into_any_element()];
+        let mut actions = vec![
+            button("theme-upload", t("prefs.theme.upload"))
+                .icon("import")
+                .on_click(cx.listener(|this, _, w, cx| this.upload_theme(w, cx)))
+                .into_any_element(),
+            button("theme-export", t("prefs.theme.export"))
+                .icon("export")
+                .on_click(cx.listener(|this, _, w, cx| this.export_theme(w, cx)))
+                .into_any_element(),
+        ];
         if active_custom {
             let id = choice.clone();
             actions.push(
@@ -303,10 +418,9 @@ impl PrefsWindow {
         let theme_card = PrefsCard::new("pc-theme", t("prefs.theme.title"))
             .control(theme_select)
             .hint(format!("{} {}", t("prefs.theme.hint"), t("prefs.theme.uploadHint")))
-            .child(div().flex().gap(px(S_2)).children(actions))
-            .children(self.theme_error.clone().map(|e| prefs_card::error(t_, e)));
-        let packs = super::icons::Pack::ALL.into_iter().map(|p| (p, t(&format!("prefs.icons.{}", p.id())))).collect();
-        let icons = select("prefs-iconpack", packs, &super::icons::current(), |p, _, cx| super::icons::set(p, cx));
+            .child(div().flex().flex_wrap().gap(px(S_2)).children(actions))
+            .children(self.theme_error.clone().map(|e| prefs_card::error(t_, e)))
+            .children(short.map(|s| prefs_card::warning(t_, s)));
         let units = seg("prefs-unit", Unit::ALL.map(|u| (u, u.id().to_string())), units::current(), |u, _, cx| {
             units::set(u, cx)
         });
@@ -314,6 +428,24 @@ impl PrefsWindow {
         let size = select("prefs-size", sizes, &super::size(), |s, w, cx| {
             super::set_size(s, w, cx);
             cx.refresh_windows();
+        });
+        let scale = |id, name: &str, area| {
+            let scales = layout::SCALES.into_iter().map(|s| (s, format!("{s}%"))).collect();
+            let pick = select(id, scales, &layout::scale(area), move |s, _, cx| {
+                layout::set_scale(area, s);
+                cx.refresh_windows();
+            });
+            let label = div().flex_1().min_w_0().child(t(name));
+            div().flex().items_center().gap(px(S_2)).child(label).child(pick)
+        };
+        let scales = (!crate::ui::compact::on()).then(|| {
+            wide(
+                PrefsCard::new("pc-scale", t("prefs.scale.title"))
+                    .hint(t("prefs.scale.hint"))
+                    .child(scale("prefs-scale-rail", "layout.rail", Area::Rail))
+                    .child(scale("prefs-scale-panels", "prefs.scale.panels", Area::Panels))
+                    .child(scale("prefs-scale-values", "prefs.scale.values", Area::Values)),
+            )
         });
         let home_now = home_bg::get();
         let pick_home = cx.listener(|this, b: &HomeBg, w, cx| this.pick_home_background(*b, w, cx));
@@ -334,22 +466,50 @@ impl PrefsWindow {
                 )
             })
             .children(self.home_image_error.clone().map(|e| prefs_card::error(t_, e)));
-        vec![
+        let mut cards = vec![
             wide(theme_card),
-            cell(PrefsCard::new("pc-icons", t("prefs.icons.title")).control(icons)),
+            own_color::card(Own::Accent, t_, cx),
+            own_color::card(Own::Select, t_, cx),
             wide(home_card),
             cell(PrefsCard::new("pc-units", t("prefs.units.title")).control(units).hint(t("prefs.units.hint"))),
-            cell(
-                PrefsCard::new("pc-language", t("prefs.language.title"))
-                    .control(language)
-                    .hint(t("prefs.language.hint")),
-            ),
             cell(
                 PrefsCard::new("pc-size", t("prefs.size.title"))
                     .control(size)
                     .hint(tr!("prefs.size.hint", keys = t("prefs.size.keys"))),
             ),
-        ]
+        ];
+        cards.extend(scales);
+        cards.push(self.language_card(t_, cx));
+        let pad = seg(
+            "prefs-number-pad",
+            [(0, t("prefs.pad.auto")), (1, t("prefs.pad.always")), (2, t("prefs.pad.never"))],
+            crate::shell::numpad::mode(),
+            |value, _, cx| crate::shell::numpad::set_mode(value, cx),
+        );
+        cards.push(wide(PrefsCard::new("pc-number-pad", t("prefs.pad.title")).child(pad)));
+        let navigate = crate::settings::read::<bool>("penNavigation").unwrap_or(true);
+        cards.push(wide(switch_card(
+            "pen-navigation",
+            t("prefs.pen.navigation"),
+            None::<String>,
+            navigate,
+            move |cx| {
+                crate::settings::write("penNavigation", &!navigate);
+                cx.refresh_windows();
+            },
+        )));
+        // Only a phone or tablet turns its screen.
+        if crate::ui::for_fingers(cx) {
+            cards.insert(0, wide(rotation_card()));
+        }
+        let reset = button("prefs-reset-all", t("prefs.resetAll.action"))
+            .icon("history")
+            .variant(Variant::Danger)
+            .on_click(cx.listener(|this, _, w, cx| this.ask_reset(w, cx)));
+        cards.push(wide(
+            PrefsCard::new("pc-reset-all", t("prefs.resetAll.title")).control(reset).hint(t("prefs.resetAll.hint")),
+        ));
+        cards
     }
 
     fn viewport(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -439,7 +599,7 @@ impl PrefsWindow {
         ]
     }
 
-    fn navigation(&self, t_: &Theme) -> Vec<AnyElement> {
+    fn navigation(&self, t_: &Theme, cx: &App) -> Vec<AnyElement> {
         let nav = navigation::current();
         let edit = direct_edit::current();
         let smooths = Smoothing::ALL.map(|m| (m, t(&format!("prefs.smoothing.{}", m.id()))));
@@ -474,10 +634,17 @@ impl PrefsWindow {
             cell(switch_card("edge-drag", t("prefs.edgeDrag.title"), t("prefs.edgeDrag.hint"), edit.edge_drag, |cx| {
                 direct_edit::set(cx, |d| d.edge_drag = !d.edge_drag)
             })),
+            cell(switch_card(
+                "quick-measure",
+                t("prefs.quickMeasure.title"),
+                t("prefs.quickMeasure.hint"),
+                quick_measure::on(),
+                |cx| quick_measure::set(!quick_measure::on(), cx),
+            )),
             cell(
                 PrefsCard::new("pc-scrolling", t("prefs.scrolling.title"))
                     .control(wheels)
-                    .hint(tr!("prefs.scrolling.hint", seen = "other")),
+                    .hint(tr!("prefs.scrolling.hint", seen = nav.seen(cx))),
             ),
             cell(
                 PrefsCard::new("pc-two-finger", t("prefs.twoFinger.title"))
@@ -490,11 +657,29 @@ impl PrefsWindow {
 
     fn access(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let s = theme::state(cx).settings().clone();
-        let contrasts = [Contrast::Standard, Contrast::More, Contrast::Maximum]
+        let contrasts = [Contrast::System, Contrast::Standard, Contrast::More, Contrast::Maximum]
             .map(|c| (c, t(&format!("prefs.contrast.{}", super::contrast_id(c)))));
         let contrast =
             seg("prefs-contrast", contrasts, s.contrast, |c, _, cx| super::set_theme(cx, |s| s.contrast = c));
-        let (motion, targets) = (s.motion, s.large_targets);
+        let mut contrast_hint = t("prefs.contrast.hint");
+        if s.contrast == Contrast::System {
+            let level = if theme::state(cx).os_contrast() { "more" } else { "standard" };
+            contrast_hint = format!("{contrast_hint} {}", tr!("prefs.contrast.systemNow", level = level));
+        }
+        let (motion, targets, solid) = (s.motion, s.large_targets, s.solid);
+        let solid_card = if theme::state(cx).contrast() == Contrast::Standard {
+            switch_card("solid", t("prefs.solid.title"), t("prefs.solid.hint"), solid, move |cx| {
+                super::set_theme(cx, |s| s.solid = !solid)
+            })
+        } else {
+            PrefsCard::new("pc-solid", t("prefs.solid.title"))
+                .control(Switch::new("solid", true).kind(SwitchKind::Param).disabled(true))
+                .hint(t("prefs.solid.hint"))
+        };
+        let reset = button("prefs-access-reset", t("prefs.access.resetAction"))
+            .icon("history")
+            .disabled(!super::access_chosen())
+            .on_click(cx.listener(|this, _, w, cx| this.ask_reset_access(w, cx)));
         let times = NoticeTime::ALL.map(|n| {
             let key = match n {
                 NoticeTime::Normal => "prefs.notice.normal",
@@ -505,6 +690,11 @@ impl PrefsWindow {
         });
         let notice = select("prefs-notice-time", times.to_vec(), &NoticeTime::saved().id(), |id, _, cx| {
             crate::settings::set(cx, NOTICE_TIME_KEY, &id);
+            cx.refresh_windows();
+        });
+        let sizes = LabelSize::ALL.map(|s| (s, t(s.name())));
+        let labels = seg("prefs-viewport-labels", sizes, label_size::current(), |s: LabelSize, _, cx| {
+            crate::settings::set(cx, label_size::KEY, &s.id());
             cx.refresh_windows();
         });
         let single = commands::single_keys(cx);
@@ -519,7 +709,8 @@ impl PrefsWindow {
             }
         });
         vec![
-            cell(PrefsCard::new("pc-contrast", t("prefs.contrast.title")).control(contrast)),
+            wide(PrefsCard::new("pc-contrast", t("prefs.contrast.title")).control(contrast).hint(contrast_hint)),
+            cell(solid_card),
             cell(switch_card("motion", t("prefs.animations.title"), None::<String>, motion, move |cx| {
                 super::set_theme(cx, |s| s.motion = !motion)
             })),
@@ -540,7 +731,17 @@ impl PrefsWindow {
                 move |cx| commands::set_single_keys(cx, !single),
             )),
             wide(
+                PrefsCard::new("pc-viewport-labels", t("prefs.viewportLabels.title"))
+                    .control(labels)
+                    .hint(t("prefs.viewportLabels.hint")),
+            ),
+            wide(
                 PrefsCard::new("pc-notice-time", t("prefs.notice.title")).control(notice).hint(t("prefs.notice.hint")),
+            ),
+            wide(
+                PrefsCard::new("pc-access-reset", t("prefs.access.reset"))
+                    .control(reset)
+                    .hint(t("prefs.access.resetBody")),
             ),
         ]
     }
@@ -636,9 +837,7 @@ impl PrefsWindow {
         let icons = Channel::ALL.map(|c| Some(c.icon()));
         let channel = icon_seg("prefs-updates-channel", channels, icons, updater::channel(cx), |c, _, cx| {
             crate::settings::set(cx, update::CHANNEL_KEY, &c.id());
-            let state = cx.default_global::<updater::State>();
-            state.found = None;
-            state.said = None;
+            updater::forget(cx);
             cx.refresh_windows();
         });
         let channel_card = PrefsCard::new("pc-updates-channel", t("prefs.updates.channel"))
@@ -711,7 +910,7 @@ impl PrefsWindow {
         cards
     }
 
-    fn experimental(&self, t_: &Theme, cx: &App) -> Vec<AnyElement> {
+    fn experimental(&mut self, t_: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut cards = vec![wide(prefs_card::warning(t_, t("prefs.experimental.warning")))];
         let levels = LogLevel::ALL.map(|l| (l, t(&format!("prefs.experimental.logLevel.{}", l.id()))));
         let level = seg("prefs-log-level", levels, logfile::level(), |l, _, cx| {
@@ -739,6 +938,7 @@ impl PrefsWindow {
         cards.push(wide(
             PrefsCard::new("pc-tracer", t("render.tracer.heading")).control(open).hint(t("render.tracer.moved")),
         ));
+        cards.push(wide(self.limit_card(window, cx)));
         cards
     }
 }
@@ -753,12 +953,12 @@ impl Render for PrefsWindow {
         let cards = match self.page {
             Page::Appearance => self.appearance(t_, cx),
             Page::Viewport => self.viewport(t_, cx),
-            Page::Navigation => self.navigation(t_),
+            Page::Navigation => self.navigation(t_, cx),
             Page::Access => self.access(t_, cx),
             Page::Mcp => self.mcp(t_, cx),
             Page::Plugins => self.plugins(t_, window, cx),
             Page::Updates => self.updates(t_, cx),
-            Page::Experimental => self.experimental(t_, cx),
+            Page::Experimental => self.experimental(t_, window, cx),
             Page::Shortcuts => Vec::new(),
         };
         let nav = Page::ALL.into_iter().enumerate().map(|(i, page)| {
@@ -768,11 +968,11 @@ impl Render for PrefsWindow {
                         super::shortcuts::toggle(w, cx);
                         return;
                     }
-                    this.page = page;
-                    cx.notify();
+                    this.turn_to(page, w, cx);
                 },
             ))
         });
+        let (compact, now) = (compact::on(), compact::now());
         let panel = frame(t_, "prefs", t("prefs.title"), |w, cx| close(w, cx))
             .track_focus(&self.focus)
             .key_context(context)
@@ -781,31 +981,38 @@ impl Render for PrefsWindow {
             .child(
                 div()
                     .flex()
+                    .when(now.upright, |d| d.flex_col())
                     .flex_1()
                     .min_h_0()
-                    .child(reach::pane(
-                        &self.nav_scroll,
-                        nav_column("prefs-nav", t_).track_scroll(&self.nav_scroll).children(nav),
-                    ))
+                    .when(!now.tight, |d| {
+                        d.child(reach::pane(
+                            &self.nav_scroll,
+                            nav_column("prefs-nav", t_).track_scroll(&self.nav_scroll).children(nav),
+                        ))
+                    })
                     .child(reach::pane(
                         &self.scroll,
                         div()
                             .id("prefs-pane")
                             .flex_1()
                             .min_w_0()
+                            .min_h_0()
                             .overflow_y_scroll()
                             .track_scroll(&self.scroll)
-                            .p(px(S_5))
+                            .p(px(if compact { S_3 } else { S_5 }))
                             .flex()
                             .flex_col()
                             .child(prefs_card::pane_title(t_, self.page.label()).mb(px(S_4)))
                             .child(div().flex().flex_wrap().gap(px(S_3)).children(cards)),
                     )),
             )
-            .child(foot(t_).child(
-                Button::new("done", t("prefs.done")).primary().size(Size::Pref).on_click(|_, w, cx| close(w, cx)),
-            ));
-        div()
+            // Its close mark does the same and a low window has no height for both.
+            .when(!compact, |d| {
+                d.child(foot(t_).child(
+                    Button::new("done", t("prefs.done")).primary().size(Size::Pref).on_click(|_, w, cx| close(w, cx)),
+                ))
+            });
+        compact::scrim(div(), 0.)
             .id("prefs-scrim")
             .absolute()
             .inset_0()
@@ -839,12 +1046,14 @@ pub(super) fn frame(
         .h(px(prefs_card::PANEL_H))
         .max_w(relative(prefs_card::PANEL_MAX.0))
         .max_h(relative(prefs_card::PANEL_MAX.1))
+        .when(compact::on(), |d| d.size_full().max_w_full().max_h_full())
         .child(
             div()
                 .flex()
                 .items_center()
                 .justify_between()
                 .p(px(S_5))
+                .when(compact::on(), |d| d.py(px(S_1)).pl(px(S_4)).pr(px(S_1)))
                 .border_b(px(BORDER))
                 .border_color(t_.line)
                 .child(prefs_card::title_look(t_).apply(div()).child(title))
@@ -859,13 +1068,12 @@ pub(super) fn frame(
 
 /// `.prefs-nav`.
 pub(super) fn nav_column(id: &'static str, t_: &Theme) -> Stateful<Div> {
-    div()
-        .id(id)
-        .w(px(prefs_card::NAV_W))
-        .flex_none()
-        .flex()
+    let nav = div().id(id).flex_none().flex().gap(px(S_1));
+    if compact::now().upright {
+        return nav.p(px(S_1)).border_b(px(BORDER)).border_color(t_.line).overflow_x_scroll();
+    }
+    nav.w(px(prefs_card::NAV_W))
         .flex_col()
-        .gap(px(S_1))
         .px(px(S_3))
         .py(px(S_4))
         .border_r(px(BORDER))
@@ -876,6 +1084,20 @@ pub(super) fn nav_column(id: &'static str, t_: &Theme) -> Stateful<Div> {
 /// `.modal-foot`.
 pub(super) fn foot(t_: &Theme) -> Div {
     div().flex().justify_end().gap(px(S_3)).p(px(S_5)).border_t(px(BORDER)).border_color(t_.line)
+}
+
+fn rotation_card() -> PrefsCard {
+    let now = rotation::current();
+    let choices = Rotation::ALL.into_iter().map(|r| {
+        Button::new(format!("prefs-rotation-{}", r.id()), t(&format!("prefs.rotation.{}", r.id())))
+            .icon(r.icon())
+            .size(Size::Pref)
+            .selected(r == now)
+            .tab_stop()
+            .on_click(move |_, _, cx| rotation::set(r, cx))
+            .into_any_element()
+    });
+    PrefsCard::new("pc-rotation", t("prefs.rotation.title")).hint(t("prefs.rotation.hint")).child(row(choices))
 }
 
 /// A `.pref-seg` over `items`, `now` on, calling `pick` with the one pressed.
@@ -913,7 +1135,7 @@ fn icon_seg<T: Copy + PartialEq + 'static, const N: usize>(
 }
 
 /// A `.pref-card .sm-select` over `items`, `now` shown.
-fn select<T: Clone + PartialEq + 'static>(
+pub(super) fn select<T: Clone + PartialEq + 'static>(
     id: &'static str,
     items: Vec<(T, String)>,
     now: &T,
@@ -961,7 +1183,7 @@ fn switch_card(
 }
 
 /// `.pref-card .btn`.
-fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
+pub(super) fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
     Button::new(id, label).variant(Variant::Secondary).size(Size::Pref)
 }
 
@@ -969,13 +1191,19 @@ pub(crate) fn row(items: impl IntoIterator<Item = AnyElement>) -> AnyElement {
     div().flex().flex_wrap().gap(px(S_1)).children(items).into_any_element()
 }
 
+/// The compact window that still fits two cards beside each other.
+const TWO_COLUMNS: f32 = 800.;
+
 /// `.pref-card` in `.prefs-grid`: half the pane, two to a row, the last one alone keeping its half.
 fn cell(el: impl IntoElement) -> AnyElement {
+    if compact::on() && compact::now().w < TWO_COLUMNS {
+        return wide(el);
+    }
     div().flex_grow(1.).flex_basis(relative(0.45)).max_w(relative(0.5)).min_w_0().child(el).into_any_element()
 }
 
 /// `.pref-card.wide`: the whole row.
-fn wide(el: impl IntoElement) -> AnyElement {
+pub(super) fn wide(el: impl IntoElement) -> AnyElement {
     div().w_full().flex_basis(relative(1.)).child(el).into_any_element()
 }
 

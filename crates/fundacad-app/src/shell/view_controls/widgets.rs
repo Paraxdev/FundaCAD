@@ -10,12 +10,13 @@ use crate::theme::{
 };
 use crate::ui::{icon, solid_card, text};
 
-pub const POP_W: f32 = 236.;
+pub const POP_W: f32 = 264.;
 
 /// A card opening to the left of the button it belongs to, kept inside the window.
 pub fn popover(
     t: &Theme,
     key: &'static str,
+    room: Pixels,
     close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     rows: Vec<AnyElement>,
 ) -> Div {
@@ -23,20 +24,23 @@ pub fn popover(
         .id(key)
         .bg(t.float_bg_solid)
         .w(px(POP_W))
+        .max_h(room)
+        .overflow_y_scroll()
         .p(px(S_2))
+        .debug_selector(move || format!("vc-pop-{key}"))
         .flex()
         .flex_col()
-        .gap(px(2.))
         .text_color(t.text)
         .on_mouse_down_out(close)
         .occlude()
-        .children(rows);
+        .map(crate::ui::compact::fit)
+        .child(div().flex_none().flex().flex_col().gap(px(2.)).children(rows));
     // The anchor is the column's left edge, the group's padding and the float gap out from the button.
     div().absolute().top_0().left(px(-(FLOAT_GAP + 3.))).child(
         deferred(
             anchored()
                 .anchor(Anchor::TopRight)
-                .snap_to_window_with_margin(px(8.))
+                .snap_to_window_with_margin(crate::ui::compact::margin(8.))
                 .child(glass_in(SharedString::from(format!("vc-pop-{key}")), card)),
         )
         .with_priority(1),
@@ -120,7 +124,7 @@ pub fn choice(
         .flex_col()
         .child(div().text_color(colour).when(chosen, |d| d.font_weight(W_SEMIBOLD)).child(label.to_string()))
         .children(hint.map(|h| text(t, FS_MICRO).w_full().text_color(t.text_mute).child(h.to_string())));
-    let mark = glyph.map(|g| div().flex_none().child(icon(g, 14., colour)));
+    let mark = glyph.map(|g| div().flex_none().child(icon(g, crate::ui::tokens::ROW_ICON, colour)));
     let el = row(t, id).py(px(S_1)).child(tick).children(mark).child(words);
     if enabled {
         el
@@ -145,7 +149,7 @@ pub fn wide(t: &Theme, id: &'static str, glyph: Option<&str>, label: &str, ghost
         .font_weight(W_MEDIUM)
         .cursor_pointer()
         .when(ghost, |d| d.border_1().border_color(t.control_edge))
-        .children(glyph.map(|g| icon(g, 16., t.text_dim)))
+        .children(glyph.map(|g| icon(g, crate::ui::tokens::ROW_ICON, t.text_dim)))
         .child(label.to_string());
     hover_bg(id, el, bg, hover)
 }

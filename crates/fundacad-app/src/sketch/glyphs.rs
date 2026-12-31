@@ -18,6 +18,8 @@ pub struct Glyph {
     pub icon: &'static str,
     /// In sketch mm.
     pub pos: DVec2,
+    /// It marks a point, so it stands beside it and leaves the point to be dragged.
+    pub beside: bool,
     pub state: Option<State>,
     /// A snap's soft relation, a click keeps it for good instead of deleting it.
     pub soft: bool,
@@ -32,7 +34,10 @@ fn center(e: &Entity) -> Option<DVec2> {
     Some(match e {
         Entity::Line { x1, y1, x2, y2, .. } => mid(d(*x1, *y1), d(*x2, *y2)),
         Entity::Arc { mx, my, .. } => d(*mx, *my),
-        Entity::Circle { x, y, .. } | Entity::Rectangle { x, y, .. } | Entity::Point { x, y, .. } => d(*x, *y),
+        Entity::Circle { x, y, .. }
+        | Entity::Ellipse { x, y, .. }
+        | Entity::Rectangle { x, y, .. }
+        | Entity::Point { x, y, .. } => d(*x, *y),
         Entity::Spline { points, .. } => points.get(points.len() / 2).map(|p| d(p.x, p.y))?,
         Entity::Bspline { poles, .. } => poles.get(poles.len() / 2).map(|p| d(p.x, p.y))?,
         Entity::Projected { curve, .. } => match curve {
@@ -45,12 +50,14 @@ fn center(e: &Entity) -> Option<DVec2> {
     })
 }
 
-/// Where each geometric constraint's badge sits, as glyphs.ts's constraintGlyphs.
+/// Where each geometric constraint's badge sits, as glyphs.ts's constraintGlyphs, `fix_point` finding a point a Fix
+/// holds.
 pub fn constraint_glyphs(
     solved: &[Entity],
     constraints: &[Value],
     conflicts: &HashSet<usize>,
     over: &HashSet<usize>,
+    fix_point: &dyn Fn(&str, i64) -> Option<DVec2>,
 ) -> Vec<Glyph> {
     let by_id = |id: &str| solved.iter().find(|e| e.id() == id);
     let field = |c: &Value, k: &str| c.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -83,11 +90,12 @@ pub fn constraint_glyphs(
                 "midpoint" | "symmetric" => at(c, "line"),
                 "pointOnCurve" => point(c, "e", "p"),
                 "horizontalPoints" | "verticalPoints" => both(point(c, "e1", "p1"), point(c, "e2", "p2")),
-                "fix" => point(c, "e", "p"),
+                "fix" => fix_point(&field(c, "e"), c.get("p").and_then(Value::as_i64).unwrap_or(0)),
                 _ => None,
             }?;
             let soft = super::solve::is_soft(c);
-            Some(Glyph { index: i, icon: face(kind).0, pos, state: state_of(i, conflicts, over), soft })
+            let beside = matches!(kind, "coincident" | "pointOnCurve" | "fix");
+            Some(Glyph { index: i, icon: face(kind).0, pos, beside, state: state_of(i, conflicts, over), soft })
         })
         .collect()
 }

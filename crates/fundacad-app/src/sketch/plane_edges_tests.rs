@@ -71,7 +71,36 @@ fn a_mesh_imports_straight_facet_sides_are_left_out_and_its_curves_kept() {
         {"id": "i1", "type": "import", "format": "STL"},
         {"id": "i2", "type": "import", "format": "step"}
     ]});
-    assert_eq!(mesh_imports(doc.as_object().unwrap()), ["i1"]);
+    let mesh = mesh_imports(doc.as_object().unwrap());
+    assert!(mesh.skip_facets("i1", 5));
+    assert!(!mesh.skip_facets("i2", 5));
+}
+
+#[test]
+fn converted_mesh_solids_have_projectable_edges_and_sketch_snaps() {
+    let doc = json!({"features": [
+        {"id": "st", "type": "import", "format": "STL", "solid": true},
+        {"id": "ob", "type": "import", "format": "obj", "solid": true},
+        {"id": "ref", "type": "import", "format": "stl", "solid": true, "scan": true},
+        {"id": "open", "type": "import", "format": "obj", "solid": false},
+        {"id": "other", "type": "import", "format": "ply", "solid": true}
+    ]});
+    let imports = mesh_imports(doc.as_object().unwrap());
+    let pl = plane();
+    let lines = box_lines(&pl);
+    for owner in ["st", "ob"] {
+        let found = edges(&pl, &lines, imports.skip_facets(owner, lines.len()));
+        assert_eq!(found, edges(&pl, &lines, false));
+        assert_eq!(pick_plane_edge(&found, DVec2::new(8.0, 0.3), 0.5), Some(0));
+        assert!(face_anchors(&found)
+            .iter()
+            .any(|a| a.label == Some(Name::EdgeMidpoint) && a.p.distance(DVec2::new(10.0, 0.0)) < 1e-4));
+        assert!(!imports.skip_facets(owner, 1024));
+        assert!(imports.skip_facets(owner, 1025));
+    }
+    for owner in ["ref", "open", "other"] {
+        assert!(imports.skip_facets(owner, lines.len()));
+    }
 }
 
 #[test]
@@ -114,4 +143,118 @@ fn a_closed_edge_is_its_own_chain_and_a_junction_answers_with_the_clicked_edge()
     ];
     assert_eq!(plane_edge_chain(&lines, 0, EDGE_JOIN_TOL), [0]);
     assert_eq!(plane_edge_chain(&lines, 1, EDGE_JOIN_TOL), [1]);
+}
+
+#[test]
+fn the_face_and_hole_have_area_centers_but_only_open_edges_have_corners_and_middles() {
+    let pl = plane();
+    let lines = vec![
+        world(&pl, &[(3., 1.), (4., 1.), (9., 1.)]),
+        world(&pl, &[(6., 10.), (9., 1.)]),
+        world(&pl, &[(6., 10.), (3., 1.)]),
+        world(&pl, &[(5., 3.), (5.5, 3.5), (6., 3.), (5.5, 2.5), (5., 3.)]),
+    ];
+    let anchors = face_anchors(&edges(&pl, &lines, false));
+    assert_eq!(anchors.len(), 8);
+    let at = |x, y, label, priority| {
+        assert!(anchors.iter().any(|c| c.p.distance(DVec2::new(x, y)) < 1e-5
+            && c.label == Some(label)
+            && c.priority == priority
+            && c.r.is_none()));
+    };
+    for (x, y) in [(3., 1.), (9., 1.), (6., 10.)] {
+        at(x, y, Name::FaceCorner, 76);
+    }
+    for (x, y) in [(6., 1.), (7.5, 5.5), (4.5, 5.5)] {
+        at(x, y, Name::EdgeMidpoint, 72);
+    }
+    at(6., 4., Name::FaceCenter, 70);
+    at(5.5, 3., Name::FaceCenter, 70);
+}
+
+#[test]
+fn a_sampled_edge_chains_from_either_end_and_snaps_halfway_along_the_curve() {
+    let pl = plane();
+    let lines = vec![
+        world(&pl, &[(4., 7.), (7., 11.), (7., 11.), (7., 20.)]),
+        world(&pl, &[(13., 15.), (7., 20.)]),
+        world(&pl, &[(4., 7.), (13., 15.)]),
+    ];
+    let found = edges(&pl, &lines, false);
+    let mut walk = plane_edge_chain(&found, 0, EDGE_JOIN_TOL);
+    walk.sort();
+    assert_eq!(walk, [0, 1, 2]);
+    let anchors = face_anchors(&found);
+    assert_eq!(anchors.len(), 7);
+    assert!(anchors.iter().any(|c| c.label == Some(Name::EdgeMidpoint) && c.p.distance(DVec2::new(7., 13.)) < 1e-5));
+    assert!(anchors.iter().all(|c| c.p.distance(DVec2::new(7., 11.)) > 1e-5));
+}
+
+#[test]
+fn open_paths_flat_seams_and_invalid_samples_have_no_center() {
+    let pl = plane();
+    let lines = vec![
+        world(&pl, &[(4., 7.), (7., 11.), (7., 20.)]),
+        world(&pl, &[(8., 6.), (12., 10.), (8., 6.)]),
+        world(&pl, &[(8., 6.), (8., 6.)]),
+        world(&pl, &[(2., 4.), (f64::NAN, 1.)]),
+    ];
+    let anchors = face_anchors(&edges(&pl, &lines, false));
+    assert_eq!(anchors.iter().map(|c| c.kind).collect::<Vec<_>>(), [Kind::Endpoint, Kind::Endpoint, Kind::Midpoint]);
+}
+
+#[test]
+fn pointer_tab_and_drag_reach_face_anchors_without_creating_relations() {
+    use crate::sketch::{add_sketch, point_entry::Field, snap::Snap, Editor, Tool};
+    let mut doc = json!({"features": []}).as_object().cloned().unwrap();
+    add_sketch(&mut doc, json!("XY")).unwrap();
+    let mut e = Editor::open(&doc, "sketch1").unwrap();
+    e.plane = plane();
+    e.entities = vec![json!({"id":"p1","type":"point","x":32,"y":14})];
+    e.resolve(false);
+    let a = DVec2::new(3., 5.);
+    let b = DVec2::new(17., 11.);
+    let mid = (a + b) / 2.;
+    e.face_anchors = face_anchors(&[PlaneEdge { body: "b1".into(), probe: [0.; 3], poly: vec![a, b] }]);
+    e.arm(Tool::Line);
+    let raw = mid + DVec2::new(0.12, -0.15);
+    e.hover(raw, 10.);
+    let expected = Snap { kind: Kind::Midpoint, label: Some(Name::EdgeMidpoint), ..Snap::free(mid) };
+    assert_eq!(e.cursor.as_ref(), Some(&expected));
+    assert!(e.arrow_key(Field::X, 1., true, false));
+    assert!(e.tab_key(false));
+    assert_eq!(e.cursor.as_ref(), Some(&expected));
+    e.arm(Tool::Select);
+    assert!(!e.drag_start(a, 0.1));
+    assert!(e.drag_start(DVec2::new(32., 14.), 0.1));
+    e.drag_snapped(raw, 10., false);
+    assert_eq!(e.cursor.as_ref(), Some(&expected));
+    e.drag_snapped(raw, 10., true);
+    assert_eq!(e.cursor, Some(Snap::free(raw)));
+    assert!(e.constraints.is_empty());
+}
+
+#[test]
+fn touching_outlines_keep_their_centers_even_with_a_spur_and_a_closed_hole() {
+    let pl = plane();
+    let lines = vec![
+        world(&pl, &[(9., 3.), (6., 12.)]),
+        world(&pl, &[(3., 3.), (1., 9.)]),
+        world(&pl, &[(9., 3.), (3., 3.)]),
+        world(&pl, &[(3., 3.), (6., 12.)]),
+        world(&pl, &[(3., 3.), (3., -3.)]),
+        world(&pl, &[(3., 3.), (-3., 3.)]),
+        world(&pl, &[(3., -3.), (-3., 3.)]),
+        world(&pl, &[(5., 5.), (6., 6.), (7., 5.), (6., 4.), (5., 5.)]),
+    ];
+    let mut found = edges(&pl, &lines, false);
+    for _ in 0..2 {
+        let centers: Vec<_> =
+            face_anchors(&found).into_iter().filter(|c| c.kind == Kind::Center).map(|c| c.p).collect();
+        assert_eq!(centers.len(), 3);
+        for p in [DVec2::new(6., 6.), DVec2::new(1., 1.), DVec2::new(6., 5.)] {
+            assert!(centers.iter().any(|q| q.distance(p) < 1e-5));
+        }
+        found.reverse();
+    }
 }

@@ -20,6 +20,7 @@ use super::blend::{
 use crate::i18n::{self, tr};
 use crate::motion::{hover_wash, Transition, Wash};
 use crate::theme::{ActiveTheme, Rgb, Theme, FLOAT_CHIP_RADIUS, R_LG, R_PILL, S_0, S_1, S_2, S_3, S_7};
+use crate::ui::field::{self, Check};
 use crate::ui::tokens::{FS_10_5, FS_11};
 
 /// profileChip.ts: a press that moves less than this is still a click.
@@ -210,6 +211,9 @@ impl RenderOnce for Chip {
             });
         let wheel_set = set.clone();
         let d = d.on_scroll(move |e, window, cx| {
+            if e.source == gpui::ScrollSource::Touch {
+                return;
+            }
             cx.stop_propagation();
             let dy = e.delta.pixel_delta(px(WHEEL_LINE_PX)).y.as_f32();
             if dy == 0.0 {
@@ -300,6 +304,8 @@ impl RenderOnce for Panel {
         }
         let invalid = STATE.with_borrow(|s| s.invalid.clone());
         let title = i18n::t("field.profile").to_uppercase();
+        let check = if invalid.is_some() { Check::Error } else { Check::Fine };
+        let (fill, edge) = field::well(&t, check, if focused { 1. } else { 0. });
         let field = div()
             .id("profile-typed")
             .w(px(BOX_W))
@@ -307,8 +313,8 @@ impl RenderOnce for Panel {
             .rounded(px(R_LG))
             .squircle()
             .border_1()
-            .border_color(if invalid.is_some() { t.error } else { t.control_edge })
-            .bg(t.raised)
+            .border_color(edge)
+            .bg(fill)
             .text_size(px(FS_11))
             .text_color(t.text)
             .child(Input::new(&input).appearance(false).bordered(false).focus_bordered(false).p_0())

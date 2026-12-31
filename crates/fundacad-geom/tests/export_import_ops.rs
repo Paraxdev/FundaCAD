@@ -149,8 +149,8 @@ fn export_one_body_separate_bodies_and_refusals() {
         .call(json!({"id": 3, "op": "export", "document": two_bodies(), "format": "stl", "path": one, "body": "nope"}));
     assert_eq!(r["error"]["message"], "body 'nope' not found to export");
 
-    let r = c.call(json!({"id": 4, "op": "export", "document": two_bodies(), "format": "obj", "path": one}));
-    assert_eq!(r["error"]["message"], "unknown export format: obj");
+    let r = c.call(json!({"id": 4, "op": "export", "document": two_bodies(), "format": "ply", "path": one}));
+    assert_eq!(r["error"]["message"], "unknown export format: ply");
 
     let broken = json!({"features": [{"id": "x", "type": "box", "length": 0, "width": 1, "height": 1}]});
     let r = c.call(json!({"id": 5, "op": "export", "document": broken, "format": "stl", "path": one}));
@@ -166,6 +166,43 @@ fn export_one_body_separate_bodies_and_refusals() {
     let r = c.call(json!({"id": 6, "op": "export", "document": partly, "format": "stl", "path": one}));
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(r["result"]["warnings"][0]["feature_id"], "s");
+}
+
+/// A second name for the old file keeps its bytes only when the export writes another file and moves it over.
+#[test]
+fn an_export_over_a_file_leaves_the_old_bytes_alone_until_it_is_whole() {
+    let c = Client::new();
+    let dir = scratch("replace");
+    for (n, format) in ["stl", "3mf", "3mf-project", "glb", "step"].iter().enumerate() {
+        let (path, old) = (p(&dir, &format!("part.{n}")), p(&dir, &format!("old.{n}")));
+        std::fs::write(&path, b"the old part").unwrap();
+        std::fs::hard_link(&path, &old).unwrap();
+        for body in [json!(null), json!("body1")] {
+            let r = c.call(json!({"id": n, "op": "export", "document": two_bodies(), "format": format, "path": path,
+                "body": body}));
+            assert_eq!(r["ok"], true, "{r}");
+            assert!(std::fs::metadata(&path).unwrap().len() > 100, "{format}");
+        }
+        assert_eq!(std::fs::read(&old).unwrap(), b"the old part", "{format}");
+    }
+    let r = c.call(json!({"id": 9, "op": "export", "document": two_bodies(), "format": "stl",
+        "path": p(&dir, "none/part.stl")}));
+    assert!(r["error"]["message"].as_str().unwrap().contains("part.stl"), "{r}");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 10, "a half written file is left");
+}
+
+#[test]
+fn a_failed_export_of_separate_bodies_does_not_block_the_next_one() {
+    let c = Client::new();
+    let dir = scratch("separate-again");
+    let path = p(&dir, "parts.stl");
+    let export = |format: &str| {
+        c.call(json!({"id": 1, "op": "export", "document": two_bodies(), "format": format, "path": path,
+            "separate": true}))
+    };
+    assert_eq!(export("nope")["error"]["message"], "unknown export format: nope");
+    let r = export("stl");
+    assert_eq!(r["result"]["paths"].as_array().map(Vec::len), Some(2), "{r}");
 }
 
 #[test]

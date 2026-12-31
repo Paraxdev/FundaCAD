@@ -7,7 +7,8 @@ pub mod transfer;
 mod worker;
 
 pub use doc::{builds_same, built, set_param};
-pub use fundacad_protocol::{build_phase, OWNER_ENV, OWNER_STDIN};
+pub use fundacad_engine::EXIT_BREACH;
+pub use fundacad_protocol::{body::NO_UV, build_phase, OWNER_ENV, OWNER_STDIN};
 pub use mesh::{Body, Edges, Mesh, Timing};
 pub use worker::WorkerCommand;
 
@@ -34,8 +35,15 @@ const HEALTHY_AFTER: Duration = Duration::from_secs(30);
 /// What stopping a stale rebuild and sending the newest costs over letting it finish: the cancel's round trip and
 /// the document sent whole.
 const SUPERSEDE_COST: Duration = Duration::from_millis(4);
+/// A rebuild that runs at least this long, and twice as long as they take lately, gives way to a newer edit.
+const OVERRUN_FLOOR: Duration = Duration::from_millis(500);
 /// How long the document rests before a draft is meshed in full, past the steps of a drag.
 const REFINE_AFTER: Duration = Duration::from_millis(250);
+/// How long the worker may take to answer a stop the user asked for before it is killed and started again.
+const STOP_GRACE: Duration = Duration::from_secs(5);
+/// The same for a cancel that only makes room for newer work: a new worker starts with empty caches, so a call that
+/// ends soon is worth the wait.
+const YIELD_GRACE: Duration = Duration::from_secs(10);
 
 pub type Doc = Map<String, Value>;
 
@@ -78,6 +86,11 @@ pub enum Event {
     /// A rebuild [`Client::cancel_build`] stopped: its partial bodies are void and no mesh follows for it.
     Stopped {
         revision: u64,
+    },
+    /// The size search [`Client::find_fit`] asked for ended: the refusal of `revision` as it stands now.
+    Fit {
+        revision: u64,
+        refusal: Map<String, Value>,
     },
     /// An `importing` frame of a one-shot request; `pct` is -1 while the stage has no measure.
     Stage {
@@ -124,12 +137,45 @@ enum Cmd {
     Edit(EditFn, bool, Sender<Edited>),
     Rebuild,
     ComputeAll,
-    Request { op: String, fields: Map<String, Value>, with_doc: bool, reply: Sender<Answer> },
-    CancelRequests,
+    Request { op: String, fields: Map<String, Value>, with_doc: bool, asked: Asked },
+    CancelRequests(Requests),
     CancelBuild,
+    Fit(FitAsk),
     Hurry,
+    Env(Vec<(&'static str, Option<String>)>),
     KillWorker,
+    BodyIds(Sender<Option<Value>>),
     Shutdown,
+}
+
+/// One caller's one-shot requests, so its Cancel stops no one else's. Each default is a new one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Requests(u64);
+
+impl Default for Requests {
+    fn default() -> Requests {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Requests(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+/// A one-shot request as it was sent, for a new worker when it only waited behind the job that cost the last one.
+struct Waiting {
+    n: u64,
+    text: String,
+    asked: Asked,
+}
+
+/// The caller waiting for a request.
+struct Asked {
+    of: Requests,
+    reply: Sender<Answer>,
+}
+
+struct FitAsk {
+    revision: u64,
+    doc: Doc,
+    feature_id: String,
 }
 
 pub(crate) enum Input {
@@ -141,7 +187,9 @@ pub(crate) enum Input {
 /// as soon as the worker is free and never queues up stale ones. A rebuild whose edit came to an idle worker and that
 /// a newer edit overtakes while most of its expected time is still ahead is cancelled and the newest sent in its
 /// place. A rebuild carrying edits that waited runs on, so a steady drag keeps its mesh rate; [`Client::hurry`] lifts
-/// that for the edit that ends a drag. A heavy body comes as a draft first, and in full once no edit came for
+/// that for the edit that ends a drag. Any rebuild gives way once it runs far longer than they usually take, but the
+/// one sent in its place only when the edits rested, and each one stopped that way doubles the time the next gets, so
+/// one always finishes. A heavy body comes as a draft first, and in full once no edit came for
 /// [`REFINE_AFTER`]; the next edit cancels that. A worker that dies is restarted and the rebuild it was on is sent again,
 /// once.
 ///
@@ -186,6 +234,9 @@ impl Client {
             generation: 1,
             restart_at: None,
             refine_at: None,
+            fit: None,
+            fit_at: None,
+            fitting: None,
             restart_delay: RESTART_FLOOR,
             doc: None,
             loads: 0,
@@ -199,12 +250,16 @@ impl Client {
             cache: BodyCache::default(),
             next_id: 0,
             requests: HashMap::new(),
+            cancelled: HashMap::new(),
             build_time: None,
+            overran: Duration::ZERO,
+            changed_at: Instant::now(),
             superseding: false,
             hurry: false,
             lone: false,
             opening: false,
             fresh: false,
+            renew: false,
         };
         let driver = std::thread::Builder::new().name("engine-link".into()).spawn(move || d.run(rx));
         let driver = match driver {
@@ -259,6 +314,13 @@ impl Client {
         rx.recv().unwrap_or_else(|_| Err(STOPPED.to_owned()))
     }
 
+    /// The document's `bodyIds` with what the builds so far recorded, for a caller that keeps a copy to save.
+    pub fn body_ids(&self) -> Option<Value> {
+        let (tx, rx) = mpsc::channel();
+        self.send(Cmd::BodyIds(tx));
+        rx.recv().ok().flatten()
+    }
+
     /// Builds the document again at the revision it is at, sent whole.
     pub fn rebuild(&self) {
         self.send(Cmd::Rebuild);
@@ -269,33 +331,24 @@ impl Client {
         self.send(Cmd::ComputeAll);
     }
 
-    /// Any one-shot op (`import`, `blobRead`, `inspect` ...), answered while rebuilds go on beside it. The caller waits
-    /// for the reply, so it runs off the UI thread.
+    /// The one-shot requests of one caller, which it can cancel.
+    pub fn of(&self, of: Requests) -> Asks<'_> {
+        Asks { client: self, of }
+    }
+
+    /// [`Asks::request`] of a caller that never cancels.
     pub fn request(&self, op: &str, fields: Map<String, Value>) -> Answer {
-        self.ask(op, fields, false)
+        self.of(Requests(0)).request(op, fields)
     }
 
-    /// A one-shot op on the document as built, cut at the rollback marker, as `interference` and `printability` want.
+    /// [`Asks::request_built`] of a caller that never cancels.
     pub fn request_built(&self, op: &str, fields: Map<String, Value>) -> Answer {
-        self.ask(op, fields, true)
+        self.of(Requests(0)).request_built(op, fields)
     }
 
-    /// An `export` of the open document. `fields` carry the format, the path and the options [`transfer::export`]
-    /// builds. Bodies come from the document cut at the rollback marker, a sketch or face goes whole as in FundaCAD 1,
-    /// since the engine reads a flat source straight from the document and a suppressed sketch still exports.
+    /// [`Asks::export`] of a caller that never cancels.
     pub fn export(&self, fields: Map<String, Value>) -> Answer {
-        self.ask("export", fields, true)
-    }
-
-    fn ask(&self, op: &str, fields: Map<String, Value>, with_doc: bool) -> Answer {
-        let (tx, rx) = mpsc::channel();
-        self.send(Cmd::Request { op: op.to_owned(), fields, with_doc, reply: tx });
-        rx.recv().unwrap_or_else(|_| Err(refused(STOPPED)))
-    }
-
-    /// Asks the engine to stop every one-shot request still waiting, each then answers as cancelled.
-    pub fn cancel_requests(&self) {
-        self.send(Cmd::CancelRequests);
+        self.of(Requests(0)).export(fields)
     }
 
     /// Stops the rebuild in flight without resending it; an edit made since builds next.
@@ -309,6 +362,18 @@ impl Client {
         self.send(Cmd::Hurry);
     }
 
+    /// Searches the size a refused blend fits, for a document that is no longer the open one: `doc` is what
+    /// `revision` built. It runs once the engine rests, any edit drops it, and [`Event::Fit`] brings the answer.
+    pub fn find_fit(&self, revision: u64, doc: Doc, feature_id: &str) {
+        self.send(Cmd::Fit(FitAsk { revision, doc: doc::built(&doc).into_owned(), feature_id: feature_id.to_owned() }));
+    }
+
+    /// Sets the worker's environment under each name, None for what this process has. A running worker is replaced once
+    /// it rests, so no answer is lost.
+    pub fn set_env(&self, env: Vec<(&'static str, Option<String>)>) {
+        self.send(Cmd::Env(env));
+    }
+
     /// Kills the worker as a crash would, for tests and the harness.
     pub fn kill_worker(&self) {
         self.send(Cmd::KillWorker);
@@ -316,6 +381,45 @@ impl Client {
 
     fn send(&self, c: Cmd) {
         let _ = self.tx.send(Input::Cmd(c));
+    }
+}
+
+/// [`Client::of`].
+pub struct Asks<'a> {
+    client: &'a Client,
+    of: Requests,
+}
+
+impl Asks<'_> {
+    /// Any one-shot op (`import`, `blobRead`, `inspect` ...), answered while rebuilds go on beside it. The caller waits
+    /// for the reply, so it runs off the UI thread.
+    pub fn request(&self, op: &str, fields: Map<String, Value>) -> Answer {
+        self.ask(op, fields, false)
+    }
+
+    /// A one-shot op on the document as built, cut at the rollback marker, as `interference` and `printability` want.
+    pub fn request_built(&self, op: &str, fields: Map<String, Value>) -> Answer {
+        self.ask(op, fields, true)
+    }
+
+    /// An `export` of the open document. `fields` carry the format, the path and the options [`transfer::export`]
+    /// builds. Bodies come from the document cut at the rollback marker, a sketch or face goes whole as in FundaCAD 1,
+    /// since the engine reads a flat source straight from the document and a suppressed sketch still exports. A
+    /// `document` in `fields` goes in place of the open one.
+    pub fn export(&self, fields: Map<String, Value>) -> Answer {
+        self.ask("export", fields, true)
+    }
+
+    fn ask(&self, op: &str, fields: Map<String, Value>, with_doc: bool) -> Answer {
+        let (reply, rx) = mpsc::channel();
+        let asked = Asked { of: self.of, reply };
+        self.client.send(Cmd::Request { op: op.to_owned(), fields, with_doc, asked });
+        rx.recv().unwrap_or_else(|_| Err(refused(STOPPED)))
+    }
+
+    /// Asks the engine to stop those still waiting, each then answers as cancelled.
+    pub fn cancel(&self) {
+        self.client.send(Cmd::CancelRequests(self.of));
     }
 }
 
@@ -381,6 +485,10 @@ struct Driver {
     held: Option<Held>,
     /// When the draft last shown is meshed in full, unless an edit comes first.
     refine_at: Option<Instant>,
+    /// The size search still owed, when it is due and the id it runs under.
+    fit: Option<FitAsk>,
+    fit_at: Option<Instant>,
+    fitting: Option<String>,
     /// The document changed since the last rebuild was sent.
     dirty: bool,
     /// The document before held edits that no rebuild has carried yet.
@@ -392,9 +500,15 @@ struct Driver {
     crashed_on: Option<u64>,
     cache: BodyCache,
     next_id: u64,
-    requests: HashMap<String, Sender<Answer>>,
+    requests: HashMap<String, Waiting>,
+    /// The jobs asked to stop that did not answer yet, each with when the worker is given up over it.
+    cancelled: HashMap<String, Instant>,
     /// How long a rebuild has taken lately, from send to the last frame.
     build_time: Option<Duration>,
+    /// How long rebuilds ran that were stopped for running too long, since one last finished.
+    overran: Duration,
+    /// When the document last changed.
+    changed_at: Instant,
     /// The last rebuild sent was cancelled for a newer edit.
     superseding: bool,
     /// [`Client::hurry`] asked since the last rebuild was sent.
@@ -405,12 +519,22 @@ struct Driver {
     opening: bool,
     /// The next rebuild sent is a computeAll.
     fresh: bool,
+    /// The environment changed under the running worker.
+    renew: bool,
 }
 
 impl Driver {
     fn run(&mut self, rx: Receiver<Input>) {
         loop {
-            let input = match self.restart_at.into_iter().chain(self.refine_at).min() {
+            let input = match self
+                .restart_at
+                .into_iter()
+                .chain(self.refine_at)
+                .chain(self.fit_at)
+                .chain(self.overrun_at())
+                .chain(self.cancelled.values().copied().min())
+                .min()
+            {
                 Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
                     Ok(i) => i,
                     Err(RecvTimeoutError::Timeout) => {
@@ -419,12 +543,18 @@ impl Driver {
                             self.restart_at = None;
                             self.start_worker();
                         }
+                        if self.cancelled.values().any(|t| *t <= now) {
+                            self.worker_ended("it did not answer a cancel".into(), Some("it did not stop when asked"));
+                        }
                         self.pump();
                         if self.refine_at.is_some_and(|t| t <= now) {
                             self.refine_at = None;
                             if self.flight.is_none() && self.worker.is_some() {
                                 self.send_rebuild(true);
                             }
+                        }
+                        if self.fit_at.is_some_and(|t| t <= now) {
+                            self.send_fit();
                         }
                         continue;
                     }
@@ -456,7 +586,7 @@ impl Driver {
         match input {
             Input::Cmd(c) => self.command(c),
             Input::Worker(FromWorker::Frame(g, m, n)) if g == self.generation => self.frame(m, n),
-            Input::Worker(FromWorker::Ended(g, why)) if g == self.generation => self.worker_ended(why),
+            Input::Worker(FromWorker::Ended(g, why)) if g == self.generation => self.worker_ended(why, None),
             Input::Worker(_) => {}
         }
     }
@@ -479,6 +609,7 @@ impl Driver {
 
     fn wanted(&mut self) {
         self.dirty = true;
+        self.changed_at = Instant::now();
         if self.edit_at.is_none() {
             self.lone = self.flight.is_none();
         }
@@ -488,6 +619,7 @@ impl Driver {
     fn command(&mut self, c: Cmd) {
         match c {
             Cmd::Load(d, reply) => {
+                self.drop_fit();
                 self.doc = Some(d);
                 self.unbuilt = None;
                 self.loads += 1;
@@ -497,6 +629,7 @@ impl Driver {
                 self.fresh = false;
                 self.superseding = false;
                 self.build_time = None;
+                self.overran = Duration::ZERO;
                 self.wanted();
                 let _ = reply.send(self.revision);
             }
@@ -513,14 +646,30 @@ impl Driver {
                 self.fresh = true;
                 self.wanted();
             }
-            Cmd::Request { op, fields, with_doc, reply } => self.request(op, fields, with_doc, reply),
-            Cmd::CancelRequests => self.cancel_requests(),
+            Cmd::Request { op, fields, with_doc, asked } => self.request(op, fields, with_doc, asked),
+            Cmd::CancelRequests(of) => self.cancel_requests(of),
             Cmd::CancelBuild => self.cancel_build(),
+            Cmd::Fit(ask) => {
+                self.pause_fit();
+                self.fit = Some(ask);
+                self.fit_at = Some(Instant::now() + REFINE_AFTER);
+            }
             Cmd::Hurry => self.hurry = self.flight.is_some(),
+            Cmd::Env(env) => {
+                let now = |name: &str| self.cmd.env.iter().find(|(k, _)| k == name).and_then(|(_, v)| v.to_str());
+                if env.iter().any(|(name, v)| now(name) != v.as_deref()) {
+                    self.cmd.env.retain(|(k, _)| env.iter().all(|(name, _)| k != name));
+                    self.cmd.env.extend(env.into_iter().filter_map(|(name, v)| Some((name.into(), v?.into()))));
+                    self.renew = self.worker.is_some();
+                }
+            }
             Cmd::KillWorker => {
                 if let Some(w) = self.worker.as_mut() {
                     w.kill();
                 }
+            }
+            Cmd::BodyIds(reply) => {
+                let _ = reply.send(self.doc.as_ref().and_then(|d| d.get("bodyIds").cloned()));
             }
             Cmd::Shutdown => {}
         }
@@ -547,14 +696,16 @@ impl Driver {
             return Ok(Some(self.revision));
         }
         self.revision += 1;
+        self.drop_fit();
         self.wanted();
         Ok(Some(self.revision))
     }
 
-    fn request(&mut self, op: String, mut fields: Map<String, Value>, with_doc: bool, reply: Sender<Answer>) {
+    fn request(&mut self, op: String, mut fields: Map<String, Value>, with_doc: bool, asked: Asked) {
         if with_doc {
-            let Some(d) = self.doc.as_ref() else {
-                let _ = reply.send(Err(refused("no document is open")));
+            let given = fields.remove("document");
+            let Some(d) = given.as_ref().and_then(Value::as_object).or(self.doc.as_ref()) else {
+                let _ = asked.reply.send(Err(refused("no document is open")));
                 return;
             };
             let flat = fields.contains_key("sketch") || fields.contains_key("face");
@@ -562,8 +713,9 @@ impl Driver {
             fields.insert("document".into(), Value::Object(sent));
         }
         self.pause_refine();
+        self.pause_fit();
         let Some(worker) = self.worker.as_mut() else {
-            let _ = reply.send(Err(refused("the engine is restarting, try again in a moment")));
+            let _ = asked.reply.send(Err(refused("the engine is restarting, try again in a moment")));
             return;
         };
         self.next_id += 1;
@@ -571,24 +723,38 @@ impl Driver {
         fields.insert("op".into(), json!(op));
         fields.insert("id".into(), json!(id));
         let text = serde_json::to_string(&fields).expect("a JSON map serializes");
-        match worker.send(text) {
+        match worker.send(text.clone()) {
             Ok(()) => {
-                self.requests.insert(id, reply);
+                self.requests.insert(id, Waiting { n: self.next_id, text, asked });
             }
             Err(e) => {
-                let _ = reply.send(Err(refused(format!("the engine did not take the request: {e}"))));
+                let _ = asked.reply.send(Err(refused(format!("the engine did not take the request: {e}"))));
             }
         }
     }
 
-    fn cancel_requests(&mut self) {
-        let Some(worker) = self.worker.as_mut() else { return };
-        let targets: Vec<String> = self.requests.keys().cloned().collect();
-        for target in targets {
-            self.next_id += 1;
-            let text = json!({"op": "cancel", "id": format!("cx{}", self.next_id), "target": target}).to_string();
-            let _ = worker.send(text);
+    fn cancel_requests(&mut self, of: Requests) {
+        if self.worker.is_none() {
+            for (_, r) in self.requests.extract_if(|_, r| r.asked.of == of) {
+                let _ = r.asked.reply.send(Err(Refused { message: "cancelled".into(), cancelled: true }));
+            }
         }
+        let theirs = self.requests.iter().filter(|(_, r)| r.asked.of == of);
+        let targets: Vec<String> = theirs.map(|(id, _)| id.clone()).collect();
+        for target in targets {
+            self.send_cancel(target, STOP_GRACE);
+        }
+    }
+
+    /// Asks the worker to stop `target`. The kernel cannot interrupt every call, so a worker that has not answered
+    /// after `grace` is killed and a new one started.
+    fn send_cancel(&mut self, target: String, grace: Duration) {
+        let Some(worker) = self.worker.as_mut() else { return };
+        self.next_id += 1;
+        let text = json!({"op": "cancel", "id": format!("cx{}", self.next_id), "target": target}).to_string();
+        let _ = worker.send(text);
+        let at = Instant::now() + grace;
+        self.cancelled.entry(target).and_modify(|t| *t = at.min(*t)).or_insert(at);
     }
 
     /// The edits waiting behind the rebuild are dropped with it, as FundaCAD 1's Cancel also stopped its queue; an
@@ -596,6 +762,7 @@ impl Driver {
     fn cancel_build(&mut self) {
         let through = self.revision;
         self.refine_at = None;
+        self.drop_fit();
         let dropped = std::mem::take(&mut self.dirty);
         if dropped {
             self.edit_at = None;
@@ -608,11 +775,10 @@ impl Driver {
             }
             return;
         };
-        let asked = f.stopped.replace(through).is_some();
-        let Some(worker) = self.worker.as_mut().filter(|_| !asked) else { return };
-        self.next_id += 1;
-        let text = json!({"op": "cancel", "id": format!("cx{}", self.next_id), "target": f.id}).to_string();
-        let _ = worker.send(text);
+        let id = f.id.clone();
+        if f.stopped.replace(through).is_none() {
+            self.send_cancel(id, STOP_GRACE);
+        }
     }
 
     /// A one-shot request's reply. Only `importing` progress is passed on, as [`Event::Stage`].
@@ -622,7 +788,7 @@ impl Driver {
             Ok(v) => v,
             Err(e) => {
                 if let Some(r) = self.requests.remove(id) {
-                    let _ = r.send(Err(refused(format!("unreadable reply: {e}"))));
+                    let _ = r.asked.reply.send(Err(refused(format!("unreadable reply: {e}"))));
                 }
                 return;
             }
@@ -648,11 +814,14 @@ impl Driver {
                 cancelled: v.get("cancelled").and_then(Value::as_bool) == Some(true),
             })
         };
-        let _ = r.send(answer);
+        let _ = r.asked.reply.send(answer);
     }
 
     /// Sends the next rebuild when the worker is free and the document moved.
     fn pump(&mut self) {
+        if self.renew && self.flight.is_none() && self.fitting.is_none() && self.requests.is_empty() {
+            self.renew_worker();
+        }
         if self.dirty {
             self.supersede();
         }
@@ -749,36 +918,90 @@ impl Driver {
 
     /// The worker does one job at a time, so a request would wait out the full mesh of a draft.
     fn pause_refine(&mut self) {
-        let (Some(worker), Some(f)) = (self.worker.as_mut(), self.flight.as_mut().filter(|f| f.refine)) else { return };
+        let Some(f) = self.flight.as_mut().filter(|f| f.refine) else { return };
         if f.stopped.is_some() || f.superseded || f.answering {
             return;
         }
         f.superseded = true;
+        let id = f.id.clone();
+        self.send_cancel(id, YIELD_GRACE);
+    }
+
+    /// Asks for the owed size search once nothing else waits for the engine, else looks again later.
+    fn send_fit(&mut self) {
+        self.fit_at = None;
+        let Some(ask) = self.fit.as_ref() else { return };
+        let busy = self.dirty || self.flight.is_some() || self.refine_at.is_some() || !self.requests.is_empty();
+        let Some(worker) = self.worker.as_mut().filter(|_| !busy) else {
+            self.fit_at = Some(Instant::now() + REFINE_AFTER);
+            return;
+        };
         self.next_id += 1;
-        let text = json!({"op": "cancel", "id": format!("cx{}", self.next_id), "target": f.id}).to_string();
-        let _ = worker.send(text);
+        let id = format!("ft{}", self.next_id);
+        let ask = json!({"op": "blendFit", "id": id, "document": ask.doc, "feature": ask.feature_id});
+        if worker.send(ask.to_string()).is_ok() {
+            self.fitting = Some(id);
+        }
+    }
+
+    /// Stops a running size search for work someone waits for, it starts over once the engine rests.
+    fn pause_fit(&mut self) {
+        let Some(target) = self.fitting.take() else { return };
+        self.fit_at = Some(Instant::now() + REFINE_AFTER);
+        self.send_cancel(target, YIELD_GRACE);
+    }
+
+    fn drop_fit(&mut self) {
+        self.pause_fit();
+        self.fit = None;
+        self.fit_at = None;
+    }
+
+    fn fitted(&mut self, m: Message) {
+        let Message::Text(t) = m else { return };
+        let v: Value = serde_json::from_str(&t).unwrap_or_default();
+        if v.get("status").is_some() {
+            return;
+        }
+        self.fitting = None;
+        let Some(ask) = self.fit.take() else { return };
+        let ok = v.get("ok").and_then(Value::as_bool) == Some(true);
+        if let Some(Value::Object(refusal)) = v.pointer("/result/refusal").filter(|_| ok) {
+            self.emit(Event::Fit { revision: ask.revision, refusal: refusal.clone() });
+        }
+    }
+
+    /// When the rebuild in flight has run too long for the edit waiting. A computeAll would start from nothing again,
+    /// so it runs on.
+    fn overrun_at(&self) -> Option<Instant> {
+        let f = self.flight.as_ref().filter(|_| self.dirty && self.worker.is_some())?;
+        if f.stopped.is_some() || f.superseded || f.answering || f.refine || f.fresh {
+            return None;
+        }
+        let limit = OVERRUN_FLOOR.max(self.build_time.unwrap_or_default().max(self.overran) * 2);
+        let at = f.sent_at + limit;
+        Some(if f.replaces && !self.hurry { at.max(self.changed_at + REFINE_AFTER) } else { at })
     }
 
     /// Cancels the rebuild in flight for the edit waiting, see [`Client`]. The cancelled reply sends the newest
     /// whole, since the worker may or may not have taken the cancelled delta.
     fn supersede(&mut self) {
-        let (Some(worker), Some(f)) = (self.worker.as_mut(), self.flight.as_mut()) else { return };
+        let overrun = self.overrun_at().is_some_and(|t| t <= Instant::now());
+        let Some(f) = self.flight.as_mut() else { return };
         if f.stopped.is_some() || f.superseded || f.answering {
             return;
         }
-        if !f.refine {
-            let Some(build) = self.build_time else { return };
-            if !self.hurry && (f.replaces || !f.lone) {
-                return;
-            }
-            if f.sent_at.elapsed() + SUPERSEDE_COST >= build.saturating_sub(SUPERSEDE_COST) {
-                return;
-            }
+        let ran = f.sent_at.elapsed();
+        let young = (self.hurry || (!f.replaces && f.lone))
+            && self.build_time.is_some_and(|b| ran + SUPERSEDE_COST < b.saturating_sub(SUPERSEDE_COST));
+        if overrun {
+            self.overran = ran;
+        } else if !f.refine && !young {
+            return;
         }
         f.superseded = true;
-        self.next_id += 1;
-        let text = json!({"op": "cancel", "id": format!("cx{}", self.next_id), "target": f.id}).to_string();
-        let _ = worker.send(text);
+        let id = f.id.clone();
+        self.send_cancel(id, YIELD_GRACE);
     }
 
     /// Ends the current rebuild without a mesh and has the document sent again, at the revision it is at.
@@ -808,9 +1031,15 @@ impl Driver {
 
     fn frame(&mut self, m: Message, n: usize) {
         if let Some(id) = message_id(&m).as_ref().and_then(Value::as_str) {
+            if self.cancelled.contains_key(id) && answers(&m) {
+                self.cancelled.remove(id);
+            }
             if self.requests.contains_key(id) {
                 let id = id.to_owned();
                 return self.answer(&id, m);
+            }
+            if self.fitting.as_deref() == Some(id) {
+                return self.fitted(m);
             }
         }
         let Some(f) = self.flight.as_mut() else { return };
@@ -935,14 +1164,18 @@ impl Driver {
         }
         let opened = std::mem::take(&mut self.opening);
         let a = f.assembly;
-        if let (Some(ids), Some(doc)) = (a.result.get("bodyIds"), self.doc.as_mut()) {
-            doc.insert("bodyIds".into(), ids.clone());
+        let ids = a.result.get("bodyIds").and_then(Value::as_object);
+        if let (Some(ids), Some(doc), Some(sent)) = (ids, self.doc.as_mut(), self.held.as_ref()) {
+            fundacad_core::body_ids::learn(doc, ids, sent.features());
         }
         self.cache.replace(&a.bodies);
         self.crashed_on = None;
         let now = Instant::now();
         if a.result.get("draft").and_then(Value::as_bool) == Some(true) && !f.refine && f.stopped.is_none() {
             self.refine_at = Some(now + REFINE_AFTER);
+        }
+        if !f.refine {
+            self.overran = Duration::ZERO;
         }
         // An open, or a whole resend after a crash or resync, takes much longer than a drag's rebuild.
         if !opened && !f.refine && (!f.full || f.replaces) {
@@ -988,17 +1221,29 @@ impl Driver {
         }
     }
 
-    fn worker_ended(&mut self, why: String) {
+    /// `cause` is told in place of how the process ended, for one this ends itself.
+    fn worker_ended(&mut self, why: String, cause: Option<&str>) {
         let Some(w) = self.worker.take() else { return };
         let (how, tail) = w.reap();
+        let cancelled = std::mem::take(&mut self.cancelled);
         let _ = writeln!(io::stderr(), "[client] worker ended: {how} ({why})");
         self.held = None;
         self.superseding = false;
-        for (_, r) in self.requests.drain() {
-            let _ = r.send(Err(refused("the geometry kernel stopped while working on this")));
+        // A search that took the engine down is not asked for again.
+        if self.fitting.take().is_some() || cancelled.keys().any(|id| id.starts_with("ft")) {
+            self.fit = None;
+        }
+        for (id, r) in std::mem::take(&mut self.requests) {
+            let stopped = cancelled.contains_key(&id);
+            if cause.is_some() && !stopped {
+                self.requests.insert(id, r);
+                continue;
+            }
+            let message = "the geometry kernel stopped while working on this".to_owned();
+            let _ = r.asked.reply.send(Err(Refused { message, cancelled: stopped }));
         }
         if let Some(f) = self.flight.take().filter(|f| !f.refine || f.stopped.is_some()) {
-            if self.crashed_on == Some(f.revision) {
+            if self.crashed_on == Some(f.revision) && f.stopped.is_none() {
                 self.emit(Event::Failed {
                     revision: f.revision,
                     message: "the geometry kernel crashed on this operation".into(),
@@ -1010,7 +1255,7 @@ impl Driver {
                 self.retry(true);
             }
         }
-        self.emit(Event::WorkerRestarted { cause: how, stderr_tail: tail });
+        self.emit(Event::WorkerRestarted { cause: cause.map_or(how, str::to_owned), stderr_tail: tail });
         if self.worker_started.elapsed() > HEALTHY_AFTER {
             self.restart_delay = RESTART_FLOOR;
         }
@@ -1018,19 +1263,44 @@ impl Driver {
         self.restart_delay = (self.restart_delay * 2).min(RESTART_CEILING);
     }
 
+    fn renew_worker(&mut self) {
+        if let Some(w) = self.worker.take() {
+            w.reap();
+            self.held = None;
+            self.start_worker();
+        }
+    }
+
     fn start_worker(&mut self) {
+        self.renew = false;
         self.generation += 1;
         match Worker::spawn(&self.cmd, self.generation, self.tx.clone()) {
-            Ok(w) => {
+            Ok(mut w) => {
+                let mut waiting: Vec<&Waiting> = self.requests.values().collect();
+                waiting.sort_by_key(|r| r.n);
+                for r in waiting {
+                    let _ = w.send(r.text.clone());
+                }
                 self.worker = Some(w);
                 self.worker_started = Instant::now();
             }
             Err(e) => {
+                for (_, r) in self.requests.drain() {
+                    let _ = r.asked.reply.send(Err(refused("the engine did not start again")));
+                }
                 self.emit(Event::WorkerStartFailed(e.to_string()));
                 self.restart_at = Some(Instant::now() + self.restart_delay);
                 self.restart_delay = (self.restart_delay * 2).min(RESTART_CEILING);
             }
         }
+    }
+}
+
+/// Whether the message is a job's answer, and no progress frame.
+fn answers(m: &Message) -> bool {
+    match m {
+        Message::Binary(_) => true,
+        Message::Text(t) => serde_json::from_str::<Value>(t).map_or(true, |v| v.get("status").is_none()),
     }
 }
 

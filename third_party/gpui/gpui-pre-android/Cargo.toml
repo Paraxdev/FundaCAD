@@ -1,0 +1,27 @@
+[package]
+name = "gpui-pre-android"
+version = "0.3.14"
+edition = "2024"
+publish = false
+description = "GPUI's window, input and life cycle on Android, for FundaCAD"
+license = "Apache-2.0"
+
+[lib]
+name = "gpui_android"
+path = "src/gpui_android.rs"
+doctest = false
+
+[dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.14", default-features = false }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6.1", features = ["native-activity"] }
+anyhow = "1"
+futures = "0.3"
+gpui_wgpu = { package = "gpui-pre-wgpu", version = "=0.3.14" }
+jni = "0.22.4"
+log = "0.4"
+ndk = { version = "0.9", default-features = false, features = ["rwh_06"] }
+parking_lot = "0.12"
+raw-window-handle = "0.6"
+uuid = "1"

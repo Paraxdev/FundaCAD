@@ -1,6 +1,6 @@
 //! Writes evaluated parameters into the feature fields they drive, the twin of `src/document/numFields.ts`. The app
 //! binds a field to a model parameter on first open, so the field only moves when its value is written back.
-//! Sketch targets are left out: the app re-solves a sketch after the write, which a headless edit would skip.
+//! `write_targets` leaves sketch targets out: a sketch wants a re-solve after the write, see `write_target`.
 
 use serde_json::{Map, Value};
 
@@ -46,6 +46,9 @@ pub const FEATURE_NUM_FIELDS: &[(&str, &[(&str, FieldKind)])] = &[
     ("sphere", &[("radius", Length)]),
     ("torus", &[("majorRadius", Length), ("minorRadius", Length)]),
     ("shell", &[("thickness", Length)]),
+    ("loft", &[("startStrength", Count), ("endStrength", Count)]),
+    ("sweep", &[("twist", Angle), ("endScale", Count)]),
+    ("pipe", &[("diameter", Length), ("thickness", Length), ("bendRadius", Length)]),
     ("rib", &[("thickness", Length), ("depth", Length)]),
     ("offsetFace", &[("distance", Length)]),
     ("thicken", &[("thickness", Length)]),
@@ -63,10 +66,12 @@ pub const FEATURE_NUM_FIELDS: &[(&str, &[(&str, FieldKind)])] = &[
         ],
     ),
     ("textOnFace", &[("height", Length), ("depth", Length), ("angle", Angle)]),
+    ("emboss", &[("depth", Length), ("angle", Angle), ("scale", Count)]),
     ("thread", &[("pitch", Length), ("starts", Count), ("offset", Length), ("length", Length), ("clearance", Length)]),
     ("patternRect", &[("countX", Count), ("countY", Count), ("spacingX", Length), ("spacingY", Length)]),
     ("patternLinear", &[("count", Count), ("spacing", Length)]),
     ("patternCircular", &[("count", Count), ("angle", Angle)]),
+    ("patternPath", &[("count", Count), ("spacing", Length), ("startOffset", Length), ("endOffset", Length)]),
     ("simplifyMesh", &[("tolerance", Angle)]),
     ("cleanUp", &[("tolerance", Length)]),
     ("scale", &[("factor", Count), ("sx", Count), ("sy", Count), ("sz", Count)]),
@@ -280,6 +285,7 @@ pub fn feature_target(def: &Value) -> Option<(&str, &str)> {
 pub const RIGID_ENTITY_NUM_FIELDS: &[(&str, &[(&str, FieldKind)])] = &[
     ("polygon", &[("x", Length), ("y", Length), ("radius", Length), ("sides", Count), ("angle", Angle)]),
     ("slot", &[("x1", Length), ("y1", Length), ("x2", Length), ("y2", Length), ("width", Length)]),
+    ("ellipse", &[("x", Length), ("y", Length), ("rx", Length), ("ry", Length), ("angle", Angle)]),
     (
         "text",
         &[
@@ -357,6 +363,17 @@ pub fn target_resolves(features: &[Value], target: &Value) -> bool {
         }
         _ => sketch_spot(features, target).is_some(),
     }
+}
+
+/// What a target of any kind holds now.
+pub fn read_target<'a>(features: &'a [Value], target: &Value) -> Option<&'a Value> {
+    if target.get("kind").and_then(Value::as_str) == Some("feature") {
+        let id = target.get("feature")?.as_str()?;
+        let f = features.iter().find(|f| f.get("id").and_then(Value::as_str) == Some(id))?;
+        return read_field(f.as_object()?, target.get("field")?.as_str()?);
+    }
+    let (at, list, i, field) = sketch_spot(features, target)?;
+    features[at].get(list)?.get(i)?.get(&field)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

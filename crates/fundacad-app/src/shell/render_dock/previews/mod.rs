@@ -11,7 +11,7 @@ pub mod store;
 pub mod worker;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
@@ -31,6 +31,14 @@ pub enum Shown<I> {
 
 /// A viewport and its document generation, so ids of a document opened later never reuse a held image.
 pub type Scope = (u64, u64);
+
+/// Who shows previews, each with its own list of wanted ones. The first is served first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Slot {
+    Picker,
+    Nodes,
+    Tab,
+}
 
 pub struct Cache<I> {
     images: Lru<String, I>,
@@ -60,19 +68,22 @@ impl<I: Clone> Cache<I> {
 
     /// The misses of `list`, first occurrence of each key in order, or None when that is what was sent last.
     /// Only the first `cap` distinct keys are wanted: a longer library would evict what it just rendered and never settle.
-    pub fn want(&mut self, list: Vec<(String, PageMaterial)>) -> Option<Vec<(String, PageMaterial)>> {
+    pub fn want<'a>(
+        &mut self,
+        list: impl IntoIterator<Item = &'a (String, PageMaterial)>,
+    ) -> Option<Vec<(String, PageMaterial)>> {
         let mut seen: Vec<String> = Vec::new();
         let mut misses: Vec<(String, PageMaterial)> = Vec::new();
         for (k, m) in list {
-            if seen.contains(&k) {
+            if seen.contains(k) {
                 continue;
             }
             if seen.len() == self.images.cap() {
                 break;
             }
             seen.push(k.clone());
-            if !self.images.contains(&k) {
-                misses.push((k, m));
+            if !self.images.contains(k) {
+                misses.push((k.clone(), m.clone()));
             }
         }
         let keys: Vec<String> = misses.iter().map(|(k, _)| k.clone()).collect();
@@ -90,6 +101,7 @@ impl<I: Clone> Cache<I> {
 
 struct Previews {
     cache: RefCell<Cache<Arc<RenderImage>>>,
+    wants: RefCell<BTreeMap<Slot, Vec<(String, PageMaterial)>>>,
     tx: Sender<Vec<(String, PageMaterial)>>,
 }
 
@@ -101,7 +113,7 @@ pub fn init(cx: &mut App) {
     }
     let (out, rx) = async_channel::unbounded();
     let tx = worker::spawn(out);
-    cx.set_global(Previews { cache: RefCell::new(Cache::new(lru::CAP)), tx });
+    cx.set_global(Previews { cache: RefCell::new(Cache::new(lru::CAP)), wants: RefCell::default(), tx });
     cx.spawn(async move |cx| {
         while let Ok(out) = rx.recv().await {
             let Out::Landed { key, frame } = out else { continue };
@@ -122,8 +134,11 @@ pub fn shown(scope: Scope, id: &str, key: &str, cx: &App) -> Shown<Arc<RenderIma
     }
 }
 
-pub fn want(list: Vec<(String, PageMaterial)>, cx: &App) {
+/// Puts `list` in the place of what `slot` wanted before.
+pub fn want(slot: Slot, list: Vec<(String, PageMaterial)>, cx: &App) {
     let Some(p) = cx.try_global::<Previews>() else { return };
-    let Some(misses) = p.cache.borrow_mut().want(list) else { return };
+    let mut wants = p.wants.borrow_mut();
+    wants.insert(slot, list);
+    let Some(misses) = p.cache.borrow_mut().want(wants.values().flatten()) else { return };
     let _ = p.tx.send(misses);
 }

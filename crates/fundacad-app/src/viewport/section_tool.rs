@@ -8,8 +8,7 @@ pub(crate) mod tests;
 use glam::{Vec2, Vec3};
 use gpui::{point, px, Context, CursorStyle, Hsla, MouseButton, MouseMoveEvent, Pixels, Point, Window};
 
-use super::display::OverlayKind;
-use super::gizmo::{drag_handle, feel, to_segment};
+use super::gizmo::{drag_handle, feel, parts, HandleKind};
 use super::inspecting::Card;
 use super::sketch_start::Target;
 use super::{drag, Viewport};
@@ -24,8 +23,8 @@ use crate::sketch::Plane;
 pub struct Cutting {
     aim: bool,
     edit: Option<Edit>,
-    /// The ghost level the next cut starts with.
-    ghost: Option<u8>,
+    /// The cut before, which the next one is drawn like.
+    last: Option<Section>,
 }
 
 struct Edit {
@@ -91,7 +90,9 @@ impl Viewport {
             || self.sketching()
             || self.sketch_ui.picking
             || self.point_pick.is_some()
+            || self.placing()
             || self.mechanism_picking()
+            || self.freeform.is_some()
             || self.key_aim.is_some()
             || self.cube_pick.is_some()
             || self.blend.is_some()
@@ -110,8 +111,8 @@ impl Viewport {
             // Saved with the document, so Files looks again at whether it differs from the file.
             self.win.changes += 1;
         }
-        if let Some(s) = section {
-            self.inspect.cutting.ghost = Some(s.ghost);
+        if section.is_some() {
+            self.inspect.cutting.last = section;
         } else {
             self.inspect.cutting.edit = None;
         }
@@ -123,6 +124,7 @@ impl Viewport {
         self.end_plane_pick();
         self.end_pick_run();
         self.inspect.cutting.edit = None;
+        self.inspect.draft_aim = false;
         self.inspect.cutting.aim = true;
         cx.notify();
     }
@@ -153,8 +155,8 @@ impl Viewport {
 
     fn arm_section(&mut self, s: Section, cx: &mut Context<Self>) {
         self.end_section_aim();
-        let ghost = self.inspect.cutting.ghost.unwrap_or(s.ghost);
-        self.set_section(Some(Section { ghost, ..s }), cx);
+        let s = self.inspect.cutting.last.map_or(s, |last| s.looking_like(&last));
+        self.set_section(Some(s), cx);
         self.edit_section(cx);
     }
 
@@ -178,6 +180,27 @@ impl Viewport {
 
     pub fn flip_section(&mut self, cx: &mut Context<Self>) {
         self.set_section(self.inspect.section.map(Section::flipped), cx);
+    }
+
+    /// Hides all but the cut faces, or shows the rest again.
+    pub fn toggle_caps_only(&mut self, cx: &mut Context<Self>) {
+        self.set_section(self.inspect.section.map(|s| Section { caps_only: !s.caps_only, ..s }), cx);
+    }
+
+    pub fn toggle_cut_outlines(&mut self, cx: &mut Context<Self>) {
+        self.set_section(self.inspect.section.map(|s| Section { outlines: !s.outlines, ..s }), cx);
+    }
+
+    /// Turns the view square onto the cut, seen from the side taken away.
+    pub fn look_at_section(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.inspect.section else { return };
+        let toward = -s.kept();
+        if toward.z.abs() > 0.999 {
+            let view = if toward.z > 0.0 { super::views::View::Top } else { super::views::View::Bottom };
+            let (yaw, pitch) = view.angles();
+            return self.turn_to(yaw, pitch, cx);
+        }
+        self.look_along(toward, cx);
     }
 
     fn section_busy(&self) -> bool {
@@ -213,23 +236,21 @@ impl Viewport {
             self.section_on(&plane, cx);
             return true;
         }
+        self.refuse_row(pick, cx);
+        true
+    }
+
+    /// Says what a clicked row is where a plane or a flat face is needed.
+    pub(super) fn refuse_row(&mut self, pick: Option<&Pick>, cx: &mut Context<Self>) {
         let row = match pick {
             Some(Pick::Plane { .. }) => "datumPlane",
             Some(Pick::Body { .. }) => "body",
             Some(Pick::Sketch { .. }) => "sketch",
+            Some(Pick::Face { .. }) => "face",
+            Some(Pick::Edge { .. }) => "edge",
             _ => "other",
         };
         self.say(tr!("pick.refused", row = row, wanted = "planeOrFlatFace"), cx);
-        true
-    }
-
-    fn plane_of(&self, id: &str) -> Option<Plane> {
-        Plane::named(id).or_else(|| {
-            self.datum_marks().into_iter().find_map(|m| match m {
-                super::datums::geom::Mark::Plane { id: q, plane } if q == id => Some(plane),
-                _ => None,
-            })
-        })
     }
 
     /// The plane a click at `position` cuts along, None on a curved face, which has only a tangent plane.
@@ -251,7 +272,7 @@ impl Viewport {
     }
 
     fn section_handle(&self) -> Option<Handle> {
-        if !self.section_editing() || !self.win.display.shows(OverlayKind::Section) {
+        if !self.section_editing() {
             return None;
         }
         let s = self.inspect.section?;
@@ -269,7 +290,7 @@ impl Viewport {
     }
 
     fn on_section_handle(&self, position: Point<Pixels>) -> bool {
-        self.section_handle().is_some_and(|h| to_segment(vec2(position), h.root, h.tip) <= feel::PUSH_GRAB)
+        self.section_handle().is_some_and(|h| parts::push_reach(h.root, h.tip, vec2(position), 1.0) <= 0.0)
     }
 
     fn section_travel(&self, at: Vec3, position: Point<Pixels>) -> Option<f32> {
@@ -399,8 +420,23 @@ impl Viewport {
                 self.set_section(self.inspect.section.map(Section::next_ghost), cx);
                 return true;
             }
+            "c" if single && !begun => {
+                self.toggle_caps_only(cx);
+                return true;
+            }
+            "o" if single && !begun => {
+                self.toggle_cut_outlines(cx);
+                return true;
+            }
+            "v" if single && !begun => {
+                self.look_at_section(cx);
+                return true;
+            }
             _ => {
                 let Some(c) = text.and_then(|t| t.chars().next()).filter(|c| typable(*c, begun)) else { return false };
+                if crate::shell::numpad::replacing() {
+                    edit.typed = None;
+                }
                 edit.typed.get_or_insert_default().push(c);
             }
         }
@@ -418,7 +454,11 @@ impl Viewport {
         }
         let edit = self.inspect.cutting.edit.as_ref()?;
         let ghost = self.inspect.section?.ghost_label();
-        Some(tr!("tool.section.edit", keys = if edit.keys { "yes" } else { "other" }, ghost = ghost))
+        Some(tr!(
+            "tool.section.edit",
+            keys = if edit.keys && !crate::ui::fingers() { "yes" } else { "other" },
+            ghost = ghost
+        ))
     }
 
     pub fn section_readout(&self) -> Option<Readout> {
@@ -449,6 +489,6 @@ impl Viewport {
     pub(super) fn paint_section(&self, [idle, hot, bg]: [Hsla; 3], window: &mut Window) {
         let (Some(h), Some(edit)) = (self.section_handle(), self.inspect.cutting.edit.as_ref()) else { return };
         let lit = edit.hover || edit.drag.is_some();
-        drag_handle(window, h.root, h.tip, 1.0, if lit { hot } else { idle }, bg);
+        drag_handle(window, HandleKind::Slide, [h.root, h.tip], 1.0, [if lit { hot } else { idle }, bg]);
     }
 }

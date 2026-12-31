@@ -7,7 +7,7 @@ mod tests;
 
 use std::collections::HashMap;
 
-use glam::DVec2;
+use glam::{DVec2, Vec2, Vec3};
 use gpui::*;
 use serde_json::{json, Map, Value};
 
@@ -42,7 +42,7 @@ pub struct Profiles {
     pub(super) hover: Option<(String, [f64; 3])>,
     /// The area Tab lit for the running feature, as the feature, its sketch and stored point.
     pub(super) lit: Option<(String, String, [f64; 3])>,
-    /// A press on the picked areas' arrow, handed to the Extrude arrow once the tool runs.
+    /// Hand off the initial press to the running tool on the first drag event.
     grab: Option<Point<Pixels>>,
     /// Bumped by each build, so the model's cut lines under a sketch are asked again.
     built: u64,
@@ -52,7 +52,7 @@ pub struct Profiles {
     asking: std::collections::HashSet<String>,
 }
 
-/// A press on the picked areas' arrow, the shell starts Extrude on them.
+/// The shell starts Extrude on a sketch region or Press/Pull on a solid face.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ProfileExtrude;
 
@@ -60,18 +60,21 @@ impl EventEmitter<ProfileExtrude> for Viewport {}
 
 /// Whether a held entry of `field` names `area`: a region point of the feature's sketch, a loft profile, or a sweep's
 /// sketch id.
-fn names(area: &Area, entry: &Value, sketch: Option<&str>) -> bool {
+fn names(area: &Area, entry: &Value, feature: Option<&Value>) -> bool {
     let point = |v: &Value| -> Option<[f64; 3]> {
         let a = v.as_array()?;
         Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
     };
     match entry {
-        Value::String(s) => *s == area.sketch,
+        Value::String(s) => match feature.filter(|f| f["type"] == "sweep").and_then(|f| f.get("region")) {
+            Some(v) => point(v).is_some_and(|p| area.holds(s, p)),
+            None => *s == area.sketch,
+        },
         Value::Object(o) => {
             let (k, p) = (o.get("sketch").and_then(Value::as_str), o.get("region").and_then(point));
             k.zip(p).is_some_and(|(k, p)| area.holds(k, p))
         }
-        v => sketch.zip(point(v)).is_some_and(|(k, p)| area.holds(k, p)),
+        v => feature.and_then(|f| f["sketch"].as_str()).zip(point(v)).is_some_and(|(k, p)| area.holds(k, p)),
     }
 }
 
@@ -108,24 +111,76 @@ fn handle_areas(picks: &[Pick], shown: &[Shown]) -> Option<(glam::DVec3, Vec<[f6
 }
 
 impl Viewport {
-    /// FC1's region nudge: the arrow on the picked sketch areas while nothing runs, at their mean point along the
-    /// first one's plane normal. Picked edges take the handle first.
-    pub(super) fn area_handle(&self) -> Option<(glam::Vec3, glam::Vec3)> {
+    /// Press/Pull starts at the first face pick. A centroid can fall in a hole
+    /// or on the far side of the part.
+    pub(super) fn area_handle(&self) -> Option<(Vec3, Vec3)> {
         if self.tool.is_some() || self.sketch.is_some() || self.push.is_some() || self.blend.is_some() {
             return None;
         }
-        let (n, points) = handle_areas(&self.picking.selection.picks, &self.profiles.shown)?;
+        let picks = self.picking.selection.picks.as_slice();
+        if let [Pick::Face { body, face, point, normal }, rest @ ..] = picks {
+            if !self.ambient_allowed()
+                || self.len_open()
+                || !rest.iter().all(|p| matches!(p, Pick::Face { body: b, .. } if b == body))
+            {
+                return None;
+            }
+            let shown = self.scene.bodies.get(self.scene.body_index(body)?)?;
+            let anchor = Vec3::from(*point);
+            if !anchor.is_finite() {
+                return None;
+            }
+            if let Some(frame) = rest.is_empty().then(|| self.selected_round(shown, *face, anchor)).flatten() {
+                return Some((frame.anchor.as_vec3(), frame.out.as_vec3()));
+            }
+            return Some((anchor, Vec3::from(*normal).try_normalize()?));
+        }
+        // Extrude prioritizes a solid face over a region even in a mixed selection.
+        if picks.iter().any(|pick| matches!(pick, Pick::Face { .. })) {
+            return None;
+        }
+        let (n, points) = handle_areas(picks, &self.profiles.shown)?;
         let sum = points.iter().fold(glam::DVec3::ZERO, |m, q| m + glam::DVec3::from(*q));
         Some(((sum / points.len() as f64).as_vec3(), n.as_vec3()))
     }
 
-    pub(super) fn area_on_knob(&self, position: Point<Pixels>) -> bool {
-        let at = self.local(position);
-        self.area_handle().and_then(|(a, n)| self.handle_reach(a, n, at)).is_some_and(|r| r <= 0.0)
+    pub(super) fn area_arrow(&self) -> Option<(Vec2, Vec2, f32)> {
+        let (anchor, axis) = self.area_handle()?;
+        let (root, tip) = if matches!(self.picking.selection.picks.first(), Some(Pick::Face { .. })) {
+            self.face_handle_px(anchor, axis)?
+        } else {
+            self.handle_px(anchor, axis)?
+        };
+        Some((root, tip, self.handle_scale(anchor)))
     }
 
-    /// A press on the areas' arrow starts Extrude, and a drag from it goes on into the depth.
-    pub(super) fn area_knob_press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+    pub(super) fn area_on_knob(&self, position: Point<Pixels>) -> bool {
+        self.area_arrow().is_some_and(|(root, tip, scale)| {
+            let p = self.local(position);
+            // Keep the original pick free for a second tap. A short arrow's tip
+            // can still be inside Android's double-tap radius.
+            if matches!(self.picking.selection.picks.first(), Some(Pick::Face { .. }))
+                && !Self::dragged(position, self.win.bounds.origin + point(px(root.x), px(root.y)))
+            {
+                return false;
+            }
+            super::gizmo::parts::push_reach(root, tip, p, scale) <= 0.
+        })
+    }
+
+    pub(super) fn area_grab_end(&mut self) {
+        self.profiles.grab = None;
+    }
+
+    pub(super) fn area_knob_press(&mut self, e: &MouseDownEvent, cx: &mut Context<Self>) -> bool {
+        let position = e.position;
+        // Leave modifier selection to picking.
+        let m = e.modifiers;
+        if matches!(self.picking.selection.picks.first(), Some(Pick::Face { .. }))
+            && (m.shift || m.control || m.platform)
+        {
+            return false;
+        }
         if !self.area_on_knob(position) {
             return false;
         }
@@ -134,13 +189,35 @@ impl Viewport {
         true
     }
 
-    /// The first move after the arrow was pressed hands the press to the running Extrude's arrow.
-    pub(super) fn area_grab_resume(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
+    /// Hand off the original press and first movement to the tool we opened.
+    pub(super) fn area_grab_resume(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
+        if self.profiles.grab.is_none() || e.pressed_button != Some(MouseButton::Left) {
+            return false;
+        }
+        if self.tool.is_some() {
+            self.area_grab_move(e, cx);
+        } else {
+            // Android dispatches the press and first move together. Replay that
+            // move after ProfileExtrude, even for a swipe with no second move.
+            let view = cx.entity();
+            let e = e.clone();
+            cx.defer(move |cx| view.update(cx, |v, cx| v.area_grab_move(&e, cx)));
+        }
+        true
+    }
+
+    fn area_grab_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
         let Some(at) = self.profiles.grab.take() else { return };
-        if e.pressed_button == Some(MouseButton::Left) && self.tool.is_some() {
-            self.gizmo_press(at, &Modifiers::default(), cx);
+        if self.tool.is_none() {
+            return;
+        }
+        if self.radial_press(at, cx) {
+            self.radial_move(e.position, e.modifiers.shift, cx);
+        } else if self.gizmo_press(at, &Modifiers::default(), cx) {
+            self.gizmo_move(e, cx);
         }
     }
+
     fn picking_areas(&self) -> bool {
         self.arm().is_some_and(|a| a.kind == PickKind::Area)
     }
@@ -149,11 +226,11 @@ impl Viewport {
         // As FC1's sketchVisibility, a tool picking areas sees only the shown sketches, consumed ones stay hidden.
         let open = self.sketch.as_ref().map(|e| e.feature.clone());
         // As FC1's forcedSketchId, the sketch a running tool builds from shows though building from it hid it.
-        let forced = self
-            .tool
-            .as_ref()
-            .zip(self.doc())
-            .and_then(|(t, d)| tools::feature(d, &t.feature)?.get("sketch")?.as_str().map(String::from));
+        let forced = self.tool.as_ref().zip(self.doc()).and_then(|(t, d)| {
+            let f = tools::feature(d, &t.feature)?;
+            let field = if f["type"] == "sweep" { "profile" } else { "sketch" };
+            f.get(field)?.as_str().map(String::from)
+        });
         let key = Some((self.win.changes, self.win.opened, open.clone(), forced.clone()));
         if self.profiles.key == key {
             return;
@@ -271,7 +348,7 @@ impl Viewport {
 
     /// FC1's regionAt outside a tool: a shown sketch's area, unless a body stands in front of it.
     pub(super) fn free_area_at(&mut self, position: Point<Pixels>) -> Option<Pick> {
-        if self.tool.is_some() || self.sketching() {
+        if self.tool.is_some() || self.sketching() || self.exploded().is_some() {
             return None;
         }
         self.area_over_model(position)
@@ -327,8 +404,7 @@ impl Viewport {
     /// Whether the held `entry` of the running feature is the area `pick` landed in, so the click drops it.
     pub(super) fn holds_area(&self, feature: &str, entry: &Value, pick: &Pick) -> bool {
         let Pick::Area { sketch, point } = pick else { return false };
-        let own =
-            self.doc().and_then(|d| tools::feature(d, feature)).and_then(|f| f.get("sketch")).and_then(Value::as_str);
+        let own = self.doc().and_then(|d| tools::feature(d, feature));
         let area = self.profiles.shown.iter().flat_map(|s| &s.areas).find(|a| a.holds(sketch, *point));
         area.is_some_and(|a| names(a, entry, own))
     }
@@ -336,7 +412,7 @@ impl Viewport {
     /// The areas the running feature holds in its area fields.
     pub(super) fn held_areas(&self) -> Vec<&Area> {
         let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return Vec::new() };
-        let own = tools::feature(doc, &tool.feature).and_then(|f| f.get("sketch")).and_then(Value::as_str);
+        let own = tools::feature(doc, &tool.feature);
         let held: Vec<Value> = tool
             .need
             .iter()
@@ -351,7 +427,7 @@ impl Viewport {
     pub(super) fn profile_triangles(&mut self, accent: u32) -> Vec<DatumVertex> {
         use super::datums::draw;
         let mut out = Vec::new();
-        if !self.win.display.shows(super::display::OverlayKind::Sketches) {
+        if !self.win.display.shows(super::display::OverlayKind::Sketches) || self.exploded().is_some() {
             return out;
         }
         self.refresh_profiles();

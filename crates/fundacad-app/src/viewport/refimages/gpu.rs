@@ -8,12 +8,12 @@ use glam::Vec3;
 use gpui_wgpu::wgpu;
 use wgpu::util::DeviceExt;
 
-use crate::refimage::{decode::Rgba, UVS};
+use crate::refimage::{decode::Rgba, Picture, UVS};
 
 /// One image to draw this frame. `pixels` is None until the picture is decoded, and nothing is drawn till then.
 #[derive(Clone)]
 pub struct RefQuad {
-    pub hash: String,
+    pub picture: Picture,
     pub corners: [Vec3; 4],
     pub opacity: f32,
     /// The selection's outline colour, linear, on the selected image.
@@ -23,7 +23,7 @@ pub struct RefQuad {
 
 impl PartialEq for RefQuad {
     fn eq(&self, o: &Self) -> bool {
-        self.hash == o.hash
+        self.picture == o.picture
             && self.corners == o.corners
             && self.opacity == o.opacity
             && self.highlight == o.highlight
@@ -33,7 +33,7 @@ impl PartialEq for RefQuad {
 
 impl std::fmt::Debug for RefQuad {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RefQuad").field("hash", &self.hash).field("corners", &self.corners).finish()
+        f.debug_struct("RefQuad").field("picture", &self.picture).field("corners", &self.corners).finish()
     }
 }
 
@@ -56,13 +56,13 @@ pub fn triangles(q: &RefQuad) -> [QuadVertex; 6] {
 pub struct RefGpu {
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    textures: HashMap<String, wgpu::BindGroup>,
+    textures: HashMap<Picture, wgpu::BindGroup>,
 }
 
 /// What `prepare` made for one frame.
 pub struct Prepared {
     buffer: wgpu::Buffer,
-    draws: Vec<String>,
+    draws: Vec<Picture>,
 }
 
 impl RefGpu {
@@ -108,7 +108,9 @@ impl RefGpu {
     ) -> wgpu::RenderPipeline {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("reference images"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../refimage.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(include_str!("../refimage.wgsl"), include_str!("../srgb.wgsl")).into(),
+            ),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("reference images"),
@@ -190,17 +192,17 @@ impl RefGpu {
 
     /// Uploads the pictures not seen before, drops the ones no image shows now, and builds the frame's quads.
     pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, quads: &[RefQuad]) -> Option<Prepared> {
-        self.textures.retain(|hash, _| quads.iter().any(|q| &q.hash == hash));
+        self.textures.retain(|key, _| quads.iter().any(|q| &q.picture == key));
         let mut vertices = Vec::new();
         let mut draws = Vec::new();
         for q in quads {
             let Some(pixels) = &q.pixels else { continue };
-            if !self.textures.contains_key(&q.hash) {
+            if !self.textures.contains_key(&q.picture) {
                 let group = self.upload(device, queue, pixels);
-                self.textures.insert(q.hash.clone(), group);
+                self.textures.insert(q.picture.clone(), group);
             }
             vertices.extend_from_slice(&triangles(q));
-            draws.push(q.hash.clone());
+            draws.push(q.picture.clone());
         }
         if draws.is_empty() {
             return None;
@@ -223,8 +225,8 @@ impl RefGpu {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, uniforms, &[]);
         pass.set_vertex_buffer(0, p.buffer.slice(..));
-        for (i, hash) in p.draws.iter().enumerate() {
-            let Some(group) = self.textures.get(hash) else { continue };
+        for (i, key) in p.draws.iter().enumerate() {
+            let Some(group) = self.textures.get(key) else { continue };
             pass.set_bind_group(1, group, &[]);
             let first = i as u32 * 6;
             pass.draw(first..first + 6, 0..1);

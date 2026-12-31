@@ -1,4 +1,4 @@
-use super::{as_size, step, theme_from, Background};
+use super::{as_size, css_path, step, theme_from, Background};
 use crate::theme::Contrast;
 
 #[test]
@@ -10,11 +10,20 @@ fn a_stored_size_snaps_to_a_step_and_steps_stop_at_the_ends() {
 }
 
 #[test]
+fn an_exported_theme_keeps_the_typed_name() {
+    for (typed, name) in [("a/My v1.2", "a/My v1.2.css"), ("a/dusk.CSS", "a/dusk.CSS"), ("a.b/dusk", "a.b/dusk.css")] {
+        assert_eq!(css_path(typed.as_ref()), std::path::PathBuf::from(name));
+    }
+}
+
+#[test]
 fn theme_settings_read_back_with_garbage_at_the_defaults() {
-    let s = theme_from(Some("light".into()), Some("maximum"), Some("off"), Some(true), false);
-    assert_eq!((s.choice.as_str(), s.contrast, s.motion, s.large_targets), ("light", Contrast::Maximum, false, true));
+    let s = theme_from(Some("light".into()), Some("maximum"), Some("off"), Some(true), Some(true), false);
+    assert_eq!((s.choice.as_str(), s.contrast, s.motion), ("light", Contrast::Maximum, false));
+    assert!(s.large_targets && s.solid);
+    assert_eq!(theme_from(None, Some("standard"), None, None, None, false).contrast, Contrast::Standard);
     assert_eq!(
-        theme_from(Some(String::new()), Some("loud"), Some("??"), None, false),
+        theme_from(Some(String::new()), Some("loud"), Some("??"), None, None, false),
         crate::theme::Settings::default()
     );
 }
@@ -28,18 +37,21 @@ fn backgrounds_parse_by_id_and_the_theme_one_has_no_colour() {
 
 #[test]
 fn animations_never_set_follow_the_os_and_a_stored_choice_wins() {
-    let motion = |stored: Option<&str>, os_reduces| theme_from(None, None, stored, None, os_reduces).motion;
+    let motion = |stored: Option<&str>, os_reduces| theme_from(None, None, stored, None, None, os_reduces).motion;
     assert_eq!([motion(None, true), motion(None, false), motion(Some("??"), true)], [false, true, false]);
     assert_eq!([motion(Some("on"), true), motion(Some("off"), false)], [true, false]);
 }
 
 #[test]
-fn a_theme_change_leaves_animations_unstored_and_only_the_toggle_stores_them() {
+fn what_follows_the_os_is_stored_only_when_it_is_changed() {
     let app = gpui::TestAppContext::single();
     app.update(|cx| {
         crate::theme::init(crate::theme::Settings::default(), vec![], cx);
-        super::set_theme(cx, |s| s.contrast = Contrast::More);
+        super::set_theme(cx, |s| s.solid = true);
         assert_eq!(crate::settings::read::<String>(super::ANIMATIONS_KEY), None);
+        assert_eq!(crate::settings::read::<String>(super::CONTRAST_KEY), None);
+        super::set_theme(cx, |s| s.contrast = Contrast::Standard);
+        assert_eq!(crate::settings::read::<String>(super::CONTRAST_KEY).as_deref(), Some("standard"));
         super::set_theme(cx, |s| s.motion = !s.motion);
         assert!(crate::settings::read::<String>(super::ANIMATIONS_KEY).is_some());
     });

@@ -2,7 +2,7 @@
 
 Move (M) places a body somewhere else. It moves a sketch or a datum plane the same way.
 
-![The move gizmo with arrows, squares and rings, and its value bar](../img/move-gizmo.png)
+![The Move gizmo on a cylinder with its arrows, squares, rings and cubes, and the value bar beside it](../img/move-handles.png)
 
 1. Select one or more bodies, in the view or in Items (an assembly row selects every body in it), and the gizmo comes up on them. Pressing M with nothing selected takes the most recent body.
 2. Drag a handle. Dragging snaps to round steps, and Shift makes them finer.

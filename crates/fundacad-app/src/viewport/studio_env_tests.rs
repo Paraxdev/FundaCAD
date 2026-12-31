@@ -51,7 +51,7 @@ fn the_top_level_is_the_room_radiance_for_two_rooms_and_each_room_bakes_once() {
         let (w, _) = level_size(0);
         for (col, row) in [(17, 9), (201, 40), (90, 77), (133, 120)] {
             let t = levels[0][(row * w + col) as usize];
-            let want = rooms::radiance(room, texel_dir(0, col, row).into());
+            let want = rooms::mirrored(room, texel_dir(0, col, row).into());
             assert!(close([t[0], t[1], t[2]], want, 0.02), "{room:?} at {col},{row}: {t:?} against {want:?}");
         }
     }
@@ -144,7 +144,7 @@ fn the_softbox_panels_land_where_the_shader_looks() {
     assert_eq!([shader_texel(key), shader_texel(side), shader_texel(floor)], [(52, 45), (282, 115), (165, 233)]);
     for d in [key, side, floor] {
         let [r, g, b, _] = at(shader_texel(d));
-        let want = rooms::radiance(Room::Softbox, d.normalize().into());
+        let want = rooms::mirrored(Room::Softbox, d.normalize().into());
         assert!(close([r, g, b], want, 0.02), "{d}: {:?} vs {want:?}", [r, g, b]);
     }
     assert!(luma(at((52, 45))) > 4.0);
@@ -212,5 +212,14 @@ fn prefiltered_levels_match_a_brute_force_ggx_integral() {
             let tol = if level == MIPS - 1 { 0.07 } else { 0.02 };
             assert!(close(got, want, tol), "level {level} at {n}: {got:?} against {want:?}");
         }
+    }
+}
+
+#[test]
+fn the_shader_adds_the_rooms_own_hemisphere_behind_the_model() {
+    for (name, up) in [("GROUND", -1.0), ("SKY", 1.0)] {
+        let [r, g, b] = rooms::hemi_at([0.0, up, 0.0]);
+        let line = format!("const HEMI_{name}: vec3<f32> = vec3<f32>({r:.6}, {g:.6}, {b:.6});");
+        assert!(include_str!("studio.wgsl").contains(&line), "studio.wgsl lacks {line}");
     }
 }

@@ -28,9 +28,13 @@ fn offset(v: &Value) -> Option<DVec2> {
 /// The stored placement, None when there is none.
 pub fn read(entities: &[Value], constraints: &[Value], at: &PlaceAt) -> Option<DVec2> {
     match at {
-        PlaceAt::Entity { id, field } => offset(by_id(entities, id)?.get("dimPlace")?.get(field)?),
+        PlaceAt::Entity { id, field } => on_entity(by_id(entities, id)?, field),
         PlaceAt::Constraint { id } => offset(by_id(constraints, id)?.get("place")?),
     }
+}
+
+pub(super) fn on_entity(e: &Value, field: &str) -> Option<DVec2> {
+    offset(e.get("dimPlace")?.get(field)?)
 }
 
 /// clampPlace: rounded to 1e-4 mm, held to the most, and None when too near to be a placement.

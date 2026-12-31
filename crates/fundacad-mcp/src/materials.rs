@@ -5,45 +5,6 @@ use std::collections::HashSet;
 
 use serde_json::{json, Map, Number, Value};
 
-/// src/document/materials.ts STARTER_LIBRARY, in normal form: what a document without a library offers.
-pub const STARTER: &str = r##"[
-{"id":"m-aluminium","name":"Aluminum","color":"#b8bcc0","metalness":0.9,"roughness":0.35},
-{"id":"m-steel","name":"Steel","color":"#8f959b","metalness":0.95,"roughness":0.28},
-{"id":"m-brass","name":"Brass","color":"#c9a227","metalness":0.9,"roughness":0.3},
-{"id":"m-copper","name":"Copper","color":"#b06a3b","metalness":0.95,"roughness":0.25},
-{"id":"m-gold","name":"Gold","color":"#d4af37","metalness":1,"roughness":0.22},
-{"id":"m-chrome","name":"Chrome","color":"#e8ecf0","metalness":1,"roughness":0.03},
-{"id":"m-titanium","name":"Titanium","color":"#9a9ea3","metalness":0.9,"roughness":0.42},
-{"id":"m-carpaint","name":"Car paint, red","color":"#a51321","metalness":0.55,"roughness":0.38,"clearcoat":1},
-{"id":"m-ceramic","name":"Ceramic, glazed","color":"#eceae4","metalness":0,"roughness":0.32,"clearcoat":1},
-{"id":"m-plastic-white","name":"Plastic, white","color":"#e8e8e8","metalness":0.02,"roughness":0.6},
-{"id":"m-plastic-black","name":"Plastic, black","color":"#232323","metalness":0.02,"roughness":0.5},
-{"id":"m-rubber","name":"Rubber","color":"#1d1f22","metalness":0,"roughness":0.95},
-{"id":"m-wood","name":"Wood","color":"#9a6b3f","metalness":0,"roughness":0.8},
-{"id":"m-glass","name":"Glass","color":"#cfe4ee","metalness":0,"roughness":0.05,"opacity":0.25},
-{"id":"m-glass-frosted","name":"Glass, frosted","color":"#e6eef2","metalness":0,"roughness":0.5,"opacity":0.3},
-{"id":"m-glass-tinted","name":"Glass, tinted","color":"#d8efe6","metalness":0,"roughness":0.05,"opacity":0.2,
- "attenuationColor":"#2a8f6a","attenuationDistance":20},
-{"id":"m-diamond","name":"Diamond","color":"#f4f8fb","metalness":0,"roughness":0,"opacity":0.1,"ior":2.42,"dispersion":5},
-{"id":"m-acrylic","name":"Acrylic, clear","color":"#dfeaf0","metalness":0,"roughness":0.15,"opacity":0.45},
-{"id":"m-emitter","name":"Indicator, lit","color":"#42e07a","metalness":0,"roughness":0.4,"emissive":0.8}
-]"##;
-
-pub fn starter() -> Vec<Value> {
-    serde_json::from_str(STARTER).unwrap_or_default()
-}
-
-/// The rows are the starter library, also when a document stored it with the British name of aluminum.
-pub fn is_starter(rows: &[Value]) -> bool {
-    let mut rows = rows.to_vec();
-    for m in &mut rows {
-        if m["id"] == "m-aluminium" && m["name"] == "Aluminium" {
-            m["name"] = json!("Aluminum");
-        }
-    }
-    rows == starter()
-}
-
 /// A finish field as normalizeMaterial reads it, in the order it writes them.
 #[derive(Clone, Copy, Debug)]
 pub enum Field {
@@ -61,7 +22,7 @@ const fn num_field(key: &'static str, lo: f64, hi: f64, default: f64) -> Field {
     Field::Num { key, lo, hi, default: Some(default) }
 }
 
-pub const FIELDS: [Field; 28] = [
+pub const FIELDS: [Field; 39] = [
     num_field("metalness", 0.0, 1.0, 0.1),
     num_field("roughness", 0.0, 1.0, 0.55),
     num_field("opacity", 0.0, 1.0, 1.0),
@@ -76,9 +37,21 @@ pub const FIELDS: [Field; 28] = [
     num_field("iridescence", 0.0, 1.0, 0.0),
     num_field("iridescenceThickness", 0.0, 1000.0, 0.0),
     num_field("iridescenceIor", 1.0, 2.5, 1.33),
+    num_field("specularIntensity", 0.0, 1.0, 1.0),
     Field::Hex("specularColor"),
     num_field("sheen", 0.0, 1.0, 0.0),
+    num_field("sheenRoughness", 0.0, 1.0, 0.8),
+    Field::Hex("sheenColor"),
     num_field("anisotropy", 0.0, 1.0, 0.0),
+    num_field("anisotropyRotation", 0.0, 180.0, 0.0),
+    num_field("clearcoatIor", 1.0, 2.5, 1.5),
+    Field::Hex("clearcoatColor"),
+    num_field("diffuseRoughness", 0.0, 1.0, 0.0),
+    // A see-through starter from FundaCAD 1 reads as glass without it, so its 0 is kept.
+    Field::Num { key: "transmissionWeight", lo: 0.0, hi: 1.0, default: None },
+    num_field("subsurfaceWeight", 0.0, 1.0, 0.0),
+    num_field("subsurfaceScale", 0.0, 1000.0, 0.05),
+    num_field("subsurfaceDirection", -1.0, 1.0, 0.0),
     num_field("flakes", 0.0, 1.0, 0.0),
     num_field("flakeSize", 0.01, 5.0, 0.1),
     num_field("scatterDistance", 0.0, 100.0, 0.0),
@@ -92,8 +65,33 @@ pub const FIELDS: [Field; 28] = [
     Field::Hex("dirtColor"),
 ];
 
+/// The switches and what each is without its key.
+pub const FLAGS: [(&str, bool); 2] = [("castsLight", true), ("thinWalled", false)];
+
+/// How far red, green and blue go under the surface. Older files hold some above 1, which stay.
+pub const REACH_KEY: &str = "subsurfaceRadius";
+
+pub fn normalize_reach(v: &Value) -> Option<Value> {
+    let list = v.as_array().filter(|l| l.len() == 3)?;
+    let reach: Option<Vec<Value>> = list.iter().map(|c| clamp(Some(c), 0.01, 100.0).map(num)).collect();
+    reach.map(Value::Array)
+}
+
 /// Every key normalizeMaterial reads; any other key in a stored material rides through untouched.
-pub const KNOWN_KEYS: [&str; 36] = [
+pub const KNOWN_KEYS: [&str; 50] = [
+    "transmissionWeight",
+    "subsurfaceWeight",
+    "subsurfaceScale",
+    "subsurfaceDirection",
+    "subsurfaceRadius",
+    "specularIntensity",
+    "sheenRoughness",
+    "sheenColor",
+    "anisotropyRotation",
+    "clearcoatIor",
+    "clearcoatColor",
+    "diffuseRoughness",
+    "thinWalled",
     "wearAmount",
     "wearWidth",
     "wearBreakup",
@@ -104,6 +102,7 @@ pub const KNOWN_KEYS: [&str; 36] = [
     "dirtColor",
     "id",
     "name",
+    "group",
     "color",
     "colour",
     "hex",
@@ -134,7 +133,8 @@ pub const KNOWN_KEYS: [&str; 36] = [
 
 pub const SURFACE_KINDS: [&str; 5] = ["noise", "scratches", "brushed", "voronoi", "wave"];
 
-pub const NODE_TYPES: [&str; 18] = [
+pub const NODE_TYPES: [&str; 50] = [
+    "reroute",
     "noise",
     "scratches",
     "brushed",
@@ -145,6 +145,13 @@ pub const NODE_TYPES: [&str; 18] = [
     "colorramp",
     "mix",
     "math",
+    "remap",
+    "blend",
+    "invert",
+    "huesat",
+    "brightness",
+    "gamma",
+    "curve",
     "output",
     "principled",
     "rgb",
@@ -153,6 +160,30 @@ pub const NODE_TYPES: [&str; 18] = [
     "edge",
     "occlusion",
     "picture",
+    "mixmaterials",
+    "librarymaterial",
+    "position",
+    "direction",
+    "mapping",
+    "split",
+    "combine",
+    "vectormath",
+    "switch",
+    "brick",
+    "tiles",
+    "checker",
+    "dots",
+    "fade",
+    "wood",
+    "marble",
+    "whitenoise",
+    "flakes",
+    "bodyrandom",
+    "camera",
+    "projection",
+    "displacement",
+    "near",
+    "script",
 ];
 
 /// JavaScript's String.prototype.trim set, which differs from char::is_whitespace on U+0085 and U+FEFF.
@@ -209,6 +240,9 @@ pub fn normalize_material(raw: &Value, index: usize) -> Option<Map<String, Value
     out.insert("id".into(), Value::from(id.as_str()));
     out.insert("name".into(), Value::from(if name.is_empty() { id.as_str() } else { name }));
     out.insert("color".into(), Value::from(color));
+    if let Some(group) = r.get("group").and_then(short_name) {
+        out.insert("group".into(), group);
+    }
     for field in FIELDS {
         match field {
             Field::Num { key, lo, hi, default } => {
@@ -223,8 +257,13 @@ pub fn normalize_material(raw: &Value, index: usize) -> Option<Map<String, Value
             }
         }
     }
-    if r.get("castsLight") == Some(&Value::Bool(false)) {
-        out.insert("castsLight".into(), Value::Bool(false));
+    for (key, default) in FLAGS {
+        if r.get(key) == Some(&Value::Bool(!default)) {
+            out.insert(key.into(), Value::Bool(!default));
+        }
+    }
+    if let Some(reach) = r.get(REACH_KEY).and_then(normalize_reach) {
+        out.insert(REACH_KEY.into(), reach);
     }
     if let Some(surface) = r.get("surface").and_then(normalize_surface) {
         out.insert("surface".into(), surface);
@@ -291,12 +330,54 @@ pub fn normalize_graph(raw: &Value) -> Option<Value> {
         if o.get("muted").and_then(Value::as_bool) == Some(true) {
             node.insert("muted".into(), Value::Bool(true));
         }
+        if let Some(name) = o.get("label").and_then(short_name) {
+            node.insert("label".into(), name);
+        }
         nodes.push(Value::Object(node));
     }
     if !nodes.iter().any(|n| n["id"] == output) {
         return None;
     }
-    Some(json!({ "nodes": nodes, "output": output }))
+    let frames = normalize_frames(r.get("frames"), &nodes);
+    let mut graph = json!({ "nodes": nodes, "output": output });
+    if !frames.is_empty() {
+        graph["frames"] = Value::Array(frames);
+    }
+    Some(graph)
+}
+
+fn short_name(v: &Value) -> Option<Value> {
+    let line: String = v.as_str()?.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let name: String = line.trim().chars().take(80).collect();
+    (!name.is_empty()).then(|| Value::from(name.trim_end()))
+}
+
+/// The groups of the node editor, each kept to nodes there are and each node in one of them.
+fn normalize_frames(raw: Option<&Value>, nodes: &[Value]) -> Vec<Value> {
+    let mut taken: HashSet<&str> = HashSet::new();
+    let mut out: Vec<Value> = vec![];
+    for f in raw.and_then(Value::as_array).into_iter().flatten() {
+        let ids = f["nodes"].as_array().into_iter().flatten().filter_map(Value::as_str);
+        let own = |id: &&str| {
+            nodes.iter().any(|n| n["id"] == **id && !["output", "principled"].iter().any(|kind| n["type"] == *kind))
+        };
+        let members: Vec<&str> = ids.filter(own).filter(|id| taken.insert(id)).collect();
+        if members.is_empty() {
+            continue;
+        }
+        let asked = f["id"].as_str().filter(|id| !id.is_empty() && out.iter().all(|o| o["id"] != **id));
+        let fresh = || (1..).map(|n| format!("frame{n}")).find(|id| out.iter().all(|o| o["id"] != **id));
+        let id = asked.map(String::from).or_else(fresh).unwrap_or_default();
+        let mut frame = json!({ "id": id, "nodes": members });
+        if let Some(name) = short_name(&f["name"]) {
+            frame["name"] = name;
+        }
+        if f["folded"] == true {
+            frame["folded"] = Value::Bool(true);
+        }
+        out.push(frame);
+    }
+    out
 }
 
 /// Safe in a file name, a URL and a JSON key.

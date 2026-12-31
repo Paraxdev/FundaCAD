@@ -17,6 +17,18 @@ fn saved(name: &str) -> PathBuf {
     path
 }
 
+#[test]
+fn different_files_with_case_variant_names_stay_distinct() {
+    let path = saved("Bracket.funda");
+    let other = path.with_file_name("BRACKET.funda");
+    if !other.exists() {
+        std::fs::write(&other, b"another document").unwrap();
+        assert!(!super::same_document(&path, &other));
+    } else {
+        assert_eq!(super::same_document(&path, &other), cfg!(windows));
+    }
+}
+
 #[gpui::test]
 fn opening_the_open_document_again_keeps_the_work_and_closes_home(app: &mut TestAppContext) {
     let path = saved("Lid.funda");
@@ -36,7 +48,13 @@ fn opening_the_open_document_again_keeps_the_work_and_closes_home(app: &mut Test
     });
     cx.run_until_parked();
     let other_spelling = PathBuf::from(path.to_string_lossy().replace('\\', "/"));
-    for (at, gone) in [(path.clone(), false), (other_spelling, false), (path.clone(), true)] {
+    let mut spellings = vec![(path.clone(), false), (other_spelling, false)];
+    let alias = path.with_file_name("LID.funda");
+    if cfg!(windows) && alias.exists() {
+        spellings.push((alias, false));
+    }
+    spellings.push((path.clone(), true));
+    for (at, gone) in spellings {
         if gone {
             std::fs::remove_file(&path).unwrap();
         }

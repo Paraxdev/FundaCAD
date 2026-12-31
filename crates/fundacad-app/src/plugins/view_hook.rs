@@ -22,7 +22,7 @@ use super::running::{self, Running};
 use super::throttle::{Flush, Throttle};
 use crate::inspector::{Kind, Rule};
 use crate::shell::value_popup::{self, Field, ValuePopup};
-use crate::theme::ActiveTheme as _;
+use crate::theme::{ActiveTheme as _, Theme};
 use crate::viewport::plugin_view::{Pointer, ViewHook};
 use crate::viewport::Viewport;
 
@@ -420,8 +420,8 @@ impl ViewHook for Views {
         }
     }
 
-    fn layer(&self, v: &Viewport) -> Option<AnyElement> {
-        let layers: Vec<AnyElement> = views().iter().filter_map(|p| p.layer(v)).collect();
+    fn layer(&self, v: &Viewport, t: &Theme) -> Option<AnyElement> {
+        let layers: Vec<AnyElement> = views().iter().filter_map(|p| p.layer(v, t)).collect();
         (!layers.is_empty()).then(|| div().absolute().size_full().children(layers).into_any_element())
     }
 
@@ -600,7 +600,7 @@ impl PackageView {
         if value.get("camera").is_some_and(|c| !c.is_null()) {
             self.camera.set(v.view_camera());
         }
-        r.see_view(v);
+        r.see_view(v, cx);
         let e = UiEvent { surface: "view".into(), node: String::new(), action: phase.into(), value: value.to_string() };
         let Some((result, mut out)) = r.view_event(&Event::Ui(e)) else { return false };
         let id = value["feature"]["id"].as_str().unwrap_or_default().to_owned();
@@ -902,7 +902,7 @@ impl ViewHook for PackageView {
         true
     }
 
-    fn layer(&self, v: &Viewport) -> Option<AnyElement> {
+    fn layer(&self, v: &Viewport, t: &Theme) -> Option<AnyElement> {
         let (r, ..) = self.live(v)?;
         let o = r.overlay()?;
         if o.labels.is_empty() {
@@ -919,9 +919,9 @@ impl ViewHook for PackageView {
                     .px_1()
                     .rounded(px(crate::theme::R_SM))
                     .squircle()
-                    .bg(rgba(0x15131cd9))
+                    .bg(t.float_bg_solid.fade(0.85))
                     .text_size(px(12.))
-                    .text_color(rgb(0xf2f0f7))
+                    .text_color(t.text)
                     .whitespace_nowrap()
                     .child(r.filled(&l.text, &l.args)),
             )
@@ -958,12 +958,7 @@ impl ViewHook for PackageView {
             }
         }
         if let Some(input) = focus.and_then(|i| fields.get(i)).cloned() {
-            window.defer(cx, move |window, cx| {
-                input.update(cx, |i, cx| {
-                    i.focus(window, cx);
-                    i.select_all(window, cx);
-                })
-            });
+            window.defer(cx, move |window, cx| value_popup::focus_quietly(&input, window, cx));
         }
         self.typing.borrow_mut().held = fields.iter().any(|i| i.focus_handle(cx).is_focused(window));
         let c = v.window_point(Vec3::new(p.at[0] as f32, p.at[1] as f32, p.at[2] as f32))?;

@@ -38,6 +38,7 @@ fn look(pano: Option<PanoLook>, turn: f32) -> StudioLook {
         floor: false,
         bloom: 0.0,
         refraction: Default::default(),
+        rich: true,
     }
 }
 
@@ -146,7 +147,7 @@ fn traced(p: &TracePrefs, cam: &Camera, ball: bool) -> Vec<u8> {
     let mut t = fundacad_tracer::Tracer::new(Default::default()).expect("a tracer");
     t.resize(W, H);
     if ball {
-        let mesh = crate::viewport::trace::studio_ball::ball();
+        let mesh = fundacad_tracer::selfcheck::sphere(crate::viewport::trace::studio_ball::RADIUS, 64, 32);
         let chrome =
             fundacad_tracer::PageMaterial { metalness: Some(1.0), roughness: Some(0.05), ..Default::default() };
         let mut bodies = crate::viewport::trace::studio_ball::bodies(chrome);
@@ -177,14 +178,18 @@ fn keep(name: &str, px: &[u8]) {
     image::save_buffer(dir.join(name), px, W, H, image::ColorType::Rgba8).unwrap();
 }
 
-/// The mean gap of the shown light once each view's own display curve is undone: a plain 2.2 power in Realtime, sRGB
-/// in the tracer, which part visibly in the dark tones.
+fn srgb(v: f32) -> f32 {
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// The mean gap of the shown light once the display curve is undone.
 fn light_apart(real: &[u8], path: &[u8]) -> f32 {
-    let srgb = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
-    let shown = |px: &[u8], f: &dyn Fn(f32) -> f32| -> Vec<u8> {
-        px.iter().map(|b| (f(*b as f32 / 255.0) * 255.0).round() as u8).collect()
-    };
-    apart(&shown(real, &|v| v.powf(2.2)), &shown(path, &srgb))
+    let shown = |px: &[u8]| -> Vec<u8> { px.iter().map(|b| (srgb(*b as f32 / 255.0) * 255.0).round() as u8).collect() };
+    apart(&shown(real), &shown(path))
 }
 
 /// The middle of the picture, all of it on the ball.
@@ -251,7 +256,7 @@ fn the_backdrop_builds_everywhere_and_draws_the_turned_panorama() {
                 let want = radiance(&held.full, at, ray(&u, ndc));
                 let got = &px[((y * W + x) * 4) as usize..][..3];
                 // Undo the display curve and the tone map, which is a plain offset under its shoulder.
-                let lin: Vec<f32> = got.iter().map(|b| (*b as f32 / 255.0).powf(2.2)).collect();
+                let lin: Vec<f32> = got.iter().map(|b| srgb(*b as f32 / 255.0)).collect();
                 let back = feed::inverse_neutral([lin[0], lin[1], lin[2]]);
                 (0..3).for_each(|i| assert!((back[i] - want[i]).abs() < 0.03, "{name} {x} {y}: {back:?} {want:?}"));
             }
@@ -268,7 +273,7 @@ fn an_imported_hdr_changes_the_light_and_the_backdrop_alike_in_both_views() {
     let dir = std::env::temp_dir().join("fundacad-env-blobs");
     std::fs::create_dir_all(&dir).unwrap();
     let file = panorama::encode(&picture()).unwrap();
-    let got = import_bytes(&file, &dir).expect("imports");
+    let got = import_bytes(&file, &dir, panorama::MAX_WIDTH).expect("imports");
     let id = id_of(&got.hash);
     hold(id, got.pano);
     let (_, device, queue) = devices().remove(0);

@@ -2,7 +2,7 @@
 
 The Pattern button on the rail repeats shapes you drew. It also holds the [hole patterns](hole-patterns.md). The copies stay tied to the original, so they follow when it changes.
 
-![A square repeated three by three with Rect Pattern, with the Nx and Ny boxes](../img/sketch-pattern-rect.png)
+![A circle repeated by Rect Pattern, with the count boxes on its arrows](../img/square-pattern.png)
 
 | Tool | Lays copies out | Boxes | Starts at |
 | --- | --- | --- | --- |

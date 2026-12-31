@@ -2,7 +2,7 @@
 
 Primitive, under Create on the rail, makes a box, cylinder, cone, sphere or torus in one click.
 
-![A cylinder on the origin and its Radius and Height rows in the History card](../img/primitive-cylinder.png)
+![A new cylinder with Radius and Height in its card](../img/cylinder-card.png)
 
 1. Click Primitive and choose a shape.
 2. Change its sizes in the step's rows in the History card.

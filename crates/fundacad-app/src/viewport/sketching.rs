@@ -1,6 +1,7 @@
 //! The sketch editor in the view: picking a plane or a flat face, the camera turned to it, the cursor through the
 //! tools, the shapes, dimensions and regions drawn over the model, and each finished shape one undo step.
 
+use fundacad_core::body_ids::same_but_map;
 use glam::{DVec2, Vec2, Vec3};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
@@ -8,22 +9,28 @@ use serde_json::{json, Value};
 
 use super::session::StepOpen;
 use super::sketch_start::{Route, Target};
-use super::{drag, pick, Viewport};
+use super::{drag, Viewport};
 use crate::commands::{self, Group, Mode};
 use crate::i18n::{self, tr, Label};
+use crate::prefs::label_size;
+use crate::shell::numpad;
 use crate::shell::tool_chrome::{self, ToolChrome};
+use crate::shell::value_popup;
 use crate::sketch::annot::{self, Rect};
+use crate::sketch::dim_fields::SIDES;
 use crate::sketch::dim_flow::DimStep;
 use crate::sketch::dims::Dim;
 use crate::sketch::glyphs::{self, Glyph};
+use crate::sketch::hold::Hold;
+use crate::sketch::lists::DimRow;
 use crate::sketch::palette::{Palette, Toggle};
 use crate::sketch::place::{self, LabelDrag};
 use crate::sketch::point_entry;
 use crate::sketch::relations::{self, Row};
 use crate::sketch::{self, Editor, Plane, Tool};
 
-/// FundaCAD 1 draws every shape in one blue whatever its freedom.
-const CURVE: u32 = 0x5b9bff;
+/// A shape that can still move, a held one takes the theme's text color.
+pub const CURVE: u32 = 0x5b9bff;
 const CONFLICT: u32 = 0xff5c5c;
 const CONSTRUCTION: u32 = 0xffa64d;
 const SNAP: u32 = 0xffaa33;
@@ -32,9 +39,13 @@ const FILL: u32 = 0x3a7bd5;
 const PREVIEW: u32 = 0xffffff;
 const ACCENT: u32 = 0x4bf9bc;
 /// FundaCAD 1's loose end dots, overlay.ts LOOSE_OPEN_COLOR and LOOSE_UNTIED_COLOR, POINT_DOT_PX + 2 across.
-const LOOSE_OPEN: u32 = 0xe5484d;
+pub const LOOSE_OPEN: u32 = 0xe5484d;
 const LOOSE_UNTIED: u32 = 0xf5a524;
 const LOOSE_DOT: f32 = 11.;
+const ORIGIN_DOT: f32 = 5.;
+const PICKED_DOT: f32 = 8.;
+/// How near in px a point has to be for the label over it to give way.
+const LABEL_YIELDS: f64 = 5.;
 /// FundaCAD 1's linked projected geometry, overlay.ts PROJECTED_COLOR and PROJECTED_STALE_COLOR.
 const PROJECTED: u32 = 0xb07fe8;
 const PROJECTED_STALE: u32 = 0xd9a24d;
@@ -43,14 +54,41 @@ const HOT: u32 = 0xff5555;
 const PROJECT_HOVER: u32 = 0x33aaff;
 /// sketchFaceMarker.ts's outline opacity.
 const OUTLINE_ALPHA: f32 = 0.85;
-/// `.sketch-glyph`'s badge, a 12px icon in 3px padding and a 1px border, 16px tall, centred on its point.
-const GLYPH: (f32, f32) = (20., 16.);
+/// `.sketch-glyph`'s badge, an icon, 20px tall, centred on its spot.
+const GLYPH: (f32, f32) = (24., 20.);
+const GLYPH_ICON: f32 = 17.;
+/// How far a badge that marks a point stands off it, up and to the right, clear of the point's own grab.
+const BESIDE: (f32, f32) = (20., -18.);
+/// How far the parallel and perpendicular guide runs past the line's ends, in pixels.
+const GUIDE_PAST: f64 = 60.;
 /// FC1's infer tag sits this far left of and above the cursor, the size fields sit to its right.
 const INFER_TAG: (f32, f32) = (14., 34.);
 /// FC1's snap tag sits this far right of and above the cursor.
 const SNAP_TAG: (f32, f32) = (12., 26.);
 /// The undo step a new dimension keeps open until its value is typed.
 const DIM_STEP: &str = "sketch-dim";
+
+fn glyph_size() -> (f32, f32) {
+    let k = label_size::scale();
+    (GLYPH.0 * k, GLYPH.1 * k)
+}
+
+/// What the pointer is on while the shapes it names are lit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LitBy {
+    /// The Sketch Palette's line that says what still moves.
+    Loose,
+    /// A row of its Relations list.
+    Relation(usize),
+    /// A row of its Dimensions list, by the row's slot.
+    Dimension(String),
+    /// The number field that has the focus in that list.
+    Field,
+    /// A row of its Shapes list, by the shape's id.
+    Shape(String),
+    /// A constraint's glyph in the view.
+    Glyph,
+}
 
 #[derive(Default)]
 pub(super) struct Ui {
@@ -62,15 +100,21 @@ pub(super) struct Ui {
     pub(super) datum_hover: Option<String>,
     pub(super) tile_ink: Option<u32>,
     /// The dimension being typed, its key and the text so far.
-    typing: Option<(String, String)>,
+    pub(super) typing: Option<(String, String)>,
     /// The text is still the number the field opened with, the first key replaces it.
     typing_all: bool,
     /// The tool to arm once the plane pick has opened a sketch.
     pub(super) armed: Option<Tool>,
     focus: Option<FocusHandle>,
-    left_down: bool,
-    /// The shapes a hovered Relations row acts on.
-    lit: Vec<String>,
+    pub(super) left_down: bool,
+    /// A finger just took the size box's tick or cross.
+    ticked: bool,
+    /// The shapes a hovered palette row or glyph acts on.
+    lit: Option<(LitBy, Vec<String>)>,
+    /// The dimension whose row in the palette has the focus.
+    lit_dim: Option<String>,
+    /// The open end the view last went to, its shape and point.
+    shown_end: Option<(String, i64)>,
     /// The constraint whose glyph is under the pointer.
     glyph_hover: Option<usize>,
     pub(super) boxing: Option<super::sketch_box::SketchBox>,
@@ -85,6 +129,7 @@ pub(super) struct Ui {
     /// The sketch gizmo's held handle, and the one under the pointer.
     pub(super) gizmo: Option<super::gizmo::sketch::Drag>,
     pub(super) gizmo_hover: Option<super::gizmo::Handle>,
+    pub(super) drawing: Option<super::touch::Drawing>,
 }
 
 /// A dimension as drawn this frame, its label clear of the badges and of the labels before it.
@@ -143,9 +188,10 @@ impl Viewport {
         if self.tool.as_ref().is_some_and(|t| t.ambient) {
             self.finish(true, cx);
         }
-        let blocked = self.tool.is_some();
+        let blocked = self.tool.is_some() || self.freeform.is_some();
         if blocked {
-            self.say(i18n::t("ctx.busy"), cx);
+            let why = if self.freeform.is_some() { "freeform.busy" } else { "ctx.busy" };
+            self.say(i18n::t(why), cx);
         }
         blocked
     }
@@ -238,6 +284,7 @@ impl Viewport {
             || self.open_blend_step(id, window, cx)
             || self.open_joint_step(id, cx)
             || self.open_mechanism_step(id, cx)
+            || self.open_freeform_step(id, cx)
             || self.open_hook_step(id, cx)
             || self.open_tool_step(id, cx)
     }
@@ -272,12 +319,26 @@ impl Viewport {
             .zip(self.session.as_ref())
             .is_some_and(|(e, s)| sketch::feature(&s.doc, &e.feature).is_some());
         if live {
+            self.sketch_let_go(cx);
             if let Some(label) = self.sketch.as_mut().and_then(Editor::pattern_commit) {
                 self.commit_sketch(label, cx);
             }
+            if let Some(half) = self.sketch.as_ref().and_then(Editor::half) {
+                self.offer_half(half, cx);
+            }
         }
+        let divides = self.divides_on_finish();
         let was_open = self.sketch.take().is_some();
         self.undo.release();
+        if let Some(id) = divides {
+            // The curve that crosses the face divides it, undoing that curve undoes both.
+            self.undo.join_last("divide");
+            if let Err(why) = self.edit_step(Some("divide".into()), None, move |d| sketch::divide::add(d, &id), cx) {
+                self.say(why, cx);
+            }
+            self.undo.close();
+        }
+        self.adopt_import_colors();
         self.flat_pending = false;
         self.win.motion.unlock();
         super::display::set_sketch_flat(false);
@@ -287,6 +348,68 @@ impl Viewport {
         self.sketch_ui = Ui { focus: self.sketch_ui.focus.take(), ..Default::default() };
         commands::set_mode(cx, Mode::Model);
         cx.notify();
+    }
+
+    /// A point or a label still held when the sketch closes stays where it was dragged.
+    fn sketch_let_go(&mut self, cx: &mut Context<Self>) {
+        let Some(e) = self.sketch.as_mut() else { return };
+        if matches!(e.label_release(), Some(place::LabelEnd::Placed)) {
+            self.commit_sketch(i18n::t("sketch.step.placeDim"), cx);
+        } else if let Some(label) = e.drag_end() {
+            self.commit_sketch(label, cx);
+        }
+    }
+
+    /// The open sketch when it was changed and its curves now divide the face it lies on.
+    fn divides_on_finish(&self) -> Option<String> {
+        let (e, doc) = (self.sketch.as_ref()?, self.doc()?);
+        let may = self.undo.can_undo() && sketch::divide::is_last(doc, &e.feature);
+        (may && e.divides_face(doc)).then(|| e.feature.clone())
+    }
+
+    /// Finishing drops a shape still being drawn, which on a phone is easily the only one.
+    fn offer_half(&mut self, half: sketch::half::Half, cx: &mut Context<Self>) {
+        self.dropped = self.session.as_ref().map(|s| (half.clone(), s.doc.clone()));
+        let (vp, opened) = (cx.entity().downgrade(), self.win.opened);
+        let toast = crate::overlay::Toast::info(i18n::t("sketch.leftOut")).with_action(
+            "undo",
+            i18n::t("command.undo"),
+            move |window, cx| {
+                let _ = vp.update(cx, |v, cx| {
+                    if v.win.opened != opened {
+                        return;
+                    }
+                    let open = v.sketch.as_ref().is_some_and(|e| e.feature == half.feature);
+                    if open || v.open_step(&half.feature, window, cx) {
+                        v.take_up(half.clone(), cx);
+                    }
+                });
+            },
+        );
+        cx.defer(move |cx| crate::overlay::toast(cx, toast));
+    }
+
+    fn take_up(&mut self, half: sketch::half::Half, cx: &mut Context<Self>) -> bool {
+        let taken = self.sketch.as_mut().is_some_and(|e| e.half().is_none() && e.take_up(half));
+        if taken {
+            self.dropped = None;
+            cx.notify();
+        }
+        taken
+    }
+
+    /// Undo's first step after a shape was dropped half drawn, unless something else was done since.
+    pub(super) fn undo_drop(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some((half, doc)) = self.dropped.take() else { return false };
+        if self.session.as_ref().is_none_or(|s| !same_but_map(&s.doc, &doc)) {
+            return false;
+        }
+        match &self.sketch {
+            Some(e) if e.feature != half.feature || !e.clicks.is_empty() => return false,
+            Some(_) => {}
+            None => drop(self.open_sketch_step(&half.feature, cx)),
+        }
+        self.take_up(half, cx)
     }
 
     fn look_at_plane(&mut self, plane: &Plane, reduce: bool) {
@@ -309,7 +432,7 @@ impl Viewport {
     fn commit_sketch_as(&mut self, key: Option<String>, label: String, cx: &mut Context<Self>) {
         self.sketch_notice(cx);
         let Some(e) = &self.sketch else { return };
-        let (id, es, cs, ps) = (e.feature.clone(), e.entities.clone(), e.constraints.clone(), e.patterns.clone());
+        let (id, es, cs, ps) = (e.feature.clone(), e.entities.clone(), e.constraints.clone(), e.saved_patterns());
         let r = self.edit_step(
             key,
             Some(label),
@@ -366,7 +489,7 @@ impl Viewport {
 
     pub(super) fn face_plane_at(&self, position: Point<Pixels>) -> Option<(Plane, Value)> {
         let (o, d) = self.ray_at(position);
-        let hit = pick::pick(&self.scene, o, d)?;
+        let hit = self.pick_ray(o, d)?;
         let body = &self.scene.bodies[hit.body];
         if !drag::flat(body, hit.face, hit.normal) {
             return None;
@@ -388,6 +511,9 @@ impl Viewport {
         cx: &mut Context<Self>,
     ) -> bool {
         if self.sketch_ui.picking {
+            if self.finger_turns(position) {
+                return true;
+            }
             if let Some(spec) = self.sketch_target(position).and_then(Target::spec) {
                 self.new_sketch(spec, cx);
             }
@@ -396,11 +522,16 @@ impl Viewport {
         if self.sketch.is_none() {
             return false;
         }
+        // The second tap of a double tap on the box, which went with the first.
+        if std::mem::take(&mut self.sketch_ui.ticked) && click_count > 1 && self.touched != Some(position) {
+            return true;
+        }
         self.sketch_ui.left_down = true;
+        self.sketch_reach(position, cx);
         if let Some(f) = &self.sketch_ui.focus {
             window.focus(f, cx);
         }
-        if self.typed_press(position, cx) {
+        if self.typed_press(position, window, cx) {
             return true;
         }
         let m = window.modifiers();
@@ -411,6 +542,9 @@ impl Viewport {
             return true;
         }
         let Some(p) = self.sketch_point(position) else {
+            if self.finger_turns(position) {
+                return true;
+            }
             if let Some(e) = self.sketch.as_mut() {
                 e.pointer_pressed();
             }
@@ -444,7 +578,7 @@ impl Viewport {
             }
             return true;
         }
-        if let Some(key) = self.dim_at(position) {
+        if let Some(key) = self.dim_press(position) {
             let mm_per_px = 1. / ppm;
             // The open field's own label leaves the dimension fresh, its number still belongs to the same step.
             let own = self.sketch_ui.typing.as_ref().is_some_and(|(k, _)| *k == key);
@@ -488,16 +622,27 @@ impl Viewport {
             if e.drag_start(p, tol) || e.on_polygon(p, tol) {
                 if let Some(id) = e.grabbed_spline() {
                     e.select_click(Some(id), m.shift);
+                } else {
+                    e.drag_taps(p, tol, m.shift);
                 }
                 cx.notify();
                 return true;
             }
         }
-        let mods = window.modifiers();
-        self.sketch_box_arm(position, p, &mods);
+        e.free = unsnapped(&m);
+        if self.finger_draws(position, p, cx) {
+            return true;
+        }
+        if self.sketch.as_ref().is_some_and(|e| !e.takes(p, tol)) && self.finger_turns(position) {
+            return true;
+        }
+        if self.pattern_refused(cx) {
+            return true;
+        }
+        self.sketch_box_arm(position, p, &m);
         let e = self.sketch.as_mut().expect("checked above");
-        let label = e.click_with(p, ppm, mods.shift);
-        if !mods.shift {
+        let label = e.click_with(p, ppm, m.shift);
+        if !m.shift {
             e.body_start(p, tol);
         }
         if let Some(chain) = e.edge_ask.take() {
@@ -528,7 +673,7 @@ impl Viewport {
                 None
             }
         };
-        if self.win.display.sketch.dimensions {
+        if self.win.display.sketch_dimensions() {
             self.open_dim(ask.key);
         }
         // Without a field nothing else would settle it, and the next click would replace it.
@@ -543,24 +688,58 @@ impl Viewport {
     /// Sets the open field's number and closes it, false when the number was refused.
     fn set_typed(&mut self, cx: &mut Context<Self>) -> bool {
         let Some((key, text)) = self.sketch_ui.typing.take() else { return false };
-        let Some(e) = &mut self.sketch else { return false };
-        let fresh = e.dim_fresh.as_ref().is_some_and(|f| f.key == key);
-        e.end_dim();
-        let unit = crate::prefs::units::current();
-        let Some(dim) = e.dims(0.0).into_iter().find(|d| d.key == key) else { return false };
-        if text.trim() == annot::typing_text(dim.value, dim.angle, unit) {
-            return true;
+        let ok = self.apply_dim(key, text, cx);
+        self.close_dim();
+        ok
+    }
+
+    fn close_dim(&mut self) {
+        self.sketch_ui.typing = None;
+        if let Some(e) = &mut self.sketch {
+            e.end_dim();
         }
-        match annot::typed_value(&text, dim.angle, unit).and_then(|v| e.set_dim(&key, v)) {
-            Ok(label) => {
-                self.commit_sketch_as(fresh.then(|| DIM_STEP.into()), label, cx);
-                true
-            }
+    }
+
+    fn apply_dim(&mut self, key: String, text: String, cx: &mut Context<Self>) -> bool {
+        let set = self.set_sketch_dim(key, text, cx);
+        match set {
+            Ok(()) => true,
             Err(why) => {
-                self.say(why, cx);
+                if !why.is_empty() {
+                    self.say(why, cx);
+                }
                 false
             }
         }
+    }
+
+    /// Sets a dimension to a typed number or formula. The reason is empty when the dimension is gone.
+    pub fn set_sketch_dim(&mut self, key: String, text: String, cx: &mut Context<Self>) -> Result<(), String> {
+        let Some(e) = &self.sketch else { return Err(String::new()) };
+        let fresh = e.dim_fresh.as_ref().is_some_and(|f| f.key == key);
+        let unit = crate::prefs::units::current();
+        let Some(dim) = e.dims(0.0).into_iter().find(|d| d.key == key) else {
+            return Err(String::new());
+        };
+        let sketch = e.feature.clone();
+        if text.trim() == self.dim_text(&sketch, &dim, unit) {
+            return Ok(());
+        }
+        let bound = self.doc().and_then(|d| sketch::dim_expr::binding(d, &sketch, &key)).is_some();
+        let plain =
+            i18n::read_typed(text.trim(), i18n::decimal_mark()).is_ok_and(|s| crate::inspector::parse::literal(&s));
+        if plain && !bound {
+            let label = annot::typed_value(&text, dim.angle, unit)
+                .and_then(|v| self.sketch.as_mut().expect("open above").set_dim(&key, v))?;
+            self.commit_sketch_as(fresh.then(|| DIM_STEP.into()), label, cx);
+            return Ok(());
+        }
+        let label = tr!("sketch.step.set", what = dim.label);
+        let step = fresh.then(|| DIM_STEP.into());
+        let edit = move |doc: &mut _| sketch::dim_expr::set(doc, &sketch, &key, &text, unit);
+        self.edit_step(step, Some(label), edit, cx)?;
+        self.sketch_sync(cx);
+        Ok(())
     }
 
     /// The field that holds a number typed by hand and not set yet, by its `Dim::key`.
@@ -570,22 +749,23 @@ impl Viewport {
     }
 
     /// A press beside a field with a typed number sets it as Enter does, true when it took the press.
-    fn typed_press(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+    fn typed_press(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(key) = self.typed_key() else { return false };
-        let label = self.dim_at(position);
+        let label = self.dim_press(position);
         if label.as_deref() == Some(key) {
             return false;
         }
         // Looked up first, the number can move the shape away from the pointer.
         let tol = crate::sketch::snap::PIXEL_TOL / self.px_per_mm();
         let shape = self.sketch_point(position).and_then(|p| {
-            self.sketch.as_ref().filter(|e| e.tool == Tool::Dimension && label.is_none())?.dim_hit(p, tol)
+            let e = self.sketch.as_ref().filter(|e| e.tool == Tool::Dimension && label.is_none())?;
+            e.dim_hit(p, tol * e.reach)
         });
         if self.set_typed(cx) {
             if let Some(label) = label {
-                self.open_dim(label);
-            } else if let Some(id) = shape {
-                self.sketch_do(cx, |e| e.dim_one(&id));
+                self.tap_dim(label, window, cx);
+            } else if let Some(pick) = shape {
+                self.sketch_do(cx, |e| e.dim_one(&pick));
             }
         }
         cx.notify();
@@ -599,9 +779,82 @@ impl Viewport {
         if dim.as_ref().is_some_and(|d| d.driven) {
             return;
         }
-        let value = dim.map(|d| annot::typing_text(d.value, d.angle, unit));
+        let value = dim.zip(self.sketch.as_ref()).map(|(d, e)| self.dim_text(&e.feature, &d, unit));
         self.sketch_ui.typing = Some((key, value.unwrap_or_default()));
         self.sketch_ui.typing_all = true;
+    }
+
+    fn tap_dim(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.typed_key() != Some(&key) {
+            self.open_dim(key.clone());
+        }
+        let Some((_, text)) = self.sketch_ui.typing.as_ref().filter(|(k, _)| *k == key) else { return };
+        let Some(e) = &self.sketch else { return };
+        let Some(dim) = e.dims(0.).into_iter().find(|d| d.key == key && !d.driven) else { return };
+        let unit = if dim.angle { "deg" } else { crate::prefs::units::current().id() };
+        let sketch = e.feature.clone();
+        let opened = numpad::dimension(text, unit, window, cx, move |v, raw, cx| {
+            if v.sketch.as_ref().is_none_or(|e| e.feature != sketch)
+                || v.sketch_ui.typing.as_ref().is_none_or(|(k, _)| *k != key)
+            {
+                return true;
+            }
+            if let Some(text) = raw {
+                if !v.apply_dim(key.clone(), text, cx) {
+                    return false;
+                }
+            }
+            v.close_dim();
+            cx.notify();
+            true
+        });
+        if !opened {
+            self.value_tapped(cx);
+        }
+    }
+
+    fn tap_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(e) = &self.sketch else { return };
+        let Some(text) = &e.entry else { return };
+        let tool = e.tool;
+        let unit = match tool {
+            Tool::Rotate => "deg",
+            Tool::Scale => "",
+            _ => crate::prefs::units::current().id(),
+        };
+        let sketch = e.feature.clone();
+        let opened = numpad::dimension(text, unit, window, cx, move |v, raw, cx| {
+            if v.sketch.as_ref().is_none_or(|e| e.feature != sketch || e.tool != tool || e.entry.is_none()) {
+                return true;
+            }
+            let Some(text) = raw else { return true };
+            if text.trim().is_empty() {
+                return false;
+            }
+            v.sketch_do(cx, |e| {
+                let previous = e.entry.replace(text);
+                let offset = e.offset.clone();
+                let label = e.entry_key("enter", None);
+                // A refused value stays in the keypad. Cancel still leaves the original gesture intact.
+                if e.entry.is_some() {
+                    e.entry = previous;
+                    e.offset = offset;
+                }
+                label
+            });
+            v.sketch.as_ref().is_none_or(|e| e.entry.is_none())
+        });
+        if !opened {
+            self.value_tapped(cx);
+        }
+    }
+
+    fn dim_text(&self, sketch: &str, dim: &Dim, unit: crate::prefs::units::Unit) -> String {
+        let expr = self.doc().and_then(|d| sketch::dim_expr::binding(d, sketch, &dim.key)).map(|(_, expr)| expr);
+        match expr.filter(|e| annot::is_formula(Some(e))) {
+            Some(expr) => i18n::show_stored(expr, i18n::decimal_mark()),
+            None => annot::typing_text(dim.value, dim.angle, unit),
+        }
     }
 
     /// A pressed label follows the pointer once it moves, its placement written live and committed on release.
@@ -625,7 +878,7 @@ impl Viewport {
         }
     }
 
-    pub(super) fn sketch_release(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn sketch_release(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sketch_ui.left_down = false;
         if self.sketch_gizmo_release(cx) {
             return;
@@ -640,8 +893,7 @@ impl Viewport {
                 place::LabelEnd::Placed => {
                     self.commit_sketch_as(own.then(|| DIM_STEP.into()), i18n::t("sketch.step.placeDim"), cx);
                 }
-                place::LabelEnd::Click(key) if self.typed_key() == Some(&key) => {}
-                place::LabelEnd::Click(key) => self.open_dim(key),
+                place::LabelEnd::Click(key) => self.tap_dim(key, window, cx),
                 place::LabelEnd::Unchanged => {}
             }
             cx.notify();
@@ -662,7 +914,7 @@ impl Viewport {
     }
 
     /// The cursor while sketching or picking a plane, true when it took it.
-    pub(super) fn sketch_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
+    pub(super) fn sketch_move(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.sketch_ui.picking {
             self.pick_hover(event.position, cx);
             return true;
@@ -670,7 +922,7 @@ impl Viewport {
         if event.pressed_button != Some(MouseButton::Left)
             && self.sketch.as_ref().is_some_and(|e| e.label_drag.is_some())
         {
-            self.sketch_release(cx);
+            self.sketch_release(window, cx);
         }
         // A release outside the window never reaches us, so an unpressed move ends a centre drag.
         if event.pressed_button != Some(MouseButton::Left) {
@@ -693,19 +945,35 @@ impl Viewport {
         self.sync_plane_edges();
         let Some(p) = self.sketch_point(event.position) else { return self.sketch.is_some() };
         let ppm = self.px_per_mm();
+        self.sketch_reach(event.position, cx);
         let Some(e) = self.sketch.as_mut() else { return false };
         if e.drag.is_some() {
             if event.pressed_button == Some(MouseButton::Left) {
-                e.drag_snapped(p, ppm, event.modifiers.control);
+                e.drag_snapped(p, ppm, unsnapped(&event.modifiers));
                 self.sketch_notice(cx);
             } else if let Some(label) = e.drag_end() {
                 self.commit_sketch(label, cx);
             }
         } else {
+            e.free = unsnapped(&event.modifiers);
             e.hover(p, ppm);
+            // A mark on a point whose press goes to the badge or label over it would promise too much.
+            if e.marks_point() && (self.glyph_at(event.position).is_some() || self.dim_press(event.position).is_some())
+            {
+                if let Some(e) = self.sketch.as_mut() {
+                    e.cursor = Some(sketch::snap::Snap::free(p));
+                }
+            }
         }
         cx.notify();
         true
+    }
+
+    pub(super) fn sketch_modifiers(&mut self, m: &Modifiers, cx: &mut Context<Self>) {
+        let ppm = self.px_per_mm();
+        if self.sketch.as_mut().is_some_and(|e| e.set_free(unsnapped(m), ppm)) {
+            cx.notify();
+        }
     }
 
     /// Keeps the editor in step with the document after an undo or a panel edit.
@@ -777,6 +1045,22 @@ impl Viewport {
             // AltGr arrives as Ctrl+Alt, and is how @ is typed on many layouts.
             let plain = !m.platform && (!(m.control || m.alt) || (m.control && m.alt && ch == Some("@")));
             let single = crate::commands::single_keys(cx);
+            if plain && !numpad::replacing() && e.point_box.is_none() && e.step_sides(ch) {
+                self.keep_sides(cx);
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
+            if numpad::replacing() {
+                if let Some(b) = e.point_box.as_mut() {
+                    match b.field {
+                        point_entry::Field::X => b.x_typed = false,
+                        point_entry::Field::Y => b.y_typed = false,
+                    }
+                } else if let Some(d) = e.dims_in.as_mut() {
+                    d.fields[d.focus].text = None;
+                }
+            }
             let sizes = (e.point_box.is_none() && e.entry.is_none() && e.pattern.is_none() && plain)
                 .then_some(())
                 .filter(|_| {
@@ -814,6 +1098,7 @@ impl Viewport {
             } else {
                 return;
             };
+            self.keep_sides(cx);
             self.sketch_notice(cx);
             if let Some(label) = label {
                 self.commit_sketch(label, cx);
@@ -827,12 +1112,7 @@ impl Viewport {
             "enter" => {
                 self.set_typed(cx);
             }
-            "escape" => {
-                self.sketch_ui.typing = None;
-                if let Some(e) = &mut self.sketch {
-                    e.end_dim();
-                }
-            }
+            "escape" => self.close_dim(),
             "backspace" => {
                 if std::mem::take(&mut self.sketch_ui.typing_all) {
                     text.clear();
@@ -852,12 +1132,26 @@ impl Viewport {
         cx.notify();
     }
 
+    /// The next polygon, in this sketch or another, starts with the sides set last.
+    fn keep_sides(&mut self, cx: &mut Context<Self>) {
+        let Some(sides) = self.sketch.as_ref().map(|e| e.polygon_sides) else { return };
+        let mut d = self.win.display.clone();
+        d.sketch.polygon_sides = sides;
+        self.set_display(d, cx);
+    }
+
     /// The constraint glyphs the palette shows, each with its place in the window.
     fn glyphs_on_screen(&self) -> Vec<(Glyph, Point<Pixels>)> {
-        let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch.constraints) else { return Vec::new() };
-        glyphs::constraint_glyphs(&e.solved.entities, &e.constraints, &e.solved.conflicts, &e.solved.over)
+        let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch_marks()) else { return Vec::new() };
+        let at = |id: &str, p: i64| e.fix_points(id).into_iter().find(|(k, _)| *k == p).map(|(_, q)| q);
+        let k = label_size::scale();
+        glyphs::constraint_glyphs(&e.solved.entities, &e.constraints, &e.solved.conflicts, &e.solved.over, &at)
             .into_iter()
-            .filter_map(|g| self.to_screen(e.plane.to_3d(g.pos).as_vec3()).map(|s| (g, s)))
+            .filter_map(|g| {
+                let s = self.to_screen(e.plane.to_3d(g.pos).as_vec3())?;
+                let off = if g.beside { point(px(BESIDE.0 * k), px(BESIDE.1 * k)) } else { Point::default() };
+                Some((g, s + off))
+            })
             .collect()
     }
 
@@ -868,7 +1162,8 @@ impl Viewport {
         }
         let screen: Vec<_> =
             self.glyphs_on_screen().iter().map(|(g, s)| (g.index, f32::from(s.x), f32::from(s.y))).collect();
-        glyphs::hit(&screen, f32::from(position.x), f32::from(position.y), (GLYPH.0 / 2., GLYPH.1 / 2.))
+        let (w, h) = glyph_size();
+        glyphs::hit(&screen, f32::from(position.x), f32::from(position.y), (w / 2., h / 2.))
     }
 
     /// Lights what the hovered glyph's constraint acts on, as a hovered Relations row does.
@@ -877,22 +1172,34 @@ impl Viewport {
         if now == self.sketch_ui.glyph_hover {
             return;
         }
-        let shapes = |i: Option<usize>| {
-            i.and_then(|i| self.sketch.as_ref()?.constraints.get(i)).map(glyphs::shapes_of).unwrap_or_default()
-        };
-        let (before, after) = (shapes(self.sketch_ui.glyph_hover), shapes(now));
+        let shapes = now.and_then(|i| self.sketch.as_ref()?.constraints.get(i)).map(glyphs::shapes_of);
         self.sketch_ui.glyph_hover = now;
-        if self.sketch_ui.glyph_hover.is_some() {
-            self.light_sketch_shapes(after, true, cx);
-        } else {
-            self.light_sketch_shapes(before, false, cx);
-        }
+        self.light_sketch_shapes(LitBy::Glyph, shapes, cx);
         cx.notify();
     }
 
     fn dim_at(&self, position: Point<Pixels>) -> Option<String> {
         let at = window_px(position);
         self.placed_dims().into_iter().rev().find(|p| p.pill.contains(at)).map(|p| p.dim.key)
+    }
+
+    /// The label a press at `position` takes. A tool that waits for a point gets one right under the pointer first, a
+    /// label over it would else hide the only way to pick it.
+    fn dim_press(&self, position: Point<Pixels>) -> Option<String> {
+        let key = self.dim_at(position)?;
+        let own = self.sketch_ui.typing.as_ref().is_some_and(|(k, _)| *k == key);
+        let point = || {
+            let e = self.sketch.as_ref().filter(|e| e.tool != Tool::Select)?;
+            e.point_pick(self.sketch_point(position)?, LABEL_YIELDS / self.px_per_mm())
+        };
+        (own || point().is_none()).then_some(key)
+    }
+
+    fn sketch_reach(&mut self, position: Point<Pixels>, cx: &App) {
+        let finger = self.touched == Some(position) || gpui_kit::base::GlobalState::is_touch_press(cx);
+        if let Some(e) = &mut self.sketch {
+            e.reach = if finger { sketch::point_refs::FINGER } else { 1.0 };
+        }
     }
 
     /// Where labels stay, in the window: the view clear of the floating cards beside it and the readouts below, the
@@ -911,10 +1218,12 @@ impl Viewport {
     /// The open sketch's dimensions, each label moved along its dimension until it clears the constraint badges
     /// and the labels placed before it.
     fn placed_dims(&self) -> Vec<Placed> {
-        let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch.dimensions) else { return Vec::new() };
+        let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch_dimensions()) else { return Vec::new() };
         let mm_per_px = 1.0 / self.px_per_mm();
         let unit = crate::prefs::units::current();
-        let glyph = DVec2::new(GLYPH.0 as f64, GLYPH.1 as f64) / 2.;
+        let scale = f64::from(label_size::scale());
+        let (w, h) = glyph_size();
+        let glyph = DVec2::new(f64::from(w), f64::from(h)) / 2.;
         let mut taken: Vec<Rect> =
             self.glyphs_on_screen().into_iter().map(|(_, s)| Rect { c: window_px(s), half: glyph }).collect();
         let screen = |p: DVec2| self.to_screen(e.plane.to_3d(p).as_vec3()).map(window_px);
@@ -924,7 +1233,8 @@ impl Viewport {
             let caret = if self.sketch_ui.typing_all { "" } else { "|" };
             let typing =
                 self.sketch_ui.typing.as_ref().filter(|(k, _)| *k == dim.key).map(|(_, t)| format!("{t}{caret}"));
-            let fx = annot::is_formula(dim.expr.as_deref());
+            let bound = self.doc().and_then(|d| sketch::dim_expr::binding(d, &e.feature, &dim.key));
+            let fx = annot::is_formula(bound.map(|(_, expr)| expr).or(dim.expr.as_deref()));
             let text = typing.unwrap_or_else(|| annot::fmt_dim(dim.value, dim.angle, dim.driven, fx, unit));
             let mut drawn = annot::draw(&dim, mm_per_px, 0.);
             let (Some(mut c), Some(ahead)) =
@@ -932,7 +1242,7 @@ impl Viewport {
             else {
                 continue;
             };
-            let half = annot::pill_size(&text) / 2.;
+            let half = annot::pill_size(&text, scale) / 2.;
             let step = ahead - c;
             let shift = annot::clear_shift(Rect { c, half }, step, &taken);
             if shift > 0. && step.length() > 1e-9 && dim.place.is_none() {
@@ -960,15 +1270,7 @@ impl Viewport {
             return Some(i18n::t("sketch.pickPlane") + &why.unwrap_or_default());
         }
         let e = self.sketch.as_ref()?;
-        let state = if !e.solved.conflicts.is_empty() {
-            i18n::t("sketch.relations.conflicting")
-        } else if e.constraints.is_empty() {
-            i18n::t("sketch.relations.notConstrained")
-        } else if e.solved.dof == 0 {
-            i18n::t("sketch.relations.fullyDefined")
-        } else {
-            tr!("sketch.status.dofLeft", n = e.solved.dof)
-        };
+        let state = e.hold().map_or_else(|| i18n::t("sketch.relations.notConstrained"), |h| h.words());
         let construction =
             if e.construction { format!(", {}", i18n::t("sketch.name.construction")) } else { String::new() };
         // An armed tool's name and prompt are in the pill, only Select's stay here.
@@ -1008,15 +1310,35 @@ impl Viewport {
             || self.cancel_cube_pick(cx)
             || self.point_pick_escape(cx)
             || self.mechanism_cancel(cx)
+            || self.freeform_escape(cx)
             || self.gizmo_escape(cx)
+            || self.len_escape(cx)
             || self.push_escape(cx)
             || self.hole_escape(cx)
             || self.section_escape(cx)
+            || self.draft_escape(cx)
             || self.ref_escape(cx)
             || self.stop_pick_escape(cx)
             || self.carry_cancel(cx)
             || self.hook_escape(cx)
-            || self.sketch_escape(cx)
+            || self.sketch_escape(crate::ui::for_fingers(cx), cx)
+    }
+
+    /// Whether something waits for a press on the model and has no card or box to end it from.
+    pub fn pick_waits(&self) -> bool {
+        self.sketch_ui.picking
+            || self.section_aiming()
+            || self.draft_aiming()
+            || self.key_aiming()
+            || self.cube_pick.is_some()
+            || self.point_picking()
+            || self.placing()
+            || self.ref_calibrating().is_some()
+    }
+
+    /// The Cancel button for `pick_waits`. Esc gives up the points taken one by one, this all of them.
+    pub fn end_pick(&mut self, cx: &mut Context<Self>) {
+        while self.escape_local(cx) && self.point_picking() {}
     }
 
     fn aim_escape(&mut self, cx: &mut Context<Self>) -> bool {
@@ -1034,6 +1356,18 @@ impl Viewport {
         true
     }
 
+    /// A tap on field `i` of the sketch's value box, which types into it from then on.
+    pub fn sketch_field_tapped(&mut self, i: usize, cx: &mut Context<Self>) {
+        if let Some(e) = &mut self.sketch {
+            if let Some(b) = &mut e.point_box {
+                b.field = if i == 0 { point_entry::Field::X } else { point_entry::Field::Y };
+            } else if let Some(d) = e.dims_in.as_mut().filter(|d| i < d.fields.len()) {
+                d.focus = i;
+            }
+        }
+        self.value_tapped(cx);
+    }
+
     /// The floating value box's content while a sketch tool draws by keys, with its window spot and flip room.
     pub fn sketch_readout(&self) -> Option<(sketch::heads::Heads, Point<Pixels>, (f32, f32, f32))> {
         let e = self.sketch.as_ref()?;
@@ -1044,30 +1378,44 @@ impl Viewport {
         Some((h, at, (s.x.as_f32(), gap, self.win.bounds.origin.x.as_f32())))
     }
 
-    /// The box's tick, as Enter.
+    /// The box's tick, as Enter. With no size typed a finger's takes the shape as drawn.
     pub fn sketch_box_ok(&mut self, cx: &mut Context<Self>) {
+        let fingers = crate::ui::for_fingers(cx);
+        self.sketch_ui.ticked = fingers;
         let unit = crate::prefs::units::current().to_mm(1.);
         let mark = i18n::decimal_mark();
         self.sketch_do(cx, |e| match e.point_box.is_some() {
             true => e.point_key("enter", None, (unit, unit), mark),
+            false if fingers => e.size_ok(unit),
             false => e.dims_key("enter", None, false, unit).flatten(),
         });
     }
 
-    /// The box's cross, as Esc in the box.
+    /// The box's cross, as Esc in the box, with a notice that brings the shape back.
     pub fn sketch_box_cancel(&mut self, cx: &mut Context<Self>) {
+        self.sketch_ui.ticked = crate::ui::for_fingers(cx);
         match self.sketch.as_mut().filter(|e| e.point_box.is_some()) {
             Some(e) => {
                 e.point_box = None;
                 cx.notify();
             }
-            None => drop(self.sketch_escape(cx)),
+            None => drop(self.sketch_escape(true, cx)),
         }
     }
 
-    fn sketch_escape(&mut self, cx: &mut Context<Self>) -> bool {
+    fn sketch_escape(&mut self, offer: bool, cx: &mut Context<Self>) -> bool {
+        let half = self.sketch.as_ref().filter(|_| offer).and_then(Editor::half);
+        let took = self.sketch_peel(cx);
+        if let Some(half) = half.filter(|_| self.sketch.as_ref().is_some_and(|e| e.half().is_none())) {
+            self.offer_half(half, cx);
+        }
+        took
+    }
+
+    fn sketch_peel(&mut self, cx: &mut Context<Self>) -> bool {
         if self.sketch_ui.picking {
             self.end_plane_pick();
+            self.light(None, cx);
             cx.notify();
             return true;
         }
@@ -1107,6 +1455,9 @@ impl Viewport {
 
     /// Delete in an open sketch or on what a plugin's view holds, false when neither takes it.
     pub(crate) fn delete_in_editor(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.freeform.is_some() {
+            return self.freeform_delete(cx);
+        }
         if self.sketch.is_none() {
             return self.hook_delete(cx);
         }
@@ -1118,7 +1469,7 @@ impl Viewport {
         let Some(e) = &mut self.sketch else { return };
         let label = f(e);
         if e.tool != Tool::Select && self.sketch_ui.glyph_hover.take().is_some() {
-            self.sketch_ui.lit.clear();
+            self.sketch_ui.lit = None;
         }
         self.sketch_notice(cx);
         let label = self.dim_asked(label, cx);
@@ -1144,7 +1495,7 @@ impl Viewport {
         let Some(gap) = offer else { return };
         let Some(raised) = self.sketch.as_ref().map(|e| e.feature.clone()) else { return };
         let me = cx.entity().downgrade();
-        let ask = tr!("sketch.mode.tieGap", n = gap.open, gap = crate::sketch::loose::two_digits(gap.gap_mm));
+        let ask = tr!("sketch.mode.tieGap", n = gap.open, gap = crate::sketch::loose::gap_text(gap.gap_mm));
         let toast = crate::overlay::Toast::info(ask).with_action(
             "coincident",
             i18n::t("sketch.mode.closeGap"),
@@ -1261,6 +1612,7 @@ impl Viewport {
         let p = self.win.display.sketch;
         if let Some(e) = &mut self.sketch {
             (e.snap_grid, e.reference) = (p.snap, p.reference);
+            e.polygon_sides = p.polygon_sides.clamp(*SIDES.start(), *SIDES.end());
         }
     }
 
@@ -1293,28 +1645,144 @@ impl Viewport {
         let conflict = !e.solved.conflicts.is_empty();
         let dof = if e.constraints.is_empty() { -1 } else { e.solved.dof };
         let mut rows = relations::constraint_rows(&e.entities, &e.constraints, &e.solved.conflicts, &e.solved.over);
-        let construction = |id: &str| e.is_construction(id);
+        let ids = e.construction_ids();
+        let construction = |id: &str| ids.contains(id);
         rows.extend(relations::implied_joins(&e.entities, &e.solved.entities, &construction, &e.constraints));
         Some((relations::summary(dof, conflict), conflict, rows))
     }
 
-    /// Lights the shapes a hovered Relations row acts on, and unlights them as the pointer leaves that row.
-    pub fn light_sketch_shapes(&mut self, ids: Vec<String>, on: bool, cx: &mut Context<Self>) {
-        if on && self.sketch_ui.lit != ids {
-            self.sketch_ui.lit = ids;
-        } else if !on && self.sketch_ui.lit == ids {
-            self.sketch_ui.lit.clear();
-        } else {
+    /// Whether the open sketch is held, and what still moves.
+    pub fn sketch_hold(&self) -> Option<Hold> {
+        self.sketch.as_ref()?.hold()
+    }
+
+    /// How many curve ends of the open sketch meet nothing, and which of them the view last went to.
+    pub fn sketch_open_ends(&self) -> (usize, Option<usize>) {
+        let Some(e) = &self.sketch else { return (0, None) };
+        let open = &e.arrangement().open;
+        (open.len(), open.iter().position(|o| self.sketch_ui.is_shown_end(o)))
+    }
+
+    /// Goes to the next open end, close enough to see the gap to its neighbor.
+    pub fn show_open_end(&mut self, cx: &mut Context<Self>) {
+        let Some(e) = &self.sketch else {
+            self.say(i18n::t("sketch.openEnds.needSketch"), cx);
             return;
-        }
+        };
+        let (arranged, plane) = (e.arrangement(), e.plane);
+        let open = &arranged.open;
+        let next = open.iter().position(|o| self.sketch_ui.is_shown_end(o)).map_or(0, |i| (i + 1) % open.len());
+        let Some(end) = open.get(next) else {
+            self.say(i18n::t("sketch.openEnds.none"), cx);
+            return;
+        };
+        let span = crate::sketch::loose::profile_span(&e.solved.entities, &|id| e.is_construction(id));
+        let gap = open.iter().filter(|o| *o != end).map(|o| o.at.distance(end.at)).fold(span, f64::min);
+        let half = (gap * 6.).min(span * 0.15).max(1e-2);
+        let corner = |dx: f64, dy: f64| plane.to_3d(end.at + DVec2::new(dx, dy) * half).as_vec3();
+        let corners = [corner(-1., -1.), corner(1., -1.), corner(1., 1.), corner(-1., 1.)];
+        let min = corners.iter().fold(Vec3::INFINITY, |m, c| m.min(*c));
+        let max = corners.iter().fold(Vec3::NEG_INFINITY, |m, c| m.max(*c));
+        self.sketch_ui.shown_end = Some((end.entity.clone(), end.p));
+        let to = self.framing(self.win.camera.clone(), (min, max));
+        self.fly_to(to, cx);
         cx.notify();
     }
 
-    pub fn select_sketch_shape(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+    /// Lights the shapes `by` names, and with None unlights them as the pointer leaves it.
+    pub fn light_sketch_shapes(&mut self, by: LitBy, ids: Option<Vec<String>>, cx: &mut Context<Self>) {
+        let held = self.sketch_ui.lit.as_ref().is_some_and(|(was, _)| *was == by);
+        let now = ids.map(|ids| (by, ids));
+        if (now.is_some() || held) && self.sketch_ui.lit != now {
+            self.sketch_ui.lit = now;
+            cx.notify();
+        }
+    }
+
+    /// Note: GPUI tells an element that is gone nothing, so a row that went away under the pointer never says it was
+    /// left. What is lit follows the rows there are now.
+    pub(super) fn settle_lit(&mut self) {
+        let ids = match self.sketch_ui.lit.clone() {
+            None | Some((LitBy::Glyph, _)) => return,
+            Some((LitBy::Loose, _)) => match self.sketch_hold() {
+                Some(Hold::Loose(ids)) => Some(ids),
+                _ => None,
+            },
+            Some((LitBy::Relation(i), _)) => self
+                .sketch_relations()
+                .filter(|_| self.win.display.sketch_marks())
+                .and_then(|(.., rows)| Some(rows.into_iter().nth(i)?.entities)),
+            Some((LitBy::Dimension(slot), _)) => self.dimension_shapes(|r| r.slot == slot),
+            Some((LitBy::Field, _)) => {
+                self.sketch_ui.lit_dim.as_ref().and_then(|key| self.dimension_shapes(|r| r.dim.key == *key))
+            }
+            Some((LitBy::Shape(id), ids)) => {
+                self.sketch.as_ref().filter(|e| e.entities.iter().any(|x| x["id"] == *id)).map(|_| ids)
+            }
+        };
+        self.sketch_ui.lit = self.sketch_ui.lit.take().and_then(|(by, _)| Some((by, ids?)));
+    }
+
+    fn dimension_shapes(&self, is: impl Fn(&DimRow) -> bool) -> Option<Vec<String>> {
+        let e = self.sketch.as_ref().filter(|_| self.win.display.sketch_dimensions())?;
+        Some(e.dim_rows().into_iter().find(|r| is(r))?.shapes)
+    }
+
+    pub fn select_sketch_shapes(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
         self.sketch_do(cx, |e| {
-            e.selected = id.into_iter().collect();
+            e.select_only(ids);
             None
         });
+    }
+
+    /// A click in the Shapes list, `add` with Ctrl or Shift held.
+    pub fn pick_sketch_shape(&mut self, id: &str, add: bool, cx: &mut Context<Self>) {
+        self.sketch_do(cx, |e| {
+            match add {
+                true => e.toggle_shape(id),
+                false => e.select_only(vec![id.to_string()]),
+            }
+            None
+        });
+    }
+
+    pub fn delete_sketch_shape(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.sketch_ui.lit = None;
+        self.sketch_do(cx, |e| e.delete_shape(id));
+    }
+
+    pub fn toggle_sketch_driven(&mut self, constraint: usize, cx: &mut Context<Self>) {
+        self.sketch_do(cx, |e| e.toggle_driven(constraint));
+    }
+
+    /// The open sketch, for the palette's lists.
+    pub fn sketch_editor(&self) -> Option<&Editor> {
+        self.sketch.as_ref()
+    }
+
+    /// What a dimension's field shows, the formula where one drives it.
+    pub fn sketch_dim_text(&self, dim: &Dim) -> String {
+        let unit = crate::prefs::units::current();
+        self.sketch.as_ref().map_or_else(String::new, |e| self.dim_text(&e.feature, dim, unit))
+    }
+
+    pub fn sketch_dim_bound(&self, dim: &Dim) -> bool {
+        let (Some(e), Some(doc)) = (&self.sketch, self.doc()) else { return false };
+        sketch::dim_expr::binding(doc, &e.feature, &dim.key).is_some()
+    }
+
+    /// Outlines the number of the row that has the focus.
+    pub fn light_sketch_dim(&mut self, key: Option<String>, cx: &mut Context<Self>) {
+        if self.sketch_ui.lit_dim != key {
+            self.sketch_ui.lit_dim = key;
+            cx.notify();
+        }
+    }
+
+    pub fn set_sketch_list(&mut self, shapes: bool, open: bool, cx: &mut Context<Self>) {
+        let mut d = self.win.display.clone();
+        *(if shapes { &mut d.sketch.shapes_open } else { &mut d.sketch.dims_open }) = open;
+        self.set_display(d, cx);
     }
 
     pub fn keep_sketch_constraint(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -1322,16 +1790,20 @@ impl Viewport {
     }
 
     pub fn delete_sketch_constraint(&mut self, i: usize, cx: &mut Context<Self>) {
-        self.sketch_ui.lit.clear();
+        self.sketch_ui.lit = None;
         self.sketch_ui.glyph_hover = None;
         self.sketch_do(cx, |e| e.delete_constraint(i));
     }
 
     /// The plane of the one selected face when it is flat, as a click on it would start a sketch.
     pub(super) fn selected_face_plane(&self) -> Option<Value> {
-        let [crate::selection::Pick::Face { body, face, point, normal }] = self.selection().picks.as_slice() else {
-            return None;
-        };
+        let [pick] = self.selection().picks.as_slice() else { return None };
+        self.face_spec(pick)
+    }
+
+    /// What a sketch on the flat face `pick` stores.
+    pub(super) fn face_spec(&self, pick: &crate::selection::Pick) -> Option<Value> {
+        let crate::selection::Pick::Face { body, face, point, normal } = pick else { return None };
         let (point, normal) = (Vec3::from(*point), Vec3::from(*normal));
         let scene = self.scene.bodies.iter().find(|b| b.source.id == *body)?;
         if !drag::flat(scene, *face, normal) {
@@ -1365,7 +1837,7 @@ impl Viewport {
     }
 
     /// The labels and the toolbar over the view, positioned in the view's own coordinates.
-    pub(super) fn sketch_layer(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn sketch_layer(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.sketch_sync(cx);
         let t = crate::theme::ActiveTheme::theme(&**cx).clone();
         if self.sketch_ui.picking || self.section_aiming() {
@@ -1385,16 +1857,14 @@ impl Viewport {
             let d = &p.dim;
             let typing = self.sketch_ui.typing.as_ref().is_some_and(|(k, _)| *k == d.key);
             let flagged = |set: &std::collections::HashSet<usize>| d.constraint.is_some_and(|i| set.contains(&i));
-            let (line, ink) = if flagged(&e.solved.conflicts) {
-                (t.error, t.error.mix(0.6, t.text))
+            let (fill, ink) = if flagged(&e.solved.conflicts) {
+                (t.error.mix(0.18, t.float_bg_solid), t.error.mix(0.6, t.text))
             } else if flagged(&e.solved.over) {
-                (t.warn, t.warn.mix(0.6, t.text))
+                (t.warn.mix(0.18, t.float_bg_solid), t.warn.mix(0.6, t.text))
             } else if typing {
-                (t.accent_hot, t.accent_hot)
-            } else if d.driven {
-                (t.text_dim, t.text_dim)
+                (t.accent.mix(0.18, t.float_bg_solid), t.accent_hot)
             } else {
-                (t.accent, t.text)
+                (t.float_bg, if d.driven { t.text_dim } else { t.text })
             };
             let size = p.pill.half * 2.;
             layer = layer.child(
@@ -1410,14 +1880,13 @@ impl Viewport {
                     .justify_center()
                     .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
                     .squircle()
-                    .bg(t.float_bg)
-                    .border_1()
-                    .border_color(line)
+                    .bg(fill)
                     .shadow(t.float_shadow.clone())
+                    .when(self.sketch_ui.lit_dim.as_ref() == Some(&d.key), |d| d.border_1().border_color(t.accent))
                     .when(!d.driven, |d| d.cursor_pointer())
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
-                    .text_size(px(11.))
-                    .font_weight(FontWeight(550.))
+                    .text_size(label_size::font(crate::theme::FS_SMALL))
+                    .font_weight(crate::theme::W_MEDIUM)
                     .text_color(ink)
                     .child(div().when(typing && self.sketch_ui.typing_all, |d| d.bg(t.accent_wash)).child(p.text)),
             );
@@ -1430,19 +1899,30 @@ impl Viewport {
                         .absolute()
                         .left(s.x - origin.x + px(14.))
                         .top(s.y - origin.y + px(10.))
-                        .px_1()
-                        .rounded(px(crate::theme::R_SM))
+                        .p(px(value_popup::PILL_PAD))
+                        .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
                         .squircle()
-                        .bg(rgb_a(0x15131c, 0.85))
-                        .border_1()
-                        .border_color(rgb(ACCENT))
-                        .text_size(px(12.))
-                        .text_color(rgb(ACCENT))
-                        .child(format!("{what} {text}|")),
+                        .bg(t.float_chip_bg)
+                        .shadow(t.float_shadow.clone())
+                        // The chip follows the cursor, so a mouse draws on through it.
+                        .when(crate::ui::for_fingers(cx), |d| {
+                            d.occlude().on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|v, _, window, cx| {
+                                    cx.stop_propagation();
+                                    v.tap_entry(window, cx);
+                                }),
+                            )
+                        })
+                        .debug_selector(|| "sketch-entry".into())
+                        .child(value_popup::typed(&t, what, text, window, cx)),
                 );
             }
         }
         let (accent, hot, error, warn, text, bg) = (t.accent, t.accent_hot, t.error, t.warn, t.text, t.float_bg);
+        let solid = t.float_bg_solid;
+        let (glyph_w, glyph_h) = glyph_size();
+        let mark = GLYPH_ICON * label_size::scale();
         let shadow = t.float_shadow.clone();
         let badges_live = self.sketch.as_ref().is_some_and(|e| e.tool == Tool::Select);
         let mut seen: Vec<usize> = Vec::new();
@@ -1451,62 +1931,63 @@ impl Viewport {
             let nth = seen.iter().filter(|i| **i == g.index).count();
             seen.push(g.index);
             let id = glyphs::key(self.sketch.as_ref().and_then(|e| e.constraints.get(g.index)), g.index, nth);
-            let (line, ink) = match g.state {
-                Some(relations::State::Conflict) => (error, error.mix(0.6, text)),
-                Some(relations::State::Over) => (warn, warn.mix(0.6, text)),
-                None if g.soft => (if hovered { hot } else { accent.mix(0.45, text) }, text.mix(0.7, accent)),
-                None => (if hovered { hot } else { accent }, hot),
+            let (fill, ink) = match g.state {
+                Some(relations::State::Conflict) => (error.mix(0.18, solid), error.mix(0.6, text)),
+                Some(relations::State::Over) => (warn.mix(0.18, solid), warn.mix(0.6, text)),
+                None => (bg, if g.soft { text.mix(0.7, accent) } else { hot }),
             };
+            let fill = if hovered { ink.mix(0.18, fill) } else { fill };
             let tip = SharedString::from(glyphs::title(g.state, g.soft));
             let soft = g.soft && g.state.is_none();
             layer = layer.child(
                 div()
                     .id(ElementId::Name(id.into()))
                     .absolute()
-                    .left(s.x - origin.x - px(GLYPH.0 / 2.))
-                    .top(s.y - origin.y - px(GLYPH.1 / 2.))
-                    .w(px(GLYPH.0))
-                    .h(px(GLYPH.1))
+                    .left(s.x - origin.x - px(glyph_w / 2.))
+                    .top(s.y - origin.y - px(glyph_h / 2.))
+                    .w(px(glyph_w))
+                    .h(px(glyph_h))
                     .flex()
                     .items_center()
                     .justify_center()
                     .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
                     .squircle()
-                    .bg(bg)
-                    .border_1()
-                    .border_color(line)
-                    .when(soft, |d| d.border_dashed())
+                    .bg(fill)
+                    .when(soft, |d| d.border_1().border_dashed().border_color(accent.mix(0.45, text)))
                     .shadow(shadow.clone())
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
-                    .child(crate::ui::icon(g.icon, 12., ink))
+                    .child(crate::ui::icon(g.icon, mark, ink))
                     .when(badges_live, |d| d.cursor_pointer().tooltip(crate::ui::tooltip::text(tip))),
             );
         }
-        let hint = self.sketch.as_ref().and_then(|e| Some((e.line_axis_hint()?, e.cursor.as_ref()?.p, &e.plane)));
+        let hint = self.sketch.as_ref().and_then(|e| {
+            let kind = e.line_axis_hint().or_else(|| Some(e.along_hint()?.0.kind))?;
+            Some((kind, e.cursor.as_ref()?.p, &e.plane))
+        });
         if let Some(s) = hint.and_then(|(k, at, plane)| Some((k, self.to_screen(plane.to_3d(at).as_vec3())?))) {
             layer = layer.child(
                 div()
                     .absolute()
-                    .left(s.1.x - origin.x - px(INFER_TAG.0 + GLYPH.0))
+                    .left(s.1.x - origin.x - px(INFER_TAG.0 + glyph_w))
                     .top(s.1.y - origin.y - px(INFER_TAG.1))
-                    .w(px(GLYPH.0))
-                    .h(px(GLYPH.1))
+                    .w(px(glyph_w))
+                    .h(px(glyph_h))
                     .flex()
                     .items_center()
                     .justify_center()
                     .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
                     .squircle()
                     .bg(bg)
-                    .border_1()
-                    .border_color(accent)
                     .shadow(shadow.clone())
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
-                    .child(crate::ui::icon(s.0, 12., hot)),
+                    .child(crate::ui::icon(s.0, mark, hot)),
             );
         }
         let snapped = self.sketch.as_ref().and_then(|e| {
             let c = e.cursor.as_ref()?;
-            let text = crate::sketch::snap::shows_marker(matches!(e.tool, Tool::Select), c)
+            // Resting on a corner in Select, the mark says enough.
+            let plain = e.tool == Tool::Select && e.drag.is_none() && c.label.is_none();
+            let text = (!plain && crate::sketch::snap::shows_marker(matches!(e.tool, Tool::Select), c))
                 .then(|| crate::sketch::snap::tag(c))??;
             Some((text, self.to_screen(e.plane.to_3d(c.p).as_vec3())?))
         });
@@ -1515,17 +1996,15 @@ impl Viewport {
                 div()
                     .absolute()
                     .left(s.x - origin.x + px(SNAP_TAG.0))
-                    .top(s.y - origin.y - px(SNAP_TAG.1))
+                    .top(s.y - origin.y - px(SNAP_TAG.1 * label_size::scale()))
                     .px(px(crate::theme::S_2))
                     .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
                     .squircle()
                     .bg(bg)
-                    .border_1()
-                    .border_color(accent)
                     .shadow(shadow.clone())
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
-                    .text_size(px(crate::theme::FS_MICRO))
-                    .font_weight(FontWeight(600.))
+                    .text_size(label_size::font(crate::theme::FS_MICRO))
+                    .font_weight(crate::theme::W_MEDIUM)
                     .text_color(text)
                     .whitespace_nowrap()
                     .child(tag),
@@ -1537,22 +2016,20 @@ impl Viewport {
                 div()
                     .id(("sketch-pattern", n))
                     .absolute()
-                    .left(s.x - origin.x - px(GLYPH.0 / 2.))
-                    .top(s.y - origin.y - px(GLYPH.1 / 2.))
-                    .w(px(GLYPH.0))
-                    .h(px(GLYPH.1))
+                    .left(s.x - origin.x - px(glyph_w / 2.))
+                    .top(s.y - origin.y - px(glyph_h / 2.))
+                    .w(px(glyph_w))
+                    .h(px(glyph_h))
                     .flex()
                     .items_center()
                     .justify_center()
                     .rounded(px(crate::theme::FLOAT_CHIP_RADIUS))
                     .squircle()
                     .bg(bg)
-                    .border_1()
-                    .border_color(accent)
                     .shadow(shadow.clone())
                     .cursor_pointer()
                     .child(crate::ui::frost(crate::theme::FLOAT_CHIP_RADIUS, 1.))
-                    .child(crate::ui::icon(icon, 12., hot))
+                    .child(crate::ui::icon(icon, mark, hot))
                     .tooltip(crate::ui::tooltip::text(tip)),
             );
         }
@@ -1561,7 +2038,7 @@ impl Viewport {
 
     /// The pattern badges with their place in the window, glyphs.ts patternGlyphs.
     fn pattern_badges_on_screen(&self) -> Vec<(String, Point<Pixels>, &'static str)> {
-        let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch.constraints) else { return Vec::new() };
+        let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch_marks()) else { return Vec::new() };
         e.pattern_badges()
             .into_iter()
             .filter_map(|(id, at, icon)| Some((id, self.to_screen(e.plane.to_3d(at).as_vec3())?, icon)))
@@ -1570,14 +2047,19 @@ impl Viewport {
 
     fn pattern_badge_at(&self, position: Point<Pixels>) -> Option<String> {
         let (x, y) = (f32::from(position.x), f32::from(position.y));
+        let (w, h) = glyph_size();
         self.pattern_badges_on_screen().into_iter().find_map(|(id, s, _)| {
-            ((f32::from(s.x) - x).abs() <= GLYPH.0 / 2. && (f32::from(s.y) - y).abs() <= GLYPH.1 / 2.).then_some(id)
+            ((f32::from(s.x) - x).abs() <= w / 2. && (f32::from(s.y) - y).abs() <= h / 2.).then_some(id)
         })
     }
 
+    fn sketch_pick(&self) -> u32 {
+        self.win.select.unwrap_or(ACCENT)
+    }
+
     /// Draws the sketch, the shape being drawn, the snap and the plane being picked, after the model.
-    pub(super) fn paint_sketch(&self, accent: u32, window: &mut Window) {
-        self.paint_sketch_box(rgb(ACCENT).into(), window);
+    pub(super) fn paint_sketch(&self, accent: u32, ink: u32, window: &mut Window) {
+        self.paint_sketch_box(rgb(self.sketch_pick()).into(), window);
         let line = |pts: &[DVec2], plane: &Plane, w: f32, color: Hsla, dash: bool, window: &mut Window| {
             let mut b = PathBuilder::stroke(px(w));
             if dash {
@@ -1607,7 +2089,7 @@ impl Viewport {
                 if let Some(c) = self.to_screen(plane.to_3d(*q).as_vec3()) {
                     let b = Bounds::centered_at(c, square);
                     if *picked {
-                        window.paint_quad(gpui::fill(b, rgb(ACCENT)));
+                        window.paint_quad(gpui::fill(b, rgb(self.sketch_pick())));
                     }
                     window.paint_quad(outline(b, rgb_a(AID, 0.9), BorderStyle::default()));
                 }
@@ -1637,6 +2119,22 @@ impl Viewport {
         for x in &e.plane_edges {
             line(&x.poly, &plane, 1.5, rgb_a(accent, OUTLINE_ALPHA), false, window);
         }
+        for anchor in &e.face_anchors {
+            if let Some(c) = self.to_screen(plane.to_3d(anchor.p).as_vec3()) {
+                for arm in [size(px(7.), px(1.)), size(px(1.), px(7.))] {
+                    window.paint_quad(gpui::fill(Bounds::centered_at(c, arm), rgb_a(accent, 0.6)));
+                }
+            }
+        }
+        let dot = |at: DVec2, d: f32, color: Hsla, window: &mut Window| {
+            if let Some(c) = self.to_screen(plane.to_3d(at).as_vec3()) {
+                let b = Bounds::centered_at(c, size(px(d), px(d)));
+                window.paint_quad(gpui::fill(b, color).corner_radii(px(d / 2.)));
+            }
+        };
+        if let Some(o) = crate::sketch::snap::origin(&plane) {
+            dot(o.p, ORIGIN_DOT, rgb_a(AID, 0.9), window);
+        }
         for x in e.edge_hot.iter().filter_map(|&k| e.plane_edges.get(k)) {
             line(&x.poly, &plane, 3.0, rgb(PROJECT_HOVER).into(), false, window);
         }
@@ -1657,17 +2155,20 @@ impl Viewport {
             .flatten()
             .collect();
         let picked = e.picked();
+        let drawn = e.construction_ids();
         let color_of = |id: &str| {
             let sel = e.selected.iter().chain(&e.first).any(|s| s.split('~').next() == Some(id))
                 || picked.iter().any(|p| p == id);
             if e.hot.as_deref().is_some_and(|h| h.split('~').next() == Some(id)) && !sel {
                 HOT
-            } else if sel || self.sketch_ui.lit.iter().any(|l| l == id) {
-                ACCENT
+            } else if sel || self.sketch_ui.lit.iter().any(|(_, ids)| ids.iter().any(|l| l == id)) {
+                self.sketch_pick()
             } else if conflicted.iter().any(|c| c == id) {
                 CONFLICT
-            } else if e.is_construction(id) {
+            } else if drawn.contains(id) {
                 CONSTRUCTION
+            } else if e.solved.is_held(id) {
+                ink
             } else {
                 CURVE
             }
@@ -1677,7 +2178,7 @@ impl Viewport {
             let projected = matches!(x, fundacad_sketch::Entity::Projected { .. });
             if let Some(pts) = crate::sketch::loose::polyline(x).or_else(|| crate::sketch::curves::pick_path(x)) {
                 let c = match color_of(id) {
-                    CURVE | CONSTRUCTION if projected => {
+                    c if projected && [CURVE, CONSTRUCTION, ink].contains(&c) => {
                         if e.is_stale(id) {
                             PROJECTED_STALE
                         } else {
@@ -1686,7 +2187,7 @@ impl Viewport {
                     }
                     c => c,
                 };
-                line(&pts, &plane, 2.0, rgb(c).into(), e.is_construction(id) && !projected, window);
+                line(&pts, &plane, 2.0, rgb(c).into(), drawn.contains(id) && !projected, window);
             }
             if let fundacad_sketch::Entity::Point { x, y, .. } = x {
                 if let Some(c) = self.to_screen(plane.to_3d(DVec2::new(*x, *y)).as_vec3()) {
@@ -1704,7 +2205,8 @@ impl Viewport {
         if let Some(c) = e.pattern.as_ref().filter(|q| q.kind() == "patternCircular").map(|q| q.centre) {
             if let Some(s) = self.to_screen(plane.to_3d(c).as_vec3()) {
                 window.paint_quad(
-                    gpui::fill(Bounds::centered_at(s, size(px(9.), px(9.))), rgb(ACCENT)).corner_radii(px(4.5)),
+                    gpui::fill(Bounds::centered_at(s, size(px(9.), px(9.))), rgb(self.sketch_pick()))
+                        .corner_radii(px(4.5)),
                 );
             }
         }
@@ -1728,11 +2230,22 @@ impl Viewport {
             line(&pts, &plane, 2.0, rgb(color_of(&id)).into(), e.is_construction(&id), window);
         }
         let loose = e.loose_now(crate::sketch::snap::PIXEL_TOL / self.px_per_mm());
-        let open = loose.open.iter().map(|o| (o.at, LOOSE_OPEN));
-        for (at, color) in open.chain(loose.untied.iter().map(|u| (u.end.at, LOOSE_UNTIED))) {
+        let arranged = e.arrangement();
+        let red: std::collections::HashSet<(&str, i64)> =
+            arranged.open.iter().map(|o| (o.entity.as_str(), o.p)).collect();
+        let untied = loose.untied.iter().map(|u| &u.end).filter(|u| !red.contains(&(u.entity.as_str(), u.p)));
+        let open = arranged.open.iter().map(|o| (o.at, LOOSE_OPEN));
+        for (at, color) in open.chain(untied.map(|u| (u.at, LOOSE_UNTIED))) {
             if let Some(c) = self.to_screen(plane.to_3d(at).as_vec3()) {
                 let dot = size(px(LOOSE_DOT), px(LOOSE_DOT));
                 window.paint_quad(gpui::fill(Bounds::centered_at(c, dot), rgb(color)).corner_radii(px(LOOSE_DOT / 2.)));
+            }
+        }
+        if let Some(end) = arranged.open.iter().find(|o| self.sketch_ui.is_shown_end(o)) {
+            if let Some(c) = self.to_screen(plane.to_3d(end.at).as_vec3()) {
+                let ring = Bounds::centered_at(c, size(px(LOOSE_DOT * 2.), px(LOOSE_DOT * 2.)));
+                let ring = outline(ring, rgb(LOOSE_OPEN), BorderStyle::default());
+                window.paint_quad(ring.border_widths(px(crate::theme::S_0)).corner_radii(px(LOOSE_DOT)));
             }
         }
         for p in self.placed_dims() {
@@ -1765,6 +2278,13 @@ impl Viewport {
                 line(&pts, &plane, 1.5, rgb_a(PREVIEW, 0.8), true, window);
             }
         }
+        if let Some((along, a, b)) = e.along_hint() {
+            let past = (b - a).normalize_or_zero() * (GUIDE_PAST / self.px_per_mm());
+            for (from, to) in [(a, a - past), (b, b + past)] {
+                line(&[from, to], &plane, 1.0, rgb_a(SNAP, 0.6), true, window);
+            }
+            line(&[along.span.0, along.span.1], &plane, 3.0, rgb(self.sketch_pick()).into(), false, window);
+        }
         for pv in e.modify_preview() {
             if let Some(pts) = preview_points(pv, &e.params) {
                 line(&pts, &plane, 1.5, rgb_a(PREVIEW, 0.8), true, window);
@@ -1773,21 +2293,35 @@ impl Viewport {
         for pts in e.text_previews() {
             line(&pts, &plane, 1.5, rgb_a(PREVIEW, 0.8), true, window);
         }
+        for at in e.picked_points() {
+            dot(at, PICKED_DOT, rgb(self.sketch_pick()).into(), window);
+        }
         if let Some(s) = &e.cursor {
             for g in &s.guides {
                 line(&[*g, s.p], &plane, 1.0, rgb_a(SNAP, 0.6), true, window);
             }
             if crate::sketch::snap::shows_marker(matches!(e.tool, Tool::Select), s) {
                 if let Some(c) = self.to_screen(plane.to_3d(s.p).as_vec3()) {
-                    window.paint_quad(outline(
-                        Bounds::centered_at(c, size(px(10.), px(10.))),
-                        rgb(SNAP),
-                        BorderStyle::default(),
-                    ));
+                    let mark = Bounds::centered_at(c, size(px(10.), px(10.)));
+                    if e.marks_point() {
+                        window.paint_quad(gpui::fill(mark, rgb_a(SNAP, 0.45)));
+                    }
+                    window.paint_quad(outline(mark, rgb(SNAP), BorderStyle::default()));
                 }
             }
         }
     }
+}
+
+impl Ui {
+    fn is_shown_end(&self, end: &crate::sketch::loose::End) -> bool {
+        self.shown_end.as_ref().is_some_and(|(id, p)| *id == end.entity && *p == end.p)
+    }
+}
+
+/// Whether the held keys turn snapping off. AltGr reads as Ctrl with Alt.
+fn unsnapped(m: &Modifiers) -> bool {
+    (m.control && !m.alt) || m.platform
 }
 
 fn preview_points(mut pv: Value, params: &std::collections::HashMap<String, f64>) -> Option<Vec<DVec2>> {
@@ -1818,8 +2352,10 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     on("sketch-xz", Label::With("sketch.command.on", &[("plane", "XZ")]), |v, cx| v.new_sketch(json!("XZ"), cx), cx);
     on("sketch-yz", Label::With("sketch.command.on", &[("plane", "YZ")]), |v, cx| v.new_sketch(json!("YZ"), cx), cx);
     on("edit-sketch", Label::Key("sketch.command.edit"), Viewport::edit_last_sketch, cx);
+    on("normal-to-sketch", Label::Key("sketchPalette.normalToSketch"), Viewport::sketch_look_at, cx);
     on("finish-sketch", Label::Key("command.finish"), Viewport::finish_sketch, cx);
     on("tie-loose-ends", Label::Key("tool.tieLooseEnds"), |v, cx| v.tie_loose_ends(None, cx), cx);
+    on("next-open-end", Label::Key("sketch.openEnds.next"), Viewport::show_open_end, cx);
     on("sketch-extrude", Label::Key("sketch.command.finishExtrude"), |v, cx| v.sketch_extrude(false, cx), cx);
     on("sketch-revolve", Label::Key("sketch.command.finishRevolve"), |v, cx| v.sketch_extrude(true, cx), cx);
     let tools = [
@@ -1836,6 +2372,7 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         ("rectangle3", "tool.rectangle3", Tool::Rectangle3),
         ("circle2", "tool.circle2", Tool::Circle2),
         ("circle3", "tool.circle3", Tool::Circle3),
+        ("ellipse", "tool.ellipse", Tool::Ellipse),
         ("dimension", "tool.dimension", Tool::Dimension),
         ("trim", "tool.trim", Tool::Trim),
         ("offset", "tool.offset", Tool::Offset),
@@ -1913,12 +2450,28 @@ pub fn install(viewport: &Entity<Viewport>, cx: &mut App) {
 mod polish_tests;
 
 #[cfg(test)]
+#[path = "sketch_finger_tests.rs"]
+pub(super) mod finger_tests;
+
+#[cfg(test)]
+#[path = "sketch_point_pick_tests.rs"]
+mod point_pick_tests;
+
+#[cfg(test)]
 #[path = "sketch_pattern_tests.rs"]
 mod pattern_tests;
 
 #[cfg(test)]
 #[path = "sketch_typed_tests.rs"]
 mod typed_tests;
+
+#[cfg(test)]
+#[path = "sketch_infer_tests.rs"]
+mod infer_tests;
+
+#[cfg(test)]
+#[path = "sketch_pad_tests.rs"]
+mod pad_tests;
 
 #[cfg(test)]
 #[path = "sketch_text_tests.rs"]

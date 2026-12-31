@@ -59,10 +59,10 @@ pub struct Stats {
 }
 
 pub fn default_root() -> PathBuf {
-    let base = std::env::var_os("XDG_CACHE_HOME").filter(|d| !d.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
-        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default();
-        PathBuf::from(home).join(".cache")
-    });
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| crate::home_dir().join(".cache"));
     // Apart from the Python engine's `geom`: its SQLite eviction reclaims every blob
     // no row of its own references, which would be all of these.
     base.join("fundacad").join("engine-geom")
@@ -214,14 +214,27 @@ impl GeomStore {
 
     /// Upserts the record; an existing pin survives.
     pub fn save_checkpoint(&self, chain_key: &str, mut cp: Checkpoint) -> std::io::Result<()> {
-        let path = self.checkpoint_path(chain_key).ok_or_else(|| std::io::Error::other("not a cache key"))?;
         cp.bytes =
             cp.manifest.iter().filter_map(|e| fs::metadata(self.blob_path(&e.blob_key)).ok()).map(|m| m.len()).sum();
+        self.save_sized_checkpoint(chain_key, cp)
+    }
+
+    /// The caller already counted each blob as it was written.
+    pub(super) fn save_sized_checkpoint(&self, chain_key: &str, mut cp: Checkpoint) -> std::io::Result<()> {
+        let path = self.checkpoint_path(chain_key).ok_or_else(|| std::io::Error::other("not a cache key"))?;
         if let Some(old) = self.read_checkpoint(chain_key) {
             cp.pinned |= old.pinned;
         }
         let data = serde_json::to_vec(&cp).map_err(std::io::Error::other)?;
         self.atomic_write(&path, &data)
+    }
+
+    /// Writes the errors of a checkpoint anew, when there is one.
+    pub fn amend_errors(&self, chain_key: &str, errors: Value) {
+        if let Some(mut cp) = self.read_checkpoint(chain_key) {
+            cp.state["errors"] = errors;
+            let _ = self.save_checkpoint(chain_key, cp);
+        }
     }
 
     fn read_checkpoint(&self, chain_key: &str) -> Option<Checkpoint> {
@@ -238,20 +251,41 @@ impl GeomStore {
     /// The deepest restorable checkpoint among `chain_keys` (index i is the key after feature i). A record whose
     /// blobs went missing is removed and the walk goes on to a shallower one.
     pub fn find_checkpoint(&self, chain_keys: &[String]) -> Option<(String, Checkpoint)> {
+        self.find_while_active(chain_keys, || false)
+    }
+
+    pub(super) fn find_while_active(
+        &self,
+        chain_keys: &[String],
+        cancelled: impl Fn() -> bool,
+    ) -> Option<(String, Checkpoint)> {
         for key in chain_keys.iter().rev() {
+            if cancelled() {
+                return None;
+            }
             let Some(path) = self.checkpoint_path(key) else {
                 continue;
             };
             if !path.exists() {
                 continue;
             }
-            match self.read_checkpoint(key) {
-                Some(cp) if cp.manifest.iter().all(|e| self.has_blob(&e.blob_key)) => {
+            if let Some(cp) = self.read_checkpoint(key) {
+                let mut whole = true;
+                for entry in &cp.manifest {
+                    if cancelled() {
+                        return None;
+                    }
+                    if !self.has_blob(&entry.blob_key) {
+                        whole = false;
+                        break;
+                    }
+                }
+                if whole {
                     touch(&path);
                     return Some((key.clone(), cp));
                 }
-                _ => self.remove_checkpoint(key),
             }
+            self.remove_checkpoint(key);
         }
         None
     }
@@ -507,6 +541,8 @@ mod tests {
         let keys: Vec<String> = (20..24).map(key).collect();
         s.save_checkpoint(&keys[0], cp(0, vec![entry("body1", &key(10))], 5.0)).unwrap();
         s.save_checkpoint(&keys[2], cp(2, vec![entry("body1", &key(11))], 5.0)).unwrap();
+        let first = std::cell::Cell::new(true);
+        assert!(s.find_while_active(&keys[..3], || !first.replace(false)).is_none());
         assert_eq!(s.find_checkpoint(&keys).unwrap().1.feat_index, 2);
         fs::remove_file(s.blob_path(&key(11))).unwrap();
         assert_eq!(s.find_checkpoint(&keys).unwrap().1.feat_index, 0);

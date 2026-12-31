@@ -23,6 +23,13 @@ impl Workspace {
             Workspace::Render => "render",
         }
     }
+
+    pub fn other(self) -> Self {
+        match self {
+            Workspace::Model => Workspace::Render,
+            Workspace::Render => Workspace::Model,
+        }
+    }
 }
 
 /// renderPrefs.ts MAX_BRIGHTNESS and the slider's step; the minimum goes below FundaCAD 1's 0.4 so scene lights can

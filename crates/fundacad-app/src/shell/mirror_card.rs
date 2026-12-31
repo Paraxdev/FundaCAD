@@ -4,11 +4,12 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::pick_list::finger;
 use super::Shell;
 use crate::i18n::{self, tr};
 use crate::motion::{hover_bg, hover_wash, pop_in, Transition, Wash};
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, S_0, S_1, S_2, S_3, W_SEMIBOLD};
-use crate::ui::{chip, clear_button, remove_button, text};
+use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::ui::{chip, clear_button, compact, remove_button, text};
 
 impl Shell {
     pub(super) fn mirror_card(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -58,7 +59,7 @@ impl Shell {
         let hint = text(t, 10.).text_color(t.text_mute).child(i18n::t("mirror.panelHint"));
         let card = chip(t)
             .id("mirror-card")
-            .w(px(super::items::WIDTH))
+            .w(px(crate::ui::compact::card_w(super::layout::width(super::layout::Part::Items))))
             .flex_none()
             .p(px(S_3))
             .flex()
@@ -68,7 +69,7 @@ impl Shell {
             .child(head)
             .child(objects)
             .child(line)
-            .child(actions)
+            .when(!crate::ui::compact::on(), |d| d.child(actions))
             .child(hint);
         Some(pop_in("mirror-card-in", card).into_any_element())
     }
@@ -93,7 +94,7 @@ impl Shell {
         let clear = text(t, FS_MICRO)
             .id(ElementId::Name(format!("mirror-clear:{key}").into()))
             .px(px(S_2))
-            .py(px(S_0))
+            .map(finger)
             .rounded(px(FLOAT_CHIP_RADIUS))
             .squircle()
             .border_1()
@@ -129,7 +130,7 @@ impl Shell {
             let remove_id = ElementId::Name(format!("mirror-remove:{key}:{i}").into());
             let remove = div()
                 .id(remove_id.clone())
-                .size(px(20.))
+                .size(px(compact::press(20.)))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -205,7 +206,7 @@ pub(super) fn button(
         .id(id)
         .debug_selector(|| id.into())
         .flex_1()
-        .h(px(28.))
+        .h(px(compact::press(28.)))
         .px(px(S_2))
         .whitespace_nowrap()
         .flex()

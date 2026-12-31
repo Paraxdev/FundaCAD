@@ -73,13 +73,13 @@ fn an_own_file_skips_lines_it_may_not_set() {
     let c = Catalog::new("pl", Some(own));
     let status = c.status().unwrap();
     assert_eq!(status.lines, 1);
-    let reasons: Vec<_> = status.skipped.iter().map(|(k, r)| (k.as_str(), *r)).collect();
+    let reasons: Vec<_> = status.skipped.iter().map(|(k, r)| (k.as_str(), r.clone())).collect();
     assert_eq!(
         reasons,
         [
             ("command.save", SkipReason::Markup),
             ("command.undo", SkipReason::NotText),
-            ("command.redo", SkipReason::BadArgument),
+            ("command.redo", SkipReason::BadArgument("who".into())),
             ("export.done", SkipReason::Syntax),
             ("prefs.language.yours", SkipReason::Locked),
             ("nobody.knows", SkipReason::UnknownKey),
@@ -194,7 +194,7 @@ fn the_tool_and_viewport_lines_fill_their_arguments() {
     assert_eq!(tr!("sketch.status.dofLeft", n = 1), "1 degree of freedom left");
     assert_eq!(tr!("sketch.status.dofLeft", n = 4), "4 degrees of freedom left");
     assert_eq!(tr!("viewport.status.triangles", n = 1200), "1200 triangles");
-    assert_eq!(tr!("viewport.status.push", grip = "Top", mm = 2.5), "drag to push Top (2.5 mm)");
+    assert_eq!(tr!("viewport.status.push", grip = "Top", size = 2.5, unit = "mm"), "drag to push Top (2.5 mm)");
 }
 
 fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

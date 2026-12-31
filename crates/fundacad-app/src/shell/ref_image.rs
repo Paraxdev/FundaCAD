@@ -22,7 +22,7 @@ use crate::theme::{
     W_SEMIBOLD,
 };
 use crate::ui::controls::CHECK_R;
-use crate::ui::{chip, icon, text};
+use crate::ui::{chip, compact, icon, text};
 use crate::viewport::{Calibrating, Viewport};
 
 const FOLDER: &str = "refImages";
@@ -50,8 +50,8 @@ fn load(path: &Path, blob_dir: &Path) -> Result<Loaded, Refusal> {
     let mut bytes = Vec::new();
     file.by_ref().take(refimage::MAX_BYTES + 1).read_to_end(&mut bytes).map_err(|_| Refusal::Unreadable)?;
     let mime = refimage::check(&bytes)?;
-    let px = decode::size(&bytes)?;
-    let pixels = decode::pixels(&bytes)?;
+    let px = decode::photo_size(&bytes)?;
+    let pixels = decode::photo(&bytes, true, px)?;
     let hash = refimage::store_blob(blob_dir, &bytes)?;
     Ok(Loaded { hash, mime, px, pixels })
 }
@@ -214,7 +214,7 @@ impl Shell {
         let boxed = div()
             .flex_1()
             .min_w_0()
-            .h(px(26.))
+            .h(px(compact::press(26.)))
             .px(px(S_2))
             .flex()
             .items_center()
@@ -223,10 +223,10 @@ impl Shell {
             .squircle()
             .bg(t.field_bg)
             .border_1()
-            .border_color(t.line_strong)
+            .border_color(t.field_edge)
             .when(locked, |d| d.opacity(0.5))
             .children(input.map(|i| {
-                div().flex_1().min_w_0().child(
+                super::numpad::bind(div(), &i, super::numpad::kind(unit)).flex_1().min_w_0().child(
                     Input::new(&i)
                         .appearance(false)
                         .bordered(false)
@@ -397,7 +397,7 @@ impl Shell {
         let calibrate = self.ref_calibrate(t, &r, calibrating, cx);
         let card = chip(t)
             .id("ref-image-card")
-            .w(px(super::items::WIDTH))
+            .w(px(crate::ui::compact::card_w(super::layout::width(super::layout::Part::Items))))
             .flex_none()
             .p(px(S_3))
             .flex()
@@ -473,7 +473,7 @@ impl Shell {
         let folder = div()
             .id("ref-images-folder")
             .flex_none()
-            .h(px(ROW))
+            .h(px(compact::press(ROW)))
             .flex()
             .items_center()
             .gap(px(8.))
@@ -508,7 +508,7 @@ impl Shell {
         }
         let missing: Vec<bool> = {
             let v = self.viewport.read(cx);
-            list.iter().map(|r| v.ref_missing(&r.image)).collect()
+            list.iter().map(|r| v.ref_missing(r)).collect()
         };
         for (r, missing) in list.into_iter().zip(missing) {
             out.push(self.ref_image_row(t, r, missing, selected.as_deref(), cx));
@@ -579,7 +579,7 @@ impl Shell {
         let row = div()
             .id(SharedString::from(format!("ref-row-{}", r.id)))
             .flex_none()
-            .h(px(ROW))
+            .h(px(compact::press(ROW)))
             .flex()
             .items_center()
             .pl(px(crate::items::row_indent(1)))
@@ -627,7 +627,7 @@ fn ref_row(t: &Theme, label: String) -> Div {
         .flex()
         .items_center()
         .gap(px(6.))
-        .min_h(px(26.))
+        .min_h(px(compact::press(26.)))
         .child(text(t, FS_SMALL).w(px(72.)).flex_none().text_color(t.text_dim).child(label))
 }
 

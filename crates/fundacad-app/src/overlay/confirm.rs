@@ -2,12 +2,22 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
+use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::Overlay;
 use crate::motion::{hover_bg, Transition};
 use crate::theme::{Theme, FLOAT_RADIUS, FS_BODY, FS_MICRO, FS_TITLE, R_LG, S_1, S_2, S_3, S_5, W_MEDIUM};
-use crate::ui::tokens::{S_1_5, S_4, Z_MODAL};
-use crate::ui::{icon, text};
+use crate::ui::tokens::{DISABLED, S_1_5, S_4, Z_MODAL};
+use crate::ui::{compact, field, icon, text};
+
+actions!(confirm, [Dismiss]);
+
+const CONTEXT: &str = "Confirm";
+
+/// After gpui_kit::init, so it beats the text field's own escape.
+pub fn bind(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new("escape", Dismiss, Some("Confirm > Input"))]);
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChoiceKind {
@@ -56,6 +66,28 @@ pub struct Confirm {
     pub active: usize,
     pub held: bool,
     pub moot: Option<Moot>,
+    /// What the first choice takes, which waits for it to be filled in.
+    pub field: Option<Entry>,
+}
+
+pub struct Entry {
+    pub input: Entity<InputState>,
+    _enter: Subscription,
+}
+
+impl Entry {
+    pub fn new(input: Entity<InputState>, window: &mut Window, cx: &mut Context<Overlay>) -> Entry {
+        let enter = cx.subscribe_in(&input, window, |this, _, e: &InputEvent, window, cx| match e {
+            InputEvent::PressEnter { .. } => this.answer(Some(0), window, cx),
+            InputEvent::Change => cx.notify(),
+            _ => {}
+        });
+        Entry { input, _enter: enter }
+    }
+
+    fn empty(&self, cx: &App) -> bool {
+        self.input.read(cx).value().trim().is_empty()
+    }
 }
 
 /// When a question that waited no longer needs asking, and what it is answered with then.
@@ -68,7 +100,7 @@ pub struct Moot {
 impl Confirm {
     pub fn new(question: SharedString, choices: Vec<Choice>, tx: async_channel::Sender<Option<usize>>) -> Self {
         let active = first_active(&choices);
-        Self { question, choices, tx, active, held: false, moot: None }
+        Self { question, choices, tx, active, held: false, moot: None, field: None }
     }
 }
 
@@ -78,12 +110,24 @@ pub fn first_active(choices: &[Choice]) -> usize {
 
 impl Overlay {
     fn answer(&mut self, pick: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        let unfilled = self.confirm.as_ref().and_then(|c| c.field.as_ref()).is_some_and(|f| f.empty(cx));
+        if pick == Some(0) && unfilled {
+            return;
+        }
         if let Some(c) = self.confirm.take() {
             let _ = c.tx.try_send(pick);
             self.confirm = self.waiting.pop_front();
             self.release_keyboard(window, cx);
+            self.enter_field(window, cx);
             cx.notify();
             self.answer_moot(window, cx);
+        }
+    }
+
+    /// Puts the keyboard into the field of a question that has one.
+    pub(super) fn enter_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(f) = self.confirm.as_ref().and_then(|c| c.field.as_ref()) {
+            f.input.clone().update(cx, |s, cx| s.focus(window, cx));
         }
     }
 
@@ -97,6 +141,9 @@ impl Overlay {
     pub(super) fn confirm_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(c) = &mut self.confirm else { return };
         let n = c.choices.len().max(1);
+        if c.field.is_some() && !matches!(key, "escape" | "enter") {
+            return;
+        }
         match key {
             "escape" => return self.answer(None, window, cx),
             "enter" | "space" => {
@@ -113,9 +160,10 @@ impl Overlay {
     pub(super) fn render_confirm(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let c = self.confirm.as_ref()?;
         let mut row = div().flex().flex_wrap().gap(px(S_2)).mt(px(S_5));
+        let unfilled = c.field.as_ref().is_some_and(|f| f.empty(cx));
         for (i, choice) in c.choices.iter().enumerate() {
             row = row.child(
-                button(t, i, choice, i == c.active)
+                button(t, i, choice, (i == c.active, unfilled && i == 0))
                     .on_click(cx.listener(move |this, _, window, cx| this.answer(Some(i), window, cx))),
             );
         }
@@ -123,16 +171,24 @@ impl Overlay {
             .id("confirm")
             .occlude()
             .w(px(420.))
+            .when(compact::on(), |d| d.max_w_full().max_h_full().overflow_y_scroll())
             .p(px(S_5))
             .rounded(px(FLOAT_RADIUS))
             .squircle()
             .bg(t.panel)
             .shadow(t.float_shadow.clone())
+            .key_context(CONTEXT)
+            .on_action(cx.listener(|this, _: &Dismiss, window, cx| this.answer(None, window, cx)))
             .child(text(t, FS_TITLE).font_weight(W_MEDIUM).child(c.question.clone()))
+            .children(
+                c.field
+                    .as_ref()
+                    .map(|f| div().mt(px(S_3)).child(field::Field::new("confirm-field").input(f.input.clone()))),
+            )
             .child(row);
         #[cfg(test)]
         let card = card.debug_selector(|| "confirm-card".into());
-        let scrim = div()
+        let scrim = compact::scrim(div(), S_2)
             .id("confirm-scrim")
             .absolute()
             .inset_0()
@@ -147,7 +203,7 @@ impl Overlay {
 }
 
 /// `.btn` with `.ui-confirm-primary` or `.ui-confirm-danger`, its hint under the label.
-fn button(t: &Theme, i: usize, choice: &Choice, active: bool) -> Transition<Stateful<Div>> {
+fn button(t: &Theme, i: usize, choice: &Choice, (active, off): (bool, bool)) -> Transition<Stateful<Div>> {
     let (bg, fg, hover) = match choice.kind {
         ChoiceKind::Primary => (t.accent, t.bg, t.accent_hot),
         ChoiceKind::Danger => (t.error_tint, t.error, t.error_tint.alpha(1.5)),
@@ -159,6 +215,7 @@ fn button(t: &Theme, i: usize, choice: &Choice, active: bool) -> Transition<Stat
         .id(("choice", i))
         .flex_1()
         .max_w_full()
+        .when(compact::on(), |d| d.min_h(px(compact::TARGET)))
         .flex()
         .flex_col()
         .items_center()
@@ -172,7 +229,7 @@ fn button(t: &Theme, i: usize, choice: &Choice, active: bool) -> Transition<Stat
         .font_weight(W_MEDIUM)
         .border_1()
         .border_color(if active { ring } else { transparent_black() })
-        .cursor_pointer()
+        .map(|d| if off { d.opacity(DISABLED).cursor_default() } else { d.cursor_pointer() })
         .child(
             div()
                 .max_w_full()
@@ -182,7 +239,9 @@ fn button(t: &Theme, i: usize, choice: &Choice, active: bool) -> Transition<Stat
                 .children(choice.icon.map(|g| icon(g, S_4, fg)))
                 .child(div().min_w_0().child(choice.label.clone())),
         )
-        .when_some(choice.hint.clone(), |d, h| d.child(text(t, FS_MICRO).text_color(fg.opacity(0.8)).child(h)));
+        .when_some(choice.hint.clone(), |d, h| {
+            d.child(text(t, FS_MICRO).text_center().text_color(fg.opacity(0.8)).child(h))
+        });
     #[cfg(test)]
     let el = el.debug_selector(move || format!("confirm-choice-{i}"));
     hover_bg(("choice-bg", i), el, bg, hover)

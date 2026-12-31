@@ -1,0 +1,9 @@
+{
+  "version": 10,
+  "bodyNames": { "body1": "Base", "body2": "Peg" },
+  "features": [
+    { "id": "base", "type": "box", "name": "Base", "length": 40, "width": 30, "height": 20, "operation": "new" },
+    { "id": "peg", "type": "cylinder", "name": "Peg", "radius": 10, "height": 20, "operation": "new" },
+    { "id": "up", "type": "move", "name": "Lift peg", "dz": 12, "bodies": ["body2"] }
+  ]
+}

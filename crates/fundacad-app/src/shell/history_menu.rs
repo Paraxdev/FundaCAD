@@ -10,7 +10,7 @@ use crate::theme::{
     inner_radius, ActiveTheme as _, Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, S_1, S_2, S_3,
     S_4,
 };
-use crate::ui::{icon, text};
+use crate::ui::{compact, icon, text};
 
 /// `.ui-menu`, `padding: 5px`.
 const MENU_PAD: f32 = 5.;
@@ -18,7 +18,9 @@ const MENU_PAD: f32 = 5.;
 impl Shell {
     pub(super) fn history_menu(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.timeline.menu.as_ref()?;
-        let entries = super::timeline::menu(&self.timeline.doc, &menu.targets, |ty| crate::plugins::edits(cx, ty));
+        let lost = menu.targets.first().and_then(|id| self.viewport.read(cx).lost_reference(id)).map(|l| l.edge);
+        let entries =
+            super::timeline::menu(&self.timeline.doc, &menu.targets, |ty| crate::plugins::edits(cx, ty), lost);
         let key = SharedString::from(format!(
             "history-menu-in:{}:{}",
             f32::from(menu.at.x) as i32,
@@ -102,14 +104,14 @@ impl Render for DragRow {
             .flex()
             .items_center()
             .gap(px(10.))
-            .h(px(30.))
+            .h(px(compact::press(30.)))
             .px(px(S_2))
             .rounded(px(FLOAT_CHIP_RADIUS))
             .squircle()
             .bg(t.panel)
             .shadow(t.float_shadow.clone())
             .opacity(0.9)
-            .child(icon(self.glyph, 18., t.text))
+            .child(icon(self.glyph, crate::ui::tokens::STEP_ICON, t.text))
             .child(self.name.clone())
     }
 }

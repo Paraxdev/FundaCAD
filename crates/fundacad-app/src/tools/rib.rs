@@ -161,7 +161,7 @@ fn hollow_left(lines: &[Vec<DVec2>], own: usize) -> bool {
     }
 }
 
-fn middle(line: &[DVec2]) -> Option<(DVec2, DVec2)> {
+pub(super) fn middle(line: &[DVec2]) -> Option<(DVec2, DVec2)> {
     let mut left = line.windows(2).map(|w| w[0].distance(w[1])).sum::<f64>() / 2.0;
     for w in line.windows(2) {
         let long = w[0].distance(w[1]);

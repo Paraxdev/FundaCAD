@@ -9,21 +9,22 @@ mod fake;
 #[cfg(test)]
 #[path = "import_tests.rs"]
 mod import_tests;
-mod keystore;
+pub(super) mod keystore;
 mod sign;
 mod translate;
 mod url;
-mod web;
+pub(super) mod web;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use fundacad_client::transfer::import::{feature_ids, import_features, import_fields};
+use fundacad_client::transfer::import::{import_features, import_fields};
+use fundacad_client::Requests;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use serde_json::Value;
 
 use super::{Manifest, Native};
@@ -40,7 +41,7 @@ use client::{Client, Error, Keys, Transport, WebRequest, WebResponse};
 pub const ID: &str = "FundaCAD.Onshape";
 const MANIFEST: &str = include_str!("../../../../../plugins/FundaCAD.Onshape/manifest.json");
 
-pub const NATIVE: Native = Native { manifest: MANIFEST, install, settings: None };
+pub const NATIVE: Native = Native { manifest: MANIFEST, install, settings: None, reset: None };
 
 struct Ask {
     /// No keys are stored, or the person chose other ones.
@@ -65,6 +66,7 @@ struct Busy {
     /// The document it was started in, and that document's engine.
     opened: u64,
     engine: Weak<fundacad_client::Client>,
+    asked: Requests,
 }
 
 pub struct Onshape {
@@ -247,7 +249,7 @@ impl Onshape {
         let Some(busy) = self.busy.take_if(|b| b.opened != opened) else { return };
         busy.stop.store(true, Ordering::Relaxed);
         if let Some(engine) = busy.engine.upgrade() {
-            engine.cancel_requests();
+            engine.of(busy.asked).cancel();
         }
         overlay::toast(cx, Toast::info(t("import.stopped")));
         cx.notify();
@@ -274,11 +276,13 @@ impl Onshape {
             return;
         };
         let stop = Arc::new(AtomicBool::new(false));
+        let asked = Requests::default();
         self.busy = Some(Busy {
             label: t("onshape.busy.reading"),
             stop: stop.clone(),
             opened: vp.read(cx).opened(),
             engine: Arc::downgrade(&engine.client),
+            asked,
         });
         let engine = Arc::downgrade(&engine.client);
         cx.notify();
@@ -314,7 +318,7 @@ impl Onshape {
                         if s.load(Ordering::Relaxed) {
                             return None;
                         }
-                        Some(client.upgrade()?.request("import", import_fields(&file, "step", None)))
+                        Some(client.upgrade()?.of(asked).request("import", import_fields(&file, "step", None)))
                     })
                     .await;
                 web::remove_download(&downloads, &path);
@@ -398,23 +402,12 @@ fn add_import(
 ) -> Result<(), String> {
     let features = {
         let doc = vp.read(cx).doc().ok_or_else(|| t("field.problem.noDocument"))?;
-        import_features(reply, "step", source, &feature_ids(doc))
+        import_features(reply, "step", source, &crate::tools::taken_ids(doc))
     };
     if features.is_empty() {
         return Err(t("import.noGeometry"));
     }
-    vp.update(cx, |v, cx| {
-        v.edit(
-            move |d| {
-                let list = d.entry("features").or_insert_with(|| Value::Array(Vec::new()));
-                let list = list.as_array_mut().ok_or("the document's features are not a list")?;
-                list.extend(features.iter().cloned());
-                Ok(())
-            },
-            cx,
-        )
-    })
-    .map(|_| ())
+    vp.update(cx, |v, cx| v.add_imported(features, None, cx)).map(|_| ())
 }
 
 /// Preferences, Plugins: FundaCAD 1's KeysSection, the card that forgets the keys.
@@ -469,7 +462,7 @@ fn check(t: &Theme, on: bool) -> Div {
 
 impl Onshape {
     fn render_ask(&self, t_: &Theme, ask: &Ask, cx: &mut Context<Self>) -> Div {
-        let field = |s: &Entity<InputState>| Input::new(s).text_size(px(FS_SMALL)).flex_1();
+        let field = |s: &Entity<InputState>| crate::ui::field::boxed(t_, s).text_size(px(FS_SMALL)).flex_1();
         let mut body = div()
             .flex()
             .flex_col()

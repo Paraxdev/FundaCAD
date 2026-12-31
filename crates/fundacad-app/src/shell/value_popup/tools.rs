@@ -9,10 +9,11 @@ use serde_json::{json, Value};
 
 use super::blend;
 use crate::i18n::{self, tr};
+use crate::inspector::Row;
 use crate::selection::PickKind;
 use crate::tools::Target;
 
-/// A number the popup shows: the feature field, FC1's name tag, and an icon drawn in its place.
+/// A number the popup shows: the feature field, its name, and an icon drawn in its place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldSpec {
     pub field: &'static str,
@@ -20,17 +21,15 @@ pub struct FieldSpec {
     pub icon: Option<&'static str>,
 }
 
-/// FundaCAD 1 writes D and T as bare letters, the longer names are words of the catalog.
+/// A value's name, a key of the catalog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Label {
-    Letter(&'static str),
     Key(&'static str),
 }
 
 impl Label {
     pub fn text(self) -> String {
         match self {
-            Label::Letter(l) => l.to_string(),
             Label::Key(k) => i18n::t(k),
         }
     }
@@ -62,6 +61,8 @@ pub enum ChipSpec {
     Align,
     /// Text on Face's letter style, a press walks regular, bold, italic and both.
     Style,
+    /// A pipe's bore, on while it has a wall thickness.
+    Hollow,
     /// Split's side to keep, a press walks both, top and bottom.
     Keep,
 }
@@ -74,27 +75,41 @@ const ANGLE: Option<&str> = Some("angle");
 
 /// The popup of a feature type, None for a tool that keeps the docked card.
 pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
-    use Label::{Key, Letter};
+    use Label::Key;
     Some(match ty {
         "extrude" => (
-            const { &[f("distance", Letter("D"), None), f("taper", Key("field.angle"), ANGLE)] },
+            const { &[f("distance", Key("field.depth"), None), f("taper", Key("field.angle"), ANGLE)] },
             Some(ChipSpec::Symmetric),
         ),
-        "press-pull" => {
-            (const { &[f("distance", Letter("D"), None), f("taper", Key("field.angle"), ANGLE)] }, Some(ChipSpec::Mode))
-        }
-        "shell" => (const { &[f("thickness", Letter("T"), None)] }, None),
-        "offsetFace" => (const { &[f("distance", Letter("D"), None)] }, None),
-        "thicken" => (const { &[f("thickness", Letter("T"), None)] }, Some(ChipSpec::Symmetric)),
-        "rib" => (const { &[f("thickness", Letter("T"), None)] }, Some(ChipSpec::WallSide)),
-        // threadTool.ts: P and L, the hand beside them.
-        "thread" => (const { &[f("pitch", Letter("P"), None), f("length", Letter("L"), None)] }, Some(ChipSpec::Hand)),
+        "press-pull" => (
+            const { &[f("distance", Key("field.distance"), None), f("taper", Key("field.angle"), ANGLE)] },
+            Some(ChipSpec::Mode),
+        ),
+        "shell" => (const { &[f("thickness", Key("field.thickness"), None)] }, None),
+        "offsetFace" => (const { &[f("distance", Key("field.distance"), None)] }, None),
+        "thicken" => (const { &[f("thickness", Key("field.thickness"), None)] }, Some(ChipSpec::Symmetric)),
+        "rib" => (const { &[f("thickness", Key("field.thickness"), None)] }, Some(ChipSpec::WallSide)),
+        "pipe" => (const { &[f("diameter", Key("field.outerDiameter"), None)] }, Some(ChipSpec::Hollow)),
+        "thread" => (
+            const { &[f("pitch", Key("field.pitch"), None), f("length", Key("field.length"), None)] },
+            Some(ChipSpec::Hand),
+        ),
+        "emboss" => (
+            const {
+                &[
+                    f("depth", Key("field.depth"), None),
+                    f("scale", Key("tool.scale"), None),
+                    f("angle", Key("field.angle"), ANGLE),
+                ]
+            },
+            Some(ChipSpec::Engrave),
+        ),
         "textOnFace" => (
             const {
                 &[
                     f("text", Key("tool.text"), None),
                     f("height", Key("textTool.size"), None),
-                    f("depth", Letter("D"), None),
+                    f("depth", Key("field.depth"), None),
                     f("angle", Key("field.angle"), ANGLE),
                 ]
             },
@@ -107,8 +122,11 @@ pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
         "patternCircular" => {
             (const { &[f("angle", Key("field.angle"), None), f("count", Key("tool.pattern.copies"), None)] }, None)
         }
-        "fillet" => (const { &[f("radius", Letter("R"), None)] }, Some(ChipSpec::Profile)),
-        "chamfer" => (const { &[f("distance", Letter("D"), None)] }, None),
+        "patternPath" => {
+            (const { &[f("spacing", Key("field.spacing"), None), f("count", Key("tool.pattern.copies"), None)] }, None)
+        }
+        "fillet" => (const { &[f("radius", Key("field.radius"), None)] }, Some(ChipSpec::Profile)),
+        "chamfer" => (const { &[f("distance", Key("field.distance"), None)] }, None),
         // moveTool.ts: Move, Angle and Scale along the handle last grabbed, the Copy switch. Scale opens the same.
         "move" | "duplicate" => (
             const {
@@ -147,10 +165,36 @@ pub fn more_chips(ty: &str) -> &'static [ChipSpec] {
     match ty {
         "fillet" => &[ChipSpec::Continuity],
         "offsetFace" => &[ChipSpec::Total],
-        "rib" => &[ChipSpec::Flip],
+        "rib" | "emboss" => &[ChipSpec::Flip],
         "textOnFace" => &[ChipSpec::Align, ChipSpec::Style],
         _ => &[],
     }
+}
+
+/// Whether the settings card shows a row of a tool whose value popup is up. What the popup sets already is left out.
+pub fn beside(ty: &str, row: &Row) -> bool {
+    let Some((fields, chip)) = spec(ty) else { return true };
+    let valued = |field: &str| fields.iter().any(|f| f.field == field);
+    let chipped = |field: &str| {
+        chip.iter().chain(more_chips(ty)).any(|c| match c {
+            ChipSpec::Profile => field == "profile",
+            ChipSpec::Continuity => field == "continuity",
+            c => chip_press(*c, &json!({ "type": ty })).is_some_and(|(set, _)| set == field),
+        })
+    };
+    match row {
+        Row::Number(n) => !valued(&n.field) && !chipped(&n.field),
+        Row::Text { field, .. } => !valued(field),
+        Row::Toggle { field, .. } => !chipped(field),
+        // A chip walks more than two choices one press at a time, the card shows them all.
+        Row::Choice(c) => c.options.len() > 2 && c.field != "continuity" || !chipped(c.field),
+        _ => true,
+    }
+}
+
+/// Whether any of the rows can be changed. Notes and names alone do not make a card.
+pub fn changes(rows: &[Row]) -> bool {
+    rows.iter().any(|r| !matches!(r, Row::Readout(_) | Row::Note { .. } | Row::Repeats { .. }))
 }
 
 fn ty(f: &Value) -> &str {
@@ -160,7 +204,6 @@ fn ty(f: &Value) -> &str {
 /// pressPullTool.ts MODES, the order a press of the switch walks.
 const MODES: [&str; 5] = ["auto", "join", "cut", "new", "intersect"];
 const ALIGNS: [&str; 3] = ["left", "center", "right"];
-const STYLES: [&str; 4] = ["regular", "bold", "italic", "bolditalic"];
 const KEEPS: [&str; 3] = ["both", "top", "bottom"];
 
 fn after(f: &Value, key: &str, all: &[&'static str], absent: &str) -> &'static str {
@@ -221,11 +264,12 @@ pub fn chip_face(chip: ChipSpec, f: &Value) -> (String, bool) {
             let word = match style {
                 "bold" => i18n::t("textTool.bold"),
                 "italic" => i18n::t("textTool.italic"),
-                "bolditalic" => format!("{} {}", i18n::t("textTool.bold"), i18n::t("textTool.italic")),
+                "bolditalic" => i18n::t("textTool.boldItalic"),
                 _ => i18n::t("textTool.regular"),
             };
             (word, style != "regular")
         }
+        ChipSpec::Hollow => (i18n::t("field.hollow"), hollow(f)),
         ChipSpec::Keep => {
             let keep = f.get("keep").and_then(Value::as_str).unwrap_or("both");
             let word = match keep {
@@ -236,6 +280,10 @@ pub fn chip_face(chip: ChipSpec, f: &Value) -> (String, bool) {
             (i18n::t(word), keep != "both")
         }
     }
+}
+
+fn hollow(f: &Value) -> bool {
+    f.get("thickness").is_some_and(|v| !v.is_null())
 }
 
 /// The order a press of the side switch walks.
@@ -253,17 +301,29 @@ fn engraved(f: &Value) -> bool {
     f.get("operation").and_then(Value::as_str) == Some("cut")
 }
 
-/// What hovering the switch says, faceOffsetTool.ts totalToggle's title for Total.
-pub fn chip_tip(chip: ChipSpec, ty: &str) -> Option<String> {
+/// What hovering the switch says, faceOffsetTool.ts totalToggle's title for Total. A switch that walks options explains
+/// the one it is at.
+pub fn chip_tip(chip: ChipSpec, f: &Value) -> Option<String> {
+    let ty = ty(f);
+    let at = |field: &str, unset: &str| {
+        let value = f.get(field).and_then(Value::as_str).unwrap_or(unset);
+        crate::inspector::tips::option(ty, field, value).map(i18n::t)
+    };
     match chip {
+        ChipSpec::Mode => at("mode", "auto"),
+        ChipSpec::Hand => at("hand", "right"),
+        ChipSpec::Copy => Some(i18n::t("tool.move.copyTip")),
+        ChipSpec::Symmetric if ty == "thicken" => Some(i18n::t("tool.thicken.symmetricTip")),
         ChipSpec::Total => Some(i18n::t("field.total.tip")),
         ChipSpec::Symmetric if ty == "extrude" => Some(i18n::t("tool.extrude.symmetricTip")),
+        ChipSpec::Engrave if ty == "emboss" => Some(i18n::t("tool.emboss.engraveTip")),
+        ChipSpec::Flip if ty == "emboss" => Some(i18n::t("tool.emboss.flipTip")),
         ChipSpec::Engrave => Some(i18n::t("tool.textOnFace.engraveTip")),
-        ChipSpec::WallSide => Some(i18n::t("field.wallSide")),
+        ChipSpec::WallSide => at("side", WALL_SIDES[0]),
         ChipSpec::Flip => Some(i18n::t("tool.rib.flipTip")),
         ChipSpec::Align => Some(i18n::t("textTool.alignment")),
         ChipSpec::Style => Some(i18n::t("textTool.style")),
-        ChipSpec::Keep => Some(i18n::t("field.keep")),
+        ChipSpec::Keep => at("keep", "both"),
         _ => None,
     }
 }
@@ -320,7 +380,8 @@ pub fn chip_press(chip: ChipSpec, f: &Value) -> Option<(&'static str, Value)> {
         ChipSpec::Flip => ("flip", json!(!flipped(f))),
         ChipSpec::Engrave => ("operation", json!(if engraved(f) { "join" } else { "cut" })),
         ChipSpec::Align => ("align", json!(after(f, "align", &ALIGNS, "center"))),
-        ChipSpec::Style => ("style", json!(after(f, "style", &STYLES, "regular"))),
+        ChipSpec::Style => ("style", json!(after(f, "style", &crate::shell::text_fonts::STYLES, "regular"))),
+        ChipSpec::Hollow => ("hollow", json!(!hollow(f))),
         ChipSpec::Keep => ("keep", json!(after(f, "keep", &KEEPS, "both"))),
     })
 }
@@ -335,6 +396,10 @@ fn count(f: &Value, field: &str) -> usize {
 
 fn number(f: &Value, field: &str, absent: f64) -> String {
     crate::shell::history::format_value(f.get(field).and_then(Value::as_f64).unwrap_or(absent))
+}
+
+fn spacing(f: &Value) -> String {
+    crate::prefs::units::current().spell_length(f.get("spacing").and_then(Value::as_f64).unwrap_or(0.0))
 }
 
 fn axis_name(f: &Value) -> String {
@@ -352,16 +417,23 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
         ("press-pull", PickKind::Face) => i18n::t("tool.pressPull.pickFace"),
         ("draft", PickKind::Face) => i18n::t("tool.draft.pick"),
         ("thread", PickKind::Face) => i18n::t("tool.thread.pick"),
+        ("emboss", PickKind::Area) => i18n::t("tool.emboss.profile"),
+        ("emboss", PickKind::Face) => i18n::t("tool.emboss.pick"),
         ("textOnFace", PickKind::Face) => i18n::t("tool.textOnFace.pick"),
         ("shell", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "shell"),
         ("offsetFace", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "offsetFace"),
         ("thicken", PickKind::Face) => tr!("tool.offsetFace.pick", mode = "thicken"),
+        ("fillet" | "chamfer", PickKind::Edge) if crate::ui::touch_prompt() => i18n::t("tool.fillet.tapEdge"),
         ("fillet" | "chamfer", PickKind::Edge) => i18n::t("tool.fillet.pickEdgeEsc"),
         ("datumPlane", _) if f.get("offset").and_then(Value::as_f64).is_some_and(|o| o != 0.0) => {
             i18n::t("tool.datum.offsetFrom")
         }
         ("datumPlane", _) => i18n::t("tool.datum.planeFrom"),
-        ("split", _) => i18n::t("tool.split.cutBy"),
+        ("split", _) if arm.field == "cutters" => i18n::t("tool.split.cutWith"),
+        ("split", PickKind::Plane) => i18n::t("tool.split.cutBy"),
+        ("patternPath" | "pipe", PickKind::Edge) => {
+            tr!("tool.pattern.pickPath", touch = if crate::ui::touch_prompt() { "yes" } else { "no" })
+        }
         ("joint", _) if arm.field == "to" => i18n::t("tool.joint.pickTo"),
         ("joint", _) => i18n::t("tool.joint.pickMoving"),
         _ => return None,
@@ -427,6 +499,7 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
         }
         "move" | "duplicate" => tr!("tool.move.bodyIdle", resize = ty(f) == "move"),
         "rib" => i18n::t("tool.rib.prompt"),
+        "pipe" => i18n::t("tool.pipe.prompt"),
         "split" => tr!("tool.offsetFace.prompt", many = "no", n = 0, drag = "yes", q = "distance", sym = "none"),
         "joint" => i18n::t("tool.joint.prompt"),
         "mechanism" => match crate::tools::mechanism::drive_of(f)?.0 {
@@ -434,16 +507,19 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
             _ => i18n::t("tool.mechanism.turn"),
         },
         "thread" => return crate::tools::thread::prompt(f),
+        "emboss" => i18n::t("tool.emboss.prompt"),
         "textOnFace" => {
             let text = f.get("text").and_then(Value::as_str).unwrap_or_default().trim();
             tr!("tool.textOnFace.typePrompt", mode = if engraved(f) { "engrave" } else { "emboss" }, text = text)
         }
         "datumPlane" => i18n::t("tool.datumPose.prompt"),
-        "draft" => tr!("tool.draft.prompt", many = many, n = faces, max = 60, axis = axis_name(f), cycle = "yes"),
+        "draft" => {
+            let cycle = if crate::ui::fingers() { "no" } else { "yes" };
+            tr!("tool.draft.prompt", many = many, n = faces, max = 60, axis = axis_name(f), cycle = cycle)
+        }
         "patternLinear" => {
             let n = f.get("count").and_then(Value::as_f64).unwrap_or(1.0).round() as i64;
-            let value = format!("{} mm", number(f, "spacing", 0.0));
-            let body = tr!("tool.pattern.linear", n = n, value = value, axis = axis_name(f));
+            let body = tr!("tool.pattern.linear", n = n, value = spacing(f), axis = axis_name(f));
             tr!("tool.pattern.promptLinear", lead = "no", sources = "", body = body, keys = "single")
         }
         "patternCircular" => {
@@ -469,6 +545,12 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
             ];
             i18n::t_with("tool.pattern.promptCircular", &args)
         }
+        "patternPath" => {
+            let n = f.get("count").and_then(Value::as_f64).unwrap_or(1.0).round() as i64;
+            let spread = if f.as_object().is_some_and(crate::tools::along::stepped) { "distance" } else { "even" };
+            tr!("tool.pattern.promptPath", n = n, spread = spread, value = spacing(f))
+        }
+        "fillet" | "chamfer" if crate::ui::touch_prompt() => i18n::t("tool.fillet.tapValue"),
         kind @ ("fillet" | "chamfer") => {
             let profile = blend::prompt_profile(f);
             let args: [(&str, i18n::Arg); 7] = [

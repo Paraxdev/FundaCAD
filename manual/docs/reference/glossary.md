@@ -76,7 +76,9 @@ Hover over an underlined word anywhere in the manual to see its meaning from thi
 
 **Mirror.** A copy of a body reflected across a plane.
 
-**Pattern.** Repeated copies in a line, a grid or around an axis.
+**Pattern.** Repeated copies in a line, a grid, around an axis or along a path.
+
+**Pipe.** A round bar or tube along a path.
 
 **Press/Pull.** Moving a face in or out.
 

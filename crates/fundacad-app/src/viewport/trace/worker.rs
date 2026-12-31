@@ -10,8 +10,11 @@ use super::feed;
 use super::prefs::{TracePrefs, TracerPref};
 use super::start::{self, Fail, Made, Make, Start, Step};
 use super::state::{FIRST_SAMPLE_TIMEOUT_MS, IDLE_DISPOSE_MS};
+use super::ways::{self, Bad, Card, Failed, Verdict, Ways};
 use crate::viewport::lights::Flags;
 use crate::viewport::material::Finish;
+use crate::viewport::near::Grid;
+use crate::viewport::relief::Raised;
 use crate::viewport::scene::Body;
 use fundacad_core::qos;
 use fundacad_tracer::{
@@ -24,6 +27,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const TRACE_BUDGET: Duration = Duration::from_millis(12);
+/// Once a view has rested, this much tracing between two gaps, so the GPU idles less. The slices stay short, commands
+/// are only read between them.
+const RESTED_RUN: Duration = Duration::from_millis(40);
+const RESTED_AFTER: Duration = Duration::from_millis(400);
 /// While the view keeps changing each frame is one short slice, so the picture follows the camera a frame sooner.
 const MOVING_BUDGET: Duration = Duration::from_millis(4);
 /// A view change this recent counts as moving.
@@ -76,8 +83,28 @@ impl Denoising {
     }
 }
 
+#[derive(Clone, Default)]
+pub struct Dressed {
+    pub body: Arc<Body>,
+    /// What its material's Displacement made of it, traced in its place.
+    pub raised: Option<Arc<Raised>>,
+    pub near: Option<Arc<Grid>>,
+    pub finish: Option<Finish>,
+    pub flags: Flags,
+    pub faces: feed::Faces,
+    /// How far it stands from its place.
+    pub at: glam::Vec3,
+    pub printed: bool,
+}
+
+impl Dressed {
+    fn traced(&self) -> &Body {
+        self.raised.as_ref().map_or(&self.body, |r| &r.body.source)
+    }
+}
+
 pub enum Cmd {
-    Bodies(Vec<(Arc<Body>, Option<Finish>, Flags, feed::Faces)>),
+    Bodies(Vec<Dressed>),
     Camera(Camera),
     Look(Look),
     Room(feed::Lighting),
@@ -126,7 +153,7 @@ pub struct Status {
     /// The largest buffer the tracer binds, 0 before one was made.
     pub buffer_limit: u64,
     /// The tracer's `Tracer::kernels`, none before it opened.
-    pub kernels: [bool; fundacad_tracer::KERNELS],
+    pub kernels: Vec<bool>,
 }
 
 #[derive(Default)]
@@ -210,12 +237,28 @@ pub(crate) fn create(limit: Duration) -> Result<Tracer, Refusal> {
     })?
 }
 
+static FAILED: Failed = Failed::new();
+
+fn avoid_rays(key: &str) -> bool {
+    ways::avoids_rays(&FAILED, crate::settings::user_dir(), &super::checked::full_key(key))
+}
+
+impl Card for Tracer {
+    fn uses_rays(&self) -> bool {
+        self.path() == fundacad_tracer::Path::RayQuery
+    }
+
+    fn key(&self) -> String {
+        super::checked::key(self)
+    }
+}
+
 fn make(cpu: bool) -> Result<Tracer, Refusal> {
     let mode = std::env::var("FUNDACAD_TRACER").unwrap_or_default();
     if mode == "off" {
         return Err(Refusal::Device("the native tracer is off (FUNDACAD_TRACER=off)".into()));
     }
-    Tracer::new(TracerOptions { software: mode == "software", cpu, ..Default::default() })
+    Tracer::new(TracerOptions { software: mode == "software", cpu, avoid_rays: Some(avoid_rays), ..Default::default() })
 }
 
 /// An attempt of `Start`. WARP compiles the kernels for minutes at their first dispatch, so a software tracer comes
@@ -225,31 +268,55 @@ fn make_ready(cpu: bool) -> Result<Tracer, Fail> {
     if t.on_cpu() {
         log::info!("tracer: the kernels compile on {}", t.adapter());
         warm(&mut t)?;
-        self_check(&mut t).map_err(|why| Fail::Refused(Refusal::SelfCheck(why)))?;
+        self_check(&mut t).map_err(cpu_failed)?;
     }
     Ok(t)
 }
 
+/// A check that never got to a picture says nothing about the drawing, so it can be tried again.
+fn cpu_failed(bad: Bad) -> Fail {
+    match bad {
+        Bad::Drew(why) => Fail::Refused(Refusal::SelfCheck(why)),
+        Bad::Stopped(why) => Fail::WarmUp(why),
+    }
+}
+
+fn gpu_failed(bad: Bad) -> Fail {
+    Fail::Refused(match bad {
+        Bad::Drew(why) => Refusal::SelfCheck(why),
+        Bad::Stopped(why) => Refusal::Device(why),
+    })
+}
+
 fn warm(t: &mut Tracer) -> Result<(), Fail> {
-    let took = t.warm_up(CPU_WARM_LIMIT).map_err(|e| {
-        let minutes = CPU_WARM_LIMIT.as_secs() / 60;
-        Fail::WarmUp(format!("the software adapter did not compile the kernels within {minutes} minutes, {e}"))
-    })?;
+    let started = Instant::now();
+    let took = t.warm_up(CPU_WARM_LIMIT).map_err(|e| Fail::WarmUp(not_warm(&e, started.elapsed(), CPU_WARM_LIMIT)))?;
     log::info!("tracer: the software adapter compiled its kernels in {:.0} s", took.as_secs_f64());
     Ok(())
 }
 
+/// Why the kernels are not ready: the wait ran out, or the adapter failed with `e` before that.
+fn not_warm(e: &str, took: Duration, limit: Duration) -> String {
+    if took >= limit {
+        format!("the software adapter did not compile the kernels within {} minutes", limit.as_secs() / 60)
+    } else {
+        format!("the software adapter could not compile the kernels, {e}")
+    }
+}
+
 /// Traced on `t` itself, which needs no second device. A software tracer's pass is remembered for its adapter,
 /// driver, kernels and this build.
-fn self_check(t: &mut Tracer) -> Result<(), String> {
+fn self_check(t: &mut Tracer) -> Result<(), Bad> {
     let remembered = t.on_cpu().then(|| super::checked::key(t));
     if remembered.as_deref().is_some_and(super::checked::passed) {
         log::info!("tracer: the self check passed before on {}", t.adapter());
         return Ok(());
     }
-    let c = t.self_check_here()?;
+    let c = t.self_check_here().map_err(Bad::Stopped)?;
     if !c.passed {
-        return Err(format!("the self check drew {:.1} off where {:.1} is allowed", c.diff, c.threshold));
+        log::warn!("tracer: self check on {} ({:?}) drew {}", t.adapter(), t.path(), c.report());
+        let why = format!("the self check drew {:.1} off where {:.1} is allowed", c.diff, c.threshold);
+        return Err(Bad::Drew(why));
     }
     if let Some(key) = &remembered {
         super::checked::remember(key);
@@ -258,7 +325,7 @@ fn self_check(t: &mut Tracer) -> Result<(), String> {
 }
 
 struct Wanted {
-    bodies: Vec<(Arc<Body>, Option<Finish>, Flags, feed::Faces)>,
+    bodies: Vec<Dressed>,
     camera: Option<Camera>,
     look: Option<Look>,
     room: feed::Lighting,
@@ -278,6 +345,8 @@ struct Loop {
     running: bool,
     /// The time this restart has traced for, against the time limit.
     spent: Duration,
+    /// Traced since the last gap.
+    run: Duration,
     /// A command came since the last slice, so a settled picture is resolved again.
     poked: bool,
     mark: u64,
@@ -285,6 +354,8 @@ struct Loop {
     off_since: Option<Instant>,
     trace_since: Option<Instant>,
     checked: bool,
+    ways: Ways,
+    check: fn(&mut Tracer) -> Result<(), Bad>,
     /// `tracer` or `spare` came ready from the software adapter, its self check passed.
     from_cpu: bool,
     start: Start<Tracer>,
@@ -326,6 +397,11 @@ struct Taking {
 /// Whether `spent` used up a limit of `seconds`, 0 for none.
 pub fn out_of_time(spent: Duration, seconds: u32) -> bool {
     seconds > 0 && spent >= Duration::from_secs(seconds.into())
+}
+
+/// Whether the GPU gets its gap after `run` of tracing without one.
+fn gap_due(resting: bool, run: Duration) -> bool {
+    !resting || run >= RESTED_RUN
 }
 
 /// A view out of time ends at the samples it has. Note: the tracer drops a finished picture once its cap goes above
@@ -431,6 +507,7 @@ impl Loop {
                 size: (0, 0),
             },
             spent: Duration::ZERO,
+            run: Duration::ZERO,
             running: false,
             poked: false,
             mark: 0,
@@ -438,6 +515,8 @@ impl Loop {
             off_since: None,
             trace_since: None,
             checked: false,
+            ways: Ways::new(&FAILED, crate::settings::user_dir()),
+            check: self_check,
             from_cpu: false,
             start: Start::new(make, start::Limits { late: LATE_AFTER, stand_in: STAND_IN_AFTER }),
             quiet: true,
@@ -505,7 +584,7 @@ impl Loop {
                 }
             }
             Cmd::Look(l) => {
-                self.wanted.look = Some(l);
+                self.wanted.look = Some(l.clone());
                 if let Some(t) = t {
                     t.set_look(l);
                 }
@@ -573,6 +652,7 @@ impl Loop {
             }
             Cmd::Picture(r) => {
                 self.picture = None;
+                self.end_picture();
                 self.picture_wanted = Some(r);
             }
             Cmd::CancelPicture(id) => self.drop_picture(id),
@@ -622,11 +702,19 @@ impl Loop {
     fn made(&mut self, mut t: Tracer, made: Made) {
         if self.tracer.is_some() || self.spare.is_some() {
             // The stand in goes only once the GPU draws right.
-            if let Err(why) = self_check(&mut t) {
-                log::warn!("tracer: self check failed on the GPU, {why}, staying on the CPU");
-                self.gpu_fails += 1;
-                self.use_cpu = true;
-                return;
+            match self.ways.judge(&mut t, self.check) {
+                Verdict::Good => {}
+                Verdict::Again(why) => {
+                    log::warn!("tracer: {why} with the GPU's ray queries, trying the own BVH on it");
+                    drop(t);
+                    return self.start.begin_behind(Instant::now());
+                }
+                Verdict::Bad(bad) => {
+                    log::warn!("tracer: self check failed on the GPU, {}, staying on the CPU", bad.text());
+                    self.gpu_fails += 1;
+                    self.use_cpu = true;
+                    return;
+                }
             }
             self.checked = true;
         }
@@ -662,7 +750,8 @@ impl Loop {
 
     fn step(&mut self) {
         // The view keeps tracing between the picture's slices, so it is not frozen while a long picture runs.
-        if self.step_picture() && !self.running {
+        // Past an edit held back for the picture it would trace the scene before it.
+        if self.step_picture() && (!self.running || self.deferred) {
             return;
         }
         if !self.running {
@@ -732,7 +821,10 @@ impl Loop {
             started += built;
             self.trace_since = Some(started);
         }
-        self.spent += took.saturating_sub(built) + SLICE_GAP;
+        self.run += took;
+        let resting = !moving && self.picture.is_none() && started.elapsed() >= RESTED_AFTER;
+        let gap = gap_due(resting, self.run);
+        self.spent += took.saturating_sub(built) + if gap { SLICE_GAP } else { Duration::ZERO };
         if let Some(p) = self.prof.as_mut() {
             p.advanced(took);
             p.tick((w, h));
@@ -770,9 +862,10 @@ impl Loop {
             s.denoiser = by.or(s.denoiser);
             s.denoise_error = error;
             s.denoising = denoising;
-            s.kernels = kernels;
+            s.kernels = kernels.to_vec();
         });
-        if self.busy() {
+        if gap && self.busy() {
+            self.run = Duration::ZERO;
             std::thread::sleep(SLICE_GAP);
         }
     }
@@ -805,6 +898,7 @@ impl Loop {
     fn drop_picture(&mut self, id: u64) {
         if self.picture_wanted.is_some_and(|r| r.id == id) {
             self.picture_wanted = None;
+            self.end_picture();
         }
         if self.picture.as_ref().is_some_and(|p| p.id == id) {
             self.picture = None;
@@ -828,7 +922,11 @@ impl Loop {
     /// Steps a Save picture by one slice, true while one runs.
     fn step_picture(&mut self) -> bool {
         use super::picture::{stall_slices, stalled_after, Phase, Shot};
-        if let Some(r) = self.picture_wanted.take().filter(|r| !self.cancelled(r.id)) {
+        if let Some(r) = self.picture_wanted.take() {
+            if self.cancelled(r.id) {
+                self.end_picture();
+                return false;
+            }
             if self.tracer.is_none() && !self.open() {
                 if self.start.waiting() {
                     self.picture_wanted = Some(r);
@@ -842,7 +940,7 @@ impl Loop {
             let l = r.limits;
             match t.begin_picture(r.width, r.height, l.sample_cap, l.denoise.quality()) {
                 Ok(mut p) => {
-                    let look = feed::traced_look(self.wanted.look.unwrap_or_default(), &l);
+                    let look = feed::traced_look(self.wanted.look.clone().unwrap_or_default(), &l);
                     p.configure(look, l.tuning(), l.sampling());
                     self.publish_picture(r.id, Phase::Tracing { samples: 0, total: p.total() });
                     self.picture = Some(Taking {
@@ -922,7 +1020,7 @@ impl Loop {
 
     /// A fresh tracer given everything wanted so far, after the session's self check. False while one is made.
     fn open(&mut self) -> bool {
-        self.status(|s| s.kernels = Default::default());
+        self.status(|s| s.kernels.clear());
         let Some(mut t) = self.spare.take() else {
             if !self.start.waiting() {
                 self.start.begin(if self.use_cpu { TracerPref::Cpu } else { self.pref });
@@ -930,9 +1028,17 @@ impl Loop {
             return false;
         };
         if !self.from_cpu && !self.checked {
-            if let Err(why) = self_check(&mut t) {
-                self.failed_check(why);
-                return false;
+            match self.ways.judge(&mut t, self.check) {
+                Verdict::Good => {}
+                Verdict::Again(why) => {
+                    log::warn!("tracer: {why} with the GPU's ray queries, trying the own BVH on it");
+                    self.start.begin(self.pref);
+                    return false;
+                }
+                Verdict::Bad(bad) => {
+                    self.failed_check(bad);
+                    return false;
+                }
             }
             self.checked = true;
         }
@@ -947,12 +1053,12 @@ impl Loop {
         if let Some(c) = w.camera {
             t.set_camera(c);
         }
-        if let Some(l) = w.look {
-            t.set_look(l);
+        if let Some(l) = &w.look {
+            t.set_look(l.clone());
         }
         send_bodies(&mut t, &w.bodies);
         self.status(|s| {
-            s.kernels = t.kernels();
+            s.kernels = t.kernels().to_vec();
             s.fault = None;
             s.denoiser = Some(fundacad_tracer::denoise::active_for(w.denoise.tuning.engine));
         });
@@ -964,8 +1070,8 @@ impl Loop {
     }
 
     /// Under Auto a GPU that fails its self check gives way to the CPU.
-    fn failed_check(&mut self, why: String) {
-        let f = Fail::Refused(Refusal::SelfCheck(why));
+    fn failed_check(&mut self, bad: Bad) {
+        let f = gpu_failed(bad);
         if self.pref != TracerPref::Auto {
             return self.refuse(f);
         }
@@ -1003,20 +1109,27 @@ impl Loop {
     }
 }
 
-fn send_bodies(t: &mut Tracer, bodies: &[(Arc<Body>, Option<Finish>, Flags, feed::Faces)]) {
-    let own = bodies.iter().filter_map(|b| b.1.as_ref());
-    let programs = own.chain(bodies.iter().flat_map(|b| b.3.iter().map(|f| &f.1))).map(|f| f.graph.used());
+fn send_bodies(t: &mut Tracer, bodies: &[Dressed]) {
+    let own = bodies.iter().filter_map(|b| b.finish.as_ref());
+    let programs = own.chain(bodies.iter().flat_map(|b| b.faces.iter().map(|f| &f.1))).map(|f| f.graph.used());
     t.set_pictures(&crate::viewport::pictures::atlas(programs));
-    let missing =
-        t.set_bodies(bodies.iter().map(|(b, f, r, faces)| feed::body_desc(b, f.as_ref(), *r, faces)).collect());
+    let desc = |b: &Dressed| {
+        let near = b.near.as_ref().map(|g| g.rows.clone());
+        let mut desc = feed::body_desc(b.traced(), b.finish.as_ref(), b.flags, &b.faces);
+        if b.printed {
+            feed::print(&mut desc.materials, b.finish.is_some());
+        }
+        fundacad_tracer::BodyDesc { near, matrix: glam::Mat4::from_translation(b.at).to_cols_array(), ..desc }
+    };
+    let missing = t.set_bodies(bodies.iter().map(desc).collect());
     if missing.is_empty() {
         return;
     }
-    let by_key: HashMap<String, (&Arc<Body>, &feed::Faces)> =
-        bodies.iter().map(|(b, _, _, faces)| (feed::mesh_key(b, faces), (b, faces))).collect();
+    let by_key: HashMap<String, &Dressed> = bodies.iter().map(|b| (feed::mesh_key(b.traced(), &b.faces), b)).collect();
     for key in missing {
-        if let Some((b, faces)) = by_key.get(&key) {
-            t.add_mesh(&key, feed::mesh_of(b, faces));
+        if let Some(b) = by_key.get(&key) {
+            let relief = b.raised.as_ref().map(|r| r.relief());
+            t.add_mesh(&key, fundacad_tracer::Mesh { relief, ..feed::mesh_of(b.traced(), &b.faces) });
         }
     }
 }

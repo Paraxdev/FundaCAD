@@ -11,6 +11,8 @@ use faer::sparse::linalg::cholesky::{factorize_symbolic_cholesky, SymmetricOrder
 use faer::sparse::{SparseColMatRef, SymbolicSparseColMatRef};
 use faer::{Conj, MatMut, Par, Side};
 
+use super::elastic::Law;
+pub use super::elastic::{Material, Orthotropic};
 #[cfg(test)]
 use super::SurfaceMesh;
 use super::TetMesh;
@@ -31,13 +33,6 @@ const GAUSS: [[f64; 4]; 4] = [
     [GAUSS_B, GAUSS_B, GAUSS_A, GAUSS_B],
     [GAUSS_B, GAUSS_B, GAUSS_B, GAUSS_A],
 ];
-
-/// An isotropic linear elastic material: Young's modulus in MPa and Poisson's ratio.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Material {
-    pub e: f64,
-    pub nu: f64,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LoadKind {
@@ -298,11 +293,7 @@ pub enum SolveError {
 impl fmt::Display for SolveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SolveError::InvalidMaterial(m) => write!(
-                f,
-                "the material needs a Young's modulus above 0 and a Poisson's ratio between -1 and 0.5, got E = {} MPa and nu = {}",
-                m.e, m.nu
-            ),
+            SolveError::InvalidMaterial(m) => m.fmt(f),
             SolveError::InvalidMesh(why) => write!(f, "the volume mesh is not usable, {why}"),
             SolveError::NoFixedFaces => {
                 write!(f, "no face is fixed, fix at least one face so the body is held")
@@ -521,7 +512,7 @@ pub fn memory_limit_under(cap: u64) -> u64 {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn available_memory() -> Option<u64> {
     let info = std::fs::read_to_string("/proc/meminfo").ok()?;
     let line = info.lines().find(|l| l.starts_with("MemAvailable:"))?;
@@ -529,7 +520,7 @@ fn available_memory() -> Option<u64> {
     Some(kb * 1024)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 fn available_memory() -> Option<u64> {
     None
 }
@@ -540,10 +531,7 @@ fn solve_within(
     long: &mut dyn FnMut(&mut dyn FnMut()),
     limit: u64,
 ) -> Result<Solution, SolveError> {
-    let m = p.material;
-    if !(m.e.is_finite() && m.e > 0.0 && m.nu.is_finite() && m.nu > -1.0 && m.nu < 0.5) {
-        return Err(SolveError::InvalidMaterial(m));
-    }
+    let law = p.material.law().ok_or(SolveError::InvalidMaterial(p.material))?;
     let mesh = p.mesh;
     check_mesh(mesh)?;
 
@@ -615,7 +603,7 @@ fn solve_within(
         return Err(SolveError::Cancelled);
     }
 
-    let fields = analyse(&q, &geo, lame(m), &prescribed, &holds, &f_ext, tick, long, limit)?;
+    let fields = analyse(&q, &geo, &law, &prescribed, &holds, &f_ext, tick, long, limit)?;
     let reactions = share_reactions(&holds, &fields.residual, supports.len());
     finish(q, fields, reactions, weight, missing_fixed)
 }
@@ -1406,13 +1394,6 @@ fn loads(q: &Quadratic, mesh: &TetMesh, loads: &[Load]) -> Vec<V3> {
     f
 }
 
-/// Lamé's constants (lambda, mu) of the material.
-fn lame(m: Material) -> (f64, f64) {
-    let mu = m.e / (2.0 * (1.0 + m.nu));
-    let lambda = m.e * m.nu / ((1.0 + m.nu) * (1.0 - 2.0 * m.nu));
-    (lambda, mu)
-}
-
 /// An element's barycentric coordinate gradients (constant, the edges are straight) and volume.
 #[derive(Debug, Clone, Copy)]
 struct Geometry {
@@ -1448,9 +1429,27 @@ fn shape_gradients(g: &[V3; 4], l: [f64; 4]) -> [V3; 10] {
 
 type Ke = [[f64; 30]; 30];
 
-fn stiffness(geo: &Geometry, (lambda, mu): (f64, f64)) -> Box<Ke> {
+fn stiffness(geo: &Geometry, law: &Law) -> Box<Ke> {
     let mut k = Box::new([[0.0; 30]; 30]);
     let w = geo.volume / 4.0;
+    let (lambda, mu) = match law {
+        Law::Lame(l) => *l,
+        Law::Full(full) => {
+            for l in GAUSS {
+                let d = shape_gradients(&geo.grad, l);
+                for a in 0..10 {
+                    for b in 0..10 {
+                        for (i, row) in full.couple(d[a], d[b], w).iter().enumerate() {
+                            for j in 0..3 {
+                                k[3 * a + i][3 * b + j] += row[j];
+                            }
+                        }
+                    }
+                }
+            }
+            return k;
+        }
+    };
     for l in GAUSS {
         let d = shape_gradients(&geo.grad, l);
         for a in 0..10 {
@@ -1472,7 +1471,7 @@ fn stiffness(geo: &Geometry, (lambda, mu): (f64, f64)) -> Box<Ke> {
 }
 
 /// Stress [xx, yy, zz, xy, yz, zx] from shape gradients `d` and element displacements `u`.
-fn stress_at(d: &[V3; 10], u: &[V3; 10], (lambda, mu): (f64, f64)) -> [f64; 6] {
+fn stress_at(d: &[V3; 10], u: &[V3; 10], law: &Law) -> [f64; 6] {
     // Displacement gradient h[i][j] = du_j / dx_i.
     let mut h = [[0.0; 3]; 3];
     for a in 0..10 {
@@ -1482,6 +1481,10 @@ fn stress_at(d: &[V3; 10], u: &[V3; 10], (lambda, mu): (f64, f64)) -> [f64; 6] {
             }
         }
     }
+    let (lambda, mu) = match law {
+        Law::Lame(l) => *l,
+        Law::Full(full) => return full.stress(&h),
+    };
     let tr = h[0][0] + h[1][1] + h[2][2];
     [
         lambda * tr + 2.0 * mu * h[0][0],
@@ -1517,7 +1520,7 @@ struct Fields {
 fn analyse(
     q: &Quadratic,
     geo: &[Geometry],
-    lame: (f64, f64),
+    law: &Law,
     prescribed: &[Option<V3>],
     holds: &Holds,
     f_ext: &[V3],
@@ -1617,7 +1620,7 @@ fn analyse(
         if e % TICK_EVERY == 0 && !tick() {
             return Err(SolveError::Cancelled);
         }
-        let k = stiffness(&geo[e], lame);
+        let k = stiffness(&geo[e], law);
         for (p, &a) in t.iter().enumerate() {
             let fa = free[a as usize];
             if fa == FIXED {
@@ -1743,7 +1746,7 @@ fn analyse(
             return Err(SolveError::Cancelled);
         }
         let u: [V3; 10] = t.map(|n| displacement[n as usize]);
-        let k = stiffness(&geo[e], lame);
+        let k = stiffness(&geo[e], law);
         for (p, &a) in t.iter().enumerate() {
             for i in 0..3 {
                 let row = &k[3 * p + i];
@@ -1758,7 +1761,7 @@ fn analyse(
         for c in 0..4 {
             let mut l = [0.0; 4];
             l[c] = 1.0;
-            let s = stress_at(&shape_gradients(&geo[e].grad, l), &u, lame);
+            let s = stress_at(&shape_gradients(&geo[e].grad, l), &u, law);
             let n = t[c] as usize;
             for k in 0..6 {
                 sum[n][k] += s[k];
@@ -1779,7 +1782,7 @@ fn analyse(
             let sum: f64 = (0..4)
                 .map(|c| {
                     let n = &stress[t[c] as usize];
-                    complementary(&[0, 1, 2, 3, 4, 5].map(|k| n[k] - corner[c][k]), lame)
+                    complementary(&[0, 1, 2, 3, 4, 5].map(|k| n[k] - corner[c][k]), law)
                 })
                 .sum();
             (geo[e].volume / 4.0 * sum).max(0.0).sqrt()
@@ -1824,8 +1827,12 @@ fn analyse(
     })
 }
 
-/// d : C^-1 : d for a stress d in [xx, yy, zz, xy, yz, zx], from Lame's constants.
-fn complementary(d: &[f64; 6], (lambda, mu): (f64, f64)) -> f64 {
+/// d : C^-1 : d for a stress d in [xx, yy, zz, xy, yz, zx].
+fn complementary(d: &[f64; 6], law: &Law) -> f64 {
+    let (lambda, mu) = match law {
+        Law::Lame(l) => *l,
+        Law::Full(full) => return full.complementary(d),
+    };
     let trace = d[0] + d[1] + d[2];
     let squares = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] + 2.0 * (d[3] * d[3] + d[4] * d[4] + d[5] * d[5]);
     (squares - lambda / (3.0 * lambda + 2.0 * mu) * trace * trace) / (2.0 * mu)
@@ -2223,7 +2230,7 @@ mod tests {
         true
     }
 
-    const STEEL: Material = Material { e: 210_000.0, nu: 0.3 };
+    const STEEL: Material = Material::Isotropic { e: 210_000.0, nu: 0.3 };
 
     #[test]
     fn patch_test_reproduces_constant_strain() {
@@ -2243,11 +2250,11 @@ mod tests {
         }
         let interior = prescribed.iter().filter(|p| p.is_none()).count();
         assert!(interior > 50);
-        let mat = Material { e: 3500.0, nu: 0.36 };
+        let mat = Material::Isotropic { e: 3500.0, nu: 0.36 };
         let f = analyse(
             &q,
             &geo,
-            lame(mat),
+            &mat.law().unwrap(),
             &prescribed,
             &Holds::default(),
             &vec![[0.0; 3]; q.nodes.len()],
@@ -2260,7 +2267,7 @@ mod tests {
         for (n, u) in f.displacement.iter().enumerate() {
             err_u = err_u.max(norm(sub(*u, exact(q.nodes[n]))));
         }
-        let (l, mu) = lame(mat);
+        let (l, mu) = super::super::elastic::lame(3500.0, 0.36);
         let eps = |i: usize, j: usize| 0.5 * (a[i][j] + a[j][i]);
         let tr = eps(0, 0) + eps(1, 1) + eps(2, 2);
         let want = [
@@ -2322,7 +2329,7 @@ mod tests {
                 mesh: &m,
                 supports: vec![],
                 body_force: None,
-                material: Material { e: 1e-300, nu: 0.3 },
+                material: Material::Isotropic { e: 1e-300, nu: 0.3 },
                 fixed: vec![0],
                 loads: vec![Load { faces: vec![1], kind: LoadKind::Force([1e300, 0.0, 0.0]) }],
             },
@@ -2337,7 +2344,7 @@ mod tests {
                 mesh: &m,
                 supports: vec![],
                 body_force: None,
-                material: Material { e: 1000.0, nu: 0.5 },
+                material: Material::Isotropic { e: 1000.0, nu: 0.5 },
                 fixed: vec![0],
                 loads: vec![],
             },
@@ -2574,17 +2581,22 @@ mod tests {
 
     #[test]
     fn the_complementary_energy_is_the_hand_value_for_tension_shear_and_pressure() {
-        let m = Material { e: 3500.0, nu: 0.3 };
-        let l = lame(m);
-        let bulk = m.e / (3.0 * (1.0 - 2.0 * m.nu));
-        let shear = m.e / (2.0 * (1.0 + m.nu));
+        let (e, nu) = (3500.0, 0.3);
+        let bulk = e / (3.0 * (1.0 - 2.0 * nu));
+        let shear = e / (2.0 * (1.0 + nu));
         let close = |a: f64, b: f64| (a - b).abs() < 1e-12 * b.abs();
         // Tension along a slanted axis n: d = 7.3 n n.
         let n = [0.36, -0.48, 0.8];
         let t = [n[0] * n[0], n[1] * n[1], n[2] * n[2], n[0] * n[1], n[1] * n[2], n[2] * n[0]].map(|v| 7.3 * v);
-        assert!(close(complementary(&t, l), 7.3 * 7.3 / m.e));
-        assert!(close(complementary(&[0.0, 0.0, 0.0, 0.0, -2.9, 0.0], l), 2.9 * 2.9 / shear));
-        assert!(close(complementary(&[-4.1, -4.1, -4.1, 0.0, 0.0, 0.0], l), 4.1 * 4.1 / bulk));
-        assert_eq!(complementary(&[0.0; 6], l), 0.0);
+        for m in [Material::Isotropic { e, nu }, Material::layered(e, nu, 1.0, n)] {
+            let l = &m.law().unwrap();
+            assert!(close(complementary(&t, l), 7.3 * 7.3 / e));
+            assert!(close(complementary(&[0.0, 0.0, 0.0, 0.0, -2.9, 0.0], l), 2.9 * 2.9 / shear));
+            assert!(close(complementary(&[-4.1, -4.1, -4.1, 0.0, 0.0, 0.0], l), 4.1 * 4.1 / bulk));
+            assert_eq!(complementary(&[0.0; 6], l), 0.0);
+        }
+        // Across layers half as stiff the same pull takes twice the work.
+        let split = Material::layered(e, nu, 0.5, n).law().unwrap();
+        assert!(close(complementary(&t, &split), 2.0 * 7.3 * 7.3 / e));
     }
 }

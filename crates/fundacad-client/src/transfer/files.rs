@@ -7,9 +7,12 @@ pub const LEGACY_DOC_EXTS: [&str; 2] = ["neocad", "sindri"];
 /// `json` too: a pre-v5 document is plain JSON and some are still called that.
 pub const DOC_EXTS: [&str; 6] = [DOC_EXT, "fundacad", BINARY_DOC_EXT, "neocad", "sindri", "json"];
 
-pub const IMPORT_EXTS: [&str; 27] = [
+/// Materials to add to a document's library.
+pub const MATERIAL_EXT: &str = "fmat";
+
+pub const IMPORT_EXTS: [&str; 28] = [
     "stl", "3mf", "step", "stp", "stpz", "gz", "xbf", "iges", "igs", "brep", "fcstd", "3dm", "ifc", "dxf", "obj",
-    "ply", "off", "amf", "glb", "gltf", "wrl", "wrz", "x3d", "x3dz", "fbx", "3ds", "svg",
+    "ply", "off", "amf", "glb", "gltf", "wrl", "wrz", "x3d", "x3dz", "fbx", "3ds", "svg", "blend",
 ];
 
 pub fn is_document_ext(ext: &str) -> bool {
@@ -49,6 +52,7 @@ pub fn import_format(path: &str) -> &'static str {
         "x3d" | "x3dz" => "x3d",
         "fbx" => "fbx",
         "3ds" => "3ds",
+        "blend" => "blend",
         _ => "step",
     }
 }
@@ -58,6 +62,7 @@ pub enum DropAction {
     Open,
     Import,
     Environment,
+    Materials,
     Reject,
 }
 
@@ -73,6 +78,8 @@ pub fn route_dropped_name(name: &str) -> DropAction {
         DropAction::Import
     } else if ext == "hdr" || ext == "exr" {
         DropAction::Environment
+    } else if ext == MATERIAL_EXT {
+        DropAction::Materials
     } else {
         DropAction::Reject
     }
@@ -86,17 +93,27 @@ pub struct DropPlan<T> {
     pub imports: Vec<T>,
     /// The last one lights the viewport.
     pub environments: Vec<T>,
+    /// Added to the library of the document open after the drop.
+    pub materials: Vec<T>,
     /// Further documents, only one can be open at a time.
     pub skipped: Vec<T>,
     pub rejected: Vec<T>,
 }
 
 pub fn plan_drop<T>(items: impl IntoIterator<Item = T>, name_of: impl Fn(&T) -> &str) -> DropPlan<T> {
-    let mut plan = DropPlan { open: None, imports: vec![], environments: vec![], skipped: vec![], rejected: vec![] };
+    let mut plan = DropPlan {
+        open: None,
+        imports: vec![],
+        environments: vec![],
+        materials: vec![],
+        skipped: vec![],
+        rejected: vec![],
+    };
     for item in items {
         match route_dropped_name(name_of(&item)) {
             DropAction::Import => plan.imports.push(item),
             DropAction::Environment => plan.environments.push(item),
+            DropAction::Materials => plan.materials.push(item),
             DropAction::Reject => plan.rejected.push(item),
             DropAction::Open if plan.open.is_none() => plan.open = Some(item),
             DropAction::Open => plan.skipped.push(item),

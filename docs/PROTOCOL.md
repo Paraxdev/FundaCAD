@@ -203,8 +203,9 @@ Reply `result` is one of:
 - **Stalled worker**, one operation ran past the stall timeout (60 s of no build
   progress): the engine returns
   `{ "error": { "message": "one operation stalled for over N s, the geometry kernel was restarted; progress up to the last checkpoint is kept" } }`
-  and abandons the job thread, which keeps its wedged call and never takes another
-  job, while a fresh thread takes the queue. Ops with a bounded cost keep a wall clock
+  and then ends itself with exit code 75 when another process started it and starts it again (the app's worker, the
+  app's live engine and the one a private MCP session starts). An engine on `--ws` that nobody owns abandons the job
+  thread instead, which keeps its wedged call and never takes another job, while a fresh thread takes the queue. Ops with a bounded cost keep a wall clock
   instead (25 s, 180 s for `generateShape`) and answer
   `{ "error": { "message": "operation timed out, geometry too complex or degenerate" } }`.
 - **Crashed worker**: `{ "error": { "message": "the geometry kernel crashed on this operation" } }`.
@@ -269,25 +270,41 @@ full send, never a delta:
 Reply shape is identical to `rebuild`'s built/fatal cases above (protocol v2, no
 resync case since this is always a full send). Streams the same progress frames.
 
+### `blendFit`
+
+A rebuild asked for with `"draft": true` refuses a fillet or chamfer that does not fit without searching for the
+size that would: its error carries `"searching": true`, with no `code` and no advice on the size where the search
+decides them, and the result `"draft": true`. The same rebuild without `draft` does the search, and this op does it
+for a document that is no longer the open one:
+
+```jsonc
+{ "op": "blendFit", "id": "...", "document": { /* CadDocument */ }, "feature": "<feature id>" }
+```
+
+Reply: `{ "refusal": { /* as in featureErrors */ } }`, or `{}` when the feature builds. A cancel stops the search.
+
 ### `export`
 
 Rebuilds (from the warm in-worker cache, not a cold rebuild) and writes one file.
 
 ```jsonc
 { "op": "export", "id": "...", "document": { /* CadDocument */ },
-  "format": "step" | "stl" | "3mf" | "glb",
+  "format": "step" | "stl" | "3mf" | "glb" | "obj",
   "path": "/abs/path/out.step", "body": "<bodyId>", "separate": false,
-  "palette": [ { "color": "#rrggbb" }, ... ],    // optional, GLB per-body color slots
-  "bodyColors": { "<bodyId>": 0 },               // optional, body id -> palette index, GLB only
+  "palette": [ { "color": "#rrggbb" }, ... ],    // optional, GLB and OBJ per-body color slots
+  "bodyColors": { "<bodyId>": 0 },               // optional, body id -> palette index
   "mesh": { "surfaceDeviation": 0.02, "normalDeviation": 17.2,
             "maxEdgeLength": 0, "unit": "mm", "binary": true } }   // optional
 ```
 
 `body` (export just one body) and `separate` (write every live body to its own file, in
 a NEW SIBLING FOLDER named after `path`'s own stem, not `<base>-<name>.<ext>`) are
-optional. `palette`/`bodyColors` matter only for `glb`: a body absent from
+optional. `palette`/`bodyColors` matter only for `glb` and `obj`, and there only for
+a body that wears no material of the document (`bodyMaterial`, `faceMaterials`): one absent from
 `bodyColors`, or given an out-of-range index, falls back to palette slot `0` if one
-exists, else no color override. `mesh` fields are each independently clamped rather
+exists, else no color override. A material brings its color, metalness, roughness, emission and
+the pictures laid by the mesh's own texture coordinates. `obj` writes an `.mtl` file and the
+pictures next to `path`, replacing files of those names only when `path` itself exists already. `mesh` fields are each independently clamped rather
 than rejected: `surfaceDeviation` mm in `[1e-4, 10]` (default `0.02`, the largest gap
 between the body and a facet), `normalDeviation` degrees in `[0.5, 90]` (default about
 `17.2`, i.e. `0.3` rad, the largest angle between neighboring facets), `maxEdgeLength`
@@ -394,6 +411,29 @@ Reply:
 - `faces` is sorted and a number past the last face is left out, since a number can go
   stale when the document changes. A `faces` that is not a list of whole numbers, a missing
   `body` or an unknown one is an `error`, and so is an empty document, which has no body.
+
+### `bodyOutline`
+
+The bodies drawn flat, hidden lines apart, for a technical drawing.
+
+```jsonc
+{ "op": "bodyOutline", "id": "...", "document": { /* CadDocument */ },
+  "views": [{ "from": [0, -1, 0], "up": [0, 0, 1] }],  // 1 to 24, the side looked from and what is up
+  "bodies": ["body1"],      // optional, default every body
+  "hidden": true,           // optional
+  "tolerance": 0.05 }       // optional, for curves that are no line, circle or arc
+
+{ "id": "...", "ok": true, "views": [{
+    "visible": [["line", 0, 0, 40, 0], ["circle", 10, 10, 4]],
+    "smooth": [["arc", 0, 0, 5, 0, 1.5708]],  // center, radius, start and sweep in radians, counterclockwise
+    "hidden": [["poly", 0, 0, 1, 2, 2, 3]],
+    "centers": [[10, 10, 4]], "axes": [[10, -1, 10, 21]],
+    "bounds": [0, 0, 40, 20], "exact": true }],
+  "bodies": ["body1"], "errors": [] }
+```
+
+Coordinates are model millimeters, y up, the model's origin at 0, 0. `exact` is false when a body has too many faces
+for the exact projection.
 
 ### `interference`
 
@@ -531,7 +571,9 @@ same request gives the same answer every time.
     { "faces": [ /* ... */ ], "pressure": 0.5 },                  // MPa, pushing into the faces
     { "spots": [ { "at": [12, 0, 3.5], "radius": 4 } ], "force": [0, 0, -50] }  // no face of its own
   ],
-  "material": "PLA",     // optional, default PLA; a preset or {"E", "nu", "yield", "density", "name"}
+  "material": "PLA",     // optional, default PLA; a preset or {"E", "nu", "yield", "ultimate", "elongation", "density", "name"}
+  "made": "printed",     // optional, "printed" | "resin" | "molded" | "metal"
+  "layers": [0, 0, 1],   // optional, the direction a printed part's layers stack in
   "size": 1.5,           // optional, starting element size in mm
   "maxElements": 30000,  // optional, default 30000, at most 80000, a ceiling for every pass
   "refine": "standard",  // optional, "off" | "standard" (default) | "fine"
@@ -583,14 +625,22 @@ same request gives the same answer every time.
   minus its outward normal), since the volume mesh rounds sharp edges over within
   about one element; on a curved face it follows the surface, scaled to the face's
   tessellated area. A face with curved edges reads a fraction of a percent small.
-- Material presets, names case-insensitive (E and yield in MPa): `PLA` (3500, 0.36,
-  50), `PETG` (2100, 0.38, 50), `ABS` (2200, 0.35, 40), `ASA` (2200, 0.35, 45),
-  `PA12 nylon` (also `PA12`, `nylon`; 1700, 0.40, 45), `PC` (2400, 0.37, 60),
-  `aluminum 6061-T6` (also `aluminum`, `aluminium`, `aluminium 6061-T6`; 69000, 0.33, 275) and
-  `steel S235` (also `steel`; 210000, 0.30, 235). Their densities in g/cm3: PLA 1.24,
-  PETG 1.27, ABS 1.04, ASA 1.07, PA12 nylon 1.01, PC 1.20, aluminum 2.70, steel 7.85.
-  A custom material needs `E` and `nu`; without `yield` the reply's `safetyFactor` is
-  null, and without `density` there is no gravity.
+- Material presets, names case-insensitive, are the table in
+  `crates/fundacad-core/src/stress_materials.rs`, each with the ways it is made, its
+  figures, the share of its strength and stiffness it keeps across printed layers, and
+  the source of them. A custom material needs `E` and `nu`; `yield` is judged before
+  `ultimate`, without either the reply's `safetyFactor` is null, and without `density`
+  there is no gravity. `elongation` is the elongation at break in %.
+- `made` must fit a preset, and is refused with the presets that do. Only a printed part
+  takes `layers`, which alone means `"made": "printed"`. With it the material is
+  transversely isotropic about that direction, softer and weaker across the layers. Without
+  `made` and `layers` a study is solved and judged as before either existed.
+- The part is judged for each way it can give, and the one nearest its margin is the answer.
+  `yield`: the peak von Mises stress against the strength, margin 1.5. `snap`, in place of
+  `yield` for a material with an `elongation` under 10: the larger of the von Mises stress
+  and the largest pull against the strength, margin 2. `split`, with `layers`: the pull
+  across the layers and the shear along them, `sqrt(p^2 + 3 s^2)` with pressing taken as no
+  pull, against the strength across the layers, margin 2.
 - `refine`: every mode first solves the mesh `off` solves. `standard` then estimates the
   stress error of each element, splits the elements where it is high and solves once more,
   within `maxElements` and about twice the first solve's time, unless the stress gaps of
@@ -634,7 +684,11 @@ Reply:
             "stop": "passes" },
   "maxVonMises": { "value": 31.2, "at": [x,y,z], "face": 4 },   // face null when the peak is inside
   "maxDisplacement": { "value": 0.84, "at": [x,y,z], "vector": [dx,dy,dz] },
-  "safetyFactor": 1.6,                 // yield / peak von Mises
+  "made": "printed",                   // only when the request or the material says
+  "layers": { "normal": [0, 0, 1], "strength": 0.63, "stiffness": 0.94 },  // only with `layers`
+  "safetyFactor": 1.6,                 // strength / stress of `failure`
+  "failure": { "mode": "split", "at": [x,y,z], "face": 4, "stress": 19.7, "strength": 31.5, "needs": 2 },
+                                      // mode "yield" | "snap" | "split"; null when nothing is judged
   "applied": [0, 0, -20.1], "reaction": [0, 0, 20.1],   // N; they balance
   "weight": [0, 0, -0.1],             // N, gravity's pull, part of `applied`; null without
   "reactions": [[0, 0, 12], [0, 0, 8.1]],   // N, one per support: `fixed` (when given),
@@ -654,7 +708,7 @@ Reply:
   `unrefinable` (nothing left to split); older engines omit it.
 - `maxVonMises.face` is the face index (the `i` of `inspect`, the mesh `faceIds`) the
   peak lies on: of the boundary triangles touching it, the face with the most area.
-- `safetyFactor` is null when the material has no `yield` or nothing is stressed.
+- `safetyFactor` is null when the material has no strength or nothing is stressed.
 - `material.density` is null when the material has none.
 - `reactions` splits the reaction among the supports: a node two supports share gives
   each the part along the directions it holds, or all of it to a fixed one.
@@ -879,6 +933,8 @@ Reply:
   "color": "#rrggbb",          // omitted, not null, when the file carries no color
   "nodes": [ { "name": "...", "parent": 0, "color": "#rrggbb" }, ... ],  // STEP assemblies only
   "parts": [ { "node": 0, "faces": 12, "faceColors": "<packed>", "color": "#rrggbb" }, ... ],  // STEP assemblies only
+  "materials": [ { "name": "Oak", "color": "#rrggbb", "metalness": 0, "roughness": 0.5, "pictures": [ { "slot": "baseColor", "image": "<blob hash>" }, ... ] }, ... ],  // mesh files with materials
+  "worn": [ [0, 1, null], ... ],  // per body, the index in materials of each face
   "notes": [ "Housing 4: 5 faces did not close into a solid and stay a surface, 4 open edges" ]  // omitted when there is nothing to say
 }
 ```
@@ -907,6 +963,12 @@ stays as the file has it and the note says how many edges are off, how far, and 
 they were not redrawn, because a section or a mesh can gap there. Redrawing one solid
 stops after 10 s and a whole read after 30 s, the rest stays as the file has it, and a
 cancel stops it like any other step of the read.
+`materials` and `worn` come from glTF, OBJ and .blend files. The app adds them to the document's
+material library and to `bodyMaterial` or `faceMaterials`, an engine host that does not
+want them leaves them out. A picture is read only from inside the file or from a file in the
+same folder or below it. The texture coordinates stay with the mesh itself, a mesh whose
+materials lay pictures by them comes in as a reference mesh.
+
 `notes` says each of these in a sentence led by the body's
 name, what did not close first. The app stores them on the feature, and every
 rebuild repeats them as `importNote` diagnostics. A product that already holds a solid is not sewn, and
@@ -927,9 +989,9 @@ mend gets no note and keeps the build's warning. A document whose blob is
 already stored keeps it as it is, inside out or not: a face selector saved against it
 carries the normal it had, and the build keeps reporting it as `insideOut`.
 
-The engine peeks the file's own reported triangle count and refuse past 150,000 for
-STL/3MF, and past the same count once parsed for OBJ, before building any B-rep. GLB
-import additionally refuses a file whose glTF keeps geometry in a buffer other than the
+A mesh becomes an editable solid up to 150,000 triangles. Above that, and below it where the
+mesh is too curved for that many flat faces, it comes in as a reference mesh with `scan: true`
+and a note that says so, up to 10 million triangles. GLB import additionally refuses a file whose glTF keeps geometry in a buffer other than the
 embedded one ("this glTF keeps its geometry in an external buffer, only a
 self-contained .glb imports"): the engine's hand-written GLB reader only ever looks at
 the embedded BIN chunk. STL/3MF/OBJ import has no OCCT reader
@@ -1008,9 +1070,10 @@ No request fields beyond the envelope.
 { "op": "listFonts", "id": "..." }
 ```
 
-Reply: `{ "families": [...] }`, a sorted, deduplicated list of font family names, never
-file paths or style variants. Never errors to the caller: an unreadable font, or a
-machine with nothing usable, just answers `{ "families": [] }`. The engine reads it from
+Reply: `{ "families": [...], "styles": { "<family>": ["regular", "bold", "italic", "bolditalic"] } }`,
+a sorted, deduplicated list of font family names, never file paths, and for each the styles
+it has a face of its own for. Never errors to the caller: an unreadable font, or a
+machine with nothing usable, just answers no families. The engine reads it from
 `fontdb`'s own system font discovery, not OCCT's `Font_FontMgr` (`docs/ENGINE.md`
 section 2.3).
 
@@ -1142,9 +1205,10 @@ that started meanwhile). Omitting `target` cancels whatever this connection has 
 A cancel only ever reaches the connection's own requests: another client's job on the
 same engine is never stopped by it. A `target` still waiting in the queue is withdrawn
 and answered `{ "ok": false, "cancelled": true, ... }` at once, before the ack.
-The engine cannot interrupt a running kernel call any other way, so a cancel not
+Booleans, defeaturing and meshing stop inside the kernel call. The engine cannot
+interrupt the others, such as a blend or a sweep, so a cancel not
 honored within a grace period makes the app's supervisor kill and respawn the worker
-process (an engine on `--ws`, which nothing supervises, abandons its job thread instead); the operation it
+process (an engine on `--ws` times this itself and ends as for a stalled worker above); the operation it
 was running then answers `{ "ok": false, "cancelled": true, ... }` rather than the
 generic "the geometry kernel crashed on this operation" reply, so the caller can tell a
 deliberate cancel apart from a real crash.

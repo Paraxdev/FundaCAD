@@ -25,6 +25,9 @@ mod wit {
     wasmtime::component::bindgen!({ world: "app", path: "wit" });
 }
 
+use crate::plugins::calls::{export, net, programs, Call, What};
+use crate::plugins::ledger::{self, lock, Word};
+
 pub use wit::fundacad::app::types::{Event, Failure, Reply, UiEvent};
 use wit::App as World;
 
@@ -56,6 +59,13 @@ const MAX_LABEL: usize = 256;
 /// Shapes one call may ask for, each a round trip to the engine.
 pub const MAX_INSERTS: usize = 8;
 pub const MAX_MENUS: usize = 8;
+/// Outlines, writes to the document and files one call may ask for.
+pub const MAX_ASKED: usize = 4;
+pub const MAX_DOC_DATA: usize = 1 << 20;
+pub const MAX_FILE: usize = 64 << 20;
+/// Bytes of replies kept for the plugin to take, the oldest dropped first.
+const MAX_KEPT: usize = 2 * net::MAX_ANSWER;
+const MAX_CANCELS: usize = 16;
 
 /// What the plugin may read of the open document. The app's side answers from the document as it stands.
 pub trait Broker: Send {
@@ -63,6 +73,13 @@ pub trait Broker: Send {
     fn param_get(&mut self, name: &str) -> Result<String, String>;
     fn selection_get(&mut self) -> Result<String, String>;
     fn selection_placement(&mut self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn doc_info(&mut self) -> Result<String, String> {
+        Err("no document is open".into())
+    }
+    /// The JSON plugin `id` keeps in the document.
+    fn doc_data(&mut self, _id: &str) -> Result<Option<String>, String> {
         Ok(None)
     }
     /// The feature type of the tool running in the view, None inside when none runs, None when this broker cannot
@@ -114,6 +131,33 @@ pub struct Outbox {
     pub tool_edit: Option<serde_json::Map<String, serde_json::Value>>,
     /// The value popup asked for, None inside to close it.
     pub popup: Option<Option<crate::plugins::view_hook::Popup>>,
+    /// bodyOutline requests, by the id their reply carries.
+    pub outlines: Vec<(u64, serde_json::Map<String, serde_json::Value>)>,
+    /// What the document keeps for the plugin from now on, and the undo step's label key.
+    pub data: Option<(Option<serde_json::Value>, String)>,
+    /// The last sheet.open or sheet.close of the call that counts, as `panel`.
+    pub sheet: Option<(String, bool)>,
+    pub saves: Vec<Save>,
+    /// What leaves the app, by the person's word.
+    pub calls: Vec<Call>,
+    pub cancels: Vec<u64>,
+}
+
+/// A file.save the app asks the person about once the call returns.
+#[derive(Debug, PartialEq)]
+pub struct Save {
+    pub request: u64,
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
+/// A file name to offer in the save dialog: one segment with an extension, nothing the system reads as a path.
+pub fn file_name_ok(name: &str) -> bool {
+    name.len() <= 200
+        && !name.starts_with('.')
+        && !name.ends_with(['.', ' '])
+        && name.split_once('.').is_some_and(|(stem, _)| !stem.trim().is_empty() && !device_name(name))
+        && !name.chars().any(|c| c.is_control() || r#"/\:*?"<>|"#.contains(c))
 }
 
 /// A notify: the message key, the values its {name} places take, and whether it reports a failure.
@@ -156,6 +200,9 @@ pub struct Setup {
     pub broker: Box<dyn Broker>,
     /// The manifest's shapeGenerators, the only ones shape.insert runs.
     pub generators: BTreeSet<String>,
+    /// The manifest's hosts, the only ones a request over https reaches.
+    pub hosts: Vec<String>,
+    pub ledger: ledger::Shared,
 }
 
 /// StoreLimits caps each memory, this also caps the sum of all of them.
@@ -211,6 +258,8 @@ pub struct State {
     view_types: BTreeSet<String>,
     /// Inside a view event, where the plugin's tool runs by the event's own word.
     in_view: bool,
+    /// What came with replies, until the plugin takes it.
+    kept: BTreeMap<u64, Vec<u8>>,
 }
 
 impl WasiView for State {
@@ -359,6 +408,15 @@ impl wit::fundacad::app::host::Host for State {
     }
 
     fn tool_start(&mut self, feature_type: String) -> Result<(), Failure> {
+        if feature_type == crate::tools::thread::standard::COMMAND
+            && super::manifest::same_id(&self.setup.id, "FundaCAD.Screws")
+        {
+            for grant in ["document.read", "document.write"] {
+                if !self.has(grant) {
+                    return Err(refused(grant));
+                }
+            }
+        }
         if feature_type.len() > 64 || self.out.tools.len() >= MAX_OUT {
             return Err(Failure::Failed("too many or too long tool requests in one call".into()));
         }
@@ -543,6 +601,198 @@ impl wit::fundacad::app::host::Host for State {
         Ok(())
     }
 
+    fn body_outline(&mut self, request: String) -> Result<u64, Failure> {
+        for grant in ["document.read", "geometry.build"] {
+            if !self.has(grant) {
+                return Err(refused(grant));
+            }
+        }
+        if request.len() > MAX_SHAPE_PARAMS || self.out.outlines.len() >= MAX_ASKED {
+            return Err(Failure::Failed("too many or too long outline requests in one call".into()));
+        }
+        let Ok(serde_json::Value::Object(mut fields)) = serde_json::from_str(&request) else {
+            return Err(Failure::Failed("the outline request is not a JSON object".into()));
+        };
+        fields.retain(|k, _| matches!(k.as_str(), "views" | "bodies" | "hidden"));
+        let id = self.next_id();
+        self.out.outlines.push((id, fields));
+        Ok(id)
+    }
+
+    fn doc_data_get(&mut self) -> Result<Option<String>, Failure> {
+        if !self.has("document.read") {
+            return Err(refused("document.read"));
+        }
+        self.setup.broker.doc_data(&self.setup.id).map_err(Failure::Failed)
+    }
+
+    fn doc_data_set(&mut self, value: Option<String>, label: String) -> Result<(), Failure> {
+        if !self.has("document.write") {
+            return Err(refused("document.write"));
+        }
+        if value.as_ref().is_some_and(|v| v.len() > MAX_DOC_DATA) || label.len() > MAX_LABEL {
+            return Err(Failure::Failed("a plugin keeps at most 1 MB in a document".into()));
+        }
+        let value = value.map(|v| serde_json::from_str(&v)).transpose();
+        let value = value.map_err(|e| Failure::Failed(format!("what the document keeps is JSON: {e}")))?;
+        self.out.data = Some((value, label));
+        Ok(())
+    }
+
+    fn sheet_open(&mut self, surface: String) -> Result<(), Failure> {
+        if !surface_ok(&surface) {
+            return Err(Failure::Failed(format!("`{}` is not a sheet surface", clip(surface))));
+        }
+        self.out.sheet = Some((surface, true));
+        Ok(())
+    }
+
+    fn sheet_close(&mut self, surface: String) {
+        if self.out.sheet.as_ref().is_none_or(|(s, open)| !open || *s == surface) {
+            self.out.sheet = Some((surface, false));
+        }
+    }
+
+    fn file_save(&mut self, name: String, bytes: Vec<u8>) -> Result<u64, Failure> {
+        if !self.has("files.write") {
+            return Err(refused("files.write"));
+        }
+        if !file_name_ok(&name) {
+            return Err(Failure::Failed(format!("`{}` is not a file name", clip(name))));
+        }
+        if bytes.len() > MAX_FILE || self.out.saves.len() >= MAX_ASKED {
+            return Err(Failure::Failed("too many or too large files in one call".into()));
+        }
+        let request = self.next_id();
+        self.out.saves.push(Save { request, name, bytes });
+        Ok(request)
+    }
+
+    fn http_send(&mut self, request: wit::fundacad::app::host::HttpRequest) -> Result<u64, Failure> {
+        let wit::fundacad::app::host::HttpRequest { method, url, headers, body, timeout_ms } = request;
+        let target = self.target(&url)?;
+        let ask = net::Ask::new(target, method, url, headers, body, timeout_ms).map_err(Failure::Failed)?;
+        for (_, value) in &ask.headers {
+            for name in net::secrets_in(value).unwrap_or_default() {
+                if !self.secret_has(name.to_owned()) {
+                    return Err(Failure::Failed(format!("no key `{}` is kept", clip(name.to_owned()))));
+                }
+            }
+        }
+        self.call(What::Http(ask))
+    }
+
+    fn reply_bytes(&mut self, request: u64) -> Option<Vec<u8>> {
+        self.kept.remove(&request)
+    }
+
+    fn job_cancel(&mut self, request: u64) {
+        if self.out.cancels.len() < MAX_CANCELS {
+            self.out.cancels.push(request);
+        }
+    }
+
+    fn secret_ask(&mut self, name: String, label: String, origin: String) -> Result<u64, Failure> {
+        if !self.has(ledger::SECRETS) {
+            return Err(refused(ledger::SECRETS));
+        }
+        if !command_id_ok(&name) || label.is_empty() || label.len() > MAX_LABEL {
+            return Err(Failure::Failed("the key's name or label is wrong".into()));
+        }
+        let origin = self.target(&origin)?.origin();
+        let ledger = lock(&self.setup.ledger);
+        if ledger.key(&name).is_none() && ledger.keys().len() >= ledger::MAX_KEYS {
+            return Err(Failure::Failed(format!("a plugin keeps at most {} keys", ledger::MAX_KEYS)));
+        }
+        drop(ledger);
+        self.call(What::Key { name, label, origin })
+    }
+
+    fn secret_has(&mut self, name: String) -> bool {
+        self.has(ledger::SECRETS) && lock(&self.setup.ledger).key(&name).is_some()
+    }
+
+    fn secret_forget(&mut self, name: String) -> Result<(), Failure> {
+        if !self.has(ledger::SECRETS) {
+            return Err(refused(ledger::SECRETS));
+        }
+        if !self.secret_has(name.clone()) {
+            return Ok(());
+        }
+        lock(&self.setup.ledger).keep_key(&name, None);
+        let id = self.setup.id.clone();
+        // The keychain may wait for the person, which a call must not.
+        std::thread::spawn(move || {
+            if let Err(e) = crate::plugins::onshape::keystore::erase(&id, &name) {
+                log::warn!("plugin {id}: its key {name} stays in the keychain: {e}");
+            }
+        });
+        Ok(())
+    }
+
+    fn program_list(&mut self) -> Result<u64, Failure> {
+        if !self.has(ledger::PROGRAM) {
+            return Err(refused(ledger::PROGRAM));
+        }
+        self.call(What::List)
+    }
+
+    fn program_pick(&mut self) -> Result<u64, Failure> {
+        if !self.has(ledger::PROGRAM) {
+            return Err(refused(ledger::PROGRAM));
+        }
+        self.call(What::Pick)
+    }
+
+    fn program_start(
+        &mut self,
+        program: String,
+        args: Vec<wit::fundacad::app::host::ProgramArg>,
+        once: bool,
+    ) -> Result<u64, Failure> {
+        use wit::fundacad::app::host::ProgramArg;
+        if !self.has(ledger::PROGRAM) {
+            return Err(refused(ledger::PROGRAM));
+        }
+        let path = lock(&self.setup.ledger).programs.get(&program).cloned();
+        let path = path.ok_or_else(|| Failure::Failed("the program is not one of program-list".into()))?;
+        let word = lock(&self.setup.ledger).word(ledger::PROGRAM, &path.to_string_lossy());
+        if word == Word::No {
+            return Err(refused(ledger::PROGRAM));
+        }
+        let wrong = |s: &str| s.len() > programs::MAX_ARG || s.contains('\0');
+        let text = |a: &ProgramArg| matches!(a, ProgramArg::Text(s) | ProgramArg::File(s) if wrong(s));
+        if args.len() > programs::MAX_ARGS || args.iter().any(text) {
+            return Err(Failure::Failed("too many or too long arguments".into()));
+        }
+        let args = args.into_iter().map(|a| match a {
+            ProgramArg::Text(s) => programs::Arg::Text(s),
+            ProgramArg::File(s) => programs::Arg::File(s),
+        });
+        let args = args.collect();
+        self.call(What::Start { path, args, once })
+    }
+
+    fn doc_info(&mut self) -> Result<String, Failure> {
+        if !self.has("document.read") {
+            return Err(refused("document.read"));
+        }
+        self.setup.broker.doc_info().map_err(Failure::Failed)
+    }
+
+    fn doc_export(&mut self, request: String) -> Result<u64, Failure> {
+        for grant in ["document.read", "files.write"] {
+            if !self.has(grant) {
+                return Err(refused(grant));
+            }
+        }
+        if request.len() > MAX_SHAPE_PARAMS {
+            return Err(Failure::Failed(format!("the export request is over {} KB", MAX_SHAPE_PARAMS >> 10)));
+        }
+        let ask = export::read(&request).map_err(|e| Failure::Failed(clip(e)))?;
+        self.call(What::Export(ask))
+    }
+
     fn mover_register(&mut self) -> Result<(), Failure> {
         if !self.has("document.write") {
             return Err(refused("document.write"));
@@ -697,6 +947,7 @@ impl Logic {
             out: Outbox::default(),
             view_types: BTreeSet::new(),
             in_view: false,
+            kept: BTreeMap::new(),
         };
         let mut store = Store::new(engine(), state);
         store.limiter(|s| &mut s.limits);
@@ -733,6 +984,15 @@ impl Logic {
     #[cfg(test)]
     pub fn pretend(&mut self, ran: Duration) {
         self.store.data_mut().pretend = Some(ran);
+    }
+
+    /// Keeps the bytes that came with a reply for reply.bytes.
+    pub fn keep_bytes(&mut self, request: u64, bytes: Vec<u8>) {
+        let kept = &mut self.store.data_mut().kept;
+        kept.insert(request, bytes);
+        while kept.len() > 1 && kept.values().map(Vec::len).sum::<usize>() > MAX_KEPT {
+            kept.pop_first();
+        }
     }
 
     pub fn take_outbox(&mut self) -> Outbox {
@@ -841,6 +1101,31 @@ impl State {
         self.clock.ran()
     }
 
+    fn next_id(&mut self) -> u64 {
+        self.next_request += 1;
+        self.next_request
+    }
+
+    /// Where a url goes, refused unless its grant was agreed to at install and its host not taken back since.
+    fn target(&self, url: &str) -> Result<net::Target, Failure> {
+        let target = net::target(url, &self.setup.hosts).map_err(|e| Failure::Failed(clip(e)))?;
+        let word = lock(&self.setup.ledger).word(target.grant, &target.item());
+        if !self.has(target.grant) || word == Word::No {
+            return Err(refused(target.grant));
+        }
+        Ok(target)
+    }
+
+    /// Leaves a call for the app, which asks the person where it has to.
+    fn call(&mut self, what: What) -> Result<u64, Failure> {
+        if self.out.calls.len() >= MAX_ASKED {
+            return Err(Failure::Failed(format!("a call asks for at most {MAX_ASKED} things outside the app")));
+        }
+        let request = self.next_id();
+        self.out.calls.push(Call { request, what });
+        Ok(request)
+    }
+
     /// The checks shape.insert and shape.replace share, then the request queued for the app.
     fn queue(
         &mut self,
@@ -881,8 +1166,7 @@ impl State {
         if self.out.inserts.len() >= MAX_INSERTS {
             return failed(format!("a call inserts at most {MAX_INSERTS} shapes"));
         }
-        self.next_request += 1;
-        let request = self.next_request;
+        let request = self.next_id();
         self.out.inserts.push(Insert { request, generator, params, placement, label, replaces });
         Ok(request)
     }

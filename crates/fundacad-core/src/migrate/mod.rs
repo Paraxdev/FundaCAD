@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 use crate::params::edit::next_d_name;
 use crate::params::targets::{field_holder_mut, COMMON_NUM_FIELDS, FEATURE_NUM_FIELDS, RIGID_ENTITY_NUM_FIELDS};
 use crate::params::FieldKind;
-use crate::schema::DOCUMENT_VERSION;
+use crate::schema::{DOCUMENT_VERSION, PACKED_MESH_VERSION};
 
 /// A file written by a newer build, which this one cannot read without losing what it does not know.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,7 +21,7 @@ impl std::fmt::Display for Newer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "it was saved by a newer FundaCAD (document version {}, this build reads up to {DOCUMENT_VERSION}), update FundaCAD to open it",
+            "it was saved by a newer FundaCAD (document version {}, this build reads up to {PACKED_MESH_VERSION}), update FundaCAD to open it",
             self.version
         )
     }
@@ -35,7 +35,7 @@ pub fn version_of(doc: &Map<String, Value>) -> u64 {
 /// Upgrades `doc` in place and stamps it with this build's version. Returns the version it had.
 pub fn migrate(doc: &mut Map<String, Value>) -> Result<u64, Newer> {
     let version = version_of(doc);
-    if version > u64::from(DOCUMENT_VERSION) {
+    if version > u64::from(PACKED_MESH_VERSION) {
         return Err(Newer { version });
     }
     let mut empty = Vec::new();

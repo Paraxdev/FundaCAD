@@ -71,8 +71,14 @@ pub const RAIL_PILL_PAD: (f32, f32) = (3., 9.);
 pub const RAIL_PILL_MIN_H: f32 = 28.;
 /// `.float-card-head`, `padding: 10px 10px 6px 14px`, the one side off the scale.
 pub const CARD_HEAD_PAD_L: f32 = 14.;
-/// `.rail-btn .icon`, RailButton.vue's `:size="22"`.
-pub const RAIL_ICON: f32 = 22.;
+/// The icon of a rail tile, and of a tile in the tighter column a low window gets.
+pub const RAIL_ICON: f32 = 30.;
+pub const RAIL_ICON_COMPACT: f32 = 26.;
+/// The height of the tool rail as a bar over the view, a tile and half a gap around it.
+pub const RAIL_BAR: f32 = 52.;
+/// The icon of a step in the History, and of a tool or a body in a menu or a list.
+pub const STEP_ICON: f32 = 22.;
+pub const ROW_ICON: f32 = 20.;
 
 /// `.rail-pill`, `.opt-row`, `.float-toggle`, `.pref-seg` corners.
 pub const R_ROW: f32 = 12.;
@@ -243,5 +249,8 @@ pub(crate) mod tests;
 
 /// A plugin's side panel, where the Fasteners library floats.
 pub const PLUGIN_PANEL_W: f32 = 400.;
+/// The still of a plugin's shape in its panel, less on a phone, where the panel has half the height.
+pub const SHAPE_H: f32 = 176.;
+pub const SHAPE_H_COMPACT: f32 = 112.;
 /// The caption column of a label and value readout, a fastener's spec.
 pub const READOUT_LABEL_W: f32 = 96.;

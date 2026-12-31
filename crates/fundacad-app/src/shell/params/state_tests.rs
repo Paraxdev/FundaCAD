@@ -17,6 +17,65 @@ fn doc() -> Doc {
     .clone()
 }
 
+#[test]
+fn changing_a_parameter_resolves_the_sketch_coordinates_that_the_solid_uses() {
+    let mut doc = json!({
+        "parameters": {"width": 10, "span": 5},
+        "paramDefs": {
+            "width": {"expr": "10", "value": 10, "unit": "mm"},
+            "span": {"expr": "width / 2", "value": 5, "unit": "mm",
+                     "target": {"kind": "constraint", "sketch": "s4", "constraint": "c3"}}
+        },
+        "features": [
+            {"id": "s4", "type": "sketch", "plane": "XY",
+             "entities": [{"id": "r3", "type": "rectangle", "x": 11, "y": -6, "width": 5, "height": 9, "angle": 27}],
+             "constraints": [{"id": "c3", "type": "distance", "line": "r3~0", "value": 5}]},
+            {"id": "e5", "type": "extrude", "sketch": "s4", "distance": 7}
+        ]
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+    let mut fixed = doc.clone();
+    fixed["features"][0]["constraints"]
+        .as_array_mut()
+        .unwrap()
+        .extend([json!({"type":"fix","e":"r3","p":0}), json!({"type":"fix","e":"r3","p":1})]);
+    let original = fixed.clone();
+    assert!(Change::Expr { name: "width".into(), expr: "26".into() }.apply(&mut fixed).is_err());
+    assert_eq!(fixed, original);
+    Change::Expr { name: "width".into(), expr: "26".into() }.apply(&mut doc).unwrap();
+    let sketch = &doc["features"][0];
+    assert_eq!(sketch["constraints"][0]["value"].as_f64(), Some(13.));
+    let rect = &sketch["entities"][0];
+    assert!((rect["width"].as_f64().unwrap() - 13.).abs() < 1e-6);
+    assert!((rect["height"].as_f64().unwrap() - 9.).abs() < 1e-6);
+    assert_eq!(doc["features"][1], json!({"id": "e5", "type": "extrude", "sketch": "s4", "distance": 7}));
+}
+
+#[test]
+fn a_parameter_cannot_push_a_bound_angle_past_its_limit() {
+    let mut doc = json!({
+        "parameters": {"turn": 44, "d1": 88},
+        "paramDefs": {
+            "turn": {"expr": "44", "value": 44, "unit": "deg"},
+            "d1": {"expr": "turn * 2", "value": 88, "unit": "deg",
+                   "target": {"kind": "feature", "feature": "p7", "field": "taper"}}
+        },
+        "features": [{"id": "p7", "type": "press-pull", "distance": 8, "taper": 88}]
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+    let saved = doc.clone();
+    let change = |expr: &str| Change::Expr { name: "turn".into(), expr: expr.into() };
+    assert!(change("-44.5").apply(&mut doc).is_err());
+    assert_eq!(doc, saved);
+    change("-43").apply(&mut doc).unwrap();
+    assert_eq!(doc["features"][0]["taper"], json!(-86));
+    assert_eq!(doc["parameters"], json!({"turn": -43, "d1": -86}));
+}
+
 fn row(name: &str, col: Col) -> Key {
     Key::Row(name.into(), col)
 }

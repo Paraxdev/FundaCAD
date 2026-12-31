@@ -222,6 +222,8 @@ public:
     double convergence;
     double convergenceRedundant;
     QRAlgorithm qrAlgorithm;
+    // FundaCAD: off skips finding the dependent parameters, a second QR as costly as the first
+    bool diagnoseParameters = true;
     DogLegGaussStep dogLegGaussStep;
     double qrpivotThreshold;
     DebugMode debugMode;

@@ -276,3 +276,68 @@ fn a_bad_expression_for_a_bound_field_is_refused_and_changes_nothing() {
     assert!(e.0.contains("unknown parameter nope"), "{e}");
     assert_eq!(d, before);
 }
+
+/// A turned rectangle off the origin whose width the app bound to `w` through the model parameter d1.
+fn bound_sketch() -> m::Doc {
+    let mut d = m::new_document();
+    d.insert(
+        "features".into(),
+        json!([{"id": "s1", "type": "sketch", "plane": "XY",
+                "entities": [{"id": "r1", "type": "rectangle", "x": 11, "y": -6, "width": 40, "height": 9, "angle": 27}],
+                "constraints": [{"id": "c1", "type": "distance", "line": "r1~0", "value": 40}]}]),
+    );
+    d.insert(
+        "paramDefs".into(),
+        json!({"w": {"expr": "40", "value": 40, "unit": "mm"},
+               "d1": {"expr": "w", "value": 40, "unit": "mm",
+                      "target": {"kind": "constraint", "sketch": "s1", "constraint": "c1"}}}),
+    );
+    m::recompute_parameters(&mut d);
+    d
+}
+
+fn sketched(d: &m::Doc) -> (Value, f64, f64) {
+    let s = &m::features(d)[0];
+    let size = |key: &str| s["entities"][0][key].as_f64().unwrap();
+    (s["constraints"][0]["value"].clone(), size("width"), size("height"))
+}
+
+fn assert_width(d: &m::Doc, want: f64) {
+    let (value, width, height) = sketched(d);
+    assert_eq!(value.as_f64(), Some(want));
+    assert!((width - want).abs() < 1e-6 && (height - 9.0).abs() < 1e-6, "{width} x {height}, wanted {want}");
+}
+
+#[test]
+fn a_sketch_dimension_follows_its_parameter_and_the_sketch_with_it() {
+    let mut d = bound_sketch();
+    assert_eq!(m::features(&d)[0]["entities"][0]["width"], json!(40), "a dimension already right moved the sketch");
+    m::set_parameter(&mut d, "w", &json!(60), "mm", None).unwrap();
+    assert_width(&d, 60.0);
+    assert_eq!(m::validate(&mut d), Vec::<String>::new());
+
+    let mut sent = m::features(&d)[0]["constraints"].clone();
+    sent[0]["value"] = json!(52);
+    let (_, notes) = m::update_feature_noted(&mut d, "s1", &json!({"constraints": sent}), false).unwrap();
+    assert_width(&d, 52.0);
+    assert_eq!(m::param_defs(&d)["d1"]["expr"], json!("52"));
+    assert_eq!(notes, ["c1 value follows parameter d1, so d1 is now '52'"]);
+}
+
+#[test]
+fn a_value_the_sketch_cannot_take_is_refused_by_the_name_of_the_sketch() {
+    let mut d = bound_sketch();
+    let held = json!([{"id": "c1", "type": "distance", "line": "r1~0", "value": 40},
+                      {"id": "f0", "type": "fix", "e": "r1", "p": 0}, {"id": "f1", "type": "fix", "e": "r1", "p": 1}]);
+    m::update_feature(&mut d, "s1", &json!({"constraints": held}), false).unwrap();
+    let before = d.clone();
+    let e = m::set_parameter(&mut d, "w", &json!(70), "mm", None).unwrap_err();
+    assert!(e.0.contains("sketch s1"), "{e}");
+    assert_eq!(d, before);
+
+    // One that was broken before the call is reported, and does not stand in the way of another parameter.
+    d.get_mut("paramDefs").unwrap()["w"]["expr"] = json!("70");
+    m::set_parameter(&mut d, "other", &json!(3), "mm", None).unwrap();
+    assert!(m::validate(&mut d).iter().any(|p| p.contains("sketch s1")), "{:?}", m::validate(&mut d));
+    assert_width(&d, 40.0);
+}

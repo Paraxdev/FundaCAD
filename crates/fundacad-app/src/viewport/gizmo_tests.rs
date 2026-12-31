@@ -181,8 +181,8 @@ fn hit_picks_the_nearest_handle_within_reach() {
     assert_eq!(hit(&shapes, Vec2::new(150.0, 104.0), 1.0), Some(Handle::Arrow(0)));
     assert_eq!(hit(&shapes, Vec2::new(133.0, 70.0), 1.0), Some(Handle::Ring(2)));
     assert_eq!(hit(&shapes, Vec2::new(131.0, 101.0), 1.0), Some(Handle::Arrow(0)));
-    assert_eq!(hit(&shapes, Vec2::new(150.0, 109.0), 1.0), None);
-    assert_eq!(hit(&shapes, Vec2::new(178.0, 100.0), 1.0), None);
+    assert_eq!(hit(&shapes, Vec2::new(150.0, 114.0), 1.0), None);
+    assert_eq!(hit(&shapes, Vec2::new(182.0, 100.0), 1.0), None);
 }
 
 #[test]
@@ -190,11 +190,11 @@ fn outline_sizes_handles_in_pixels() {
     let at = Vec3::new(5.0, -2.0, 1.0);
     let lines = outline(Kind::Move, at, 0.5);
     assert_eq!(lines.len(), 13);
-    assert_eq!(lines[1], (Handle::Arrow(1), vec![at, at + Vec3::Y * 34.0]));
+    assert_eq!(lines[1], (Handle::Arrow(1), vec![at, at + Vec3::Y * 47.5]));
     let (h, ring) = &lines[5];
     assert_eq!(*h, Handle::Ring(2));
     assert_eq!(ring.len(), RING_STEPS + 1);
-    assert!(ring.iter().all(|p| (p.distance(at) - 23.0).abs() < 1e-3 && (p.z - at.z).abs() < 1e-5));
+    assert!(ring.iter().all(|p| (p.distance(at) - 32.0).abs() < 1e-3 && (p.z - at.z).abs() < 1e-5));
     let rect = outline(Kind::Rect, at, 1.0);
     assert!(rect.iter().all(|(h, l)| matches!(h, Handle::Arrow(0 | 1)) && l.len() == 2 && l[0].distance(l[1]) == 45.0));
 }
@@ -229,6 +229,7 @@ fn a_linear_arrow_for_another_axis_spaces_the_copies_one_body_length_along_it() 
 fn split_draft_and_face_offset_get_one_normal_arrow_unless_bound() {
     assert_eq!(kind(&json!({"type": "split", "plane": "XY"})), Some(Kind::Split));
     assert_eq!(kind(&json!({"type": "split", "planeId": "dp", "offset": 2})), None);
+    assert_eq!(kind(&json!({"type": "split", "cutters": [{"sketch": "s1"}]})), None);
     assert_eq!(kind(&json!({"type": "draft", "angle": 3})), Some(Kind::Draft));
     assert_eq!(kind(&json!({"type": "offsetFace", "distance": "t"})), None);
     assert!(Kind::OffsetFace.along_normal() && !Kind::Move.along_normal());
@@ -331,14 +332,14 @@ fn a_push_handle_shrinks_over_a_small_model_down_to_its_floor() {
 }
 
 #[test]
-fn move_squares_and_cubes_sit_where_fundacad_1_put_them() {
+fn move_squares_and_cubes_keep_clear_of_the_arrows() {
     let lines = outline(Kind::Move, Vec3::ZERO, 1.0);
     let (_, square) = lines.iter().find(|(h, _)| *h == Handle::Plane(2)).unwrap();
     let c = square[..4].iter().copied().sum::<Vec3>() / 4.0;
-    assert!(c.abs_diff_eq(Vec3::new(25.0, 25.0, 0.0), 1e-4));
+    assert!(c.abs_diff_eq(Vec3::new(35.0, 35.0, 0.0), 1e-4));
     let (_, cube) = lines.iter().find(|(h, _)| *h == Handle::Cube(0)).unwrap();
     let c = cube.iter().copied().sum::<Vec3>() / 8.0;
-    assert!(c.abs_diff_eq(Vec3::new(79.0, 0.0, 0.0), 1e-4));
+    assert!(c.abs_diff_eq(Vec3::new(110.4, 0.0, 0.0), 1e-4));
 }
 
 #[test]
@@ -596,4 +597,38 @@ fn a_ribs_arrow_carries_half_the_thickness_when_centred_and_all_of_it_on_a_side(
     let to = |f: &Value, travel: f64| pushed(Kind::Rib, f, 0.0, travel, 1.0, false)["thickness"].as_f64().unwrap();
     assert_eq!((to(&f, 1.6), to(&side, 1.6)), (8.0, 7.0));
     assert_eq!((to(&f, -40.0), to(&side, -40.0)), (1.0, 1.0), "never thinner than a step");
+}
+
+#[test]
+fn a_pipes_arrow_carries_its_radius_and_changes_its_diameter() {
+    let f = json!({"type": "pipe", "path": "s1", "diameter": 12.0});
+    assert_eq!((kind(&f), along(Kind::Pipe, &f, 0.0)), (Some(Kind::Pipe), 6.0));
+    assert_eq!(kind(&json!({"type": "pipe", "diameter": 12.0, "edges": []})), None, "no path yet, nowhere to stand");
+    let to = |travel: f64| pushed(Kind::Pipe, &f, 0.0, travel, 1.0, false)["diameter"].as_f64().unwrap();
+    assert_eq!((to(1.6), to(-40.0)), (15.0, 1.0), "never thinner than a step");
+}
+
+#[test]
+fn emboss_depth_points_out_and_engrave_depth_points_in_with_positive_values() {
+    let mut f = json!({"type": "emboss", "depth": 1.25, "operation": "join"});
+    assert_eq!(kind(&f), Some(Kind::OffsetFace));
+    let k = Kind::OffsetFace;
+    assert_eq!(along(k, &f, 0.), 1.25);
+    assert_eq!(parts::push_tone(k, &f), (false, false));
+    assert_eq!(pushed(k, &f, 0., 0.75, 0.25, false)["depth"], json!(2.0));
+    f["operation"] = json!("cut");
+    assert_eq!(along(k, &f, 0.), -1.25);
+    assert_eq!(parts::push_tone(k, &f), (true, true));
+    assert_eq!(pushed(k, &f, 0., -0.75, 0.25, false), json!({"type":"emboss", "depth":2.0, "operation":"cut"}));
+    assert_eq!(pushed(k, &f, 0., 2.0, 0.25, false)["depth"], json!(0.25));
+    f["depth"] = json!("height");
+    assert_eq!(kind(&f), None);
+}
+
+#[test]
+fn a_head_on_face_arrow_points_in_the_direction_that_increases_depth() {
+    assert_eq!(follow::screen_axis(Vec2::new(0.1, 0.2), true).normalize(), Vec2::NEG_Y);
+    assert_eq!(follow::screen_axis(Vec2::ZERO, false).normalize(), Vec2::Y);
+    let slanted = Vec2::new(7., -18.);
+    assert_eq!(follow::screen_axis(slanted, true), slanted);
 }

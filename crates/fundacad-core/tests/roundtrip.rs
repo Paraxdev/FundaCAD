@@ -300,6 +300,22 @@ fn a_pattern_carries_the_features_it_repeats() {
 }
 
 #[test]
+fn a_path_pattern_carries_its_path_and_spacing() {
+    use fundacad_core::schema::{PathOrientation, PathSpread};
+    let raw = serde_json::json!({"parameters": {"n": 6}, "features": [
+        {"id": "p1", "type": "patternPath", "count": "n", "path": "s", "features": ["h"]},
+        {"id": "p2", "type": "patternPath", "count": 3, "bodies": ["body1"], "spread": "distance", "spacing": 12,
+         "startOffset": 1, "endOffset": 2, "orientation": "keep", "reverse": true,
+         "edges": [{"kind": "edge", "by": "nearest", "point": [1, 2, 3], "body": "body1"}]}
+    ]});
+    let doc: CadDocument = serde_json::from_value(raw.clone()).expect("load");
+    let Some(Feature::PatternPath(p)) = doc.feature("p2") else { panic!("p2 is a path pattern") };
+    assert_eq!((p.spread.clone(), p.orientation.clone()), (Some(PathSpread::Distance), Some(PathOrientation::Keep)));
+    assert!(p.extra.is_empty() && p.edges.as_ref().is_some_and(|e| e.as_slice().len() == 1));
+    assert_eq!(serde_json::to_value(&doc).expect("save"), raw);
+}
+
+#[test]
 fn a_circular_pattern_axis_is_a_name_a_line_a_datum_or_a_reference() {
     use fundacad_core::schema::{Axis3, PatternAxis};
     let raw = serde_json::json!({"parameters": {}, "features": [

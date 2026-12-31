@@ -31,7 +31,7 @@ fn fs_backdrop(in: Out) -> @location(0) vec4<f32> {
   let uv = vec2<f32>(0.5 - atan2(d.y, d.x) / (2.0 * PI) - b.tune.y, acos(clamp(d.z, -1.0, 1.0)) / PI);
   let c = neutral(textureSampleLevel(pano, smp, uv, 0.0).rgb * b.tune.x);
   if (b.tune.z > 0.5) {
-    return vec4<f32>(pow(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2)), 1.0);
+    return vec4<f32>(to_srgb(c), 1.0);
   }
   return vec4<f32>(c, 1.0);
 }

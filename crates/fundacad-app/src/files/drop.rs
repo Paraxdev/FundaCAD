@@ -1,6 +1,6 @@
 //! Files dropped on the window, FundaCAD 1's src/io/dropRouting.ts, desktopDrop.ts and DropHint.vue. The first
 //! document dropped opens through the unsaved changes guard, mesh and CAD files are imported into what is open after it,
-//! and the last .hdr or .exr lights the view.
+//! the last .hdr or .exr lights the view, and .fmat files add their materials to its library.
 
 #[cfg(test)]
 #[path = "drop_tests.rs"]
@@ -29,6 +29,7 @@ pub fn plan(paths: &[PathBuf]) -> Plan {
         open: plan.open.map(|(p, _)| p),
         imports: keep(plan.imports),
         environments: keep(plan.environments),
+        materials: keep(plan.materials),
         skipped: keep(plan.skipped),
         rejected: keep(plan.rejected),
     }
@@ -36,14 +37,14 @@ pub fn plan(paths: &[PathBuf]) -> Plan {
 
 /// Whether the plan does anything beyond saying what it left out.
 pub fn takes_any(plan: &Plan) -> bool {
-    plan.open.is_some() || !plan.imports.is_empty() || !plan.environments.is_empty()
+    plan.open.is_some() || !plan.imports.is_empty() || !plan.environments.is_empty() || !plan.materials.is_empty()
 }
 
-fn file_name(p: &Path) -> String {
+pub(crate) fn file_name(p: &Path) -> String {
     p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
-fn names(paths: &[PathBuf]) -> String {
+pub(crate) fn names(paths: &[PathBuf]) -> String {
     paths.iter().map(|p| file_name(p)).collect::<Vec<_>>().join(", ")
 }
 
@@ -102,8 +103,8 @@ pub fn says(paths: &[PathBuf], waits: bool, document: bool, goes: impl FnOnce(&P
     let (packages, rest) = split_packages(paths.to_vec());
     let plan = plan(&rest);
     let mut lines = Vec::new();
-    if let Some(p) = packages.first() {
-        lines.push(("settings", tr!("files.drop.plugin", name = file_name(p))));
+    if !packages.is_empty() {
+        lines.push(("settings", tr!("files.drop.plugin", n = packages.len(), name = names(&packages))));
     }
     if let Some(p) = &plan.open {
         lines.push(("open", tr!("files.drop.opens", name = file_name(p))));
@@ -124,21 +125,17 @@ pub fn says(paths: &[PathBuf], waits: bool, document: bool, goes: impl FnOnce(&P
     if let Some(Light::With(p)) = &light {
         lines.push(("lightSun", tr!("files.drop.lights", name = file_name(p))));
     }
-    let unlit = light == Some(Light::NeedsDocument);
-    let left: Vec<PathBuf> = plan
-        .environments
-        .iter()
-        .rev()
-        .skip(1)
-        .rev()
-        .chain(&plan.skipped)
-        .chain(&plan.rejected)
-        .chain(packages.iter().skip(1))
-        .cloned()
-        .collect();
+    let has_document = document || waits || plan.open.is_some() || !plan.imports.is_empty();
+    let (n, names) = (plan.materials.len(), self::names(&plan.materials));
+    if n > 0 && has_document {
+        lines.push(("material", tr!("files.drop.materials", n = n, names = names)));
+    }
+    let homeless = light == Some(Light::NeedsDocument) || (n > 0 && !has_document);
+    let left: Vec<PathBuf> =
+        plan.environments.iter().rev().skip(1).rev().chain(&plan.skipped).chain(&plan.rejected).cloned().collect();
     let (n, names) = (left.len(), self::names(&left));
     let takes = !lines.is_empty();
-    if !takes && !unlit {
+    if !takes && !homeless {
         return Says { title: tr!("files.drop.unknown", n = n, names = names), lines, takes };
     }
     if n > 0 {
@@ -147,7 +144,7 @@ pub fn says(paths: &[PathBuf], waits: bool, document: bool, goes: impl FnOnce(&P
     if !takes {
         return Says { title: i18n::t("files.openDocumentFirst"), lines, takes };
     }
-    if unlit {
+    if homeless {
         lines.push(("warning", i18n::t("files.openDocumentFirst")));
     }
     if waits && takes_any(&plan) {
@@ -156,7 +153,7 @@ pub fn says(paths: &[PathBuf], waits: bool, document: bool, goes: impl FnOnce(&P
     Says { title: i18n::t("files.drop.title"), lines, takes: true }
 }
 
-fn split_packages(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<PathBuf>) {
+pub fn split_packages(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<PathBuf>) {
     paths.into_iter().partition(|p| crate::plugins::package::is_package(p))
 }
 
@@ -182,13 +179,17 @@ pub fn on_drop(paths: &ExternalPaths, window: &mut Window, cx: &mut App) {
 /// Files handed to the window, by a drop, a later launch or the system opening them once the app runs.
 pub fn open_paths(paths: Vec<PathBuf>, window: &mut Window, cx: &mut App) {
     let (packages, rest) = split_packages(paths);
-    if let Some(p) = packages.first() {
-        crate::plugins::manager::open_package(p, window, cx);
+    if !packages.is_empty() {
+        crate::plugins::manager::open_packages(packages, window, cx);
     }
     if rest.is_empty() {
         return;
     }
-    let plan = plan(&rest);
+    land(plan(&rest), window, cx);
+}
+
+/// Carries `plan` out, with a word on what it leaves out.
+pub fn land(plan: Plan, window: &mut Window, cx: &mut App) {
     let note = leftovers(&plan);
     if takes_any(&plan) {
         crate::shell::take_drop(plan, note, window, cx);

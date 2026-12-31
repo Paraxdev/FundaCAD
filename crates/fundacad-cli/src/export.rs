@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use fundacad_core::CadDocument;
+use fundacad_core::{body_ids, CadDocument};
 use fundacad_geom::builder::{self, NoWatch};
 use fundacad_geom::export;
 use serde_json::{json, Map, Value};
@@ -97,21 +97,23 @@ fn same_file(doc: &str, out: &str) -> bool {
     }
 }
 
-/// A blob store of its own for this run, removed when dropped.
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new(parent: &Path, tag: &str) -> Result<TempDir, String> {
-        let dir = parent.join(format!(".fundacad-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-        Ok(TempDir(dir))
+pub(super) fn rebuild_saved(raw: &Value) -> Result<builder::Rebuild, String> {
+    let typed = CadDocument::from_value_lenient(raw).map_err(|e| format!("the document does not parse: {e}"))?;
+    let built = builder::rebuild(&typed, raw, &NoWatch).map_err(|_| "the rebuild was canceled".to_string())?;
+    if let Some(e) = built.errors.first() {
+        let wire = e.wire();
+        let feature = wire["feature_id"].as_str().unwrap_or("?");
+        let msg = wire["message"].as_str().unwrap_or("unknown error");
+        return Err(format!("rebuild failed at feature {feature}: {msg}"));
     }
+    Ok(built)
 }
 
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+/// Keep the same persistent body IDs and face extents as the app after a rebuild.
+pub(super) fn record_rebuild(model: &mut Value, built: builder::Rebuild) {
+    if let Some(doc) = model.as_object_mut() {
+        doc.insert("bodyIds".into(), json!(built.body_ids));
+        fundacad_mcp::model::write_tracked_faces(doc, &built.tracked_faces.into_iter().collect());
     }
 }
 
@@ -121,8 +123,8 @@ fn export(args: &Args) -> Result<Vec<String>, String> {
     if let Some(dir) = &args.blob_dir {
         std::env::set_var("FUNDACAD_BLOB_DIR", dir);
     } else if std::env::var_os("FUNDACAD_BLOB_DIR").is_none_or(|d| d.is_empty()) {
-        let dir = TempDir::new(&std::env::temp_dir(), "export-blobs")?;
-        std::env::set_var("FUNDACAD_BLOB_DIR", &dir.0);
+        let dir = tempfile::tempdir().map_err(|e| format!("cannot create a temporary blob store: {e}"))?;
+        std::env::set_var("FUNDACAD_BLOB_DIR", dir.path());
         _own_blobs = Some(dir);
     }
     let blob_dir = fundacad_geom::import::blobstore::default_root();
@@ -133,14 +135,8 @@ fn export(args: &Args) -> Result<Vec<String>, String> {
     if let Some(inner) = raw.get("document").filter(|d| d.is_object()) {
         raw = inner.clone();
     }
-    let typed = CadDocument::from_value_lenient(&raw).map_err(|e| format!("the document does not parse: {e}"))?;
-    let built = builder::rebuild(&typed, &raw, &NoWatch).map_err(|_| "the rebuild was canceled".to_string())?;
-    if let Some(e) = built.errors.first() {
-        let wire = e.wire();
-        let feature = wire["feature_id"].as_str().unwrap_or("?");
-        let msg = wire["message"].as_str().unwrap_or("unknown error");
-        return Err(format!("rebuild failed at feature {feature}: {msg}"));
-    }
+    raw.as_object_mut().into_iter().for_each(body_ids::settle_opened);
+    let built = rebuild_saved(&raw)?;
     let mut warnings: Vec<String> =
         built.skipped.iter().map(|s| format!("{}: {}", s.feature_id, s.message())).collect();
 
@@ -177,19 +173,13 @@ fn export(args: &Args) -> Result<Vec<String>, String> {
         }
         req.insert("mesh".into(), json!({ "surfaceDeviation": t }));
     }
-    // Written beside --out under the same file name, since STEP names its root product after the file, then
-    // renamed over it, so a failure partway leaves no truncated file and an earlier one intact.
     let out = Path::new(&args.out);
-    let file_name = out.file_name().ok_or_else(|| format!("--out {} names no file", args.out))?;
     let parent = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let stage = TempDir::new(parent, "export")?;
-    let staged = stage.0.join(file_name);
-    let staged_str = staged.to_string_lossy();
-    let reply = export::export_built(&req, &raw, &args.format, &staged_str, &built.bodies, &built.errors);
+    std::fs::create_dir_all(parent).map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    let reply = export::export_built(&req, &raw, &args.format, &args.out, &built.bodies, &built.errors);
     if let Some(e) = reply.get("error") {
-        return Err(e["message"].as_str().unwrap_or("the export failed").replace(&*staged_str, &args.out));
+        return Err(e["message"].as_str().unwrap_or("the export failed").into());
     }
-    std::fs::rename(&staged, out).map_err(|e| format!("cannot write {}: {e}", args.out))?;
     warnings.extend(
         reply
             .get("warnings")

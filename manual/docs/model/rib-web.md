@@ -16,7 +16,12 @@ The space between the line and the part is filled, with the thickness across the
 2. Pick the sketch, choose Web, and drag the arrow or type the thickness.
 3. Press Enter or click to apply.
 
-Each line becomes a wall that runs down to the part. A hole in the floor under a wall stays open. A line that lies wholly over a hole goes down to the hole's floor. Beside lines that build, a line is left out when it lies over nothing, lies inside the part, or has a floor that Depth does not reach. A narrow slot or ring groove that runs far across a wall is filled. The step shows a warning for each of these. Set Depth in the History card to stop the walls before they reach the floor.
+Each line becomes a wall that runs down to the part. Set Depth in the History card to stop the walls before they reach the floor.
+
+A hole in the floor under a wall stays open, and a line wholly over a hole goes down to the bottom of the hole. The step shows a warning when:
+
+1. a line is left out, because it lies over nothing, lies inside the part, or has a floor that Depth does not reach
+2. a narrow slot or ring groove that runs far across a wall was filled
 
 ## Side and direction
 

@@ -1,8 +1,8 @@
 # Extra Parameters
 
-This plugin gives your [parameters](../model/parameters.md) sliders, groups, saved sets of values and warnings. It is on by default.
+This plugin gives your [parameters](../model/parameters.md) sliders, groups, saved sets of values and warnings. It comes with FundaCAD and is on at first.
 
-![Parameter Setup dialog with Controls, Groups, Configurations and Checks](../img/parameter-setup.png)
+![The Parameter Setup window with Configurations, Checks and the choices for each parameter](../img/parameter-controls.png)
 
 Once you have a parameter, a Parameters section appears in the Items card. A slider commits when you let go, so one drag is one undo step.
 

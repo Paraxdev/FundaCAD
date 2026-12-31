@@ -11,7 +11,7 @@ fn validated(source: &str) -> naga::Module {
 
 #[test]
 fn the_bloom_and_its_bright_pass_validate() {
-    validated(include_str!("bloom.wgsl"));
+    validated(concat!(include_str!("bloom.wgsl"), include_str!("srgb.wgsl")));
     let lit = validated(&crate::viewport::renderer::studio_source());
     assert!(lit.entry_points.iter().any(|e| e.name == "fs_studio_bright"));
 }
@@ -19,7 +19,7 @@ fn the_bloom_and_its_bright_pass_validate() {
 #[test]
 fn the_params_match_the_shader_field_for_field() {
     use std::mem::offset_of;
-    let module = validated(include_str!("bloom.wgsl"));
+    let module = validated(concat!(include_str!("bloom.wgsl"), include_str!("srgb.wgsl")));
     let (members, span) = module
         .types
         .iter()

@@ -10,10 +10,22 @@ use serde_json::json;
 
 use crate::builder::{Ctx, FResult, Fail};
 use crate::kernel::{self, BoolKind, KResult, Kind};
+use crate::par::Shared;
 
 /// A change smaller than this counts as nothing happening.
 fn noop_eps(reference: f64) -> f64 {
     1e-6f64.max(1e-4 * reference)
+}
+
+/// Whether a `change` in volume too small for `noop_eps` is real, which `piece`, the material the operation is about,
+/// tells from noise: it is empty when two shapes only touch, however large they are. `least` is the smaller operand.
+fn confirmed_by(change: f64, piece: KResult<Shape>, least: f64) -> bool {
+    let Ok(piece) = piece else { return false };
+    if kernel::count(&piece, Kind::Solid) == 0 {
+        return false;
+    }
+    let held = kernel::volume_precise(&piece).abs();
+    held > 1e-6f64.max(1e-6 * least) && (change - held).abs() <= 0.5 * held
 }
 
 fn vol(s: &Shape) -> f64 {
@@ -59,6 +71,16 @@ fn overlap(a: Option<[f64; 6]>, b: Option<[f64; 6]>) -> bool {
         && a[4] >= b[1] - tol
         && a[2] <= b[5] + tol
         && a[5] >= b[2] - tol
+}
+
+/// How far apart two solids may lie and still touch, in mm.
+const TOUCH: f64 = 1e-4;
+
+/// Whether the solids of two shapes really meet. Their boxes do not say so: a ring's holds everything inside the ring.
+/// A distance the kernel cannot find counts as a meeting.
+fn solids_meet(a: &Shape, b: &Shape) -> bool {
+    let (a, b) = (kernel::subshapes(a, Kind::Solid), kernel::subshapes(b, Kind::Solid));
+    a.iter().any(|a| b.iter().any(|b| a.distance(b, 0.0).map_or(true, |d| d.inner_solution || d.value <= TOUCH)))
 }
 
 /// `_in_slices`: `solid` chopped into `n` slabs across its `rank`th longest axis (0 is the longest), so the kernel
@@ -112,8 +134,19 @@ fn retried_in_slices(
 ) -> KResult<Option<(Shape, bool)>> {
     let boolean = |a: &Shape, b: &Shape| kernel::serial_bool(a, &[b], kind);
     let got = match (kind, accept) {
-        (BoolKind::Cut, None) => sliced_cut(shape, (0..3).map(|rank| in_slices(tool, 2, rank)), &boolean, &vol)?
-            .map(|c| (c.shape, c.pieces, c.doubtful, c.confirmed)),
+        (BoolKind::Cut, None) => {
+            let slicing = |rank| Slicing::made(shape, &in_slices(tool, 2, rank), &boolean, &vol);
+            let (first, second) = slicings_beside(shape, tool, &slicing);
+            let third = std::iter::once_with(|| slicing(2));
+            let mut best = sliced_cut(vol(shape), [first, second].into_iter().chain(third))?;
+            // The second was cut from a copy, a body keeps its own faces.
+            if let Some(c) = best.as_mut().filter(|c| c.attempt == 1) {
+                if let Some(Slicing { cut: Ok((own, _)), .. }) = slicing(1) {
+                    c.shape = own;
+                }
+            }
+            best.map(|c| (c.shape, c.pieces, c.doubtful, c.confirmed))
+        }
         _ => {
             let changed = |s: &Shape| (vol(s) - vol(shape)).abs() > noop_eps(vol(shape));
             let attempts = [2usize, 4].into_iter().map(|n| in_slices(tool, n, 0));
@@ -132,8 +165,64 @@ fn retried_in_slices(
 /// noise between whole cuts is under 0.5 %, the partial ones seen lose 25 % or more.
 const SLICINGS_AGREE: f64 = 0.02;
 
+/// What cutting with one slicing's pieces gave, and its volume.
+struct Slicing {
+    pieces: usize,
+    cut: KResult<(Shape, f64)>,
+}
+
+impl Slicing {
+    /// Nothing when the planes missed the tool.
+    fn made(
+        shape: &Shape,
+        pieces: &[Shape],
+        boolean: &dyn Fn(&Shape, &Shape) -> KResult<Shape>,
+        volume: &dyn Fn(&Shape) -> f64,
+    ) -> Option<Slicing> {
+        let cut = || {
+            let out = pieces.iter().try_fold(shape.clone(), |out, piece| boolean(&out, piece))?;
+            let left = volume(&out);
+            Ok((out, left))
+        };
+        (pieces.len() >= 2).then(|| Slicing { pieces: pieces.len(), cut: cut() })
+    }
+}
+
+/// The slicings across the two longest axes, side by side, since at least two are always compared. The second works
+/// on copies, two threads must not meet in one shape.
+fn slicings_beside(
+    shape: &Shape,
+    tool: &Shape,
+    slicing: &dyn Fn(usize) -> Option<Slicing>,
+) -> (Option<Slicing>, Option<Slicing>) {
+    let (Ok(shape), Ok(tool)) = (kernel::copy_topology(shape), kernel::copy_topology(tool)) else {
+        return (slicing(0), slicing(1));
+    };
+    let copies = Shared((shape, tool));
+    let (token, beat) = (crate::cancel::token(), crate::heartbeat::current());
+    std::thread::scope(|s| {
+        let second = s.spawn(move || {
+            let _cancel = crate::cancel::install(token);
+            let _beat = crate::heartbeat::install(beat);
+            let (shape, tool) = copies.get();
+            let boolean = |a: &Shape, b: &Shape| kernel::serial_bool(a, &[b], BoolKind::Cut);
+            Shared(kernel::noting_fallbacks(|| Slicing::made(shape, &in_slices(tool, 2, 1), &boolean, &vol)))
+        });
+        let first = slicing(0);
+        let Ok(Shared((second, notes))) = second.join() else {
+            return (first, slicing(1));
+        };
+        for f in notes {
+            kernel::note_fallback(f.kind, f.rung);
+        }
+        (first, second)
+    })
+}
+
 struct SlicedCut {
     shape: Shape,
+    /// Which of the attempts it came from.
+    attempt: usize,
     pieces: usize,
     doubtful: bool,
     confirmed: bool,
@@ -144,49 +233,49 @@ struct SlicedCut {
 /// remove too much, so the largest is kept. It is only trusted once a second slicing agrees; with none agreeing after
 /// two or more ran, or after the kernel refused another, it is `doubtful`. A lone slicing is trusted when every other
 /// axis's planes missed the tool, since nothing contradicts it.
-fn sliced_cut(
-    shape: &Shape,
-    attempts: impl IntoIterator<Item = Vec<Shape>>,
-    boolean: &dyn Fn(&Shape, &Shape) -> KResult<Shape>,
-    volume: &dyn Fn(&Shape) -> f64,
-) -> KResult<Option<SlicedCut>> {
-    let before = volume(shape);
-    let mut best: Option<(Shape, usize, f64)> = None;
+fn sliced_cut(before: f64, attempts: impl IntoIterator<Item = Option<Slicing>>) -> KResult<Option<SlicedCut>> {
+    let mut best: Option<(Shape, usize, usize, f64)> = None;
     let (mut ran, mut agreed) = (0, false);
     let mut refused = None;
-    for pieces in attempts {
-        if pieces.len() < 2 {
-            continue;
-        }
-        let out = match pieces.iter().try_fold(shape.clone(), |out, piece| boolean(&out, piece)) {
-            Ok(out) => out,
+    for (attempt, slicing) in attempts.into_iter().enumerate() {
+        let Some(Slicing { pieces, cut }) = slicing else { continue };
+        let (out, left) = match cut {
+            Ok(cut) => cut,
             Err(e) => {
                 refused = Some(e);
                 continue;
             }
         };
         ran += 1;
-        let removed = before - volume(&out);
-        if let Some((_, _, top)) = &best {
+        let removed = before - left;
+        if let Some((.., top)) = &best {
             if (removed - top).abs() <= SLICINGS_AGREE * removed.max(*top) {
                 agreed = true;
                 break;
             }
         }
-        if removed > noop_eps(before) && best.as_ref().is_none_or(|(_, _, top)| removed > *top) {
-            best = Some((out, pieces.len(), removed));
+        if removed > noop_eps(before) && best.as_ref().is_none_or(|(.., top)| removed > *top) {
+            best = Some((out, attempt, pieces, removed));
         }
     }
     match (best, refused) {
-        (Some((shape, pieces, _)), refused) => Ok(Some(SlicedCut {
-            shape,
+        (Some((shape, attempt, pieces, _)), refused) => Ok(Some(SlicedCut {
+            attempt,
             pieces,
             doubtful: !agreed && (ran >= 2 || refused.is_some()),
-            confirmed: agreed,
+            confirmed: agreed && whole(&shape),
+            shape,
         })),
         (None, Some(e)) if ran == 0 => Err(e),
         _ => Ok(None),
     }
+}
+
+/// Two slicings can remove the same volume while the kept one carries a skin of no volume on its own seam.
+fn whole(shape: &Shape) -> bool {
+    crate::bench::phase("sliced_cut_check", || {
+        crate::soundness::of(shape).fault().is_none() && shape.is_valid().unwrap_or(false)
+    })
 }
 
 /// `retried_in_slices` with the slicing and the boolean handed in, and the
@@ -241,7 +330,7 @@ fn cut_missed(extrude: bool, unseen: usize, recorded: bool) -> &'static str {
 }
 
 /// `_combine`: merge a solid a feature made as its `operation` and `targets` ask, `name` labelling a new body.
-/// Named `targets` are acted on hidden or not, otherwise every reached body not in `hidden` (the live eye states
+/// Named `targets` are acted on hidden or not, otherwise every reached solid body not in `hidden` (the live eye states
 /// unless the caller records its own set).
 pub fn combine(
     ctx: &mut Ctx,
@@ -282,10 +371,15 @@ pub fn combine(
             return Err(ctx.scan_refusal(i, "a join, cut or intersect"));
         }
     }
-    candidates.retain(|&i| !ctx.bodies[i].scan);
+    // A standalone face can overlap the extrusion but has no volume to
+    // cut or join. Keep patches out of automatic targets and hidden probes.
+    candidates.retain(|&i| {
+        let body = &ctx.bodies[i];
+        !body.scan && (targets.is_some() || kernel::count(body.shape(), Kind::Solid) > 0)
+    });
     let (skipped, candidates): (Vec<usize>, Vec<usize>) =
         candidates.into_iter().partition(|&i| hidden.contains(&ctx.bodies[i].id));
-    let hits: Vec<usize> = crate::bench::phase("combine_bbox", || {
+    let mut hits: Vec<usize> = crate::bench::phase("combine_bbox", || {
         let solid_box = kernel::bbox(&solid);
         candidates.into_iter().filter(|&i| overlap(kernel::bbox(ctx.bodies[i].shape()), solid_box)).collect()
     });
@@ -303,6 +397,12 @@ pub fn combine(
                 }
                 ctx.new_body(solid, name, None);
                 return Ok(());
+            }
+            // A lone hit stays one even when the shape floats beside it, documents were built on that.
+            if targets.is_none() && hits.len() > 1 {
+                let met: Vec<usize> =
+                    hits.iter().copied().filter(|&i| solids_meet(ctx.bodies[i].shape(), &solid)).collect();
+                hits = if met.is_empty() { vec![hits[0]] } else { met };
             }
             let hit_signed: Vec<f64> = hits.iter().map(|&i| body_vol(ctx, i)).collect();
             let mut merged = solid.clone();
@@ -338,6 +438,11 @@ pub fn combine(
                     .flatten()
                     .map(|(fixed, _)| fixed)
             };
+            let adds_a_little = |ctx: &Ctx| {
+                let held: Vec<&Shape> = hits.iter().map(|&i| ctx.bodies[i].shape()).collect();
+                let outside = kernel::serial_bool(&solid, &held, BoolKind::Cut);
+                confirmed_by(merged_vol - hit_vol, outside, prism_vol.min(hit_vol))
+            };
             if merged_vol < hit_vol - noop_eps(hit_vol) {
                 // Less than was there before. A union cannot remove material, so the fuse came back wrong, usually because
                 // the two shapes meet along a surface rather than crossing.
@@ -350,7 +455,7 @@ pub fn combine(
                         "Join failed: the result came out smaller than the body it started from. That usually means the two shapes touch along a surface instead of overlapping. Move the profile so it reaches a little way into the body.",
                     )),
                 }
-            } else if merged_vol <= hit_vol + noop_eps(prism_vol) {
+            } else if merged_vol <= hit_vol + noop_eps(prism_vol) && !adds_a_little(ctx) {
                 return Err(Fail::msg(
                     "Join added no material, the profile is already inside the body. Did you mean Cut?",
                 ));
@@ -407,18 +512,28 @@ pub fn combine(
                 results.push((i, newshape, Some(after_signed)));
             }
             let mut prism_vol = prism_vol;
+            let mut small = false;
             if !hits.is_empty() && removed < noop_eps(prism_vol) && !parted {
                 removed = 0.0;
-                for (i, shape, measured) in &mut results {
-                    let after = kernel::volume_precise(shape);
-                    removed += (kernel::volume_precise(ctx.bodies[*i].shape()).abs() - after.abs()).max(0.0);
-                    *measured = Some(after);
-                }
                 prism_vol = kernel::volume_precise(&solid).abs();
+                for (i, shape, measured) in &mut results {
+                    let body = ctx.bodies[*i].shape();
+                    let before = kernel::volume_precise(body).abs();
+                    let after = kernel::volume_precise(shape);
+                    let gone = (before - after.abs()).max(0.0);
+                    removed += gone;
+                    *measured = Some(after);
+                    small |= gone > 0.0
+                        && confirmed_by(
+                            gone,
+                            kernel::serial_bool(body, &[&solid], BoolKind::Common),
+                            before.min(prism_vol),
+                        );
+                }
             }
             // A cut through a thin wall removes little next to its tool, and
             // still cut the body it parted.
-            if hits.is_empty() || (removed < noop_eps(prism_vol) && !parted) {
+            if hits.is_empty() || (removed < noop_eps(prism_vol) && !parted && !small) {
                 // A cut that removed nothing may not have missed: OCCT sometimes hands a long swept tool's argument straight
                 // back, and slicing the tool repairs it, so try that before blaming the caller.
                 let mut healed = false;
@@ -502,7 +617,7 @@ pub fn combine(
                     kernel::serial_bool_known(b.shape(), &[&solid], BoolKind::Common, &[before_signed, prism_signed])?;
                 let after_signed = after_signed.unwrap_or_else(|| signed_vol(&newshape));
                 let after = after_signed.abs();
-                if after < noop_eps(before_signed.abs()) {
+                if after < noop_eps(before_signed.abs().min(prism_vol)) {
                     return Err(Fail::msg("Intersect would leave the body empty, the profile doesn't overlap it."));
                 }
                 results.push((i, newshape, after_signed));
@@ -615,14 +730,23 @@ pub fn do_boolean(ctx: &mut Ctx, f: &BooleanFeature) -> FResult {
         tool_vol = tools.iter().map(|&t| kernel::volume_precise(ctx.bodies[t].shape()).abs()).sum();
     }
     let after = shape_signed.abs();
-    let eps = noop_eps(before);
-    if kind == BoolKind::Cut && after >= before - noop_eps(tool_vol.min(before)) {
+    let small = || {
+        let body = ctx.bodies[target].shape();
+        let pieces = tools
+            .iter()
+            .map(|&t| kernel::serial_bool(body, &[ctx.bodies[t].shape()], BoolKind::Common))
+            .filter(|p| p.as_ref().is_ok_and(|p| kernel::count(p, Kind::Solid) > 0));
+        let taken = pieces.reduce(|all, p| kernel::serial_bool(&all?, &[&p?], BoolKind::Fuse));
+        taken.is_some_and(|p| confirmed_by(before - after, p, tool_vol.min(before)))
+    };
+    if kind == BoolKind::Cut && after >= before - noop_eps(tool_vol.min(before)) && !small() {
         return Err(Fail::msg(format!("{label} removed nothing, no tool body overlaps the one being kept.")));
     }
-    if kind == BoolKind::Cut && after < eps {
+    if kind == BoolKind::Cut && after < noop_eps(before) {
         return Err(Fail::msg(format!("{label} would remove the whole body, the tools cover all of it.")));
     }
-    if kind == BoolKind::Common && after < eps {
+    let smallest = tool_signed.iter().map(|v| v.abs()).fold(before, f64::min);
+    if kind == BoolKind::Common && after < noop_eps(smallest) {
         return Err(Fail::msg(format!("{label} would leave nothing, the tools don't overlap the body.")));
     }
     let result = if kind == BoolKind::Fuse { kernel::unify_body_known(&shape, shape_signed) } else { shape.clone() };

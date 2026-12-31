@@ -12,21 +12,21 @@ use crate::theme::ActiveTheme as _;
 #[test]
 fn a_burst_of_errors_is_one_notice_counting_them() {
     let mut s = Slot::default();
-    let first = s.show("a".into(), None);
-    let second = s.show("b".into(), None);
+    let first = s.show(Toast::error("a"), None);
+    let second = s.show(Toast::error("b"), None);
     let n = s.current.as_ref().unwrap();
     assert_eq!((n.message.as_ref(), n.count, n.first), ("b", 2, first));
     assert!(!s.expire(first), "the earlier error's timer lets the newer one be");
     assert!(s.expire(second));
     assert!(s.current.is_none());
-    s.show("c".into(), None);
+    s.show(Toast::error("c"), None);
     assert_eq!(s.current.as_ref().unwrap().count, 1, "the count starts again once the notice went away");
 }
 
 #[test]
 fn a_notice_under_the_pointer_stays() {
     let mut s = Slot::default();
-    let seq = s.show("a".into(), None);
+    let seq = s.show(Toast::error("a"), None);
     s.held = true;
     assert!(!s.expire(seq));
     s.held = false;
@@ -108,7 +108,7 @@ fn a_notice_without_a_timer_has_a_button_that_only_closes_it() {
         cx.run_until_parked();
         cx.update(|window, cx| {
             window.refresh();
-            (notice(cx).is_some(), crate::diag::console_open(cx))
+            (notice(cx).is_some(), crate::diag::console::is_open(cx))
         })
     };
 
@@ -118,9 +118,21 @@ fn a_notice_without_a_timer_has_a_button_that_only_closes_it() {
     assert_eq!(state(cx), (false, false));
 
     raise(cx, "until-dismissed").expect("a close button");
-    cx.simulate_keystrokes("tab enter");
+    cx.simulate_keystrokes("tab tab enter");
     cx.simulate_event(KeyUpEvent { keystroke: Keystroke::parse("enter").unwrap() });
     assert_eq!(state(cx), (false, false), "by keyboard");
+    assert_eq!(cx.update(|_, cx| super::asking(cx)), None);
+
+    raise(cx, "normal");
+    let chip = cx.debug_bounds("error-notice").expect("the notice");
+    cx.simulate_click(chip.center(), Modifiers::default());
+    assert_eq!(state(cx), (false, false));
+    let asked = cx.update(|_, cx| super::asking(cx)).expect("the whole message");
+    assert_eq!((asked.0.as_ref(), asked.1.len()), ("Open failed", 2));
+    cx.update(|window, cx| super::press(window, cx, "enter"));
+    cx.run_until_parked();
+    assert_eq!(state(cx), (false, false), "its first button closes");
+    assert_eq!(cx.update(|_, cx| super::asking(cx)), None);
 }
 
 #[test]
@@ -162,7 +174,7 @@ fn a_toast_without_a_timer_closes_by_its_button_and_by_keyboard() {
 
     cx.executor().advance_clock(Duration::from_millis(2_000));
     raise(cx, "until-dismissed").expect("a close button");
-    cx.simulate_keystrokes("tab enter");
+    cx.simulate_keystrokes("tab tab enter");
     cx.simulate_event(KeyUpEvent { keystroke: Keystroke::parse("enter").unwrap() });
     cx.run_until_parked();
     assert_eq!(cx.update(|_, cx| toasts(cx).len()), 0, "by keyboard");

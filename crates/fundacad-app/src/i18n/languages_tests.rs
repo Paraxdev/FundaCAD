@@ -48,3 +48,32 @@ fn own_files_list_and_read_from_the_folder() {
     assert_eq!(read(&dir, "uk"), Err(ReadError::NotUtf8));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_picked_file_takes_the_place_of_the_one_there_is_and_goes_whole() {
+    use super::own_files::{pick, store, PickError};
+    let (dir, from) = (temp("own").join("languages"), temp("picked"));
+    let file = |name: &str, text: &str| {
+        let path = from.join(name);
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    let first = pick(&dir, &file("pl.json", r#"{"command.new": "Nowy"}"#)).unwrap();
+    assert_eq!((first.code.as_str(), first.replaces), ("pl", false));
+    store(&dir, &first).unwrap();
+    assert_eq!(list(&dir), ["pl"]);
+    assert!(!pick(&dir, &from.join("pl.json")).unwrap().replaces, "the same lines replace nothing");
+
+    std::fs::rename(dir.join("pl.json"), dir.join("pl.json.txt")).unwrap();
+    let second = pick(&dir, &file("pl.json", r#"{"command.new": "Nowe"}"#)).unwrap();
+    assert!(second.replaces);
+    store(&dir, &second).unwrap();
+    assert!(read(&dir, "pl").unwrap().unwrap().contains("Nowe"));
+
+    assert_eq!(pick(&dir, &file("pl (1).json", "{}")), Err(PickError::BadName));
+    assert!(matches!(pick(&dir, &file("nl.json", "{")), Err(PickError::File(_))));
+    assert_eq!(list(&dir), ["pl"]);
+    remove(&dir, "pl").unwrap();
+    assert_eq!(read(&dir, "pl"), Ok(None));
+    assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "nothing is left behind");
+}

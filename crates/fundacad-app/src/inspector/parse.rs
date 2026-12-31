@@ -1,6 +1,7 @@
 //! Typed text as a feature value, as FeatureProperties' parseField reads a plain number, a fraction or a measurement.
-//! Expressions belong to the parameters lane, so anything else is refused here.
+//! Anything else is arithmetic for `expr`.
 
+use super::expr::{self, Known};
 use super::fields::Kind;
 use crate::i18n::{self, tr};
 
@@ -90,6 +91,16 @@ fn number(t: &str) -> Option<f64> {
     plain(t).or_else(|| fraction(t))
 }
 
+pub(crate) fn literal(text: &str) -> bool {
+    number(text).is_some() || split_unit(text).is_some_and(|(rest, _)| number(rest).is_some())
+}
+
+/// A single length may carry its own sign. A mixed fraction loses its meaning inside parentheses.
+pub(crate) fn length_literal(text: &str) -> bool {
+    let t = text.trim();
+    number(t).is_some() || split_unit(t).is_some_and(|(rest, u)| u.kind == Kind::Length && number(rest).is_some())
+}
+
 /// The value in millimetres or degrees, or why the text is no value of this kind.
 pub fn parse(kind: Kind, raw: &str) -> Result<f64, String> {
     parse_in(kind, raw, 1.)
@@ -97,6 +108,11 @@ pub fn parse(kind: Kind, raw: &str) -> Result<f64, String> {
 
 /// As `parse`, with a bare number read in a unit of `bare` millimetres or degrees.
 pub fn parse_in(kind: Kind, raw: &str, bare: f64) -> Result<f64, String> {
+    parse_with(kind, raw, bare, &expr::known())
+}
+
+/// As `parse_in`, with the parameters `known`.
+pub fn parse_with(kind: Kind, raw: &str, bare: f64, known: &Known) -> Result<f64, String> {
     let typed = crate::i18n::read_typed(raw.trim(), crate::i18n::decimal_mark()).map_err(|e| e.to_string())?;
     let t = typed.as_str();
     if t.is_empty() {
@@ -113,6 +129,6 @@ pub fn parse_in(kind: Kind, raw: &str, bare: f64) -> Result<f64, String> {
             dim = if kind == Kind::Angle { "angle" } else { "length" }
         )),
         Some((v, u)) => Ok(v * u.factor),
-        None => Err(i18n::t("field.problem.notMeasurement")),
+        None => expr::value(kind, t, bare, known).unwrap_or_else(|| Err(i18n::t("field.problem.notMeasurement"))),
     }
 }

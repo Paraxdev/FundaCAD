@@ -181,12 +181,10 @@ struct StepLooseEdge {
 
 // `source` with every edge the reader could not lay on it laid straight
 // between its ends, null when that does not make a face the checker accepts.
-// The reader projects an edge onto the face to place it, and an edge the file
-// draws away from the face lands anywhere: on the far half of a cylinder,
-// closed by a degenerate edge that spans a whole turn. `moved` is the widest
-// gap between such an edge and the face, never more than the reader had
-// already allowed the edge or its ends, and stays 0 when all that had to go
-// was a degenerate edge that is not a point.
+// The reader places an edge drawn away from the face anywhere, as on the far
+// half of a cylinder. `moved` is the widest gap between such an edge and the
+// face, never more than the reader had already allowed, and stays 0 when all
+// that had to go was a degenerate edge that is not a point.
 inline TopoDS_Face step_loose_reseat(const TopoDS_Face &source, double &moved) {
   try {
     TopoDS_Face face = TopoDS::Face(BRepBuilderAPI_Copy(source, false).Shape().Oriented(TopAbs_FORWARD));
@@ -383,8 +381,7 @@ inline double &step_loose_sew_spent() {
   return seconds;
 }
 
-// Runs `work` for 0..n on all cores. The face checks before sewing only read the faces, and a surface
-// model of ninety thousand faces spent a minute in them one after another.
+// Runs `work` for 0..n on all cores, for checks that only read.
 inline void step_loose_each(size_t n, const std::function<void(size_t)> &work) {
   std::mutex lock;
   size_t next = 0;
@@ -453,9 +450,7 @@ inline StepLooseHealed step_loose_heal_one(const TopoDS_Solid &source, Message_P
   return out;
 }
 
-// Heals the solids on all cores. Each heal works on its own copy and only reads its source, so solids
-// sewn from one product heal side by side. The read's healing budget is shared as it is when they
-// heal one after another, a surface model of hundreds of closed pockets spent half a minute here.
+// Heals the solids on all cores within one healing budget. Each heal works on its own copy and only reads its source.
 inline std::vector<StepLooseHealed> step_loose_heal_all(const std::vector<TopoDS_Solid> &solids,
                                                         Message_ProgressScope &progress) {
   std::vector<StepLooseHealed> out(solids.size());

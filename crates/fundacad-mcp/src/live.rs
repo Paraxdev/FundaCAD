@@ -99,6 +99,12 @@ impl LiveLink {
         LiveLink::default()
     }
 
+    /// What tells the app's open document from the next one it opens. An app that names no session gives its title,
+    /// and an untitled one still differs from no document at all.
+    pub fn identity(&self) -> Option<Value> {
+        Some(self.doc.clone().filter(|d| !d.is_null()).unwrap_or_else(|| json!({"title": self.title})))
+    }
+
     pub async fn state(&self, link: &EngineLink) -> Result<Value, LiveError> {
         let reply = link.call("session_state", args([("name", json!(self.name))])).await.map_err(lost)?;
         if reply.get("ok") == Some(&json!(true)) {

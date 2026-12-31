@@ -78,6 +78,13 @@ fn table(ty: &str) -> Option<Fields> {
         "offsetFace" => &[("distance", "field.distance", L)],
         "thicken" => &[("thickness", "field.thickness", L)],
         "rib" => &[("thickness", "field.thickness", L), ("depth", "field.ribDepth", L)],
+        "loft" => &[("startStrength", "field.startStrength", C), ("endStrength", "field.endStrength", C)],
+        "sweep" => &[("twist", "field.twist", A), ("endScale", "field.endScale", C)],
+        "pipe" => &[
+            ("diameter", "field.outerDiameter", L),
+            ("thickness", "properties.wallThickness", L),
+            ("bendRadius", "field.bendRadius", L),
+        ],
         "draft" => &[("angle", "field.angle", A)],
         "thread" => &[
             ("pitch", "field.pitch", L),
@@ -86,6 +93,7 @@ fn table(ty: &str) -> Option<Fields> {
             ("length", "field.length", L),
             ("clearance", "field.printClearance", L),
         ],
+        "emboss" => &[("depth", "field.depth", L), ("scale", "tool.scale", C), ("angle", "field.angle", A)],
         "textOnFace" => &[("height", "field.height", L), ("depth", "field.depth", L), ("angle", "field.angle", A)],
         "hole" => &[
             ("diameter", "field.diameter", L),
@@ -105,6 +113,12 @@ fn table(ty: &str) -> Option<Fields> {
         ],
         "patternLinear" => &[("count", "field.count", C), ("spacing", "field.spacing", L)],
         "patternCircular" => &[("count", "field.count", C), ("angle", "field.angle", A)],
+        "patternPath" => &[
+            ("count", "field.count", C),
+            ("spacing", "field.spacing", L),
+            ("startOffset", "field.startOffset", L),
+            ("endOffset", "field.endOffset", L),
+        ],
         "simplifyMesh" => &[("tolerance", "field.angleTol", A)],
         "cleanUp" => &[("tolerance", "field.tolerance", L)],
         "scale" => &[
@@ -259,8 +273,16 @@ pub fn absent_value(ty: &str, field: &str) -> Option<f64> {
     if let Some(k) = crate::plugins::features::kind(ty) {
         return k.absent(field);
     }
+    if matches!((ty, field), ("emboss", "scale") | ("sweep", "endScale") | ("loft", "startStrength" | "endStrength")) {
+        return Some(1.);
+    }
     let pose = ty == "datumPlane" && matches!(field, "offset" | "tiltX" | "tiltY" | "spin" | "shiftX" | "shiftY");
-    let absent = matches!((ty, field), ("fillet", "profile") | ("split", "offset") | ("rib", "depth"));
+    let absent =
+        matches!((ty, field), ("emboss", "angle") | ("fillet", "profile") | ("split", "offset") | ("rib", "depth"))
+            || matches!(
+                (ty, field),
+                ("patternPath", "startOffset" | "endOffset") | ("pipe", "bendRadius") | ("sweep", "twist")
+            );
     (absent || pose).then_some(0.)
 }
 
@@ -320,14 +342,21 @@ pub fn value_rule(ty: &str, field: &str) -> Rule {
         (ty, field),
         ("fillet", "radius")
             | ("chamfer", "distance" | "distance2")
+            | ("emboss", "scale" | "depth")
             | ("scale", "factor" | "sx" | "sy" | "sz")
             | ("rib", "thickness")
+            | ("patternPath", "spacing")
+            | ("pipe", "diameter" | "thickness")
+            | ("sweep", "endScale")
     );
-    if (ty, field) == ("rib", "depth") {
+    if matches!((ty, field), ("rib", "depth") | ("patternPath", "startOffset" | "endOffset") | ("pipe", "bendRadius")) {
         return Rule { at_least: Some(0.), ..Rule::default() };
     }
     if (ty, field) == ("fillet", "profile") {
         return Rule { at_least: Some(0.), at_most: Some(1.), ..Rule::default() };
+    }
+    if matches!((ty, field), ("loft", "startStrength" | "endStrength")) {
+        return Rule { positive: true, at_most: Some(10.), ..Rule::default() };
     }
     let min = int_min(field);
     Rule { positive, integer: min.is_some(), at_least: min.filter(|m| m.is_finite()), at_most: None }

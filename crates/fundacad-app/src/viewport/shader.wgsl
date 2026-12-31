@@ -25,6 +25,7 @@ struct Uniforms {
 struct Body {
   offset: vec4<f32>,
   hover: vec4<i32>,
+  // w: 1 for a body its material's Displacement moved, relief.rs
   fade: vec4<f32>,
   cap: vec4<f32>,
   // x and y: whole body selected before and now, z: 1 when it receives no shadow, w: 1 for a holdout
@@ -35,19 +36,29 @@ struct Body {
   finish: vec4<f32>,
   // transmission, ior, subsurface, alpha
   optics: vec4<f32>,
-  // subsurface radius over its largest channel, the tint light takes past the terminator
+  // subsurface radius over its largest channel, the tint light takes past the terminator, w bits as material.rs `row_bits`
   scatter: vec4<f32>,
   // the glass's linear absorption colour, w the distance it takes, 0 for none
   absorb: vec4<f32>,
-  // the thin film's thickness in nm, 0 for none, and its index, the coat's roughness
+  // the thin film's thickness in nm, 0 for none, and its index, the coat's roughness and the diffuse one
   film: vec4<f32>,
+  // the sheen's color and roughness
+  sheen: vec4<f32>,
+  // the highlight's color and strength
+  gloss: vec4<f32>,
+  // the coat's color and its index
+  dye: vec4<f32>,
+  // the sheen's weight, the highlight's stretch and its turn, how far light reaches under the surface in mm
+  lobes: vec4<f32>,
   // rows of the affine a Move drag carries the body by, identity otherwise
   place: array<vec4<f32>, 3>,
-  // the material graph's program, graph.wgsl
-  graph: array<vec4<f32>, 66>,
+  // the material graph's steps, 0 for none, and its first row in studio.wgsl's graph_rows
+  graph: vec4<f32>,
   // x: where the body's edges start in edge_map, y and z: how far the program looks for outer and inner ones, w: a
   // number no other draw has, which changes with the map
   wear: vec4<f32>,
+  // x: the body's lowest point along the draft pull
+  draft: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -59,6 +70,10 @@ struct Varying {
   @location(1) normal: vec3<f32>,
   @location(2) @interpolate(flat) face: u32,
   @location(3) selected: f32,
+  // how far a Displacement moved the surface here
+  @location(4) lift: vec3<f32>,
+  // the body's own texture coordinates, 1e30 for none
+  @location(5) uv: vec2<f32>,
 }
 
 fn placed(p: vec3<f32>) -> vec3<f32> {
@@ -73,6 +88,8 @@ fn vs(
   @location(2) face: u32,
   @location(3) mask: f32,
   @location(4) selected: vec2<f32>,
+  @location(5) lift: f32,
+  @location(6) uv: vec2<f32>,
 ) -> Varying {
   var out: Varying;
   let world = placed(position + body.offset.xyz * mask);
@@ -81,12 +98,14 @@ fn vs(
   out.normal = vec3<f32>(dot(body.place[0].xyz, normal), dot(body.place[1].xyz, normal), dot(body.place[2].xyz, normal));
   out.face = face;
   out.selected = mix(selected.x, selected.y, body.fade.z);
+  out.lift = out.normal * lift;
+  out.uv = uv;
   return out;
 }
 
 fn encode(c: vec3<f32>) -> vec3<f32> {
   if (u.encode_srgb.x > 0.5) {
-    return pow(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
+    return to_srgb(c);
   }
   return c;
 }
@@ -137,7 +156,7 @@ fn body_hue() -> vec3<f32> {
   let l = 0.55;
   let c = (1.0 - abs(2.0 * l - 1.0)) * 0.45;
   let srgb = (hue(fract(body.offset.w * 0.137 + 0.05)) - 0.5) * c + l;
-  return pow(srgb, vec3<f32>(2.2));
+  return from_srgb(srgb);
 }
 
 // The body wears its paint (paint.rs), unless an analysis colours it.
@@ -153,7 +172,25 @@ fn cap_tone() -> vec3<f32> {
   return vec3<f32>(0.62, 0.66, 0.72);
 }
 
-fn tone(raw: vec3<f32>) -> vec3<f32> {
+// draft::classify and Draft::rgb, an undercut in the cap's stripes.
+fn draft_tone(raw: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+  let c = clamp(dot(raw, u.shade.xyz), -1.0, 1.0);
+  let angle = degrees(asin(c));
+  if (angle >= -1.05 - u.shade.w || (c < -0.9999 && dot(world, u.shade.xyz) - body.draft.x < 0.01)) {
+    return from_srgb(vec3<f32>(0.239, 0.561, 0.82));
+  }
+  if (angle > -0.05) {
+    return from_srgb(vec3<f32>(0.941, 0.788, 0.161));
+  }
+  let clip = u.view_proj * vec4<f32>(world, 1.0);
+  let at = clip.xy / clip.w * 0.5 * u.line.zw;
+  let pitch = u.hatch.x * 1.3;
+  let t = abs(fract((at.x - at.y) / pitch) * pitch - pitch * 0.5);
+  let stripe = 1.0 - smoothstep(u.hatch.y * 0.5, u.hatch.y * 0.5 + 1.0, t);
+  return from_srgb(mix(vec3<f32>(0.835, 0.369, 0.0), vec3<f32>(0.33, 0.12, 0.0), stripe));
+}
+
+fn tone(raw: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
   var base = vec3<f32>(0.62, 0.66, 0.72);
   if (body.paint.a > 0.5) {
     base = body.paint.rgb;
@@ -161,7 +198,9 @@ fn tone(raw: vec3<f32>) -> vec3<f32> {
   if (u.light.z > 0.5) {
     base = body_hue();
   }
-  if (dot(u.shade.xyz, u.shade.xyz) > 0.0) {
+  if (dot(u.shade.xyz, u.shade.xyz) > 0.0 && u.shade.w < 0.0) {
+    base = draft_tone(raw, world);
+  } else if (dot(u.shade.xyz, u.shade.xyz) > 0.0) {
     // overhang::classify, the same rule the card's areas use.
     let c = dot(raw, u.shade.xyz);
     if (c > 0.02) {
@@ -241,119 +280,14 @@ fn neutral(c_in: vec3<f32>) -> vec3<f32> {
   return mix(c, vec3<f32>(new_peak), g);
 }
 
-// The Printed look (look.rs Look::print): how an FDM print's surface turns the light. The layers stack along world Z.
-struct Printed {
-  n: vec3<f32>,
-  // Light kept out of the grooves between lines, and each layer's own slight tone.
-  cavity: f32,
-  rough: f32,
-}
-
 fn print_on() -> bool {
   return u.print.x > 0.0 && dot(u.shade.xyz, u.shade.xyz) == 0.0;
-}
-
-fn print_hash(i: f32) -> f32 {
-  var h = bitcast<u32>(i32(i)) * 747796405u + 2891336453u;
-  h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
-  h = (h >> 22u) ^ h;
-  return f32(h) * (1.0 / 4294967295.0);
 }
 
 // Each pattern's footprint in world units, taken at the top of the entry point while control flow is uniform:
 // x along Z, y and z along the two infill diagonals.
 fn print_foot(world: vec3<f32>) -> vec3<f32> {
   return vec3<f32>(fwidth(world.z), fwidth(world.x + world.y), fwidth(world.x - world.y));
-}
-
-// How much of a pattern survives at `per_px` periods to the pixel: whole above about 7 pixels a period, gone by
-// 3, where it would beat against the pixel grid, leaving the averaged look of the lines in its place.
-fn print_keep(per_px: f32) -> f32 {
-  return 1.0 - smoothstep(0.15, 0.33, per_px);
-}
-
-// `n` is the outward normal. A sliced slope is a staircase: a riser one layer tall, its bead rounded out, then a
-// tread, a share of 1 - nz^2 risers seen along the slope. Walls are all riser, flat tops all tread with their top
-// infill, treads facing down droop as bridged strands do, and the face on the build plate is left smooth.
-fn printed(world: vec3<f32>, n: vec3<f32>, foot: vec3<f32>) -> Printed {
-  let h = u.print.x;
-  let line_w = u.print.z;
-  let nz = clamp(n.z, -1.0, 1.0);
-  let up = vec3<f32>(0.0, 0.0, 1.0);
-  // Taken from xy, not 1 - nz^2, which rounds above zero on a flat face whose xy are exactly zero.
-  let side = min(length(n.xy), 1.0);
-  let side2 = side * side;
-  // A flat face has no outward side, any level direction stands in so nothing normalizes a zero vector.
-  let out_h = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(n.x, n.y, 0.0) / max(side, 1e-6), side > 1e-4);
-  let facing = select(-1.0, 1.0, nz >= 0.0);
-
-  // Half a layer off, so a flat face at a whole number of layers falls mid tread and not on a seam.
-  let t = world.z / h + 0.5;
-  let layer = floor(t);
-  let sp = t - layer;
-  let per_layer = foot.x / h;
-  let keep_l = print_keep(per_layer);
-  // The bead's rounded edge and the step's corner both spread to at least a pixel.
-  let soft = clamp(per_layer, 0.04, 0.5);
-
-  let riser = side2;
-  let rs = clamp(sp / max(riser, 1e-3), 0.0, 1.0) * 2.0 - 1.0;
-  // The tilt flips across a groove, so it eases through flat over a pixel there instead of stepping.
-  let groove_aa = clamp(per_layer * 2.0 / max(riser, 1e-3), 0.02, 1.0);
-  // Past about 10 pixels a layer the bead's sharp profile gives way to its first harmonic, which cannot beat
-  // against the pixel grid the way the groove's edges do.
-  let smooth_bead = smoothstep(0.06, 0.15, per_layer);
-  let sharp_tilt = rs * 0.62 * (1.0 - smoothstep(1.0 - groove_aa, 1.0, abs(rs)));
-  let tilt = mix(sharp_tilt, 0.4 * sin(3.14159265 * rs), smooth_bead);
-  let riser_n = out_h * sqrt(1.0 - tilt * tilt) + up * tilt;
-  var tread_w = smoothstep(riser - soft, riser + soft, sp);
-  tread_w = tread_w * (1.0 - smoothstep(1.0 - soft, 1.0 + soft * 0.5, sp));
-  tread_w = select(tread_w, 1.0, riser < 1e-3);
-  // Seen through a riser the slope looks mostly like the riser's own face.
-  tread_w = select(tread_w, 0.0, side2 > 0.999);
-  // A riser thinner than about a pixel, or steps too close to draw, read as the smooth slope.
-  let steps = smoothstep(0.7, 2.0, riser / max(per_layer, 1e-5)) * keep_l;
-  let groove = mix(rs * rs * rs * rs * rs * rs, 1.0 / 7.0 - 0.2 * cos(3.14159265 * rs), smooth_bead);
-
-  // Infill and bridged strands run on the diagonals, turned a quarter each layer.
-  let odd = fract(layer * 0.5) > 0.25;
-  let diag = select(vec3<f32>(0.70710678, 0.70710678, 0.0), vec3<f32>(0.70710678, -0.70710678, 0.0), odd);
-  let across = dot(world.xy, diag.xy) / line_w;
-  let per_line = select(foot.y, foot.z, odd) * 0.70710678 / line_w;
-  let keep_i = print_keep(per_line);
-  let strand = floor(across);
-  let is = (across - strand) * 2.0 - 1.0;
-
-  let overhang = smoothstep(0.35, 0.8, -nz);
-  let on_plate = nz < -0.99 && abs(world.z - u.print.y) < h * 0.5;
-
-  var lean = is * 0.3 * keep_i;
-  var tread_cavity = 1.0 - 0.1 * mix(1.0 / 7.0, is * is * is * is * is * is, keep_i);
-  if (facing < 0.0) {
-    // A bridged strand sags between its ends and each one sags its own way.
-    let sag = (print_hash(strand + layer * 131.0) - 0.5) * 0.5;
-    lean = (is * 0.55 + sag) * keep_i;
-    tread_cavity = 1.0 - mix(0.12, 0.25 * is * is * is * is + 0.12 * abs(sag), keep_i);
-  }
-  let tread_n = normalize(up * facing + diag * lean);
-
-  let riser_cavity = 1.0 - (0.28 + 0.2 * overhang) * mix(1.0 / 7.0, groove, keep_l);
-  let riser_n_kept = normalize(mix(out_h, riser_n, keep_l));
-  let stair_n = normalize(mix(riser_n_kept, tread_n, tread_w));
-  let smooth_n = normalize(n + diag * lean * (1.0 - riser));
-  let pn = normalize(mix(smooth_n, select(stair_n, normalize(mix(n, riser_n, keep_l)), side2 > 0.999), steps));
-  let shown_tread = mix(1.0 - riser, tread_w, steps);
-  var cavity = mix(riser_cavity, tread_cavity, shown_tread);
-  cavity = cavity * (1.0 + (print_hash(layer) - 0.5) * 0.05 * keep_l) * (1.0 - 0.22 * overhang);
-  var rough = mix(0.34, 0.46, 1.0 - keep_l * (1.0 - shown_tread));
-  rough = mix(rough, 0.68, overhang);
-  // The beads turn the normal faster than the pixels sample it, so the highlight widens instead of breaking into rings.
-  let spread = 0.4 * smoothstep(0.05, 0.3, max(per_layer, per_line * shown_tread));
-  rough = sqrt(rough * rough + spread * spread);
-  if (on_plate) {
-    return Printed(n, 1.0, 0.22);
-  }
-  return Printed(pn, cavity, rough);
 }
 
 // PLA under the Realtime view's lights: wrapped diffuse for the light the plastic carries under its surface, its
@@ -425,13 +359,20 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
   }
   let paint = painted(in.face, in.selected);
   if (u.light.y > 0.5) {
-    // overlays.ts makeZebraMaterial: bands of the reflected view ray's height.
+    // overlays.ts makeZebraMaterial: bands of the reflected view ray along an axis, `Stripes::uniform` in light.y.
     let r = reflect(-view_dir, n);
-    let band = step(0.5, fract(r.z * 7.0));
+    let direction = floor(u.light.y / 10.0);
+    let width = u.light.y - 10.0 * direction;
+    var axis = vec3<f32>(0.0, 0.0, 1.0);
+    if (direction > 0.5) {
+      let right = normalize(cross(u.view_up.xyz, view_dir));
+      axis = select(right, normalize(axis + right), direction > 1.5);
+    }
+    let band = step(0.5, fract(dot(r, axis) * 21.0 / width));
     let zebra = mix(vec3<f32>(0.06), vec3<f32>(0.93), band);
-    return vec4<f32>(encode(mix(pow(zebra, vec3<f32>(2.2)), paint.rgb, paint.a)), alpha);
+    return vec4<f32>(encode(mix(from_srgb(zebra), paint.rgb, paint.a)), alpha);
   }
-  let base = mix(tone(raw), paint.rgb, paint.a);
+  let base = mix(tone(raw, in.world), paint.rgb, paint.a);
   if (u.look.x > 0.5) {
     // The lit look's colours carried over relative to its grey, onto matcap.ts's tint: render.ts BASE_COLOR 0x9aa7b4
     // when tinting with body colours, white when not, times its MATCAP_GAIN.
@@ -440,7 +381,7 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
       neutral_base = vec3<f32>(0.3239, 0.3864, 0.4564);
     }
     let gain = 1.7 * u.light.x;
-    var tint = tone(raw) / vec3<f32>(0.62, 0.66, 0.72) * neutral_base;
+    var tint = tone(raw, in.world) / vec3<f32>(0.62, 0.66, 0.72) * neutral_base;
     if (worn()) {
       tint = vec3<f32>(1.0);
       if (u.look.z > 0.5) {
@@ -452,7 +393,7 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     return vec4<f32>(encode(neutral(colour * shade)), alpha);
   }
   if (print_on()) {
-    var p = printed(in.world, raw, foot);
+    var p = printed(u.print.xyz, in.world, raw, foot);
     if (inside) {
       p.n = -p.n;
     }
@@ -642,7 +583,9 @@ fn vs_wide(
 
 @fragment
 fn fs_wide(in: Line) -> @location(0) vec4<f32> {
-  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+  // A cut face's own outline lies in the plane, which the cut would take away.
+  let outline = in.faint > 1.5;
+  if (!outline && dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
   // Round caps as LineSegments2 draws them: coverage falls off with the distance from the centre line segment.
@@ -652,7 +595,7 @@ fn fs_wide(in: Line) -> @location(0) vec4<f32> {
   if (cover <= 0.0) {
     discard;
   }
-  let colour = select(u.edge, u.edge_faint, in.faint > 0.5);
+  let colour = select(u.edge, u.edge_faint, in.faint > 0.5 && !outline);
   if (colour.a <= 0.0) {
     discard;
   }

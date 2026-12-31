@@ -11,13 +11,16 @@ use super::{entries, feature, Doc, Start, Target};
 use crate::i18n::t;
 use crate::selection::{Pick, PickKind, Selection};
 
+/// A single click names the sketch and optionally narrows it to the area under the pointer.
+pub const EMBOSS_PROFILE: Target = Target { field: "sketch", kind: PickKind::Area, many: false };
+pub const EDGES: Target = Target { field: "edges", kind: PickKind::Edge, many: true };
 const REGIONS: Target = Target { field: "regions", kind: PickKind::Area, many: true };
 /// A datum plane's plane, which a click on a face or on a drawn plane fills.
 pub const PLANE: Target = Target { field: "plane", kind: PickKind::Face, many: false };
 pub const UP_TO: Target = Target { field: "upTo", kind: PickKind::Face, many: false };
 
 /// The features that make no solid of their own.
-const NO_SOLID: &[&str] = &["sketch", "datumPlane", "datumAxis", "datumPoint", "parameter", "group"];
+const NO_SOLID: &[&str] = &["sketch", "datumPlane", "datumAxis", "datumPoint", "parameter", "group", "fillSurface"];
 
 /// "new" while nothing before the marker makes a solid, else "join", as FundaCAD 1's plannedOperation with no body.
 pub fn operation(doc: &Doc) -> &'static str {
@@ -35,7 +38,7 @@ pub fn operation(doc: &Doc) -> &'static str {
     }
 }
 
-fn picked_sketch(s: &Selection) -> Option<&str> {
+pub(super) fn picked_sketch(s: &Selection) -> Option<&str> {
     s.picks.iter().find_map(|p| match p {
         Pick::Sketch { feature } => Some(feature.as_str()),
         _ => None,
@@ -43,7 +46,7 @@ fn picked_sketch(s: &Selection) -> Option<&str> {
 }
 
 /// The areas picked, all of the first sketch picked.
-fn picked_areas(s: &Selection) -> Option<(String, Vec<Value>)> {
+pub(super) fn picked_areas(s: &Selection) -> Option<(String, Vec<Value>)> {
     let sketch = s.picks.iter().find_map(|p| match p {
         Pick::Area { sketch, .. } => Some(sketch.clone()),
         _ => None,
@@ -214,14 +217,15 @@ pub fn loft(_: &Doc, s: &Selection) -> Result<Start, String> {
 pub const PROFILE: Target = Target { field: "profile", kind: PickKind::Area, many: false };
 pub const PATH: Target = Target { field: "path", kind: PickKind::Sketch, many: false };
 
-/// The sketches a sweep of `profile` could follow, as FC1 sweepFrom: every sketch before the marker but the profile's.
-pub fn path_candidates(doc: &Doc, profile: &str) -> Vec<String> {
-    crate::sketch::areas::shown_editors(doc, true, Some(profile)).map(|e| e.feature).collect()
+/// The sketches a feature could follow, as FC1 sweepFrom: every one before the marker but `profile`, the hidden ones
+/// too when `all`.
+pub fn path_candidates(doc: &Doc, all: bool, profile: Option<&str>) -> Vec<String> {
+    crate::sketch::areas::shown_editors(doc, all, profile).map(|e| e.feature).collect()
 }
 
 /// FC1 sweepFrom: no other sketch refuses the profile, a lone one is the path, several leave the path to pick.
 fn sweep_path(doc: &Doc, profile: &str) -> Result<Option<String>, String> {
-    match path_candidates(doc, profile).as_slice() {
+    match path_candidates(doc, true, Some(profile)).as_slice() {
         [] => Err(t("tool.sweep.needPath")),
         [only] => Ok(Some(only.clone())),
         _ => Ok(None),
@@ -231,32 +235,32 @@ fn sweep_path(doc: &Doc, profile: &str) -> Result<Option<String>, String> {
 /// FC1 startSweep: the picked profile, else the only one shown, else a pick in the view, then the path.
 pub fn sweep(doc: &Doc, s: &Selection) -> Result<Start, String> {
     let mut f = json!({"type": "sweep", "operation": "new"});
-    let sketches: Vec<&str> = s
-        .picks
-        .iter()
-        .filter_map(|p| match p {
-            Pick::Sketch { feature } | Pick::Area { sketch: feature, .. } => Some(feature.as_str()),
-            _ => None,
-        })
-        .collect();
-    let profile = match sketches.first() {
-        Some(p) => Some(p.to_string()),
+    let mut sketches = s.picks.iter().filter_map(|p| match p {
+        Pick::Sketch { feature } => Some((feature.as_str(), None)),
+        Pick::Area { sketch, point } => Some((sketch.as_str(), Some(*point))),
+        _ => None,
+    });
+    let profile = match sketches.next() {
+        Some((id, region)) => Some((id.to_string(), region)),
         None => {
             let shown = crate::sketch::areas::shown(doc, false, None);
             let mut areas = shown.iter().flat_map(|k| &k.areas);
             match (areas.next(), areas.next()) {
                 (None, _) => return Err(t("tool.sweep.needProfile")),
-                (Some(a), None) => Some(a.sketch.clone()),
+                (Some(a), None) => Some((a.sketch.clone(), Some(a.point))),
                 _ => None,
             }
         }
     };
-    if let Some(profile) = profile {
-        let path = match sketches.iter().find(|k| **k != profile) {
-            Some(k) => Some(k.to_string()),
+    if let Some((profile, region)) = profile {
+        let path = match sketches.find(|(k, _)| *k != profile) {
+            Some((k, _)) => Some(k.to_string()),
             None => sweep_path(doc, &profile)?,
         };
         f["profile"] = json!(profile);
+        if let Some(point) = region {
+            f["region"] = json!(point);
+        }
         if let Some(path) = path {
             f["path"] = json!(path);
         }
@@ -264,9 +268,17 @@ pub fn sweep(doc: &Doc, s: &Selection) -> Result<Start, String> {
     Ok(Start { feature: f, need: vec![PROFILE, PATH] })
 }
 
-/// FC1's prompts for the sweep's two picks.
+/// Guidance for the target currently being picked.
 pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
     match (f.get("type").and_then(Value::as_str), arm.field) {
+        (Some("fillSurface"), "edges") => {
+            let n = match &f["edges"] {
+                Value::Array(edges) => edges.len(),
+                Value::Null => 0,
+                _ => 1,
+            };
+            Some(crate::i18n::tr!("tool.fillSurface.pick", n = n))
+        }
         (Some("sweep"), "profile") => Some(t("tool.sweep.pickProfile")),
         (Some("sweep"), "path") => Some(t("tool.sweep.pickPath")),
         (Some("rib"), "sketch") => Some(t("tool.rib.pick")),
@@ -297,7 +309,10 @@ pub fn reopen(f: &Value) -> Option<(&'static str, Vec<Target>, Option<Target>)> 
     Some(match f.get("type").and_then(Value::as_str)? {
         "extrude" if f.get("distance").is_some_and(Value::is_number) => ("tool.extrude", areas(), None),
         "revolve" => ("tool.revolve", areas(), None),
+        "emboss" => ("tool.emboss", vec![EMBOSS_PROFILE, super::starters::face_text::FACE], None),
+        "fillSurface" => ("tool.fillSurface", vec![EDGES], Some(EDGES)),
         "hole" if has("face") && !has("sketch") => ("tool.hole", vec![HOLE_FACE, HOLE_POINTS], Some(HOLE_POINTS)),
+        "pipe" => ("tool.pipe", Vec::new(), None),
         "datumPlane" => ("tool.datumPlane", if has("through") { Vec::new() } else { vec![PLANE] }, None),
         _ => return None,
     })
@@ -339,7 +354,22 @@ fn set(doc: &mut Doc, id: &str, field: &str, value: Value) {
 /// region point and names the sketch, a loft profile or a sweep's sketch; a spot on a face becomes its point. Writes
 /// what the feature needs beside it, and says why a pick does not fit.
 pub fn placed(doc: &mut Doc, id: &str, target: Target, value: Value) -> Result<Value, String> {
-    if takes_plane(doc, id, target.field) {
+    if target == EMBOSS_PROFILE {
+        if let Some(sketch) = value.as_str() {
+            super::starters::face_text::closed(doc, sketch)?;
+            let f = super::feature_mut(doc, id)?;
+            f.remove("regions");
+            f.remove("region");
+            return Ok(value);
+        }
+        let sketch = value.get("sketch").and_then(Value::as_str).ok_or_else(|| t("tool.build.clickArea"))?;
+        let point = value.get("point").ok_or_else(|| t("tool.build.clickArea"))?;
+        let f = super::feature_mut(doc, id)?;
+        f.remove("region");
+        f.insert("regions".into(), json!([point]));
+        return Ok(json!(sketch));
+    }
+    if takes_plane(doc, id, target.field) && !target.many {
         return Ok(plane_placed(doc, id, value));
     }
     if ty(doc, id) == "joint" {
@@ -370,11 +400,15 @@ pub fn placed(doc: &mut Doc, id: &str, target: Target, value: Value) -> Result<V
             Ok(json!({"sketch": sketch, "region": point}))
         }
         "sweep" => {
+            if point.is_null() {
+                return Err(t("tool.build.clickArea"));
+            }
             let path = feature(doc, id).and_then(|f| f.get("path")).and_then(Value::as_str).map(str::to_string);
             if path.as_deref().is_none_or(|p| p == sketch) {
                 let path = sweep_path(doc, &sketch)?;
                 set(doc, id, "path", path.map_or(Value::Null, Value::from));
             }
+            set(doc, id, "region", point);
             Ok(json!(sketch))
         }
         kind => {
@@ -396,7 +430,7 @@ pub fn placed(doc: &mut Doc, id: &str, target: Target, value: Value) -> Result<V
 
 /// Whether a click on a drawn plane fills `field`, a datum plane's own plane.
 pub fn takes_plane(doc: &Doc, id: &str, field: &str) -> bool {
-    ty(doc, id) == "datumPlane" && field == PLANE.field
+    ty(doc, id) == "datumPlane" && field == PLANE.field || ty(doc, id) == "split" && field == "cutters"
 }
 
 /// A face keeps its selector beside the plane, which after_pick writes from the face. A world plane is the plane, a
@@ -422,9 +456,16 @@ fn plane_placed(doc: &mut Doc, id: &str, value: Value) -> Value {
     }
 }
 
-/// Why `pick` cannot go in `field` before anything is written: a revolve axis edge must be straight.
+/// Check the candidate against the feature and its other picks before writing the field.
 pub fn fits(doc: &Doc, id: &str, field: &str, pick: &Pick) -> Result<(), String> {
     match (ty(doc, id), field) {
+        ("fillSurface", "edges") => {
+            let held = entries(doc, id, field);
+            if held.iter().filter_map(|e| e.get("body")?.as_str()).any(|body| Some(body) != pick.body()) {
+                return Err(t("tool.fillSurface.oneBody"));
+            }
+            Ok(())
+        }
         ("revolve", "axisEdge") if edge_axis(pick).is_none() => Err(t(STRAIGHT)),
         ("sweep", "path") => match pick {
             Pick::Sketch { feature: k } if feature(doc, id).and_then(|f| f.get("profile")) == Some(&json!(k)) => {
@@ -449,10 +490,15 @@ pub fn after_pick(doc: &mut Doc, id: &str, field: &str, pick: &Pick) {
             set(doc, id, "plane", plane);
             set(doc, id, "at", at);
         }
-        (Pick::Face { point, .. }, "textOnFace", "face") => {
+        (Pick::Face { point, .. }, "textOnFace" | "emboss", "face") => {
             set(doc, id, "point", json!(round(*point)));
             if let Ok(f) = super::feature_mut(doc, id) {
                 f.remove("at");
+                // The new selector names its body. An older explicit body
+                // would take precedence over it when the engine rebuilds.
+                if f["type"] == "emboss" {
+                    f.remove("body");
+                }
             }
         }
         (_, "revolve", "axisEdge") => {
@@ -469,6 +515,11 @@ pub fn after_pick(doc: &mut Doc, id: &str, field: &str, pick: &Pick) {
         (_, "press-pull", "upTo") => {
             if let Ok(f) = super::feature_mut(doc, id) {
                 f.remove("taper");
+            }
+        }
+        (_, "patternPath" | "pipe", "edges") => {
+            if let Ok(f) = super::feature_mut(doc, id) {
+                f.remove("path");
             }
         }
         _ => {}
@@ -494,6 +545,7 @@ pub fn short(doc: &Doc, id: &str) -> Option<String> {
         "loft" if entries(doc, id, "profiles").len() < 2 => Some(t("tool.build.twoProfiles")),
         "sweep" if super::empty(feature(doc, id)?, "path") => Some(t("tool.build.needPath")),
         "thread" => super::thread::short(feature(doc, id)?),
+        "patternPath" | "pipe" if super::along::unset(feature(doc, id)?) => Some(t("tool.pattern.needPath")),
         _ => None,
     }
 }

@@ -5,7 +5,7 @@ use fundacad_sketch::Entity;
 use glam::DVec2;
 use serde_json::{json, Value};
 
-use super::{dim_seed::same_target, Editor};
+use super::{dim_seed::same_target, point_refs::Pick, Editor};
 use crate::i18n::t;
 
 /// How the document takes up a dimension the tool just made.
@@ -41,32 +41,45 @@ fn key_of(c: &Value) -> String {
 
 impl Editor {
     pub(super) fn dim_click(&mut self, p: DVec2, tol: f64) -> Option<String> {
-        let (fresh, first) = (self.dim_fresh.take(), self.first.take());
-        let id = self.dim_hit(p, tol)?;
+        let hit = self.dim_hit(p, tol);
+        let point = self.points.pop();
+        let first = self.first.take().map(Pick::Shape).or(point.map(Pick::Point));
+        let fresh = self.dim_fresh.take();
+        let hit = hit?;
         // A radius or diameter asked for in the menu is for this shape alone.
-        if let Some(first) = first.filter(|f| *f != id && self.dim_round.is_none()) {
-            if let Some(label) = self.dim_pair(&first, &id, fresh) {
+        if let Some(first) = first.filter(|f| *f != hit && self.dim_round.is_none()) {
+            if let Some(label) = self.dim_pair(&first, &hit, fresh) {
                 return label;
             }
         }
-        self.dim_one(&id)
+        self.dim_one(&hit)
     }
 
-    pub fn dim_hit(&self, p: DVec2, tol: f64) -> Option<String> {
-        let point = self.solved.entities.iter().filter_map(|e| match e {
-            Entity::Point { id, x, y } => Some((id, DVec2::new(*x, *y).distance(p))),
-            _ => None,
+    /// What a click at `p` measures, a point before the shape it lies on.
+    pub fn dim_hit(&self, p: DVec2, tol: f64) -> Option<Pick> {
+        let point = self.point_pick(p, tol).map(|r| match self.solved_entity_of(&r.0) {
+            Some(Entity::Point { .. }) => Pick::Shape(r.0),
+            _ => Pick::Point(r),
         });
-        let point = point.filter(|(_, d)| *d <= tol).min_by(|a, b| a.1.total_cmp(&b.1));
-        point.map(|(id, _)| id.clone()).or_else(|| self.nearest(p, tol))
+        point.or_else(|| self.nearest(p, tol).map(Pick::Shape))
     }
 
-    /// Dimensions one shape and keeps it as the first of a pair.
-    pub fn dim_one(&mut self, id: &str) -> Option<String> {
-        let before = (self.entities.clone(), self.constraints.clone());
+    /// Dimensions one shape and keeps it as the first of a pair. A point has no size of its own and waits for the
+    /// second.
+    pub fn dim_one(&mut self, pick: &Pick) -> Option<String> {
         self.dim_ask = None;
+        self.points.clear();
+        let id = match pick {
+            Pick::Shape(id) => id,
+            Pick::Point(r) => {
+                self.points.push(r.clone());
+                self.notice = Some(t("sketch.dim.pickSecond"));
+                return None;
+            }
+        };
+        let before = (self.entities.clone(), self.constraints.clone());
         let label = self.dimension(id);
-        self.first = self.dim_op(id).map(|_| id.to_string());
+        self.first = self.dim_op(pick).map(|_| id.clone());
         match &self.dim_ask {
             Some(ask) if label.is_some() => {
                 self.dim_fresh = Some(DimFresh { key: ask.key.clone(), before: Some(before) });
@@ -78,7 +91,10 @@ impl Editor {
     }
 
     /// The dimension between two shapes, None when they have none and the second is to be dimensioned alone.
-    fn dim_pair(&mut self, first: &str, id: &str, fresh: Option<DimFresh>) -> Option<Option<String>> {
+    fn dim_pair(&mut self, first: &Pick, second: &Pick, fresh: Option<DimFresh>) -> Option<Option<String>> {
+        if let Some(side) = self.side_of(first, second) {
+            return Some(self.dim_one(&side));
+        }
         let now = (self.entities.clone(), self.constraints.clone());
         let before = fresh.and_then(|f| f.before);
         let swaps = before.is_some();
@@ -86,7 +102,7 @@ impl Editor {
             (self.entities, self.constraints) = before;
             self.resolve(false);
         }
-        let pair = self.dim_op(first).zip(self.dim_op(id)).and_then(|(a, b)| self.pair_dimension(a, b));
+        let pair = self.dim_op(first).zip(self.dim_op(second)).and_then(|(a, b)| self.pair_dimension(a, b));
         let Some(pair) = pair else {
             if swaps {
                 (self.entities, self.constraints) = now;
@@ -98,7 +114,7 @@ impl Editor {
             self.dim_ask = Some(DimAsk { key, step: if swaps { DimStep::Back } else { DimStep::Same } });
             return Some(None);
         }
-        let label = self.push_dimension(pair, &[first, id]);
+        let label = self.push_dimension(pair, [first, second]);
         self.ask_new();
         if let (Some(ask), true) = (&mut self.dim_ask, swaps) {
             ask.step = DimStep::Swap;
@@ -122,6 +138,7 @@ impl Editor {
         self.dim_fresh = None;
         if self.tool == super::Tool::Dimension {
             self.first = None;
+            self.points.clear();
         }
     }
 }

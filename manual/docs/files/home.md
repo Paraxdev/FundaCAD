@@ -2,7 +2,7 @@
 
 Home is where FundaCAD starts. It lists your documents, starts new ones and takes you back to any version of a document.
 
-![Home with Blank and Open at the top, three recent documents and the examples under them](../img/home.png)
+![Home with Blank and Open at the top and the example documents under Start here](../img/home-start.png)
 
 ## Start a document
 
@@ -35,6 +35,8 @@ The Versions button on a card lists the document's branches and saved versions.
 1. **Open**, next to a branch, opens the document on that branch.
 2. **Restore** brings a version back into the document, and Ctrl+Z undoes it.
 3. **Open copy** starts a new untitled document from a version, and the file stays as it is.
+
+Use Tab and Shift+Tab to move between actions in Versions. Press Enter to choose one, or Escape to return to the card.
 
 ## Leave Home
 

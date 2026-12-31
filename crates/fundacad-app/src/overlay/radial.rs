@@ -250,7 +250,7 @@ impl Overlay {
 
     pub(super) fn radial_key_up(&mut self, e: &KeyUpEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = e.keystroke.key.to_lowercase();
-        self.radial_up(Trigger::Key(key), window.mouse_position(), window, cx);
+        self.radial_up(Trigger::Key(key), crate::ui::pointer_or_middle(window), window, cx);
     }
 
     pub(super) fn render_radial(&mut self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -326,7 +326,7 @@ fn pill(t: &Theme, it: &RadialItem, hot: bool) -> impl IntoElement {
         .border_1()
         .shadow(t.float_shadow.clone())
         .when(it.item.disabled, |d| d.opacity(0.45))
-        .when_some(it.icon, |d, name| d.child(icon(name, 16., t.text)))
+        .when_some(it.icon, |d, name| d.child(icon(name, crate::ui::tokens::ROW_ICON, t.text)))
         .child(it.item.label.clone())
         .when(!it.children.is_empty(), |d| d.child(icon("caretRight", 10., t.text)));
     let accent = t.accent;

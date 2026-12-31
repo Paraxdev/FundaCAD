@@ -10,7 +10,7 @@ fn filled(cap: usize, keys: &[&'static str]) -> Lru<&'static str, u32> {
 
 #[test]
 fn the_cap_holds_the_whole_starter_library_with_room() {
-    assert_eq!(CAP, 96);
+    assert_eq!(CAP, 320);
 }
 
 #[test]
@@ -91,11 +91,13 @@ fn cap_zero_acts_as_cap_one() {
 fn many_inserts_keep_the_newest_cap_entries_in_order() {
     let mut lru: Lru<u32, u32> = Lru::new(CAP);
     let mut evicted = Vec::new();
-    for k in 0..250u32 {
+    let (cap, all) = (CAP as u32, CAP as u32 + 154);
+    for k in 0..all {
         evicted.extend(lru.insert(k, k * 3 + 1));
     }
     assert_eq!(evicted, (0..154).map(|k| (k, k * 3 + 1)).collect::<Vec<_>>());
-    let kept: Vec<u32> = (154..250).collect();
+    let kept: Vec<u32> = (154..all).collect();
+    assert_eq!(kept.len() as u32, cap);
     assert_eq!(lru.order(), kept.iter().collect::<Vec<_>>());
     assert_eq!(lru.get(&153), None);
     assert_eq!(lru.get(&154), Some(&463));

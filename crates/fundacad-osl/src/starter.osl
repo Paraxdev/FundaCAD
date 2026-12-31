@@ -1,0 +1,15 @@
+// Rings around a point that a little noise bends.
+// P is the place on the part, in units of the size set on the node.
+shader Rings(
+    point center = point(0, 0, 0),
+    float width = 0.2 [[ string label = "Ring width", float min = 0.01, float max = 2 ]],
+    float bend = 0.3 [[ string label = "Bend", float min = 0, float max = 2 ]],
+    color light = color(0.72, 0.68, 0.58),
+    color dark = color(0.06, 0.16, 0.25),
+    output color color = 0,
+    output float value = 0)
+{
+    float far = distance(P, center) + bend * (noise("uperlin", P) - 0.5);
+    value = 0.5 + 0.5 * cos(M_2PI * far / width);
+    color = mix(dark, light, smoothstep(0.3, 0.7, value));
+}

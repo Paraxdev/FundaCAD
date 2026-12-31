@@ -7,10 +7,10 @@ use fundacad_core::schema::{Imprint, Separate, Split};
 use glam::DVec3;
 use opencascade::boolean_op::{BooleanKind, BooleanOp, BooleanOptions};
 use opencascade::primitives::{Shape, ShapeType};
-use opencascade::progress::ProgressRange;
 use serde_json::{json, Value};
 
 use super::sketch::require;
+use super::split_cutters;
 use crate::builder::plane::{plane_of, PlaneRef};
 use crate::builder::{Ctx, FResult, Fail};
 use crate::kernel::{self, Frame, Kind};
@@ -31,10 +31,23 @@ pub(crate) fn split_by(shape: &Shape, tool: &Shape) -> FResult<Vec<Shape>> {
     raw_boolean(BooleanKind::Split, shape, tool)
 }
 
+/// `split_by` with every tool at once, so one may end on another.
+pub(super) fn split_by_all<'a>(shape: &'a Shape, tools: impl IntoIterator<Item = &'a Shape>) -> FResult<Vec<Shape>> {
+    boolean_parts(BooleanKind::Split, shape, tools)
+}
+
 /// What `kind` leaves of `shape`, with no clean and no check of the volume, so an edge can be the shape.
 pub(crate) fn raw_boolean(kind: BooleanKind, shape: &Shape, tool: &Shape) -> FResult<Vec<Shape>> {
+    boolean_parts(kind, shape, [tool])
+}
+
+fn boolean_parts<'a>(
+    kind: BooleanKind,
+    shape: &'a Shape,
+    tools: impl IntoIterator<Item = &'a Shape>,
+) -> FResult<Vec<Shape>> {
     let internal = |e: opencascade::Error| Fail::Internal(super::solid_ops::occt_class(&e));
-    let op = BooleanOp::run(kind, [shape], [tool], BooleanOptions::default(), &ProgressRange::detached())
+    let op = BooleanOp::run(kind, [shape], tools, BooleanOptions::default(), &crate::cancel::progress().start())
         .map_err(internal)?;
     let mut parts = Vec::new();
     leaves(&op.shape().map_err(internal)?, &mut parts);
@@ -67,7 +80,7 @@ fn v(a: [f64; 3]) -> DVec3 {
 }
 
 /// `_vertex_components`: solids grouped by shared (rounded) vertices.
-fn vertex_components(solids: &[Shape]) -> Vec<Vec<Shape>> {
+pub(super) fn vertex_components(solids: &[Shape]) -> Vec<Vec<Shape>> {
     let n = solids.len();
     if n <= 1 {
         return if n == 1 { vec![solids.to_vec()] } else { Vec::new() };
@@ -115,7 +128,7 @@ fn vertex_components(solids: &[Shape]) -> Vec<Vec<Shape>> {
     order.into_iter().filter_map(|r| groups.remove(&r)).collect()
 }
 
-fn one_or_compound(g: &[Shape]) -> Shape {
+pub(super) fn one_or_compound(g: &[Shape]) -> Shape {
     if g.len() == 1 {
         g[0].clone()
     } else {
@@ -124,11 +137,14 @@ fn one_or_compound(g: &[Shape]) -> Shape {
 }
 
 pub fn split(ctx: &mut Ctx, f: &Split) -> FResult {
-    let plane: Frame = match f.plane_id.as_deref().filter(|p| !p.is_empty()) {
-        Some(id) => plane_of(PlaneRef::Name(id), &ctx.datums)?,
+    let more = f.cutters.as_deref().unwrap_or_default();
+    let plane: Option<Frame> = match f.plane_id.as_deref().filter(|p| !p.is_empty()) {
+        Some(id) => Some(plane_of(PlaneRef::Name(id), &ctx.datums)?),
         None => match &f.plane {
-            Some(spec) => plane_of(PlaneRef::from(spec), &ctx.datums)?,
-            None => return Err(Fail::Missing("plane".into())),
+            Some(spec) => Some(plane_of(PlaneRef::from(spec), &ctx.datums)?),
+            None if f.cutters.is_none() => return Err(Fail::Missing("plane".into())),
+            None if more.is_empty() => return Err(Fail::msg("Split needs a plane, face, sketch or body to cut with")),
+            None => None,
         },
     };
     let keep = f.keep.as_str().to_owned();
@@ -139,7 +155,7 @@ pub fn split(ctx: &mut Ctx, f: &Split) -> FResult {
         Some(ids) => ids.iter().filter_map(|b| ctx.find_body(b)).collect(),
         None => match f.body.as_deref().filter(|b| !b.is_empty()) {
             Some(id) => ctx.find_body(id).into_iter().collect(),
-            None => ctx.bodies.len().checked_sub(1).into_iter().collect(),
+            None => ctx.bodies.iter().rposition(|b| !split_cutters::names(more, &b.id)).into_iter().collect(),
         },
     };
     if targets.is_empty() {
@@ -148,11 +164,22 @@ pub fn split(ctx: &mut Ctx, f: &Split) -> FResult {
     for &t in &targets {
         ctx.editable(t, "Split")?;
     }
-    let normal = v(plane.z).normalize_or_zero();
-    let (origin, xdir) = (v(plane.origin) + normal * ctx.val_or(f.offset.as_ref(), 0.0)?, v(plane.x));
+    let offset = ctx.val_or(f.offset.as_ref(), 0.0)?;
+    let plane = plane.map(|p| {
+        let normal = v(p.z).normalize_or_zero();
+        (v(p.origin) + normal * offset, normal, v(p.x))
+    });
+    let (origin, normal, xdir) = match plane {
+        Some(p) if more.is_empty() => p,
+        _ => return split_cutters::split(ctx, f, plane.map(|(o, n, _)| (o, n)), &targets),
+    };
     let single = targets.len() == 1;
+    let mut missed: Vec<String> = Vec::new();
     for target in targets {
         let (tops, bottoms) = split_by_plane(ctx.bodies[target].shape(), origin, normal, xdir)?;
+        if tops.is_empty() || bottoms.is_empty() {
+            missed.push(ctx.bodies[target].id.clone());
+        }
         let kept: Vec<Shape> = match keep.as_str() {
             "top" => tops,
             "bottom" => bottoms,
@@ -192,6 +219,10 @@ pub fn split(ctx: &mut Ctx, f: &Split) -> FResult {
             ctx.set_shape(target, res);
         }
     }
+    if !missed.is_empty() {
+        let bodies = missed.join(", ");
+        ctx.advise(&f.id, "splitMissed", format!("the plane does not reach {bodies}, move the plane to split there"));
+    }
     Ok(())
 }
 
@@ -230,7 +261,7 @@ pub fn imprint(ctx: &mut Ctx, f: &Imprint) -> FResult {
         fuzzy: kernel::sketch_fuzz(kernel::extent(&shape)),
         ..Default::default()
     };
-    let op = BooleanOp::run(BooleanKind::Split, [&shape], edges.iter(), options, &ProgressRange::detached())
+    let op = BooleanOp::run(BooleanKind::Split, [&shape], edges.iter(), options, &crate::cancel::progress().start())
         .map_err(|_| Fail::msg("Divide: the sketch curves could not be imprinted onto the face"))?;
     let out = op.shape().ok().filter(|s| !kernel::is_null(s)).unwrap_or(shape);
     let after = kernel::count(&out, Kind::Face);

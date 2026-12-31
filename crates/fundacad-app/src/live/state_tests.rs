@@ -79,11 +79,11 @@ fn another_document_starts_a_fresh_status_on_a_revision_that_never_goes_back() {
 #[test]
 fn read_only_another_document_and_busy_refuse_by_name() {
     let d = json!({});
-    assert!(refusal(Mode::Read, true, false, Some(&d)).unwrap().contains("read-only"));
-    assert!(refusal(Mode::Edit, false, false, Some(&d)).unwrap().contains("another document"));
-    assert!(refusal(Mode::Edit, true, true, Some(&d)).unwrap().contains("busy"));
-    assert!(refusal(Mode::Edit, true, false, None).is_some());
-    assert!(refusal(Mode::Edit, true, false, Some(&d)).is_none());
+    assert!(refusal(Mode::Read, true, true, false, Some(&d)).unwrap().contains("read-only"));
+    assert!(refusal(Mode::Edit, false, false, false, Some(&d)).unwrap().contains("another document"));
+    assert!(refusal(Mode::Edit, true, true, true, Some(&d)).unwrap().contains("busy"));
+    assert!(refusal(Mode::Edit, true, true, false, None).is_some());
+    assert!(refusal(Mode::Edit, true, true, false, Some(&d)).is_none());
 }
 
 #[test]

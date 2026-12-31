@@ -1,0 +1,589 @@
+{
+ "version": 10,
+ "features": [
+  {
+   "id": "f1",
+   "type": "sphere",
+   "operation": "new",
+   "radius": 10,
+   "name": "Lower half"
+  },
+  {
+   "id": "f2",
+   "type": "cylinder",
+   "operation": "new",
+   "radius": 30,
+   "height": 40,
+   "name": "Lower half"
+  },
+  {
+   "id": "f3",
+   "type": "move",
+   "bodies": [
+    "body2"
+   ],
+   "dz": 21.4,
+   "name": "Lower half"
+  },
+  {
+   "id": "f4",
+   "type": "boolean",
+   "operation": "subtract",
+   "target": "body1",
+   "tools": [
+    "body2"
+   ],
+   "name": "Lower half"
+  },
+  {
+   "id": "f5",
+   "type": "fillet",
+   "edges": [
+    {
+     "kind": "edge",
+     "by": "nearest",
+     "point": [
+      0,
+      9.90151503558925,
+      1.4
+     ],
+     "body": "body1"
+    }
+   ],
+   "radius": 0.16,
+   "name": "Lower half"
+  },
+  {
+   "id": "f6",
+   "type": "sketch",
+   "plane": {
+    "origin": [
+     0,
+     0,
+     1.95
+    ],
+    "normal": [
+     0,
+     0,
+     1
+    ],
+    "xdir": [
+     1,
+     0,
+     0
+    ]
+   },
+   "entities": [
+    {
+     "id": "e1",
+     "type": "polygon",
+     "x": 0,
+     "y": 0,
+     "radius": 9.808032422458645,
+     "sides": 14,
+     "angle": 0
+    }
+   ],
+   "name": "Band of flat faces"
+  },
+  {
+   "id": "f7",
+   "type": "sketch",
+   "plane": {
+    "origin": [
+     0,
+     0,
+     4.0
+    ],
+    "normal": [
+     0,
+     0,
+     1
+    ],
+    "xdir": [
+     1,
+     0,
+     0
+    ]
+   },
+   "entities": [
+    {
+     "id": "e1",
+     "type": "polygon",
+     "x": 0,
+     "y": 0,
+     "radius": 9.16515138991168,
+     "sides": 14,
+     "angle": 0
+    }
+   ],
+   "name": "Band of flat faces"
+  },
+  {
+   "id": "f8",
+   "type": "loft",
+   "sketches": [
+    "f6",
+    "f7"
+   ],
+   "operation": "new",
+   "name": "Band of flat faces"
+  },
+  {
+   "id": "f9",
+   "type": "fillet",
+   "edges": {
+    "kind": "edge",
+    "by": "all",
+    "body": "body3"
+   },
+   "radius": 0.16,
+   "name": "Band of flat faces"
+  },
+  {
+   "id": "f10",
+   "type": "sphere",
+   "operation": "new",
+   "radius": 10,
+   "name": "Upper half"
+  },
+  {
+   "id": "f11",
+   "type": "cylinder",
+   "operation": "new",
+   "radius": 30,
+   "height": 40,
+   "name": "Upper half"
+  },
+  {
+   "id": "f12",
+   "type": "move",
+   "bodies": [
+    "body5"
+   ],
+   "dz": 27.1,
+   "name": "Upper half"
+  },
+  {
+   "id": "f13",
+   "type": "cylinder",
+   "operation": "new",
+   "radius": 30,
+   "height": 40,
+   "name": "Upper half"
+  },
+  {
+   "id": "f14",
+   "type": "move",
+   "bodies": [
+    "body6"
+   ],
+   "dz": -15.45,
+   "name": "Upper half"
+  },
+  {
+   "id": "f15",
+   "type": "boolean",
+   "operation": "subtract",
+   "target": "body4",
+   "tools": [
+    "body5"
+   ],
+   "name": "Upper half"
+  },
+  {
+   "id": "f16",
+   "type": "boolean",
+   "operation": "subtract",
+   "target": "body4",
+   "tools": [
+    "body6"
+   ],
+   "name": "Upper half"
+  },
+  {
+   "id": "f17",
+   "type": "fillet",
+   "edges": [
+    {
+     "kind": "edge",
+     "by": "nearest",
+     "point": [
+      0,
+      8.904914373535547,
+      4.55
+     ],
+     "body": "body4"
+    },
+    {
+     "kind": "edge",
+     "by": "nearest",
+     "point": [
+      0,
+      7.042016756583302,
+      7.1
+     ],
+     "body": "body4"
+    }
+   ],
+   "radius": 0.256,
+   "name": "Upper half"
+  },
+  {
+   "id": "f18",
+   "type": "sphere",
+   "operation": "new",
+   "radius": 8.6,
+   "name": "Core"
+  },
+  {
+   "id": "f19",
+   "type": "cylinder",
+   "operation": "new",
+   "radius": 30,
+   "height": 40,
+   "name": "Core"
+  },
+  {
+   "id": "f20",
+   "type": "move",
+   "bodies": [
+    "body8"
+   ],
+   "dz": 25.1,
+   "name": "Core"
+  },
+  {
+   "id": "f21",
+   "type": "cylinder",
+   "operation": "new",
+   "radius": 30,
+   "height": 40,
+   "name": "Core"
+  },
+  {
+   "id": "f22",
+   "type": "move",
+   "bodies": [
+    "body9"
+   ],
+   "dz": -23,
+   "name": "Core"
+  },
+  {
+   "id": "f23",
+   "type": "boolean",
+   "operation": "subtract",
+   "target": "body7",
+   "tools": [
+    "body8"
+   ],
+   "name": "Core"
+  },
+  {
+   "id": "f24",
+   "type": "boolean",
+   "operation": "subtract",
+   "target": "body7",
+   "tools": [
+    "body9"
+   ],
+   "name": "Core"
+  },
+  {
+   "id": "f25",
+   "type": "boolean",
+   "operation": "union",
+   "target": "body1",
+   "tools": [
+    "body7",
+    "body3",
+    "body4"
+   ],
+   "name": "Core"
+  },
+  {
+   "id": "f26",
+   "type": "sphere",
+   "operation": "new",
+   "radius": 7.733333333333333,
+   "name": "Dish"
+  },
+  {
+   "id": "f27",
+   "type": "move",
+   "bodies": [
+    "body10"
+   ],
+   "dz": 12.433333333333334,
+   "name": "Dish"
+  },
+  {
+   "id": "f28",
+   "type": "boolean",
+   "operation": "subtract",
+   "target": "body1",
+   "tools": [
+    "body10"
+   ],
+   "name": "Dish"
+  },
+  {
+   "id": "f29",
+   "type": "fillet",
+   "edges": [
+    {
+     "kind": "edge",
+     "by": "nearest",
+     "point": [
+      0,
+      5.6,
+      7.1
+     ],
+     "body": "body1"
+    }
+   ],
+   "radius": 0.16,
+   "name": "Dish"
+  },
+  {
+   "id": "f30",
+   "type": "sphere",
+   "operation": "new",
+   "radius": 2.0,
+   "name": "Pearl"
+  },
+  {
+   "id": "f31",
+   "type": "move",
+   "bodies": [
+    "body11"
+   ],
+   "dz": 6.199999999999999,
+   "name": "Pearl"
+  },
+  {
+   "id": "f32",
+   "type": "boolean",
+   "operation": "union",
+   "target": "body1",
+   "tools": [
+    "body11"
+   ],
+   "name": "Pearl"
+  },
+  {
+   "id": "f33",
+   "type": "cylinder",
+   "operation": "new",
+   "radius": 12,
+   "height": 10,
+   "name": "Flat with rings"
+  },
+  {
+   "id": "f34",
+   "type": "move",
+   "bodies": [
+    "body12"
+   ],
+   "dz": 13.2,
+   "name": "Flat with rings"
+  },
+  {
+   "id": "f35",
+   "type": "cylinder",
+   "operation": "new",
+   "radius": 3.588,
+   "height": 1.5,
+   "name": "Flat with rings"
+  },
+  {
+   "id": "f36",
+   "type": "move",
+   "bodies": [
+    "body13"
+   ],
+   "dz": 8.45,
+   "name": "Flat with rings"
+  },
+  {
+   "id": "f37",
+   "type": "boolean",
+   "operation": "union",
+   "target": "body12",
+   "tools": [
+    "body13"
+   ],
+   "name": "Flat with rings"
+  },
+  {
+   "id": "f38",
+   "type": "cylinder",
+   "operation": "new",
+   "radius": 2.4840000000000004,
+   "height": 2.0,
+   "name": "Flat with rings"
+  },
+  {
+   "id": "f39",
+   "type": "move",
+   "bodies": [
+    "body14"
+   ],
+   "dz": 8.2,
+   "name": "Flat with rings"
+  },
+  {
+   "id": "f40",
+   "type": "boolean",
+   "operation": "union",
+   "target": "body12",
+   "tools": [
+    "body14"
+   ],
+   "name": "Flat with rings"
+  },
+  {
+   "id": "f41",
+   "type": "cylinder",
+   "operation": "new",
+   "radius": 1.288,
+   "height": 2.5,
+   "name": "Flat with rings"
+  },
+  {
+   "id": "f42",
+   "type": "move",
+   "bodies": [
+    "body15"
+   ],
+   "dz": 7.949999999999999,
+   "name": "Flat with rings"
+  },
+  {
+   "id": "f43",
+   "type": "boolean",
+   "operation": "union",
+   "target": "body12",
+   "tools": [
+    "body15"
+   ],
+   "name": "Flat with rings"
+  },
+  {
+   "id": "f44",
+   "type": "move",
+   "bodies": [
+    "body12"
+   ],
+   "ry": 116.00000000000001,
+   "name": "Flat with rings"
+  },
+  {
+   "id": "f45",
+   "type": "move",
+   "bodies": [
+    "body12"
+   ],
+   "rz": -96.00000000000001,
+   "dx": -0.0,
+   "dy": -0.0,
+   "dz": -0.0,
+   "name": "Flat with rings"
+  },
+  {
+   "id": "f46",
+   "type": "boolean",
+   "operation": "subtract",
+   "target": "body1",
+   "tools": [
+    "body12"
+   ],
+   "name": "Flat with rings"
+  },
+  {
+   "id": "f47",
+   "type": "move",
+   "bodies": [
+    "body1"
+   ],
+   "ry": 65.48270483932313,
+   "name": "Turn"
+  },
+  {
+   "id": "f48",
+   "type": "move",
+   "bodies": [
+    "body1"
+   ],
+   "rz": -34.38034472384487,
+   "dx": 0.0,
+   "dy": -0.0,
+   "dz": 0.0,
+   "name": "Turn"
+  },
+  {
+   "id": "f49",
+   "type": "cone",
+   "operation": "new",
+   "bottomRadius": 5.0,
+   "topRadius": 3.9,
+   "height": 1.5,
+   "name": "Foot"
+  },
+  {
+   "id": "f50",
+   "type": "move",
+   "bodies": [
+    "body16"
+   ],
+   "dz": -9.25,
+   "name": "Foot"
+  },
+  {
+   "id": "f51",
+   "type": "fillet",
+   "edges": [
+    {
+     "kind": "edge",
+     "by": "nearest",
+     "point": [
+      5.0,
+      0,
+      -10
+     ],
+     "body": "body16"
+    }
+   ],
+   "radius": 0.3,
+   "name": "Foot"
+  },
+  {
+   "id": "f52",
+   "type": "boolean",
+   "operation": "union",
+   "target": "body1",
+   "tools": [
+    "body16"
+   ],
+   "name": "Foot"
+  }
+ ],
+ "bodyIds": {},
+ "bodyNames": {
+  "body1": "Preview object"
+ },
+ "parameters": {},
+ "materials": [
+  {
+   "id": "m1",
+   "name": "White",
+   "color": "#e8e6e2",
+   "metalness": 0,
+   "roughness": 0.35
+  }
+ ],
+ "bodyMaterial": {
+  "body1": "m1"
+ }
+}

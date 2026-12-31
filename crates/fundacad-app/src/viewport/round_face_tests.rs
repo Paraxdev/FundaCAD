@@ -167,10 +167,10 @@ fn a_typed_diameter_round_trips() {
 }
 
 #[test]
-fn a_full_round_snaps_its_diameter_and_an_arc_its_radius() {
-    let snapped =
-        |delta: f64, step: f64| [true, false].map(|full| (snap_size(3.175, delta, step, full) * 1e9).round() / 1e9);
-    assert_eq!(snapped(0.4, 1.0), [0.325, 0.825], "7.15 lands on 7, 3.575 on 4");
-    assert_eq!(snapped(0.6, 0.5), [0.575, 0.825], "7.55 lands on 7.5, 3.775 on 4");
-    assert_eq!(snapped(-1.0, 0.2), [-0.975, -0.975], "4.35 lands on 4.4, 2.175 on 2.2");
+fn a_full_round_keeps_its_diameter_and_an_arc_its_radius() {
+    let kept = |delta: f64, per_px: f64| {
+        [true, false].map(|full| (follow_size(3.175, 0.0, delta, per_px, false, full) * 1e9).round() / 1e9)
+    };
+    assert_eq!(kept(0.46, 0.1), [0.475, 0.425], "7.27 is kept as 7.3 and 3.635 as 3.6");
+    assert_eq!(kept(0.0, 0.1), [0.0, 0.0]);
 }

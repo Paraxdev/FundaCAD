@@ -13,6 +13,7 @@ pub mod choice_list;
 pub mod colour;
 pub mod colour_picker;
 #[allow(dead_code)]
+pub mod compact;
 pub mod controls;
 #[allow(dead_code)]
 pub mod field;
@@ -47,6 +48,52 @@ pub mod toggle;
 pub mod tokens;
 #[allow(dead_code)]
 pub mod tooltip;
+
+#[cfg(test)]
+thread_local!(static FINGERS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+/// Lays out and words this test's thread for fingers, as Android is.
+#[cfg(test)]
+pub(crate) fn use_fingers() {
+    FINGERS.set(true);
+}
+
+/// Whether a tool should describe taps and drags.
+pub fn touch_prompt() -> bool {
+    cfg!(target_os = "android") || matches!(gpui::last_pointer(), gpui::PointerKind::Touch | gpui::PointerKind::Pen)
+}
+
+/// Where a menu or box asked for at the pointer opens. After a tap there is no pointer, so the middle.
+pub fn pointer_or_middle(window: &gpui::Window) -> gpui::Point<gpui::Pixels> {
+    let all = gpui::Bounds::new(gpui::Point::default(), window.viewport_size());
+    let at = window.mouse_position();
+    if all.contains(&at) {
+        at
+    } else {
+        all.center()
+    }
+}
+
+/// Whether what is pressed must be big enough for a finger.
+pub fn for_fingers(_: &gpui::App) -> bool {
+    fingers()
+}
+
+/// `for_fingers` where there is no app at hand, as in the text of a line.
+pub fn fingers() -> bool {
+    #[cfg(test)]
+    if FINGERS.get() {
+        return true;
+    }
+    #[cfg(feature = "shot")]
+    {
+        static SHOT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| crate::shot::insets().is_some());
+        if *SHOT {
+            return true;
+        }
+    }
+    cfg!(target_os = "android")
+}
 
 #[cfg(test)]
 #[path = "frost_tests.rs"]
@@ -105,7 +152,10 @@ pub fn frost(radius: f32, outset: f32) -> Canvas<()> {
     canvas(
         move |bounds, window, _| {
             let alpha = window.element_opacity();
-            if alpha > 0. {
+            // A list draws only part of a card it cuts off, so only that part is blurred.
+            let bounds = bounds.intersect(&window.content_mask().bounds);
+            if alpha > 0. && !bounds.is_empty() {
+                let (bounds, radius) = (window.from_area(bounds), radius * window.area_zoom());
                 FROSTS.with_borrow_mut(|f| f.push(Frost { bounds, radius, alpha }));
             }
         },
@@ -156,9 +206,13 @@ pub fn text(t: &Theme, fs: f32) -> Div {
     div().text_size(px(fs)).line_height(line_normal(fs)).text_color(t.text)
 }
 
-/// A bare name is an icon of the chosen pack, `pack/name` one a plugin ships, as `printing/print`.
+/// A bare name is the app's own icon, `plugin/name` one a plugin ships, as `printing/print`.
 pub fn icon_path(name: &str) -> String {
-    crate::prefs::icons::path_for(name, crate::prefs::icons::current(), crate::assets::ships)
+    if name.contains('/') {
+        format!("icons/{name}.svg")
+    } else {
+        format!("icons/app/{name}.svg")
+    }
 }
 
 /// `{name}.accent.svg` beside an icon holds the part a tool changes, painted over the base in the theme accent.

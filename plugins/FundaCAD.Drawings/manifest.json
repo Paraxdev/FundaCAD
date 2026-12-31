@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "hostApi": "1.6",
+  "id": "FundaCAD.Drawings",
+  "name": "Technical Drawings",
+  "version": "1.0.0",
+  "kind": "builtin",
+  "summary": "Draw sheets with views, dimensions and a title block, and save them as PDF, SVG or DXF.",
+  "enabledByDefault": true,
+  "grants": [
+    "document.read",
+    "document.write",
+    "geometry.build",
+    "files.write"
+  ],
+  "logic": "logic.wasm",
+  "translations": {
+    "de": {
+      "name": "Technische Zeichnungen",
+      "summary": "Zeichnet Blätter mit Ansichten, Maßen und Schriftfeld und speichert sie als PDF, SVG oder DXF."
+    },
+    "es": {
+      "name": "Planos técnicos",
+      "summary": "Dibuja hojas con vistas, cotas y cajetín, y las guarda como PDF, SVG o DXF."
+    },
+    "fr": {
+      "name": "Mise en plan",
+      "summary": "Trace des feuilles avec vues, cotes et cartouche, et les enregistre en PDF, SVG ou DXF."
+    },
+    "ja": {
+      "name": "製図",
+      "summary": "ビュー、寸法、表題欄を備えた図面を作成し、PDF、SVG、DXF で保存します。"
+    },
+    "zh-CN": {
+      "name": "工程图",
+      "summary": "绘制带视图、尺寸和标题栏的图纸，并保存为 PDF、SVG 或 DXF。"
+    }
+  }
+}

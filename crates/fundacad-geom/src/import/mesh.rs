@@ -9,6 +9,8 @@ use opencascade::mesh_access::MeshAccess;
 use opencascade::mesh_import::{self as occ, FaceFacts, PlanarRebuild};
 use opencascade::primitives::Shape;
 
+use super::limits;
+use super::threemf_place as place;
 use crate::export::pyfmt::thousands;
 use crate::kernel::{self, Kind};
 use crate::mesh::{self, MeshParams};
@@ -16,7 +18,6 @@ use crate::mesh::{self, MeshParams};
 pub const MAX_IMPORT_TRIANGLES: u64 = 150_000;
 pub const MAX_IMPORT_TOTAL_FACES: usize = 60_000;
 pub const MAX_IMPORT_SCAN_BYTES: u64 = 64 * 1024 * 1024;
-pub const MAX_IMPORT_FACET_DIRECTIONS: usize = 20_000;
 pub const GLB_MM_AS_UNITS_ABOVE: f64 = 10_000.0;
 
 pub fn mm_per_unit_name(unit: &str) -> Result<f64, String> {
@@ -88,7 +89,7 @@ pub fn peek_triangle_count(path: &Path, fmt: &str) -> Result<Option<u64>, String
 }
 
 fn declared_triangles(path: &Path, fmt: &str) -> Option<u64> {
-    let cap = MAX_IMPORT_TRIANGLES;
+    let cap = limits::current().triangles;
     match fmt {
         "stl" => {
             let mut head = [0u8; 84];
@@ -122,7 +123,7 @@ fn declared_triangles(path: &Path, fmt: &str) -> Option<u64> {
             let text = std::fs::read(path).ok()?;
             let mut n = 0;
             for line in text.split(|&b| b == b'\n') {
-                if line.starts_with(b"f ") {
+                if matches!(line.trim_ascii_start(), [b'f', sep, ..] if sep.is_ascii_whitespace()) {
                     n += 1;
                     if n > cap {
                         return Some(n);
@@ -140,7 +141,7 @@ pub fn too_dense_error(ntri: u64) -> String {
         "This mesh has ~{} triangles, too dense to import as an editable model (limit ~{}). \
          It's almost certainly an organic/scanned model; reduce it first, or import a STEP / clean CAD mesh.",
         thousands(ntri as usize),
-        thousands(MAX_IMPORT_TRIANGLES as usize)
+        thousands(limits::current().triangles as usize)
     )
 }
 
@@ -258,21 +259,61 @@ impl<R: Read> Read for ModelPart<R> {
     }
 }
 
-/// Every mesh object of every model part, root part first.
-fn threemf_meshes(path: &Path) -> Result<Vec<Triangles>, String> {
+/// The colors of one model part by resource id and index, and the ones the object being read counts.
+#[derive(Default)]
+struct ThreemfColors {
+    groups: HashMap<String, Vec<Option<[u8; 3]>>>,
+    group: String,
+    object: Option<[u8; 3]>,
+    object_group: Option<String>,
+    counted: IndexMap<[u8; 3], usize>,
+}
+
+impl ThreemfColors {
+    fn open(&mut self, id: Option<String>) {
+        self.group = id.unwrap_or_default();
+        self.groups.insert(self.group.clone(), Vec::new());
+    }
+
+    fn add(&mut self, color: Option<String>) {
+        let rgb = color.and_then(|c| u32::from_str_radix(c.trim().strip_prefix('#')?.get(..6)?, 16).ok());
+        let rgb = rgb.map(|c| [(c >> 16) as u8, (c >> 8) as u8, c as u8]);
+        self.groups.entry(self.group.clone()).or_default().push(rgb);
+    }
+
+    fn at(&self, group: Option<String>, index: Option<String>) -> Option<[u8; 3]> {
+        *self.groups.get(&group?)?.get(index.map_or(Some(0), |i| i.trim().parse().ok())?)?
+    }
+
+    /// The color most triangles have, ties to the first.
+    fn dominant(&mut self) -> Option<[u8; 3]> {
+        let counted = std::mem::take(&mut self.counted);
+        counted.into_iter().rev().max_by_key(|(_, n)| *n).map(|(c, _)| c)
+    }
+}
+
+/// The meshes of every model part where the file builds them, in the color most of their triangles have.
+fn threemf_meshes(path: &Path) -> Result<Vec<MeshObject>, String> {
     use quick_xml::events::Event;
     let bad = |e: &dyn std::fmt::Display| format!("could not read the 3MF file: {e}");
     let mut z = zip::ZipArchive::new(std::fs::File::open(path).map_err(|e| bad(&e))?).map_err(|e| bad(&e))?;
     let mut parts = model_parts(&z).map_err(|e| bad(&e))?;
-    parts.sort_by_key(|n| n != "3D/3dmodel.model");
-    let mut out = Vec::new();
+    parts.sort_by_key(|n| !n.eq_ignore_ascii_case("3D/3dmodel.model"));
+    let mut objects: IndexMap<place::Key, place::Object> = IndexMap::new();
+    let mut items = Vec::new();
     let mut budget = MAX_3MF_UNPACKED_BYTES;
     for name in parts {
+        let part_name = place::part_key(&name);
+        // Only the root part builds.
+        let builds = items.is_empty();
+        let mut mm = 1.0;
         let part = z.by_name(&name).map_err(|e| bad(&e))?;
         let part = ModelPart { inner: part.take(budget + 1), read: 0, run: 0 };
         let mut reader = quick_xml::Reader::from_reader(std::io::BufReader::new(part));
         let mut buf = Vec::new();
-        let mut current: Option<Triangles> = None;
+        let mut current: Option<MeshObject> = None;
+        let mut colors = ThreemfColors::default();
+        let mut open: place::Key = (part_name.clone(), String::new());
         loop {
             buf.clear();
             let event = reader.read_event_into(&mut buf);
@@ -290,23 +331,54 @@ fn threemf_meshes(path: &Path) -> Result<Vec<Triangles>, String> {
                         e.attributes()
                             .flatten()
                             .find(|a| a.key.local_name().as_ref() == key)
-                            .and_then(|a| std::str::from_utf8(&a.value).ok().map(str::to_string))
+                            .and_then(|a| a.unescape_value().ok().map(|v| v.into_owned()))
+                    };
+                    let used = |mm: f64| -> Result<place::Use, String> {
+                        let part = attr(b"path").map_or_else(|| part_name.clone(), |p| place::part_key(&p));
+                        let of = (part, attr(b"objectid").unwrap_or_default().trim().to_owned());
+                        let at = place::place(attr(b"transform").as_deref(), mm);
+                        Ok(place::Use { of, at: at.ok_or_else(|| bad(&"a transform that is not 12 numbers"))? })
                     };
                     match local.as_ref() {
-                        b"mesh" => current = Some((Vec::new(), Vec::new())),
+                        b"model" => mm = place::mm_per_unit(attr(b"unit").as_deref()).map_err(|e| bad(&e))?,
+                        b"item" if builds => items.push(used(mm)?),
+                        b"component" => {
+                            let part = used(mm)?;
+                            objects.entry(open.clone()).or_default().components.push(part);
+                        }
+                        b"basematerials" | b"colorgroup" => colors.open(attr(b"id")),
+                        b"base" => colors.add(attr(b"displaycolor")),
+                        b"color" => colors.add(attr(b"color")),
+                        b"object" => {
+                            open.1 = attr(b"id").unwrap_or_default().trim().to_owned();
+                            if open.1.is_empty() || objects.contains_key(&open) {
+                                open.1 = format!("#{}", objects.len());
+                            }
+                            objects.insert(open.clone(), place::Object { name: attr(b"name"), ..Default::default() });
+                            colors.object_group = attr(b"pid");
+                            colors.object = colors.at(colors.object_group.clone(), attr(b"pindex"));
+                        }
+                        b"mesh" => current = Some(MeshObject::default()),
                         b"vertex" => {
-                            if let Some((pos, _)) = current.as_mut() {
+                            if let Some(MeshObject { pos, .. }) = current.as_mut() {
                                 for k in [b"x", b"y", b"z"] {
                                     let v = attr(k).and_then(|s| s.trim().parse::<f64>().ok());
-                                    pos.push(v.ok_or_else(|| bad(&"a vertex without coordinates"))?);
+                                    pos.push(mm * v.ok_or_else(|| bad(&"a vertex without coordinates"))?);
                                 }
                             }
                         }
                         b"triangle" => {
-                            if let Some((_, idx)) = current.as_mut() {
+                            if let Some(MeshObject { idx, .. }) = current.as_mut() {
                                 for k in [b"v1", b"v2", b"v3"] {
                                     let v = attr(k).and_then(|s| s.trim().parse::<u32>().ok());
                                     idx.push(v.ok_or_else(|| bad(&"a triangle without vertices"))?);
+                                }
+                                if !colors.groups.is_empty() {
+                                    let group = || attr(b"pid").or_else(|| colors.object_group.clone());
+                                    let own = attr(b"p1").and_then(|p| colors.at(group(), Some(p)));
+                                    if let Some(c) = own.or(colors.object) {
+                                        *colors.counted.entry(c).or_insert(0) += 1;
+                                    }
                                 }
                             }
                         }
@@ -315,7 +387,8 @@ fn threemf_meshes(path: &Path) -> Result<Vec<Triangles>, String> {
                 }
                 Event::End(e) if e.local_name().as_ref() == b"mesh" => {
                     if let Some(m) = current.take() {
-                        out.push(m);
+                        let mesh = MeshObject { color: colors.dominant(), ..m };
+                        objects.entry(open.clone()).or_default().mesh = Some(mesh);
                     }
                 }
                 Event::Eof => break,
@@ -324,57 +397,10 @@ fn threemf_meshes(path: &Path) -> Result<Vec<Triangles>, String> {
         }
         budget -= reader.get_ref().get_ref().read;
     }
-    Ok(out)
-}
-
-pub fn obj_triangles(text: &str) -> Result<Triangles, String> {
-    let mut verts: Vec<[f64; 3]> = Vec::new();
-    let mut tris: Vec<i64> = Vec::new();
-    for line in text.split_inclusive('\n') {
-        if let Some(rest) = line.strip_prefix("v ") {
-            let p: Vec<&str> = rest.split_whitespace().collect();
-            if p.len() >= 3 {
-                let f = |s: &str| s.parse::<f64>().map_err(|_| format!("could not convert string to float: '{s}'"));
-                verts.push([f(p[0])?, f(p[1])?, f(p[2])?]);
-            }
-        } else if let Some(rest) = line.strip_prefix("f ") {
-            let mut idx = Vec::new();
-            for tok in rest.split_whitespace() {
-                let s = tok.split('/').next().unwrap_or("");
-                if s.is_empty() {
-                    continue;
-                }
-                let i: i64 = s.parse().map_err(|_| format!("invalid literal for int() with base 10: '{s}'"))?;
-                idx.push(if i > 0 { i - 1 } else { verts.len() as i64 + i });
-            }
-            let fan = idx.len().saturating_sub(2) as u64;
-            if (tris.len() / 3) as u64 + fan > super::scan::MAX_SCAN_TRIANGLES {
-                return Err(super::scan::too_dense_for_a_scan((tris.len() / 3) as u64 + fan));
-            }
-            for k in 1..idx.len().saturating_sub(1) {
-                tris.extend([idx[0], idx[k], idx[k + 1]]);
-            }
-        }
-    }
-    if verts.is_empty() || tris.is_empty() {
-        return Err("no triangles found in the OBJ file".into());
-    }
-    let n = verts.len() as i64;
-    if tris.iter().any(|&i| i < 0 || i >= n) {
-        return Err("the OBJ file references vertices that do not exist".into());
-    }
-    Ok((verts.into_iter().flatten().collect(), tris.into_iter().map(|i| i as u32).collect()))
+    place::placed(objects, &items)
 }
 
 /// The base colour of the material covering the most triangles, `#RRGGBB` in sRGB.
-pub fn glb_dominant_color(data: &[u8]) -> Option<String> {
-    if data.len() < 20 || u32::from_le_bytes(data[0..4].try_into().ok()?) != 0x4654_6C67 {
-        return None;
-    }
-    let jlen = u32::from_le_bytes(data[12..16].try_into().ok()?) as usize;
-    gltf_dominant_color(&serde_json::from_slice(data.get(20..20 + jlen)?).ok()?)
-}
-
 pub fn gltf_dominant_color(doc: &serde_json::Value) -> Option<String> {
     let materials = doc.get("materials")?.as_array().filter(|m| !m.is_empty())?;
     let empty = Vec::new();
@@ -420,19 +446,46 @@ fn occt(e: opencascade::Error) -> String {
     }
 }
 
-fn facet_gate(directions: Option<usize>) -> Result<(), String> {
+/// Why a mesh did not become an editable model.
+pub enum Unfit {
+    /// More curved or detailed than one can be, a reference scan still holds it.
+    Dense(String),
+    Bad(String),
+}
+
+impl From<String> for Unfit {
+    fn from(why: String) -> Self {
+        Unfit::Bad(why)
+    }
+}
+
+impl From<&str> for Unfit {
+    fn from(why: &str) -> Self {
+        Unfit::Bad(why.into())
+    }
+}
+
+impl From<Unfit> for String {
+    fn from(u: Unfit) -> String {
+        match u {
+            Unfit::Dense(why) | Unfit::Bad(why) => why,
+        }
+    }
+}
+
+fn facet_gate(directions: Option<usize>) -> Result<(), Unfit> {
     match directions {
-        Some(nn) if nn > MAX_IMPORT_FACET_DIRECTIONS => Err(format!(
+        Some(nn) if nn > limits::current().directions() => Err(Unfit::Dense(format!(
             "This mesh is curved/organic ({} distinct facet directions, a clean CAD part has a few hundred at most), \
              so it cannot reduce to an editable model. FundaCAD edits prismatic CAD models; import a STEP or a flat-faced part.",
             thousands(nn)
-        )),
+        ))),
         _ => Ok(()),
     }
 }
 
 /// Unifies, cleans the facets and refuses past the whole file face budget.
-fn finish_mesh(shapes: Vec<Shape>) -> Result<Shape, String> {
+fn finish_mesh(shapes: Vec<Shape>) -> Result<Shape, Unfit> {
     if shapes.is_empty() {
         return Err("no geometry found in the mesh file".into());
     }
@@ -443,24 +496,28 @@ fn finish_mesh(shapes: Vec<Shape>) -> Result<Shape, String> {
     };
     let shape = occ::unify(&shape).map_err(occt)?;
     let shape = refacet_clean(&shape, REFACET_TOL).unwrap_or(shape);
-    let bodies = occ::explode_solids(&shape).map_err(occt)?;
+    face_budget(&occ::explode_solids(&shape).map_err(occt)?)?;
+    Ok(shape)
+}
+
+fn face_budget(bodies: &[Shape]) -> Result<(), Unfit> {
     let per_body: Vec<usize> = bodies.iter().map(|b| kernel::count(b, Kind::Face)).collect();
     let total: usize = per_body.iter().sum();
-    if total > MAX_IMPORT_TOTAL_FACES {
-        return Err(format!(
+    if total > limits::current().faces {
+        return Err(Unfit::Dense(format!(
             "This mesh is too dense to import ({} faces across {} {}, the limit is {}). \
              Decimate or retopologize it first (fewer triangles), then import.",
             thousands(total),
             thousands(per_body.len()),
             if per_body.len() == 1 { "body" } else { "bodies" },
-            thousands(MAX_IMPORT_TOTAL_FACES)
-        ));
+            thousands(limits::current().faces)
+        )));
     }
-    Ok(shape)
+    Ok(())
 }
 
 /// The soup at single precision, as a binary STL would carry it.
-pub fn sew_triangles(pos: &[f64], idx: &[u32]) -> Result<Shape, String> {
+pub fn sew_triangles(pos: &[f64], idx: &[u32]) -> Result<Shape, Unfit> {
     let pos32: Vec<f32> = pos.iter().map(|&v| v as f32).collect();
     if idx.iter().any(|&i| i as usize * 3 + 2 >= pos32.len()) {
         return Err("a triangle references a vertex that does not exist".into());
@@ -478,7 +535,7 @@ pub fn sew_triangles(pos: &[f64], idx: &[u32]) -> Result<Shape, String> {
 }
 
 /// One named, coloured triangle soup of a scene file, millimetres, Z up.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct MeshObject {
     pub name: Option<String>,
     pub color: Option<[u8; 3]>,
@@ -525,7 +582,10 @@ pub fn finish_objects(objs: Vec<MeshObject>) -> Result<super::Imported, String> 
         }
         super::scan::Route::Refused(why) => return Err(why),
     }
-    let mut shapes = object_shapes(&objs)?;
+    let mut shapes = match object_shapes(&objs) {
+        Err(Unfit::Dense(_)) => return super::scan::scan_objects(objs),
+        shapes => shapes?,
+    };
     let hex = |c: [u8; 3]| serde_json::json!(super::hex(c));
     let mut fields = serde_json::Map::new();
     if shapes.len() == 1 {
@@ -535,36 +595,46 @@ pub fn finish_objects(objs: Vec<MeshObject>) -> Result<super::Imported, String> 
         let shape = shapes.pop().unwrap_or_else(Shape::empty);
         return Ok(super::Imported { shape, fields });
     }
-    let nodes: Vec<serde_json::Value> = objs
+    let rows: Vec<_> = objs.iter().map(|o| (o.name.as_deref(), o.color)).collect();
+    list_parts(&mut fields, &rows, &shapes);
+    Ok(super::Imported { shape: kernel::compound(shapes.iter()), fields })
+}
+
+/// The `nodes` and `parts` of named objects, one body each.
+pub(super) fn list_parts(
+    fields: &mut serde_json::Map<String, serde_json::Value>,
+    rows: &[(Option<&str>, Option<[u8; 3]>)],
+    shapes: &[Shape],
+) {
+    let nodes: Vec<serde_json::Value> = rows
         .iter()
         .enumerate()
-        .map(|(i, o)| {
-            let name = o.name.as_deref().map(super::clean).filter(|n| !n.is_empty());
+        .map(|(i, (name, _))| {
+            let name = name.map(super::clean).filter(|n| !n.is_empty());
             serde_json::json!({"name": name.unwrap_or_else(|| format!("Object {}", i + 1)), "parent": null})
         })
         .collect();
-    let parts: Vec<serde_json::Value> = objs
+    let parts: Vec<serde_json::Value> = rows
         .iter()
-        .zip(&shapes)
+        .zip(shapes)
         .enumerate()
-        .map(|(i, (o, s))| {
+        .map(|(i, ((_, color), s))| {
             let mut part = serde_json::json!({"node": i, "faces": kernel::count(s, Kind::Face)});
-            if let Some(c) = o.color {
-                part["color"] = hex(c);
+            if let Some(c) = color {
+                part["color"] = serde_json::json!(super::hex(*c));
             }
             part
         })
         .collect();
     fields.insert("nodes".into(), serde_json::Value::Array(nodes));
     fields.insert("parts".into(), serde_json::Value::Array(parts));
-    Ok(super::Imported { shape: kernel::compound(shapes.iter()), fields })
 }
 
 /// Each object on its own, behind the density gates, in the order given.
-pub fn object_shapes(objs: &[MeshObject]) -> Result<Vec<Shape>, String> {
+pub fn object_shapes(objs: &[MeshObject]) -> Result<Vec<Shape>, Unfit> {
     let ntri: u64 = objs.iter().map(|o| (o.idx.len() / 3) as u64).sum();
-    if ntri > MAX_IMPORT_TRIANGLES {
-        return Err(too_dense_error(ntri));
+    if ntri > limits::current().triangles {
+        return Err(Unfit::Dense(too_dense_error(ntri)));
     }
     let mut soups = Vec::with_capacity(objs.len());
     for o in objs {
@@ -589,39 +659,102 @@ pub fn object_shapes(objs: &[MeshObject]) -> Result<Vec<Shape>, String> {
         let shape = occ::unify(&occ::sew_triangles(&soup, &flat).map_err(occt)?).map_err(occt)?;
         shapes.push(refacet_clean(&shape, REFACET_TOL).unwrap_or(shape));
     }
-    let faces: Vec<usize> = shapes.iter().map(|s| kernel::count(s, Kind::Face)).collect();
-    let total: usize = faces.iter().sum();
-    if total > MAX_IMPORT_TOTAL_FACES {
-        return Err(format!(
-            "This mesh is too dense to import ({} faces across {} {}, the limit is {}).              Decimate or retopologize it first (fewer triangles), then import.",
-            thousands(total),
-            thousands(shapes.len()),
-            if shapes.len() == 1 { "object" } else { "objects" },
-            thousands(MAX_IMPORT_TOTAL_FACES)
-        ));
-    }
+    face_budget(&shapes)?;
     Ok(shapes)
+}
+
+fn stl_body(data: &[u8], pos: &[f64], idx: &[u32]) -> Result<Shape, Unfit> {
+    // Some exporters leave every stored normal zero.
+    let stored = stl_distinct_normals(data).filter(|&n| n > 1);
+    facet_gate(stored.or_else(|| {
+        let pos32: Vec<f32> = pos.iter().map(|&v| v as f32).collect();
+        distinct(written_normals(&pos32, idx))
+    }))?;
+    finish_mesh(vec![occ::sew_triangles(pos, idx).map_err(occt)?])
 }
 
 pub fn read_stl(path: &Path) -> Result<Shape, String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
-    facet_gate(stl_distinct_normals(&data))?;
     let (pos, idx) = stl_triangles(&data)?;
-    finish_mesh(vec![occ::sew_triangles(&pos, &idx).map_err(occt)?])
+    Ok(stl_body(&data, &pos, &idx)?)
 }
 
-pub fn read_3mf(path: &Path) -> Result<Shape, String> {
-    let mut shapes = Vec::new();
-    for (pos, idx) in threemf_meshes(path)? {
-        shapes.push(occ::sew_triangles(&pos, &idx).map_err(occt)?);
+// The header can start with "solid" even in a binary STL. Route by the actual triangle count.
+pub(super) fn import_stl(path: &Path) -> Result<super::Imported, String> {
+    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    let (pos, idx) = stl_triangles(&data)?;
+    if (idx.len() / 3) as u64 > limits::current().triangles {
+        drop(data);
+        return dense_part(&pos, &idx);
     }
-    finish_mesh(shapes)
+    editable_or_scan(stl_body(&data, &pos, &idx), &pos, &idx)
 }
 
-/// An editable OBJ, or a scan past the editable limit.
-pub fn read_obj(path: &Path) -> Result<super::Imported, String> {
-    let (pos, idx) = read_triangles(path, "obj")?;
-    sew_or_scan(&pos, &idx)
+/// The sewn model, or the triangles as a scan when they are too dense or curved for one.
+fn editable_or_scan(sewn: Result<Shape, Unfit>, pos: &[f64], idx: &[u32]) -> Result<super::Imported, String> {
+    match sewn {
+        Err(Unfit::Dense(_)) => super::scan::scan_imported(pos, idx),
+        sewn => Ok(super::Imported { shape: sewn?, fields: serde_json::Map::new() }),
+    }
+}
+
+fn dense_part(pos: &[f64], idx: &[u32]) -> Result<super::Imported, String> {
+    super::scan::admit((idx.len() / 3) as u64)?;
+    if let Some(shape) = super::planar_solid::solid(pos, idx) {
+        return Ok(super::Imported { shape, fields: serde_json::Map::new() });
+    }
+    super::scan::scan_imported(pos, idx)
+}
+
+/// Objects of several colors answer with `nodes` and `parts`, one color or none leaves the file one shape.
+pub fn read_3mf(path: &Path) -> Result<super::Imported, String> {
+    let objs = threemf_meshes(path)?;
+    let ntri = objs.iter().map(|o| (o.idx.len() / 3) as u64).sum();
+    if ntri > limits::current().triangles {
+        super::scan::admit(ntri)?;
+        return super::scan::scan_objects(objs);
+    }
+    match sew_3mf(&objs) {
+        Err(Unfit::Dense(_)) => super::scan::scan_objects(objs),
+        imported => Ok(imported?),
+    }
+}
+
+fn sew_3mf(objs: &[MeshObject]) -> Result<super::Imported, Unfit> {
+    let mut shapes = Vec::new();
+    for o in objs {
+        shapes.push(occ::sew_triangles(&o.pos, &o.idx).map_err(occt)?);
+    }
+    let mut fields = serde_json::Map::new();
+    let color = objs.first().and_then(|o| o.color);
+    if objs.iter().all(|o| o.color == color) {
+        if let Some(c) = color {
+            fields.insert("color".into(), serde_json::json!(super::hex(c)));
+        }
+        return Ok(super::Imported { shape: finish_mesh(shapes)?, fields });
+    }
+    let (mut solids, mut nodes, mut parts) = (Vec::new(), Vec::new(), Vec::new());
+    for (i, (o, shape)) in objs.iter().zip(shapes).enumerate() {
+        let name = o.name.as_deref().map(super::clean).filter(|n| !n.is_empty());
+        nodes.push(serde_json::json!({"name": name.unwrap_or_else(|| format!("Object {}", i + 1)), "parent": null}));
+        let shape = finish_mesh(vec![shape])?;
+        let mut own = occ::explode_solids(&shape).map_err(occt)?;
+        if own.is_empty() {
+            own.push(shape);
+        }
+        for s in own {
+            let mut part = serde_json::json!({"node": i, "faces": kernel::count(&s, Kind::Face)});
+            if let Some(c) = o.color {
+                part["color"] = serde_json::json!(super::hex(c));
+            }
+            parts.push(part);
+            solids.push(s);
+        }
+    }
+    face_budget(&solids)?;
+    fields.insert("nodes".into(), nodes.into());
+    fields.insert("parts".into(), parts.into());
+    Ok(super::Imported { shape: kernel::compound(solids.iter()), fields })
 }
 
 /// Every 3MF object together in one soup.
@@ -630,59 +763,62 @@ pub fn read_triangles(path: &Path, fmt: &str) -> Result<Triangles, String> {
         "stl" => stl_triangles(&std::fs::read(path).map_err(|e| e.to_string())?),
         "3mf" => {
             let (mut pos, mut idx) = (Vec::new(), Vec::new());
-            for (p, i) in threemf_meshes(path)? {
+            for o in threemf_meshes(path)? {
                 let base = (pos.len() / 3) as u32;
-                idx.extend(i.iter().map(|&v| base + v));
-                pos.extend(p);
+                idx.extend(o.idx.iter().map(|&v| base + v));
+                pos.extend(o.pos);
             }
             Ok((pos, idx))
         }
-        _ => obj_triangles(&String::from_utf8_lossy(&std::fs::read(path).map_err(|e| e.to_string())?)),
+        _ => super::obj::obj_triangles(&String::from_utf8_lossy(&std::fs::read(path).map_err(|e| e.to_string())?)),
     }
 }
 
-fn sew_or_scan(pos: &[f64], idx: &[u32]) -> Result<super::Imported, String> {
+pub(super) fn sew_or_scan(pos: &[f64], idx: &[u32]) -> Result<super::Imported, String> {
+    match editable(pos, idx)? {
+        Some(solid) => Ok(solid),
+        None => super::scan::scan_imported(pos, idx),
+    }
+}
+
+/// The sewn model, None where the triangles are too dense or curved for one.
+pub(super) fn editable(pos: &[f64], idx: &[u32]) -> Result<Option<super::Imported>, String> {
     let ntri = (idx.len() / 3) as u64;
-    match super::scan::route(ntri) {
-        super::scan::Route::Editable => {
-            Ok(super::Imported { shape: sew_triangles(pos, idx)?, fields: serde_json::Map::new() })
-        }
-        super::scan::Route::Scan => {
-            super::scan::admit(ntri)?;
-            super::scan::scan_imported(pos, idx)
-        }
-        super::scan::Route::Refused(why) => Err(why),
+    if super::scan::route(ntri) != super::scan::Route::Editable {
+        super::scan::admit(ntri)?;
+        return Ok(None);
+    }
+    match sew_triangles(pos, idx) {
+        Err(Unfit::Dense(_)) => Ok(None),
+        sewn => Ok(Some(super::Imported { shape: sewn?, fields: serde_json::Map::new() })),
     }
 }
 
-pub fn read_glb(path: &Path, mm_per_unit: Option<f64>) -> Result<super::Imported, String> {
-    let data = std::fs::read(path).map_err(|e| e.to_string())?;
-    let (json, bin) = super::gltf::split_glb(&data)?;
-    sew_gltf(&json, &[std::borrow::Cow::Borrowed(bin)], mm_per_unit)
-}
-
-pub fn read_gltf(path: &Path, mm_per_unit: Option<f64>) -> Result<(super::Imported, Option<String>), String> {
-    let (json, buffers) = super::gltf::load_gltf(path)?;
-    Ok((sew_gltf(&json, &buffers, mm_per_unit)?, gltf_dominant_color(&json)))
-}
-
-fn sew_gltf(
+pub fn read_gltf(
     json: &serde_json::Value,
     buffers: &[std::borrow::Cow<'_, [u8]>],
     mm_per_unit: Option<f64>,
+    path: &Path,
+    store: &super::blobstore::BlobStore,
 ) -> Result<super::Imported, String> {
-    let (pos, idx) = match mm_per_unit {
-        Some(mm) => super::gltf::read_gltf(json, buffers, mm)?,
+    let mesh = match mm_per_unit {
+        Some(mm) => super::gltf::read_mesh(json, buffers, mm)?,
         None => {
-            let metres = super::gltf::read_gltf(json, buffers, 1000.0)?;
-            if super::gltf::max_extent(&metres.0) > GLB_MM_AS_UNITS_ABOVE {
-                super::gltf::read_gltf(json, buffers, 1.0)?
+            let metres = super::gltf::read_mesh(json, buffers, 1000.0)?;
+            if super::gltf::max_extent(&metres.pos) > GLB_MM_AS_UNITS_ABOVE {
+                super::gltf::read_mesh(json, buffers, 1.0)?
             } else {
                 metres
             }
         }
     };
-    sew_or_scan(&pos, &idx)
+    let mut pictures = super::scene::Pictures::new(store, path);
+    let scene = super::gltf::read_scene(json, buffers, mesh, &mut pictures);
+    let mut imported = super::scene::imported(scene, editable)?;
+    if let Some(c) = gltf_dominant_color(json) {
+        imported.fields.insert("color".into(), serde_json::json!(c));
+    }
+    Ok(imported)
 }
 
 /// Least squares `M y = r` for a small symmetric positive semidefinite `M`, dropping

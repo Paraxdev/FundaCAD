@@ -4,7 +4,7 @@
 use fundacad_sketch::Entity;
 use glam::DVec2;
 
-use super::Editor;
+use super::{point_refs::PointRef, Editor};
 
 /// The shape id without a rectangle side's `~k`.
 pub fn base(id: &str) -> &str {
@@ -15,9 +15,22 @@ impl Editor {
     /// The selected shape when exactly one is selected, as the paths that act on a single shape need.
     pub fn single(&self) -> Option<String> {
         match self.selected.as_slice() {
-            [one] => Some(one.clone()),
+            [one] if self.sel_points.is_empty() => Some(one.clone()),
             _ => None,
         }
+    }
+
+    pub fn select_only(&mut self, ids: Vec<String>) {
+        self.selected = ids;
+        self.sel_points.clear();
+    }
+
+    /// The selection as points, when it holds nothing else.
+    pub(super) fn selected_points(&self) -> Option<Vec<PointRef>> {
+        let entity = |id: &String| matches!(self.solved_entity_of(id), Some(Entity::Point { .. }));
+        let any = !self.selected.is_empty() || !self.sel_points.is_empty();
+        (any && self.selected.iter().all(entity))
+            .then(|| self.selected.iter().map(|id| (id.clone(), 0)).chain(self.sel_points.iter().cloned()).collect())
     }
 
     /// The selected shapes by id, each once, a rectangle side standing for its rectangle.
@@ -65,9 +78,9 @@ impl Editor {
                     self.selected.push(h);
                 }
             }
-            (Some(h), false) => self.selected = vec![h],
+            (Some(h), false) => self.select_only(vec![h]),
             (None, true) => {}
-            (None, false) => self.selected.clear(),
+            (None, false) => self.select_only(Vec::new()),
         }
     }
 }

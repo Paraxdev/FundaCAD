@@ -6,7 +6,8 @@ use fundacad_sketch::{Curve, Entity};
 use glam::DVec2;
 use serde_json::{json, Value};
 
-use super::{dims, relations, snap, Editor, Tool};
+use super::point_refs::ORIGIN;
+use super::{dims, relations, Editor, Tool};
 use crate::i18n::{t, tr};
 
 pub const KINDS: &[&str] = &["coincident", "tangent", "equal", "concentric", "midpoint", "symmetric", "fix"];
@@ -51,7 +52,7 @@ pub fn pair_type(kind: &str, a: Kind, b: Kind) -> Option<&'static str> {
 pub fn whole_fix_point(e: &Entity) -> Option<i64> {
     match e {
         Entity::Arc { .. } => Some(2),
-        Entity::Circle { .. } | Entity::Point { .. } => Some(0),
+        Entity::Circle { .. } | Entity::Ellipse { .. } | Entity::Point { .. } => Some(0),
         _ => None,
     }
 }
@@ -89,32 +90,6 @@ impl Editor {
             }
         }
         best.map(|b| b.0)
-    }
-
-    /// The point a pending point pick would take at `p`, as a snap so the cursor marks it as FundaCAD 1's snap marker
-    /// does, None when the armed tool waits for no point.
-    pub fn pick_candidate(&self, p: DVec2, tol: f64) -> Option<snap::Snap> {
-        let Tool::Constrain(kind) = self.tool else { return None };
-        let waiting = match kind {
-            "coincident" | "fix" => true,
-            "midpoint" => self.points.is_empty(),
-            "symmetric" => self.points.len() < 2,
-            _ => false,
-        };
-        if !waiting {
-            return None;
-        }
-        let (id, k) = self.point_at(p, tol, kind == "fix")?;
-        let e = self.solved_entity(&id)?;
-        let at = e.dim_ref_points().into_iter().find(|q| q.0 == k)?.1;
-        let centre = matches!(e, Entity::Circle { .. }) || (matches!(e, Entity::Arc { .. }) && k == 2);
-        Some(snap::Snap {
-            p: DVec2::new(at.x, at.y),
-            kind: if centre { snap::Kind::Center } else { snap::Kind::Endpoint },
-            r: Some(snap::Ref::Point { entity: id, at: k }),
-            guides: Vec::new(),
-            label: None,
-        })
     }
 
     /// A click with the `kind` tool armed, the undo label when it added a constraint.
@@ -155,7 +130,7 @@ impl Editor {
     }
 
     fn point_click(&mut self, kind: &str, p: DVec2, tol: f64) -> Option<String> {
-        let ep = self.point_at(p, tol, false);
+        let ep = self.point_pick(p, tol);
         let need = if kind == "symmetric" { 2 } else { 1 };
         if self.points.len() < need {
             let ep = ep?;
@@ -169,8 +144,8 @@ impl Editor {
         let (a, ai) = picked[0].clone();
         if kind == "coincident" {
             if let Some((b, bi)) = ep {
-                return (b != a)
-                    .then(|| self.add_pick(json!({"type": "coincident", "e1": a, "p1": ai, "e2": b, "p2": bi})));
+                let c = json!({"type": "coincident", "e1": a, "p1": ai, "e2": b, "p2": bi});
+                return (b != a && !self.already_fixed(&c)).then(|| self.add_pick(c));
             }
             let curve = self.nearest(p, tol).filter(|c| base(c) != a && self.curve_kind(c).is_some())?;
             return Some(self.add_pick(json!({"type": "pointOnCurve", "e": a, "p": ai, "curve": curve})));
@@ -200,9 +175,16 @@ impl Editor {
     /// tool is armed, a fitting selection kept as its first pick.
     pub fn pick_key(&mut self, kind: &'static str) -> Option<String> {
         if let Some(done) = self.apply_pair_key(kind) {
-            return Some(done);
+            return done;
         }
-        let sel = self.single();
+        let (sel, pts) = (self.single(), self.selected_points());
+        if let (Tool::Select, "fix", Some([(e, k)])) = (self.tool, kind, pts.as_deref()) {
+            if e == ORIGIN {
+                self.notice = Some(t("sketch.mode.pointFixed"));
+                return None;
+            }
+            return Some(self.add_pick(json!({"type": "fix", "e": e, "p": k})));
+        }
         if self.tool == Tool::Select && kind == "fix" {
             let at = sel
                 .as_deref()
@@ -213,6 +195,15 @@ impl Editor {
             }
         }
         let kept = self.set_tool(Tool::Constrain(kind));
+        let most = match kind {
+            "symmetric" => 2,
+            "coincident" | "midpoint" => 1,
+            _ => 0,
+        };
+        if let Some(pts) = pts.filter(|p| p.len() <= most && (p.len() < 2 || p[0].0 != p[1].0)) {
+            self.points = pts;
+            return kept;
+        }
         let Some(s) = sel else { return kept };
         match kind {
             "tangent" | "equal" => self.first = self.curve_kind(&s).map(|_| s),
@@ -228,7 +219,8 @@ impl Editor {
         kept
     }
 
-    pub(super) fn add_pick(&mut self, c: Value) -> String {
+    pub(super) fn add_pick(&mut self, mut c: Value) -> String {
+        self.settle_origin(&mut c);
         self.constraints.push(c);
         self.resolve(true);
         let last = self.constraints.len() - 1;

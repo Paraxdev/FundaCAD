@@ -33,9 +33,9 @@ fn the_owner_of_most_faces_names_the_body_ties_to_the_smaller_id() {
 
 #[test]
 fn labels_read_general_to_specific_and_drop_a_feature_named_as_the_body() {
-    assert_eq!(label(Some("Box 2"), Some("Extrude 1"), Some("Box")), "Edge · Box 2 · Extrude 1");
-    assert_eq!(label(Some("Box 2"), Some("Box"), Some("Box")), "Edge · Box 2");
-    assert_eq!(label(None, None, None), "Edge");
+    assert_eq!(label("Edge".into(), Some("Box 2"), Some("Extrude 1"), Some("Box")), "Edge · Box 2 · Extrude 1");
+    assert_eq!(label("Edge".into(), Some("Box 2"), Some("Box"), Some("Box")), "Edge · Box 2");
+    assert_eq!(label("Edge".into(), None, None, None), "Edge");
 }
 
 #[test]
@@ -88,17 +88,17 @@ mod viewport {
                 let at = on_edge(v);
                 v.click(at, Mods::default(), cx);
                 assert!(v.picking.selection.picks.is_empty(), "the menu asks before the selection changes");
-                let choice = v.edge_choice().expect("tied edges ask").clone();
+                let choice = v.pick_choice().expect("tied edges ask").clone();
                 assert_eq!(choice.rows.len(), 2);
                 assert!(choice.rows.iter().all(|(l, _)| l.starts_with("Edge · ")), "{:?}", choice.rows);
                 assert_ne!(choice.rows[0].0, choice.rows[1].0);
                 assert_eq!(choice.at, at + point(px(16.), px(16.)), "offset so it does not cover the edges");
 
-                v.light_edge_choice(Some(1), cx);
+                v.light_choice(Some(1), cx);
                 assert!(v.picking.lit_edge.is_some(), "the row under the pointer lights its edge");
-                v.choose_edge(1, cx);
+                v.choose(1, false, cx);
                 assert_eq!(v.picking.selection.picks, vec![choice.rows[1].1.clone()]);
-                assert!(v.picking.lit_edge.is_none() && v.edge_choice().is_none());
+                assert!(v.picking.lit_edge.is_none() && v.pick_choice().is_none());
             })
         });
     }
@@ -113,11 +113,11 @@ mod viewport {
                 touching(v);
                 let at = on_edge(v);
                 v.click(at, Mods::default(), cx);
-                assert!(v.edge_choice().is_some(), "the default filter takes an edge straight away, so it asks too");
+                assert!(v.pick_choice().is_some(), "the default filter takes an edge straight away, so it asks too");
                 let bodies: Vec<_> = v.scene.bodies.iter().map(|b| b.source.clone()).collect();
                 v.show(&bodies);
-                assert!(v.edge_choice().is_none());
-                v.choose_edge(0, cx);
+                assert!(v.pick_choice().is_none());
+                v.choose(0, false, cx);
                 assert!(v.picking.selection.picks.is_empty(), "a stale row does nothing");
             })
         });
@@ -146,7 +146,7 @@ mod viewport {
                 let above = point(px(front.x), px(front.y - 2.0));
                 v.picking.filter = Filter::Faces;
                 v.click(above, Mods::default(), cx);
-                assert!(v.edge_choice().is_none(), "the back edge is hidden behind the front face");
+                assert!(v.pick_choice().is_none(), "the back edge is hidden behind the front face");
                 assert!(matches!(v.picking.selection.picks.as_slice(), [Pick::Edge { edge: 0, .. }]));
             })
         });
@@ -165,7 +165,7 @@ mod viewport {
                 assert_eq!(v.picking.lines().len(), 1);
                 let at = on_edge(v);
                 v.click(at, Mods::default(), cx);
-                assert!(v.edge_choice().is_none());
+                assert!(v.pick_choice().is_none());
                 assert!(matches!(v.picking.selection.picks.as_slice(), [Pick::Edge { .. }]));
             })
         });
@@ -185,7 +185,7 @@ mod viewport {
                 v.show(&[Arc::new(smooth), sharp]);
                 let at = on_edge(v);
                 v.click(at, Mods::default(), cx);
-                assert!(v.edge_choice().is_none(), "a faint tangent edge beside a sharp one is not a question");
+                assert!(v.pick_choice().is_none(), "a faint tangent edge beside a sharp one is not a question");
                 assert!(matches!(v.picking.selection.picks.as_slice(), [Pick::Edge { body, .. }] if body == "body2"));
             })
         });

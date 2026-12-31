@@ -32,14 +32,8 @@ const PORT_TRIES: usize = 5;
 /// so this only keeps a lost reply from wedging the agent.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(600);
 
-const PREFIX: &str = "FUNDACAD_";
-/// The retired spellings still answer, for a shell profile no rename can reach.
-const LEGACY_PREFIXES: &[&str] = &["SINDRI_", "SINDRICAD_"];
-
 pub fn appenv(suffix: &str) -> Option<String> {
-    std::iter::once(PREFIX)
-        .chain(LEGACY_PREFIXES.iter().copied())
-        .find_map(|p| std::env::var(format!("{p}{suffix}")).ok())
+    std::env::var(format!("FUNDACAD_{suffix}")).ok()
 }
 
 /// `FUNDACAD_ENGINE_<suffix>`, else the retired `FUNDACAD_SIDECAR_<suffix>` of the Python engine.
@@ -430,13 +424,6 @@ impl EngineLink {
     }
 
     async fn start(&self, state: &mut LinkState) -> io::Result<()> {
-        // A child that died (killed, crashed, reaped) left a port nothing listens
-        // on, and every call after it was refused until the host restarted us.
-        if let Some(child) = state.child.as_mut() {
-            if !matches!(child.try_wait(), Ok(None)) {
-                state.child = None;
-            }
-        }
         if self.attached || state.child.is_some() {
             return Ok(());
         }
@@ -453,18 +440,8 @@ impl EngineLink {
         let argv = engine_command();
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]).arg("--ws");
-        // Current names only and the retired ones cleared, since a child handed two disagreeing
-        // auth tokens would pick one by its own lookup order.
-        for prefix in std::iter::once(PREFIX).chain(LEGACY_PREFIXES.iter().copied()) {
-            for retired in ["SIDECAR_PORT", "SIDECAR_TOKEN"] {
-                cmd.env_remove(format!("{prefix}{retired}"));
-            }
-        }
-        for legacy in LEGACY_PREFIXES {
-            cmd.env_remove(format!("{legacy}ENGINE_PORT"));
-            cmd.env_remove(format!("{legacy}ENGINE_TOKEN"));
-            cmd.env_remove(format!("{legacy}BLOB_DIR"));
-        }
+        // A child handed two disagreeing auth tokens would pick one by its own lookup order.
+        cmd.env_remove("FUNDACAD_SIDECAR_PORT").env_remove("FUNDACAD_SIDECAR_TOKEN");
         cmd.env("FUNDACAD_ENGINE_PORT", self.port().to_string());
         cmd.env("FUNDACAD_ENGINE_TOKEN", &self.token);
         // The durable blob store, which the app's shell normally sets. An `import`'s `geom` is a hash INTO it,
@@ -559,6 +536,12 @@ impl EngineLink {
         request.insert("op".into(), json!(op));
         let request = Value::Object(request);
         for attempt in 0..2 {
+            // A child that ended, over a stalled job, a crash or a kill, left a socket to nobody and a port nothing
+            // listens on.
+            if state.child.as_mut().is_some_and(|c| !matches!(c.try_wait(), Ok(None))) {
+                state.child = None;
+                state.socket = None;
+            }
             if state.socket.is_none() {
                 self.start(&mut state).await?;
                 state.socket = Some(Socket::connect(self.port(), &self.token).await?);
@@ -601,6 +584,11 @@ impl EngineLink {
 
     pub async fn engine_pid(&self) -> Option<u32> {
         self.state.lock().await.child.as_ref().and_then(Child::id)
+    }
+
+    /// Drops the connection, which ends the jobs asked for on it and a change the app has not taken yet.
+    pub async fn hang_up(&self) {
+        self.state.lock().await.socket = None;
     }
 
     pub async fn stop(&self) {

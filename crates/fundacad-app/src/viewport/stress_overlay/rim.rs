@@ -8,7 +8,8 @@ use gpui::*;
 use super::probe::{pill, Mode, Spot};
 use super::round_sig;
 use crate::i18n::tr;
-use crate::viewport::Viewport;
+use crate::theme::Theme;
+use crate::viewport::{OverlayKind, Viewport};
 
 /// The ball drawn on the rim, px.
 pub const RIM_R: f32 = 5.;
@@ -90,6 +91,9 @@ impl Viewport {
     }
 
     fn rim_under(&self, position: Point<Pixels>) -> Option<usize> {
+        if !self.win.display.shows(OverlayKind::Stress) {
+            return None;
+        }
         rim_at(&self.rim_handles(), self.local(position))
     }
 
@@ -222,9 +226,9 @@ impl Viewport {
     }
 
     /// The radius beside the cursor through a drag.
-    pub(in crate::viewport) fn stress_rim_layer(&self) -> Option<AnyElement> {
+    pub(in crate::viewport) fn stress_rim_layer(&self, t: &Theme) -> Option<AnyElement> {
         let (c, text) = self.stress.rims.drag.as_ref()?.label.as_ref()?;
-        let label = pill(text.clone()).left(px(c.x + 14.)).top(px(c.y + 14.));
+        let label = pill(t, text.clone()).left(px(c.x + 14.)).top(px(c.y + 14.));
         Some(div().absolute().top_0().left_0().size_full().child(label).into_any_element())
     }
 }

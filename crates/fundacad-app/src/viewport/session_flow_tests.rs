@@ -1,3 +1,4 @@
+use fundacad_core::body_ids::same_but_map;
 use glam::{DVec3, Vec3};
 use gpui::{
     point, px, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, TestAppContext,
@@ -7,11 +8,20 @@ use serde_json::{json, Value};
 
 use crate::selection::{Pick, PickKind};
 use crate::shell::test_app::{open, wait};
+use crate::viewport::finger_tests::Hand;
 use crate::viewport::gizmo::Handle;
 use crate::viewport::Viewport;
 
+#[path = "divide_flow_tests.rs"]
+mod divide;
 #[path = "hole_flow_tests.rs"]
 mod hole;
+#[path = "repick_flow_tests.rs"]
+mod repick;
+#[path = "sketch_move_flow_tests.rs"]
+mod sketch_move;
+#[path = "split_flow_tests.rs"]
+mod split;
 
 const ORIGIN: [f64; 3] = [10.0, -20.0, 30.0];
 
@@ -233,6 +243,203 @@ fn an_extrude_accepted_with_no_depth_records_nothing(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn an_extrude_with_no_depth_yet_shows_no_error(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let said = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let v = v.read(cx);
+            let wrong: Vec<String> = v.issues.iter().filter(|i| !i.note).map(|i| i.message.clone()).collect();
+            (v.message.clone(), wrong)
+        })
+    };
+    load(&v, cx, doc(&[]));
+    start(&v, cx, "extrude");
+    let at = cx.update(|_, cx| v.read(cx).to_screen(Vec3::new(25.0, -16.0, 33.0)).unwrap());
+    click(&v, cx, at);
+    assert_eq!(said(cx), (None, vec![]));
+    for depth in [4.0, 0.0] {
+        let id = running(&v, cx).unwrap().0;
+        cx.update(|_, cx| v.update(cx, |v, cx| v.run_edit(|_, d| set(d, &id, depth), cx)));
+        settled(&v, cx);
+        assert_eq!(said(cx), (None, vec![]), "{depth}");
+    }
+
+    load(&v, cx, doc(&[json!({"id": "e1", "type": "extrude", "sketch": "s1", "distance": 6.0, "operation": "new"})]));
+    assert!(open_step(&v, cx, "e1"));
+    cx.update(|_, cx| v.update(cx, |v, cx| v.run_edit(|_, d| set(d, "e1", 0.0), cx)));
+    settled(&v, cx);
+    let (message, wrong) = said(cx);
+    assert!(
+        message.into_iter().chain(wrong).any(|m| m == crate::i18n::t("tool.refused.distanceZero")),
+        "a step made before still says so"
+    );
+}
+
+#[gpui::test]
+fn a_finger_starts_an_extrude_without_an_error(app: &mut TestAppContext) {
+    let Some((v, cx)) = crate::viewport::sketching::finger_tests::phone(app) else { return };
+    let mut hand = Hand::new();
+    load(&v, cx, doc(&[]));
+    start(&v, cx, "extrude");
+    let at = cx.update(|_, cx| v.read(cx).to_screen(Vec3::new(25.0, -16.0, 33.0)).unwrap());
+    hand.tap(cx, at);
+    settled(&v, cx);
+    let id = running(&v, cx).expect("the extrude").0;
+    let wrong = |cx: &mut VisualTestContext| {
+        settled(&v, cx);
+        cx.update(|_, cx| v.read(cx).message.is_some() || v.read(cx).issues.iter().any(|i| !i.note))
+    };
+    assert!(!wrong(cx));
+
+    let (grip, along) = cx.update(|_, cx| {
+        v.update(cx, |v, _| {
+            let (kind, f, at) = v.gizmo_target().expect("the depth arrow");
+            let line = &v.gizmo_shapes(kind, &f, at).unwrap()[0].1;
+            let mid = line.iter().sum::<glam::Vec2>() / line.len() as f32;
+            let along = (line[line.len() - 1] - line[0]).normalize();
+            (point(px(mid.x), px(mid.y)), point(px(along.x), px(along.y)))
+        })
+    });
+    hand.down(cx, 1, grip);
+    for far in [3., 9., 10., 30.] {
+        hand.moved(cx, &[(1, grip + along * far)]);
+        assert!(!wrong(cx), "{far} px");
+    }
+    hand.up(cx, 1, grip + along * 30.);
+    assert!(!wrong(cx));
+    let deep = step(&v, cx, &id)["distance"].clone();
+    assert!(deep.as_f64().is_some_and(|d| d.abs() > 1.), "{deep}");
+
+    hand.touched = false;
+    let field = cx.debug_bounds(Box::leak(format!("tool:{id}:field:0").into_boxed_str()));
+    let field = field.expect("the distance").center();
+    hand.tap(cx, field);
+    assert!(hand.touched, "the field asks for the keyboard");
+}
+
+#[gpui::test]
+fn an_extrude_let_go_with_no_depth_says_so_and_is_not_saved(app: &mut TestAppContext) {
+    let Some((v, cx)) = crate::viewport::sketching::finger_tests::phone(app) else { return };
+    let mut hand = Hand::new();
+    load(&v, cx, doc(&[]));
+    let was = features(&v, cx);
+    let opened = cx.update(|_, cx| v.read(cx).doc().unwrap().clone());
+    start(&v, cx, "extrude");
+    let at = cx.update(|_, cx| v.read(cx).to_screen(Vec3::new(25.0, -16.0, 33.0)).unwrap());
+    hand.tap(cx, at);
+    settled(&v, cx);
+    let id = running(&v, cx).expect("the extrude").0;
+    let said = |cx: &mut VisualTestContext| {
+        settled(&v, cx);
+        let (message, wrong) = cx.update(|_, cx| {
+            let v = v.read(cx);
+            (v.message.clone(), v.issues.iter().any(|i| i.feature_id == id && !i.warning))
+        });
+        assert_eq!(message.is_some(), wrong, "{message:?}");
+        message.is_some_and(|m| m == crate::i18n::t("tool.refused.distanceZero"))
+    };
+    let saved = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let v = v.read(cx);
+            let doc = v.doc_for_save().unwrap()["features"].clone();
+            let without = v.without_empty_depth();
+            assert_eq!(without.is_some(), doc == was);
+            assert!(without.is_none_or(|d| same_but_map(&d, &opened)));
+            doc
+        })
+    };
+    assert!(!said(cx));
+    assert_eq!(saved(cx), was);
+    let grip = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            v.update(cx, |v, _| {
+                let (kind, f, at) = v.gizmo_target().expect("the depth arrow");
+                let line = &v.gizmo_shapes(kind, &f, at).unwrap()[0].1;
+                let mid = line.iter().sum::<glam::Vec2>() / line.len() as f32;
+                let along = (line[line.len() - 1] - line[0]).normalize();
+                (point(px(mid.x), px(mid.y)), point(px(along.x), px(along.y)))
+            })
+        })
+    };
+    let depth = |cx: &mut VisualTestContext| step(&v, cx, &id)["distance"].as_f64().unwrap();
+    let (from, along) = grip(cx);
+    hand.down(cx, 1, from);
+    for far in [15., 30., 15., 0.] {
+        hand.moved(cx, &[(1, from + along * far)]);
+        assert!(!said(cx), "{far} px");
+    }
+    assert_eq!(depth(cx), 0.0);
+    hand.up(cx, 1, from);
+    assert!(said(cx), "lifted at zero");
+    assert_eq!(saved(cx), was);
+
+    let (from, along) = grip(cx);
+    hand.drag(cx, from, along * 30.);
+    assert!(!said(cx) && depth(cx).abs() > 1.);
+    assert_ne!(saved(cx), was);
+
+    load(&v, cx, doc(&[]));
+    start(&v, cx, "extrude");
+    hand.tap(cx, at);
+    settled(&v, cx);
+    cx.update(|_, cx| v.update(cx, |v, cx| v.finish(true, cx)));
+    settled(&v, cx);
+    let message = cx.update(|_, cx| v.read(cx).message.clone());
+    assert!(message.is_some_and(|m| m == crate::i18n::t("tool.refused.distanceZero")), "accepted with no depth");
+}
+
+#[gpui::test]
+fn edits_beside_an_extrude_with_no_depth_are_saved(app: &mut TestAppContext) {
+    let Some((v, cx)) = crate::viewport::sketching::finger_tests::phone(app) else { return };
+    load(&v, cx, doc(&[]));
+    let mut kept = cx.update(|_, cx| v.read(cx).doc().unwrap().clone());
+    start(&v, cx, "extrude");
+    let at = cx.update(|_, cx| v.read(cx).to_screen(Vec3::new(25.0, -16.0, 33.0)).unwrap());
+    Hand::new().tap(cx, at);
+    settled(&v, cx);
+    let id = running(&v, cx).expect("the extrude").0;
+    let saved = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let v = v.read(cx);
+            (v.doc_for_save().unwrap().into_owned(), v.without_empty_depth(), v.doc().unwrap().clone())
+        })
+    };
+    let add = |cx: &mut VisualTestContext, step: Value| {
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                v.edit(
+                    move |d| {
+                        d.insert("parameters".into(), json!({"wall": "4"}));
+                        d["features"].as_array_mut().unwrap().push(step.clone());
+                        Ok(())
+                    },
+                    cx,
+                )
+            })
+        })
+        .unwrap();
+        settled(&v, cx);
+    };
+    let late = json!({"id": "late", "type": "box", "length": 5.0, "width": 5.0, "height": 5.0});
+    add(cx, late.clone());
+    kept.insert("parameters".into(), json!({"wall": "4"}));
+    kept["features"].as_array_mut().unwrap().push(late);
+    let (file, recovered, _) = saved(cx);
+    kept.insert("bodyIds".into(), file["bodyIds"].clone());
+    assert_eq!((&file, recovered.as_ref()), (&kept, Some(&kept)));
+
+    add(cx, json!({"id": "user", "type": "shell", "thickness": 1.0, "faces": [], "of": id}));
+    let (file, recovered, open) = saved(cx);
+    assert_eq!((&file, recovered), (&open, None), "a step that another names stays");
+    assert!(crate::tools::feature(&file, &id).is_some());
+}
+
+fn set(doc: &mut crate::tools::Doc, id: &str, distance: f64) {
+    let features = doc["features"].as_array_mut().unwrap();
+    features.iter_mut().find(|f| f["id"] == id).unwrap()["distance"] = json!(distance);
+}
+
+#[gpui::test]
 fn a_move_accepted_where_it_began_records_nothing(app: &mut TestAppContext) {
     let Some((_files, v, cx)) = open(app, None) else { return };
     load(&v, cx, doc(&[]));
@@ -449,4 +656,98 @@ fn a_reopened_revolve_of_a_whole_sketch_has_its_handles(app: &mut TestAppContext
         })
     });
     assert!(grabbed);
+}
+
+#[gpui::test]
+fn sweep_picks_one_of_two_areas_in_the_same_sketch_and_undo_restores_both(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let path = json!({"id":"path","type":"sketch",
+        "plane":{"origin":[22.0,-17.6,31.8],"normal":[0,-0.8,-0.6],"xdir":[1,0,0]},
+        "entities":[{"id":"line","type":"line","x1":0,"y1":0,"x2":0,"y2":12.5}]});
+    let mut d = doc(&[path]);
+    d.get_mut("features").unwrap()[2]["entities"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"b","type":"circle","x":-1.0,"y":2.0,"radius":2.0}));
+    let shown = crate::sketch::areas::shown(&d, false, None);
+    let areas = &shown.iter().find(|s| s.sketch == "s1").unwrap().areas;
+    assert_eq!(areas.len(), 2);
+    let inside = Vec3::new(25.0, -16.0, 33.0);
+    let wanted = areas.iter().find(|a| a.holds("s1", inside.as_dvec3().to_array())).unwrap().point;
+    load(&v, cx, d);
+    let was = features(&v, cx);
+    start(&v, cx, "sweep");
+    let (id, arm) = running(&v, cx).unwrap();
+    assert_eq!(arm, Some("profile"));
+    let at = cx.update(|_, cx| v.read(cx).to_screen(inside).unwrap());
+    click(&v, cx, at);
+    assert_eq!(running(&v, cx), Some((id.clone(), None)));
+    let lit = cx.update(|_, cx| v.read(cx).held_areas().iter().map(|a| a.point).collect::<Vec<_>>());
+    assert_eq!(lit, vec![wanted]);
+    chip(&v, cx, "tool-card-ok");
+    assert_eq!(running(&v, cx), None);
+    assert_eq!(
+        step(&v, cx, &id),
+        json!({"id":id,"type":"sweep","operation":"new","profile":"s1",
+        "path":"path","region":wanted})
+    );
+    undo(&v, cx);
+    assert_eq!(features(&v, cx), was);
+}
+
+#[gpui::test]
+fn emboss_picks_a_slanted_profile_then_a_face_and_reopens_as_one_undo_step(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    load(&v, cx, doc(&[]));
+    let was = features(&v, cx);
+    // The middle of the top, since a profile past the edge is refused.
+    let face = cx.update(|_, cx| v.read(cx).to_screen(Vec3::new(7., -4., 13.)).unwrap());
+    // The rectangle is centered at (12, 3), so (19, 7.5) would pick its corner.
+    let area = cx.update(|_, cx| v.read(cx).to_screen(Vec3::new(25., -16., 33.)).unwrap());
+    start(&v, cx, "emboss");
+    let id = running(&v, cx).unwrap().0;
+    click(&v, cx, area);
+    assert_eq!(running(&v, cx), Some((id.clone(), Some("face"))));
+    click(&v, cx, face);
+    assert_eq!(running(&v, cx), Some((id.clone(), None)));
+    chip(&v, cx, "popup-chip-0");
+    chip(&v, cx, "popup-chip-1");
+    keys(&v, cx, "2 enter");
+    let f = step(&v, cx, &id);
+    assert_eq!(running(&v, cx), None);
+    assert_eq!(f["sketch"], "s1");
+    assert_eq!(f["regions"].as_array().map(Vec::len), Some(1));
+    assert_eq!((&f["operation"], &f["flip"], f["depth"].as_f64()), (&json!("cut"), &json!(true), Some(2.0)));
+    assert!(open_step(&v, cx, &id));
+    assert!(!handles(&v, cx).is_empty());
+    keys(&v, cx, "escape");
+    assert_eq!(step(&v, cx, &id), f);
+    undo(&v, cx);
+    assert_eq!(features(&v, cx), was);
+}
+
+#[gpui::test]
+fn emboss_moves_on_the_same_face_in_one_pick_and_cancel_restores_the_anchor(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let mark = json!({"id":"mark", "type":"emboss", "sketch":"s1", "depth":1, "scale":0.5, "angle":0,
+        "operation":"join", "point":[7.,-4.,13.],
+        "face":{"kind":"face", "by":"nearest", "body":"body1", "point":[7.,-4.,13.]}});
+    load(&v, cx, doc(&[mark]));
+    let before = step(&v, cx, "mark");
+    assert!(open_step(&v, cx, "mark"));
+    let arm = crate::tools::Target { field: "face", kind: PickKind::Face, many: false };
+    cx.update(|_, cx| v.update(cx, |v, cx| v.set_arm(Some(arm), cx)));
+    settled(&v, cx);
+    let (_, mut pick) = spot(&v, cx, top_of("body1"));
+    if let Pick::Face { point, .. } = &mut pick {
+        *point = [8., -4., 13.];
+    }
+    cx.update(|_, cx| v.update(cx, |v, cx| v.pick_target(pick, false, cx)));
+    settled(&v, cx);
+    assert_eq!(running(&v, cx), Some(("mark".into(), None)));
+    let moved = step(&v, cx, "mark");
+    assert_eq!(moved["face"]["point"], json!([8., -4., 13.]));
+    assert_eq!(moved["point"], moved["face"]["point"]);
+    keys(&v, cx, "escape");
+    assert_eq!(step(&v, cx, "mark"), before);
 }

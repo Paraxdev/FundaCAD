@@ -9,7 +9,7 @@ use gpui::*;
 use super::blend_tool::EdgeHit;
 use super::edges;
 use super::renderer::Selected;
-use super::resolve::resolve;
+use super::resolve::{resolve_with, Boxes};
 use super::scene::Scene;
 use super::Viewport;
 use crate::i18n::tr;
@@ -45,10 +45,12 @@ pub struct Picking {
     pub(super) first_click: Option<Point<Pixels>>,
     /// A box select being dragged.
     pub area: Option<super::area::Drag>,
-    /// Tied edges a click asked about, while their menu is open.
-    pub choice: Option<super::choice::EdgeChoice>,
+    /// What a menu offers to pick, while it is open.
+    pub choice: Option<super::choice::PickChoice>,
     /// The edge a menu or pick list row names, drawn over everything.
     pub lit_edge: Option<(usize, usize)>,
+    /// The outline of the face or body such a row names, drawn as `lit_edge` is.
+    pub(super) lit_through: Vec<Vec<Vec3>>,
     /// The plane the bracket keys light.
     pub lit_plane: Option<String>,
     /// Whether the face highlight is a row's, so clearing a row leaves another owner's highlight alone.
@@ -69,6 +71,7 @@ pub struct Picking {
     screen: RefCell<ScreenCache>,
     /// The last ray `pick_ray` cast and its hit, since a hover asks the same ray for the face and again for the edges.
     pub(super) last_ray: Cell<Option<(RayKey, Option<super::pick::Hit>)>>,
+    pub(super) crease: Cell<super::crease::Cache>,
 }
 
 pub(super) type RayKey = (Vec3, Vec3, u64, Option<crate::inspect::section::Section>);
@@ -81,7 +84,6 @@ struct ScreenCache {
     boxes: Vec<Option<Option<(Vec2, Vec2)>>>,
     groups: HashMap<usize, Vec<Option<Option<(Vec2, Vec2)>>>>,
     lines: HashMap<(usize, usize), Vec<edges::ScreenLine>>,
-    face_extent: HashMap<(usize, u32), Option<f32>>,
 }
 
 impl ScreenCache {
@@ -104,12 +106,14 @@ impl Picking {
         self.last_ray.set(None);
         self.choice = None;
         self.lit_edge = None;
+        self.lit_through = Vec::new();
         self.held_target = None;
         let before = self.selection.picks.clone();
         self.selection.retain_bodies(|id| scene.body_index(id).is_some());
         let lines = &self.lines;
+        let mut boxes = Boxes::default();
         self.selection.picks.retain_mut(|p| match p.selector() {
-            Some(s) => resolve(scene, lines, &s).map(|found| *p = found).is_some(),
+            Some(s) => resolve_with(scene, lines, &s, &mut boxes).map(|found| *p = found).is_some(),
             None => true,
         });
         if self.selection.picks != before {
@@ -144,7 +148,11 @@ impl Picking {
             });
             match (p, &mut out[slot].1) {
                 (Pick::Body { .. }, faces) => *faces = None,
-                (Pick::Face { face, .. }, Some(faces)) => faces.push(*face),
+                (Pick::Face { face, .. }, Some(faces)) => match scene.run(i, *face) {
+                    Some(run) if faces.contains(&run[0]) => {}
+                    Some(run) => faces.extend(run),
+                    None => faces.push(*face),
+                },
                 _ => {}
             }
         }
@@ -197,7 +205,7 @@ impl Viewport {
         self.set_selection(Vec::new(), cx);
     }
 
-    fn screen_camera(&self) -> (Mat4, Vec2) {
+    pub(super) fn screen_camera(&self) -> (Mat4, Vec2) {
         let b = self.win.bounds;
         let (w, h) = (b.size.width.as_f32().max(1.0), b.size.height.as_f32().max(1.0));
         (self.win.camera.projection(w / h) * self.win.camera.view(), Vec2::new(w, h))
@@ -238,6 +246,18 @@ impl Viewport {
     pub(super) fn picks_ranked(&self, position: Point<Pixels>, reach: EdgeReach) -> (Option<Pick>, Option<EdgeHit>) {
         let (origin, dir) = self.ray_at(position);
         let hit = self.pick_ray(origin, dir);
+        // A part shown apart is taken whole, but for the flat face a draft check asks for.
+        if self.exploded().is_some() {
+            let face = hit.map(|h| {
+                let body = self.scene.bodies[h.body].source.id.clone();
+                if !self.draft_aiming() {
+                    return Pick::Body { body };
+                }
+                let point = (h.point - self.apart_of(h.body)).to_array();
+                Pick::Face { body, face: h.face, point, normal: h.normal.to_array() }
+            });
+            return (face, None);
+        }
         let face = hit.map(|h| {
             let body = self.scene.bodies[h.body].source.id.clone();
             Pick::Face { body, face: h.face, point: h.point.to_array(), normal: h.normal.to_array() }
@@ -276,19 +296,14 @@ impl Viewport {
         drop(cache);
         cands.sort_by(|a, b| a.2.total_cmp(&b.2));
         let banded = reach == EdgeReach::View && hit.is_some();
-        let mut face_band = None;
         let mut spent = 0;
         let best = cands.into_iter().find(|(bi, n, _)| {
-            if banded {
-                let band = *face_band.get_or_insert_with(|| edges::band_px(hit.and_then(|h| self.face_extent_px(&h))));
-                let smooth = self.scene.bodies[*bi].source.edges.smooth.contains(&(n.edge as u32));
-                let boost = match smooth {
-                    true => 0.0,
-                    false => edges::short_boost_px(self.edge_length_px(*bi, n.edge)),
-                };
-                if n.distance > edges::band_for(band, boost, smooth) {
-                    return false;
-                }
+            let smooth = self.scene.bodies[*bi].source.edges.smooth.contains(&(n.edge as u32));
+            if reach == EdgeReach::View && n.distance > edges::band_px(smooth && hit.is_some()) {
+                return false;
+            }
+            if hit.filter(|_| banded).is_some_and(|h| !self.wide_enough(&h, cursor, n.point)) {
+                return false;
             }
             if spent >= edges::SIGHT_BUDGET {
                 return false;
@@ -308,36 +323,12 @@ impl Viewport {
         !edges::occluded((p - origin).dot(dir), surface, self.radius * 2.0)
     }
 
-    /// The short side of the face's box on screen, from up to 256 of its triangles, FC1's faceScreenExtentPx.
-    fn face_extent_px(&self, hit: &super::pick::Hit) -> Option<f32> {
-        let key = (hit.body, hit.face);
-        if let Some(known) = self.picking.screen.borrow().face_extent.get(&key) {
-            return *known;
-        }
-        let extent = self.measure_face_extent_px(hit);
-        self.picking.screen.borrow_mut().face_extent.insert(key, extent);
-        extent
-    }
-
-    fn measure_face_extent_px(&self, hit: &super::pick::Hit) -> Option<f32> {
-        let body = self.scene.bodies.get(hit.body)?;
-        let tris: Vec<usize> = (0..body.indices.len() / 3)
-            .filter(|t| body.vertices[body.indices[t * 3] as usize].face == hit.face)
-            .collect();
-        let project = self.screen();
-        let corners = edges::sample_indices(tris.len(), 256)
-            .into_iter()
-            .map(|k| tris[k])
-            .flat_map(|k| (0..3).map(move |c| k * 3 + c))
-            .filter_map(|i| project(body.vertices[body.indices[i] as usize].position()));
-        edges::screen_extent(corners).map(|(min, _)| min)
-    }
-
-    /// The long side of the edge's box on screen, small only for an edge seen nearly end on.
-    fn edge_length_px(&self, bi: usize, ei: usize) -> Option<f32> {
-        let line = self.picking.lines.get(bi)?.get(ei)?;
-        let project = self.screen();
-        edges::screen_extent(line.iter().filter_map(|p| project(*p))).map(|(_, max)| max)
+    /// Whether the hit face still lies twice as far from the edge point `p` past the cursor, so a narrow face keeps its
+    /// middle third.
+    fn wide_enough(&self, hit: &super::pick::Hit, cursor: Vec2, p: Vec3) -> bool {
+        let Some(probe) = self.screen()(p).and_then(|e| edges::third_probe(cursor, e)) else { return true };
+        let (origin, dir) = self.ray_at(self.win.bounds.origin + point(px(probe.x), px(probe.y)));
+        self.pick_ray(origin, dir).is_some_and(|h| (h.body, h.face) == (hit.body, hit.face))
     }
 
     pub(super) fn edge_pick(&self, bi: usize, ei: usize) -> Option<Pick> {
@@ -393,12 +384,16 @@ impl Viewport {
     /// A click that did not drag: a target pick while one is armed, else the selection.
     pub(super) fn click(&mut self, position: Point<Pixels>, mods: Mods, cx: &mut Context<Self>) {
         self.picking.choice = None;
+        self.len_close();
         if self.stress_click(position, mods, cx) {
             return;
         }
         let (face, ranked) = self.picks_ranked(position, self.edge_reach());
         let hit = ranked.as_ref().map(|(bi, ei, p, _)| (*bi, *ei, p.clone()));
         if self.inspect_takes_click() {
+            if let Some((_, _, edge)) = &hit {
+                self.len_spot(edge, position);
+            }
             return self.inspect_click(face, hit, cx);
         }
         let edge = hit.as_ref().map(|(_, _, p)| p.clone());
@@ -418,10 +413,21 @@ impl Viewport {
             let on_model = face.is_some() || edge.is_some();
             let pick = match arm.kind {
                 PickKind::Edge if arm.field == "axisRef" => edge.or_else(|| face.clone()),
-                PickKind::Edge => edge,
+                PickKind::Edge => edge.or_else(|| self.path_curve(position)),
+                _ if arm == crate::tools::cutters::CUTTERS => match self.picking.filter {
+                    Filter::Bodies => body,
+                    _ => {
+                        self.plane_pick(position).or_else(|| self.sketch_curve_pick(position)).or_else(|| face.clone())
+                    }
+                },
                 PickKind::Face if self.arm_takes_plane() => self.plane_pick(position).or_else(|| face.clone()),
                 PickKind::Face | PickKind::Point => face.clone(),
                 PickKind::Body => body,
+                PickKind::Area if arm == crate::tools::build::EMBOSS_PROFILE => {
+                    // A thin profile may fall entirely inside the screen-space curve tolerance.
+                    // Give its interior priority and allow the outline from the outside.
+                    self.area_pick(position).or_else(|| self.sketch_curve_pick(position))
+                }
                 PickKind::Area => self.area_pick(position),
                 PickKind::Plane => self.plane_pick(position).or_else(|| face.clone()),
                 PickKind::Sketch => self.sketch_curve_pick(position),
@@ -430,6 +436,8 @@ impl Viewport {
                 Some(pick) => {
                     let to_depth = arm.kind == PickKind::Area && !(mods.ctrl || mods.shift);
                     let to_depth = to_depth && self.extrude_regions() == Some(arm);
+                    // Likewise one edge of a pattern's path is the path, Ctrl-click joins more to it.
+                    let to_depth = to_depth || (self.picks_path() && !(mods.ctrl || mods.shift));
                     self.pick_target(pick, mods.shift, cx);
                     // As pressPullTool.ts commitUpTo, the stop face commits at once.
                     if arm == crate::tools::build::UP_TO && self.arm().is_none() {
@@ -488,7 +496,12 @@ impl Viewport {
         let before = self.picking.selection.clone();
         // Counted even with nothing picked, as an Items row the view cannot show clears by it too.
         let cleared = pick.is_none() && !additive;
-        self.picking.selection.click(pick, mods);
+        if let Some(edge) = &pick {
+            self.len_spot(edge, position);
+        }
+        let mut held = std::mem::take(&mut self.picking.selection);
+        held.click_by(pick, mods, |a, b| self.same_face(a, b));
+        self.picking.selection = held;
         if cleared || before != self.picking.selection {
             self.picking.revision += 1;
             cx.notify();
@@ -503,27 +516,39 @@ impl Viewport {
 
     /// Draws the hovered edge and the selected ones over the model.
     pub(super) fn paint_edges(&self, bounds: Bounds<Pixels>, window: &mut Window) {
-        let (picked, hover) =
-            (Hsla::from(gpui::rgb(super::highlight::SELECT)), Hsla::from(gpui::rgb(super::highlight::HOVER)));
+        let ground = self.win.background.iter().fold(0, |c, b| c << 8 | u32::from(*b));
+        let picked =
+            self.win.select.map_or(super::highlight::SELECT, |own| super::pick_color::edge_select(own, ground));
+        let (picked, hover) = (Hsla::from(gpui::rgb(picked)), Hsla::from(gpui::rgb(super::highlight::HOVER)));
         let project = self.screen();
-        let mut draw = |bi: usize, ei: usize, color: Hsla, width: f32| {
-            let Some(line) = self.picking.lines.get(bi).and_then(|l| l.get(ei)) else { return };
-            let pts: Vec<Point<Pixels>> = line
-                .iter()
-                .filter_map(|p| project(*p))
-                .map(|s| point(bounds.origin.x + px(s.x), bounds.origin.y + px(s.y)))
-                .collect();
-            if pts.len() < 2 {
-                return;
-            }
+        let mut stroke = |lines: &[Vec<Vec3>], at: Vec3, color: Hsla, width: f32| {
             let mut path = PathBuilder::stroke(px(width));
-            path.move_to(pts[0]);
-            for p in &pts[1..] {
-                path.line_to(*p);
+            let mut drawn = false;
+            for line in lines {
+                let pts: Vec<Point<Pixels>> = line
+                    .iter()
+                    .filter_map(|p| project(*p + at))
+                    .map(|s| point(bounds.origin.x + px(s.x), bounds.origin.y + px(s.y)))
+                    .collect();
+                if pts.len() < 2 {
+                    continue;
+                }
+                drawn = true;
+                path.move_to(pts[0]);
+                for p in &pts[1..] {
+                    path.line_to(*p);
+                }
             }
-            if let Ok(path) = path.build() {
+            if let Some(path) = drawn.then(|| path.build().ok()).flatten() {
                 window.paint_path(path, color);
             }
+        };
+        if !self.picking.lit_through.is_empty() {
+            stroke(&self.picking.lit_through, Vec3::ZERO, hover, 2.0);
+        }
+        let mut draw = |bi: usize, ei: usize, color: Hsla, width: f32| {
+            let Some(line) = self.picking.lines.get(bi).and_then(|l| l.get(ei)) else { return };
+            stroke(std::slice::from_ref(line), self.apart_of(bi), color, width);
         };
         for p in self.shown_picks() {
             let Pick::Edge { body, edge, .. } = p else { continue };

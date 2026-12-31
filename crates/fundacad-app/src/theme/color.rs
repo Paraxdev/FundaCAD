@@ -36,6 +36,10 @@ impl Rgb {
         Self { a: self.a * a, ..self }
     }
 
+    pub fn opaque(self) -> Self {
+        Self { a: 1., ..self }
+    }
+
     /// `color-mix(in srgb, self p, other)`. CSS mixes premultiplied, so a transparent side only lowers the alpha.
     pub fn mix(self, p: f32, other: Rgb) -> Self {
         let (a1, a2) = (self.a * p, other.a * (1. - p));
@@ -108,6 +112,21 @@ impl Rgb {
             _ => return None,
         };
         Some(Self::rgba(r, g, b, a as f32 / 255.))
+    }
+
+    /// As [`Rgb::parse`] reads it back.
+    pub fn css(self) -> String {
+        let [r, g, b] = self.bytes();
+        if self.a >= 1. {
+            format!("#{r:02x}{g:02x}{b:02x}")
+        } else {
+            format!("rgba({r}, {g}, {b}, {})", self.a)
+        }
+    }
+
+    /// The bytes as one number, `0xrrggbb`, the alpha dropped.
+    pub fn number(self) -> u32 {
+        self.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b))
     }
 
     /// WCAG relative luminance, alpha ignored.

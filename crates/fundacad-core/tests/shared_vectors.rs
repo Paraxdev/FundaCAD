@@ -161,3 +161,26 @@ fn handed_over() {
         assert_eq!(doc["bodyIds"], c["bodyIds"], "{}", c["name"]);
     }
 }
+
+#[test]
+fn a_file_without_a_map_numbers_as_new_only_when_no_app_saved_it() {
+    use fundacad_core::body_ids::settle_opened;
+    let opened = |doc: Value| {
+        let mut doc = doc.as_object().expect("document").clone();
+        settle_opened(&mut doc);
+        let once = doc.clone();
+        fundacad_core::migrate::migrate(&mut doc).expect("not newer");
+        settle_opened(&mut doc);
+        assert_eq!(doc.get("bodyIds"), once.get("bodyIds"), "a save before the first build changes nothing");
+        // What the join of `b` into body1 is called.
+        let map = doc["bodyIds"].as_object().map(|_| serde_json::from_value(doc["bodyIds"].clone()).expect("map"));
+        let mut ids = BodyIds::new(map);
+        ids.assign("a:0", None);
+        ids.assign("b:0", Some("body1"))
+    };
+    let mapped = serde_json::json!({"version": 10, "features": [], "bodyIds": {"a:0": "body1", "b:0": "body6"}});
+    assert_eq!(opened(serde_json::json!({"version": 10, "features": []})), "body1");
+    assert_eq!(opened(serde_json::json!({"version": 9, "features": []})), "body2");
+    assert_eq!(opened(serde_json::json!({"features": []})), "body2");
+    assert_eq!(opened(mapped), "body6");
+}

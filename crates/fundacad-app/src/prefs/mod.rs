@@ -2,11 +2,17 @@
 //! store under FundaCAD 1's names and applied the moment it changes.
 
 pub mod direct_edit;
-pub mod icons;
+pub mod label_size;
+mod language;
+pub mod lighter;
+mod limit_card;
 pub mod mcp;
 pub mod navigation;
+pub mod own_color;
+pub mod quick_measure;
 pub mod radial;
 pub mod render_mode;
+pub mod rotation;
 pub mod shortcuts;
 #[cfg(test)]
 #[path = "appearance_tests.rs"]
@@ -17,11 +23,15 @@ mod view;
 use gpui::*;
 
 use crate::commands::{self, register, Group, Run};
-use crate::i18n::{self, Label};
+use crate::i18n::{self, tr, Label};
+use crate::overlay::Toast;
 use crate::settings;
 use crate::theme::{self, custom, Contrast, Theme};
 use crate::viewport::look::Tangent;
 
+use own_color::Own;
+#[cfg(feature = "shot")]
+pub use view::scroll_for_shot;
 pub(crate) use view::{checkbox, chip, key_slider, row};
 pub use view::{open_at, view, Page};
 
@@ -31,6 +41,18 @@ const THEME_KEY: &str = "theme";
 const CONTRAST_KEY: &str = "contrast";
 const ANIMATIONS_KEY: &str = "animations";
 const TARGETS_KEY: &str = "largeTargets";
+const SOLID_KEY: &str = "solidPanels";
+/// What Reset on the Accessibility page drops.
+const ACCESS_KEYS: [&str; 8] = [
+    CONTRAST_KEY,
+    SOLID_KEY,
+    ANIMATIONS_KEY,
+    TARGETS_KEY,
+    crate::viewport::dwell::DWELL_KEY,
+    commands::SINGLE_KEYS,
+    crate::overlay::NOTICE_TIME_KEY,
+    label_size::KEY,
+];
 const BACKGROUND_KEY: &str = "background";
 const TANGENT_KEY: &str = "tangentEdges";
 
@@ -162,14 +184,41 @@ pub fn set_tangent(t: Tangent, cx: &mut App) {
 
 /// Adds an uploaded palette, keeps its file and switches to it, as FundaCAD 1 does after an upload.
 pub fn add_theme(file_text: &str, file_name: &str, cx: &mut App) -> Result<(), custom::Problem> {
-    let taken: Vec<String> = theme::state(cx).custom().iter().map(|c| c.id.clone()).collect();
-    let (theme, stored) = custom::parse(file_text, file_name, &taken)?;
     let dir = custom::dir().ok_or_else(|| custom::Problem::Io(i18n::t("prefs.theme.noFolder")))?;
+    let (theme, stored) = custom::parse(file_text, file_name, &custom::stored_ids(&dir))?;
     custom::store_in(&dir, &theme.id, &stored)?;
     let id = theme.id.clone();
     theme::update(cx, |_, list| list.push(theme));
     set_theme(cx, |s| s.choice = id);
     Ok(())
+}
+
+/// `path` ending in .css, which a save dialog may have left off.
+fn css_path(path: &std::path::Path) -> std::path::PathBuf {
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("css")) {
+        return path.to_path_buf();
+    }
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    path.with_file_name(format!("{name}.css"))
+}
+
+/// Writes the theme in use, with the person's own colors in it, to `path`, whose name becomes the theme's.
+pub fn export_theme(path: &std::path::Path, cx: &App) -> Result<(), custom::Problem> {
+    let theme = theme::state(cx).exported();
+    let name = path.file_stem().map_or(theme.label, |s| s.to_string_lossy().into_owned());
+    std::fs::write(path, custom::write_css(&name, theme.mode, &theme.palette))
+        .map_err(|e| custom::Problem::Io(e.to_string()))
+}
+
+/// Moves a stored theme that left the list to what took its place, before the theme is first read.
+pub fn move_retired_theme() {
+    let Some(choice) = settings::read::<String>(THEME_KEY) else { return };
+    let Some(moved) = theme::retired::moved(&choice, custom::dir().as_deref()) else { return };
+    log::info!("the stored theme {choice} is now {}", moved.choice);
+    if moved.accent.is_some() && Own::Accent.stored().is_none() {
+        Own::Accent.store(moved.accent);
+    }
+    settings::write(THEME_KEY, &moved.choice);
 }
 
 /// Removes an uploaded palette and its file, the theme falling back to System when it was the one in use.
@@ -188,6 +237,7 @@ pub fn remove_theme(id: &str, cx: &mut App) {
 
 pub fn contrast_id(c: Contrast) -> &'static str {
     match c {
+        Contrast::System => "system",
         Contrast::Standard => "standard",
         Contrast::More => "more",
         Contrast::Maximum => "maximum",
@@ -201,12 +251,13 @@ pub fn theme_from(
     contrast: Option<&str>,
     animations: Option<&str>,
     targets: Option<bool>,
+    solid: Option<bool>,
     os_reduces_motion: bool,
 ) -> theme::Settings {
     let d = theme::Settings::default();
     theme::Settings {
         choice: choice.filter(|c| !c.is_empty()).unwrap_or(d.choice),
-        contrast: [Contrast::Standard, Contrast::More, Contrast::Maximum]
+        contrast: [Contrast::System, Contrast::Standard, Contrast::More, Contrast::Maximum]
             .into_iter()
             .find(|c| Some(contrast_id(*c)) == contrast)
             .unwrap_or(d.contrast),
@@ -217,6 +268,8 @@ pub fn theme_from(
         },
         large_targets: targets.unwrap_or(d.large_targets),
         glass: d.glass,
+        solid: solid.unwrap_or(d.solid),
+        ..d
     }
 }
 
@@ -226,37 +279,100 @@ pub fn theme_settings() -> theme::Settings {
     let glass = render_mode::current() != render_mode::RenderMode::Potato;
     theme::Settings {
         glass,
+        accent: Own::Accent.stored(),
+        select: Own::Select.stored(),
         ..theme_from(
             settings::read(THEME_KEY),
             contrast.as_deref(),
             animations.as_deref(),
             settings::read(TARGETS_KEY),
+            settings::read(SOLID_KEY),
             theme::read_os_reduces_motion(),
         )
     }
 }
 
-/// Applies a theme change and stores it.
-/// Animations are stored only when they change, so an unset key keeps following the OS.
+/// Applies a theme change and stores what it changed, so animations and contrast left alone keep following the OS.
 pub fn set_theme(cx: &mut App, f: impl FnOnce(&mut theme::Settings)) {
-    let motion = theme::state(cx).settings().motion;
+    let old = theme::state(cx).settings().clone();
     theme::update(cx, |s, _| f(s));
     let s = theme::state(cx).settings().clone();
     settings::write(THEME_KEY, &s.choice);
-    settings::write(CONTRAST_KEY, &contrast_id(s.contrast));
-    if s.motion != motion {
+    if s.contrast != old.contrast {
+        settings::write(CONTRAST_KEY, &contrast_id(s.contrast));
+    }
+    if s.motion != old.motion {
         settings::write(ANIMATIONS_KEY, &if s.motion { "on" } else { "off" });
     }
-    settings::write(TARGETS_KEY, &s.large_targets);
+    if s.large_targets != old.large_targets {
+        settings::write(TARGETS_KEY, &s.large_targets);
+    }
+    if s.solid != old.solid {
+        settings::write(SOLID_KEY, &s.solid);
+    }
+}
+
+/// Whether the Accessibility page holds a choice Reset would drop.
+pub fn access_chosen() -> bool {
+    ACCESS_KEYS.into_iter().any(settings::is_set)
+}
+
+/// Every choice of the Accessibility page back to its default.
+pub fn reset_access(cx: &mut App) {
+    settings::remove(&ACCESS_KEYS);
+    theme::update(cx, |s, _| *s = theme::Settings { choice: s.choice.clone(), ..theme_settings() });
+    crate::viewport::dwell::apply_stored();
+    commands::bind(cx);
+    cx.refresh_windows();
+}
+
+/// Every setting back to its default, applied at once. Returns where the old settings were copied to.
+pub fn reset_all(window: &mut Window, cx: &mut App) -> Result<std::path::PathBuf, String> {
+    let backup = settings::reset()?;
+    if !crate::diag::logfile::overridden() {
+        crate::diag::logfile::set_level(Default::default());
+    }
+    theme::update(cx, |s, _| *s = theme_settings());
+    apply_size(window, cx);
+    apply_stored();
+    rotation::apply();
+    crate::viewport::trace::worker::set_pref(crate::viewport::trace::prefs::TracePrefs::load().tracer);
+    commands::bind(cx);
+    crate::diag::updater::forget(cx);
+    crate::engine::limits::pass_on();
+    *crate::shell::transfer::prefs() = crate::shell::transfer::TransferPrefs::load();
+    if let Some(viewport) = crate::files::current(cx).map(|f| f.read(cx).viewport().clone()) {
+        viewport.update(cx, |v, cx| v.reload_display(cx));
+    }
+    cx.refresh_windows();
+    Ok(backup)
+}
+
+/// What a reset did, with the backup a click away.
+pub fn reset_toast(done: Result<std::path::PathBuf, String>) -> Toast {
+    match done {
+        Ok(backup) => Toast::info(tr!("startChoice.reset", backup = backup.display().to_string())).with_action(
+            "open",
+            i18n::t("files.showInFolder"),
+            move |_, cx| cx.reveal_path(&backup),
+        ),
+        Err(e) => Toast::error(tr!("prefs.resetAll.failed", error = e)),
+    }
+}
+
+/// The settings that hold a value of their own beside the store.
+fn apply_stored() {
+    navigation::apply();
+    direct_edit::apply();
+    quick_measure::apply();
+    crate::viewport::dwell::apply_stored();
+    crate::viewport::apply_stored_fov();
+    tangent().set();
 }
 
 /// The Preferences command and the interface size keys, which FundaCAD 1 held outside the key table.
 pub fn install(cx: &mut App) {
-    navigation::apply();
-    direct_edit::apply();
-    crate::viewport::dwell::apply_stored();
-    icons::apply_stored();
-    tangent().set();
+    apply_stored();
     register(cx, "preferences", Label::Command("command.preferences"), Group::Edit, view::open);
     register(
         cx,

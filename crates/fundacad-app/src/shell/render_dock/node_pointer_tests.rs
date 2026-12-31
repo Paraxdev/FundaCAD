@@ -7,8 +7,10 @@ use serde_json::json;
 
 use super::{field_id, graph_of, to_window, Drag, Editor};
 use crate::shell::render_dock::materials::mat_library;
+use crate::viewport::finger_tests::Hand;
 use crate::viewport::material::{Doc, LIBRARY_KEY};
-use crate::viewport::shader_graph::{self, layout, Edit, Graph};
+use crate::viewport::shader_curve;
+use crate::viewport::shader_graph::{self, layout, Edit, Graph, LIBRARY};
 use crate::viewport::shader_ramp::Stops;
 use crate::viewport::Viewport;
 
@@ -54,7 +56,7 @@ pub fn rig(app: &mut TestAppContext) -> Option<Rig<'_>> {
         crate::commands::bind(cx);
         crate::diag::init(cx);
         crate::home::init(cx, false);
-        crate::files::set_startup(cx, None);
+        crate::files::set_startup(cx, Vec::new());
         // No pictures over the cards, so no test asks for a GPU device.
         cx.set_global(Editor { hide_previews: true, ..Editor::default() });
     });
@@ -665,4 +667,197 @@ fn a_dropped_picture_past_the_largest_texture_says_so_and_a_small_one_does_not(a
         assert_eq!(said, told, "{name}");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The gradient goes through a curve into the material.
+fn curved() -> Doc {
+    let mut d = doc();
+    let kind = "curve".into();
+    shader_graph::apply(&mut d, MATERIAL, &Edit::Add { kind, pos: (-360.0, 290.0) }).unwrap();
+    let g = shader_graph::of_doc(Some(&d), MATERIAL).unwrap();
+    let id = |k: &str| g.nodes.iter().find(|n| n.kind == k).unwrap().id.clone();
+    let out = g.principled().unwrap().id.clone();
+    for (from, to, input) in [(id("colorramp"), id("curve"), "color"), (id("curve"), out, "baseColor")] {
+        shader_graph::apply(&mut d, MATERIAL, &Edit::Link { from, to, input: input.into() }).unwrap();
+    }
+    d
+}
+
+impl Rig<'_> {
+    fn points(&mut self) -> Vec<(i32, i32)> {
+        let id = self.id("curve");
+        let points = shader_curve::points(self.graph().node(&id).unwrap().text("points"));
+        points.iter().map(|p| ((p.0 * 20.0).round() as i32, (p.1 * 20.0).round() as i32)).collect()
+    }
+    /// The point of the curve's plot at `x` across and `y` up.
+    fn plotted(&mut self, control: &str, x: f32, y: f32) -> Point<Pixels> {
+        let name: &'static str = format!("{control}-plot").leak();
+        let b = self.cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} drawn"));
+        point(b.origin.x + b.size.width * x, b.origin.y + b.size.height * (1.0 - y))
+    }
+}
+
+/// The straight line in twentieths.
+const LINE: [(i32, i32); 2] = [(0, 0), (20, 20)];
+
+fn curve_by_pointer(r: &mut Rig, control: &str) {
+    let before = r.doc();
+    let from = r.plotted(control, 0.35, 0.8);
+    r.down(from);
+    assert_eq!(r.points(), [LINE[0], (7, 16), LINE[1]], "a press adds the point under it");
+    let to = r.plotted(control, 0.6, 0.15);
+    r.held(to);
+    r.up(to);
+    assert_eq!(r.points(), [LINE[0], (12, 3), LINE[1]], "the drag moves it");
+    let dragged = r.doc();
+    r.undo();
+    assert_eq!(r.doc(), before, "the press and its drag are one step");
+
+    r.drag(from, to);
+    assert_eq!(r.doc(), dragged);
+    r.keys("delete");
+    assert_eq!(r.points(), LINE);
+    r.keys("delete");
+    assert_eq!(r.points(), LINE, "two points are the fewest");
+    assert!(r.has("curve"), "the key stayed with the curve");
+
+    let kept = r.doc();
+    r.down(from);
+    r.held(to);
+    r.keys("escape");
+    assert_eq!(r.doc(), kept, "Esc drops the drag");
+    r.up(to);
+    assert_eq!(r.doc(), kept);
+
+    r.down(from);
+    r.bare(to);
+    let at_release = r.points();
+    let far = r.plotted(control, 0.9, 0.9);
+    r.bare(far);
+    assert_eq!(r.points(), at_release, "a lost release ends the drag");
+}
+
+#[gpui::test]
+fn the_curve_in_the_node_takes_points_by_pointer_and_delete_takes_the_picked_one(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.open(curved());
+    r.show_editor();
+    let control = field_id(&r.id("curve"), "points");
+    curve_by_pointer(&mut r, &control);
+}
+
+#[gpui::test]
+fn the_curve_in_the_material_tab_takes_points_by_pointer(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.open(curved());
+    r.show_panel();
+    curve_by_pointer(&mut r, "rd-sub-baseColor-points");
+}
+
+#[gpui::test]
+fn a_finger_moves_and_wires_nodes_as_the_mouse_does(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let math = r.id("math");
+    let mut hand = Hand::new();
+    for by in [point(px(80.), px(10.)), point(px(10.), px(60.))] {
+        let (from, pos) = (r.header("math"), r.graph().node(&math).unwrap().pos);
+        let (pan, zoom) = (r.ed().pan, r.ed().zoom);
+        hand.drag(r.cx, from, by);
+        r.redraw();
+        let now = r.graph().node(&math).unwrap().pos;
+        let moved = (now.0 - pos.0, now.1 - pos.1);
+        let want = (by.x.as_f32() / zoom, by.y.as_f32() / zoom);
+        assert!((moved.0 - want.0).abs() < 1. && (moved.1 - want.1).abs() < 1., "{moved:?} for {want:?}");
+        assert_eq!((r.ed().pan, r.ed().zoom), (pan, zoom));
+    }
+    let (from, noise) = (r.output("noise"), r.id("noise"));
+    hand.pull(r.cx, from, point(px(30.), px(60.)));
+    assert!(matches!(r.ed().drag, Drag::Link { from: Some(id), .. } if id == noise));
+    hand.up(r.cx, 1, from + point(px(30.), px(60.)));
+}
+
+#[gpui::test]
+fn two_fingers_pan_and_pinch_the_nodes(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let mut hand = Hand::new();
+    let (a, e) = (r.header("math"), r.ed());
+    let b = a + point(px(100.), px(0.));
+    hand.down(r.cx, 1, a);
+    hand.down(r.cx, 2, b);
+    let by = point(px(30.), px(-24.));
+    hand.moved(r.cx, &[(1, a + by), (2, b + by)]);
+    let panned = r.ed();
+    assert_eq!((panned.pan, panned.zoom), ((e.pan.0 + 30., e.pan.1 - 24.), e.zoom));
+    let wide = point(px(25.), px(0.));
+    hand.moved(r.cx, &[(1, a + by - wide), (2, b + by + wide)]);
+    assert!((r.ed().zoom / e.zoom - 1.5).abs() < 1e-3);
+}
+
+#[gpui::test]
+fn a_library_material_picked_on_its_node_draws_once_wired_to_the_output(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let mut d = r.doc();
+    d.insert(
+        LIBRARY_KEY.into(),
+        json!([{"id": MATERIAL, "name": "A", "color": "#808080"}, {"id": "paint", "name": "Paint", "color": "#ff0000"}]),
+    );
+    shader_graph::apply(&mut d, MATERIAL, &Edit::Add { kind: LIBRARY.into(), pos: (0., -260.) }).unwrap();
+    r.open(d);
+    r.show_editor();
+    let row = r.id(LIBRARY);
+    let at = {
+        let g = r.graph();
+        let n = g.node(&row).unwrap();
+        let k = layout::rows(n).iter().position(|r| *r == layout::Row::Param("material")).unwrap();
+        r.at((n.pos.0 + layout::width(n) * 0.7, layout::row_y(n, k) + layout::ROW / 2.))
+    };
+    r.click(at);
+    let paint = r.cx.debug_bounds("mp-paint").expect("the other material is offered").center();
+    r.click(paint);
+    assert_eq!(r.graph().node(&row).unwrap().text("material"), Some("paint"));
+    let from = r.output(LIBRARY);
+    let out = r.graph().output.clone();
+    let to = layout::input_socket(r.graph().node(&out).unwrap(), "surface").unwrap();
+    let to = r.at(to);
+    r.drag(from, to);
+    assert_eq!(r.graph().node(&out).unwrap().links.get("surface"), Some(&row));
+    let lib = crate::viewport::material::library(Some(&r.doc()));
+    let made = crate::viewport::material::finish_in(&lib[0], &lib).unwrap();
+    assert_eq!(made.base_color, 0xff0000);
+}
+
+#[gpui::test]
+fn a_shipped_material_is_searched_for_and_let_go_on_the_materials_own_output(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let mut d = crate::files::new_document();
+    shader_graph::apply(&mut d, "steel", &Edit::Add { kind: LIBRARY.into(), pos: (0., -260.) }).unwrap();
+    r.open(d);
+    r.run("workspace-render");
+    r.cx.update(|_, cx| super::open("steel".into(), cx));
+    r.redraw();
+    r.redraw();
+    let vp = r.vp.clone();
+    let graph = |r: &mut Rig| r.cx.update(|_, cx| graph_of(&vp, "steel", cx).unwrap().0);
+    let g = graph(&mut r);
+    let n = g.nodes.iter().find(|n| n.kind == LIBRARY).unwrap();
+    let node = n.id.clone();
+    let k = layout::rows(n).iter().position(|r| *r == layout::Row::Param("material")).unwrap();
+    let row = r.at((n.pos.0 + layout::width(n) * 0.7, layout::row_y(n, k) + layout::ROW / 2.));
+    r.click(row);
+    assert!(r.cx.read(super::material_picker::is_open));
+    r.cx.simulate_input("jade");
+    r.redraw();
+    let jade = r.cx.debug_bounds("mp-jade").expect("found by its name").center();
+    r.click(jade);
+    assert!(!r.cx.read(super::material_picker::is_open));
+    let g = graph(&mut r);
+    assert_eq!(g.node(&node).unwrap().text("material"), Some("jade"));
+
+    let from = r.at(layout::output_socket(g.node(&node).unwrap()).unwrap());
+    let own = r.at(layout::output_socket(g.principled().unwrap()).unwrap());
+    r.drag(from, own);
+    let surface = |g: &Graph| g.node(&g.output).unwrap().links.get("surface").cloned();
+    assert_eq!(surface(&graph(&mut r)), Some(node));
+    r.undo();
+    assert_eq!(surface(&graph(&mut r)), surface(&g), "one step");
 }

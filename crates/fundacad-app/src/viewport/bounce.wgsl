@@ -58,7 +58,7 @@ fn light(q: vec3<f32>) -> vec3<f32> {
   let seen = textureLoad(history, clamp(vec2<i32>(uv * vec2<f32>(hs)), vec2<i32>(0), hs - 1), 0).rgb;
   var col = clamp(finite(seen), vec3<f32>(0.0), vec3<f32>(1.0));
   if (b.params.x > 0.5) {
-    col = pow(col, vec3<f32>(2.2));
+    col = from_srgb(col);
   }
   return finite(unneutral(col)) / max(b.up.w, 1e-3);
 }

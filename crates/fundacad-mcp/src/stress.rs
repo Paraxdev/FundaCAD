@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use fundacad_core::stress_materials::Made;
 use serde_json::{json, Map, Value};
 
 use crate::describe::g_format;
@@ -10,7 +11,7 @@ use crate::render::{stress_color, Drawable, Rgb, Vec3};
 
 /// Anything else is a typo that would otherwise be dropped on the way to the engine.
 const LOAD_KEYS: [&str; 4] = ["faces", "spots", "force", "pressure"];
-const MATERIAL_KEYS: [&str; 5] = ["E", "nu", "yield", "density", "name"];
+const MATERIAL_KEYS: [&str; 7] = ["E", "nu", "yield", "ultimate", "elongation", "density", "name"];
 const SUPPORT_KEYS: [&str; 3] = ["type", "faces", "spots"];
 const SUPPORT_TYPES: [&str; 3] = ["fixed", "pinned", "slider"];
 const SELECTOR_HINT: &str = "take each face's selector from `inspect` with detail:true and selectors:true";
@@ -151,7 +152,7 @@ fn material(v: &Value) -> Result<(), String> {
         Value::Object(m) => {
             if let Some(k) = m.keys().find(|k| !MATERIAL_KEYS.contains(&k.as_str())) {
                 return Err(format!(
-                    "`material` takes no '{k}', a material of your own is {{E, nu, yield, density, name}}"
+                    "`material` takes no '{k}', a material of your own is {{E, nu, yield, ultimate, elongation, density, name}}"
                 ));
             }
             match m.get("E").and_then(finite) {
@@ -166,10 +167,14 @@ fn material(v: &Value) -> Result<(), String> {
                     )
                 }
             }
-            match m.get("yield") {
-                None | Some(Value::Null) => {}
-                Some(y) if finite(y).is_some_and(|y| y > 0.0) => {}
-                Some(y) => return Err(format!("`material.yield` is a strength in MPa above 0, got {y}")),
+            for (k, what) in [
+                ("yield", "a strength in MPa above 0"),
+                ("ultimate", "a strength in MPa above 0"),
+                ("elongation", "the elongation at break in % above 0"),
+            ] {
+                if let Some(v) = m.get(k).filter(|v| !v.is_null() && finite(v).is_none_or(|x| x <= 0.0)) {
+                    return Err(format!("`material.{k}` is {what}, got {v}"));
+                }
             }
             match m.get("density") {
                 None | Some(Value::Null) => {}
@@ -271,6 +276,22 @@ pub fn request_of(args: &Map<String, Value>) -> Result<Request, String> {
         }
         payload.insert("material".into(), m.clone());
     }
+    match args.get("made") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(w)) if Made::of(w).is_some() => {
+            payload.insert("made".into(), json!(w));
+        }
+        Some(v) => return Err(format!("`made` is printed, resin, molded or metal, got {v}")),
+    }
+    if let Some(v) = args.get("layers").filter(|v| !v.is_null()) {
+        let way: Vec<f64> = v.as_array().map(|a| a.iter().filter_map(finite).collect()).unwrap_or_default();
+        if v.as_array().map(Vec::len) != Some(3) || way.len() != 3 || way.iter().all(|x| x.abs() < 1e-9) {
+            return Err(format!(
+                "`layers` is [x, y, z], the direction the layers of a printed part stack in, e.g. [0, 0, 1], got {v}"
+            ));
+        }
+        payload.insert("layers".into(), v.clone());
+    }
     if let Some(v) = args.get("size").filter(|v| !v.is_null()) {
         match finite(v) {
             Some(s) if s > 0.0 => {
@@ -346,6 +367,38 @@ fn triple(v: Option<&Value>, fmt: fn(f64) -> String) -> String {
     format!("({})", xs.join(", "))
 }
 
+/// "about 3", two figures, down so a margin is never overstated or up so an overload is never understated.
+fn about(x: f64, down: bool) -> String {
+    if x > 100.0 {
+        return "more than 100".into();
+    }
+    let step = 10f64.powf(x.max(1e-6).log10().floor() - 1.0);
+    let n = if down { (x / step + 1e-9).floor() } else { (x / step - 1e-9).ceil() };
+    format!("about {}", sig(n * step))
+}
+
+/// The place that gives first, how, and how safe it is, in one line.
+fn verdict(r: &Value) -> Option<String> {
+    let how = r.get("failure").filter(|h| h.is_object())?;
+    let sf = f(r, "safetyFactor")?;
+    let gives = match how.get("mode").and_then(Value::as_str) {
+        Some("split") => "split between layers",
+        Some("snap") => "snap",
+        _ => "bend for good",
+    };
+    let on = match how.get("face").and_then(Value::as_u64) {
+        Some(face) => format!(" on face {face}"),
+        None => ", inside the body".into(),
+    };
+    let at = format!("at {}{on}", triple(how.get("at"), mm));
+    if sf < 1.0 {
+        return Some(format!("likely to {gives} {at}, the load is {}x what it can take there", about(1.0 / sf, false)));
+    }
+    let needs = f(how, "needs").unwrap_or(1.5);
+    let keep = if sf < needs { format!(", keep about {}x", sig(needs)) } else { String::new() };
+    Some(format!("holds, {}x safe{keep}, too much load would {gives} {at}", about(sf, true)))
+}
+
 /// `body3 "Spring"`, or the id alone when the name says nothing more.
 fn who(r: &Value) -> String {
     let id = r.get("body").and_then(Value::as_str).unwrap_or("?");
@@ -361,13 +414,17 @@ pub fn report(r: &Value, supports: &[String]) -> String {
     let empty = json!({});
     let mat = r.get("material").unwrap_or(&empty);
     let name = mat.get("name").and_then(Value::as_str).unwrap_or("?");
-    let yield_part = f(mat, "yield").map_or(String::new(), |y| format!(", yield {} MPa", sig(y)));
+    let part = |k: &str| f(mat, k).map_or(String::new(), |y| format!(", {k} {} MPa", sig(y)));
+    let strengths = part("yield") + &part("ultimate");
+    let layers = r.get("layers").filter(|l| l.is_object());
     let mut out = vec![format!(
-        "Stress in {}, {name} (E {} MPa, nu {}{yield_part}):",
+        "Stress in {}, {name} (E {} MPa, nu {}{strengths}{}):",
         who(r),
         sig(f(mat, "E").unwrap_or(0.0)),
         sig(f(mat, "nu").unwrap_or(0.0)),
+        layers.map_or(String::new(), |l| format!(", layers along {}", triple(l.get("normal"), sig))),
     )];
+    out.extend(verdict(r));
 
     let peak = r.get("maxVonMises").unwrap_or(&empty);
     let on = match peak.get("face").and_then(Value::as_u64) {
@@ -388,13 +445,26 @@ pub fn report(r: &Value, supports: &[String]) -> String {
         triple(disp.get("vector"), sig)
     ));
 
+    let how = r.get("failure").filter(|h| h.is_object());
+    let mode = how.and_then(|h| h.get("mode")).and_then(Value::as_str).unwrap_or("yield");
     out.push(match f(r, "safetyFactor") {
+        Some(sf) if mode != "yield" => {
+            let how = how.unwrap_or(&empty);
+            let against = if mode == "split" { "splitting between layers" } else { "snapping" };
+            format!(
+                "safety factor {} against {against} ({} MPa strength / {} MPa there){}",
+                sig(sf),
+                sig(f(how, "strength").unwrap_or(0.0)),
+                sig(f(how, "stress").unwrap_or(0.0)),
+                if sf < 1.0 { ", BELOW 1" } else { "" }
+            )
+        }
         Some(sf) if sf < 1.0 => format!(
             "safety factor {} against yield, BELOW 1: the peak is above the yield strength, so the part yields under this load",
             sig(sf)
         ),
         Some(sf) => format!("safety factor {} against yield (yield / peak von Mises)", sig(sf)),
-        None if f(mat, "yield").is_none() => "no safety factor, the material has no yield strength".into(),
+        None if f(mat, "yield").or(f(mat, "ultimate")).is_none() => "no safety factor, the material has no yield strength".into(),
         None => "no safety factor, nothing is stressed".into(),
     });
 

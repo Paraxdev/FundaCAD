@@ -8,6 +8,8 @@ mod tests;
 use glam::{DMat4, DQuat, DVec3, EulerRot, Mat4};
 use serde_json::Value;
 
+use crate::tools::sketch_move::carries;
+
 fn num(f: &Value, k: &str) -> f64 {
     f.get(k).and_then(Value::as_f64).unwrap_or(0.0)
 }
@@ -25,9 +27,9 @@ pub fn carry(built: &Value, now: &Value) -> Mat4 {
 }
 
 /// Only a plain move with listed bodies previews: a copy leaves its originals where they are and needs a second
-/// draw, and a move of the active body names no body to carry.
+/// draw, a move of the active body names no body to carry, and a moved sketch rebuilds what stands on it.
 pub fn previews(f: &Value) -> bool {
-    f.get("type").and_then(Value::as_str) == Some("move") && !bodies(f).is_empty()
+    f.get("type").and_then(Value::as_str) == Some("move") && !bodies(f).is_empty() && !carries(f)
 }
 
 pub fn bodies(f: &Value) -> Vec<String> {

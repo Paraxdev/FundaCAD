@@ -1,14 +1,16 @@
 //! FundaCAD 1's FilletMembers.vue, docked in place of the tool card while Fillet / Chamfer runs: the treatment and its
-//! edge count, an "Edge 1" row per saved edge with its remove button, and Add edge. Hidden with no edges, as FC1's.
+//! edge count, an "Edge 1" row per saved edge with its remove button, Add edge, and the options the value popup leaves
+//! out. Hidden with no edges, as FC1's.
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::Shell;
 use crate::i18n::{self, tr};
+use crate::inspector::Row;
 use crate::motion::{hover_bg, hover_wash, Wash};
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, R_LG, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
-use crate::ui::{chip, icon, text};
+use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, R_LG, R_SM, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::ui::{chip, compact, icon, text};
 use crate::viewport::blend_tool::Members;
 
 /// FilletMembers.vue's rows: "Edge n" numbered over the resolved edges, "Unresolved edge" for the rest.
@@ -34,7 +36,7 @@ pub(super) fn install(cx: &mut Context<Shell>) {
     cx.intercept_keystrokes(move |e, window, cx| {
         let m = e.keystroke.modifiers;
         // Shift+Tab flips too, as FC1's capture takes any Tab.
-        if e.keystroke.key != "tab" || m.control || m.alt || m.platform || m.function {
+        if super::panel_keys::key_kept() || e.keystroke.key != "tab" || m.control || m.alt || m.platform || m.function {
             return;
         }
         let stack = window.context_stack();
@@ -59,7 +61,17 @@ pub(super) fn install(cx: &mut Context<Shell>) {
 }
 
 impl Shell {
-    pub(super) fn blend_panel(&self, t: &Theme, m: Members, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn blend_panel(
+        &self,
+        t: &Theme,
+        m: Members,
+        options: &[Row],
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let folded = super::tool_float::folded();
+        let id = self.tool_feature(cx).unwrap_or_default();
+        let options: Vec<AnyElement> = options.iter().map(|r| self.row(t, &id, r, window, cx)).collect();
         let resolved = m.resolved.iter().filter(|r| **r).count();
         let unresolved = m.resolved.len() - resolved;
         let title = i18n::t(if m.kind == "chamfer" { "tool.chamfer" } else { "tool.fillet" });
@@ -67,10 +79,7 @@ impl Shell {
             .flex()
             .items_baseline()
             .gap(px(S_2))
-            .px(px(S_3))
-            .pt(px(S_3))
-            .pb(px(S_1))
-            .child(text(t, FS_SMALL).font_weight(W_SEMIBOLD).child(title))
+            .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).child(title))
             .child(text(t, FS_MICRO).text_color(t.text_dim).child(tr!("rail.count.edge", n = resolved)))
             .when(unresolved > 0, |d| {
                 d.child(
@@ -90,7 +99,7 @@ impl Shell {
                     remove,
                     Wash::bg(t.error_tint),
                 )
-                .size(px(22.))
+                .size(px(compact::press(22.)))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -121,15 +130,14 @@ impl Shell {
                     .child(div().flex_1().min_w_0().truncate().when(!ok, |d| d.text_color(t.warn)).child(label))
                     .child(remove)
             });
+        let phone = compact::on();
         let list = div()
             .id("blend-edges")
             .flex()
             .flex_col()
             .gap(px(2.))
-            .px(px(S_2))
-            .py(px(2.))
-            .max_h(px(280.))
-            .overflow_y_scroll()
+            .mx(px(-S_1))
+            .when(!phone, |d| d.max_h(px(280.)).overflow_y_scroll())
             .children(rows);
         let add = text(t, 12.)
             .id("blend-add")
@@ -138,6 +146,7 @@ impl Shell {
             .justify_center()
             .gap(px(6.))
             .p(px(6.))
+            .when(phone, |d| d.min_h(px(compact::TARGET)))
             .rounded(px(R_LG))
             .squircle()
             .border_1()
@@ -154,16 +163,30 @@ impl Shell {
                 }),
             );
         let add = hover_bg("blend-add-bg", add, t.raised, crate::motion::layer(t.hover_wash, t.raised));
-        let card = chip(t)
-            .id("blend-card")
-            .w(px(super::items::WIDTH))
-            .flex_none()
+        let options = (!options.is_empty()).then(|| div().flex().flex_col().gap(px(S_2)).children(options));
+        let body = div()
+            .id("blend-rows")
             .flex()
             .flex_col()
-            .occlude()
-            .child(head)
+            .gap(px(S_2))
+            .min_h_0()
+            .mx(px(-S_2))
+            .px(px(S_2))
+            .when(phone, |d| d.overflow_y_scroll())
             .child(list)
-            .child(div().px(px(S_2)).pt(px(6.)).pb(px(S_2)).child(add));
+            .child(add)
+            .children(options);
+        let card = chip(t)
+            .id("blend-card")
+            .w(px(compact::card_w(super::items::WIDTH)))
+            .map(super::sheets::squeezed)
+            .p(px(S_3))
+            .flex()
+            .flex_col()
+            .gap(px(S_2))
+            .occlude()
+            .child(self.tool_header(t, head))
+            .when(!folded, |d| d.child(body));
         crate::motion::pop_in("blend-card-in", card).into_any_element()
     }
 }

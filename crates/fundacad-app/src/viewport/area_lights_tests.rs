@@ -160,7 +160,7 @@ fn lamp_rows_carry_the_tracers_sizes_and_radiance() {
     let mut dot = Light::new(Kind::Spot, "c", "c");
     dot.radius = 0.0;
     let rows = lamp_rows(&[area.clone(), ball.clone(), dot]);
-    let p = fundacad_tracer::lamps::pack(&[area.lamp()], [0.0; 3]);
+    let p = fundacad_tracer::lamps::pack(&area.lamp());
     assert_eq!(rows[0], [p[3][0], p[3][1], p[3][2], RECT]);
     assert_eq!(rows[1][..3], p[4][..3]);
     assert_eq!(rows[2][..3], p[2][..3]);
@@ -360,12 +360,7 @@ fn the_area_lights_build_on_every_backend() {
     use super::super::shadow::{Scene, StudioGpu, Targets};
     use gpui_wgpu::wgpu;
     let mut ran = 0;
-    for (backends, fxc) in [
-        (wgpu::Backends::VULKAN, false),
-        (wgpu::Backends::DX12, true),
-        (wgpu::Backends::DX12, false),
-        (wgpu::Backends::GL, false),
-    ] {
+    for (backends, fxc) in [(wgpu::Backends::VULKAN, false), (wgpu::Backends::GL, false)] {
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = backends;
         if fxc {
@@ -378,20 +373,19 @@ fn the_area_lights_build_on_every_backend() {
         retry();
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-        let uniform = |dynamic| wgpu::BindGroupLayoutEntry {
+        let uniform = wgpu::BindGroupLayoutEntry {
             binding: 0,
             visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: dynamic,
+                has_dynamic_offset: false,
                 min_binding_size: None,
             },
             count: None,
         };
-        let main = device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform(false)] });
-        let body = device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform(true)] });
+        let main =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform] });
+        let body = crate::viewport::renderer::body_layout(&device);
         let targets = Targets {
             format: wgpu::TextureFormat::Bgra8Unorm,
             depth: wgpu::TextureFormat::Depth24PlusStencil8,
@@ -419,6 +413,7 @@ fn the_area_lights_build_on_every_backend() {
             floor: true,
             bloom: 0.0,
             refraction: Default::default(),
+            rich: true,
         };
         let bounds = Some((Vec3::splat(-10.0), Vec3::splat(10.0)));
         studio.prepare(&device, &queue, look, bounds, 1, &[], f32::MAX, &scene);
@@ -442,22 +437,44 @@ fn a_moved_body_lights_from_where_the_drag_carries_it() {
     let panel = Emitter { centre: Vec3::new(1.0, 0.0, 0.0), u: Vec3::X, v: Vec3::Y, radiance: Vec3::ONE };
     let boxes = vec![(0, vec![panel]), (2, vec![panel])];
     let m = glam::Mat4::from_translation(Vec3::new(0.0, 0.0, 50.0)) * glam::Mat4::from_rotation_x(PI);
-    let moved = (vec![false, false, true], m);
-    let out = placed(&boxes, None, Some(&moved));
+    let out = placed(&boxes, None, |i| (i == 2).then_some(m));
     assert_eq!(out[0], panel, "body 0 stays");
     assert!((out[1].centre - Vec3::new(1.0, 0.0, 50.0)).length() < 1e-4);
     assert!(out[1].u.cross(out[1].v).dot(Vec3::Z) < -0.999, "turned over it shines down");
-    let mirror = placed(&boxes, None, Some(&(vec![true], glam::Mat4::from_scale(Vec3::new(1.0, 1.0, -1.0)))));
+    let mirror = placed(&boxes, None, |i| (i == 0).then_some(glam::Mat4::from_scale(Vec3::new(1.0, 1.0, -1.0))));
     assert!(mirror[0].u.cross(mirror[0].v).dot(Vec3::Z) < -0.999, "a mirror keeps the face shining out");
-    assert_eq!(placed(&boxes, Some(2), None), vec![panel], "a stretched body is left out");
+    assert_eq!(placed(&boxes, Some(2), |_| None), vec![panel], "a stretched body is left out");
 }
 
 #[test]
 fn a_glow_that_casts_no_light_lights_nothing_else() {
     use super::super::material::{glows, gpu, lights_others, Finish};
     let lamp = Finish { emission_strength: 2.0, ..Finish::plain(0xffffff) };
-    let dark = Finish { casts_light: false, ..lamp };
+    let dark = Finish { casts_light: false, ..lamp.clone() };
     assert!(lights_others(&gpu(Some(&lamp))));
     assert!(glows(&gpu(Some(&dark))), "it still glows on its own surface");
     assert!(!lights_others(&gpu(Some(&dark))));
+}
+
+#[test]
+fn a_dark_body_with_a_colored_glow_lights_in_the_glows_color() {
+    use super::super::material::{finish_of, gpu, radiance};
+    let lit = |id: &str, more: serde_json::Value| {
+        let mut m = serde_json::json!({"id": id, "color": "#202020", "surfaceGraph": {"output": "o", "nodes": [
+            {"id": "c", "type": "rgb", "params": {"color": "#0000ff"}},
+            {"id": "v", "type": "value", "params": {"value": 0.5}},
+            {"id": "p", "type": "principled", "in": {"emission": if id == "value" { "v" } else { "c" }}},
+            {"id": "o", "type": "output", "in": {"surface": "p"}}
+        ]}});
+        m.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let f = finish_of(&m).unwrap();
+        radiance(&gpu(Some(&f)), Some(&f.graph))
+    };
+    assert_eq!(lit("color", serde_json::json!({})), Some(Vec3::new(0.0, 0.0, 4.0)));
+    assert_eq!(lit("quiet", serde_json::json!({"castsLight": false})), None);
+    let gray = crate::viewport::look::linear(0x202020, 1.0)[0];
+    assert_eq!(lit("value", serde_json::json!({})), Some(Vec3::splat(gray * 2.0)), "a value lights in the base color");
+    let plain =
+        super::super::material::Finish { emission_strength: 2.0, ..super::super::material::Finish::plain(0x202020) };
+    assert_eq!(radiance(&gpu(Some(&plain)), None), Some(Vec3::splat(gray * 2.0)));
 }

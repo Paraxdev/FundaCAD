@@ -3,9 +3,11 @@
 use super::rooms::{self, linear};
 use crate::viewport::camera::Camera as ViewCamera;
 use crate::viewport::lights::Flags;
-use crate::viewport::material::Finish;
+use crate::viewport::material::{sheen_color, Finish};
 use crate::viewport::scene::Body;
-use fundacad_tracer::{Bloom, BodyDesc, Camera, Group, Lens, LightDesc, Lights, Look, Mesh, Ortho, PageMaterial};
+use fundacad_tracer::{
+    Bloom, BodyDesc, Camera, Group, Lens, LightDesc, Lights, Look, Mesh, Ortho, PageMaterial, Printed,
+};
 
 /// FundaCAD 1's render.ts BASE_COLOR and FINISH, the plain body's material.
 pub const BODY_COLOR: u32 = 0x9aa7b4;
@@ -72,6 +74,7 @@ pub fn body_desc(b: &Body, finish: Option<&Finish>, flags: Flags, faces: &[(u32,
         receive_shadow: flags.receive_shadow,
         camera: flags.camera,
         holdout: flags.holdout,
+        near: None,
     }
 }
 
@@ -85,11 +88,14 @@ pub fn page_material(finish: Option<&Finish>) -> PageMaterial {
             ..Default::default()
         };
     };
+    let f = &*f.averaged();
     let color = linear(f.base_color);
+    let light = f.graph.1.mean(crate::viewport::shader_mean::GLOW);
     let glow = f.emission_strength > 0.0;
     let transmissive = f.transmission_weight > 0.0;
     let absorbs = transmissive && f.absorption_distance > 0.0;
     let subsurface = f.subsurface_weight > 0.0;
+    let sheen = f.sheen_weight > 0.0;
     PageMaterial {
         color: Some(color),
         metalness: Some(f.metallic),
@@ -101,18 +107,37 @@ pub fn page_material(finish: Option<&Finish>) -> PageMaterial {
         attenuation_distance: absorbs.then_some(f.absorption_distance),
         clearcoat: (f.coat_weight > 0.0).then_some(f.coat_weight),
         clearcoat_roughness: (f.coat_weight > 0.0).then_some(f.coat_roughness),
+        clearcoat_ior: (f.coat_weight > 0.0).then_some(f.coat_ior),
+        clearcoat_color: (f.coat_weight > 0.0).then(|| linear(f.coat_color)),
+        specular_intensity: (f.specular_weight < 1.0).then_some(f.specular_weight),
+        specular_color: (f.specular_color != 0xffffff).then(|| linear(f.specular_color)),
+        anisotropy: (f.anisotropy > 0.0).then_some(f.anisotropy),
+        anisotropy_rotation: (f.anisotropy > 0.0).then_some(f.anisotropy_rotation.to_radians()),
+        sheen: sheen.then_some(f.sheen_weight),
+        sheen_color: sheen.then(|| sheen_color(f)),
+        sheen_of_base: sheen && f.sheen_color.is_none(),
+        sheen_roughness: sheen.then_some(f.sheen_roughness),
+        diffuse_roughness: (f.diffuse_roughness > 0.0).then_some(f.diffuse_roughness),
         iridescence_thickness: (f.film_thickness > 0.0).then_some(f.film_thickness),
         iridescence_ior: (f.film_thickness > 0.0).then_some(f.film_ior),
         opacity: (f.alpha < 1.0).then_some(f.alpha),
-        emissive: glow.then_some(color),
-        emissive_intensity: glow.then_some(f.emission_strength),
+        emissive: glow.then_some(light.unwrap_or(color)),
+        emissive_intensity: glow.then_some(if light.is_some() { 1.0 } else { f.emission_strength }),
         subsurface: subsurface.then_some(f.subsurface_weight),
         subsurface_radius: subsurface.then_some(f.subsurface_radius),
         subsurface_scale: subsurface.then_some(f.subsurface_scale),
+        subsurface_direction: subsurface.then_some(f.subsurface_direction),
         thin_walled: f.thin_walled,
         no_light: glow && !f.casts_light,
         graph: f.graph.used().to_vec(),
         ..Default::default()
+    }
+}
+
+/// The Printed look on a body's materials: a picked one keeps its finish, else the body reads as PLA.
+pub fn print(materials: &mut [PageMaterial], worn: bool) {
+    for (i, m) in materials.iter_mut().enumerate() {
+        m.printed = if i == 0 && !worn { Printed::Plastic } else { Printed::Lines };
     }
 }
 
@@ -128,6 +153,7 @@ pub fn mesh_of(b: &Body, faces: &[(u32, Finish)]) -> Mesh {
         let i = v as usize * 3;
         [b.positions[i], b.positions[i + 1], b.positions[i + 2]]
     };
+    let carried = b.uvs.as_ref().filter(|t| t.len() / 2 == b.positions.len() / 3);
     if let Some(n) = b.normals.as_ref().filter(|n| n.len() == b.positions.len()) {
         return Mesh {
             positions: b.positions.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect(),
@@ -136,6 +162,8 @@ pub fn mesh_of(b: &Body, faces: &[(u32, Finish)]) -> Mesh {
             groups: group,
             colors: None,
             faces,
+            relief: None,
+            uvs: carried.map(|t| t.as_chunks().0.to_vec()),
         };
     }
     let mut positions = Vec::with_capacity(tris * 3);
@@ -148,7 +176,10 @@ pub fn mesh_of(b: &Body, faces: &[(u32, Finish)]) -> Mesh {
         positions.extend([a, p, q]);
         normals.extend([n; 3]);
     }
-    Mesh { indices: (0..positions.len() as u32).collect(), positions, normals, groups: group, colors: None, faces }
+    let indices = (0..positions.len() as u32).collect();
+    let uvs =
+        carried.map(|t| b.indices[..tris * 3].iter().map(|&v| [t[v as usize * 2], t[v as usize * 2 + 1]]).collect());
+    Mesh { indices, positions, normals, groups: group, colors: None, faces, relief: None, uvs }
 }
 
 /// The view as the tracer frames it. An orthographic view starts its rays as far behind the eye as the viewport
@@ -159,8 +190,9 @@ pub fn camera_of(cam: &ViewCamera, aspect: f32) -> Camera {
     let fwd = -view.row(2).truncate();
     let mut eye = cam.eye();
     let ortho = cam.ortho_now().then(|| {
-        eye -= fwd * crate::viewport::clip::ortho_ray_back(cam, aspect);
-        Ortho { half_height: cam.half_height() }
+        let back = crate::viewport::clip::ortho_ray_back(cam, aspect);
+        eye -= fwd * back;
+        Ortho { half_height: cam.half_height(), back }
     });
     Camera {
         eye: eye.into(),

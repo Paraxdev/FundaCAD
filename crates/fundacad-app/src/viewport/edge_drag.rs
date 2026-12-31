@@ -49,12 +49,9 @@ impl Viewport {
         self.edge_under(position)
     }
 
-    /// The press must land on the model, where only the narrow band over a face takes an edge, so a box select
-    /// started just off a silhouette stays one.
+    /// By the rule the hover lights an edge with, off the model beside an outline too.
     pub(super) fn edge_under(&self, position: Point<Pixels>) -> Option<Grab> {
-        let (face, edge) = self.picks_at(position, EdgeReach::View);
-        face?;
-        let (bi, ei, pick) = edge?;
+        let (bi, ei, pick) = self.picks_at(position, EdgeReach::View).1?;
         if self.picking.selection.has(&pick) || !self.edge_drags(bi, ei) {
             return None;
         }
@@ -66,7 +63,7 @@ impl Viewport {
         let next = self
             .picking
             .hover_edge
-            .filter(|_| self.edge_drag_open() && self.hover.is_some())
+            .filter(|_| self.edge_drag_open())
             .filter(|&(bi, ei)| self.edge_drags(bi, ei))
             .filter(|&(bi, ei)| self.edge_pick(bi, ei).is_none_or(|p| !self.picking.selection.has(&p)));
         if next != self.picking.drag_edge {
@@ -81,7 +78,7 @@ impl Viewport {
     }
 
     /// The edge's point nearest `at` on screen, with the edge's tangent in the world and its direction on screen there.
-    fn edge_spot(&self, bi: usize, ei: usize, at: Vec2) -> Option<(Vec3, Vec3, Vec2)> {
+    pub(super) fn edge_spot(&self, bi: usize, ei: usize, at: Vec2) -> Option<(Vec3, Vec3, Vec2)> {
         let line = self.picking.lines().get(bi)?.get(ei)?;
         let project = self.screen();
         let mut best: Option<(f32, usize, Vec3, Vec3)> = None;
@@ -110,6 +107,7 @@ impl Viewport {
         at: Point<Pixels>,
         to: Point<Pixels>,
         mods: Mods,
+        fine: bool,
         cx: &mut Context<Self>,
     ) -> bool {
         let grab = match &self.picking.edge_press {
@@ -135,13 +133,20 @@ impl Viewport {
                 self.picking.pressed = None;
                 self.picking.edge_press = None;
                 let t = Target { edges: grab.pick.selector().into_iter().collect(), anchor, tangent: Some(tangent) };
-                if self.blend_start(t, at, false, cx) {
-                    self.blend_to(to, false, cx);
+                // It counts from where the travel became a drag, so the size starts at 0.
+                let from = at + (to - at) * (edge_sharp::DRAG_PX / (here - from).length());
+                if self.blend_start(t, from, false, cx) {
+                    self.blend_dragged();
+                    self.blend_to(to, fine, cx);
                 }
                 true
             }
         }
     }
+}
+
+pub(super) fn beside(at: Point<Pixels>, by: Vec2) -> Point<Pixels> {
+    at + point(px(by.x), px(by.y))
 }
 
 /// Whether a press may become an edge drag at all: never on a handle's knob, which keeps its own drag, nor with Shift

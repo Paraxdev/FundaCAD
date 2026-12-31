@@ -312,3 +312,26 @@ fn a_press_on_a_handle_of_the_selection_asks_once_for_a_move_and_keeps_the_selec
     });
     assert_eq!(grabs.borrow().len(), 1);
 }
+
+#[test]
+fn the_selected_face_arrow_needs_visible_faces_on_one_body_and_handles_enabled() {
+    let mut app = TestAppContext::single();
+    let (cx, v) = viewport(&mut app);
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            let arrow = Some((Vec3::new(4., -7.25, 2.), Vec3::NEG_Y));
+            v.set_selection(vec![face("b1")], cx);
+            assert_eq!(v.area_handle(), arrow);
+            v.win.display.overlays.set(OverlayKind::Handles, false);
+            assert_eq!(v.area_handle(), None);
+            v.win.display.overlays.set(OverlayKind::Handles, true);
+            assert_eq!(v.area_handle(), arrow);
+            v.set_selection(vec![face("b1"), face("b2")], cx);
+            assert_eq!(v.area_handle(), None);
+            v.set_selection(vec![face("b1"), body("b2")], cx);
+            assert_eq!(v.area_handle(), None);
+            v.set_selection(vec![face("hidden")], cx);
+            assert_eq!(v.area_handle(), None);
+        })
+    });
+}

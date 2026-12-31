@@ -129,8 +129,12 @@ fn angle(text: &str, active: bool, held: bool) -> Row {
 #[test]
 fn a_slanted_line_shows_its_live_length_and_angle_muted_with_l_active() {
     let e = drawing(Tool::Line, DVec2::new(12.5, -3.75), LINE_END);
-    let want =
-        sizes("line", LINE_END, vec![size("L", None, "mm", "35|", true, false), angle("36.87", false, false)], None);
+    let want = sizes(
+        "line",
+        LINE_END,
+        vec![size("Length", None, "mm", "35|", true, false), angle("36.87", false, false)],
+        None,
+    );
     assert_eq!(heads(&e, Unit::Mm, '.'), want);
 }
 
@@ -138,12 +142,20 @@ fn a_slanted_line_shows_its_live_length_and_angle_muted_with_l_active() {
 fn a_typed_length_is_held_and_tab_moves_the_outline_to_the_angle() {
     let mut e = drawing(Tool::Line, DVec2::new(12.5, -3.75), LINE_END);
     dims(&mut e, "30");
-    let want =
-        sizes("line", LINE_END, vec![size("L", None, "mm", "30|", true, true), angle("36.87", false, false)], None);
+    let want = sizes(
+        "line",
+        LINE_END,
+        vec![size("Length", None, "mm", "30|", true, true), angle("36.87", false, false)],
+        None,
+    );
     assert_eq!(heads(&e, Unit::Mm, '.'), want);
     dims(&mut e, "\t");
-    let want =
-        sizes("line", LINE_END, vec![size("L", None, "mm", "30", false, true), angle("36.87|", true, false)], None);
+    let want = sizes(
+        "line",
+        LINE_END,
+        vec![size("Length", None, "mm", "30", false, true), angle("36.87|", true, false)],
+        None,
+    );
     assert_eq!(heads(&e, Unit::Mm, '.'), want);
 }
 
@@ -151,9 +163,9 @@ fn a_typed_length_is_held_and_tab_moves_the_outline_to_the_angle() {
 fn a_rectangle_off_the_origin_shows_its_width_and_height_in_the_chosen_unit() {
     let to = DVec2::new(21.5, 26.25);
     let e = drawing(Tool::Rectangle, DVec2::new(-8.5, 6.25), to);
-    let rows = vec![size("W", None, "mm", "30|", true, false), size("H", None, "mm", "20", false, false)];
+    let rows = vec![size("Width", None, "mm", "30|", true, false), size("Height", None, "mm", "20", false, false)];
     assert_eq!(heads(&e, Unit::Mm, '.'), sizes("rectangle", to, rows, None));
-    let rows = vec![size("W", None, "in", "1,18|", true, false), size("H", None, "in", "0,787", false, false)];
+    let rows = vec![size("Width", None, "in", "1,18|", true, false), size("Height", None, "in", "0,787", false, false)];
     assert_eq!(heads(&e, Unit::In, ','), sizes("rectangle", to, rows, None));
 }
 
@@ -168,6 +180,82 @@ fn a_circle_shows_its_diameter_and_a_refused_one_hangs_the_reason() {
     assert_eq!(e.notice, why);
     assert_eq!(heads(&e, Unit::Mm, '.'), sizes("circle", to, vec![dia("0|", true)], why));
     assert_eq!(e.entities.len(), 0);
+}
+
+#[test]
+fn a_polygon_shows_its_radius_and_its_sides_without_a_unit() {
+    let to = DVec2::new(12.5 + 25.4, -3.75);
+    let mut e = drawing(Tool::Polygon, DVec2::new(12.5, -3.75), to);
+    let rows = |sides: &str, held| {
+        vec![size("Radius", None, "in", "1|", true, false), size("Sides", None, "", sides, false, held)]
+    };
+    assert_eq!(heads(&e, Unit::In, '.'), sizes("polygon", to, rows("6", false), None));
+    assert!(e.step_sides(Some("-")));
+    assert_eq!(heads(&e, Unit::In, '.'), sizes("polygon", to, rows("5", false), None));
+    dims(&mut e, "8+");
+    assert!(!e.step_sides(Some("+")), "the plus belongs to 8 + something");
+    dims(&mut e, "2\t9");
+    e.hover(DVec2::new(12.5, 40.), 10.);
+    assert_eq!(e.preview().unwrap()["sides"], 9);
+    dims(&mut e, "\n");
+    let p = &e.entities[0];
+    assert_eq!(
+        (&p["type"], &p["radius"], &p["sides"], &p["angle"]),
+        (&"polygon".into(), &10.0.into(), &9.into(), &90.0.into())
+    );
+    for _ in 0..80 {
+        e.click(DVec2::new(-31.5, 18.25), 10.);
+        e.hover(DVec2::new(-20., 18.25), 10.);
+        e.step_sides(Some("-"));
+    }
+    assert_eq!(e.polygon_sides, 3);
+}
+
+#[test]
+fn a_click_draws_no_polygon_with_another_count_than_the_one_typed() {
+    let to = DVec2::new(12.5 + 25.4, -3.75);
+    for bad in ["2", "100"] {
+        let mut e = drawing(Tool::Polygon, DVec2::new(12.5, -3.75), to);
+        dims(&mut e, &format!("\t{bad}"));
+        let said = e.dims_in.as_ref().unwrap().problem.is_some();
+        assert_eq!((e.polygon_sides, said), (6, bad == "100"), "{bad}");
+        assert_eq!(e.click(to, 10.), None);
+        assert_eq!((e.entities.len(), e.notice.clone()), (0, Some(crate::sketch::dim_fields::sides_range())), "{bad}");
+        for _ in bad.chars() {
+            e.dims_key("backspace", None, false, 1.);
+        }
+        dims(&mut e, "7");
+        e.click(to, 10.).unwrap();
+        assert_eq!(e.entities[0]["sides"], 7);
+    }
+}
+
+#[test]
+fn a_slot_is_typed_in_one_go_or_its_width_after_the_second_center() {
+    let (from, to) = (DVec2::new(12.5, -3.75), DVec2::new(20.5, 2.25));
+    let slot = |e: &super::Editor| {
+        let s = e.entities[0].clone();
+        assert_eq!((e.entities.len(), &s["type"]), (1, &"slot".into()));
+        ["x1", "y1", "x2", "y2", "width"].map(|k| s[k].as_f64().unwrap())
+    };
+    let mut e = drawing(Tool::Slot, from, to);
+    dims(&mut e, "50\t");
+    let rows = vec![size("Length", None, "mm", "50", false, true), size("Width", None, "mm", "|", true, false)];
+    assert_eq!(heads(&e, Unit::Mm, '.'), sizes("slot", to, rows, None));
+    assert_eq!(e.preview().unwrap()["type"], "line");
+    dims(&mut e, "0.4");
+    let p = e.preview().unwrap();
+    assert_eq!((&p["type"], &p["width"]), (&"slot".into(), &0.4.into()));
+    dims(&mut e, "\n");
+    assert_eq!(slot(&e), [12.5, -3.75, 52.5, 26.25, 0.4]);
+
+    let mut e = drawing(Tool::Slot, from, to);
+    dims(&mut e, "50\n");
+    e.hover(DVec2::new(12.5, 30.), 10.);
+    let row = |text| vec![size("Width", None, "mm", text, true, false)];
+    assert_eq!(heads(&e, Unit::Mm, '.'), sizes("slot-width", DVec2::new(12.5, 30.), row("54|"), None));
+    dims(&mut e, "8\n");
+    assert_eq!(slot(&e), [12.5, -3.75, 52.5, 26.25, 8.]);
 }
 
 #[test]

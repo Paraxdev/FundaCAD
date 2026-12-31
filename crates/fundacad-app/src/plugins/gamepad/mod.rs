@@ -23,12 +23,13 @@ use crate::viewport::Viewport;
 use config::{Config, Run, BINDABLE, KEY_CHOICES, LT, RT};
 
 pub const ID: &str = "FundaCAD.Gamepad";
-const SETTINGS_KEY: &str = "gamepad";
+pub const SETTINGS_KEY: &str = "gamepad";
 
 pub const NATIVE: Native = Native {
     manifest: include_str!("../../../../../plugins/FundaCAD.Gamepad/manifest.json"),
     install,
     settings: Some(section),
+    reset: Some(|cx| set_config(cx, |c| *c = Config::default())),
 };
 
 struct State {

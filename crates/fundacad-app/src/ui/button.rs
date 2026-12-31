@@ -65,7 +65,7 @@ pub fn look(t: &Theme, v: Variant, size: Size, s: Status) -> Look {
     }
     if let Size::Row | Size::Foot = size {
         l.pad = Pad::yx(0., S_2 + 2.);
-        l.h = Some(if size == Size::Row { 32. } else { 40. });
+        l.h = Some(crate::ui::compact::press(if size == Size::Row { 32. } else { 40. }));
     }
     match v {
         Variant::Plain => {
@@ -153,6 +153,7 @@ pub struct Button {
     variant: Variant,
     size: Size,
     icon: Option<SharedString>,
+    trail: Option<SharedString>,
     full: bool,
     tab_stop: bool,
 }
@@ -166,6 +167,7 @@ impl Button {
             variant: Variant::Plain,
             size: Size::Default,
             icon: None,
+            trail: None,
             full: false,
             tab_stop: false,
         }
@@ -196,6 +198,11 @@ impl Button {
         self.icon = Some(name.into());
         self
     }
+    /// A muted fact at the far end of a row, the label at its start.
+    pub fn trail(mut self, words: impl Into<SharedString>) -> Self {
+        self.trail = Some(words.into());
+        self
+    }
     /// `width: 100%`, `.pop-wide`.
     pub fn full_width(mut self) -> Self {
         self.full = true;
@@ -220,7 +227,7 @@ impl RenderOnce for Button {
             let ring = look(&t, self.variant, self.size, Status::FOCUS).shadow;
             el = el.tab_index(0).focus_visible(move |s| s.shadow(ring));
         }
-        let Button { ctl, label, sub, variant, size, icon, .. } = self;
+        let Button { ctl, label, sub, variant, size, icon, trail, .. } = self;
         stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
             let l = look(&t, variant, size, s);
             let d = l.apply(d).when(variant == Variant::Link, |d| d.underline());
@@ -235,6 +242,12 @@ impl RenderOnce for Button {
                         .child(div().truncate().text_size(px(FS_11)).font_weight(W_REGULAR).child(sub.clone())),
                 ),
                 None if label.is_empty() => d,
+                None if trail.is_some() => d.child(div().flex_1().min_w_0().truncate().child(label.clone())).children(
+                    trail
+                        .clone()
+                        .filter(|w| !w.is_empty())
+                        .map(|w| div().flex_none().text_size(px(FS_11)).opacity(0.72).child(w)),
+                ),
                 None => d.child(label.clone()),
             })
         })

@@ -27,7 +27,7 @@ pub const DARKNESS: f32 = 0.65;
 /// How far the floor's contact taps reach, in contact texels.
 const CONTACT_BLUR_TEXELS: f32 = 8.0;
 
-/// What the Render workspace's lit look adds to a frame.
+/// What the Realtime look adds to a frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StudioLook {
     pub room: Room,
@@ -44,6 +44,9 @@ pub struct StudioLook {
     /// renderPrefs.ts bloom, the slider's 0 to 1.
     pub bloom: f32,
     pub refraction: super::refract::Refraction,
+    /// The Render workspace's occlusion, bounced light, reflections and settling frames, which the Model workspace
+    /// leaves out so an edit stays quick.
+    pub rich: bool,
 }
 
 impl StudioLook {
@@ -309,7 +312,7 @@ pub struct StudioUniforms {
     /// The background in linear light, what a holdout body shows, w half the lens's height at unit distance.
     pub back: [f32; 4],
     /// x the number of lamps, [`super::studio_lamps::pack`]; y is 1 once the room's env map is uploaded,
-    /// z its turn in revolutions and w 1 when it shows behind the model.
+    /// z its turn in revolutions and w 1 when an imported panorama shows behind the model, 2 when the room does.
     pub lamp_count: [f32; 4],
     pub lamps: super::studio_lamps::Packed,
 }
@@ -325,6 +328,13 @@ pub fn uniforms(look: StudioLook, bounds: Option<(Vec3, Vec3)>) -> StudioUniform
     let (key_view_proj, texel) = bounds.map_or((Mat4::IDENTITY, 0.0), |(lo, hi)| key_fit(lo, hi, floor, key));
     let contact = floor.map_or(Mat4::IDENTITY, contact_fit);
     let f = floor.unwrap_or(Floor { centre: [0.0; 2], z: 0.0, extent: 0.0, height: 0.0 });
+    let behind = match (look.behind, look.pano) {
+        (false, _) => 0.0,
+        (true, Some(_)) => 1.0,
+        // The flat room is the hemisphere itself, already baked.
+        (true, None) if look.room == Room::None => 1.0,
+        (true, None) => 2.0,
+    };
     StudioUniforms {
         key_view_proj: key_view_proj.to_cols_array_2d(),
         contact_view_proj: contact.to_cols_array_2d(),
@@ -346,7 +356,7 @@ pub fn uniforms(look: StudioLook, bounds: Option<(Vec3, Vec3)>) -> StudioUniform
         ],
         catcher: [DARKNESS, 0.0, 0.0, if floor.is_some() { f.sky_reach() } else { 0.0 }],
         back: [0.0; 4],
-        lamp_count: [0.0, 0.0, look.env_turn() / 360.0, f32::from(look.behind)],
+        lamp_count: [0.0, 0.0, look.env_turn() / 360.0, behind],
         lamps: [[0.0; 4]; super::studio_lamps::MAX * 3],
     }
 }

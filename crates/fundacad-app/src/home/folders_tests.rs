@@ -45,7 +45,7 @@ fn a_folder_lists_its_documents_four_levels_down() {
     let deeper = deep.join("e");
     std::fs::create_dir_all(&deeper).unwrap();
     std::fs::create_dir_all(dir.join(".hidden")).unwrap();
-    for f in ["top.funda", "skip.stl", "a/b/c/d/four.FUNDA", "a/bin.fundab", ".hidden/secret.funda"] {
+    for f in ["top.funda", "skip.stl", "a/b/c/d/four.FUNDA", "a/bin.fundab", "old.neocad", ".hidden/secret.funda"] {
         std::fs::write(dir.join(f), "{}").unwrap();
     }
     std::fs::write(deeper.join("five.funda"), "{}").unwrap();
@@ -53,7 +53,7 @@ fn a_folder_lists_its_documents_four_levels_down() {
     let mut names: Vec<String> =
         listing.files.iter().map(|(p, _)| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
     names.sort();
-    assert_eq!(names, ["bin.fundab", "four.FUNDA", "top.funda"]);
+    assert_eq!(names, ["bin.fundab", "four.FUNDA", "old.neocad", "top.funda"]);
     assert!(!listing.truncated);
     assert!(listing.files.iter().all(|(_, t)| t.is_some()));
     assert!(list_folder(&dir.join("gone")).is_err());

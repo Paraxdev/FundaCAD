@@ -302,6 +302,24 @@ fn solve_keeping_axes_leaves_a_projected_arc_sketch_without_a_conflict() {
 }
 
 #[test]
+fn an_ellipse_moves_by_its_center_and_keeps_its_radii_and_angle() {
+    let ents = [
+        line("l", 0.0, 0.0, 30.0, 0.0),
+        Entity::Ellipse { id: "e".into(), x: 12.0, y: 7.0, rx: 6.0, ry: 2.5, angle: 30.0 },
+    ];
+    let cs = cons(json!([
+        { "type": "fix", "e": "l", "p": 0 },
+        { "type": "fix", "e": "l", "p": 1 },
+        { "type": "coincident", "e1": "e", "p1": 0, "e2": "l", "p2": 1 },
+    ]));
+    let r = compile_and_solve(&ents, &cs, None, &SolveOpts::default()).unwrap();
+    assert!(r.ok && r.conflicts.is_empty());
+    let Entity::Ellipse { x, y, rx, ry, angle, .. } = r.entities[1] else { panic!("{:?}", r.entities) };
+    assert!((x - 30.0).abs() < 1e-9 && y.abs() < 1e-9, "{x} {y}");
+    assert_eq!((rx, ry, angle), (6.0, 2.5, 30.0));
+}
+
+#[test]
 fn a_curves_degree_and_knots_survive_resolve_and_a_solve_that_drags_past_a_fixed_pole() {
     let entities = json!([{ "type": "bspline", "id": "b", "degree": 2, "knots": [0, 0.4, 1.5, 3],
         "poles": [{ "x": -12.5, "y": 7.0 }, { "x": 3.0, "y": 19.5 }, { "x": 21.0, "y": 4.0 }, { "x": 30.5, "y": 26.0 }] }]);

@@ -1,11 +1,14 @@
 //! The shot run's `select:` and `light:` steps, which pick by scene index with no pointer: `b<body>`, `f<body>.<face>`
 //! and `e<body>.<edge>`, `k<sketch id>` for a finished sketch, comma separated, `s<shape id>` for a sketch shape while
 //! sketching, `p<shape id>:<pole>` for a control point of a selected one, or `t<x>:<y>:<text>` to place text while
-//! Text is armed. `o<step id>` opens a joint or a mechanism as a double click on it in History does.
+//! Text is armed, `@<x>:<y>` for a point given to a sketch tool. `o<step id>` opens a joint, a mechanism or a sketch as a double
+//! click on it in History does.
 
 use gpui::{App, Context, Entity, WeakEntity};
 
-use super::Viewport;
+use super::{CanvasClick, CanvasTarget, Viewport};
+use crate::freeform::drawn::From;
+use crate::freeform::start::Form;
 use crate::selection::Pick;
 
 thread_local! {
@@ -22,14 +25,67 @@ pub fn run(spec: &str, light: bool, cx: &mut App) {
     v.update(cx, |v, cx| v.shot_picks(spec, light, cx));
 }
 
-/// Opens the source picker of `<material>:<input>` at `<x>,<y>`.
+/// Stands the camera at the eye, looking at the target, with a field of view in degrees when a seventh number follows.
+pub fn camera(spec: &str, cx: &mut App) {
+    let Some(v) = VIEWPORT.with_borrow(|v| v.as_ref().and_then(WeakEntity::upgrade)) else { return };
+    let n: Vec<f32> = spec.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+    let [ex, ey, ez, tx, ty, tz, ref fov @ ..] = n[..] else {
+        return log::error!("shot: camera:{spec} wants an eye and a target");
+    };
+    if let [fov] = *fov {
+        super::camera::set_fov(fov);
+    }
+    let target = glam::Vec3::new(tx, ty, tz);
+    let away = glam::Vec3::new(ex, ey, ez) - target;
+    let distance = away.length().max(1e-3);
+    let to = super::camera::Camera { target, yaw: away.y.atan2(away.x), pitch: (away.z / distance).asin(), distance };
+    v.update(cx, |v, cx| v.fly_to(to, cx));
+}
+
+/// Writes the picture of the view to `<scale>,<path>`.
+pub fn picture(spec: &str, cx: &mut App) {
+    let Some(v) = VIEWPORT.with_borrow(|v| v.as_ref().and_then(WeakEntity::upgrade)) else { return };
+    let Some((scale, path)) = spec.split_once(',').and_then(|(s, p)| Some((s.parse().ok()?, p.into()))) else {
+        return log::error!("shot: picture:{spec} wants a scale and a path");
+    };
+    crate::shell::render_dock::picture_for_shot(&v, path, scale, cx);
+}
+
+/// The menu a right click opens, at `<x>,<y>` for a body by its scene index, `b<body>`, or for empty space, `empty`.
+pub fn menu(spec: &str, cx: &mut App) {
+    let Some(v) = VIEWPORT.with_borrow(|v| v.as_ref().and_then(WeakEntity::upgrade)) else { return };
+    let mut parts = spec.split(',').map(str::trim);
+    let on = parts.next().and_then(|p| p.strip_prefix('b')).and_then(|n| n.parse::<usize>().ok());
+    let mut side = || parts.next().and_then(|n| n.parse().ok()).map(gpui::px).unwrap_or_default();
+    let at = gpui::point(side(), side());
+    v.update(cx, |v, cx| {
+        let body = on.and_then(|i| v.bodies().get(i)).map(|b| b.id.clone());
+        let target = body.map_or(CanvasTarget::Empty, CanvasTarget::Body);
+        cx.emit(CanvasClick { at, target });
+    });
+}
+
+/// Opens the source picker of `<material>:<input>` at `<x>,<y>`, the material picker of its Library material node
+/// or the text of its Script node.
 pub fn source(spec: &str, window: &mut gpui::Window, cx: &mut App) {
-    use crate::shell::render_dock::{shader_editor, source_picker};
+    use super::shader_graph::LIBRARY;
+    use super::shader_program::script::SCRIPT;
+    use crate::shell::render_dock::{material_parts, script_node, shader_editor, source_picker};
     let Some(v) = VIEWPORT.with_borrow(|v| v.as_ref().and_then(WeakEntity::upgrade)) else { return };
     let mut parts = spec.split([':', ',']).map(str::trim);
     let (Some(material), Some(input)) = (parts.next(), parts.next()) else { return };
     let mut side = || parts.next().and_then(|n| n.parse().ok()).map(gpui::px).unwrap_or_default();
     let at = gpui::point(side(), side());
+    if input == LIBRARY {
+        let node = shader_editor::graph_of(&v, material, cx)
+            .and_then(|(g, _)| g.nodes.into_iter().find(|n| n.kind == LIBRARY));
+        return node.into_iter().for_each(|n| material_parts::choose(&v, material, &n.id, at, window, cx));
+    }
+    if input == SCRIPT {
+        let node =
+            shader_editor::graph_of(&v, material, cx).and_then(|(g, _)| g.nodes.into_iter().find(|n| n.kind == SCRIPT));
+        return node.into_iter().for_each(|n| script_node::open(&v, material, &n.id, window, cx));
+    }
     let to = shader_editor::graph_of(&v, material, cx).and_then(|(g, _)| g.principled().map(|n| n.id.clone()));
     let Some(to) = to else { return };
     let what = source_picker::For::Input { to, input: input.into(), panel: true };
@@ -46,7 +102,25 @@ pub fn focus(window: &mut gpui::Window, cx: &mut App) {
 impl Viewport {
     fn shot_picks(&mut self, spec: &str, light: bool, cx: &mut Context<Self>) {
         if let Some(id) = spec.strip_prefix('o') {
-            let _ = self.open_joint_step(id, cx) || self.open_mechanism_step(id, cx);
+            let _ = self.open_joint_step(id, cx)
+                || self.open_mechanism_step(id, cx)
+                || self.open_freeform_step(id, cx)
+                || self.open_sketch_step(id, cx);
+            return;
+        }
+        // On a freeform body `select:` picks points as `p<n>`, edges as `e<n>` in the drawn order and faces as `f<n>`.
+        if self.freeform_step().is_some() {
+            for token in spec.split(',').map(str::trim) {
+                // `from:<shape>.<sketch>.<piece>.<axis>` starts over.
+                if let Some(spec) = token.strip_prefix("from:") {
+                    let mut parts = spec.split('.');
+                    self.freeform_start_form(Form::from_id(parts.next().unwrap_or_default()), cx);
+                    let mut n = || parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+                    self.freeform_start_from(From { sketch: n(), piece: n(), axis: n() }, cx);
+                    continue;
+                }
+                self.freeform_pick_named(token, cx);
+            }
             return;
         }
         // While a mechanism is made, `select:` clicks edges as `e<body>.<edge>` and takes choices as `c<number>`.
@@ -101,10 +175,23 @@ impl Viewport {
             }
             return;
         }
+        // While sketching, `select:@<x>:<y>` gives the armed tool a click at sketch point x, y, `light:` a cursor there.
+        if let Some((x, y)) = spec.strip_prefix('@').and_then(|r| r.split_once(':')) {
+            let (Ok(x), Ok(y)) = (x.trim().parse(), y.trim().parse()) else { return };
+            let (p, ppm) = (glam::DVec2::new(x, y), self.px_per_mm());
+            self.sketch_do(cx, |e| match light {
+                true => {
+                    e.hover(p, ppm);
+                    None
+                }
+                false => e.click_with(p, ppm, false),
+            });
+            return;
+        }
         let lit_model = light && self.projecting();
         if let Some(e) = self.sketch.as_mut().filter(|_| !lit_model) {
             // `s<shape id>` picks a sketch shape while sketching, `p<shape id>:<pole>` one of its control points.
-            e.selected = spec.split(',').filter_map(|t| t.trim().strip_prefix('s')).map(String::from).collect();
+            e.select_only(spec.split(',').filter_map(|t| t.trim().strip_prefix('s')).map(String::from).collect());
             e.pole = spec.split(',').find_map(|t| {
                 let (id, k) = t.trim().strip_prefix('p')?.split_once(':')?;
                 Some((id.to_string(), k.parse().ok()?))

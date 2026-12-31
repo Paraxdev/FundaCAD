@@ -70,7 +70,8 @@ pub fn hull(pts: &[Vec2]) -> Vec<Vec2> {
 pub fn push_reach(root: Vec2, tip: Vec2, p: Vec2, scale: f32) -> f32 {
     let at = |y: f32| root + (tip - root) * (y / feel::SHORT_ARROW);
     let stem = super::to_segment(p, at(4.0), at(34.0)) - feel::PUSH_GRAB * scale;
-    let head = p.distance(at(38.0)) - feel::PUSH_GRAB_HEAD * scale;
+    let finger = if gpui::last_pointer() == gpui::PointerKind::Touch { feel::FINGER_GRAB } else { 0.0 };
+    let head = p.distance(at(38.0)) - feel::PUSH_GRAB_HEAD * scale - finger;
     stem.min(head)
 }
 
@@ -110,7 +111,7 @@ pub fn push_tone(kind: Kind, f: &Value) -> (bool, bool) {
         Kind::Draft => "angle",
         _ => return (false, false),
     };
-    let flip = f.get(key).and_then(Value::as_f64).is_some_and(|v| v < 0.0);
+    let flip = super::engraved(f) || f.get(key).and_then(Value::as_f64).is_some_and(|v| v < 0.0);
     // extrudeTool.ts drawsAsCut: a cut chosen outright is red whichever way it points.
     let chosen = kind == Kind::Extrude && f.get("operation").and_then(Value::as_str) == Some("cut");
     (flip, (flip || chosen) && !matches!(kind, Kind::Split | Kind::Datum))

@@ -282,10 +282,9 @@ impl WearMap {
         looks(&mut pass);
     }
 
-    /// The lit bodies' pipeline for a draw the map holds, with the map bound at group 3 beside the light at group 2.
-    pub fn bodies<'a>(&'a self, pass: &mut wgpu::RenderPass<'_>, eye: Eye) -> Option<&'a wgpu::RenderPipeline> {
+    /// The lit bodies' pipeline for a draw the map holds, and the map for group 3 beside the light at group 2.
+    pub fn bodies(&self, eye: Eye) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup)> {
         let (p, s) = (self.pipelines.as_ref()?, self.sized[eye as usize].as_ref()?);
-        pass.set_bind_group(3, &s.look_group, &[]);
-        Some(&p.bodies[eye as usize])
+        Some((&p.bodies[eye as usize], &s.look_group))
     }
 }

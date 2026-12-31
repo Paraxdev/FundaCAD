@@ -149,10 +149,37 @@ pub fn handle(ctx: &mut Ctx, f: &Thread) -> FResult {
     if !(b > a) {
         return Err(bad("Thread: the offset leaves no length of the face to thread"));
     }
-    let run_out = lead + width;
+    // How far past `end` the thread may run: to whatever stands behind a relief groove, else a whole turn and its width.
+    let run_out = |end: f64, way: f64| {
+        let full = lead + width;
+        if !open(end + way * gap) {
+            return 0.0;
+        }
+        let steps = (16.0 * full / pitch).ceil() as usize;
+        let (mut clear, mut wall) = (gap, None);
+        for k in 1..=steps {
+            let z = gap + (full - gap) * k as f64 / steps as f64;
+            if !open(end + way * z) {
+                wall = Some(z);
+                break;
+            }
+            clear = z;
+        }
+        let Some(mut wall) = wall else { return full };
+        for _ in 0..12 {
+            let mid = (clear + wall) / 2.0;
+            if open(end + way * mid) {
+                clear = mid;
+            } else {
+                wall = mid;
+            }
+        }
+        (clear - gap).max(0.0)
+    };
     // A ridge run out past an open end would stand proud of the part there.
-    let lo = if cut && offset.abs() < 1e-9 && open(z0 - gap) { a - run_out } else { a };
-    let hi = if cut && b >= z1 - 1e-9 && open(z1 + gap) { b + run_out } else { b };
+    let below = if cut && offset.abs() < 1e-9 { run_out(z0, -1.0) } else { 0.0 };
+    let above = if cut && b >= z1 - 1e-9 { run_out(z1, 1.0) } else { 0.0 };
+    let (lo, hi) = (a - below, b + above);
     let c0 = lo - along_min;
     let rise = (hi - along_max) - c0;
     if !(rise > 1e-6) {
@@ -173,8 +200,9 @@ pub fn handle(ctx: &mut Ctx, f: &Thread) -> FResult {
     let side = if cut { 1.0 } else { -1.0 };
     let (area, centre_into) = clipped_area(&prof, side);
     let rc = r + into * (centre_into + clearance);
-    let closed_ends = [lo == a, hi == b].iter().filter(|c| **c).count() as f64;
-    let want = area * std::f64::consts::TAU * rc * ((b - a) - closed_ends * width / 2.0).max(0.0) / pitch;
+    // Half a width at an end the thread stops short at, nothing where the last turn runs out whole.
+    let lost: f64 = [below, above].iter().map(|out| (width - out).max(0.0).powi(2) / (2.0 * width.max(1e-9))).sum();
+    let want = area * std::f64::consts::TAU * rc * ((b - a) - lost).max(0.0) / pitch;
     let before = kernel::volume(&work);
     let before_solids = kernel::count(&work, Kind::Solid);
     let kind = if cut { BoolKind::Cut } else { BoolKind::Fuse };
@@ -182,7 +210,8 @@ pub fn handle(ctx: &mut Ctx, f: &Thread) -> FResult {
     // A long helical tool nearly parallel to the face defeats the kernel, reporting success with nothing or half
     // changed, so the sweep is cut a turn or two per tool and the first split that changes the right volume is kept.
     // A join is fused whole first: tools a turn long touch end to end, and the fuse refuses those seams.
-    let strategies: &[(f64, f64)] = match (cut, lo < a) {
+    // The last cut starts below the run out, so it needs that end open all the way.
+    let strategies: &[(f64, f64)] = match (cut, below >= lead + width) {
         (false, _) => &[(f64::INFINITY, 0.0), (1.0, 0.0), (2.0, 0.0)],
         (true, true) => &[(1.0, 0.0), (2.0, 0.0), (2.0, 0.37)],
         (true, false) => &[(1.0, 0.0), (2.0, 0.0)],

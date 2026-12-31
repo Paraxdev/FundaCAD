@@ -5,28 +5,28 @@ When something goes wrong, or does not do what you expected, tell us. The report
 1. Help > Report a Problem…
 2. the bug button at the foot of the view controls, on the right of the view;
 3. Report a problem, on the Home screen or on the safe mode banner;
-4. Report, on the notice that says the geometry engine stopped.
+4. the message after a crash, when FundaCAD starts again.
 
 ## Send a report
 
 1. Write what happened and what you expected. This is the only box you have to fill in.
-2. If a picture helps, click Save Picture…. It renders the 3D view and asks where to save `fundacad-report.png`.
-3. Click Open on GitHub. The report is copied, and a new Problem report opens on GitHub with the title, your description, the version and your system filled in.
-4. Paste the report into the Report box, drag in the picture if you saved one, and submit.
+2. Untick the app log if you do not want it in the report. After a crash there is a second tick for the crash report.
+3. Open Preview, the full text the report holds, to read what it says.
+4. Press Open GitHub issue. The browser opens the issue form with the report filled in, and the report is copied too.
+5. Look it over, add a picture or your document if it helps, and submit.
 
-Opening an issue needs a GitHub account, and nothing leaves your computer until you submit it. If signing in replaces what you copied, click Copy Again.
+If the report is too long for the link, a message says so. Paste it into the Report box of the form then. If something else took its place on the clipboard, press Copy Again on the message. Copy report puts the text on the clipboard without opening the browser.
+
+Opening an issue needs a GitHub account, and nothing leaves your computer until you submit it.
 
 ## What a report holds
 
-What will be sent shows the exact text before anything is copied:
-
-1. the version, your system, the engine and the plugins that run, and on Linux whether a screen reader can reach FundaCAD ([Accessibility](../reference/accessibility.md#linux));
+1. the version, your system and whether safe mode is on;
 2. your description;
-3. your last steps and the last three errors;
-4. the end of the app log, unless you untick it;
-5. the current document, only when you tick it.
+3. the last errors and warnings and the end of the app log, unless you untick the log;
+4. the crash report of the last run, if there is one and it is ticked.
 
-User names in file paths are hidden. A document too big for an issue is left out, so put the `.funda` file in a `.zip` and drag it into the issue yourself.
+User names and file paths are hidden. Your document is never in the report. If the problem needs it, put the `.funda` file in a `.zip` and drag it into the issue yourself.
 
 ## Reduced rights
 

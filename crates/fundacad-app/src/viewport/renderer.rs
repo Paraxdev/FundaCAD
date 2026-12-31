@@ -9,7 +9,9 @@ use gpui::{DevicePixels, Size};
 use gpui_wgpu::{wgpu, WgpuContext};
 use wgpu::util::DeviceExt;
 
+use super::batch::{self, Batches, Mesh};
 use super::blur::{Blur, Chain, Panel};
+use super::body_buffers::{Piece, Rooms};
 use super::camera::Camera;
 use super::highlight;
 use super::look::{self, Look};
@@ -29,7 +31,8 @@ struct Uniforms {
     encode_srgb: [f32; 4],
     /// xyz and w: the points p with xyz.p <= w are drawn. Off when xyz is zero.
     clip: [f32; 4],
-    /// xyz: the build direction, w: the overhang threshold in degrees. Off when xyz is zero.
+    /// xyz: the build direction, w: the overhang threshold in degrees. Off when xyz is zero. Below zero w is the draft
+    /// analysis: xyz its pull and -1 - w its smallest angle.
     shade: [f32; 4],
     /// x: the hatch pitch, y: the stripe width, both in device pixels.
     hatch: [f32; 4],
@@ -75,7 +78,7 @@ fn rough_key(bytes: &[u8], stride: usize, u: &Uniforms) -> [u32; 2] {
     for slot in bytes.chunks_exact(stride.max(1)) {
         let b: BodyUniforms = bytemuck::pod_read_unaligned(&slot[..std::mem::size_of::<BodyUniforms>()]);
         [b.paint[3], b.finish[1], b.selected[3]].map(f32::to_bits).hash(&mut h);
-        b.graph.as_flattened().iter().chain(&b.wear).map(|v| v.to_bits()).for_each(|v| v.hash(&mut h));
+        b.graph.iter().chain(&b.wear).map(|v| v.to_bits()).for_each(|v| v.hash(&mut h));
     }
     let h = h.finish();
     [h as u32, (h >> 32) as u32]
@@ -99,10 +102,14 @@ fn bounce_key(bytes: &[u8], stride: usize, u: &Uniforms, extra: &[u32]) -> u64 {
             b.scatter,
             b.absorb,
             b.film,
+            b.sheen,
+            b.gloss,
+            b.dye,
+            b.lobes,
             [0.0, 0.0, b.selected[2], b.selected[3]],
         ];
         parts.as_flattened().iter().chain(b.place.as_flattened()).for_each(|v| v.to_bits().hash(&mut h));
-        b.graph.as_flattened().iter().chain(&b.wear).for_each(|v| v.to_bits().hash(&mut h));
+        b.graph.iter().chain(&b.wear).for_each(|v| v.to_bits().hash(&mut h));
     }
     h.finish()
 }
@@ -237,6 +244,14 @@ pub(crate) enum Part {
 }
 
 impl Stage {
+    fn name(self) -> &'static str {
+        match self {
+            Stage::All => "scene",
+            Stage::Solid => "solids",
+            Stage::Glass => "glass",
+        }
+    }
+
     /// The glass's light pass is folded into the refracting one.
     pub(crate) fn draws(self, draw: Draw) -> bool {
         match self {
@@ -284,6 +299,11 @@ pub(crate) fn hatch(scale: f32) -> [f32; 4] {
     [9.0 * scale, 2.0 * scale, 0.0, 0.0]
 }
 
+/// The module of the pipelines that light the bodies without a room.
+pub(crate) fn viewport_source() -> String {
+    [include_str!("shader.wgsl"), fundacad_tracer::PRINT_WGSL, include_str!("srgb.wgsl")].join("\n")
+}
+
 /// The studio pipelines' module: the shared declarations, the studio passes and the material graph interpreter.
 pub(crate) fn studio_source() -> String {
     studio_source_with(super::area_lights::shader_on())
@@ -294,13 +314,16 @@ pub(crate) fn studio_source_with(area_lights: bool) -> String {
     let walk = include_str!("glass_walk.wgsl");
     let parts = [
         include_str!("shader.wgsl"),
+        fundacad_tracer::PRINT_WGSL,
         include_str!("studio.wgsl"),
         include_str!("wear_map.wgsl"),
         walk,
         area,
         include_str!("hdr.wgsl"),
+        include_str!("srgb.wgsl"),
         fundacad_tracer::GRAPH_WGSL,
         fundacad_tracer::FILM_WGSL,
+        fundacad_tracer::LOBES_WGSL,
     ];
     parts.join("\n")
 }
@@ -321,7 +344,7 @@ struct BodyUniforms {
     /// x and y: whether the whole body was selected before and is now, 1 or 0.
     selected: [f32; 4],
     /// x and y: the glow's fill and rim, faded by the body's screen coverage. No glow when both are zero. z: 1 when
-    /// the mesh is closed, [`super::scene::closed`].
+    /// the mesh is closed, [`super::scene::closed`], and its glass is no sheet.
     glow: [f32; 4],
     /// The body's material, [`super::material::gpu`].
     paint: [f32; 4],
@@ -330,13 +353,19 @@ struct BodyUniforms {
     scatter: [f32; 4],
     absorb: [f32; 4],
     film: [f32; 4],
+    sheen: [f32; 4],
+    gloss: [f32; 4],
+    dye: [f32; 4],
+    lobes: [f32; 4],
     /// The rows of the affine that carries the body during a Move drag, identity otherwise.
     place: [[f32; 4]; 3],
-    /// The material graph's program, [`super::shader_program`].
-    graph: [[f32; 4]; super::shader_program::LEN],
+    /// The material graph's steps and first row in the shared rows, see [`super::shader_program::Program::place`].
+    graph: [f32; 4],
     /// x: where the body's edges start in [`super::edge_rows`], y and z: how far the program looks for outer and inner
     /// ones, 0 without them, w: [`super::wear_map::number`].
     wear: [f32; 4],
+    /// x: the body's lowest point along the draft pull.
+    draft: [f32; 4],
 }
 
 fn pack_body_uniform(bytes: &mut [u8], stride: usize, index: usize, uniform: &BodyUniforms) {
@@ -348,12 +377,18 @@ fn pack_body_uniform(bytes: &mut [u8], stride: usize, index: usize, uniform: &Bo
 /// What one frame shows beyond the scene.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Overlay {
+    /// What is drawn in place of the scene's bodies.
+    pub reliefs: super::relief::Shown,
+    /// How far the scene's bodies are from each other, for the graphs that ask.
+    pub nears: super::near::Shown,
     /// The hovered face and the one it left, by body, face, whether it can be pushed and how strongly it shows.
     pub hover: [Option<(usize, u32, bool, f32)>; 2],
     /// The body whose masked vertices move, and by how much.
     pub stretch: Option<(usize, Vec3)>,
     /// The bodies a Move drag carries, by scene index, and the matrix that carries them.
     pub moved: Option<(Vec<bool>, Mat4)>,
+    /// How far each body stands from its place while the parts are shown apart, by scene index.
+    pub apart: Arc<Vec<Vec3>>,
     /// Bumped whenever the mask changes.
     pub mask_revision: u64,
     /// Bumped whenever what is selected changes.
@@ -362,7 +397,13 @@ pub struct Overlay {
     pub clip: Option<[f32; 4]>,
     /// How strongly the half `clip` takes away still shows, 0 for not at all.
     pub ghost: f32,
+    /// Draws what `clip` cuts through and nothing else of the bodies.
+    pub caps_only: bool,
+    /// Lines around each body's cut face.
+    pub cut_outlines: bool,
     pub shade: Option<[f32; 4]>,
+    /// The lowest point of each body along the draft pull, by scene index.
+    pub draft_lows: std::sync::Arc<Vec<f32>>,
     pub datums: Vec<DatumVertex>,
     /// How many of the first datum vertices are plane squares.
     pub datum_planes: usize,
@@ -389,12 +430,16 @@ pub struct Overlay {
     pub stress: Option<super::stress_overlay::StressDraw>,
     /// The body glow's accent, sRGB.
     pub accent: u32,
+    /// The color of what is picked, sRGB, None for `highlight::SELECT` and the accent's glow.
+    pub select: Option<u32>,
     /// Each body's material rows by scene index, [`super::material::gpu`].
     pub materials: Vec<super::material::Rows>,
     /// Per body, the faces that wear a material of their own and its rows, over the body's.
     pub face_materials: Vec<Vec<(u32, super::material::Rows)>>,
     /// Each body's material graph program by scene index, then per dressed face as `face_materials` lists them.
     pub graphs: Vec<super::shader_program::Program>,
+    /// Each body's own number for its graphs, see `fundacad_tracer::body_number`.
+    pub body_numbers: Vec<f32>,
     pub face_graphs: Vec<Vec<super::shader_program::Program>>,
     /// Each body's render flags by scene index, as the Realtime look draws them.
     pub flags: Vec<super::lights::Flags>,
@@ -423,6 +468,20 @@ impl Overlay {
         }
     }
 
+    fn apart(&self, i: usize) -> Vec3 {
+        self.apart.get(i).copied().unwrap_or_default()
+    }
+
+    /// What carries body `i` from where the model has it to where it is drawn.
+    fn carry(&self, i: usize) -> Option<Mat4> {
+        let moved = self.moved.as_ref().filter(|(m, _)| m.get(i) == Some(&true)).map(|(_, m)| *m);
+        let apart = self.apart(i);
+        match apart == Vec3::ZERO {
+            true => moved,
+            false => Some(Mat4::from_translation(apart) * moved.unwrap_or(Mat4::IDENTITY)),
+        }
+    }
+
     /// The material rows drawn with `slot` of body `i`, its own slot or one of its dressed faces'.
     fn row(&self, i: usize, slot: usize, slots: &[(u32, usize)]) -> Option<&super::material::Rows> {
         if slot == i {
@@ -438,8 +497,8 @@ impl Overlay {
     }
 }
 
-/// One key for what the shadow bakes draw, from each caster range's body, first index, length and glass.
-pub(crate) fn caster_key(ranges: impl IntoIterator<Item = (usize, u32, u32, bool)>) -> u64 {
+/// One key for what the shadow bakes draw, from each caster range's body, first index, length, glass and place.
+pub(crate) fn caster_key(ranges: impl IntoIterator<Item = (usize, u32, u32, bool, [u32; 3])>) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     ranges.into_iter().for_each(|r| r.hash(&mut h));
@@ -481,7 +540,7 @@ fn write_selected(
     let mut pairs: Vec<[f32; 2]> =
         if touched { body.vertices.iter().map(|v| selection.pair(i, v.face)).collect() } else { Vec::new() };
     pairs.resize(gpu.vertex_count, [0.0; 2]);
-    queue.write_buffer(&gpu.selected, 0, bytemuck::cast_slice(&pairs));
+    queue.write_buffer(&gpu.selected.buffer, gpu.selected.at, bytemuck::cast_slice(&pairs));
     gpu.lit = touched;
 }
 
@@ -498,6 +557,8 @@ struct Prepared {
     planes: u32,
     order: Vec<usize>,
     capped: Vec<bool>,
+    /// By body, the lines around its cut face.
+    cut_lines: Vec<(usize, super::cut_lines::Drawn)>,
     glowing: Vec<bool>,
     /// Per body, its draws by uniform slot and whether that slot's material is see through.
     draws: Vec<Vec<(usize, std::ops::Range<u32>, bool)>>,
@@ -529,22 +590,25 @@ struct Targets {
 
 struct GpuBody {
     source: Arc<Body>,
-    vertices: wgpu::Buffer,
-    mask: wgpu::Buffer,
+    /// The engine's body and its box, `source` and `bounds` unless a Displacement moved it.
+    origin: Arc<Body>,
+    own: (Vec3, Vec3),
+    vertices: Piece,
+    mask: Piece,
     /// Per vertex, how selected it showed when the fade began and how selected it is now.
-    selected: wgpu::Buffer,
+    selected: Piece,
     /// What `selected` holds as now.
     whole: [f32; 2],
     /// Whether `selected` holds anything but zeros.
     lit: bool,
     bounds: (Vec3, Vec3),
     vertex_count: usize,
-    indices: wgpu::Buffer,
+    indices: Piece,
     index_count: u32,
     /// The index ranges each face's triangles fill, in index order.
     runs: Vec<(u32, std::ops::Range<u32>)>,
     /// The body's edges as wire::Segment instances.
-    edges: wgpu::Buffer,
+    edges: Piece,
     edge_count: u32,
     closed: bool,
     /// The mesh's mean thickness, what refracting glass falls back to without its back face.
@@ -653,7 +717,7 @@ impl Pipelines {
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("viewport"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(viewport_source().into()),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("viewport"),
@@ -664,7 +728,7 @@ impl Pipelines {
             Some(wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<Vertex>() as u64,
                 step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32],
+                attributes: &Vertex::ATTRIBUTES,
             }),
             Some(wgpu::VertexBufferLayout {
                 array_stride: 4,
@@ -976,10 +1040,16 @@ pub struct Renderer {
     body_layout: wgpu::BindGroupLayout,
     body_stride: u64,
     body_uniforms: Option<(wgpu::Buffer, wgpu::BindGroup, usize)>,
+    /// The programs of every body's material graph, one after the other.
+    graph_rows: wgpu::Buffer,
     body_uniform_bytes: Vec<u8>,
     pub(super) edge_rows: super::edge_rows::EdgeRows,
     bodies: Vec<GpuBody>,
+    batches: Batches,
+    rooms: Rooms,
     scene_revision: u64,
+    reliefs: super::relief::Shown,
+    relief_revision: u64,
     /// Uploaded bodies the scene no longer leads with while a budgeted upload is part way.
     spare: Vec<GpuBody>,
     /// The scene holds bodies the budget left for a later frame.
@@ -1007,6 +1077,7 @@ pub struct Renderer {
     layout: wgpu::BindGroupLayout,
     pub(super) studio: Option<super::shadow::StudioGpu>,
     emitters: Boxes,
+    cut_lines: super::cut_lines::CutLines,
     env_pending: bool,
     env_backdrop: Option<super::env_backdrop::EnvBackdrop>,
     bloom: Option<super::bloom::BloomGpu>,
@@ -1025,10 +1096,41 @@ pub struct Renderer {
     waiting: bool,
 }
 
+/// The bindings of one body, group 1 of the plain and the studio pipelines.
+pub(super) fn body_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("viewport body"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            super::edge_rows::EdgeRows::entry(),
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        ],
+    })
+}
+
 impl Renderer {
     pub fn new(context: &WgpuContext, context_generation: u64, texture_index: u32) -> Self {
         let gpu = (context.device.clone(), context.queue.clone());
         let float = super::shadow::float_targets(&context.adapter);
+        super::panorama::set_card_side(context.device.limits().max_texture_dimension_2d);
         Self::on(gpu, float, context.color_texture_format(), context_generation, texture_index)
     }
 
@@ -1060,10 +1162,7 @@ impl Renderer {
             label: Some("viewport"),
             entries: &[uniform_entry(false)],
         });
-        let body_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("viewport body"),
-            entries: &[uniform_entry(true), super::edge_rows::EdgeRows::entry()],
-        });
+        let body_layout = body_layout(&device);
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("viewport"),
             layout: &layout,
@@ -1076,6 +1175,7 @@ impl Renderer {
         let blur = Blur::new(&device, queue.clone(), format);
         let align = device.limits().min_uniform_buffer_offset_alignment as u64;
         let body_stride = (std::mem::size_of::<BodyUniforms>() as u64).div_ceil(align) * align;
+        let graph_rows = graph_rows(&device, 1);
         Self {
             device,
             queue,
@@ -1090,10 +1190,15 @@ impl Renderer {
             body_layout,
             body_stride,
             body_uniforms: None,
+            graph_rows,
             body_uniform_bytes: Vec::new(),
             edge_rows,
             bodies: Vec::new(),
+            batches: Default::default(),
+            rooms: Default::default(),
             scene_revision: u64::MAX,
+            reliefs: Default::default(),
+            relief_revision: 0,
             spare: Vec::new(),
             behind: false,
             upload_tally: Default::default(),
@@ -1116,6 +1221,7 @@ impl Renderer {
             layout,
             studio: None,
             emitters: (0, Vec::new()),
+            cut_lines: Default::default(),
             env_pending: false,
             env_backdrop: None,
             bloom: None,
@@ -1180,32 +1286,44 @@ impl Renderer {
         self.context_generation
     }
 
+    #[cfg(test)]
+    pub fn bundles(&self) -> usize {
+        self.batches.bundles()
+    }
+
     /// Uploads new bodies in scene order until `UPLOAD_BUDGET` is spent, the rest on later frames, so a large import
     /// never stalls one frame (a 7.1M triangle upload took 2.7 s in one frame).
-    fn sync(&mut self, scene: &Scene) {
-        if self.scene_revision == scene.revision && !self.behind {
+    fn sync(&mut self, scene: &Scene, reliefs: &super::relief::Shown) {
+        let raised = self.reliefs != *reliefs;
+        if self.scene_revision == scene.revision && !raised && !self.behind {
             return;
         }
+        if raised {
+            self.reliefs = reliefs.clone();
+            self.relief_revision += 1;
+        }
         let began = std::time::Instant::now();
+        self.batches.renew();
         if self.scene_revision != scene.revision {
             self.upload_tally = Default::default();
         }
         if let Some(gpu) = self.masked.take().and_then(|(b, _)| self.bodies.get(b)) {
-            self.queue.write_buffer(&gpu.mask, 0, bytemuck::cast_slice(&vec![0f32; gpu.vertex_count]));
+            self.queue.write_buffer(&gpu.mask.buffer, gpu.mask.at, bytemuck::cast_slice(&vec![0f32; gpu.vertex_count]));
         }
         let mut old: Vec<Option<GpuBody>> =
             std::mem::take(&mut self.bodies).into_iter().chain(std::mem::take(&mut self.spare)).map(Some).collect();
         let before: Vec<*const Body> = old.iter().flatten().map(|g| Arc::as_ptr(&g.source)).collect();
         let mut uploaded = 0;
         let mut whole = true;
-        for body in &scene.bodies {
+        for (i, own) in scene.bodies.iter().enumerate() {
+            let body = reliefs.drawn(i, own);
             let kept = old.iter_mut().find(|o| o.as_ref().is_some_and(|o| Arc::ptr_eq(&o.source, &body.source)));
             let gpu = match kept.and_then(Option::take) {
                 Some(gpu) => gpu,
                 None if upload_more(uploaded, began.elapsed(), UPLOAD_BUDGET) => {
                     uploaded += 1;
                     let one = std::time::Instant::now();
-                    let mut gpu = self.upload(body);
+                    let mut gpu = self.upload(body, &scene.led(i, body), scene.bodies.len());
                     if one.elapsed().as_millis() >= super::SLOW_MS {
                         log::info!(
                             "slow body upload {:.0} ms: {} vertices, {} triangles, {} edges",
@@ -1215,7 +1333,9 @@ impl Renderer {
                             gpu.edge_count
                         );
                     }
-                    gpu.bounds = body.extent().unwrap_or((Vec3::INFINITY, Vec3::NEG_INFINITY));
+                    let nowhere = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+                    gpu.bounds = body.extent().unwrap_or(nowhere);
+                    (gpu.origin, gpu.own) = (own.source.clone(), own.extent().unwrap_or(nowhere));
                     self.upload_tally.1 += 1;
                     self.upload_tally.2 += std::mem::size_of_val(&body.vertices[..])
                         + std::mem::size_of_val(&body.indices[..])
@@ -1261,6 +1381,44 @@ impl Renderer {
         }
     }
 
+    fn body_group(&self, bodies: &wgpu::Buffer) -> wgpu::BindGroup {
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("viewport bodies"),
+            layout: &self.body_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: bodies,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(std::mem::size_of::<BodyUniforms>() as u64),
+                    }),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(self.edge_rows.view()),
+                },
+                wgpu::BindGroupEntry { binding: 2, resource: self.graph_rows.as_entire_binding() },
+            ],
+        })
+    }
+
+    /// Uploads the frame's graph programs, into a larger buffer when they outgrew it.
+    fn put_graph_rows(&mut self, rows: &[[f32; 4]]) {
+        if rows.is_empty() {
+            return;
+        }
+        let bytes: &[u8] = bytemuck::cast_slice(rows);
+        if self.graph_rows.size() < bytes.len() as u64 {
+            self.graph_rows = graph_rows(&self.device, rows.len().next_power_of_two());
+            if let Some((buffer, _, n)) = self.body_uniforms.take() {
+                let group = self.body_group(&buffer);
+                self.body_uniforms = Some((buffer, group, n));
+            }
+        }
+        self.queue.write_buffer(&self.graph_rows, 0, bytes);
+    }
+
     fn ensure_body_slots(&mut self, slots: usize) {
         if self.body_uniforms.as_ref().is_none_or(|(_, _, n)| *n < slots) {
             let n = slots.max(1).next_power_of_two();
@@ -1270,58 +1428,30 @@ impl Renderer {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("viewport bodies"),
-                layout: &self.body_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                            buffer: &buffer,
-                            offset: 0,
-                            size: wgpu::BufferSize::new(std::mem::size_of::<BodyUniforms>() as u64),
-                        }),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(self.edge_rows.view()),
-                    },
-                ],
-            });
+            let group = self.body_group(&buffer);
             self.body_uniforms = Some((buffer, group, n));
         }
     }
 
-    fn upload(&self, body: &super::scene::SceneBody) -> GpuBody {
-        let init = |label, contents: &[u8], usage| {
-            self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage })
-        };
-        // wgpu hands out new buffers zeroed, so the mask and selection need no CPU side zeros.
-        let zeroed = |label, size| {
-            self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
-        let edge_count = body.segments.len();
-        let none = [super::wire::Segment::default()];
-        let edges = if body.segments.is_empty() { &none[..] } else { &body.segments[..] };
+    fn upload(&mut self, body: &super::scene::SceneBody, led: &[super::scene::Vertex], bodies: usize) -> GpuBody {
+        let mesh = (led, &body.indices[..], &body.segments[..]);
+        let parts = self.rooms.place(&self.device, &self.queue, bodies, mesh);
         GpuBody {
             source: body.source.clone(),
-            vertices: init("body vertices", bytemuck::cast_slice(&body.vertices), wgpu::BufferUsages::VERTEX),
-            mask: zeroed("body mask", 4 * body.vertices.len().max(1) as u64),
-            selected: zeroed("body selection", 8 * body.vertices.len().max(1) as u64),
+            origin: body.source.clone(),
+            own: (Vec3::INFINITY, Vec3::NEG_INFINITY),
+            vertices: parts.vertices,
+            mask: parts.mask,
+            selected: parts.selected,
             whole: [0.0; 2],
             lit: false,
             bounds: (Vec3::INFINITY, Vec3::NEG_INFINITY),
             vertex_count: body.vertices.len().max(1),
-            indices: init("body indices", bytemuck::cast_slice(&body.indices), wgpu::BufferUsages::INDEX),
+            indices: parts.indices,
             index_count: body.indices.len() as u32,
             runs: face_runs(&body.vertices, &body.indices),
-            edges: init("body edges", bytemuck::cast_slice(edges), wgpu::BufferUsages::VERTEX),
-            edge_count: edge_count as u32,
+            edges: parts.edges,
+            edge_count: body.segments.len() as u32,
             closed: body.closed,
             thickness: super::refract::mean_thickness(body.vertices.iter().map(|v| v.position), &body.indices)
                 .unwrap_or(FALLBACK_THICKNESS),
@@ -1334,10 +1464,10 @@ impl Renderer {
             return;
         }
         if let Some(gpu) = self.masked.and_then(|(b, _)| self.bodies.get(b)) {
-            self.queue.write_buffer(&gpu.mask, 0, bytemuck::cast_slice(&vec![0f32; gpu.vertex_count]));
+            self.queue.write_buffer(&gpu.mask.buffer, gpu.mask.at, bytemuck::cast_slice(&vec![0f32; gpu.vertex_count]));
         }
         if let Some(gpu) = self.bodies.get(body).filter(|g| g.vertex_count == mask.len()) {
-            self.queue.write_buffer(&gpu.mask, 0, bytemuck::cast_slice(mask));
+            self.queue.write_buffer(&gpu.mask.buffer, gpu.mask.at, bytemuck::cast_slice(mask));
             self.masked = Some((body, revision));
         }
     }
@@ -1347,6 +1477,7 @@ impl Renderer {
         if !changed && !self.selected_stale {
             for i in std::mem::take(&mut self.fresh) {
                 let (Some(gpu), Some(body)) = (self.bodies.get_mut(i), scene.bodies.get(i)) else { continue };
+                let body = self.reliefs.drawn(i, body);
                 write_selected(&self.queue, &self.selection, i, gpu, body);
             }
             return;
@@ -1365,6 +1496,7 @@ impl Renderer {
         self.selected_stale = false;
         for (i, gpu) in self.bodies.iter_mut().enumerate() {
             let Some(body) = scene.bodies.get(i) else { continue };
+            let body = self.reliefs.drawn(i, body);
             write_selected(&self.queue, &self.selection, i, gpu, body);
         }
     }
@@ -1511,6 +1643,7 @@ impl Renderer {
             height: extent.height,
             row,
             bgra: matches!(self.format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb),
+            white: None,
         }
     }
 
@@ -1550,18 +1683,14 @@ impl Renderer {
     }
 
     /// scene.ts targetGridZ: the grid sits on the model's floor, or on the XY plane with no model.
-    fn floor(&self) -> f32 {
-        let z = self.bodies.iter().filter(|b| b.vertex_count > 0).map(|b| b.bounds.0.z).fold(f32::INFINITY, f32::min);
-        if z.is_finite() {
-            z
-        } else {
-            0.0
-        }
+    fn floor(&self, overlay: &Overlay) -> f32 {
+        self.model_bounds(overlay).map(|(lo, _)| lo.z).filter(|z| z.is_finite()).unwrap_or(0.0)
     }
 
-    fn model_bounds(&self) -> Option<(Vec3, Vec3)> {
-        let drawn = self.bodies.iter().filter(|b| b.vertex_count > 0).map(|b| b.bounds);
-        drawn.reduce(|(lo, hi), (l, h)| (lo.min(l), hi.max(h)))
+    fn model_bounds(&self, overlay: &Overlay) -> Option<(Vec3, Vec3)> {
+        let drawn = self.bodies.iter().enumerate().filter(|(_, b)| b.vertex_count > 0);
+        let boxes = drawn.map(|(i, b)| (b.bounds.0 + overlay.apart(i), b.bounds.1 + overlay.apart(i)));
+        boxes.reduce(|(lo, hi), (l, h)| (lo.min(l), hi.max(h)))
     }
 
     pub fn render(
@@ -1582,7 +1711,8 @@ impl Renderer {
         let overlay = plain.as_ref().unwrap_or(overlay);
         self.set_samples(overlay.aliased && !self.traced);
         self.ensure_targets(size);
-        self.sync(scene);
+        self.sync(scene, &overlay.reliefs);
+        let revision = scene.revision.wrapping_add(self.relief_revision << 40);
         self.set_selected(scene, selected, overlay.selection_revision);
         if let (Some((body, _)), Some(mask)) = (overlay.stretch, mask) {
             self.set_mask(body, mask, overlay.mask_revision);
@@ -1603,6 +1733,7 @@ impl Renderer {
         if same && !self.converging() && !self.env_pending {
             return self.texture_index;
         }
+        self.batches.begin_frame();
         let aspect = size.width.0.max(1) as f32 / size.height.0.max(1) as f32;
         let projection = camera.projection(aspect);
         let view_proj = projection * camera.view();
@@ -1624,7 +1755,7 @@ impl Renderer {
             look: overlay.look.uniform(),
             edge: look::linear(edge, 1.0),
             edge_faint: drawn.tangent.colour(edge),
-            grid: overlay.grid.map_or([[0.0; 4]; 2], |g| g.uniform(self.floor())),
+            grid: overlay.grid.map_or([[0.0; 4]; 2], |g| g.uniform(self.floor(overlay))),
             grid_minor: overlay.grid.map_or([0.0; 4], |g| g.minor),
             grid_major: overlay.grid.map_or([0.0; 4], |g| g.major),
             line: match super::wire::uniform(
@@ -1640,13 +1771,13 @@ impl Renderer {
             },
             light: overlay.look.light(),
             hover_colour: look::linear(highlight::HOVER, highlight::FACE_OVER_GLOW),
-            select_colour: look::linear(highlight::SELECT, 1.0),
+            select_colour: look::linear(overlay.select.unwrap_or(highlight::SELECT), 1.0),
             glow: {
-                let [r, g, b, _] = look::linear(overlay.accent, 1.0);
+                let [r, g, b, _] = look::linear(overlay.select.unwrap_or(overlay.accent), 1.0);
                 [r, g, b, highlight::GLOW_POWER]
             },
             view_axis: view_axis(camera, projection),
-            print: overlay.look.print(self.floor()),
+            print: overlay.look.print(self.floor(overlay)),
         };
         self.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
         let glow = overlay.look.studio.filter(|_| !self.traced).and_then(|l| {
@@ -1666,13 +1797,13 @@ impl Renderer {
         self.env_pending = false;
         let mut studio_changed = false;
         if let Some(look) = overlay.look.studio {
-            let bounds = self.model_bounds();
+            let bounds = self.model_bounds(overlay);
             let worn = &face_slots(self.bodies.len(), &overlay.face_materials);
             let tagged: Vec<_> = self
                 .bodies
                 .iter()
                 .enumerate()
-                .filter(|(i, _)| overlay.flags.get(*i).is_none_or(|f| f.cast_shadow))
+                .filter(|(i, _)| !overlay.caps_only && overlay.flags.get(*i).is_none_or(|f| f.cast_shadow))
                 .flat_map(|(i, b)| {
                     face_draws(i, b.index_count, &b.runs, &worn[i]).into_iter().map(move |(slot, r)| {
                         (
@@ -1683,12 +1814,15 @@ impl Renderer {
                                 first: r.start,
                                 count: r.end - r.start,
                                 glass: overlay.row(i, slot, &worn[i]).is_some_and(super::material::see_through),
+                                at: overlay.apart(i),
                             },
                         )
                     })
                 })
                 .collect();
-            let key = caster_key(tagged.iter().map(|(i, c)| (*i, c.first, c.count, c.glass)));
+            let key = caster_key(
+                tagged.iter().map(|(i, c)| (*i, c.first, c.count, c.glass, c.at.to_array().map(f32::to_bits))),
+            );
             let casters: Vec<_> = tagged.into_iter().map(|(_, c)| c).collect();
             let targets = self.studio_targets();
             if self.studio.is_none() && self.float_targets {
@@ -1704,9 +1838,9 @@ impl Renderer {
             let atlas = super::pictures::atlas(programs.map(|p| p.used()));
             let repictured = studio.set_pictures(&self.device, &self.queue, &atlas);
             let emitters = if studio.area_lit() {
-                self.emitters = emitters_of(&self.bodies, overlay, scene.revision, std::mem::take(&mut self.emitters));
+                self.emitters = emitters_of(&self.bodies, overlay, revision, std::mem::take(&mut self.emitters));
                 let stretch = overlay.stretch.map(|(b, _)| b);
-                super::area_lights::placed(&self.emitters.1, stretch, overlay.moved.as_ref())
+                super::area_lights::placed(&self.emitters.1, stretch, |i| overlay.carry(i))
             } else {
                 Vec::new()
             };
@@ -1717,7 +1851,7 @@ impl Renderer {
                 emitters: &emitters,
             };
             studio_changed =
-                studio.prepare(&self.device, &self.queue, look, bounds, scene.revision, &casters, threshold, &extras);
+                studio.prepare(&self.device, &self.queue, look, bounds, revision, &casters, threshold, &extras);
             studio_changed |= repictured;
             self.env_pending = studio.env_pending();
         }
@@ -1765,18 +1899,20 @@ impl Renderer {
         };
         let wearing: Vec<_> = (0..self.bodies.len())
             .filter(|_| studio)
-            .map(|i| (self.bodies[i].source.clone(), reaches(i)))
+            .map(|i| (self.bodies[i].origin.clone(), reaches(i)))
             .filter(|(_, r)| *r != [0.0; 2])
             .collect();
         if self.edge_rows.prepare(&self.device, &self.queue, &wearing, self.still) {
             self.body_uniforms = None;
         }
         self.ensure_body_slots(slots.max(self.bodies.len()));
+        let mut rows: Vec<[f32; 4]> = Vec::new();
         if let Some((buffer, _, _)) = &self.body_uniforms {
             let stride = self.body_stride as usize;
             self.body_uniform_bytes.resize(stride * slots.max(self.bodies.len()), 0);
             for (i, gpu) in self.bodies.iter().enumerate() {
                 let (mut hover, mut fade) = ([-1, 0, -1, 0], [0.0, 0.0, overlay.selection_fade, 0.0]);
+                fade[3] = f32::from(u8::from(!Arc::ptr_eq(&gpu.source, &gpu.origin)));
                 for (slot, h) in overlay.hover.iter().enumerate() {
                     if let Some((_, face, pushable, a)) = h.filter(|h| h.0 == i) {
                         let face = if face == WHOLE { -2 } else { face as i32 };
@@ -1787,7 +1923,7 @@ impl Renderer {
                     Some((b, offset)) if b == i => offset,
                     _ => Vec3::ZERO,
                 };
-                let carry = overlay.moved.as_ref().filter(|(m, _)| m.get(i) == Some(&true)).map(|(_, m)| *m);
+                let carry = overlay.carry(i);
                 let bounds = carry.map_or(gpu.bounds, |m| placed(gpu.bounds, m));
                 let place = carry.unwrap_or(Mat4::IDENTITY).transpose().to_cols_array_2d();
                 let place = [place[0], place[1], place[2]];
@@ -1809,25 +1945,43 @@ impl Renderer {
                 } else {
                     0.0
                 };
-                glowing[i] = dim > 0.0 && gpu.index_count > 0;
-                let glow = [lit.fill * dim, lit.rim * dim, f32::from(u8::from(gpu.closed)), gpu.thickness];
-                let [paint, finish, optics, scatter, absorb, film] =
-                    overlay.materials.get(i).copied().unwrap_or([[0.0; 4]; 6]);
+                glowing[i] = dim > 0.0 && gpu.index_count > 0 && !overlay.caps_only;
+                let material = overlay.materials.get(i).copied().unwrap_or(super::material::NO_ROWS);
+                let solid = |rows| f32::from(u8::from(gpu.closed && !super::material::thin(rows)));
+                let glow = [lit.fill * dim, lit.rim * dim, solid(&material), gpu.thickness];
+                let [paint, finish, optics, scatter, absorb, film, sheen, gloss, dye, lobes] = material;
                 let offset = moved.extend(i as f32).into();
-                let edge_base = self.edge_rows.base(&gpu.source).filter(|_| studio);
-                let revision = self.edge_rows.revision;
+                let edge_base = self.edge_rows.base(&gpu.origin).filter(|_| studio);
+                let edge_revision = self.edge_rows.revision;
                 let wear = |p: &super::shader_program::Program, slot: usize| match edge_base
                     .map(|b| (b, fundacad_tracer::wear::reach(p.used())))
                 {
                     Some((b, [outer, inner])) if outer + inner > 0.0 => {
-                        [b as f32, outer, inner, super::wear_map::number(revision, slot)]
+                        // The wear map keeps only the look, so a graph that drives more, or shows a picture by the
+                        // body's own coordinates, runs in the scene itself.
+                        let number =
+                            if p.drives() || p.carried() { 0.0 } else { super::wear_map::number(edge_revision, slot) };
+                        [b as f32, outer, inner, number]
                     }
                     _ => [0.0; 4],
                 };
                 // A wearing body's graph is read in the body's own place, studio.wgsl's graph_at.
-                let picture_box = |w: [f32; 4]| stretched(if w[1] + w[2] > 0.0 { gpu.bounds } else { bounds }, moved);
-                let graph = overlay.graphs.get(i).copied().unwrap_or_default();
-                let worn_edges = wear(&graph, i);
+                let carried = carry.map_or(gpu.own, |m| placed(gpu.own, m));
+                let picture_box = |w: [f32; 4]| stretched(if w[1] + w[2] > 0.0 { gpu.own } else { carried }, moved);
+                let near = |w: [f32; 4]| {
+                    let by = carry.filter(|_| w[1] + w[2] == 0.0).map_or(Vec3::ZERO, |m| {
+                        let middle = (gpu.own.0 + gpu.own.1) * 0.5;
+                        m.transform_point3(middle) - middle
+                    });
+                    // The grid lies along the axes, so a body on its turn shows without it until it is let go.
+                    let turned = carry.is_some_and(|m| m.x_axis.y.abs() + m.x_axis.z.abs() + m.y_axis.z.abs() > 1e-4);
+                    overlay.nears.get(i).filter(|_| !turned || w[1] + w[2] > 0.0).map(|g| (&**g, by))
+                };
+                let graph = overlay.graphs.get(i);
+                let worn_edges = graph.map_or([0.0; 4], |g| wear(g, i));
+                let number = overlay.body_numbers.get(i).copied().unwrap_or(0.0);
+                let pull = Vec3::from_slice(&uniforms.shade[..3]);
+                let lifted = carry.map_or(0.0, |m| m.w_axis.truncate().dot(pull));
                 let u = BodyUniforms {
                     offset,
                     hover,
@@ -1841,27 +1995,39 @@ impl Renderer {
                     scatter,
                     absorb,
                     film,
+                    sheen,
+                    gloss,
+                    dye,
+                    lobes,
                     place,
-                    graph: graph.placed(picture_box(worn_edges)).0,
+                    graph: graph
+                        .map_or([0.0; 4], |g| g.place(picture_box(worn_edges), number, near(worn_edges), &mut rows)),
                     wear: worn_edges,
+                    draft: [overlay.draft_lows.get(i).map_or(0.0, |low| low + lifted), 0.0, 0.0, 0.0],
                 };
                 pack_body_uniform(&mut self.body_uniform_bytes, stride, i, &u);
                 let worn = overlay.face_materials.get(i).into_iter().flatten();
                 let graphs = overlay.face_graphs.get(i).map_or(&[][..], Vec::as_slice);
-                for (k, ((_, [paint, finish, optics, scatter, absorb, film]), (_, slot))) in
-                    worn.zip(&face_slots[i]).enumerate()
-                {
-                    let graph = graphs.get(k).copied().unwrap_or_default();
-                    let worn_edges = wear(&graph, *slot);
+                for (k, ((_, material), (_, slot))) in worn.zip(&face_slots[i]).enumerate() {
+                    let [paint, finish, optics, scatter, absorb, film, sheen, gloss, dye, lobes] = *material;
+                    let graph = graphs.get(k);
+                    let worn_edges = graph.map_or([0.0; 4], |g| wear(g, *slot));
                     let u = BodyUniforms {
-                        graph: graph.placed(picture_box(worn_edges)).0,
+                        graph: graph.map_or([0.0; 4], |g| {
+                            g.place(picture_box(worn_edges), number, near(worn_edges), &mut rows)
+                        }),
                         wear: worn_edges,
-                        paint: *paint,
-                        finish: *finish,
-                        optics: *optics,
-                        scatter: *scatter,
-                        absorb: *absorb,
-                        film: *film,
+                        glow: [glow[0], glow[1], solid(material), glow[3]],
+                        paint,
+                        finish,
+                        optics,
+                        scatter,
+                        absorb,
+                        film,
+                        sheen,
+                        gloss,
+                        dye,
+                        lobes,
                         ..u
                     };
                     pack_body_uniform(&mut self.body_uniform_bytes, stride, *slot, &u);
@@ -1871,6 +2037,7 @@ impl Renderer {
                 self.queue.write_buffer(buffer, 0, &self.body_uniform_bytes);
             }
         }
+        self.put_graph_rows(&rows);
 
         let triangles = |v: &[DatumVertex]| {
             (!v.is_empty()).then(|| {
@@ -1898,7 +2065,8 @@ impl Renderer {
         let planes_first = overlay.look.blended();
         let planes = overlay.datum_planes.min(overlay.datums.len()) as u32;
         let order = if overlay.look.blended() {
-            back_to_front(view_proj, &self.bodies.iter().map(|b| b.bounds).collect::<Vec<_>>())
+            let apart = |(i, b): (usize, &GpuBody)| (b.bounds.0 + overlay.apart(i), b.bounds.1 + overlay.apart(i));
+            back_to_front(view_proj, &self.bodies.iter().enumerate().map(apart).collect::<Vec<_>>())
         } else {
             (0..self.bodies.len()).collect()
         };
@@ -1907,6 +2075,9 @@ impl Renderer {
             .iter()
             .enumerate()
             .map(|(i, b)| {
+                if overlay.caps_only {
+                    return Vec::new();
+                }
                 face_draws(i, b.index_count, &b.runs, &face_slots[i])
                     .into_iter()
                     .map(|(slot, r)| {
@@ -1917,6 +2088,7 @@ impl Renderer {
             })
             .collect();
         let wearing = self.wearing(overlay, &draws);
+        let cut_lines = self.cut_lines(overlay, &capped);
         let frame = Prepared {
             datums,
             sketch_grid,
@@ -1929,6 +2101,7 @@ impl Renderer {
             planes,
             order,
             capped,
+            cut_lines,
             glowing,
             draws,
             wearing,
@@ -1957,7 +2130,11 @@ impl Renderer {
             studio.refract_mut().release();
         }
         let device_size = (size.width.0.max(1) as u32, size.height.0.max(1) as u32);
-        let scene_extra = if overlay.look.studio.is_some() && !self.traced {
+        let rich = overlay.look.rich() && !self.traced;
+        if let Some(studio) = self.studio.as_mut() {
+            studio.show_ao(&self.device, rich);
+        }
+        let scene_extra = if rich {
             let mut extra: Vec<u32> = overlay.clip.into_iter().flatten().map(f32::to_bits).collect();
             if let Some((body, offset)) = overlay.stretch {
                 extra.extend([body as u32, offset.x.to_bits(), offset.y.to_bits(), offset.z.to_bits()]);
@@ -1966,6 +2143,8 @@ impl Renderer {
                 extra.extend(bodies.iter().map(|&b| u32::from(b)));
                 extra.extend(m.to_cols_array().map(f32::to_bits));
             }
+            extra.extend(overlay.apart.iter().flat_map(|a| a.to_array()).map(f32::to_bits));
+            extra.push(u32::from(overlay.caps_only));
             extra.extend((0..self.bodies.len()).filter(|&i| overlay.unseen(i)).map(|i| i as u32));
             // The revision is recorded while uploads still trail it, so the uploaded bodies count as well.
             extra.extend(super::ao::shape(self.bodies.len(), &frame.draws));
@@ -1974,14 +2153,14 @@ impl Renderer {
             Vec::new()
         };
         let spin = self.taa.on() && !self.still;
-        let ao_step = match (overlay.look.studio.filter(|_| !self.traced), self.studio.as_mut()) {
-            (Some(_), Some(studio)) if studio.ao().is_some() => {
+        let ao_step = match (rich, self.studio.as_mut()) {
+            (true, Some(studio)) if studio.ao().is_some() => {
                 studio.ao_resize(&self.device, device_size);
                 let mut extra = scene_extra.clone();
                 if super::reflect::enabled() {
                     extra.extend(rough_key(&self.body_uniform_bytes, self.body_stride as usize, &uniforms));
                 }
-                let key = super::ao::Key::new(view_proj, device_size, scene.revision, extra);
+                let key = super::ao::Key::new(view_proj, device_size, revision, extra);
                 let accum = &mut studio.ao_mut().expect("checked above").accum;
                 accum.spin = spin;
                 // A picture is one frame, so it blends every frame of the history at once.
@@ -1996,18 +2175,17 @@ impl Renderer {
             }
             _ => Vec::new(),
         };
-        let bounce_on = overlay.look.studio.is_some()
-            && !self.traced
+        let bounce_on = rich
             && !print_on(&uniforms)
             && self.studio().is_some_and(|s| s.bounce().is_some())
             && self.bodies.iter().any(|b| b.index_count > 0);
-        if let (true, Some((lo, hi))) = (bounce_on, self.model_bounds()) {
+        if let (true, Some((lo, hi))) = (bounce_on, self.model_bounds(overlay)) {
             if studio_changed {
                 self.bounce_epoch += 1;
             }
             let grid = super::bounce::Grid::around(lo, hi);
             let mut extra = scene_extra.clone();
-            extra.extend([scene.revision as u32, (scene.revision >> 32) as u32, self.bounce_epoch as u32]);
+            extra.extend([revision as u32, (revision >> 32) as u32, self.bounce_epoch as u32]);
             extra.extend([grid.lo, grid.step].iter().flat_map(|v| v.to_array()).map(f32::to_bits));
             let key = bounce_key(&self.body_uniform_bytes, self.body_stride as usize, &uniforms, &extra);
             let triangles: u64 = (self.bodies.iter().enumerate())
@@ -2029,7 +2207,7 @@ impl Renderer {
                         &mut own,
                         (key, grid, size),
                         |vp, eye| bytemuck::bytes_of(&probe_camera(&uniforms, vp, eye)).to_vec(),
-                        |pass| self.record_solid(pass, overlay, &frame, None),
+                        |pass| self.record_solid(pass, overlay, &frame),
                     );
                     self.queue.submit(Some(own.finish()));
                     // A picture has no later frames, so it bakes the whole volume now.
@@ -2047,8 +2225,7 @@ impl Renderer {
         } else {
             self.bounce_settle = Default::default();
         }
-        let accumulate = overlay.look.studio.is_some()
-            && !self.traced
+        let accumulate = rich
             && self.studio().is_some()
             && self.float_targets
             && super::jitter::enabled()
@@ -2068,7 +2245,7 @@ impl Renderer {
             if self.accum.is_none() {
                 self.accum = Some(super::jitter::AccumGpu::new(&self.device, self.format, DEPTH, SAMPLES));
             }
-        } else if overlay.look.studio.is_none() {
+        } else if !overlay.look.rich() {
             self.targets.as_mut().expect("targets were just ensured").history = None;
         }
         let prepass_size = self.studio().and_then(|s| s.ao()).and_then(|a| a.prepass()).map(|(p, _)| {
@@ -2092,7 +2269,7 @@ impl Renderer {
             {
                 self.taa.gpu.as_mut().expect("ready").resize(&self.device, device_size, prepass);
                 let axis = view_axis(camera, projection);
-                let floor = overlay.look.studio.filter(|l| l.floor).and(self.model_bounds());
+                let floor = overlay.look.studio.filter(|l| l.floor).and(self.model_bounds(overlay));
                 Some(super::taa::View {
                     view_proj,
                     prev_view_proj: prev,
@@ -2107,19 +2284,18 @@ impl Renderer {
             }
             _ => None,
         };
-        let reflect_on = overlay.look.studio.is_some()
-            && !self.traced
+        let reflect_on = rich
             && !print_on(&uniforms)
             && self.studio().is_some_and(|s| s.reflect().is_some())
             && self.bodies.iter().any(|b| b.index_count > 0);
-        let floor = overlay.look.studio.filter(|l| l.floor && reflect_on).and(self.model_bounds());
+        let floor = overlay.look.studio.filter(|l| l.floor && reflect_on).and(self.model_bounds(overlay));
         let reflections = Reflections {
             march: (reflect_on
                 && accumulate
                 && self.studio().and_then(|s| s.ao()).is_some_and(|a| a.prepass().is_some()))
             .then(|| {
                 let axis = view_axis(camera, projection);
-                let diagonal = self.model_bounds().map_or(1.0, |(lo, hi)| (hi - lo).length().max(1e-3));
+                let diagonal = self.model_bounds(overlay).map_or(1.0, |(lo, hi)| (hi - lo).length().max(1e-3));
                 let (w, h) = super::ao::buffer_size(device_size);
                 super::reflect::View {
                     view_proj,
@@ -2138,7 +2314,7 @@ impl Renderer {
         };
         let gather =
             (bounce_on && accumulate && self.studio().and_then(|s| s.ao()).is_some_and(|a| a.prepass().is_some()))
-                .then(|| ao_view(camera, projection, view_proj, device_size, self.model_bounds()));
+                .then(|| ao_view(camera, projection, view_proj, device_size, self.model_bounds(overlay)));
         if let Some(studio) = self.studio.as_mut().filter(|_| bounce_on) {
             studio.bounce_resize(
                 &self.device,
@@ -2174,10 +2350,15 @@ impl Renderer {
         if let (false, Some(ao), Some(_)) =
             (ao_step.is_empty(), self.studio.as_ref().and_then(|s| s.ao()), &self.body_uniforms)
         {
-            let view = ao_view(camera, projection, view_proj, device_size, self.model_bounds());
-            let draw = |pass: &mut wgpu::RenderPass<'_>| {
-                pass.set_bind_group(0, &self.bind_group, &[]);
-                self.record_solid(pass, overlay, &frame, None);
+            let view = ao_view(camera, projection, view_proj, device_size, self.model_bounds(overlay));
+            let draw = |pass: &mut wgpu::RenderPass<'_>,
+                        pipeline: &wgpu::RenderPipeline,
+                        pictures: &wgpu::BindGroup,
+                        target: batch::Target<'_>| {
+                let Some((_, group, _)) = &self.body_uniforms else { return };
+                let items = self.solid_items(overlay, &frame, |_| pipeline);
+                let groups = [(0, &self.bind_group), (2, pictures)];
+                self.batches.draw(&self.device, pass, "prepass", target, &groups, group, &items);
             };
             let (last, earlier) = ao_step.split_last().expect("not empty");
             // Each blend writes its own uniforms, so all but the last go in submits of their own.
@@ -2262,10 +2443,10 @@ impl Renderer {
                 studio.bind(pass);
                 let Some((_, group, _)) = &self.body_uniforms else { return };
                 for (i, body) in frame.order.iter().map(|&i| (i, &self.bodies[i])).filter(|(_, b)| b.index_count > 0) {
-                    pass.set_vertex_buffer(0, body.vertices.slice(..));
-                    pass.set_vertex_buffer(1, body.mask.slice(..));
-                    pass.set_vertex_buffer(2, body.selected.slice(..));
-                    pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.set_vertex_buffer(0, body.vertices.slice());
+                    pass.set_vertex_buffer(1, body.mask.slice());
+                    pass.set_vertex_buffer(2, body.selected.slice());
+                    pass.set_index_buffer(body.indices.slice(), wgpu::IndexFormat::Uint32);
                     for (slot, range, _) in &frame.draws[i] {
                         pass.set_bind_group(1, group, &[(self.body_stride * *slot as u64) as u32]);
                         pass.draw_indexed(range.clone(), 0, 0..1);
@@ -2319,7 +2500,7 @@ impl Renderer {
                 refract.copy(&self.device, encoder, scene_target);
                 if let Some(mut pass) = refract.begin_solids(encoder) {
                     pass.set_bind_group(0, &self.bind_group, &[]);
-                    self.record_solid(&mut pass, overlay, frame, None);
+                    self.record_solid(&mut pass, overlay, frame);
                 }
                 let triangles = self.glass_draws(overlay, frame).map(|(_, _, r)| r.len() as u32 / 3).sum();
                 let studio = self.studio.as_ref().expect("refraction needs the studio");
@@ -2432,14 +2613,28 @@ impl Renderer {
         for (i, body) in self.bodies.iter().enumerate().filter(|(i, b)| f.capped[*i] && b.index_count > 0) {
             pass.set_pipeline(count);
             pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
-            pass.set_vertex_buffer(0, body.vertices.slice(..));
-            pass.set_vertex_buffer(1, body.mask.slice(..));
-            pass.set_vertex_buffer(2, body.selected.slice(..));
-            pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_vertex_buffer(0, body.vertices.slice());
+            pass.set_vertex_buffer(1, body.mask.slice());
+            pass.set_vertex_buffer(2, body.selected.slice());
+            pass.set_index_buffer(body.indices.slice(), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..body.index_count, 0, 0..1);
             pass.set_pipeline(cap);
             pass.draw(0..6, 0..1);
         }
+    }
+
+    fn cut_lines(&mut self, overlay: &Overlay, capped: &[bool]) -> Vec<(usize, super::cut_lines::Drawn)> {
+        let Some(clip) = overlay.clip.filter(|_| overlay.cut_outlines) else {
+            self.cut_lines = Default::default();
+            return Vec::new();
+        };
+        let stretched = overlay.stretch.filter(|(_, o)| *o != Vec3::ZERO).map(|(b, _)| b);
+        let bodies = self.bodies.iter().enumerate().filter(|(i, b)| capped[*i] && b.index_count > 0);
+        let cut = bodies.filter(|(i, _)| stretched != Some(*i)).map(|(i, b)| {
+            let carry = overlay.carry(i);
+            (i, &b.source, carry.map_or(clip, |m| super::cut_lines::carried_back(clip, m)))
+        });
+        self.cut_lines.of(&self.device, cut)
     }
 
     /// The half a section cuts away, see through and with no depth of its own.
@@ -2458,10 +2653,10 @@ impl Renderer {
         pass.set_blend_constant(wgpu::Color { r: a, g: a, b: a, a });
         for (i, body) in self.bodies.iter().enumerate().filter(|(i, b)| b.index_count > 0 && !overlay.unseen(*i)) {
             pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
-            pass.set_vertex_buffer(0, body.vertices.slice(..));
-            pass.set_vertex_buffer(1, body.mask.slice(..));
-            pass.set_vertex_buffer(2, body.selected.slice(..));
-            pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_vertex_buffer(0, body.vertices.slice());
+            pass.set_vertex_buffer(1, body.mask.slice());
+            pass.set_vertex_buffer(2, body.selected.slice());
+            pass.set_index_buffer(body.indices.slice(), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..body.index_count, 0, 0..1);
         }
     }
@@ -2481,21 +2676,10 @@ impl Renderer {
             }),
             ..Default::default()
         });
-        pass.set_pipeline(&p.depth[0]);
+        let items = self.solid_items(overlay, f, |_| &p.depth[0]);
+        let target = batch::Target { colour: &[], depth: DEPTH, samples: self.samples };
+        self.batches.draw(&self.device, &mut pass, "depth", target, &[(0, &self.bind_group)], group, &items);
         pass.set_bind_group(0, &self.bind_group, &[]);
-        for (i, body) in self.bodies.iter().enumerate() {
-            if body.index_count == 0 || overlay.unseen(i) {
-                continue;
-            }
-            pass.set_vertex_buffer(0, body.vertices.slice(..));
-            pass.set_vertex_buffer(1, body.mask.slice(..));
-            pass.set_vertex_buffer(2, body.selected.slice(..));
-            pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
-            for (slot, range, _) in f.draws[i].iter().filter(|(_, _, glass)| !glass) {
-                pass.set_bind_group(1, group, &[(self.body_stride * *slot as u64) as u32]);
-                pass.draw_indexed(range.clone(), 0, 0..1);
-            }
-        }
         self.draw_caps(&mut pass, f, group, (&p.depth[1], &p.depth[2]));
     }
 
@@ -2512,11 +2696,11 @@ impl Renderer {
         let at = |slot: usize| self.body_stride as usize * slot + std::mem::offset_of!(BodyUniforms, wear);
         let wears = |slot: usize| {
             let w: [f32; 4] = bytemuck::pod_read_unaligned(&self.body_uniform_bytes[at(slot)..at(slot) + 16]);
-            w[1] + w[2] > 0.0
+            w[1] + w[2] > 0.0 && w[3] > 0.0
         };
         let mut out = Vec::new();
         for (i, body) in self.bodies.iter().enumerate().filter(|(i, b)| b.index_count > 0 && !overlay.unseen(*i)) {
-            let carry = overlay.moved.as_ref().filter(|(m, _)| m.get(i) == Some(&true)).map(|(_, m)| *m);
+            let carry = overlay.carry(i);
             let bounds = carry.map_or(body.bounds, |m| placed(body.bounds, m));
             let bounds = stretched(bounds, overlay.stretch.filter(|(b, _)| *b == i).map_or(Vec3::ZERO, |(_, o)| o));
             let solid = draws[i].iter().filter(|(slot, _, glass)| !glass && wears(*slot));
@@ -2546,10 +2730,10 @@ impl Renderer {
                 studio.bind(pass);
                 for &(i, slot, _) in &f.wearing {
                     let body = &self.bodies[i];
-                    pass.set_vertex_buffer(0, body.vertices.slice(..));
-                    pass.set_vertex_buffer(1, body.mask.slice(..));
-                    pass.set_vertex_buffer(2, body.selected.slice(..));
-                    pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.set_vertex_buffer(0, body.vertices.slice());
+                    pass.set_vertex_buffer(1, body.mask.slice());
+                    pass.set_vertex_buffer(2, body.selected.slice());
+                    pass.set_index_buffer(body.indices.slice(), wgpu::IndexFormat::Uint32);
                     bind(pass, slot);
                     for (_, range, _) in f.draws[i].iter().filter(|d| d.0 == slot) {
                         pass.draw_indexed(range.clone(), 0, 0..1);
@@ -2577,6 +2761,7 @@ impl Renderer {
             || f.pictures.is_some()
             || f.sketch_grid.is_some()
             || lines
+            || !f.cut_lines.is_empty()
             || (f.sketches.is_some() && !overlay.sketches_on_top)
             || (f.datums.is_some() && !overlay.datums.is_empty() && !overlay.datums_on_top)
             || f.triad[1].is_some()
@@ -2611,33 +2796,45 @@ impl Renderer {
     }
 
     /// The solid bodies in the pipeline bound, or in the floor's mirror with its pipeline `floor`.
-    fn record_solid(
-        &self,
-        pass: &mut wgpu::RenderPass<'_>,
-        overlay: &Overlay,
-        f: &Prepared,
-        floor: Option<&wgpu::RenderPipeline>,
-    ) {
-        let mapped = floor.zip(self.studio()).filter(|_| !f.wearing.is_empty());
+    fn record_solid(&self, pass: &mut wgpu::RenderPass<'_>, overlay: &Overlay, f: &Prepared) {
         let Some((_, group, _)) = &self.body_uniforms else { return };
         for (i, body) in self.bodies.iter().enumerate() {
             if body.index_count == 0 || overlay.unseen(i) {
                 continue;
             }
-            pass.set_vertex_buffer(0, body.vertices.slice(..));
-            pass.set_vertex_buffer(1, body.mask.slice(..));
-            pass.set_vertex_buffer(2, body.selected.slice(..));
-            pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_vertex_buffer(0, body.vertices.slice());
+            pass.set_vertex_buffer(1, body.mask.slice());
+            pass.set_vertex_buffer(2, body.selected.slice());
+            pass.set_index_buffer(body.indices.slice(), wgpu::IndexFormat::Uint32);
             for (slot, range, _) in f.draws[i].iter().filter(|(_, _, glass)| !glass) {
-                if let Some((plain, s)) = mapped {
-                    let wears = f.wearing.iter().any(|w| w.1 == *slot);
-                    let worn = wears.then(|| s.wear_map().bodies(pass, Eye::Floor)).flatten();
-                    pass.set_pipeline(worn.unwrap_or(plain));
-                }
                 pass.set_bind_group(1, group, &[(self.body_stride * *slot as u64) as u32]);
                 pass.draw_indexed(range.clone(), 0, 0..1);
             }
         }
+    }
+
+    fn item<'a>(
+        &'a self,
+        body: &'a GpuBody,
+        slot: usize,
+        range: std::ops::Range<u32>,
+        pipeline: &'a wgpu::RenderPipeline,
+    ) -> batch::Item<'a> {
+        let vertices = [&body.vertices, &body.mask, &body.selected];
+        let mesh = Mesh::Solid { vertices, indices: &body.indices, range };
+        batch::Item { pipeline, offset: (self.body_stride * slot as u64) as u32, mesh }
+    }
+
+    /// The draws of [`Self::record_solid`], `pipeline` told the uniform slot.
+    fn solid_items<'a>(
+        &'a self,
+        overlay: &Overlay,
+        f: &Prepared,
+        pipeline: impl Fn(usize) -> &'a wgpu::RenderPipeline,
+    ) -> Vec<batch::Item<'a>> {
+        let shown = self.bodies.iter().enumerate().filter(|(i, b)| b.index_count > 0 && !overlay.unseen(*i));
+        let solid = shown.flat_map(|(i, b)| f.draws[i].iter().filter(|d| !d.2).map(move |d| (b, d)));
+        solid.map(|(b, (slot, range, _))| self.item(b, *slot, range.clone(), pipeline(*slot))).collect()
     }
 
     /// A frame's reflections ahead of its scene: the march into the buffer the bodies read, given the history and
@@ -2682,8 +2879,13 @@ impl Renderer {
                         self.draw_wear_map(encoder, f, (Eye::Floor, group), view_proj, mirror_size);
                     }
                 };
-                studio.mirror(&self.queue, encoder, bytemuck::bytes_of(&main), ahead, |pass, plain| {
-                    self.record_solid(pass, overlay, f, Some(plain))
+                studio.mirror(&self.queue, encoder, bytemuck::bytes_of(&main), ahead, |pass, plain, groups, target| {
+                    let Some((_, group, _)) = &self.body_uniforms else { return };
+                    let worn = (!f.wearing.is_empty()).then(|| studio.wear_map().bodies(Eye::Floor)).flatten();
+                    let wears = |slot: usize| worn.filter(|_| f.wearing.iter().any(|w| w.1 == slot));
+                    let items = self.solid_items(overlay, f, |slot| wears(slot).map_or(plain, |w| w.0));
+                    let groups: Vec<_> = groups.into_iter().chain(worn.map(|w| (3, w.1))).collect();
+                    self.batches.draw(&self.device, pass, "floor mirror", target, &groups, group, &items);
                 });
             }
             None => r.clear(encoder, false, true),
@@ -2732,20 +2934,26 @@ impl Renderer {
         })
     }
 
+    /// The uniforms in a packed slot.
+    fn packed(&self, slot: usize) -> BodyUniforms {
+        let at = self.body_stride as usize * slot;
+        bytemuck::pod_read_unaligned(&self.body_uniform_bytes[at..at + std::mem::size_of::<BodyUniforms>()])
+    }
+
     /// The glass bodies for the layers the walk crosses, each draw's instance its medium.
     fn record_glass(&self, pass: &mut wgpu::RenderPass<'_>, overlay: &Overlay, f: &Prepared) {
         let Some((_, group, _)) = &self.body_uniforms else { return };
         pass.set_bind_group(0, &self.bind_group, &[]);
         for (k, (i, slot, range)) in self.glass_draws(overlay, f).enumerate() {
             let body = &self.bodies[i];
-            // An open sheet has no inside to cross, it keeps the one bend.
-            if !body.closed {
+            // A sheet has no inside to cross, it keeps the one bend.
+            if self.packed(slot).glow[2] < 0.5 {
                 continue;
             }
-            pass.set_vertex_buffer(0, body.vertices.slice(..));
-            pass.set_vertex_buffer(1, body.mask.slice(..));
-            pass.set_vertex_buffer(2, body.selected.slice(..));
-            pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_vertex_buffer(0, body.vertices.slice());
+            pass.set_vertex_buffer(1, body.mask.slice());
+            pass.set_vertex_buffer(2, body.selected.slice());
+            pass.set_index_buffer(body.indices.slice(), wgpu::IndexFormat::Uint32);
             pass.set_bind_group(1, group, &[(self.body_stride * slot as u64) as u32]);
             let k = k as u32;
             pass.draw_indexed(range, 0, k..k + 1);
@@ -2755,20 +2963,17 @@ impl Renderer {
     /// The boxes the walk stays in and what each glass draw is made of.
     fn glass_walk(&self, overlay: &Overlay, f: &Prepared, camera: &Camera) -> super::refract::Walk {
         let bounds = |i: usize| {
-            let carry = overlay.moved.as_ref().filter(|(m, _)| m.get(i) == Some(&true)).map(|(_, m)| *m);
+            let carry = overlay.carry(i);
             let b = carry.map_or(self.bodies[i].bounds, |m| placed(self.bodies[i].bounds, m));
             stretched(b, overlay.stretch.filter(|(b, _)| *b == i).map_or(Vec3::ZERO, |(_, o)| o))
         };
-        let stride = self.body_stride as usize;
         let mut walk = super::refract::Walk::new();
         let analysis = overlay.look.light()[2] > 0.5 || overlay.shade.is_some();
-        let varied = analysis || overlay.look.print(self.floor())[0] > 0.0;
+        let varied = analysis || overlay.look.print(self.floor(overlay))[0] > 0.0;
         for (i, slot, _) in self.glass_draws(overlay, f) {
-            let at = stride * slot;
-            let u: BodyUniforms =
-                bytemuck::pod_read_unaligned(&self.body_uniform_bytes[at..at + std::mem::size_of::<BodyUniforms>()]);
+            let u = self.packed(slot);
             walk.glass(bounds(i), [u.paint, u.optics, u.absorb, u.finish]);
-            if varied || u.graph[0][0] > 0.0 {
+            if varied || u.graph[0] > 0.0 {
                 walk.skins();
             }
         }
@@ -2824,55 +3029,52 @@ impl Renderer {
         if let Some((_, group, _)) = self.body_uniforms.as_ref().filter(|_| part != Part::Overlays) {
             let studio = self.studio().filter(|_| overlay.look.studio.is_some() && !over_trace);
             let shaded = match studio {
-                Some(s) => s.bodies(pass),
+                Some(s) => s.bodies(),
                 None if overlay.look.blended() => &p.see_through,
                 None => &p.body,
             };
             let stretched = overlay.stretch.map(|(b, _)| b);
-            pass.set_bind_group(0, &self.bind_group, &[]);
             let parts = |i: usize, glass: bool| {
                 f.draws[i]
                     .iter()
                     .filter(move |(_, _, g)| (studio.is_some() && *g) == glass)
                     .map(|(slot, r, _)| (*slot, r.clone()))
             };
-            let refract = studio.filter(|_| stage == Stage::Glass).and_then(|s| s.refract().glass(pass));
+            let refract = studio.filter(|_| stage == Stage::Glass).and_then(|s| s.refract().glass());
             let mut list =
                 draw_list(&f.order, |i| parts(i, false).next().is_some(), |i| parts(i, true).next().is_some());
             if studio.is_some() {
                 last_wins(&mut list);
             }
+            let worn = studio
+                .filter(|_| !f.wearing.is_empty() && list.iter().any(|(_, d)| *d == Draw::Shaded))
+                .and_then(|s| s.wear_map().bodies(Eye::Camera));
+            let mut items = Vec::new();
             for (i, draw) in list {
                 let body = &self.bodies[i];
                 if body.index_count == 0 || (studio.is_some() && overlay.unseen(i)) || !stage.draws(draw) {
                     continue;
                 }
                 let pipeline = match (studio, draw, refract) {
-                    (Some(_), Draw::GlassTint, Some(r)) => r,
+                    (Some(_), Draw::GlassTint, Some((r, _))) => r,
                     (Some(s), Draw::GlassTint, None) => s.glass_tint(),
                     (Some(s), Draw::GlassLight, _) => s.glass_light(),
                     _ => shaded,
                 };
-                pass.set_pipeline(if over_trace && stretched != Some(i) { &p.mark } else { pipeline });
-                pass.set_vertex_buffer(0, body.vertices.slice(..));
-                pass.set_vertex_buffer(1, body.mask.slice(..));
-                pass.set_vertex_buffer(2, body.selected.slice(..));
-                pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
-                let mapped = studio.filter(|_| draw == Draw::Shaded && f.wearing.iter().any(|w| w.0 == i));
-                for (slot, range) in parts(i, draw != Draw::Shaded) {
-                    if let Some(s) = mapped {
-                        let worn = f
-                            .wearing
-                            .iter()
-                            .any(|w| w.1 == slot)
-                            .then(|| s.wear_map().bodies(pass, Eye::Camera))
-                            .flatten();
-                        pass.set_pipeline(worn.unwrap_or(pipeline));
-                    }
-                    pass.set_bind_group(1, group, &[(self.body_stride * slot as u64) as u32]);
-                    pass.draw_indexed(range, 0, 0..1);
-                }
+                let pipeline = if over_trace && stretched != Some(i) { &p.mark } else { pipeline };
+                let worn = worn.filter(|_| draw == Draw::Shaded);
+                items.extend(parts(i, draw != Draw::Shaded).map(|(slot, range)| {
+                    let worn = worn.filter(|_| f.wearing.iter().any(|w| w.0 == i && w.1 == slot));
+                    self.item(body, slot, range, worn.map_or(pipeline, |w| w.0))
+                }));
             }
+            let mut groups = vec![(0, &self.bind_group)];
+            groups.extend(studio.map(|s| (2, s.light())));
+            // The glass stage draws no worn body, so one group 3 serves the whole list.
+            groups.extend(refract.or(worn).map(|(_, g)| (3, g)));
+            let target = batch::Target { colour: &[Some(self.format)], depth: DEPTH, samples: self.samples };
+            self.batches.draw(&self.device, pass, stage.name(), target, &groups, group, &items);
+            pass.set_bind_group(0, &self.bind_group, &[]);
             // The copy refracting glass reads holds the scene alone, the grid and every other overlay draw after it.
             if stage == Stage::Solid {
                 return;
@@ -2882,10 +3084,10 @@ impl Renderer {
                 for &i in f.order.iter().filter(|&&i| f.glowing[i] && !(studio.is_some() && overlay.unseen(i))) {
                     let body = &self.bodies[i];
                     pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
-                    pass.set_vertex_buffer(0, body.vertices.slice(..));
-                    pass.set_vertex_buffer(1, body.mask.slice(..));
-                    pass.set_vertex_buffer(2, body.selected.slice(..));
-                    pass.set_index_buffer(body.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.set_vertex_buffer(0, body.vertices.slice());
+                    pass.set_vertex_buffer(1, body.mask.slice());
+                    pass.set_vertex_buffer(2, body.selected.slice());
+                    pass.set_index_buffer(body.indices.slice(), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..body.index_count, 0, 0..1);
                 }
             }
@@ -2915,22 +3117,30 @@ impl Renderer {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..overlay.sketch_grid.len() as u32, 0..1);
         }
-        if overlay.look.wire() || overlay.edges {
-            pass.set_pipeline(&p.line);
-            pass.set_bind_group(0, &self.bind_group, &[]);
+        if (overlay.look.wire() || overlay.edges) && !overlay.caps_only {
             let hide_unseen = self.studio().is_some() && overlay.look.studio.is_some() && !over_trace;
             let Some((_, group, _)) = &self.body_uniforms else { return };
             // A stretched body's lines are the old mesh's, they would stay behind the moving cap.
             let stretched = overlay.stretch.filter(|(_, o)| *o != Vec3::ZERO && !overlay.look.wire()).map(|(b, _)| b);
-            for (i, body) in self
-                .bodies
-                .iter()
-                .enumerate()
-                .filter(|(i, b)| b.edge_count > 0 && !(hide_unseen && overlay.unseen(*i)) && stretched != Some(*i))
-            {
-                pass.set_bind_group(1, group, &[(self.body_stride * i as u64) as u32]);
-                pass.set_vertex_buffer(0, body.edges.slice(..));
-                pass.draw(0..6, 0..body.edge_count);
+            let shown = |(i, b): &(usize, &GpuBody)| {
+                b.edge_count > 0 && !(hide_unseen && overlay.unseen(*i)) && stretched != Some(*i)
+            };
+            let lines = self.bodies.iter().enumerate().filter(shown).map(|(i, b)| batch::Item {
+                pipeline: &p.line,
+                offset: (self.body_stride * i as u64) as u32,
+                mesh: Mesh::Lines { segments: &b.edges, count: b.edge_count },
+            });
+            let target = batch::Target { colour: &[Some(self.format)], depth: DEPTH, samples: self.samples };
+            let groups = [(0, &self.bind_group)];
+            self.batches.draw(&self.device, pass, "edges", target, &groups, group, &lines.collect::<Vec<_>>());
+        }
+        if let Some((_, group, _)) = self.body_uniforms.as_ref().filter(|_| !f.cut_lines.is_empty() && !over_trace) {
+            pass.set_pipeline(&p.line);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            for (i, lines) in &f.cut_lines {
+                pass.set_bind_group(1, group, &[(self.body_stride * *i as u64) as u32]);
+                pass.set_vertex_buffer(0, lines.segments.slice(..));
+                pass.draw(0..6, 0..lines.count);
             }
         }
         if let Some(buffer) = &f.sketches {
@@ -3031,9 +3241,16 @@ pub struct Picture {
     pub height: u32,
     row: u32,
     bgra: bool,
+    /// The same picture over white where this one is over black, for one with nothing behind it.
+    white: Option<Box<Picture>>,
 }
 
 impl Picture {
+    pub(super) fn over_white(mut self, white: Picture) -> Self {
+        self.white = Some(Box::new(white));
+        self
+    }
+
     /// Waits for the GPU and returns the picture as RGBA rows, None when the device failed.
     pub fn read(self) -> Option<Vec<u8>> {
         let slice = self.buffer.slice(..);
@@ -3046,7 +3263,10 @@ impl Picture {
         let rgba =
             super::thumbnail::unpad(&slice.get_mapped_range().ok()?, self.row, self.width, self.height, self.bgra);
         self.buffer.unmap();
-        Some(rgba)
+        match self.white {
+            Some(white) => Some(super::thumbnail::see_through(&rgba, &white.read()?)),
+            None => Some(rgba),
+        }
     }
 }
 
@@ -3066,17 +3286,27 @@ fn face_runs(vertices: &[super::scene::Vertex], indices: &[u32]) -> Vec<(u32, st
 
 type Boxes = (u64, Vec<(usize, Vec<super::area_lights::Emitter>)>);
 
+pub(super) fn graph_rows(device: &wgpu::Device, rows: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("viewport graph programs"),
+        size: 16 * rows as u64,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
 /// The glowing bodies' boxes by body, built again only when the scene or what glows on it changed.
 fn emitters_of(bodies: &[GpuBody], overlay: &Overlay, revision: u64, kept: Boxes) -> Boxes {
     use std::hash::{Hash, Hasher};
-    let glow = |rows: &super::material::Rows| {
-        super::material::lights_others(rows).then(|| Vec3::new(rows[0][0], rows[0][1], rows[0][2]) * rows[1][2])
-    };
     let bits = |g: Vec3| g.to_array().map(f32::to_bits);
-    let faces_of = |i: usize| overlay.face_materials.get(i).map_or(&[][..], Vec::as_slice);
+    let faces_of = |i: usize| {
+        let graph = move |k: usize| overlay.face_graphs.get(i).and_then(|g| g.get(k));
+        let faces = overlay.face_materials.get(i).into_iter().flatten().enumerate();
+        faces.map(move |(k, (f, rows))| (*f, super::material::radiance(rows, graph(k))))
+    };
     let lit = |i: usize| {
-        let body = overlay.materials.get(i).and_then(glow);
-        (body.is_some() || faces_of(i).iter().any(|(_, rows)| glow(rows).is_some())).then_some(body)
+        let body = overlay.materials.get(i).and_then(|rows| super::material::radiance(rows, overlay.graphs.get(i)));
+        (body.is_some() || faces_of(i).any(|(_, glow)| glow.is_some())).then_some(body)
     };
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     revision.hash(&mut hasher);
@@ -3085,8 +3315,8 @@ fn emitters_of(bodies: &[GpuBody], overlay: &Overlay, revision: u64, kept: Boxes
         let Some(body) = lit(i) else { continue };
         any = true;
         (i, body.map(bits)).hash(&mut hasher);
-        for (f, rows) in faces_of(i) {
-            (f, glow(rows).map(bits)).hash(&mut hasher);
+        for (f, glow) in faces_of(i) {
+            (f, glow.map(bits)).hash(&mut hasher);
         }
     }
     if !any {
@@ -3100,8 +3330,7 @@ fn emitters_of(bodies: &[GpuBody], overlay: &Overlay, revision: u64, kept: Boxes
         .filter(|i| bodies[*i].index_count > 0)
         .filter_map(|i| {
             let body = lit(i)?;
-            let faces: std::collections::HashMap<u32, Option<Vec3>> =
-                faces_of(i).iter().map(|(f, rows)| (*f, glow(rows))).collect();
+            let faces: std::collections::HashMap<u32, Option<Vec3>> = faces_of(i).collect();
             let s = &*bodies[i].source;
             let tris = super::area_lights::glowing(&s.positions, &s.indices, &s.face_ids, |f| {
                 faces.get(&f).copied().unwrap_or(body)

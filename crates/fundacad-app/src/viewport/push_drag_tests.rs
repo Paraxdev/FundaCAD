@@ -12,6 +12,15 @@ use crate::viewport::drag;
 use crate::viewport::section_tool::tests::mounted;
 use crate::viewport::Viewport;
 
+#[path = "edge_len_run_tests.rs"]
+mod edge_len;
+#[path = "feel_tests.rs"]
+mod feel;
+#[path = "next_pull_tests.rs"]
+mod next_pull;
+#[path = "round_now_tests.rs"]
+mod round_now;
+
 struct Bench<'a> {
     v: Entity<Viewport>,
     cx: &'a mut VisualTestContext,
@@ -492,4 +501,42 @@ fn a_drag_past_what_builds_goes_back_to_the_last_size_that_did(app: &mut TestApp
     b.act(|v, cx| v.undo(cx));
     assert_eq!(b.doc(), before);
     assert!(!b.act(|v, _| v.can_undo()));
+}
+
+#[gpui::test]
+fn a_cancelled_build_ends_the_pull_that_waited_for_it(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, bored()) else { return };
+    let before = b.doc();
+    let top = b.find(|s| s.shape == Shape::Flat && s.normal.z > 0.8);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let sent = b.act(|v, _| std::mem::replace(&mut v.session.as_mut().unwrap().events, rx));
+    drop(sent);
+    let at = b.hold(&top, 3.0);
+    b.drop_at(at);
+    let last = b.act(|v, _| v.session.as_ref().unwrap().sent);
+    assert!(b.act(|v, _| v.push.is_some()), "it waits for its build");
+    tx.send(fundacad_client::Event::Stopped { revision: last - 1 }).unwrap();
+    b.act(|v, cx| v.drain(cx));
+    assert!(b.act(|v, _| v.push.is_some()), "the last build still runs");
+    tx.send(fundacad_client::Event::Stopped { revision: last }).unwrap();
+    b.act(|v, cx| v.drain(cx));
+    assert!(b.act(|v, _| v.push.is_none() && v.hover.is_none()));
+    assert_ne!(b.doc(), before, "the step stays, only its build was stopped");
+    b.act(|v, cx| v.undo(cx));
+    assert_eq!(b.doc(), before);
+}
+
+#[gpui::test]
+fn a_face_let_go_beside_the_view_ends_its_pull(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, bored()) else { return };
+    let before = b.doc();
+    let top = b.find(|s| s.shape == Shape::Flat && s.normal.z > 0.8);
+    b.hold(&top, 3.0);
+    let beside = b.act(|v, _| v.win.bounds.origin) - point(px(4.), px(4.));
+    b.drop_at(beside);
+    b.built();
+    assert!(b.act(|v, _| v.push.is_none() && v.picking.pressed.is_none()));
+    assert_ne!(b.doc(), before);
+    b.act(|v, cx| v.undo(cx));
+    assert_eq!(b.doc(), before);
 }

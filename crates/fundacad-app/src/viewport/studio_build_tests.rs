@@ -30,7 +30,7 @@ fn now<F: std::future::Future>(f: F) -> F::Output {
     }
 }
 
-fn renderer() -> Renderer {
+pub(super) fn renderer() -> Renderer {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = wgpu::Backends::VULKAN | wgpu::Backends::METAL;
     let instance = wgpu::Instance::new(desc);
@@ -76,6 +76,7 @@ fn overlay(colors: &[u32], realtime: bool) -> Overlay {
         floor: true,
         bloom: 0.0,
         refraction: Default::default(),
+        rich: true,
     });
     let finish = |c: &u32| material::gpu(Some(&Finish { metallic: 0.0, roughness: 0.6, ..Finish::plain(*c) }));
     Overlay {

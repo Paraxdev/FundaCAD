@@ -48,6 +48,7 @@ pub fn path(e: &Entity) -> Option<Vec<DVec2>> {
 pub fn outline(e: &Entity) -> Option<Vec<DVec2>> {
     match e {
         Entity::Circle { x, y, radius, .. } => Some(circle(d2(*x, *y), *radius)),
+        Entity::Ellipse { .. } => super::oval::Oval::of(e).map(|o| o.outline()),
         Entity::Rectangle { x, y, width, height, angle, .. } => {
             Some(rect_corners(*x, *y, *width, *height, *angle).iter().map(|p| d2(p.x, p.y)).collect())
         }
@@ -93,6 +94,8 @@ pub struct Arrangement {
     pub copies: Copies,
     pub groups: Vec<super::arrange::Group>,
     pub regions: Vec<Vec<DVec2>>,
+    /// The curve ends that meet nothing, where an area cannot close.
+    pub open: Vec<super::loose::End>,
 }
 
 /// Every closed outline among `entities`, skipping the ids in `construction`.
@@ -101,33 +104,45 @@ pub fn regions(entities: &[Entity], construction: &HashSet<String>) -> Vec<Vec<D
     let mut out: Vec<Vec<DVec2>> = live.iter().filter_map(|e| outline(e).or_else(|| curve_loop(e))).collect();
     let paths: Vec<Vec<DVec2>> =
         live.iter().filter_map(|e| path(e).or_else(|| curve_path(e))).filter(|p| p.len() >= 2).collect();
+    out.extend(path_loops(&paths));
+    out
+}
+
+/// Join paths of at least two points at their ends, walking either direction.
+pub(super) fn path_loops(paths: &[Vec<DVec2>]) -> Vec<Vec<DVec2>> {
+    let mut out = Vec::new();
     let key = |p: DVec2| coinc_key(p.x, p.y);
     let mut at: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
     for (i, p) in paths.iter().enumerate() {
         at.entry(key(p[0])).or_default().push(i);
         at.entry(key(p[p.len() - 1])).or_default().push(i);
     }
+    // Start at junctions first. A ring with a spur can return to that junction
+    // unambiguously, even if its first stored edge is on the other side.
+    let junction = |p: DVec2| at[&key(p)].len() > 2;
+    let forks = paths.iter().enumerate().filter_map(|(i, p)| (junction(p[0]) || junction(p[p.len() - 1])).then_some(i));
     let mut used = vec![false; paths.len()];
-    for start in 0..paths.len() {
+    for start in forks.chain(0..paths.len()) {
         if used[start] {
             continue;
         }
         let mut loop_pts = paths[start].clone();
-        let mut chain = vec![start];
+        if junction(loop_pts[loop_pts.len() - 1]) {
+            loop_pts.reverse();
+        }
         used[start] = true;
         let first = key(loop_pts[0]);
         let closed = loop {
             let end = key(*loop_pts.last().expect("a path has points"));
-            if end == first && chain.len() > 1 {
+            if end == first {
                 break true;
             }
             let ends = &at[&end];
             if ends.len() != 2 {
                 break false;
             }
-            let Some(&next) = ends.iter().find(|&&j| !chain.contains(&j)) else { break end == first };
+            let Some(&next) = ends.iter().find(|&&j| !used[j]) else { break false };
             used[next] = true;
-            chain.push(next);
             let mut p = paths[next].clone();
             if key(p[0]) != end {
                 p.reverse();
@@ -178,18 +193,20 @@ pub fn fill_points(outlines: &[Vec<DVec2>]) -> Vec<DVec2> {
     out
 }
 
+/// How far `p` lies from the closed line through `ring`.
+pub fn edge_gap(ring: &[DVec2], p: DVec2) -> f64 {
+    (0..ring.len())
+        .map(|i| {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-12)).clamp(0.0, 1.0);
+            (a + (b - a) * t - p).length()
+        })
+        .fold(f64::MAX, f64::min)
+}
+
 /// The point inside `outline` and outside every `holes` that sits farthest from all their edges.
 pub fn inside(outline: &[DVec2], holes: &[&Vec<DVec2>]) -> Option<DVec2> {
     let (lo, hi) = outline.iter().fold((DVec2::MAX, DVec2::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
-    let edge_gap = |ring: &[DVec2], p: DVec2| {
-        (0..ring.len())
-            .map(|i| {
-                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
-                let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-12)).clamp(0.0, 1.0);
-                (a + (b - a) * t - p).length()
-            })
-            .fold(f64::MAX, f64::min)
-    };
     let n = 40;
     let mut best: Option<(f64, DVec2)> = None;
     for i in 0..n {

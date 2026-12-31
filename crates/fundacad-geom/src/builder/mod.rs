@@ -102,6 +102,8 @@ pub struct FeatureError {
     /// The kernel calls, bodies and parameter values when it failed, for the error report.
     /// `None` for errors restored from an older checkpoint.
     pub detail: Option<Value>,
+    /// A draft build's refused blend whose search for a size that fits is still owed.
+    pub searching: bool,
 }
 
 impl FeatureError {
@@ -122,6 +124,9 @@ impl FeatureError {
         let mut v = self.wire();
         if let (Some(detail), Value::Object(m)) = (&self.detail, &mut v) {
             m.insert("detail".into(), detail.clone());
+        }
+        if self.searching {
+            v["searching"] = Value::Bool(true);
         }
         v
     }
@@ -161,11 +166,37 @@ impl Body {
         (self.uid, self.generation)
     }
 
-    /// The same body over a copy of its shape. OCCT writes p-curves and tolerances into the shapes it is handed,
+    /// The same bodies over copies of their shapes. OCCT writes p-curves and tolerances into the shapes it is handed,
     /// and a cached body is handed to every rebuild that resumes from it.
-    pub fn detached(&self) -> Body {
-        let shape = kernel::copy_topology(&self.shape).unwrap_or_else(|_| self.shape.clone());
-        Body { shape, ..self.clone() }
+    pub fn detached(bodies: &[Body]) -> Vec<Body> {
+        let mut copies = bodies.to_vec();
+        Self::detach_shapes(&mut copies, &NoWatch).expect("no cancellation");
+        copies
+    }
+
+    /// The replay already owns a copy of the metadata. Only topology still needs to be copied.
+    pub(crate) fn detach_shapes(bodies: &mut [Body], watch: &dyn Watch) -> Result<(), Cancelled> {
+        if watch.cancelled() {
+            return Err(Cancelled);
+        }
+        let token = watch.cancel_token();
+        let stopped = || token.as_ref().is_some_and(|t| t.is_cancelled());
+        let shapes = crate::par::Shared(bodies.iter().map(|b| &b.shape).collect::<Vec<_>>());
+        let copies = crate::par::map_indexed(bodies.len(), |i| {
+            if stopped() {
+                return crate::par::Shared(None);
+            }
+            crate::par::Shared(kernel::copy_topology(shapes.get()[i]).ok())
+        });
+        if stopped() || watch.cancelled() {
+            return Err(Cancelled);
+        }
+        for (body, copy) in bodies.iter_mut().zip(copies) {
+            if let Some(shape) = copy.0 {
+                body.shape = shape;
+            }
+        }
+        Ok(())
     }
 
     /// The owner of each face in face order, when worked out for the shape the body holds now.
@@ -259,7 +290,7 @@ pub struct Ctx {
     /// The bodies this feature moved rigidly, for face provenance to follow.
     /// Only a mechanism fills it; the rebuild clears it before each feature.
     pub rigid_moves: Vec<RigidMove>,
-    ids: BodyIds,
+    pub(crate) ids: BodyIds,
     face_fps: owners::FaceFps,
     volumes: HashMap<(u64, u64), f64>,
 }
@@ -435,6 +466,27 @@ impl Ctx {
         self.tools.entry(feature_id.to_owned()).or_default().push(ToolRecord { kind, bodies, tool });
     }
 
+    /// Places the cuts and joins recorded on `body` anew when the body itself is, so that a pattern repeats them where
+    /// the body has them now.
+    pub fn carry_tools(&mut self, body: &str, place: impl Fn(&Shape) -> FResult<Shape>) -> FResult {
+        for records in self.tools.values_mut() {
+            for k in 0..records.len() {
+                if !records[k].bodies.iter().any(|b| b == body) {
+                    continue;
+                }
+                let tool = place(&records[k].tool)?;
+                if records[k].bodies.len() == 1 {
+                    records[k].tool = tool;
+                } else {
+                    records[k].bodies.retain(|b| b != body);
+                    let kind = records[k].kind;
+                    records.push(ToolRecord { kind, bodies: vec![body.to_owned()], tool });
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The signed volume a feature measured for this body's current shape.
     pub fn known_volume(&self, index: usize) -> Option<f64> {
         self.bodies.get(index).and_then(|b| self.volumes.get(&b.identity()).copied())
@@ -497,7 +549,7 @@ fn pieces(shape: &Shape) -> usize {
 
 /// Notes when a feature that removed material left a body in more pieces, which nothing else would tell
 /// the user (a tip fell off). Split exists to do this, so it is quiet.
-fn note_splits(ctx: &mut Ctx, fid: &str, rawf: &Value, pre: &[(u64, u64, Shape)]) {
+fn note_splits(ctx: &mut Ctx, fid: &str, rawf: &Value, pre: &[Body]) {
     if rawf.get("type").and_then(Value::as_str) == Some("split") {
         return;
     }
@@ -507,8 +559,7 @@ fn note_splits(ctx: &mut Ctx, fid: &str, rawf: &Value, pre: &[(u64, u64, Shape)]
     };
     let mut notes = Vec::new();
     for b in &ctx.bodies {
-        let Some((_, _, old)) = pre.iter().find(|(uid, generation, _)| *uid == b.uid && *generation != b.generation)
-        else {
+        let Some(old) = pre.iter().find(|p| p.uid == b.uid && p.generation != b.generation).map(Body::shape) else {
             continue;
         };
         if kernel::count(&b.shape, kernel::Kind::Solid) < 2 {
@@ -539,9 +590,8 @@ fn unsoundness(s: &Soundness) -> usize {
     }
 }
 
-/// Features that bring in or copy a surface on purpose: an import that does not close, and a duplicate
-/// of a body that already was one.
-const KEEPS_SURFACES: [&str; 2] = ["import", "duplicate"];
+/// These features can intentionally create, import or copy a surface.
+const KEEPS_SURFACES: [&str; 4] = ["import", "duplicate", "fillSurface", "freeform"];
 
 fn is_sound_solid(shape: &Shape) -> bool {
     let s = crate::soundness::of(shape);
@@ -551,10 +601,10 @@ fn is_sound_solid(shape: &Shape) -> bool {
 /// Notes a solid left open or inside out, which a right looking volume hides from every other check. Judged
 /// over the bodies the feature changed, made or consumed, so an inherited fault is not blamed again, and
 /// orientation only on bodies it made. A lost solid counts only when the feature's input was sound.
-fn note_unsound(ctx: &mut Ctx, fid: &str, kind: Option<&str>, pre: &[(u64, u64, Shape)]) {
+fn note_unsound(ctx: &mut Ctx, fid: &str, kind: Option<&str>, pre: &[Body]) {
     let now: HashSet<(u64, u64)> = ctx.bodies.iter().map(Body::identity).collect();
-    let was: HashSet<(u64, u64)> = pre.iter().map(|(uid, generation, _)| (*uid, *generation)).collect();
-    let known: HashSet<u64> = pre.iter().map(|(uid, _, _)| *uid).collect();
+    let was: HashSet<(u64, u64)> = pre.iter().map(Body::identity).collect();
+    let known: HashSet<u64> = pre.iter().map(|b| b.uid).collect();
     let changed: Vec<(&Body, Soundness)> = ctx
         .bodies
         .iter()
@@ -571,12 +621,11 @@ fn note_unsound(ctx: &mut Ctx, fid: &str, kind: Option<&str>, pre: &[(u64, u64, 
     if changed.is_empty() {
         return;
     }
-    let gone: Vec<&(u64, u64, Shape)> =
-        pre.iter().filter(|(uid, generation, _)| !now.contains(&(*uid, *generation))).collect();
+    let gone: Vec<&Body> = pre.iter().filter(|b| !now.contains(&b.identity())).collect();
     let mut notes: Vec<Value> = Vec::new();
     let faulty: Vec<&(&Body, Soundness)> = changed.iter().filter(|(_, s)| unsoundness(s) > 0).collect();
     let worse = || {
-        let before: usize = gone.iter().map(|(_, _, s)| unsoundness(&crate::soundness::of(s))).sum();
+        let before: usize = gone.iter().map(|b| unsoundness(&crate::soundness::of(&b.shape))).sum();
         faulty.iter().map(|(_, s)| unsoundness(s)).sum::<usize>() > before
     };
     if !faulty.is_empty() && worse() {
@@ -593,9 +642,8 @@ fn note_unsound(ctx: &mut Ctx, fid: &str, kind: Option<&str>, pre: &[(u64, u64, 
         for (b, _) in changed.iter().filter(|(b, s)| surface(b, s)) {
             // A body that was there before came from itself and what the
             // feature used up, a new one from everything the feature touched.
-            let mut from =
-                gone.iter().filter(|(uid, _, _)| !known.contains(&b.uid) || *uid == b.uid || !alive.contains(uid));
-            if from.all(|(_, _, s)| is_sound_solid(s)) {
+            let mut from = gone.iter().filter(|g| !known.contains(&b.uid) || g.uid == b.uid || !alive.contains(&g.uid));
+            if from.all(|g| is_sound_solid(&g.shape)) {
                 notes.push(advisory(fid, "notSolid", format!("{} {}", b.name, NOT_SOLID)));
             }
         }
@@ -659,6 +707,20 @@ fn note_unread(ctx: &mut Ctx, f: &Feature, fid: &str, kind: &str) {
     let (what, it) = if unread.len() == 1 { ("field", "it") } else { ("fields", "them") };
     let article = if kind.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
     ctx.advise(fid, "unreadFields", format!("{article} {kind} has no {what} {names}, the build ignores {it}"));
+}
+
+/// Says which options hold a value only a newer build knows, since the feature then builds with another one.
+fn note_unknown_options(ctx: &mut Ctx, f: &Feature, fid: &str) {
+    for (field, value, instead) in f.unread_options() {
+        ctx.advise(
+            fid,
+            "unknownOption",
+            format!(
+                "this FundaCAD does not know the value \"{value}\" of \"{field}\" and builds with {instead} instead, \
+                 a newer one may build it differently"
+            ),
+        );
+    }
 }
 
 /// A body as the build leaves it, debris dropped.
@@ -809,7 +871,7 @@ fn with_python_defaults(raw: &Value) -> Option<Value> {
     let obj = raw.as_object()?;
     let t = obj.get("type")?.as_str()?;
     let defaults: &[(&str, Value)] = match t {
-        "extrude" | "sweep" => &[("operation", json!("new"))][..],
+        "extrude" | "sweep" | "pipe" => &[("operation", json!("new"))][..],
         "scale" => &[("factor", json!(1))][..],
         "revolve" => &[("axis", json!("Z")), ("angle", json!(360))][..],
         "removeBody" => &[("bodies", json!([]))][..],
@@ -1166,13 +1228,11 @@ pub fn rebuild_from(
             ctx.diagnostics = snap.diagnostics;
             errors = snap.errors;
             if snap.replay_sketches {
-                let kept = ctx.diagnostics.len();
                 for f in &features[..start] {
-                    if let Feature::Sketch(s) = f {
-                        let _ = features::sketch::handle(&mut ctx, s);
+                    if let (Feature::Sketch(s), Ok(false)) = (f, is_inactive(&ctx, f.active_when())) {
+                        features::sketch::restore(&mut ctx, s);
                     }
                 }
-                ctx.diagnostics.truncate(kept);
                 tap.sketches_rebuilt(&ctx.sketches);
             }
         } else {
@@ -1200,12 +1260,7 @@ pub fn rebuild_from(
         let type_name = rawf.get("type").and_then(Value::as_str);
         let prov = !type_name.is_some_and(|t| NOT_PROVENANCE.contains(&t))
             && !inactive.iter().any(|x| Some(x.as_str()) == fid);
-        let pre: Vec<(u64, u64)> =
-            if prov { ctx.bodies.iter().map(|b| (b.uid, b.generation)).collect() } else { Vec::new() };
-        let pre_owners: Vec<(u64, Owners)> =
-            if prov { ctx.bodies.iter().map(|b| (b.uid, b.owners.clone())).collect() } else { Vec::new() };
-        let pre_shapes: Vec<(u64, u64, Shape)> =
-            if prov { ctx.bodies.iter().map(|b| (b.uid, b.generation, b.shape.clone())).collect() } else { Vec::new() };
+        let (pre, pre_tools) = if prov { (ctx.bodies.clone(), ctx.tools.clone()) } else { Default::default() };
 
         // A feature's `name` names the bodies it brings in, so a part reads "Slider" rather than "Cylinder"
         // everywhere. A join or a cut keeps the name of the body it worked on.
@@ -1221,7 +1276,9 @@ pub fn rebuild_from(
         let id_mark = ctx.ids.mark();
 
         ctx.rigid_moves.clear();
-        let (outcome, fallbacks) = kernel::noting_fallbacks(|| run_feature(&mut ctx, f, type_name, watch));
+        let ((outcome, searching), fallbacks) = kernel::noting_fallbacks(|| {
+            features::blend::refusal::searching(watch.draft(), || run_feature(&mut ctx, f, type_name, watch))
+        });
         // A feature a cancel cut short failed for no reason of its own, and
         // must not reach the cache as though it had.
         if watch.cancelled() {
@@ -1230,6 +1287,7 @@ pub fn rebuild_from(
         let label = label_of(rawf);
         let detail = || Some(failure_detail(&ctx, i, type_name, began.elapsed()));
         let ran = !matches!(outcome, Ok(Ran::Inactive | Ran::Skipped));
+        let failed = outcome.is_err();
         match outcome {
             Ok(Ran::Inactive) => {}
             Ok(Ran::Skipped) => {
@@ -1242,13 +1300,13 @@ pub fn rebuild_from(
                 }
                 if prov {
                     crate::bench::phase("owners", || {
-                        owners::update(&mut ctx, f, fid.unwrap_or(""), &pre, &pre_owners);
+                        owners::update(&mut ctx, f, fid.unwrap_or(""), &pre);
                     });
                     crate::bench::phase("note_splits", || {
-                        note_splits(&mut ctx, fid.unwrap_or(""), rawf, &pre_shapes);
+                        note_splits(&mut ctx, fid.unwrap_or(""), rawf, &pre);
                     });
                     crate::bench::phase("note_unsound", || {
-                        note_unsound(&mut ctx, fid.unwrap_or(""), type_name, &pre_shapes);
+                        note_unsound(&mut ctx, fid.unwrap_or(""), type_name, &pre);
                     });
                 }
                 if type_name == Some("sketch") {
@@ -1260,12 +1318,14 @@ pub fn rebuild_from(
                 message,
                 code: code.map(str::to_owned),
                 detail: detail(),
+                searching,
             }),
             Err(Fail::Missing(key)) => errors.push(FeatureError {
                 feature_id: fid.map(str::to_owned),
                 message: format!("{label} is missing the field \"{key}\""),
                 code: Some(BAD_REQUEST.to_owned()),
                 detail: detail(),
+                searching: false,
             }),
             Err(Fail::Internal(name)) => {
                 eprintln!("feature {} ({label}) failed: {name}", fid.unwrap_or("None"));
@@ -1274,11 +1334,21 @@ pub fn rebuild_from(
                     message: format!("{label} failed ({name})"),
                     code: None,
                     detail: detail(),
+                    searching: false,
                 });
             }
         }
+        // A feature that works its bodies one by one may fail with the first already changed.
+        if failed && prov {
+            (ctx.bodies, ctx.tools) = (pre, pre_tools);
+        }
         if ran {
             note_unread(&mut ctx, f, fid.unwrap_or(""), type_name.unwrap_or(""));
+            note_unknown_options(&mut ctx, f, fid.unwrap_or(""));
+        }
+        // What came after the feature may have been cut short as well.
+        if watch.cancelled() {
+            return Err(Cancelled);
         }
         crate::bench::phase("after_feature", || {
             tap.after_feature(i, &State { ctx: &ctx, errors: &errors }, began.elapsed());
@@ -1547,10 +1617,6 @@ mod tests {
         assert!(body_tokens("somebody12 body").is_empty());
     }
 
-    fn before(ctx: &Ctx) -> Vec<(u64, u64, Shape)> {
-        ctx.bodies.iter().map(|b| (b.uid, b.generation, b.shape.clone())).collect()
-    }
-
     fn cube_and_skin() -> (Shape, Shape) {
         let cube = kernel::make_box(10.0, 10.0, 10.0).expect("cube");
         let skin = kernel::subshapes(&cube, kernel::Kind::Shell).remove(0);
@@ -1572,14 +1638,14 @@ mod tests {
         let (cube, skin) = cube_and_skin();
         let mut ctx = Ctx::detached();
         let i = ctx.new_body(cube, Some("Bracket".into()), None);
-        let pre = before(&ctx);
+        let pre = ctx.bodies.clone();
         ctx.set_shape(i, skin.clone());
         note_unsound(&mut ctx, "fillet1", Some("fillet"), &pre);
         let why = "Bracket came out as a surface, not a solid, so it has no inside and a cut, a join or a measurement of it can come out wrong";
         assert_eq!(not_solid(&ctx), [("fillet1", why)]);
 
         let mut ctx = Ctx::detached();
-        let pre = before(&ctx);
+        let pre = ctx.bodies.clone();
         ctx.new_body(skin, Some("Lid".into()), None);
         note_unsound(&mut ctx, "e1", Some("organicBody"), &pre);
         assert_eq!(not_solid(&ctx).len(), 1, "{:?}", ctx.diagnostics);
@@ -1591,24 +1657,24 @@ mod tests {
         let quiet = |ctx: &Ctx| assert!(not_solid(ctx).is_empty(), "{:?}", ctx.diagnostics);
 
         let mut ctx = Ctx::detached();
-        let pre = before(&ctx);
+        let pre = ctx.bodies.clone();
         ctx.new_body(skin.clone(), Some("Tray".into()), None);
         note_unsound(&mut ctx, "imp", Some("import"), &pre);
         quiet(&ctx);
 
-        let pre = before(&ctx);
+        let pre = ctx.bodies.clone();
         ctx.set_shape(0, skin.clone());
         note_unsound(&mut ctx, "mv", Some("mirror"), &pre);
         quiet(&ctx);
 
-        let pre = before(&ctx);
+        let pre = ctx.bodies.clone();
         ctx.new_body(skin.clone(), Some("Tray copy".into()), None);
         note_unsound(&mut ctx, "dup", Some("duplicate"), &pre);
         quiet(&ctx);
 
         // A join that used the surface up passes on what it was handed.
         let i = ctx.new_body(cube, Some("Bracket".into()), None);
-        let pre = before(&ctx);
+        let pre = ctx.bodies.clone();
         ctx.bodies.remove(0);
         ctx.set_shape(i - 1, skin);
         note_unsound(&mut ctx, "j", Some("boolean"), &pre);
@@ -1617,7 +1683,7 @@ mod tests {
         let mut ctx = Ctx::detached();
         let (cube, _) = cube_and_skin();
         let i = ctx.new_body(cube, Some("Spent".into()), None);
-        let pre = before(&ctx);
+        let pre = ctx.bodies.clone();
         ctx.set_shape(i, Shape::empty());
         note_unsound(&mut ctx, "c", Some("boolean"), &pre);
         quiet(&ctx);

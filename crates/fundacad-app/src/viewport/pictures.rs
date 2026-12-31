@@ -241,9 +241,20 @@ pub fn store(path: &Path, blob_dir: &Path) -> Result<Stored, Refusal> {
 
 /// Every picture the graphs of `materials` name.
 pub fn named<'a>(materials: impl Iterator<Item = &'a Value>) -> BTreeSet<String> {
-    let nodes = materials.filter_map(|m| m.get(super::shader_graph::GRAPH_KEY)?.get("nodes")?.as_array()).flatten();
-    let hashes = nodes.filter(|n| n["type"] == "picture").filter_map(|n| n["params"]["image"].as_str());
-    hashes.filter(|h| refimage::is_hash(h)).map(str::to_string).collect()
+    let mut out = BTreeSet::new();
+    let mut next: Vec<&Value> = materials.collect();
+    while let Some(m) = next.pop() {
+        let nodes = m.get(super::shader_graph::GRAPH_KEY).and_then(|g| g.get("nodes")).and_then(Value::as_array);
+        for n in nodes.into_iter().flatten() {
+            if n["type"] == "picture" {
+                out.extend(n["params"]["image"].as_str().filter(|h| refimage::is_hash(h)).map(str::to_string));
+            } else if n["type"] == super::shader_graph::LIBRARY {
+                // A deleted material's last look is kept in the node.
+                next.extend(n["params"].get("last"));
+            }
+        }
+    }
+    out
 }
 
 const FILES: &str = "pictures";

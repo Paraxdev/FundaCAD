@@ -121,6 +121,19 @@ fn a_render_flag_toggle_uploads_the_instances_and_the_tlas() {
 }
 
 #[test]
+fn a_grid_that_comes_later_uploads_the_instances() {
+    let mut s = Scene::new(Count::default());
+    deltas(&mut s, |s| fill(s, vec![body("A", "a1")]));
+    let near = |x: f32| Some(std::sync::Arc::new(vec![[x; 4]]));
+    for grid in [near(1.0), near(2.0), None] {
+        let (b, t, c) = deltas(&mut s, |s| fill(s, vec![BodyDesc { near: grid.clone(), ..body("A", "a1") }]));
+        assert_eq!((b, t, c.instances, c.reset), (0, 0, true, true));
+        let (_, _, c) = deltas(&mut s, |s| fill(s, vec![BodyDesc { near: grid.clone(), ..body("A", "a1") }]));
+        assert_eq!((c.instances, c.reset), (false, false));
+    }
+}
+
+#[test]
 fn missing_keys_are_asked_once() {
     let mut s = Scene::new(Count::default());
     let missing = s.set_bodies(vec![body("A", "k"), body("B", "k")]);
@@ -139,8 +152,8 @@ fn matrices_go_row_major() {
 }
 
 #[test]
-fn the_inst_pack_is_ten_vec4_with_relief_and_emitters_off() {
-    assert_eq!(std::mem::size_of::<GpuInst>(), 160);
+fn the_inst_pack_is_nine_vec4_with_relief_and_emitters_off() {
+    assert_eq!(std::mem::size_of::<GpuInst>(), 144);
     let xf = [2., 0., 0., 1., 0., 1., 0., 2., 0., 0., 1., 3.];
     let i = pack_inst(&xf, [10, 20, 30, 40], 5, 3);
     assert_eq!(i.o2w, xf);
@@ -148,7 +161,7 @@ fn the_inst_pack_is_ten_vec4_with_relief_and_emitters_off() {
     assert_eq!(i.base, [10, 20, 5, 30]);
     assert_eq!(i.extra, [40, 3, 0, NO_EMITTERS]);
     assert_eq!(i.extra[2] & (INST_RELIEF | INST_EMITTERS), 0);
-    assert_eq!((i.relief0, i.relief1), ([0.0; 4], [0.0; 4]));
+    assert_eq!(i.coords, [0; 4]);
 }
 
 #[test]
@@ -170,4 +183,14 @@ fn glass_casting_shadows_leaves_the_opaque_shadow_mask_for_its_own() {
     let off = BodyDesc { cast_shadow: false, materials: vec![clear], ..BodyDesc::default() };
     assert_eq!(off.ray_mask() & (RAY_SHADOW | RAY_GLASS | RAY_NO_SHADOW), RAY_NO_SHADOW);
     assert!(glass.ray_mask() <= 0xff, "the TLAS mask is 8 bits");
+}
+
+#[test]
+fn a_body_with_an_opacity_lets_light_samples_look_past_it() {
+    let of = |opacity| BodyDesc {
+        materials: vec![PageMaterial { opacity: Some(opacity), ..Default::default() }],
+        ..BodyDesc::default()
+    };
+    assert_eq!(of(0.25).ray_mask() & (RAY_SHADOW | RAY_GLASS), RAY_GLASS);
+    assert_eq!(of(1.0).ray_mask() & (RAY_SHADOW | RAY_GLASS), RAY_SHADOW);
 }

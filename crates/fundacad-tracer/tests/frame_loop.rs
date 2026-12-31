@@ -136,7 +136,9 @@ mod t {
         assert!(coarse[3] != 255, "the page tells a coarse picture by its first alpha");
         let rgb = |x: usize, y: usize| &coarse[(y * 64 + x) * 4..][..3];
         for (x, y) in [(0, 0), (30, 12), (60, 45)] {
-            assert_eq!(rgb(x, y), rgb(x + 1, y + 1), "a coarse block is one colour at {x}, {y}");
+            // The dither rounds each pixel its own way.
+            let one = rgb(x, y).iter().zip(rgb(x + 1, y + 1)).all(|(a, b)| a.abs_diff(*b) <= 1);
+            assert!(one, "a coarse block is one colour at {x}, {y}: {:?} {:?}", rgb(x, y), rgb(x + 1, y + 1));
         }
 
         let whole = s.frame(64, 48, Duration::from_millis(12));

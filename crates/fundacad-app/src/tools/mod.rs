@@ -1,6 +1,7 @@
 //! The feature tools, featureStarters.ts: each makes its feature from what is selected and names the target field a
 //! click picks into when the selection did not fill it. The viewport runs the session, the shell shows the card.
 
+pub mod along;
 #[cfg(test)]
 #[path = "bodies_tests.rs"]
 mod bodies_tests;
@@ -9,10 +10,15 @@ pub mod carry;
 #[cfg(test)]
 #[path = "carry_tests.rs"]
 mod carry_tests;
+pub mod cutters;
+pub mod freeform;
 pub mod joint;
 pub mod mechanism;
+pub mod pipe;
 pub mod rib;
 pub mod run;
+pub mod sketch_move;
+mod sketch_walls;
 mod starters;
 #[cfg(test)]
 #[path = "feature_starters_tests.rs"]
@@ -94,17 +100,32 @@ pub struct Tool {
     pub start: fn(&Doc, &Selection) -> Result<Start, String>,
 }
 
+/// The ids a new step may not take. A deleted step stays in the parameter targets, the tables of what is shown and the
+/// map of the bodies it made, and a new step must not inherit any of them.
+pub fn taken_ids(doc: &Doc) -> Vec<&str> {
+    let defs = doc.get("paramDefs").and_then(Value::as_object).into_iter().flat_map(|d| d.values());
+    let targets = defs.filter_map(|def| {
+        let target = def.get("target")?;
+        target.get("feature").or_else(|| target.get("sketch"))?.as_str()
+    });
+    let table = |key: &str| doc.get(key).and_then(Value::as_object).into_iter().flat_map(|t| t.keys());
+    let shown = ["sketchVisibility", "planeVisibility"].into_iter().flat_map(table).map(String::as_str);
+    let makers = table("bodyIds").filter_map(|k| fundacad_core::body_ids::maker(k));
+    let own = features(doc).iter().filter_map(|f| f.get("id").and_then(Value::as_str));
+    own.chain(targets).chain(shown).chain(makers).collect()
+}
+
 /// `f1`, `f2`, as FundaCAD 1's store.nextId: the count plus one, then up past any taken.
 pub fn next_id(doc: &Doc) -> String {
-    let ids: Vec<&str> = features(doc).iter().filter_map(|f| f.get("id").and_then(Value::as_str)).collect();
-    let mut n = ids.len() + 1;
+    let ids = taken_ids(doc);
+    let mut n = features(doc).len() + 1;
     while ids.contains(&format!("f{n}").as_str()) {
         n += 1;
     }
     format!("f{n}")
 }
 
-fn features(doc: &Doc) -> &[Value] {
+pub fn features(doc: &Doc) -> &[Value] {
     doc.get("features").and_then(Value::as_array).map_or(&[], Vec::as_slice)
 }
 
@@ -122,17 +143,8 @@ pub fn insert(doc: &mut Doc, feature: Value) -> Result<(), String> {
     Ok(())
 }
 
-/// FundaCAD 1's deleteSelectedFace: the face comes off and the engine heals the solid around it.
-pub fn delete_face(doc: &mut Doc, pick: &Pick) -> Result<String, String> {
-    let (Pick::Face { body, .. }, Some(face)) = (pick, pick.selector()) else {
-        return Err(crate::i18n::t("tool.deleteFace.needFace"));
-    };
-    let id = next_id(doc);
-    insert(doc, json!({"id": id, "type": "deleteFace", "face": face, "body": body}))?;
-    Ok(id)
-}
-
-/// Every face in `picks`, a step for each body, as a step's faces are all looked up on its one body.
+/// FundaCAD 1's deleteSelectedFace for every face in `picks`, a step for each body, as a step's faces are all looked up on
+/// its one body.
 pub fn delete_faces(doc: &mut Doc, picks: &[Pick]) -> Result<(), String> {
     let mut bodies: Vec<(&str, Vec<Value>)> = Vec::new();
     for pick in picks {
@@ -170,7 +182,7 @@ pub fn put_entry(doc: &mut Doc, id: &str, field: &str, index: usize, value: Valu
     Ok(())
 }
 
-fn feature_mut<'a>(doc: &'a mut Doc, id: &str) -> Result<&'a mut Map<String, Value>, String> {
+pub(crate) fn feature_mut<'a>(doc: &'a mut Doc, id: &str) -> Result<&'a mut Map<String, Value>, String> {
     doc.get_mut("features")
         .and_then(Value::as_array_mut)
         .and_then(|fs| fs.iter_mut().find(|f| f.get("id").and_then(Value::as_str) == Some(id)))
@@ -193,6 +205,9 @@ pub fn entry(pick: &Pick) -> Option<Value> {
 pub fn set_target(doc: &mut Doc, id: &str, field: &str, value: Value, many: bool, drop: bool) -> Result<(), String> {
     let f = feature_mut(doc, id)?;
     if !many {
+        if drop && field == "profile" && f["type"] == "sweep" {
+            f.remove("region");
+        }
         match drop {
             true => f.remove(field),
             false => f.insert(field.into(), value),

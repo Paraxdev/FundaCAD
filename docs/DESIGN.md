@@ -588,7 +588,7 @@ squircle.
 | `Switch` | 36 by 20, knob 14px |
 | `Checkbox` | 18 by 18 |
 | Fields, `Segmented` | `md` 32px, `sm` 24px |
-| Card widths | Items 264px, History 288px, sketch palette 240px, Render dock 300px |
+| Card widths | Items 264px, History 288px, sketch palette 240px, Render dock 300px, as long as nobody drags an edge |
 | Popovers | min width 220px, max height `calc(var(--win-h) - 16px)` |
 | Dialog | `min(720px, 0.92 * var(--win-w))` (`lg`, the default), `sm` 420px, `md` 560px, max height `0.88 * var(--win-h)`; Preferences `min(960px, 0.94 * var(--win-w))` |
 | Toast | max width 560px |
@@ -603,11 +603,11 @@ A button that acts, and a choice whose result matters, has an icon beside its wo
 alike choices differ at a glance and risky ones look risky. Plain Cancel or Close, number chips and long lists have none.
 
 Use `<Icon name="…" :size="N" />` (`components/shell/Icon.vue`), default 16, or
-`IconButton.vue` (20 at `lg`, 14 at `md` and `sm`). Icons are SVG files in
-`src/assets/icons/forge/` (outline pack) and `src/assets/icons/anvil/` (solid
-pack, falls back to forge): 24 by 24 viewBox, about 20 by 20 live area,
-`stroke-width` 1.4, round caps and joins, no fill, no hard colors
-(`tests/ui/iconFiles.test.ts`). Color comes from `currentColor`: idle
+`IconButton.vue` (20 at `lg`, 14 at `md` and `sm`). The app has one icon
+set and no choice of another: SVG files in `crates/fundacad-app/assets/icons/app/`,
+written by `tools/icons/build.py`. A tool is a small solid in isometric view, gray for what is
+there and accent for what the tool makes, changes or picks, and it shows what people already
+picture for that tool. [plugin-icons.md](fc2/plugin-icons.md) has the full rules, for plugins and for the app. Color comes from `currentColor`: idle
 `--text-dim` or `--text-mute`, hover `--text`, active `--accent-hot`. Never use
 a Unicode glyph or emoji as an icon.
 
@@ -658,6 +658,11 @@ where a neighbor or a scroller edge is closer (`_touch.scss`):
 :root[data-pointer="touch"] .your-btn::before { content: ""; position: absolute; inset: -8px -6px; }
 ```
 
+In FundaCAD 2 the window does this for every control. `ui::compact::begin` sets `Window::set_press_reach` to 44 when the
+last input was a finger or the compact shell is on, and a press that misses goes to the nearest control within reach, so
+two neighbors never both take it. Rows and buttons a finger uses in the compact shell are also laid out 44 high, through
+`Theme::hit` or `compact::press`, never with a second size of their own.
+
 The floor is 36px for anything over the model. A hover that moves things
 (`translateY`) is canceled under touch; a hover only affordance needs a
 `@media (hover: none)` fallback that shows it.
@@ -673,6 +678,63 @@ The floor is 36px for anything over the model. A hover that moves things
 | Short stage | `.tool-rail.compact` (JS, by height) | 32px tiles |
 
 Nothing changes above the breakpoints. There are no container queries.
+
+FundaCAD 2 has one breakpoint, `ui::compact::DESKTOP`: a window narrower than 1000 or lower than 640, at the app's zoom,
+gets the compact shell on every system. The window's size alone decides, never the operating system.
+
+- One card at a time stands over the view as a sheet, from the right in a window held sideways and from the bottom in an
+  upright one. A press on the view, the sheet's own button or Esc puts it away. A card the running tool needs opens by
+  itself, one beside a value box waits for its button. A tool's sheet goes to the nearest side that leaves the picked
+  geometry in sight, until it is dragged.
+- The running tool's Cancel and OK, and Finish of a sketch, stay at the bottom right corner, over the keyboard and clear
+  of the system bars (`Window::insets`). The cards leave their own copies out.
+- Under 280 high, a phone sideways with its keyboard up, only the view, the field and those buttons are left.
+- Menus and popovers go through `compact::fit` and `compact::margin`, dialogs through `modal`, so they scroll instead of
+  leaving the window.
+
+#### The arranged workspace
+
+`shell/layout` is the one model of what the person arranged, saved as `shell.layout` with the settings and never with a
+document. It holds only what differs from the default, and a field that does not read falls back alone.
+
+- Every panel asks `layout::width` for its width, and what floats between the panels asks `layout::left_clear` and
+  `layout::right_clear`. No card keeps a width of its own.
+- `layout::edge` is the grip on a panel's edge, in the gap beside the card: a resize cursor, an accent line on hover and
+  while held, Tab, the arrow keys, Shift for larger steps, Home, End, and Enter or a double click for the default.
+- A wide panel gives way in a narrower window, never under its default width, and has its width back in a wider one.
+- `layout::handle` makes a panel's header carry it: to the column at the left or right, above or below the panels there,
+  or over the view, where it floats. The accent wash shows the exact place it lands, Esc puts it back. The header's
+  right click menu and the View menu hold the same moves.
+- Items, History (the sketch palette takes its place) and the Render settings are docked by default. Parameters, Stress
+  and a plugin's panel find their own place until somebody docks or floats them.
+- Docked panels share a column and its width. Items fills what is left, the others are as tall as what they hold, up to
+  an equal share. A floating panel is sized at its edges and its corner.
+- A floating panel is held between the columns, the tool rail and the view controls each time it is drawn, while its
+  saved place stays. A value box and the running tool's card draw above it.
+- The tool rail stands left with its labels, right without them, or on top as a bar of its own height
+  (`tokens::RAIL_BAR`), which every panel starts below.
+- The tool rail, the panels and the value boxes each have a size of their own from 75 to 200 percent, on top of the
+  interface size. `layout::scaled` draws a part of the workspace at it: inside, everything counts in the pixels of that
+  area, what it takes off the stage counts in the window's, and `layout::zoom` turns one into the other.
+- The panels stay smaller than picked where they would leave no view between them.
+- A stage with less than 360 between Items and History opens them one at a time, both closed at first and again as a
+  sketch begins or ends. What was open in a wide one is kept and comes back with it.
+- `layout::saved`: Reset layout puts the default back, Save layout keeps the present one under a name. Both, and the
+  saved ones, are in the View menu and the command search.
+
+#### Tool settings card
+
+On the desktop the running tool's settings float over the view (`shell/tool_float.rs`).
+
+- It starts beside the rail at the height of the tool's tile and goes to the nearest spot that leaves the picked faces,
+  edges and areas, the handle, the value box and the help line in sight, and the rest of the part where there is room
+  (`shell/tool_place.rs`). It stays there until something clearly comes under it, and never moves while a button is down
+  or the view still turns or zooms.
+- A dragged card keeps its place, one per window width class, also in the next session. A double click on its title lets
+  it choose again.
+- The caret at the end of the title folds it to the title and the buttons.
+- A tool with a value box shows only what the box leaves out, without Cancel and OK, as the box ends the tool. The gear
+  on the box puts the card away and back, and the choice holds for every such tool.
 
 ## 7. Component recipes
 
@@ -908,13 +970,16 @@ with the last raw button.
 
 ### 7.5 Inputs and selects
 
-A field is a sunken well: `--field-bg`, darker than the surface it sits on, ringed by the inset 1px `--control-edge`
-(`box-shadow: inset 0 0 0 1px`, never a border or outline). Focus draws the shared ring on the well, offset 1px, not on
-the input inside it, and the error state keeps it.
+A field is a sunken well: `--field-bg`, darker than the surface it sits on, with no outline at rest. Typed into, the
+well is washed in the accent (12%) and takes a 1px `--accent` edge. A refused value washes it in `--error`, a stale one
+in `--warn`, before it has focus too. The unit is a muted word at the end of the same well, never a box of its own. Only
+a theme that sets `--control-edge` outright (the high contrast pair, and the Contrast setting) outlines a field at rest,
+through `Theme::field_edge`. In the app every field is painted by `ui/field.rs`: `Field`, `well`, `paint` for a caller's
+own box and `boxed` for a kit input.
 
 | Component | Idle | Focus | Error and other states |
 |---|---|---|---|
-| `TextField`, `NumberField` (`.ui-field`) | squircle, chip radius, fill `--field-bg`, the inset `--control-edge`; `md` 32px, padding `0 var(--s-3)`, `--fs-small`; `sm` 24px, padding `0 var(--s-2)`, `--fs-micro`; placeholder `--text-mute`; `NumberField` in tabular numbers | `outline: var(--focus-ring-width) solid var(--accent)` on `:focus-within`, offset 1px, no ring | `.is-error`: fill `--error-tint`, the accent ring kept, the reason tells the error; disabled, the disabled model |
+| `TextField`, `NumberField` (`.ui-field`) | squircle, chip radius, fill `--field-bg`, no edge; `md` 32px, padding `0 var(--s-3)`, `--fs-small`; `sm` 24px, padding `0 var(--s-2)`, `--fs-micro`; placeholder `--text-mute`; `NumberField` in tabular numbers | `outline: var(--focus-ring-width) solid var(--accent)` on `:focus-within`, offset 1px, no ring | `.is-error`: fill `--error-tint`, the accent ring kept, the reason tells the error; disabled, the disabled model |
 | `UnitChip` (`.ui-unit-chip`) | a 600 `--text-mute` word on no fill, inside the well | | picker: hover and open `--accent-hot` on `--hover-wash`, pressed `--accent-wash` |
 | `Select` (`.sm-select.select-trigger`) | as the field, plus a `.select-caret`, a 10px `caretRight` Icon in `--text-dim` centered in the 26px right padding, never a background layer; `sm` 24px; the chip variant has none | as the field, the edge kept | `.is-open`: accent 14% into the well, the caret turns 90deg about its center to point down (`--t-fast`), and a `.float-popover.select-pop` of `.opt-row`s whose keyboard row is `.is-active`, washed; hover never moves the caret; disabled keeps its caret; in forced colors it draws in the mapped text color |
 
@@ -936,8 +1001,7 @@ shortcuts, so an arrow in a grid does not also turn the view. For plain rows its
 (`GeometryList.vue`).
 
 Old fields that still paint: `.sm-input` (dialogs, the dock), `.param-row input` (feature values; `.input-error`
-and `.param-stale` use hard coded reds and ambers), native `<select>`s, and `.dim-field` in the value box
-([7.16](#716-floating-value-box-dim-input-diminput)). Fields keep a visible focus; never `outline: none` without a
+and `.param-stale` use hard coded reds and ambers) and native `<select>`s. Fields keep a visible focus; never `outline: none` without a
 replacement.
 
 ### 7.6 Checkboxes, switches and sliders
@@ -967,7 +1031,7 @@ is a native range with `accent-color: var(--accent)`.
 
 | Component | Idle | Hover | Selected | Focus |
 |---|---|---|---|---|
-| `Segmented` `bar` (`.ui-segmented-bar`) | one well, `--field-bg` with the inset `--control-edge`, padding 2px, squircle, chip radius; segments `calc(var(--float-chip-radius) - 2px)`, `--text-dim`, 500; `md` `--fs-body`, `sm` `--fs-small` | `--hover-wash`, `--text` | `.is-selected`: `--accent-wash`, `--accent-hot`, 600 | the shared outline, inset |
+| `Segmented` `bar` (`.ui-segmented-bar`) | one well, `--field-bg` with no edge, padding 2px, squircle, chip radius; segments `calc(var(--float-chip-radius) - 2px)`, `--text-dim`, 500; `md` `--fs-body`, `sm` `--fs-small` | `--hover-wash`, `--text` | `.is-selected`: `--accent-wash`, `--accent-hot`, 600 | the shared outline, inset |
 | `Segmented` `chips` (the Render dock) | separate chips in `--float-chip-bg`, `md` 32px, `sm` 24px | `--hover-wash` over the chip | as `bar` | the shared outline, inset |
 | `Tabs` `underline` (a card, `.float-tabs`) | `--fs-body`, 600, `--text-dim` | `--text` | `.is-selected`: `--text` and a 2px `--accent` underline from 25% to 75% | the shared outline, inset |
 | `Tabs` `bar` (a dock) | 32px chips, `--fs-small`, 500, `--text-mute` | `--hover-wash`, `--text-dim` | `--accent-hot` and a 2px `--accent` bar under it (a bar, not a fill) | the shared outline, inset |
@@ -1325,30 +1389,24 @@ guard test cannot see them; hold them to these rules by hand.
   `--text` or `--viewport-bg`, whichever reads on the ground. It fades out when
   what it names is seen edge on.
 
-### 7.16 Floating value box (`.dim-input`, `DimInput`)
+### 7.16 Value pill (`ValuePopup`)
 
-The box beside the cursor or the gizmo while a sketch or feature tool runs. One class, `DimInput` in
-`src/sketch/dimInput.ts`, builds it for every tool; a tool passes fields and options and never styles its own.
+The pill beside the cursor or the gizmo while a sketch or feature tool runs. `shell/value_popup` draws it for every
+tool; a tool passes fields and switches and never styles its own.
 
 | Part | Recipe |
 |---|---|
-| Box | One glass chip on the `_glass.scss` lists (`--float-chip-bg`, chip radius, squircle, `--float-shadow`, `--float-blur`), padding 3px, gap 2px, one row 32px tall (36px under a coarse pointer). Nothing inside has a fill or shadow of its own |
-| Field (`.dim-field`) | Name tag, input, unit, 24px tall, radius the chip radius minus the 3px padding. The tag is the field's icon at 14px with the name in its `title`, or a one or two letter word (W, H, L, R, N, D, X, Y) in `--fs-micro` 700 `--text-mute`; `tag` adds an axis letter after an icon. Typed: `--hover-wash` |
-| Input | `--field-bg`, 22px tall, radius the field's minus 1px, `--fs-small` 600 tabular numbers, at least 7ch wide and only wider past that, so typing a usual number never resizes the box; focus is the 1px `--accent` outline |
-| Keyed field | A field its owner's own keys type (the sketch's X and Y) is text only and never takes focus: the same `--field-bg` cell with the caret in its text, the 1px `--accent` outline on the field being typed, `--text-mute` text while it only follows the cursor |
-| Unit (`.dim-unit`) | A `--fs-micro` `--text-mute` word on no fill that opens the unit menu; hover `--accent-hot` on `--hover-wash` |
-| Option (`.dim-btn.dim-opt`) | 24 by 24, the same radius, a 16px icon in `--text-dim`, hover `--text` on `--hover-wash`; the name in `title` and `aria-label`, its word kept in a hidden `.dim-word`. Each option is one Tab stop after the fields, with the 1px `--accent` focus outline; Space or Enter presses a switch or an action |
-| Switch (`.dim-toggle`) | An on or off mode (Symmetric, Copy, Total, Tangent faces follow). `.on`: `--accent` 24% into `--panel`, `--accent-hot` ink, `aria-pressed`. In the light theme on is `--accent-tint-2` with `--accent` ink, above 3:1 on the paper chip |
-| Segmented (`.dim-seg`) | A choice of 2 to 5 named values (fillet continuity, press pull mode and direction, hole type): one icon segment each, built from a list, the chosen one `.on` like a switch, `role="radio"` and `aria-checked`. Values whose glyphs read alike show a short name beside a 12px glyph (`text`, G1 and G2). The group is one Tab stop (roving tabindex on the chosen segment); the arrow keys move and pick, Enter commits. A segment that cannot be picked now is `.disabled` at 0.45 with the reason in its tooltip (`disabled`, `setSegmentDisabled`). A segment may own a key: bare when no field has focus, Alt with it inside a field, where the digit belongs to the number. Fillet continuity is 1 and 2 |
-| Action (`.dim-action`) | A one off verb (Hole's Center), the option button with no on state |
-| Confirm and cancel | Last, 4px apart from the options, check in `--ok` and cross in `--error`, the hover a wash of the same color |
-| Error (`.dim-bad`) | Every field `--error-tint` with `--error` text, the message in `.dim-problem` hung under the box |
-| Place | Beside the cursor 16px right of and below the point at its natural size, flipped to the other side where the window ends, clamped into a window too small for either; never over the point. Flipped above, the box takes `.dim-above` and its error line hangs over it. Beside a gizmo `pastTip` or `placeBeside` |
-| Touch | Buttons stay 24px under a mouse; a `::before` grows each to 36px tall. Under `@media (pointer: coarse)` they are 30px, 6px apart, so the hit area reaches 36px each way, the floor over the model |
-| Keys | Tab and Shift+Tab walk the shown fields, the tool's extra controls, each option, then Confirm and Cancel, and leave the box off either end; Enter in a field commits, Enter or Space on a button is that button's (a tool's capture listener skips it through `isBoxButtonKey`), Esc cancels (the tool's capture listener). Fillet and chamfer keep Tab in the field or on the canvas as the flip, Shift+Tab from the field steps back onto Cancel, and Tab off Cancel moves on past the box. A tool can fill a field as a keystroke would with `typeInto(name, text)`, which replaces a seeded value and otherwise appends, and a field with `free` is one the tool reads itself, as the X and Y of a key drawn point (`KeyDrawFlow`) |
+| Pill | One glass chip, chip radius, squircle, padding 4px, one row. A cell is 28px tall under a pointer and 44px on a compact window or under a finger |
+| Value | The name (a 14px icon, or its word), the value in 600 and the unit, on the pill's own fill: no box, no outline, no well. The cell is as wide as its text. The whole cell is the target, so a tap on the name edits the value |
+| Typed value | The cell washed in `--accent-tint`, its name in `--accent-hot` |
+| Empty angle | 0 in `--text-mute`, since an angle nobody set is none |
+| Switches, options | Cells of the same height with an icon and a name in the tooltip; `--hover-wash` under the pointer, `--accent-tint-2` with `--accent-hot` when on |
+| OK and Cancel | Last. The check in `--on-accent` on an `--accent` fill, the cross in `--text-dim` on no fill. A compact window shows them in its own bar instead |
+| Error | The reason in `--error` on a 12% wash of it, under the pill |
+| Keys | Tab and Shift+Tab walk the values, Enter commits, Esc cancels |
 
-A number the tool needs is a small field, never a chip that cycles. A new option goes through `DimOption`
-(`DimToggleDef` with an `icon`, `DimSegmentedDef` or `DimActionDef`), with an icon from `src/assets/icons/forge/`.
+A number the tool needs is a value in the pill, never a chip that cycles. Icons come from
+`crates/fundacad-app/assets/icons/app/`.
 
 ## 8. Motion
 
@@ -1446,6 +1504,10 @@ one: `--bg #fdf6e3`, `--panel #eee8d5`, `--raised #ffffff`, `--text #073642`,
 `--panel #ebe8f2`, `--text #1b1826`, `--accent #4a4fb5`), **High Contrast Dark** and
 **High Contrast Light**, Color-Blind Safe, and the Noir Blue, Red and Orange
 tints. Users can upload their own palette.
+
+FundaCAD 2 ships FundaCAD Noir, FundaCAD Light, the High Contrast pair and Color-Blind Safe. Dracula and
+Solarized Light are theme files there, in `crates/fundacad-app/src/theme/ready`, and the accent and the
+selection color are the person's own choice on top of the theme.
 
 The High Contrast pair keeps a higher bar than the rest: every text token at 7:1
 on every surface and on the panel glass, and `--line-strong`, `--control-edge`,

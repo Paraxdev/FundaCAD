@@ -56,10 +56,19 @@ pub const MODEL: &[Group] = &[
         items: &[
             one("extrude", "tool.extrude", "extrude"),
             one("revolve", "tool.revolve", "revolve"),
-            one("sweep", "tool.sweep", "sweep"),
+            Item::Family {
+                id: "sweep-pipe",
+                label: "tool.family.sweepPipe",
+                glyph: "sweep",
+                children: &[tool("sweep", "tool.sweep", "sweep"), tool("pipe", "tool.pipe", "pipe")],
+            },
             one("loft", "tool.loft", "loft"),
-            one("rib", "tool.rib", "rib"),
-            one("web", "tool.web", "web"),
+            Item::Family {
+                id: "rib-web",
+                label: "tool.family.ribWeb",
+                glyph: "rib",
+                children: &[tool("rib", "tool.rib", "rib"), tool("web", "tool.web", "web")],
+            },
             Item::Gap,
             Item::Family {
                 id: "primitive",
@@ -74,6 +83,7 @@ pub const MODEL: &[Group] = &[
                 ],
             },
             one("node-body", "organic.tool.nodeBody", "organic/nodeBody"),
+            one("freeform", "tool.freeform", "freeform"),
             Item::Gap,
             Item::Family {
                 id: "plane",
@@ -114,12 +124,21 @@ pub const MODEL: &[Group] = &[
             Item::Gap,
             one("shell", "tool.shell", "shell"),
             one("draft", "tool.draft", "draft"),
-            one("offset-face", "tool.offsetFace", "offsetFace"),
-            one("thicken", "tool.thicken", "thicken"),
+            Item::Family {
+                id: "surfaces",
+                label: "tool.family.surfaces",
+                glyph: "fillSurface",
+                children: &[
+                    tool("offset-face", "tool.offsetFace", "offsetFace"),
+                    tool("fill-surface", "tool.fillSurface", "fillSurface"),
+                    tool("thicken", "tool.thicken", "thicken"),
+                ],
+            },
             Item::Gap,
             one("hole", "tool.hole", "hole"),
             one("thread", "tool.thread", "thread"),
             one("text-on-face", "tool.textOnFace", "text"),
+            one("emboss", "tool.emboss", "emboss"),
             one("texture", "texture.tool.texture", "texture/texture"),
         ],
     },
@@ -152,6 +171,7 @@ pub const MODEL: &[Group] = &[
                 children: &[
                     tool("pattern-linear", "tool.linearPattern", "patternLinear"),
                     tool("pattern-circular", "tool.circularPattern", "patternCircular"),
+                    tool("pattern-path", "tool.pathPattern", "patternPath"),
                     tool("pattern-rect", "tool.rectPattern", "patternRect"),
                 ],
             },
@@ -175,6 +195,7 @@ pub const MODEL: &[Group] = &[
         items: &[
             one("measure", "tool.measure", "measure"),
             one("section", "tool.section", "section"),
+            one("explode", "tool.explode", "explode"),
             one("properties", "tool.properties", "properties"),
             one("interference", "tool.interference", "interference"),
             Item::Gap,
@@ -185,6 +206,7 @@ pub const MODEL: &[Group] = &[
                 children: &[
                     tool("stress", "tool.stress", "stress"),
                     tool("draft-analysis", "tool.overhang", "draftAnalysis"),
+                    tool("draft-check", "tool.draftCheck", "draft"),
                     tool("printability", "inspect.printability", "check"),
                     tool("bed-fit", "inspect.bedFit", "printing/print"),
                 ],
@@ -194,6 +216,7 @@ pub const MODEL: &[Group] = &[
             one("component-colors", "tool.bodyColors", "componentColors"),
             Item::Gap,
             one("materials", "tool.materials", "material"),
+            one("drawing", "drawings.tool.drawing", "drawings/drawing"),
         ],
     },
     Group {
@@ -205,6 +228,7 @@ pub const MODEL: &[Group] = &[
             one("insert-document", "tool.insertDocument", "insertDocument"),
             one("insert-reference-image", "tool.insertReferenceImage", "refImage"),
             one("fasteners", "screws.tool.fasteners", "screws/fasteners"),
+            one("standard-thread", "screws.tool.standardThread", "thread"),
             Item::Family {
                 id: "gears",
                 label: "tool.family.gears",

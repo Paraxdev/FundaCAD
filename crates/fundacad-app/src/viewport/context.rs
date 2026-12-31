@@ -46,6 +46,7 @@ impl EventEmitter<SketchMenu> for Viewport {}
 pub(super) struct RightPress {
     from: Option<Point<Pixels>>,
     moved: bool,
+    barrel: bool,
     /// The radial menu's mouse trigger: travel opens the ring instead of orbiting, a click is still the menu.
     gesture: bool,
     /// Only this button's release ends the press, a second button's comes and goes.
@@ -54,11 +55,20 @@ pub(super) struct RightPress {
 
 impl RightPress {
     pub(super) fn down(&mut self, at: Point<Pixels>) {
-        *self = Self { from: Some(at), moved: false, gesture: false, button: Some(MouseButton::Right) };
+        *self = Self { from: Some(at), moved: false, barrel: false, gesture: false, button: Some(MouseButton::Right) };
+    }
+
+    pub(super) fn barrel_down(&mut self, at: Point<Pixels>) {
+        self.down(at);
+        self.barrel = true;
+    }
+
+    pub(super) fn barrel_origin(&self) -> Option<Point<Pixels>> {
+        self.from.filter(|_| self.barrel)
     }
 
     pub(super) fn down_gesture(&mut self, at: Point<Pixels>, button: MouseButton) {
-        *self = Self { from: Some(at), moved: false, gesture: true, button: Some(button) };
+        *self = Self { from: Some(at), moved: false, barrel: false, gesture: true, button: Some(button) };
     }
 
     pub(super) fn gesture_held(&self) -> bool {
@@ -119,11 +129,17 @@ impl Viewport {
         // FundaCAD 1's toolOwnsScreen: a running tool, a sketch or a drag keeps the right click to itself.
         let busy = self.tool.is_some()
             || self.sketch.is_some()
+            || self.freeform.is_some()
             || self.sketch_ui.picking
             || self.section_aiming()
             || self.cube_pick.is_some()
             || self.blend.is_some()
+            || self.placing()
             || self.push.as_ref().is_some_and(|p| !p.released);
+        if self.other_feeds_tool() {
+            self.offer_found(at, cx);
+            return;
+        }
         if busy || self.session.is_none() {
             return;
         }
@@ -174,5 +190,22 @@ impl Viewport {
             true => self.inspect_click(None, near, cx),
             false => self.inspect_click(face, None, cx),
         }
+    }
+}
+
+#[cfg(test)]
+mod barrel_tests {
+    use super::{MouseButton, RightPress};
+    #[test]
+    fn a_barrel_tap_opens_the_menu_but_a_drag_back_to_the_start_does_not() {
+        let mut press = RightPress::default();
+        let at = gpui::point(gpui::px(30.), gpui::px(40.));
+        press.barrel_down(at);
+        assert_eq!(press.up(at, MouseButton::Right), Some(at));
+        assert_eq!(press.barrel_origin(), None);
+        press.barrel_down(at);
+        press.moved(gpui::point(gpui::px(80.), gpui::px(100.)));
+        assert_eq!(press.barrel_origin(), Some(at));
+        assert_eq!(press.up(at, MouseButton::Right), None);
     }
 }

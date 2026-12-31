@@ -6,10 +6,11 @@
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::{PI, TAU};
 
+use crate::freedom::Freedom;
 use crate::geom::{
     ccw_delta, circumcenter, coinc_key, pole_of_ref, rect_corners, rect_from_three_points, solver_angle_deg, v, V,
 };
-use crate::model::{proj_end_samples, Constraint, Curve, Entity};
+use crate::model::{proj_end_samples, Constraint, Curve, Entity, RECT_CENTER};
 use crate::solver::{
     self, solve_sketch, Axis, Drag, SArc, SCircle, SConstraint, SLine, SPoint, SolveError, SolveInput, SolveResult,
 };
@@ -40,26 +41,12 @@ pub struct SolvePass {
     pub drag_refused: Option<DragRefused>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProbeAxis {
-    X,
-    Y,
-    Size,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Probe {
-    pub entity: String,
-    pub axis: ProbeAxis,
-}
-
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SolveOpts {
     pub hold_axes: bool,
     /// Circles and arcs keep their radius, save those with a radius or diameter of their own.
     pub hold_sizes: bool,
     pub pin: Option<V>,
-    pub probe: Option<Probe>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -95,7 +82,7 @@ pub fn solve_keeping_axes(
     let mut tries = Vec::new();
     for hold_sizes in [true, false].into_iter().filter(|s| round || !s) {
         for pin in [anchor, None].into_iter().skip(usize::from(anchor.is_none())) {
-            tries.push(SolveOpts { hold_axes: true, hold_sizes, pin, probe: None });
+            tries.push(SolveOpts { hold_axes: true, hold_sizes, pin });
         }
     }
     for opts in &tries {
@@ -163,6 +150,11 @@ impl Compiler {
         }
         self.points.push(SPoint { id: id.clone(), x, y, fixed: false });
         id
+    }
+
+    /// A point's id carries its index, see `get_point`.
+    fn at(&self, id: &str) -> Option<(f64, f64)> {
+        self.points.get(id.strip_prefix('P')?.parse::<usize>().ok()?).map(|p| (p.x, p.y))
     }
 
     fn push(&mut self, id: impl Into<String>, c: SConstraint) {
@@ -266,6 +258,10 @@ impl Compiler {
                     .map(|(k, p)| self.get_point(p.x, p.y, !closed && (k == 0 || k == last)))
                     .collect();
                 self.pole_map.insert(id.clone(), ids);
+            }
+            Entity::Ellipse { id, x, y, .. } => {
+                let c = self.get_point(*x, *y, false);
+                self.point_map.insert(id.clone(), c);
             }
             Entity::Point { id, x, y } => {
                 let p = self.get_point(*x, *y, true);
@@ -374,6 +370,21 @@ impl Compiler {
             return self.arc_map.get(ent).map(|a| a.center.clone());
         }
         self.endpoint_point(ent, p)
+    }
+
+    /// Holds the middle of a rectangle's diagonal, unless both its ends are fixed already.
+    fn fix_rect_center(&mut self, id: &str, rect: &str) {
+        let Some([a, _, b, _]) = self.rect_map.get(rect).map(Vec::as_slice) else { return };
+        if self.fixed_pts.contains(a) && self.fixed_pts.contains(b) {
+            return;
+        }
+        let (a, b, line) = (a.clone(), b.clone(), format!("{rect}~c"));
+        let (Some(p), Some(q)) = (self.at(&a), self.at(&b)) else { return };
+        let mid = self.get_point((p.0 + q.0) / 2.0, (p.1 + q.1) / 2.0, false);
+        self.fixed_pts.insert(mid.clone());
+        self.lines.push(SLine { id: line.clone(), p1: a, p2: b });
+        self.push(format!("{id}a"), SConstraint::PointOnLine { p: mid.clone(), line: line.clone() });
+        self.push(format!("{id}b"), SConstraint::PointOnPerpBisector { p: mid, line });
     }
 
     fn user_constraint(&mut self, i: usize, c: &Constraint) {
@@ -515,6 +526,8 @@ impl Compiler {
             Constraint::Fix { e, p } => {
                 if let Some(p) = self.dim_point(e, *p) {
                     self.fixed_pts.insert(p);
+                } else if idx(*p) == RECT_CENTER {
+                    self.fix_rect_center(&id, e);
                 }
             }
             Constraint::Collinear { l1, l2 } => {
@@ -608,42 +621,40 @@ impl Compiler {
         }
     }
 
-    /// Holds one shape's X, Y or radius where it is. planegcs counts DOF by rank, so a hold lowers the DOF only when
-    /// the shape was free that way.
-    fn probe(&mut self, probe: &Probe) {
-        let pid = format!("{}~probe", probe.entity);
-        if probe.axis == ProbeAxis::Size {
-            if let Some(c) = self.circles.iter().find(|c| c.id == probe.entity) {
-                let c = SConstraint::CircleRadius { circle: c.id.clone(), value: c.radius };
-                self.push(pid, c);
-            } else if let Some(a) = self.arcs.iter().find(|a| a.id == probe.entity) {
-                let c = SConstraint::ArcRadius { arc: a.id.clone(), value: a.radius };
-                self.push(pid, c);
-            }
+    fn hold_rect(&mut self, id: &str) {
+        let Some([a, b, c, _]) = self.rect_map.get(id).cloned().and_then(|cp| <[String; 4]>::try_from(cp).ok()) else {
             return;
-        }
-        let e = &probe.entity;
-        let mut own: HashSet<String> = HashSet::new();
-        own.extend(self.ends.get(e).into_iter().flatten().cloned());
-        own.extend(self.rect_map.get(e).into_iter().flatten().cloned());
-        own.extend(self.spline_map.get(e).into_iter().flatten().cloned());
-        own.extend(self.pole_map.get(e).into_iter().flatten().cloned());
-        if let Some(a) = self.arc_map.get(e) {
-            own.extend([a.our_s.clone(), a.our_e.clone(), a.center.clone()]);
-        }
-        own.extend(self.centers.get(e).cloned());
-        own.extend(self.point_map.get(e).cloned());
-        let mine: Vec<(String, f64, f64)> =
-            self.points.iter().filter(|q| own.contains(&q.id)).map(|q| (q.id.clone(), q.x, q.y)).collect();
-        let axis = if probe.axis == ProbeAxis::X { Axis::X } else { Axis::Y };
-        for (n, (pid, x, y)) in mine.into_iter().enumerate() {
-            let held = self.get_point(x, y, false);
-            self.fixed_pts.insert(held.clone());
-            self.push(
-                format!("{}~probe{n}", probe.entity),
-                SConstraint::AxisDistance { a: held, b: pid, axis, value: 0.0 },
-            );
-        }
+        };
+        let at = |id: &str| self.at(id).unwrap_or_default();
+        let (width, height) = (at(&b).0 - at(&a).0, at(&c).1 - at(&b).1);
+        self.push(format!("{id}~holdX"), SConstraint::AxisDistance { a, b: b.clone(), axis: Axis::X, value: width });
+        self.push(format!("{id}~holdY"), SConstraint::AxisDistance { a: b, b: c, axis: Axis::Y, value: height });
+    }
+
+    /// The axis aligned rectangles whose sides came out reversed or without length.
+    fn turned(&self, entities: &[Entity], r: &SolveResult) -> Vec<String> {
+        let inside_out = |e: &Entity| {
+            let Entity::Rectangle { id, width, height, angle, .. } = e else { return false };
+            let Some([a, b, c, _]) = self.rect_map.get(id).map(Vec::as_slice) else { return false };
+            let (Some(a), Some(b), Some(c)) = (r.points.get(a), r.points.get(b), r.points.get(c)) else { return false };
+            *angle == 0.0 && *width > RIM_EPS && *height > RIM_EPS && (b.0 - a.0 <= RIM_EPS || c.1 - b.1 <= RIM_EPS)
+        };
+        entities.iter().filter(|e| inside_out(e)).map(|e| e.id().to_string()).collect()
+    }
+
+    /// Which ways a shape can move: any of its points in x or y, or its radius.
+    fn freedom(&self, e: &str, r: &SolveResult) -> Freedom {
+        let lists = [&self.rect_map, &self.spline_map, &self.pole_map].into_iter().filter_map(|m| m.get(e)).flatten();
+        let arc = self.arc_map.get(e).map(|a| [&a.our_s, &a.our_e, &a.center]);
+        let own = lists
+            .chain(self.ends.get(e).into_iter().flatten())
+            .chain(arc.into_iter().flatten())
+            .chain(self.centers.get(e))
+            .chain(self.point_map.get(e));
+        own.filter_map(|id| r.free_points.get(id)).fold(
+            Freedom { size: r.free_radii.contains(e), ..Default::default() },
+            |f, (x, y)| Freedom { x: f.x || *x, y: f.y || *y, ..f },
+        )
     }
 }
 
@@ -654,12 +665,53 @@ enum Kind {
     Arc,
 }
 
+/// A corner pulled past the far side of its rectangle would come back under another corner's number, where its
+/// constraint no longer holds. Outside a drag such a rectangle moves as a whole where it can.
 pub fn compile_and_solve(
     entities: &[Entity],
     constraints: &[Constraint],
     drag: Option<DragReq>,
     opts: &SolveOpts,
 ) -> Result<SolvePass, SolveError> {
+    let Held { pass, turned, .. } = solve_holding(entities, constraints, drag, opts, &[], false)?;
+    if turned.is_empty() || drag.is_some() || !pass.ok {
+        return Ok(pass);
+    }
+    let held = solve_holding(entities, constraints, None, opts, &turned, false)?;
+    if held.pass.ok && held.pass.conflicts.is_empty() && held.turned.is_empty() {
+        let settled = solve_holding(&held.pass.entities, constraints, None, opts, &[], false)?.pass;
+        if settled.ok && settled.conflicts.is_empty() {
+            return Ok(settled);
+        }
+    }
+    Ok(pass)
+}
+
+/// A plain pass and which ways each shape the solver knows can still move.
+pub(crate) fn solve_with_freedom(
+    entities: &[Entity],
+    constraints: &[Constraint],
+) -> Result<(SolvePass, HashMap<String, Freedom>), SolveError> {
+    let held = solve_holding(entities, constraints, None, &SolveOpts::default(), &[], true)?;
+    Ok((held.pass, held.freedom))
+}
+
+struct Held {
+    pass: SolvePass,
+    /// Rectangles that came out inside out.
+    turned: Vec<String>,
+    freedom: HashMap<String, Freedom>,
+}
+
+/// One pass with the rectangles in `sized` kept at their size.
+fn solve_holding(
+    entities: &[Entity],
+    constraints: &[Constraint],
+    drag: Option<DragReq>,
+    opts: &SolveOpts,
+    sized: &[String],
+    freedom: bool,
+) -> Result<Held, SolveError> {
     let mut k = Compiler::default();
     for e in entities {
         k.entity(e, opts.hold_axes);
@@ -667,11 +719,11 @@ pub fn compile_and_solve(
     for (i, c) in constraints.iter().enumerate() {
         k.user_constraint(i, c);
     }
-    if let Some(p) = &opts.probe {
-        k.probe(p);
-    }
     if opts.hold_sizes {
         k.hold_sizes();
+    }
+    for id in sized {
+        k.hold_rect(id);
     }
     if let Some(pin) = opts.pin {
         if let Some(p) = k.by_key.get(&coinc_key(pin.x, pin.y)).cloned() {
@@ -713,6 +765,7 @@ pub fn compile_and_solve(
         arcs: k.arcs.clone(),
         constraints: k.cons.clone(),
         drag: drag_input,
+        freedom,
     })?;
 
     let mut conflicts = r.conflicts.clone();
@@ -734,6 +787,13 @@ pub fn compile_and_solve(
     }
 
     let out: Vec<Entity> = entities.iter().map(|e| write_entity(&k, &r, e)).collect();
+    let turned = k.turned(entities, &r);
+    let freedom = if freedom {
+        let known = entities.iter().filter(|e| !matches!(e, Entity::Other { .. }));
+        known.map(|e| (e.id().to_string(), k.freedom(e.id(), &r))).collect()
+    } else {
+        HashMap::new()
+    };
 
     // planegcs reports success for a radius through zero or an inside out rim distance (p2c, c2l and nested
     // c2cdistance are unsigned). Blame the constraints and return the pre-solve geometry.
@@ -772,17 +832,13 @@ pub fn compile_and_solve(
                 conflicts.push(id);
             }
         }
-        return Ok(SolvePass {
-            entities: entities.to_vec(),
-            dof: r.dof,
-            ok: false,
-            conflicts,
-            over_defined,
-            drag_refused,
-        });
+        let entities = entities.to_vec();
+        let pass = SolvePass { entities, dof: r.dof, ok: false, conflicts, over_defined, drag_refused };
+        return Ok(Held { pass, turned, freedom });
     }
     let ok = r.ok && conflicts.len() == r.conflicts.len();
-    Ok(SolvePass { entities: out, dof: r.dof, ok, conflicts, over_defined, drag_refused })
+    let pass = SolvePass { entities: out, dof: r.dof, ok, conflicts, over_defined, drag_refused };
+    Ok(Held { pass, turned, freedom })
 }
 
 fn write_entity(k: &Compiler, r: &SolveResult, e: &Entity) -> Entity {
@@ -868,6 +924,10 @@ fn write_entity(k: &Compiler, r: &SolveResult, e: &Entity) -> Entity {
         }
         Entity::Point { id, .. } => match k.point_map.get(id).and_then(at) {
             Some(p) => Entity::Point { id: id.clone(), x: p.x, y: p.y },
+            None => e.clone(),
+        },
+        Entity::Ellipse { id, rx, ry, angle, .. } => match k.point_map.get(id).and_then(at) {
+            Some(p) => Entity::Ellipse { id: id.clone(), x: p.x, y: p.y, rx: *rx, ry: *ry, angle: *angle },
             None => e.clone(),
         },
         Entity::Projected { .. } | Entity::Other { .. } => e.clone(),

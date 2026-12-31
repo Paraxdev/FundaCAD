@@ -171,6 +171,41 @@ fn a_texture_displaces_its_face_and_only_its_face() {
     }
 }
 
+/// A plane has no spline cost, but its displacement still needs a cheap first frame. Refinement must
+/// replace that frame, and the next request may use the full mesh without another refinement.
+#[test]
+fn a_texture_previews_then_keeps_its_full_mesh() {
+    use fundacad_geom::cache::RebuildCache;
+    use fundacad_geom::mesh::{DRAFT, PASS_ERRORS};
+    use fundacad_protocol::WireBody;
+
+    if !built("FundaCAD.Texture") {
+        return;
+    }
+    let mut f = block(60.0, 60.0, 5.0);
+    f.push(json!({"id": "t", "type": "texture", "kind": "knurl", "depth": 0.4, "scale": 1.25,
+                  "faces": {"kind": "face", "by": "normal", "dir": [0, 0, 1]}}));
+    let r = build(f);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    let mut cache = RebuildCache::new(None);
+    let mut mesh = |draft: bool, expect_preview: bool| {
+        cache.draft = draft;
+        let result = cache.mesh(&r, 0.1, &Default::default(), &mut |_, _| {});
+        assert_eq!(result.fields.contains_key(DRAFT), expect_preview);
+        assert!(!result.fields.contains_key(PASS_ERRORS), "{:?}", result.fields);
+        let Some(WireBody::Full(body)) = result.bodies.into_iter().next() else {
+            panic!("a full body");
+        };
+        assert!(body.positions.chunks_exact(3).any(|p| p[2] > 5.05), "the texture still rises");
+        (body.indices.len() / 3, body.fields["etag"].clone())
+    };
+    let preview = mesh(true, true);
+    let full = mesh(false, false);
+    assert!(preview.0 * 2 < full.0, "{} preview triangles, {} full", preview.0, full.0);
+    assert_ne!(preview.1, full.1);
+    assert_eq!(mesh(true, false), full);
+}
+
 /// A cancel stops a face mid displacement, which took seconds on a knurled cylinder and held every edit after it,
 /// and the face is left flat without a pass failure.
 #[test]

@@ -41,6 +41,8 @@ fn load(grants: &[&str]) -> Result<Logic, String> {
         settings: None,
         broker: Box::new(NoDocument),
         generators: BTreeSet::new(),
+        hosts: Vec::new(),
+        ledger: Default::default(),
     };
     let mut l = Logic::load(organic_logic(), setup)?;
     l.activate("en")?;

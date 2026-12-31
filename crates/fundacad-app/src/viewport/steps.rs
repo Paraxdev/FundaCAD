@@ -3,17 +3,14 @@
 
 use glam::Vec3;
 use gpui::{Context, FocusHandle};
-use serde_json::{json, Value};
 
-use super::datums::geom::Mark;
-use super::sketch_start::Route;
 use super::views::View;
 use super::{popup_spot, PopupCommit, Viewport};
 use crate::i18n::t;
 use crate::items::geometry::{GeomKind, GeomRow};
 use crate::overlay::{self, Toast};
 use crate::selection::{Mods, Pick, PickKind};
-use crate::sketch::Plane;
+use crate::tools::Target;
 
 /// Within about 2.5 degrees, as FundaCAD 1's standardViewOf.
 const STANDARD_COS: f32 = 0.999;
@@ -91,27 +88,33 @@ impl Viewport {
         }
     }
 
+    /// `pick` as the armed field takes it.
+    pub(super) fn arm_takes(&self, arm: Target, pick: Pick) -> Option<Pick> {
+        let kind = pick.kind();
+        let takes = match arm.kind {
+            PickKind::Edge => kind == PickKind::Edge || kind == PickKind::Face && arm.field == "axisRef",
+            PickKind::Face => kind == PickKind::Face || kind == PickKind::Plane && self.arm_takes_plane(),
+            PickKind::Plane => matches!(kind, PickKind::Face | PickKind::Plane),
+            PickKind::Point => kind == PickKind::Face,
+            PickKind::Body => return pick.body().map(|b| Pick::Body { body: b.to_string() }),
+            PickKind::Area | PickKind::Sketch => false,
+        };
+        takes.then_some(pick)
+    }
+
     /// Enter on a lit row, `add` for Space: what waits for a pick gets it, a plane starts a sketch, the rest is
     /// selected.
     pub fn take_step(&mut self, pick: Pick, add: bool, cx: &mut Context<Self>) {
         if let Some(arm) = self.arm() {
-            let face = matches!(pick, Pick::Face { .. });
-            let plane = matches!(pick, Pick::Plane { .. });
-            let pick = match arm.kind {
-                PickKind::Edge if face && arm.field != "axisRef" => None,
-                PickKind::Edge if plane => None,
-                PickKind::Face if plane && !self.arm_takes_plane() => None,
-                PickKind::Face | PickKind::Plane if !face && !plane => None,
-                PickKind::Point if !face => None,
-                PickKind::Body => pick.body().map(|b| Pick::Body { body: b.to_string() }),
-                PickKind::Area | PickKind::Sketch => None,
-                _ => Some(pick),
-            };
-            let Some(pick) = pick else {
+            let Some(pick) = self.arm_takes(arm, pick) else {
                 let words = self.prompt().unwrap_or_else(|| t("geometry.commands.pickWaiting"));
                 return overlay::toast(cx, Toast::info(words));
             };
+            let path = !add && self.picks_path();
             self.pick_target(pick, true, cx);
+            if path && self.holds_targets() {
+                self.set_arm(None, cx);
+            }
             if arm == crate::tools::build::UP_TO && self.arm().is_none() {
                 cx.emit(PopupCommit);
             }
@@ -129,45 +132,17 @@ impl Viewport {
             return;
         }
         if self.picking_plane() {
-            let spec = match &pick {
-                Pick::Plane { id } => self.plane_spec(id),
-                _ => {
-                    self.set_selection(vec![pick], cx);
-                    match self.sketch_route() {
-                        Route::Selected(spec) => Some(spec),
-                        _ => None,
-                    }
-                }
-            };
-            let Some(spec) = spec else {
-                self.clear_selection(cx);
-                return overlay::toast(cx, Toast::info(t("geometry.commands.pickWaiting")));
-            };
-            self.clear_selection(cx);
-            return self.new_sketch(spec, cx);
+            self.sketch_take_row(Some(&pick), cx);
+            return;
         }
-        let plane = match &pick {
-            Pick::Plane { id } if !add => self.plane_spec(id),
-            _ => None,
-        };
-        if let Some(spec) = plane {
+        let plane = matches!(pick, Pick::Plane { .. }) && !add;
+        if let Some(spec) = plane.then(|| self.pick_spec(&pick)).flatten() {
             self.clear_selection(cx);
             return self.new_sketch(spec, cx);
         }
         let mut next = self.selection().clone();
         next.click(Some(pick), Mods { ctrl: add, ..Mods::default() });
         self.set_selection(next.picks, cx);
-    }
-
-    /// What a sketch on plane `id` stores, as a press on the plane does.
-    fn plane_spec(&self, id: &str) -> Option<Value> {
-        if Plane::named(id).is_some() {
-            return Some(json!(id));
-        }
-        self.datum_marks().iter().find_map(|m| match m {
-            Mark::Plane { id: q, plane } if q == id => Some(plane.spec()),
-            _ => None,
-        })
     }
 
     pub fn standard_view(&self) -> Option<&'static str> {

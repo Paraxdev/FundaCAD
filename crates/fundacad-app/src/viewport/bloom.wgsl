@@ -93,7 +93,7 @@ fn fs_compose(in: Quad) -> @location(0) vec4<f32> {
   let encoded = p.head.z > 0.5;
   var y = shown.rgb;
   if (encoded) {
-    y = pow(y, vec3<f32>(2.2));
+    y = from_srgb(y);
   }
   let glow = (factor(1.0) * textureSampleLevel(mip0, smp, in.uv, 0.0).rgb
     + factor(0.8) * textureSampleLevel(mip1, smp, in.uv, 0.0).rgb
@@ -105,7 +105,7 @@ fn fs_compose(in: Quad) -> @location(0) vec4<f32> {
   let x = untone(y);
   var out = y + tone(x + glow) - tone(x);
   if (encoded) {
-    out = pow(clamp(out, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
+    out = to_srgb(out);
   }
   return vec4<f32>(out, shown.a);
 }

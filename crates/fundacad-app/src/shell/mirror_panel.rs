@@ -5,15 +5,18 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::mirror_card::button;
+use super::pick_list::finger;
 use super::Shell;
 use crate::i18n::{self, tr};
 use crate::motion::{hover_wash, pop_in, tinted, Paint, Wash};
-use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, S_0, S_1, S_2, S_3, W_SEMIBOLD};
-use crate::ui::{chip, clear_button, remove_button, text};
+use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_MICRO, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
+use crate::ui::{chip, clear_button, compact, remove_button, text};
 use crate::viewport::mirror::{MirrorView, BASE_PLANES};
 
 impl Shell {
     pub(super) fn mirror_panel(&self, t: &Theme, m: MirrorView, cx: &mut Context<Self>) -> AnyElement {
+        let folded = super::tool_float::folded();
+        let refused = self.viewport.read(cx).tool_refusal().map(|why| super::inspector::note_line(t, why, false));
         let count = tr!("mirror.count", n = m.objects.len(), what = "body");
         let head = div()
             .flex()
@@ -32,7 +35,7 @@ impl Shell {
             let el = text(t, 11.)
                 .id(id.clone())
                 .px(px(S_2))
-                .py(px(3.))
+                .map(|d| if compact::on() { finger(d) } else { d.py(px(3.)) })
                 .border_1()
                 .rounded(px(FLOAT_CHIP_RADIUS))
                 .squircle()
@@ -73,21 +76,34 @@ impl Shell {
                 },
             )));
         let hint = text(t, 10.).text_color(t.text_mute).child(i18n::t("mirror.panelHint"));
+        let keyed = !crate::ui::for_fingers(cx);
+        let rows = div()
+            .id("mirror3d-rows")
+            .flex()
+            .flex_col()
+            .gap(px(S_2))
+            .min_h_0()
+            .mx(px(-S_2))
+            .px(px(S_2))
+            .overflow_y_scroll()
+            .child(objects)
+            .child(plane)
+            .child(planes);
         let card = chip(t)
             .id("mirror3d-card")
-            .w(px(super::items::WIDTH))
-            .flex_none()
+            .debug_selector(|| "mirror-card".into())
+            .w(px(compact::card_w(super::items::WIDTH)))
+            .map(super::sheets::squeezed)
             .p(px(S_3))
             .flex()
             .flex_col()
             .gap(px(S_2))
             .occlude()
-            .child(head)
-            .child(objects)
-            .child(plane)
-            .child(planes)
-            .child(actions)
-            .child(hint);
+            .child(self.tool_header(t, head))
+            .when(!folded, |d| d.child(rows))
+            .children(refused)
+            .when(!compact::on(), |d| d.child(actions))
+            .when(!folded && keyed, |d| d.child(hint));
         pop_in("mirror3d-card-in", card).into_any_element()
     }
 
@@ -114,7 +130,7 @@ impl Shell {
         let clear = text(t, FS_MICRO)
             .id(clear_id.clone())
             .px(px(S_2))
-            .py(px(S_0))
+            .map(finger)
             .rounded(px(FLOAT_CHIP_RADIUS))
             .squircle()
             .border_1()
@@ -145,7 +161,7 @@ impl Shell {
             let remove_id = ElementId::Name(format!("mirror3d-remove:{key}:{i}").into());
             let remove = div()
                 .id(remove_id.clone())
-                .size(px(20.))
+                .size(px(compact::press(20.)))
                 .flex_none()
                 .flex()
                 .items_center()

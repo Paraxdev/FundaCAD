@@ -8,28 +8,34 @@ pub mod capture;
 mod capture_tests;
 #[cfg(test)]
 mod retry_tests;
+pub(super) mod screenshot;
 #[cfg(test)]
 #[path = "popover_tests.rs"]
 mod tests;
 pub mod units;
 pub(super) mod widgets;
 
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::*;
 
+use super::render_dock::{slider, slider_frac, slider_value};
+use super::sheets::{Sheet, Sheets};
 use super::Shell;
 use crate::commands::{self, register, Group};
 use crate::i18n::{tr, Label};
 use crate::motion::{self, mix};
 use crate::selection::Filter;
 use crate::theme::{
-    inner_radius, Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_GAP, FLOAT_RADIUS, FS_MICRO, MONO_FONT, S_1, S_2, W_SEMIBOLD,
+    inner_radius, Rgb, Theme, FLOAT_CHIP_RADIUS, FLOAT_GAP, FLOAT_RADIUS, FS_MICRO, FS_SMALL, MONO_FONT, S_1, S_2,
+    W_SEMIBOLD,
 };
+use crate::ui::controls::Segmented;
 use crate::ui::tokens::{BORDER, GROUP_PAD};
-use crate::ui::{float_group, icon};
+use crate::ui::{compact, float_group, icon, text};
 use crate::viewport::inspecting::Card;
-use crate::viewport::{Display, Matcap, OverlayKind, Projection, ViewMode, Viewport};
+use crate::viewport::{Display, Matcap, OverlayKind, Projection, StripeDirection, Stripes, ViewMode, Viewport};
 use units::Unit;
 use widgets::{choice, note, popover, rule, section, swatch, toggle, wide};
 
@@ -39,6 +45,7 @@ pub(super) enum Pop {
     Grid,
     Views,
     Display,
+    Screenshot,
 }
 
 impl Pop {
@@ -48,6 +55,7 @@ impl Pop {
             Pop::Grid => "grid",
             Pop::Views => "views",
             Pop::Display => "display",
+            Pop::Screenshot => "screenshot",
         }
     }
 }
@@ -60,7 +68,12 @@ pub(super) struct State {
     closed: Option<(Pop, Instant)>,
     pub(super) history_hidden: bool,
     pub(super) items_hidden: bool,
+    /// In a stage too narrow for both cards, the one open there and whether that was in a sketch. What was left open
+    /// in a wide one stays as it is.
+    drawer: Option<(Option<Sheet>, bool)>,
     saving: std::rc::Rc<std::cell::Cell<bool>>,
+    shot: screenshot::State,
+    pub(super) sheets: Sheets,
 }
 
 const ITEMS_KEY: &str = "shell.items";
@@ -73,14 +86,82 @@ impl State {
         Self { items_hidden: hidden(ITEMS_KEY), history_hidden: hidden(HISTORY_KEY), ..Self::default() }
     }
 
+    pub(super) fn items_shown(&self) -> bool {
+        if compact::on() {
+            return self.sheets.open == Some(Sheet::Items);
+        }
+        if let Some((open, _)) = self.drawer {
+            return open == Some(Sheet::Items);
+        }
+        !self.items_hidden
+    }
+
+    pub(super) fn history_shown(&self) -> bool {
+        if compact::on() {
+            return self.sheets.open == Some(Sheet::Side);
+        }
+        if let Some((open, _)) = self.drawer {
+            return open == Some(Sheet::Side);
+        }
+        !self.history_hidden
+    }
+
+    pub(super) fn show_items(&mut self) {
+        if compact::on() {
+            self.sheets.open = Some(Sheet::Items);
+        } else if let Some((open, _)) = &mut self.drawer {
+            *open = Some(Sheet::Items);
+        } else {
+            self.items_hidden = false;
+        }
+    }
+
+    /// True where one card at a time is open and the choice is not kept.
+    fn flip(&mut self, sheet: Sheet) -> bool {
+        let open = match &mut self.drawer {
+            _ if compact::on() => &mut self.sheets.open,
+            Some((open, _)) => open,
+            None => return false,
+        };
+        *open = (*open != Some(sheet)).then_some(sheet);
+        true
+    }
+
+    /// Items and History open one at a time while `narrow`. Both start closed there, and again as a sketch begins or
+    /// ends, as an open card would hide what it brings.
+    pub(super) fn fold(&mut self, narrow: bool, sketch: bool) {
+        if !narrow {
+            self.drawer = None;
+        } else if self.drawer.is_none_or(|(_, was)| was != sketch) {
+            self.drawer = Some((None, sketch));
+        }
+    }
+
     pub(super) fn toggle_items(&mut self) {
+        if self.flip(Sheet::Items) {
+            return;
+        }
         self.items_hidden = !self.items_hidden;
         crate::settings::write(ITEMS_KEY, &!self.items_hidden);
     }
 
     pub(super) fn toggle_history(&mut self) {
+        if self.flip(Sheet::Side) {
+            return;
+        }
         self.history_hidden = !self.history_hidden;
         crate::settings::write(HISTORY_KEY, &!self.history_hidden);
+    }
+
+    /// Whether the Items and the History card are left open, on a phone too, where they are sheets.
+    pub(super) fn cards_shown(&self) -> (bool, bool) {
+        (!self.items_hidden, !self.history_hidden)
+    }
+
+    pub(super) fn show_cards(&mut self, items: bool, history: bool) {
+        (self.items_hidden, self.history_hidden) = (!items, !history);
+        crate::settings::write(ITEMS_KEY, &items);
+        crate::settings::write(HISTORY_KEY, &history);
     }
 
     /// What a click on `pop`'s button does to the open popover.
@@ -112,13 +193,13 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     let edits: [(&'static str, &'static str, fn(&mut Display)); 9] = [
         ("persp", "command.persp", |d| d.projection = d.projection.next()),
         ("toggle-xray", "viewControls.display.xray", |d| d.xray = !d.xray),
-        ("viewmode-matcap", "command.viewmodeMatcap", |d| d.view_mode = ViewMode::Matcap),
-        ("viewmode-realtime", "command.viewmodeRealtime", |d| d.view_mode = ViewMode::Realtime),
-        ("viewmode-pathtraced", "command.viewmodePathtraced", |d| d.view_mode = ViewMode::Pathtraced.chosen()),
+        ("viewmode-matcap", "command.viewmodeMatcap", |d| d.pick(ViewMode::Matcap)),
+        ("viewmode-realtime", "command.viewmodeRealtime", |d| d.pick(ViewMode::Realtime)),
+        ("viewmode-pathtraced", "command.viewmodePathtraced", |d| d.pick(ViewMode::Pathtraced.chosen())),
         ("toggle-wireframe", "viewControls.display.wireframe", |d| d.wireframe = !d.wireframe),
         ("clean-view", "viewControls.overlays.clean", |d| d.overlays.on = !d.overlays.on),
-        ("viewmode-cycle", "command.viewmodeCycle", |d| d.view_mode = d.view_mode.cycle(false)),
-        ("viewmode-cycle-back", "shortcuts.action.viewmodeBack", |d| d.view_mode = d.view_mode.cycle(true)),
+        ("viewmode-cycle", "command.viewmodeCycle", |d| d.pick(d.view_mode.cycle(false))),
+        ("viewmode-cycle-back", "shortcuts.action.viewmodeBack", |d| d.pick(d.view_mode.cycle(true))),
     ];
     for (id, label, edit) in edits {
         let v = viewport.clone();
@@ -140,7 +221,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
             v.update(cx, |v, cx| {
                 edit_display(v, edit, cx);
                 // FundaCAD 1's face colour analyses take turns: body colours leave the overhang one.
-                if v.display().body_colors && v.inspecting().card == Some(Card::Overhang) {
+                if v.display().body_colors && matches!(v.inspecting().card, Some(Card::Overhang | Card::Draft)) {
                     v.open_card(None, cx);
                 }
             })
@@ -151,6 +232,28 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         v.update(cx, |v, cx| {
             edit_display(v, |d| d.overlays.set(OverlayKind::References, !d.overlays.kind(OverlayKind::References)), cx)
         })
+    });
+}
+
+/// Screenshot options has no key of its own, the command opens the options a held Screenshot button does.
+pub(super) fn install_options(shell: WeakEntity<Shell>, cx: &mut App) {
+    let label = Label::Key("viewControls.screenshot.options");
+    register(cx, "screenshot-options", label, Group::View, move |_, cx| {
+        let _ = shell.update(cx, |s, cx| {
+            s.view_ctl.toggle(Pop::Screenshot, Instant::now());
+            cx.notify();
+        });
+    });
+}
+
+#[cfg(feature = "shot")]
+/// A shot run's `display-popover` step opens the Display popover, the shot steps have no click.
+pub(super) fn install_shot(shell: WeakEntity<Shell>, cx: &mut App) {
+    register(cx, "display-popover", Label::Key("viewControls.display.title"), Group::View, move |_, cx| {
+        let _ = shell.update(cx, |s, cx| {
+            s.view_ctl.toggle(Pop::Display, Instant::now());
+            cx.notify();
+        });
     });
 }
 
@@ -166,7 +269,7 @@ impl Shell {
     }
 
     fn choose_mode(&mut self, m: ViewMode, cx: &mut Context<Self>) {
-        self.display(cx, |d| d.view_mode = m.chosen());
+        self.display(cx, |d| d.pick(m.chosen()));
         cx.notify();
     }
 
@@ -230,7 +333,8 @@ impl Shell {
         )
     }
 
-    pub(super) fn view_controls(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+    pub(super) fn view_controls(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
+        let room = window.viewport_size().height - px(S_2) * 2.;
         let vp = self.viewport.read(cx);
         let unit = units::unit();
         let grid_label = units::fmt_length(vp.grid_step_mm(), unit);
@@ -240,7 +344,7 @@ impl Shell {
         let (raised, wash, dim, hot) = (t.raised, t.accent_wash, t.text_dim, t.accent_hot);
         let grid_el = div()
             .id("grid")
-            .h(px(32.))
+            .h(px(compact::press(32.)))
             .flex()
             .items_center()
             .justify_center()
@@ -266,7 +370,7 @@ impl Shell {
             div()
                 .relative()
                 .child(button)
-                .children(body.map(|rows| popover(t, pop.key(), Self::close_pop(me.clone()), rows)))
+                .children(body.map(|rows| popover(t, pop.key(), room, Self::close_pop(me.clone()), rows)))
         };
         let open = |p: Pop| self.view_ctl.is_open(p);
         let snap = anchored(
@@ -285,47 +389,65 @@ impl Shell {
             Pop::Display,
             open(Pop::Display).then(|| self.display_rows(t, cx)),
         );
+        let shot = anchored(
+            self.screenshot_button(t, cx).into_any_element(),
+            Pop::Screenshot,
+            open(Pop::Screenshot).then(|| self.screenshot_rows(t, window, cx)),
+        );
         let reset = column_button(t, "view-reset", format!("{} (Shift+Home)", tr!("viewControls.resetCamera")), false)
             .on_click(|_, window, cx| commands::run("reset-camera", window, cx));
 
+        let paused = self.viewport.read(cx).trace_paused();
         let modes = ViewMode::ALL.map(|m| match m.block() {
             Some(why) if m.can_retry() => column_button(t, m.icon(), why, false)
                 .on_click(cx.listener(move |this, _, _, cx| this.choose_mode(m, cx))),
             Some(why) => blocked_button(t, m.icon(), SharedString::from(why)),
-            None => column_button(t, m.icon(), m.label(), mode == m)
+            None => column_button(t, m.icon(), mode_tip(m, paused.as_deref()), mode == m)
                 .on_click(cx.listener(move |this, _, _, cx| this.choose_mode(m, cx))),
         });
         let sketching = self.viewport.read(cx).sketching();
-        let history_on = !self.view_ctl.history_hidden;
+        let narrow = self.view_ctl.drawer.is_some();
+        let history_on = self.view_ctl.history_shown();
         let history_tip = tr!(if sketching { "viewControls.sketchOptions" } else { "viewControls.history" });
+        // The compact shell scrolls them all in one card.
+        let phone = compact::on();
+        let group = || if phone { div().flex().flex_col().gap(px(2.)) } else { float_group(t) };
+        let line = || phone.then(|| div().flex_none().mx(px(S_2)).h(px(1.)).bg(t.line));
+        let history = (!phone).then(|| {
+            column_button(t, "history", history_tip, history_on).on_click(cx.listener(|this, _, _, cx| {
+                this.view_ctl.toggle_history();
+                cx.notify();
+            }))
+        });
+        let items = column_button(t, "items", tr!("viewControls.items"), self.view_ctl.items_shown())
+            .debug_selector(|| "switch-items".into())
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.view_ctl.toggle_items();
+                cx.notify();
+            }));
+        let (switches, history) = if narrow { (history, None) } else { (None, history) };
         div()
             .flex()
             .flex_col()
-            .gap(px(FLOAT_GAP))
-            .child(float_group(t).child(snap).child(grid).child(views).child(reset))
-            .child(float_group(t).children(modes))
+            .gap(px(if phone { S_1 } else { FLOAT_GAP }))
+            .children(switches.map(|h| group().child(items).child(h)))
+            .child(group().child(snap).child(grid).child(views).child(reset))
+            .children(line())
+            .child(group().children(modes))
+            .children(line())
             .child(
-                float_group(t)
+                group()
                     .child(display)
-                    .child(
-                        column_button(t, "camera", tr!("viewControls.screenshot"), self.view_ctl.saving.get())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                capture::screenshot(&this.viewport, this.view_ctl.saving.clone(), window, cx)
-                            })),
-                    )
+                    .child(shot)
                     .child(
                         column_button(t, "versions", tr!("viewControls.versions"), false)
                             .on_click(|_, _, cx| capture::versions(cx)),
                     )
-                    .child(column_button(t, "history", history_tip, history_on).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.view_ctl.toggle_history();
-                            cx.notify();
-                        },
-                    ))),
+                    .children(history),
             )
+            .children(line())
             .child(
-                float_group(t).child(
+                group().child(
                     column_button(t, "bug", tr!("viewControls.report"), false)
                         .on_click(|_, window, cx| commands::run("report-problem", window, cx)),
                 ),
@@ -440,12 +562,14 @@ impl Shell {
 
     fn display_rows(&self, t: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let d = self.viewport.read(cx).display().clone();
+        let paused = self.viewport.read(cx).trace_paused();
         let mut rows = vec![section(t, &tr!("viewControls.display.shading"))];
         rows.extend(ViewMode::ALL.map(|m| {
             let block = m.block();
             let (glyph, on) = (Some(m.icon()), m == d.view_mode);
             let free = block.is_none() || m.can_retry();
-            let el = choice(t, m.icon(), glyph, &m.label(), block.as_deref(), on, free);
+            let hint = block.as_deref().or(paused.as_deref().filter(|_| m == ViewMode::Pathtraced));
+            let el = choice(t, m.icon(), glyph, &m.label(), hint, on, free);
             #[cfg(test)]
             let el = el.debug_selector(|| format!("mode-{}-{}", m.icon(), if free { "free" } else { "blocked" }));
             if free {
@@ -523,21 +647,63 @@ impl Shell {
         );
         rows.push(rule(t));
         rows.push(section(t, &tr!("viewControls.analysis")));
-        let overhang = self.viewport.read(cx).inspecting().card == Some(Card::Overhang);
-        rows.extend(
-            [
-                ("zebra", d.zebra, "zebra"),
-                ("curvature", d.combs, "curvature"),
-                ("overhang", overhang, "draft-analysis"),
-                ("colors", d.body_colors, "component-colors"),
-            ]
-            .map(|(id, on, command)| {
-                toggle(t, id, tr!(&format!("viewControls.analysis.{id}")), on, true)
-                    .on_click(move |_, window, cx| commands::run(command, window, cx))
-                    .into_any_element()
-            }),
-        );
+        let card = self.viewport.read(cx).inspecting().card;
+        let analysis = |id: &'static str, on: bool, command: &'static str| {
+            toggle(t, id, tr!(&format!("viewControls.analysis.{id}")), on, true)
+                .on_click(move |_, window, cx| commands::run(command, window, cx))
+                .into_any_element()
+        };
+        rows.push(analysis("zebra", d.zebra, "zebra"));
+        if d.zebra {
+            rows.push(self.stripe_options(t, d.stripes));
+        }
+        rows.push(analysis("curvature", d.combs, "curvature"));
+        rows.push(analysis("overhang", card == Some(Card::Overhang), "draft-analysis"));
+        rows.push(analysis("draft", card == Some(Card::Draft), "draft-check"));
+        rows.push(analysis("colors", d.body_colors, "component-colors"));
         rows
+    }
+
+    fn stripe_options(&self, t: &Theme, stripes: Stripes) -> AnyElement {
+        let vp = self.viewport.clone();
+        let direction = StripeDirection::ALL
+            .iter()
+            .fold(Segmented::new("zebra-direction", stripes.direction.id()), |s, d| s.option(d.id(), d.label()))
+            .full_width()
+            .on_change(move |id, _, cx| {
+                let Some(to) = StripeDirection::ALL.into_iter().find(|d| d.id() == id.as_ref()) else { return };
+                vp.update(cx, |v, cx| edit_display(v, |d| d.stripes.direction = to, cx));
+            });
+        let (min, max) = (f32::from(Stripes::MIN_WIDTH), f32::from(Stripes::MAX_WIDTH));
+        let vp = self.viewport.clone();
+        let set = Rc::new(move |f: f32, cx: &mut App| {
+            let width = slider_value(min, max, 1., f) as u8;
+            vp.update(cx, |v, cx| edit_display(v, |d| d.stripes.width = width, cx));
+        });
+        let words = || text(t, FS_SMALL).text_color(t.text_dim).flex().justify_between();
+        let width = words().child(tr!("viewControls.zebra.width")).child(stripes.width.to_string());
+        let frac = slider_frac(min, max, f32::from(stripes.width));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(S_1))
+            .px(px(S_2))
+            .py(px(S_1))
+            .child(words().child(tr!("viewControls.zebra.direction")))
+            .child(direction)
+            .child(width)
+            .child(slider(t, "zebra-width", frac, Some(set)))
+            .into_any_element()
+    }
+}
+
+/// FundaCAD 1's tooltip of a view mode, with why Path traced stands still.
+fn mode_tip(m: ViewMode, paused: Option<&str>) -> String {
+    match paused {
+        Some(paused) if m == ViewMode::Pathtraced => {
+            tr!("viewControls.mode.tipPaused", mode = m.label(), paused = paused)
+        }
+        _ => m.label(),
     }
 }
 
@@ -547,7 +713,7 @@ fn column_button(t: &Theme, glyph: &'static str, tip: impl Into<SharedString>, o
     let (hover, text_hover, dim, hot, wash) = (t.raised, t.text, t.text_dim, t.accent_hot, t.accent_wash);
     let el = div()
         .id(glyph)
-        .size(px(40.))
+        .size(px(compact::press(40.)))
         .flex()
         .items_center()
         .justify_center()
@@ -557,7 +723,7 @@ fn column_button(t: &Theme, glyph: &'static str, tip: impl Into<SharedString>, o
         let lift = m.hover * (1. - m.on);
         d.bg(mix(mix(Rgb::TRANSPARENT, hover, lift), wash, m.on)).child(icon(
             glyph,
-            18.,
+            crate::ui::icon_button::ICON,
             mix(mix(dim, text_hover, lift), hot, m.on),
         ))
     })
@@ -569,12 +735,12 @@ fn column_button(t: &Theme, glyph: &'static str, tip: impl Into<SharedString>, o
 fn blocked_button(t: &Theme, glyph: &'static str, why: SharedString) -> Stateful<Div> {
     div()
         .id(SharedString::from(format!("vc-{glyph}")))
-        .size(px(40.))
+        .size(px(compact::press(40.)))
         .flex()
         .items_center()
         .justify_center()
         .opacity(0.45)
-        .child(icon(glyph, 18., t.text_dim))
+        .child(icon(glyph, crate::ui::icon_button::ICON, t.text_dim))
         .tooltip(crate::ui::tooltip::text(why))
 }
 
@@ -589,7 +755,7 @@ fn choice_icon(t: &Theme, id: &'static str, glyph: &'static str, label: &str) ->
         .rounded(px(FLOAT_CHIP_RADIUS))
         .squircle()
         .cursor_pointer()
-        .child(icon(glyph, 18., t.text_dim))
+        .child(icon(glyph, crate::ui::tokens::ROW_ICON, t.text_dim))
         .child(label.to_string());
     motion::hover_bg(id, el, Rgb::TRANSPARENT, t.hover_wash)
 }

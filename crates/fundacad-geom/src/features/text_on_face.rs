@@ -1,7 +1,8 @@
-//! Text on a face, embossed or engraved. Glyphs go into the face's (u, v) through an isometry of its surface, so
-//! letters keep their size on a round face, and the face is found again every build so the text follows edits.
+//! Text or sketch areas on a face, embossed or engraved. Mapping into the
+//! face's (u, v) through an isometry keeps sizes on a round face. Resolving
+//! the face and the original outlines on each build follows edits.
 
-use fundacad_core::schema::{Operation, TextOnFace};
+use fundacad_core::schema::{Emboss, Operation, TextOnFace, Vec3};
 use glam::{DVec2, DVec3};
 use opencascade::primitives::Shape;
 use opencascade_sys::sketch_ops as ffi;
@@ -29,15 +30,15 @@ fn v3(a: &[f64]) -> DVec3 {
     DVec3::new(a[0], a[1], a[2])
 }
 
-fn pick_body(ctx: &Ctx, f: &TextOnFace, sel: &Value) -> FResult<usize> {
-    let named = f.body.as_deref().or_else(|| sel.get("body").and_then(Value::as_str)).filter(|b| !b.is_empty());
+fn pick_body(ctx: &Ctx, body: Option<&str>, point: Option<&Vec3>, sel: &Value, label: &str) -> FResult<usize> {
+    let named = body.or_else(|| sel.get("body").and_then(Value::as_str)).filter(|b| !b.is_empty());
     if let Some(bid) = named {
-        return ctx.find_body(bid).ok_or_else(|| missing_ref("Text on face: the body it sits on no longer exists"));
+        return ctx.find_body(bid).ok_or_else(|| missing_ref(format!("{label}: the body it sits on no longer exists")));
     }
     if ctx.bodies.is_empty() {
-        return Err(bad("Text on face needs an existing body"));
+        return Err(bad(format!("{label} needs an existing body")));
     }
-    let Some(p) = f.point.as_ref().map(|p| [p[0].get(), p[1].get(), p[2].get()]) else {
+    let Some(p) = point.map(|p| [p[0].get(), p[1].get(), p[2].get()]) else {
         return Ok(ctx.bodies.len() - 1);
     };
     let mut best = (f64::INFINITY, ctx.bodies.len() - 1);
@@ -92,7 +93,7 @@ struct Map {
     f: Box<dyn Fn(DVec2) -> DVec2>,
 }
 
-fn surface_map(s: &Surface) -> FResult<Map> {
+fn surface_map(s: &Surface, label: &str) -> FResult<Map> {
     let n = s.outward();
     let world_up = if n.z.abs() > 0.9 { DVec3::Y } else { DVec3::Z };
     let uv0 = s.uv;
@@ -129,10 +130,10 @@ fn surface_map(s: &Surface) -> FResult<Map> {
             }),
         });
     }
-    Err(bad("Text on face: the face must be flat, a cylinder or a cone"))
+    Err(bad(format!("{label}: the face must be flat, a cylinder or a cone")))
 }
 
-fn bezier(s: P, seg: &Seg, t: f64) -> DVec2 {
+pub(super) fn bezier(s: P, seg: &Seg, t: f64) -> DVec2 {
     let (a, m) = (DVec2::from(s), 1.0 - t);
     match *seg {
         Seg::Line(e) => a * m + DVec2::from(e) * t,
@@ -220,15 +221,7 @@ fn seg_end(s: &Seg) -> P {
     }
 }
 
-pub fn handle(ctx: &mut Ctx, f: &TextOnFace) -> FResult {
-    let sel = serde_json::to_value(&f.face).map_err(|_| Fail::Internal("TypeError".into()))?;
-    let body = ctx.editable(pick_body(ctx, f, &sel)?, "Text on face")?;
-    let shape = ctx.bodies[body].shape().clone();
-    let face =
-        Resolver::new(Some(&mut ctx.diagnostics), Some(&f.id)).faces(&shape, &sel)?.into_iter().next().ok_or_else(
-            || missing_ref("Text on face: the face it sits on is no longer in the model, re-pick the face"),
-        )?;
-
+fn letters(ctx: &Ctx, f: &TextOnFace, angle: f64) -> FResult<Vec<Glyph>> {
     if f.text.trim().is_empty() {
         return Err(bad("Text on face: the text is empty"));
     }
@@ -236,27 +229,6 @@ pub fn handle(ctx: &mut Ctx, f: &TextOnFace) -> FResult {
     if !(height > 0.0) {
         return Err(bad("Text on face: the height must be greater than 0"));
     }
-    let depth = ctx.val(&f.depth)?;
-    if !(depth > 0.0) {
-        return Err(bad("Text on face: the depth must be greater than 0"));
-    }
-    let cut = match &f.operation {
-        None | Some(Operation::Join) => false,
-        Some(Operation::Cut) => true,
-        Some(other) => {
-            return Err(bad(format!("Text on face: the operation must be join or cut, not {}", other.as_str())))
-        }
-    };
-    let angle = ctx.val_or(f.angle.as_ref(), 0.0)?;
-
-    let query = match (&f.at, &f.point) {
-        (Some(at), _) => [0.0, 0.0, 0.0, ctx.val(&at[0])?, ctx.val(&at[1])?, 1.0],
-        (None, Some(p)) => [p[0].get(), p[1].get(), p[2].get(), 0.0, 0.0, 0.0],
-        (None, None) => [0.0, 0.0, 0.0, 0.5, 0.5, 1.0],
-    };
-    let surf = Surface::at(&face, query).ok_or_else(|| bad("Text on face: the anchor point is not on the face"))?;
-    let map = surface_map(&surf)?;
-
     let spec = TextSpec {
         text: f.text.clone(),
         size: height,
@@ -277,24 +249,93 @@ pub fn handle(ctx: &mut Ctx, f: &TextOnFace) -> FResult {
     if glyphs.is_empty() {
         return Err(bad("Text on face: no installed font could draw the text"));
     }
+    Ok(glyphs)
+}
+
+enum Source<'a> {
+    Text(&'a TextOnFace),
+    Sketch(&'a Emboss),
+}
+
+pub fn handle(ctx: &mut Ctx, f: &TextOnFace) -> FResult {
+    apply(ctx, Source::Text(f))?;
+    if let Some((code, line)) = text::fonts::library().missing(f.font.as_deref()) {
+        ctx.advise(&f.id, code, line);
+    }
+    Ok(())
+}
+
+pub fn emboss(ctx: &mut Ctx, f: &Emboss) -> FResult {
+    apply(ctx, Source::Sketch(f))
+}
+
+fn apply(ctx: &mut Ctx, source: Source<'_>) -> FResult {
+    let (label, id, selector, body, point, at, operation, depth, angle) = match source {
+        Source::Text(f) => ("Text on face", &f.id, &f.face, &f.body, &f.point, &f.at, &f.operation, &f.depth, &f.angle),
+        Source::Sketch(f) => ("Emboss", &f.id, &f.face, &f.body, &f.point, &f.at, &f.operation, &f.depth, &f.angle),
+    };
+    let sketch = matches!(source, Source::Sketch(_));
+    let sel = serde_json::to_value(selector).map_err(|_| Fail::Internal("TypeError".into()))?;
+    let body = ctx.editable(pick_body(ctx, body.as_deref(), point.as_ref(), &sel, label)?, label)?;
+    let shape = ctx.bodies[body].shape().clone();
+    let face = Resolver::new(Some(&mut ctx.diagnostics), Some(id)).faces(&shape, &sel)?.into_iter().next().ok_or_else(
+        || missing_ref(format!("{label}: the face it sits on is no longer in the model, re-pick the face")),
+    )?;
+
+    let depth = ctx.val(depth)?;
+    if !(depth > 0.0) {
+        return Err(bad(format!("{label}: the depth must be greater than 0")));
+    }
+    let cut = match operation {
+        None | Some(Operation::Join) => false,
+        Some(Operation::Cut) => true,
+        Some(other) => return Err(bad(format!("{label}: the operation must be join or cut, not {}", other.as_str()))),
+    };
+    let angle = ctx.val_or(angle.as_ref(), 0.0)?;
+    let query = match (at, point) {
+        (Some(at), _) => [0.0, 0.0, 0.0, ctx.val(&at[0])?, ctx.val(&at[1])?, 1.0],
+        (None, Some(p)) => [p[0].get(), p[1].get(), p[2].get(), 0.0, 0.0, 0.0],
+        (None, None) => [0.0, 0.0, 0.0, 0.5, 0.5, 1.0],
+    };
+    let surf = Surface::at(&face, query).ok_or_else(|| bad(format!("{label}: the anchor point is not on the face")))?;
+    let map = surface_map(&surf, label)?;
+    let (glyphs, span) = match source {
+        Source::Text(f) => (letters(ctx, f, angle)?, None),
+        Source::Sketch(f) => {
+            let (glyphs, span) = super::emboss::glyphs(ctx, f, angle)?;
+            (glyphs, Some(span))
+        }
+    };
 
     if surf.kind != PLANE {
         let r = surf.du.length();
-        let xs = glyphs
-            .iter()
-            .flat_map(|g| &g.contours)
-            .flat_map(|c| std::iter::once(c.start).chain(c.segs.iter().map(seg_end)));
-        let (lo, hi) = xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
-        if hi - lo > 0.98 * std::f64::consts::TAU * r {
+        let width = span.unwrap_or_else(|| {
+            let xs = glyphs
+                .iter()
+                .flat_map(|g| &g.contours)
+                .flat_map(|c| std::iter::once(c.start).chain(c.segs.iter().map(seg_end)));
+            let (lo, hi) = xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
+            hi - lo
+        });
+        if width > 0.98 * std::f64::consts::TAU * r {
+            if sketch {
+                return Err(bad(format!(
+                    "Emboss: the selected sketch is {:.1} mm wide and would wrap all the way around this {:.1} mm face. Reduce the scale or rotate the sketch",
+                    width, std::f64::consts::TAU * r
+                )));
+            }
             return Err(bad(format!(
                 "Text on face: the text is {:.1} mm long and runs all the way round the {:.1} mm round face, make it smaller or shorter",
-                hi - lo,
+                width,
                 std::f64::consts::TAU * r
             )));
         }
+        if sketch && !cut && surf.orient < 0.0 && depth >= r {
+            return Err(bad("Emboss: this depth reaches the axis of the inside face. Reduce the depth"));
+        }
         if cut && surf.orient > 0.0 && depth >= r {
             return Err(bad(format!(
-                "Text on face: an engraving {depth} mm deep goes past the axis of a {r:.2} mm radius face"
+                "{label}: an engraving {depth} mm deep goes past the axis of a {r:.2} mm radius face"
             )));
         }
     }
@@ -304,7 +345,10 @@ pub fn handle(ctx: &mut Ctx, f: &TextOnFace) -> FResult {
     let mut dropped = 0;
     let mut uv_box = [f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY];
     for g in &glyphs {
-        for (outer, holes) in text::faces_of(g) {
+        // Each sketch face already has its outer wire first, then its holes.
+        // Mirroring reverses winding, so keep the kernel's grouping.
+        let areas = if sketch { vec![(0, (1..g.contours.len()).collect())] } else { text::faces_of(g) };
+        for (outer, holes) in areas {
             let mut data = Vec::new();
             #[allow(clippy::cast_precision_loss)]
             data.push((1 + holes.len()) as f64);
@@ -321,12 +365,15 @@ pub fn handle(ctx: &mut Ctx, f: &TextOnFace) -> FResult {
             }
         }
     }
+    if sketch && (tools.is_empty() || dropped > 0) {
+        return Err(bad("Emboss: the sketch could not be laid on this face. Check the outlines and depth"));
+    }
     if tools.is_empty() {
         return Err(bad("Text on face: no letter could be laid on the face"));
     }
     if dropped > 0 {
         ctx.advise(
-            &f.id,
+            id,
             "textGlyphDropped",
             format!("Text on face: {dropped} letter outline(s) could not be laid on the face and were left out"),
         );
@@ -336,28 +383,43 @@ pub fn handle(ctx: &mut Ctx, f: &TextOnFace) -> FResult {
     let full_turn = surf.kind != PLANE && umax - umin >= std::f64::consts::TAU - 1e-6;
     let off_u = !full_turn && (uv_box[0] < umin - tol || uv_box[1] > umax + tol);
     if off_u || uv_box[2] < vmin - tol || uv_box[3] > vmax + tol {
-        ctx.advise(&f.id, "textOffFace", "Text on face: the text runs past the edge of its face".to_string());
+        if sketch {
+            return Err(bad("Emboss: the sketch runs past the face edge. Move it or reduce its scale"));
+        }
+        ctx.advise(id, "textOffFace", "Text on face: the text runs past the edge of its face".to_string());
     }
 
     let kind = if cut { BoolKind::Cut } else { BoolKind::Fuse };
-    let tool_volume: f64 = tools.iter().map(kernel::volume).sum();
-    let before = kernel::volume(&shape);
+    let volume = if sketch { kernel::volume_precise } else { kernel::volume };
+    let tool_volume: f64 = tools.iter().map(volume).sum();
+    let before = volume(&shape);
     let before_solids = kernel::count(&shape, Kind::Solid);
     let refs: Vec<&Shape> = tools.iter().collect();
     let out = kernel::serial_bool(&shape, &refs, kind)?;
-    let changed = (kernel::volume(&out) - before).abs();
+    let delta = volume(&out) - before;
+    let changed = delta.abs();
     if kernel::count(&out, Kind::Solid) == 0 {
-        return Err(bad("Text on face: the engraving removed the whole body"));
+        return Err(bad(format!("{label}: the engraving removed the whole body")));
+    }
+    // A clipped cut, a detached island or an inverted tool is not a
+    // successful placement. Leave the body unchanged in these cases.
+    let expected = if cut { -tool_volume } else { tool_volume };
+    if sketch
+        && (kernel::count(&out, Kind::Solid) > before_solids
+            || changed < 1e-9
+            || (delta - expected).abs() > 0.005 * tool_volume + 1e-6)
+    {
+        return Err(bad("Emboss: the sketch does not fit the face or wall. Move it or reduce its scale or depth"));
     }
     if changed > 2.0 * tool_volume + 1e-6 {
         return Err(bad("Text on face: the kernel could not lay the letters on the face cleanly"));
     }
     if cut && kernel::count(&out, Kind::Solid) > before_solids {
-        return Err(bad("Text on face: the engraving cuts through the wall, make it shallower"));
+        return Err(bad(format!("{label}: the engraving cuts through the wall, make it shallower")));
     }
     let body_id = ctx.bodies[body].id.clone();
     ctx.set_shape(body, out);
-    ctx.record_tool(&f.id, kind, vec![body_id], kernel::compound(&tools));
+    ctx.record_tool(id, kind, vec![body_id], kernel::compound(&tools));
     Ok(())
 }
 

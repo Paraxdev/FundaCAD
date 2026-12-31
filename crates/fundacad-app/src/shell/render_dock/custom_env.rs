@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::{action_chip, chips, hint, light_tile, row, slider, slider_frac, slider_value, Shell};
+use super::{action_chip, chips, env_names, hint, light_tile, row, slider, slider_frac, slider_value, Shell};
 use crate::files::dialog::file_dialog;
 use crate::i18n::{t as t_, tr};
 use crate::motion::Transition;
@@ -194,7 +194,7 @@ fn save_as(viewport: &Entity<Viewport>, cx: &mut App) {
 }
 
 /// The library has no undo, so it asks first.
-fn ask_delete(viewport: &Entity<Viewport>, name: String, window: &mut Window, cx: &mut App) {
+pub(super) fn ask_delete(viewport: &Entity<Viewport>, name: String, window: &mut Window, cx: &mut App) {
     let choices = vec![
         Choice::danger(t_("render.delete.action")).icon("trash").hint(t_("render.delete.body")),
         Choice::plain(t_("common.cancel")),
@@ -204,7 +204,13 @@ fn ask_delete(viewport: &Entity<Viewport>, name: String, window: &mut Window, cx
     window
         .spawn(cx, async move |cx| {
             if answer.recv().await.ok().flatten() == Some(0) {
-                let _ = cx.update(|_, cx| delete(&viewport, &name, cx));
+                let _ = cx.update(|window, cx| {
+                    let next = env_names::beside(&name, window, cx);
+                    delete(&viewport, &name, cx);
+                    if let Some(next) = next {
+                        window.focus(&next, cx);
+                    }
+                });
             }
         })
         .detach();
@@ -212,17 +218,18 @@ fn ask_delete(viewport: &Entity<Viewport>, name: String, window: &mut Window, cx
 
 fn delete(viewport: &Entity<Viewport>, name: &str, cx: &mut App) {
     let Some(lib) = env_library::dir() else { return };
+    let lit = viewport.read(cx).doc_env();
+    let library = env_library::shown();
+    let lit = lit.filter(|d| env_library::of(&library, d).is_some_and(|s| s.name == name));
     if env_library::remove(&lib, name).is_err() {
         overlay::toast(cx, Toast::error(t_("render.saved.failed")));
         return;
     }
     env_library::forget_shown();
     overlay::toast(cx, Toast::info(tr!("render.delete.done", name = name)));
-    viewport.update(cx, |v, cx| {
-        if let Some(d) = v.doc_env().filter(|d| d.saved.as_deref() == Some(name)) {
-            let _ = v.set_env(Some(DocEnv { saved: None, ..d }), None, None, cx);
-        }
-    });
+    if let Some(d) = lit {
+        let _ = viewport.update(cx, |v, cx| v.set_env(Some(DocEnv { saved: None, ..d }), None, None, cx));
+    }
     cx.refresh_windows();
 }
 
@@ -319,7 +326,7 @@ impl Shell {
         let missing = vp.env_missing();
         let mut out = Vec::new();
         let library = env_library::shown();
-        let active = env.as_ref().and_then(|e| library.iter().find(|s| s.is(e))).cloned();
+        let active = env.as_ref().and_then(|e| env_library::of(&library, e)).cloned();
         let mut tiles = Vec::new();
         let lib = env_library::dir();
         if let Some(env) = env.clone().filter(|_| active.is_none()) {
@@ -342,6 +349,7 @@ impl Shell {
                 t_("render.saved.note"),
                 on,
             );
+            let tile = env_names::keyed(tile, t, &saved.name, cx);
             tiles.push(tile.on_click(move |_, _, cx| use_saved(&v, saved.clone(), cx)));
         }
         if !tiles.is_empty() {
@@ -356,6 +364,11 @@ impl Shell {
             .when(can_save, |c| c.on_click(move |_, _, cx| save_as(&v, cx)));
         let mut row_chips = vec![import, save];
         if let Some(saved) = active {
+            let name = saved.name.clone();
+            row_chips.push(
+                action_chip(t, "rd-env-rename", ("pen", t.text_dim), t_("render.rename.action"), true)
+                    .on_click(move |_, window, cx| env_names::start(&name, window, cx)),
+            );
             let v = self.viewport.clone();
             row_chips.push(
                 action_chip(t, "rd-env-delete", ("trash", t.error), t_("render.delete.action"), true)
@@ -363,6 +376,7 @@ impl Shell {
                     .on_click(move |_, window, cx| ask_delete(&v, saved.name.clone(), window, cx)),
             );
         }
+        out.extend(env_names::field(t, cx));
         out.push(chips(row_chips).into_any_element());
         let Some(env) = env.filter(|_| !missing) else { return out };
         out.push(exposure_row(&self.viewport, t, env.exposure));

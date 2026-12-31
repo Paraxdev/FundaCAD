@@ -1,5 +1,6 @@
 //! FundaCAD 1's ambiguous edge menu (viewport/edgeTies.ts, ui/edgeChoice.ts): edges tied under a click, as two
 //! touching bodies each keep their own edge on the same pixels, turn the pick into a menu of which one was meant.
+//! Select Other offers what it finds under the cursor through the same menu.
 
 #[cfg(test)]
 #[path = "edge_choice_tests.rs"]
@@ -18,15 +19,15 @@ pub const TIE_BAND: f32 = 3.0;
 /// The menu opens down and right of the click by this much, so it does not cover the clicked edges.
 pub const MENU_OFFSET: f32 = 16.0;
 
-/// The edges a click could not tell apart, held while their menu is open.
+/// The picks a menu offers, held while it is open.
 #[derive(Clone, Debug, PartialEq)]
-pub struct EdgeChoice {
+pub struct PickChoice {
     pub at: Point<Pixels>,
     pub rows: Vec<(String, Pick)>,
     pub mods: Mods,
 }
 
-impl EventEmitter<EdgeChoice> for Viewport {}
+impl EventEmitter<PickChoice> for Viewport {}
 
 /// The tied candidates nearest first, the nearest of each label only, or empty when the click is not a question.
 pub fn ties<T>(mut cands: Vec<(String, f32, T)>, band: f32) -> Vec<(String, T)> {
@@ -59,9 +60,9 @@ pub fn dominant_owner(owners: &[Option<String>]) -> Option<&str> {
 }
 
 /// General to specific, like the browser: "Edge · Box 2 · Extrude 1". A feature named as the body is dropped.
-pub fn label(body: Option<&str>, feature: Option<&str>, body_name: Option<&str>) -> String {
+pub fn label(what: String, body: Option<&str>, feature: Option<&str>, body_name: Option<&str>) -> String {
     let feature = feature.filter(|f| Some(*f) != body_name);
-    let mut parts = vec![crate::i18n::t("viewport.edgeFallback")];
+    let mut parts = vec![what];
     parts.extend(body.map(str::to_string));
     parts.extend(feature.map(str::to_string));
     parts.join(" · ")
@@ -97,30 +98,40 @@ impl Viewport {
         if near.len() < 2 {
             return None;
         }
+        let ranks: Vec<f32> =
+            near.iter().map(|(bi, n)| edges::rank(n, &self.scene.bodies[*bi].source.edges.smooth)).collect();
+        let picks: Option<Vec<(usize, Pick)>> =
+            near.iter().map(|(bi, n)| Some((*bi, self.edge_pick(*bi, n.edge)?))).collect();
+        let picks = picks?;
+        let cands = self.pick_labels(&picks).into_iter().zip(ranks).zip(picks).map(|((l, d), (_, p))| (l, d, p));
+        let rows = ties(cands.collect(), TIE_BAND);
+        (rows.len() > 1).then_some(rows)
+    }
+
+    /// What the menu calls each of `picks`, given with its scene body.
+    pub(super) fn pick_labels(&self, picks: &[(usize, Pick)]) -> Vec<String> {
         let refs: Vec<items::BodyRef> = match self.built.is_empty() {
             true => self.scene.bodies.iter().map(|b| items::BodyRef::of(&b.source)).collect(),
             false => self.built.iter().map(|b| items::BodyRef::of(b)).collect(),
         };
         let doc = self.doc();
         let names = items::body_labels(&refs, |id| doc.and_then(|d| items::user_body_name(d, id)));
-        let labels: Vec<String> = near
+        let labels: Vec<String> = picks
             .iter()
-            .map(|(bi, _)| {
+            .map(|(bi, pick)| {
                 let body = &self.scene.bodies[*bi].source;
                 let name = doc.and_then(|d| items::user_body_name(d, &body.id)).unwrap_or_else(|| body.name.clone());
-                let feature = dominant_owner(&body.face_owners)
-                    .and_then(|id| doc.map(|d| crate::timeline::labels::name_of(d, id)));
-                label(names.get(&body.id).map(String::as_str), feature.as_deref(), Some(&name))
+                let (what, owner) = match pick {
+                    Pick::Edge { .. } => ("viewport.edgeFallback", dominant_owner(&body.face_owners)),
+                    Pick::Face { face, .. } => ("tool.target.face", self.scene.bodies[*bi].owner(*face)),
+                    _ => ("geometry.list.body", None),
+                };
+                let feature = owner.and_then(|id| doc.map(|d| crate::timeline::labels::name_of(d, id)));
+                let of = names.get(&body.id).map(String::as_str);
+                label(crate::i18n::t(what), of, feature.as_deref(), Some(&name))
             })
             .collect();
-        let cands = distinguish(&labels)
-            .into_iter()
-            .zip(near)
-            .map(|(l, (bi, n))| (l, edges::rank(&n, &self.scene.bodies[bi].source.edges.smooth), (bi, n.edge)))
-            .collect();
-        let rows: Vec<(String, Pick)> =
-            ties(cands, TIE_BAND).into_iter().filter_map(|(l, (bi, ei))| Some((l, self.edge_pick(bi, ei)?))).collect();
-        (rows.len() > 1).then_some(rows)
+        distinguish(&labels)
     }
 
     /// Asked along the sight line to the edge's own point, not under the cursor: beside a silhouette the ray under
@@ -135,31 +146,59 @@ impl Viewport {
     /// Opens the menu for a click that hit tied edges, true when it did and the click is spent on it.
     pub(super) fn offer_edge_choice(&mut self, position: Point<Pixels>, mods: Mods, cx: &mut Context<Self>) -> bool {
         let Some(rows) = self.edge_ties(position) else { return false };
-        let at = position + point(px(MENU_OFFSET), px(MENU_OFFSET));
-        let choice = EdgeChoice { at, rows, mods };
-        self.picking.choice = Some(choice.clone());
-        cx.emit(choice);
+        self.offer(position, rows, mods, cx);
         true
     }
 
-    pub fn edge_choice(&self) -> Option<&EdgeChoice> {
+    pub(super) fn offer(
+        &mut self,
+        position: Point<Pixels>,
+        rows: Vec<(String, Pick)>,
+        mods: Mods,
+        cx: &mut Context<Self>,
+    ) {
+        let at = position + point(px(MENU_OFFSET), px(MENU_OFFSET));
+        let choice = PickChoice { at, rows, mods };
+        self.picking.choice = Some(choice.clone());
+        cx.emit(choice);
+    }
+
+    pub fn pick_choice(&self) -> Option<&PickChoice> {
         self.picking.choice.as_ref()
     }
 
-    /// A row of the edge menu under the pointer or the keys, lit over everything; None clears it.
-    pub fn light_edge_choice(&mut self, row: Option<usize>, cx: &mut Context<Self>) {
+    /// A row of the menu under the pointer or the keys, lit over everything; None clears it.
+    pub fn light_choice(&mut self, row: Option<usize>, cx: &mut Context<Self>) {
         let pick = row.and_then(|i| self.picking.choice.as_ref()?.rows.get(i)).map(|(_, p)| p.clone());
+        self.picking.lit_through = pick.as_ref().map(|p| self.outline_of(p)).unwrap_or_default();
+        cx.notify();
         self.light(pick, cx);
     }
 
-    /// Applies the edge menu's row `i` as the click would have, and closes the choice. A choice dropped by a rebuild
-    /// does nothing, its edges may have been renumbered.
-    pub fn choose_edge(&mut self, i: usize, cx: &mut Context<Self>) {
+    /// Applies the menu's row `i` as a click on it alone would, `add` with Shift held, and closes the choice. A choice
+    /// dropped by a rebuild does nothing, its edges may have been renumbered.
+    pub fn choose(&mut self, i: usize, add: bool, cx: &mut Context<Self>) {
         let Some(choice) = self.picking.choice.take() else { return };
+        self.picking.lit_through = Vec::new();
         self.light(None, cx);
         let Some((_, pick)) = choice.rows.into_iter().nth(i) else { return };
+        if self.waits_for_pick() || self.takes_more() {
+            return self.take_step(pick, add, cx);
+        }
+        if self.inspect_takes_click() {
+            let edge = match &pick {
+                Pick::Edge { body, edge, .. } => self.scene.body_index(body).map(|b| (b, *edge as usize, pick.clone())),
+                _ => None,
+            };
+            let face = edge.is_none().then_some(pick);
+            return self.inspect_click(face, edge, cx);
+        }
         let before = self.picking.selection.clone();
-        self.picking.selection.click(Some(pick), choice.mods);
+        self.len_spot(&pick, choice.at - point(px(MENU_OFFSET), px(MENU_OFFSET)));
+        let mods = Mods { shift: choice.mods.shift || add, ..choice.mods };
+        let mut held = std::mem::take(&mut self.picking.selection);
+        held.click_by(Some(pick), mods, |a, b| self.same_face(a, b));
+        self.picking.selection = held;
         if before != self.picking.selection {
             self.picking.revision += 1;
         }

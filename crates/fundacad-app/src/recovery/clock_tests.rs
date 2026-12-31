@@ -35,14 +35,14 @@ fn an_edit_waits_until_it_has_rested_thirty_seconds() {
     assert_eq!(c.next(true, 3, secs(t0, 30)), Next::Write(3));
     assert_eq!(
         c,
-        Clock { seen: Some(3), last_edit: Some(t0), oldest_unwritten: Some(t0), writing: true, ..Clock::default() }
+        Clock { seen: Some(3), last_edit: Some(t0), oldest_unwritten: Some(t0), writing: Some(3), ..Clock::default() }
     );
 }
 
 #[test]
 fn nothing_more_starts_while_a_write_runs_even_once_clean() {
     let t0 = Instant::now();
-    let mut c = Clock { written: Some(1), writing: true, adopted: Some("5-5".into()), ..Clock::default() };
+    let mut c = Clock { written: Some(1), writing: Some(4), adopted: Some("5-5".into()), ..Clock::default() };
     let before = c.clone();
     assert_eq!(c.next(true, 9, secs(t0, 500)), Next::Wait);
     assert_eq!(c.next(false, 9, secs(t0, 500)), Next::Wait);
@@ -78,11 +78,26 @@ fn a_written_change_count_is_not_written_again() {
 }
 
 #[test]
+fn an_app_that_leaves_writes_every_change_once_and_an_older_write_ends_nothing() {
+    let t0 = Instant::now();
+    let mut c = Clock::default();
+    assert_eq!(c.leaving(false, 1, t0), Next::Wait);
+    assert_eq!(c.leaving(true, 2, t0), Next::Write(2));
+    assert_eq!(c.leaving(true, 2, t0), Next::Wait, "it is being written");
+    assert_eq!(c.leaving(true, 3, t0), Next::Write(3), "a write of the older state does not hold it back");
+    c.wrote(2, true);
+    assert_eq!(c.writing, Some(3));
+    c.wrote(3, true);
+    assert_eq!(c.leaving(true, 3, t0), Next::Wait, "it is on disk");
+    assert_eq!(c.leaving(false, 4, t0), Next::Clear { adopted: None });
+}
+
+#[test]
 fn the_adopted_slot_goes_only_once_a_write_of_its_own_works() {
-    let mut c = Clock { writing: true, adopted: Some("12-3".into()), ..Clock::default() };
+    let mut c = Clock { writing: Some(4), adopted: Some("12-3".into()), ..Clock::default() };
     assert_eq!(c.wrote(4, false), Wrote::Failed { warn: false });
     assert_eq!(c, Clock { failures: 1, adopted: Some("12-3".into()), ..Clock::default() });
-    c.writing = true;
+    c.writing = Some(5);
     assert_eq!(c.wrote(5, true), Wrote::Kept { adopted: Some("12-3".into()) });
     assert_eq!(c, Clock { written: Some(5), ..Clock::default() });
 }

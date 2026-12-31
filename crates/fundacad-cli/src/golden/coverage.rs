@@ -6,8 +6,8 @@ use serde_json::{json, Value};
 
 use super::{body_volume, Ctx, Session};
 
-const DELTA_UNITS: [&str; 7] =
-    ["patternRect", "patternCircular", "patternLinear", "scale", "move", "removeBody", "mirror"];
+const DELTA_UNITS: [&str; 8] =
+    ["patternRect", "patternCircular", "patternLinear", "patternPath", "scale", "move", "removeBody", "mirror"];
 
 fn measure_of(kind: &str) -> &'static str {
     match kind {

@@ -4,7 +4,12 @@
 
 mod export;
 mod golden;
+mod params;
+mod script;
 
+// Linked for the calls it takes over.
+#[cfg(target_os = "android")]
+use fundacad_android_keys as _;
 use fundacad_engine::{sandbox, Engine, Outbox};
 use fundacad_geom::jobs::GeomJobs;
 use fundacad_protocol::Message;
@@ -25,6 +30,10 @@ const USAGE: &str = "usage:
                                           default every body; --tolerance is the mesh surface
                                           deviation for STL and 3MF (default 0.02); any
                                           feature that fails to rebuild fails the export
+  fundacad-engine run <script.json>        apply a list of feature and parameter edits to a new
+                                          document, rebuild and print its .funda JSON
+  fundacad-engine params <doc> --set name=value [--set name=expression ...] --out <new.funda|new.fundab>
+                                          edit existing parameters, rebuild and save a new document
   fundacad-engine rebuild <doc.json> [--json] [--tolerance <t>]
                                           rebuild one document; --json prints the whole reply
   fundacad-engine doc-json <file> [--blob-dir <dir>]
@@ -50,6 +59,10 @@ const USAGE: &str = "usage:
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     fundacad_engine::set_build(env!("FUNDACAD_BUILD"));
+    // A script uses only built-in features, before installed plugins are loaded.
+    if args.first().is_some_and(|s| s == "run") {
+        return script::run(&args[1..]);
+    }
     // Before any thread starts. Off unless FUNDACAD_ENGINE_SANDBOX asks, since golden-check --record writes the repo.
     let entered = match args.first().map(String::as_str) {
         Some("--stdio" | "golden-check") => sandbox::enter(sandbox::Policy::Tool, &fundacad_geom::engine_writes()),
@@ -61,6 +74,7 @@ fn main() -> ExitCode {
         Some("--ws") => fundacad_engine::ws::run(GeomJobs),
         Some("--stdio") => fundacad_engine::stdio::serve(GeomJobs, |_| sandbox::close_network(&entered)),
         Some("export") => export::run(&args[1..]),
+        Some("params") => params::run(&args[1..]),
         Some("rebuild") => rebuild(&args[1..]),
         Some("doc-json") => doc_json(&args[1..]),
         Some("select-eval") => select_eval(&args[1..]),
@@ -125,6 +139,7 @@ fn rebuild(args: &[String]) -> ExitCode {
     if let Some(inner) = doc.get("document").filter(|d| d.is_object()) {
         doc = inner.clone();
     }
+    doc.as_object_mut().into_iter().for_each(fundacad_core::body_ids::settle_opened);
 
     let mut out = match fundacad_engine::stdio::take_stdout() {
         Ok(f) => io::BufWriter::new(f),

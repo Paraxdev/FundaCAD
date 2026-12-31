@@ -149,7 +149,7 @@ fn a_typed_arc_radius_stays_as_a_radius_dimension() {
         .into_iter()
         .map(|r| (r.label, r.held))
         .collect();
-    assert_eq!(rows, vec![("R".to_string(), false)]);
+    assert_eq!(rows, vec![("Radius".to_string(), false)]);
     assert!(keys(&mut e, "20\n").is_some());
     assert_eq!(e.constraints, vec![json!({"type": "radius", "id": "d1", "e": "arc1", "value": 20.})]);
     let r = arc_radius(&e, "arc1").unwrap();

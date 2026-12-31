@@ -85,7 +85,9 @@ impl StressGpu {
     ) -> StressPipes {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("stress"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../stress.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(include_str!("../stress.wgsl"), include_str!("../srgb.wgsl")).into(),
+            ),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("stress"),

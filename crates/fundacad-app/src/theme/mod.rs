@@ -8,6 +8,8 @@ pub mod custom;
 pub mod fonts;
 pub mod kit;
 pub mod palette;
+pub mod retired;
+pub mod shortfall;
 pub mod tokens;
 
 use std::sync::Arc;
@@ -24,10 +26,22 @@ pub const SYSTEM_ID: &str = "system";
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[allow(dead_code)]
 pub enum Contrast {
+    /// More while the OS asks for contrast, else Standard.
     #[default]
+    System,
     Standard,
     More,
     Maximum,
+}
+
+impl Contrast {
+    pub fn under(self, os: OsAppearance) -> Self {
+        match self {
+            Contrast::System if os.contrast => Contrast::More,
+            Contrast::System => Contrast::Standard,
+            set => set,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -39,11 +53,26 @@ pub struct Settings {
     pub large_targets: bool,
     /// The viewport blurs what lies under the glass panels, off in Potato.
     pub glass: bool,
+    /// Opaque panels instead of glass, which More and Maximum contrast imply.
+    pub solid: bool,
+    /// The person's own accent, None for the theme's.
+    pub accent: Option<u32>,
+    /// The person's own color for what is picked in the 3D view, None for the theme's.
+    pub select: Option<u32>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { choice: SYSTEM_ID.into(), contrast: Contrast::Standard, motion: true, large_targets: false, glass: true }
+        Self {
+            choice: SYSTEM_ID.into(),
+            contrast: Contrast::System,
+            motion: true,
+            large_targets: false,
+            glass: true,
+            solid: false,
+            accent: None,
+            select: None,
+        }
     }
 }
 
@@ -98,6 +127,8 @@ pub struct Theme {
     palette: Palette,
     pub text_faint: Rgb,
     pub control_edge: Rgb,
+    /// A field's outline at rest, drawn only where the theme or the Contrast setting asks for more contrast.
+    pub field_edge: Rgb,
     pub accent_wash: Rgb,
     pub float_bg: Rgb,
     pub float_bg_solid: Rgb,
@@ -140,7 +171,7 @@ fn shadow(x: f32, y: f32, blur: f32, spread: f32, c: Rgb) -> BoxShadow {
 
 fn apply_contrast(p: &mut Palette, c: Contrast) {
     match c {
-        Contrast::Standard => {}
+        Contrast::System | Contrast::Standard => {}
         Contrast::More => {
             p.text_mute = p.text_dim;
             p.control_edge = Some(p.text_dim);
@@ -154,8 +185,29 @@ fn apply_contrast(p: &mut Palette, c: Contrast) {
     }
 }
 
+/// How far a chosen accent is lifted for its hot shade, toward white on dark and black on light, as Noir's own.
+const HOT: f32 = 0.3;
+
+/// `p` in the accent `chosen`. One too close to the panels is taken lighter on dark and darker on light until it
+/// stands clear of them and its label reads.
+fn with_accent(p: &mut Palette, id: &str, mode: Mode, chosen: Rgb) {
+    let high = [palette::HIGH_CONTRAST_DARK_ID, palette::HIGH_CONTRAST_LIGHT_ID].contains(&id);
+    let (edge, text) = if high { (4.5, 7.) } else { (3., 4.5) };
+    let away = if mode == Mode::Dark { Rgb::WHITE } else { Rgb::BLACK };
+    let label = |c: Rgb| if Rgb::WHITE.contrast(c) > Rgb::BLACK.contrast(c) { Rgb::WHITE } else { Rgb::BLACK };
+    let surfaces = [p.panel, p.panel_2, p.raised, p.raised_2].map(|s| s.over(p.bg.opaque()));
+    let reads = |c: &Rgb| surfaces.iter().all(|s| c.contrast(*s) >= edge) && label(*c).contrast(*c) >= text;
+    let accent = (0..=50).map(|i| away.mix(i as f32 / 50., chosen)).find(reads).unwrap_or(away);
+    p.accent = accent;
+    p.accent_hot = away.mix(HOT, accent);
+    p.accent_tint = accent.fade(0.14);
+    p.accent_tint_2 = accent.fade(0.24);
+    p.on_accent = label(accent);
+}
+
 impl Theme {
-    pub fn resolve(id: &str, mode: Mode, mut p: Palette, s: &Settings) -> Self {
+    /// `s` with its contrast already resolved by [`Contrast::under`].
+    fn resolve(id: &str, mode: Mode, mut p: Palette, s: &Settings) -> Self {
         apply_contrast(&mut p, s.contrast);
         let text_faint = p.text_faint.unwrap_or(p.text_mute.mix(0.7, p.panel));
         let accent_wash = p.accent.fade(0.2);
@@ -169,6 +221,7 @@ impl Theme {
             palette: p,
             text_faint,
             control_edge: p.control_edge.unwrap_or(control_edge),
+            field_edge: p.control_edge.unwrap_or(Rgb::TRANSPARENT),
             accent_wash,
             float_bg: Rgb::TRANSPARENT,
             float_bg_solid: Rgb::TRANSPARENT,
@@ -236,7 +289,7 @@ impl Theme {
     /// FundaCAD 1's `html.no-glass-blur`, on in Potato and with Solid panels, which More and Maximum contrast imply:
     /// with nothing blurred behind it a panel fills solid, and what is drawn from its fill follows.
     fn solid_without_blur(mut self, s: &Settings) -> Self {
-        if s.glass && s.contrast == Contrast::Standard {
+        if s.glass && !s.solid && s.contrast == Contrast::Standard {
             return self;
         }
         let p = self.palette;
@@ -254,7 +307,7 @@ impl Theme {
 
     /// A control size or hit area, lifted to the minimum hit area, which Larger click targets raises.
     pub fn hit(&self, base: f32) -> f32 {
-        base.max(self.hit_min)
+        crate::ui::compact::press(base.max(self.hit_min))
     }
 
     /// A transition length, near zero with motion off.
@@ -304,16 +357,41 @@ impl ThemeState {
     }
 
     pub(crate) fn build(s: &Settings, os: OsAppearance, custom: &[Custom]) -> Theme {
+        let s = &Settings { contrast: s.contrast.under(os), ..s.clone() };
+        let c = Self::colored(s, os, custom);
+        Theme::resolve(&c.id, c.mode, c.palette, s)
+    }
+
+    /// The palette `s` picks with the person's own colors on it, before the Contrast setting.
+    fn colored(s: &Settings, os: OsAppearance, custom: &[Custom]) -> Custom {
         let id = if s.choice == SYSTEM_ID { os.palette_id() } else { s.choice.as_str() };
-        if let Some(sh) = palette::shipped(id) {
-            return Theme::resolve(sh.id, sh.mode, sh.palette, s);
+        let shipped = |sh: &palette::Shipped| Custom {
+            id: sh.id.into(),
+            label: sh.label.into(),
+            mode: sh.mode,
+            palette: sh.palette,
+        };
+        let mut c = palette::shipped(id)
+            .map(shipped)
+            .or_else(|| custom.iter().find(|c| c.id == id).cloned())
+            // An id that no longer exists (an uploaded palette since removed) falls back to System.
+            .unwrap_or_else(|| shipped(palette::shipped(os.palette_id()).expect("System is a shipped palette")));
+        if let Some(own) = s.accent {
+            with_accent(&mut c.palette, &c.id, c.mode, Rgb::hex(own));
         }
-        if let Some(c) = custom.iter().find(|c| c.id == id) {
-            return Theme::resolve(&c.id, c.mode, c.palette, s);
-        }
-        // An id that no longer exists (an uploaded palette since removed) falls back to System.
-        let sh = palette::shipped(os.palette_id()).expect("System resolves to a shipped palette");
-        Theme::resolve(sh.id, sh.mode, sh.palette, s)
+        c.palette.select = s.select.map(Rgb::hex).or(c.palette.select);
+        c
+    }
+
+    /// The theme in use as a theme file holds it, the person's own colors in it.
+    pub fn exported(&self) -> Custom {
+        Self::colored(&self.settings, self.os, &self.custom)
+    }
+
+    /// The palette in use without the person's own colors.
+    pub fn plain(&self) -> Palette {
+        let s = Settings { accent: None, select: None, ..self.settings.clone() };
+        Self::colored(&s, self.os, &self.custom).palette
     }
 
     /// The state after `f`, or None when `f` changed nothing.
@@ -331,6 +409,16 @@ impl ThemeState {
 
     pub fn theme(&self) -> &Arc<Theme> {
         &self.theme
+    }
+
+    /// Whether the OS asks for more contrast right now.
+    pub fn os_contrast(&self) -> bool {
+        self.os.contrast
+    }
+
+    /// The contrast in use, System already resolved.
+    pub fn contrast(&self) -> Contrast {
+        self.settings.contrast.under(self.os)
     }
 
     #[allow(dead_code)]
@@ -397,7 +485,7 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Settings, &mut Vec<Custom>)) {
 
 fn set_os(os: OsAppearance, cx: &mut App) {
     let Some(next) = state(cx).with_os(os) else { return };
-    let follows = next.settings.choice == SYSTEM_ID;
+    let follows = next.settings.choice == SYSTEM_ID || next.settings.contrast == Contrast::System;
     cx.set_global(next);
     if follows {
         cx.refresh_windows();

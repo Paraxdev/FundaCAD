@@ -31,6 +31,15 @@ pub(crate) const WM_GPUI_DISPLAYS_CHANGED: u32 = WM_USER + 10;
 
 const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
 
+/// Windows signs the mouse messages it makes from a pen or a finger in their extra info.
+fn pressed_by(extra: isize) -> PointerKind {
+    match extra as u32 {
+        e if e & 0xFFFF_FF00 != 0xFF51_5700 => PointerKind::Mouse,
+        e if e & 0x80 != 0 => PointerKind::Touch,
+        _ => PointerKind::Pen,
+    }
+}
+
 /// Coordinates window draws on the UI thread. Owned by the platform and
 /// shared with every window (like `WindowsPlatformState::cursor_visible`),
 /// because the coordination is inherently cross-window: while window A is
@@ -376,6 +385,7 @@ impl WindowsWindowInner {
         if pressed_button.is_none() && new_position == self.state.mouse_position.get() {
             return Some(1);
         }
+        note_pointer(pressed_by(unsafe { GetMessageExtraInfo() }.0));
         self.state.mouse_position.set(new_position);
 
         let Some(mut func) = self.state.callbacks.input.take() else {
@@ -483,6 +493,7 @@ impl WindowsWindowInner {
         lparam: LPARAM,
     ) -> Option<isize> {
         unsafe { SetCapture(handle) };
+        note_pointer(pressed_by(unsafe { GetMessageExtraInfo() }.0));
 
         let Some(mut func) = self.state.callbacks.input.take() else {
             return Some(1);

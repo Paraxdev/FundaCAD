@@ -68,7 +68,7 @@ fn v3(v: Option<&Value>) -> Option<[f64; 3]> {
 }
 
 /// Every spot of the setup as the view rings it, a spot without a normal facing up, with its row and place there.
-fn placed(s: &Setup) -> Vec<(Target, usize, Spot)> {
+pub(super) fn placed(s: &Setup) -> Vec<(Target, usize, Spot)> {
     let rows = s
         .supports
         .iter()
@@ -148,8 +148,9 @@ impl StressPanel {
         if self.open && self.drawn.colours == Colours::Shown {
             marks.extend(self.pins.iter().map(|p| Mark { at: p.at, label: p.label.clone(), weak: false }));
             if let (Some(at), true) = (self.drawn.weak, self.weak_marked()) {
-                let sf = self.result.as_ref().and_then(|r| r.safety);
-                marks.push(Mark { at, label: weak_spot_label(sf), weak: true });
+                let label =
+                    self.result.as_ref().map_or_else(String::new, |r| weak_spot_label(r.told.safety, r.told.way));
+                marks.push(Mark { at, label, weak: true });
             }
         }
         let shown =

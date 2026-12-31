@@ -56,8 +56,7 @@ logic.wasm             optional, app-side component, world fundacad:app@1
 geometry.wasm          optional, engine-side component, world fundacad:plugin@1
 ui/                    optional, declarative forms and panels (*.json)
 locales/<lang>.json    UI strings, en required
-icons/icon.svg         list and consent dialog
-icons/glyph.svg        rail tool and feature glyph, single color, the host tints it
+icons/*.svg            icon in lists and consent, glyph on its tools, the host tints them, see plugin-icons.md
 assets/                read-only data the plugin reads by name (catalogs, presets, images)
 README.md, LICENSE     shown from the plugin's row
 signature.json         optional, see below
@@ -158,22 +157,24 @@ The host draws every node with the app's own components, theme tokens, keyboard 
 
 | Node | Fields | Covers |
 | --- | --- | --- |
-| `column`, `row`, `section` | children, `title`, `collapsed` | layout |
+| `column`, `row`, `section` | children, `title`, `collapsed` (a section with it and a title opens and closes under that title, starting as given), `scroll` on a column | layout |
 | `label`, `help` | text key, `tone` (normal, dim, warn, error), `labelArgs` filling `{name}` with data | captions, warnings |
 | `number` | `field`, `kind` (length, angle, count), `min`, `max`, `step`, `bindable` | today's `inspector::Kind` rows, parameter binding |
 | `slider` | as `number` | ExtraParameters style controls |
 | `choice` | `field`, `options`, `style` (dropdown, segmented, chips) | `ChoiceField`, catalog chip rows |
 | `toggle` | `field` | `ToggleField` |
-| `text` | `field`, `secret` | API keys, names |
+| `text` | `field`, `secret`, `search` | API keys, names, a catalog's search |
 | `target` | `field`, `pick` (faces, edges, bodies), `min`, `max` | `TargetField`, `pick-faces` |
 | `file` | `field`, `filter` | `FileField` (host dialog, plugin gets a handle, never a path) |
-| `button` | `id`, `label`, `style` (primary, secondary, danger), `drag`, `dragLabel` (dragged onto the view, a `drop` event with the placement) | actions |
+| `button` | `id`, `label`, `style` (primary, secondary, danger), `drag`, `dragLabel` (dragged onto the view, a `drop` event with the placement), `place` (put on the picked face or the next click) | actions |
+| `shape` | `generator`, `params`, `threads`, `drag`, `dragLabel` | the still of a generated part, which a drag carries over the view |
 | `list` | `items` (id, label, detail, icon, `labelArgs` for its label and detail), `selected`, `reorder`, `drag`, `remove` (an X on each row, action `remove`) | node list, printers, catalog |
 | `grid` | as `list` with thumbnails | fastener families |
 | `image` | asset name or bytes handle | camera snapshot, previews |
 | `progress` | `value`, `label` | print progress, long imports |
 | `summary` | `rows` (label key, value text) | a fastener's spec |
 | `repeat` | `field` (a list), `key`, `children` (number or slider rows, `labelArgs`) | a feature form's rows per item, `nodes.n3.sx` |
+| `sheet` | `width`, `height`, `track`, `marks` (line, segments, arc, fill, text, outline, area) | a page in place of the model view, only as the root |
 
 Every node has `id`, `visible`, `enabled` and an accessible label. Static forms (feature types, settings) can be plain JSON in `ui/` with conditions (`visibleWhen`, `labelWhen`, `requires`, defaults), so the host can show a document's feature values in the plugin's words even while the plugin is disabled, as `FeatureKind` does now.
 
@@ -203,18 +204,19 @@ The vocabulary stays the MCP server's (`crates/fundacad-mcp/src/server.rs`), as 
 
 | Call | Grant |
 | --- | --- |
-| `doc.read`, `param.get`, `inspect`, `selection.get`, `selection.placement`, `menu.register` (a body menu row on its own shapes) | document.read |
-| `feature.add/update/remove/move`, `param.set`, `doc.import` (bytes plus a source label), `shape.insert` (a manifest generator's solid as one import feature), `shape.replace` and `mover.register` (its own generated shapes only) | document.write |
-| `build`, `generate-shape` preview | geometry.build (plus document.read) |
-| `export` with an own exporter | files.write (through the save dialog) |
-| `tool.start(feature-type)`, `command.register`, `command.run`, `panel.open/close(surface)` | none |
+| `doc.read`, `doc.data.get`, `param.get`, `inspect`, `selection.get`, `selection.placement`, `menu.register` (a body menu row on its own shapes) | document.read |
+| `feature.add/update/remove/move`, `param.set`, `doc.data.set`, `doc.import` (bytes plus a source label), `shape.insert` (a manifest generator's solid as one import feature), `shape.replace` and `mover.register` (its own generated shapes only) | document.write |
+| `build`, `generate-shape` preview, `body.outline` (the bodies as flat curves) | geometry.build (plus document.read) |
+| `export` with an own exporter, `file.save` | files.write (through the save dialog) |
+| `tool.start(feature-type)`, `command.register`, `command.run`, `panel.open/close(surface)`, `sheet.open/close(surface)` | none |
 | `settings.get/set` (plugin-scoped) | none |
 | `assets.read(name)` | none |
 | `dialog.open-file`, `dialog.save-file` | files.read, files.write |
-| `secret.get/set/delete` (OS keystore, scoped to the id) | secrets (new) |
-| `http.request` to a manifest host, HTTPS, public addresses, redirects back to the plugin | network |
-| `http.request` to a private or link-local address | network.local |
-| `process.spawn(program-choice, args)`, program picked or confirmed once by the person | process.spawn |
+| `secret.ask/has/forget` (OS keystore, scoped to the id, put into a request's headers by the host and never shown to the plugin) | secrets (new) |
+| `http.send` to a manifest host, HTTPS, public addresses, redirects back to the plugin | network |
+| `http.send` to a private or link-local address | network.local |
+| `program.list/pick/start`, a program found or picked, confirmed once by the person | process.spawn |
+| `doc.info`, `doc.export` into a folder the host keeps | document.read, files.write |
 | `device.gamepads()`, `view.fly(velocity)` | device.input |
 | `timer.every(ms)`, `log`, `invalidate`, `notify`, `notify.with` | none |
 
@@ -232,8 +234,8 @@ Kept from today: document.read, document.write, document.history, geometry.build
 | --- | --- | --- |
 | Texture | yes | feature form with conditions, `file` row for the heightmap |
 | PrintToolbox | yes, ported | 8 feature forms with `visibleWhen`, a `form` object for the rail icon, adding at once and the Overhang card's build direction, an optional bodies target taking every body picked, a `hint` per faces target; its eight commands keep the rail tool ids; the app carries no native toolbox any more |
-| Screws | yes, ported | chips and a summary in a side panel, a `drag` button with face snap, `menu.register` for Fastener Specs, `mover.register` and `shape.replace` to re-place on drag; the app carries no native Fasteners any more |
-| Onshape | mostly | `http.request` with headers (HMAC signing in wasm), `secret.*`, `doc.import` of STEP bytes with the link as source, modal surface |
+| Screws | yes, ported | a `shape` preview, a search and a list of sizes in a side panel, `drag` and `place` with face snap, `menu.register` for Fastener Specs, `mover.register` and `shape.replace` to re-place on drag; the app carries no native Fasteners any more |
+| Onshape | mostly | `http.send` with a request signed by the host, since `secret.ask` keeps the key from the plugin, `doc.import` of STEP bytes with the link as source, modal surface |
 | Printing | mostly | `network.local`, `image` refreshed by bytes, `process.spawn` for the slicer, status pill, exporter stays in `geometry.wasm` |
 | Gamepad | not yet | `frame` events at display rate, `device.gamepads`, `view.fly`, `command.run`; the host keeps `gilrs` |
 | Organic | not yet | the full view handle set with drags, value popup at a handle, `list` with nested chains, per-frame budget for drag feedback |

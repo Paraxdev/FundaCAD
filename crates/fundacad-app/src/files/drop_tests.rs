@@ -11,6 +11,7 @@ fn planned(open: Option<&str>, imports: &[&str], environments: &[&str], skipped:
         open: open.map(PathBuf::from),
         imports: paths(imports),
         environments: paths(environments),
+        materials: vec![],
         skipped: paths(skipped),
         rejected: paths(rejected),
     }
@@ -85,6 +86,23 @@ fn a_mixed_drop_opens_the_first_document_and_imports_the_rest() {
              stayed closed."
         )
     );
+}
+
+#[test]
+fn material_files_go_to_the_library_of_a_document() {
+    let p = plan(&paths(&["E:/a/shop.fmat", "E:/a/Oak.FMAT"]));
+    assert_eq!(p.materials, paths(&["E:/a/shop.fmat", "E:/a/Oak.FMAT"]));
+    assert!(takes_any(&p));
+    assert_eq!(leftovers(&p), None);
+
+    let hint = |document, names: &[&str]| says(&paths(names), false, document, |_| Goes::New);
+    let here = hint(true, &["E:/a/shop.fmat"]);
+    assert_eq!(here.lines, [("material", "Adds the materials in shop.fmat".to_string())]);
+    assert!(here.takes);
+    let none = hint(false, &["E:/a/shop.fmat"]);
+    assert!(!none.takes);
+    assert_eq!(none.title, crate::i18n::t("files.openDocumentFirst"));
+    assert_eq!(hint(false, &["E:/a/shop.fmat", "E:/a/lid.funda"]).lines.len(), 2);
 }
 
 #[test]
@@ -210,8 +228,11 @@ fn the_hint_names_a_file_it_cannot_read_and_says_when_a_drop_waits() {
         hint(&[("import", "Adds a.stl to Lid"), ("history", "The files open once the current task is done.")])
     );
     assert_eq!(
-        said(&["gears.fplugin", "b.fplugin"], true, Goes::New),
-        hint(&[("settings", "Shows the plugin gears.fplugin in Preferences"), ("warning", "Leaves out b.fplugin")])
+        said(&["gears.fplugin", "b.fplugin", "x.txt"], true, Goes::New),
+        hint(&[
+            ("settings", "Shows the plugins gears.fplugin, b.fplugin in Preferences"),
+            ("warning", "Leaves out x.txt")
+        ])
     );
 }
 

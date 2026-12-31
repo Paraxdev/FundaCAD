@@ -30,6 +30,10 @@ fn bodies(text: &str, empty: bool) -> Row {
     Row::Target { label: "selectionTarget.bodies", text: text.into(), empty }
 }
 
+fn cutters(text: &str, empty: bool) -> Row {
+    Row::Target { label: "selectionTarget.cutters", text: text.into(), empty }
+}
+
 fn split_doc(split: Value) -> Map<String, Value> {
     doc(json!([
         {"id": "f1", "type": "box", "length": 30, "width": 12, "height": 7},
@@ -42,14 +46,42 @@ fn split_doc(split: Value) -> Map<String, Value> {
 #[test]
 fn a_split_shows_its_side_and_plane_with_the_datums_above_it() {
     let d = split_doc(json!({"id": "f3", "type": "split", "plane": "YZ", "keep": "top", "bodies": ["f1"]}));
-    assert_eq!(plain(&d, "f3"), vec![bodies("1 body", false), keep("top"), plane(vec![c("p1", "Cut")], "YZ")]);
+    assert_eq!(
+        plain(&d, "f3"),
+        vec![bodies("1 body", false), cutters("none", true), keep("top"), plane(vec![c("p1", "Cut")], "YZ")]
+    );
     let d = split_doc(json!({"id": "f3", "type": "split", "planeId": "p1", "keep": "both"}));
-    assert_eq!(plain(&d, "f3"), vec![bodies("the active body", true), keep("both"), plane(vec![c("p1", "Cut")], "p1")]);
+    assert_eq!(
+        plain(&d, "f3"),
+        vec![bodies("the active body", true), cutters("none", true), keep("both"), plane(vec![c("p1", "Cut")], "p1")]
+    );
     let face = json!({"origin": [4.5, -2, 7], "normal": [0, 0, 1], "xdir": [1, 0, 0]});
     let d = split_doc(json!({"id": "f3", "type": "split", "plane": face, "keep": "bottom"}));
-    assert_eq!(plain(&d, "f3")[2], plane(vec![c("p1", "Cut"), c("picked", "Picked face")], "picked"));
+    assert_eq!(plain(&d, "f3")[3], plane(vec![c("p1", "Cut"), c("picked", "Picked face")], "picked"));
     let d = split_doc(json!({"id": "f3", "type": "split", "planeId": "gone", "keep": "both"}));
-    assert_eq!(plain(&d, "f3")[2], plane(vec![c("p1", "Cut"), c("gone", "gone (missing)")], "gone"));
+    assert_eq!(plain(&d, "f3")[3], plane(vec![c("p1", "Cut"), c("gone", "gone (missing)")], "gone"));
+}
+
+#[test]
+fn a_split_with_cutters_can_go_without_a_plane_and_then_has_no_offset() {
+    let face = json!({"kind": "face", "by": "nearest", "point": [4.5, -2, 7], "body": "body2"});
+    let list = json!([{"sketch": "s1"}, {"face": face}, {"plane": "p1"}, {"face": face}]);
+    let split = json!({"id": "f3", "type": "split", "plane": "XZ", "offset": 2, "keep": "both", "cutters": list});
+    let mut d = split_doc(split);
+    let datum = || c("p1", "Cut");
+    let choices = |current| match plane(vec![datum()], current) {
+        Row::Choice(mut r) => {
+            r.options.insert(0, c("none", "None"));
+            Row::Choice(r)
+        }
+        r => r,
+    };
+    let numbers = |d: &Map<String, Value>| rows(d, "f3", &[]).iter().filter(|r| matches!(r, Row::Number(_))).count();
+    assert_eq!((&plain(&d, "f3")[1], numbers(&d)), (&cutters("2 faces, 1 plane, 1 sketch", false), 1));
+    assert_eq!(plain(&d, "f3")[3], choices("XZ"));
+    set_option(&mut d, "f3", "plane", &json!("none")).unwrap();
+    assert_eq!(d["features"][2], json!({"id": "f3", "type": "split", "keep": "both", "cutters": list}));
+    assert_eq!((&plain(&d, "f3")[3], numbers(&d)), (&choices("none"), 0));
 }
 
 #[test]

@@ -3,6 +3,7 @@
 //! the bundled ones are ported to Rust and a third party plugin's manifest and geometry still load.
 
 pub mod browse;
+mod calls;
 pub mod catalog;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod device_tick;
@@ -13,6 +14,8 @@ pub mod forms;
 pub mod gamepad;
 #[cfg(test)]
 mod gears;
+pub mod icons;
+mod ledger;
 pub mod logic;
 pub mod manager;
 pub mod manifest;
@@ -23,12 +26,17 @@ mod onshape;
 mod organic;
 pub mod package;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
-mod printing;
+pub mod printing;
 pub(crate) use printing::project;
+#[cfg(test)]
+#[path = "reset_tests.rs"]
+mod reset_tests;
 mod running;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 #[cfg(test)]
 mod screws;
+pub mod shapes;
+pub mod sheet;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 pub mod spacemouse;
 #[cfg(test)]
@@ -56,9 +64,9 @@ pub use manager::open_package;
 pub use manifest::Manifest;
 
 /// The ids switched off, FundaCAD 1's `fundacad.plugins`.
-const DISABLED_KEY: &str = "plugins";
+pub const DISABLED_KEY: &str = "plugins";
 /// Every id the host has met, so one that is off by default is switched off once and the person's choice then holds.
-const SEEN_KEY: &str = "pluginsSeen";
+pub const SEEN_KEY: &str = "pluginsSeen";
 /// The engine reads these two beside each plugin of a root that keeps records (fundacad-geom plugins/mod.rs).
 const DISABLED_FILE: &str = "disabled_ids.json";
 const RECORD_FILE: &str = "installed.json";
@@ -66,7 +74,7 @@ const PLUGIN_DIR_ENV: &str = "FUNDACAD_PLUGIN_DIR";
 /// Where the engine reads the plugins shipped beside the exe, records free (fundacad-geom plugins/mod.rs).
 const SHIPPED_ENV: &str = "FUNDACAD_SHIPPED_PLUGIN_DIR";
 /// Set once the Navigation plugin's switch was carried over to Preferences, Navigation.
-const NAVIGATION_MOVED_KEY: &str = "navigationMoved";
+pub const NAVIGATION_MOVED_KEY: &str = "navigationMoved";
 const NAVIGATION_ID: &str = "FundaCAD.Navigation";
 
 /// Mouse and keys was the FundaCAD.Navigation plugin, and off it meant the right button preset with no radial menu.
@@ -90,6 +98,8 @@ pub struct Native {
     pub install: fn(&Entity<Viewport>, &mut Window, &mut App) -> AnyView,
     /// Drawn under its row in Preferences, Plugins, while it is on.
     pub settings: Option<fn(&crate::theme::Theme, &App) -> AnyElement>,
+    /// Sets them back to their defaults.
+    pub reset: Option<fn(&mut App)>,
 }
 
 /// Extra Parameters is core and the only one a release build carries. The rest wait for the package host to run their
@@ -107,17 +117,22 @@ const NATIVES: &[Native] = &[
 ];
 
 /// The rail tools plugins add to the application's groups, hidden while their plugin is off.
-pub const RAIL_TOOLS: &[&str] = &["texture", "node-body", "fasteners", "gear", "belt-pulley", "printed-bearing"];
+pub const RAIL_TOOLS: &[&str] =
+    &["texture", "node-body", "fasteners", "standard-thread", "gear", "belt-pulley", "printed-bearing", "drawing"];
 
 /// A package command that keeps the id a rail tool or a native command had, so the rail, palette and shortcuts
 /// find it: (plugin id, its command, that id).
 pub const RAIL_ALIASES: &[(&str, &str, &str)] = &[
+    ("FundaCAD.Drawings", "drawing", "drawing"),
     ("FundaCAD.Texture", "texture", "texture"),
     ("FundaCAD.Screws", "fasteners", "fasteners"),
+    ("FundaCAD.Screws", "standard-thread", "standard-thread"),
     ("FundaCAD.Organic", "node-body", "node-body"),
     ("FundaCAD.Gears", "gear", "gear"),
     ("FundaCAD.Gears", "belt-pulley", "belt-pulley"),
     ("FundaCAD.Gears", "printed-bearing", "printed-bearing"),
+    ("FundaCAD.Printing", "open-in-slicer", "open-in-slicer"),
+    ("FundaCAD.Printing", "update-in-slicer", "update-in-slicer"),
     ("FundaCAD.PrintToolbox", "print-teardrop", "print-teardrop"),
     ("FundaCAD.PrintToolbox", "print-roof-bridge", "print-roof-bridge"),
     ("FundaCAD.PrintToolbox", "print-counterbore-bridge", "print-counterbore-bridge"),
@@ -136,12 +151,34 @@ pub fn command_id(plugin: &str, cmd: &str) -> String {
         .map_or_else(|| format!("{plugin}.{cmd}"), |(_, _, rail)| (*rail).to_owned())
 }
 
+fn native(id: &str) -> Option<&'static Native> {
+    NATIVES.iter().find(|n| Manifest::parse(n.manifest).is_ok_and(|m| manifest::same_id(&m.id, id)))
+}
+
 /// The settings a native plugin draws under its row.
 pub fn settings_of(id: &str) -> Option<fn(&crate::theme::Theme, &App) -> AnyElement> {
-    NATIVES
-        .iter()
-        .find(|n| Manifest::parse(n.manifest).is_ok_and(|m| manifest::same_id(&m.id, id)))
-        .and_then(|n| n.settings)
+    native(id).and_then(|n| n.settings)
+}
+
+/// Whether [`reset_settings`] has something to do for `id`.
+pub fn resets(id: &str) -> bool {
+    native(id).is_none_or(|n| n.reset.is_some())
+}
+
+/// Sets a plugin's settings back to its defaults. A package starts again without them, as it did after its install.
+pub fn reset_settings(cx: &mut App, id: &str) -> Result<(), String> {
+    if let Some(reset) = native(id).and_then(|n| n.reset) {
+        reset(cx);
+        return Ok(());
+    }
+    running::stop(id, cx);
+    let gone = running::forget_settings(id);
+    let host = cx.default_global::<Host>();
+    let (off, mut found) = (host.off.clone(), std::mem::take(&mut host.found));
+    running::sync(&mut found, &off, cx);
+    cx.default_global::<Host>().found = found;
+    cx.refresh_windows();
+    gone
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -365,10 +402,11 @@ type BodyMenu = Rc<dyn Fn(&Doc, &[String], &mut App) -> Vec<MenuRow>>;
 type Settings = Rc<dyn Fn(&crate::theme::Theme, &mut App) -> AnyElement>;
 
 #[derive(Default)]
-struct Host {
+pub(crate) struct Host {
     found: Vec<Found>,
     off: BTreeSet<String>,
     views: Vec<AnyView>,
+    panel: Option<AnyView>,
     body_menus: Vec<(&'static str, BodyMenu)>,
     settings: Vec<(&'static str, Settings)>,
 }
@@ -429,7 +467,13 @@ pub fn set_enabled(cx: &mut App, id: &str, on: bool) {
     cx.refresh_windows();
 }
 
-/// Rebuilds a document with a step of plugin `id`. The engine looks at the switches only when it builds.
+/// The packages' panels, forms and commands follow the app's language.
+pub fn language_changed(cx: &mut App) {
+    let found = found(cx);
+    running::language_changed(&found, cx);
+}
+
+/// Rebuilds a document with a step of plugin `id`. The engine looks at the plugins and switches only when it builds.
 fn rebuild_steps(id: &str, cx: &mut App) {
     let found = found(cx);
     let Some(f) = found.iter().find(|f| manifest::same_id(&f.manifest.id, id)) else { return };
@@ -547,12 +591,13 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     for n in NATIVES {
         views.push((n.install)(viewport, window, cx));
     }
-    views.push(cx.new(|_| running::PanelHost).into());
+    views.push(cx.new(|cx| sheet::host::SheetHost::new(viewport, cx)).into());
+    let panel: AnyView = cx.new(|_| running::PanelHost).into();
     // After the natives, so no package command takes an id one of them registered.
     let mut found = found;
     running::sync(&mut found, &off, cx);
     let host = cx.global_mut::<Host>();
-    (host.found, host.views) = (found, views);
+    (host.found, host.views, host.panel) = (found, views, Some(panel));
 }
 
 /// Finds the plugins again after an install or an uninstall. The engine sees the change on its own next look. The
@@ -586,6 +631,11 @@ pub fn native_ids() -> Vec<String> {
 /// The views the plugins draw over the workspace.
 pub fn views(cx: &App) -> Vec<AnyView> {
     cx.try_global::<Host>().map(|h| h.views.clone()).unwrap_or_default()
+}
+
+/// The view that draws the panel a plugin opened, None without one.
+pub fn panel(cx: &App) -> Option<AnyView> {
+    cx.try_global::<Host>().filter(|_| running::panel_drawn(cx))?.panel.clone()
 }
 
 /// Points a release engine at the user's plugins when nothing else names a folder, as the debug one reads the checkout,

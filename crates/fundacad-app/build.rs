@@ -1,9 +1,11 @@
 // A `portable` build is also the engine, which answers `ping` with the build identity the CLI's engine does.
 include!("../fundacad-engine/build_identity.rs");
+include!("../fundacad-android-keys/link.rs");
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=VERSION");
+    wrap_android_keys();
     // CI stamps each published build with its own version, so the updater sees it as newer: a Develop build is VERSION
     // with the run number in place of its last number.
     println!("cargo:rerun-if-env-changed=FUNDACAD_VERSION");

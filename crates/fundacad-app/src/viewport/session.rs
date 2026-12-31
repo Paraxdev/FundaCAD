@@ -1,5 +1,7 @@
 //! The viewport's side of a running tool, tools::run's edits applied to the open document and its targets lit.
 
+use std::sync::Arc;
+
 use gpui::*;
 
 use super::resolve::resolve;
@@ -28,6 +30,7 @@ pub(super) fn row_label(
 ) -> (String, bool) {
     match (found, entry.as_str()) {
         (found, Some(id)) => (body(id), found.is_some()),
+        (Some(Pick::Body { body: id }), _) => (body(id), true),
         (Some(p @ (Pick::Face { .. } | Pick::Edge { .. })), _) => {
             let what = match p {
                 Pick::Face { .. } => i18n::t("tool.target.face"),
@@ -95,6 +98,7 @@ impl Viewport {
         self.blend_editing()
             .or_else(|| self.tool.as_ref().map(|t| t.feature.as_str()))
             .or_else(|| self.sketch.as_ref().map(|e| e.feature.as_str()))
+            .or_else(|| self.freeform_step())
     }
 
     /// Ends the running edit as Enter would, so History can open another step: the blend's box and a tool commit,
@@ -120,6 +124,7 @@ impl Viewport {
         if self.sketch.is_some() {
             self.finish_sketch(cx);
         }
+        self.freeform_finish(cx);
         self.editing_step().is_none()
     }
 
@@ -197,6 +202,9 @@ impl Viewport {
         if self.sketching() {
             return Err(i18n::t("geometry.browser.finishSketch"));
         }
+        if self.freeform.is_some() {
+            return Err(i18n::t("freeform.busy"));
+        }
         self.blend_before_step(cx);
         let session = self.session.as_mut().ok_or_else(|| i18n::t("files.openDocumentFirst"))?;
         let before = session.doc.clone();
@@ -207,7 +215,14 @@ impl Viewport {
         self.win.changes += 1;
         self.undo.close();
         self.before_model = tools::feature(&before, &feature).is_none().then(|| self.built.clone());
-        self.tool = Some(ToolRun::new(before, title, label, feature, need));
+        let broken = self.step_refusal(&feature).is_some();
+        let mut run = ToolRun::new(before, title, label, feature, need);
+        run.broken = broken;
+        run.moved = tools::feature(&opened, &run.feature).filter(|f| tools::sketch_move::carries(f)).and_then(|f| {
+            let bodies = (!tools::sketch_move::alone(f)).then(|| tools::sources_extent(f, &self.shown_bodies()));
+            tools::sketch_move::Moved::of(&run.before, f, bodies.flatten()).map(Arc::new)
+        });
+        self.tool = Some(run);
         self.win.runs += 1;
         self.end_pick_run();
         self.end_plane_pick();
@@ -220,7 +235,7 @@ impl Viewport {
         Ok(())
     }
 
-    /// Opens an extrude, revolve, hole or datum plane step in its own tool again, with its handles and picks.
+    /// Opens an extrude, revolve, pipe, hole, emboss or datum plane step in its own tool again, with its handles and picks.
     pub fn open_tool_step(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         let Some(doc) = self.doc().filter(|d| super::canvas_open::openable(d, id)) else { return false };
         let Some(f) = tools::feature(doc, id) else { return false };
@@ -231,7 +246,7 @@ impl Viewport {
         let held = match f["type"].as_str() {
             Some("extrude") => is("distance"),
             Some("revolve") => is("angle") || is("pitch"),
-            Some("hole") => !driven.is_empty(),
+            Some("hole" | "emboss") => !driven.is_empty(),
             Some("datumPlane") => ["offset", "tiltX", "tiltY", "spin"].iter().all(|k| is(k)),
             _ => false,
         };
@@ -250,15 +265,67 @@ impl Viewport {
 
     /// Whether the running tool is a push or an extrude by a plain distance that is still zero, which builds nothing.
     fn zero_depth(&self) -> bool {
-        let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return false };
-        let Some(f) = tools::feature(doc, &tool.feature) else { return false };
+        self.plain_depth().is_some_and(|d| d.abs() < 1e-3)
+    }
+
+    /// The step this run added when its depth is still zero, or could have been in the build of `revision`. It has no
+    /// error to show for that until a drag or OK leaves it so.
+    pub(super) fn depth_pending(&self, revision: u64) -> Option<String> {
+        self.plain_depth()?;
+        let (tool, session) = (self.tool.as_ref()?, self.session.as_ref()?);
+        let added = tools::feature(&tool.before, &tool.feature).is_none();
+        let held = self.gizmo_dragging() || self.radial_held();
+        let pending = match self.zero_depth() {
+            true => held || !tool.let_go,
+            false => revision < session.sent,
+        };
+        (added && pending).then(|| tool.feature.clone())
+    }
+
+    pub(super) fn depth_hush(&mut self, revision: u64, message: String) {
+        if let Some(tool) = &mut self.tool {
+            tool.hushed = Some((revision, message));
+        }
+    }
+
+    /// The person left the depth at zero, so the step says what is wrong with it.
+    pub(super) fn depth_let_go(&mut self, cx: &mut Context<Self>) {
+        if !self.zero_depth() {
+            return;
+        }
+        let (Some(tool), Some(session)) = (self.tool.as_mut(), self.session.as_ref()) else { return };
+        tool.let_go = true;
+        let hushed = tool.hushed.take().filter(|(revision, _)| *revision >= session.sent);
+        if let Some(((_, message), id)) = hushed.zip(Some(tool.feature.clone())) {
+            self.issue_failed(&id, &message);
+            self.show_failure(&message);
+        }
+        cx.notify();
+    }
+
+    /// The document without the step the running tool added while that has no depth, which would not build on reopening.
+    /// None too once another step refers to it, which would lose what it names.
+    pub fn without_empty_depth(&self) -> Option<tools::Doc> {
+        let (tool, doc) = (self.tool.as_ref().filter(|_| self.zero_depth())?, self.doc()?);
+        let gone = std::slice::from_ref(&tool.feature);
+        let added = tools::feature(&tool.before, &tool.feature).is_none();
+        if !added || !crate::timeline::deps::dependents(doc, gone).is_empty() {
+            return None;
+        }
+        let mut kept = tool.for_save(doc).unwrap_or_else(|| doc.clone());
+        crate::timeline::ops::delete(&mut kept, gone).ok()?;
+        Some(kept)
+    }
+
+    fn plain_depth(&self) -> Option<f64> {
+        let (tool, doc) = (self.tool.as_ref()?, self.doc()?);
+        let f = tools::feature(doc, &tool.feature)?;
         let plain = match f["type"].as_str() {
             Some("extrude") => f["endType"].as_str().is_none_or(|e| e == "distance"),
             Some("press-pull") => ["upTo", "upToPlane", "upToPoint"].iter().all(|k| f[*k].is_null()),
             _ => false,
         };
-        let zero = f["distance"].as_f64().is_some_and(|d| d.abs() < 1e-3);
-        plain && zero && tool.missing(doc).is_none()
+        f["distance"].as_f64().filter(|_| plain && tool.missing(doc).is_none())
     }
 
     /// Runs `f` on the tool and a copy of the document, and sends the copy on when it changed.
@@ -276,6 +343,9 @@ impl Viewport {
             self.before_model = Some(self.built.clone());
         }
         super::mirror::preview(tool, &mut doc);
+        if let Some(m) = &tool.moved {
+            m.apply(&mut doc);
+        }
         if doc != session.doc {
             match session.edit(move |d| {
                 d.clone_from(&doc);
@@ -341,28 +411,46 @@ impl Viewport {
     /// the edge's tangent chain along.
     pub(super) fn pick_target(&mut self, pick: Pick, single: bool, cx: &mut Context<Self>) {
         self.drop_held(cx);
+        if let Some(lost) = self.tool.as_ref().and_then(super::repick::waits).cloned() {
+            return self.repick_with(&lost, &pick, cx);
+        }
         if let Some(arm) = self.arm().filter(tools::places) {
             return self.place_target(arm, pick, cx);
         }
-        let (Some(tool), Some(value)) = (self.tool.as_ref(), tools::entry(&pick)) else { return };
-        let Some(arm) = tool.arm else { return };
+        if let (Pick::Sketch { feature }, true) = (&pick, self.picks_path()) {
+            if let Some(Err(why)) = self.run_edit(|r, d| tools::along::follow(r, d, feature), cx) {
+                self.say(why, cx);
+            }
+            return;
+        }
+        let Some((tool, arm)) = self.tool.as_ref().and_then(|t| Some((t, t.arm?))) else { return };
+        let cutting = arm == tools::cutters::CUTTERS;
+        let value = if cutting { tools::cutters::entry(&pick) } else { tools::entry(&pick) };
+        let Some(value) = value else { return };
         // The pushed face is clicked anywhere on it, not only at the point its selector holds.
         let pushed = arm == tools::build::UP_TO
             && self.doc().is_some_and(|d| {
                 let faces = tools::entries(d, &tool.feature, "face");
-                faces.iter().any(|e| resolve(&self.scene, self.picking.lines(), e).is_some_and(|p| p.same(&pick)))
+                faces
+                    .iter()
+                    .any(|e| resolve(&self.scene, self.picking.lines(), e).is_some_and(|p| self.same_face(&p, &pick)))
             });
         if pushed {
             return self.say(i18n::t("tool.pressPull.stopSelf"), cx);
         }
         let had = self.doc().and_then(|d| {
+            // Moving an emboss anchor on its current face replaces the point.
+            // Treating the same face as a toggle would remove the target.
+            if arm.field == "face" && tools::feature(d, &tool.feature)?["type"] == "emboss" {
+                return None;
+            }
             let held = tools::entries(d, &tool.feature, arm.field);
             if let (PickKind::Point, Pick::Face { point, .. }) = (arm.kind, &pick) {
                 let reach = self.hole_reach(tools::feature(d, &tool.feature)?);
                 return tools::build::point_near(&held, *point, reach);
             }
             held.into_iter().find(|e| {
-                resolve(&self.scene, self.picking.lines(), e).is_some_and(|p| p.same(&pick))
+                resolve(&self.scene, self.picking.lines(), e).is_some_and(|p| self.same_face(&p, &pick))
                     || self.holds_area(&tool.feature, e, &pick)
             })
         });
@@ -372,6 +460,7 @@ impl Viewport {
         let threading = field == "face"
             && self.doc().and_then(|d| tools::feature(d, &tool.feature)).is_some_and(|f| f["type"] == "thread");
         let round = threading.then(|| self.round_face(&pick)).flatten();
+        let patches = self.patch_entries(&pick, had.as_ref());
         let edit = |r: &mut ToolRun, d: &mut tools::Doc| {
             let feature = r.feature.clone();
             if had.is_none() {
@@ -383,7 +472,13 @@ impl Viewport {
             let had_none = super::blend_tool::no_edges(r, d);
             let first_face = super::push_faces::awaits_first(r, d);
             r.pick(d, value.clone(), had.clone())?;
+            for p in &patches {
+                r.pick(d, p.clone(), had.is_some().then(|| p.clone()))?;
+            }
             if had.is_none() {
+                if cutting {
+                    tools::cutters::first_picked(r, d);
+                }
                 tools::build::after_pick(d, &feature, field, &picked);
                 if threading {
                     tools::thread::picked(d, &feature, round.as_ref())?;
@@ -410,6 +505,36 @@ impl Viewport {
         }
     }
 
+    /// Whether a click names what a Path Pattern or a Pipe follows.
+    pub(super) fn picks_path(&self) -> bool {
+        let (Some(run), Some(doc)) = (self.running(), self.doc()) else { return false };
+        run.arm == Some(tools::along::ALONG) && tools::feature(doc, &run.feature).is_some_and(tools::along::is)
+    }
+
+    /// The sketch whose curve is under the cursor while a pattern's path is picked.
+    pub(super) fn path_curve(&self, position: gpui::Point<gpui::Pixels>) -> Option<Pick> {
+        self.picks_path().then(|| self.sketch_curve_pick(position)).flatten()
+    }
+
+    /// What the armed list takes or gives back with `pick` besides its own entry, as its face may be stored in several
+    /// patches: every other entry on it when `had` leaves, and the other patches for a Thicken, which grows each alone.
+    fn patch_entries(&self, pick: &Pick, had: Option<&serde_json::Value>) -> Vec<serde_json::Value> {
+        let run =
+            self.tool.as_ref().zip(self.doc()).and_then(|(t, d)| Some((t.arm?, tools::feature(d, &t.feature)?, d)));
+        let Some((arm, f, d)) = run.filter(|(a, ..)| a.many && a.kind == PickKind::Face) else { return Vec::new() };
+        match had {
+            None if f["type"] == "thicken" => self.other_patches(pick).iter().filter_map(Pick::selector).collect(),
+            None => Vec::new(),
+            Some(had) => {
+                let on = |e: &serde_json::Value| {
+                    resolve(&self.scene, self.picking.lines(), e).is_some_and(|p| self.same_face(&p, pick))
+                };
+                let held = tools::entries(d, f["id"].as_str().unwrap_or_default(), arm.field);
+                held.into_iter().filter(|e| e != had && on(e)).collect()
+            }
+        }
+    }
+
     pub fn clear_target(&mut self, cx: &mut Context<Self>) {
         self.drop_held(cx);
         if let Some(Err(why)) = self.run_edit(|r, d| r.clear(d), cx) {
@@ -421,6 +546,10 @@ impl Viewport {
     /// and for a depth.
     pub fn finish(&mut self, ok: bool, cx: &mut Context<Self>) {
         if ok && self.zero_depth() {
+            self.depth_let_go(cx);
+            return;
+        }
+        if ok && self.holds_refused(cx) {
             return;
         }
         self.hook_finishing(cx);
@@ -429,23 +558,36 @@ impl Viewport {
         let ok = self.move_keep_entered(ok) && !self.blend_handle_at_origin();
         let (ambient, added, still, companion) = self.unmoved_facts();
         let ok = finish_ok(ok, ambient, added, still, companion) && self.drive_unedited().is_none();
+        let mut unproved = None;
+        let mut left = None;
         match self.run_edit(|r, d| r.finish(d, ok), cx) {
             None => return,
             Some(Err(why)) => return self.say(why, cx),
-            Some(Ok(Some((before, label)))) => self.undo.record(before, None, Some(label)),
+            Some(Ok(Some((before, label)))) => {
+                unproved = self.unproved_key();
+                left = self.running().and_then(|t| t.moved.as_ref()?.left_behind());
+                self.undo.record(before, unproved.clone(), Some(label));
+            }
             Some(Ok(None)) => {}
         }
-        let lent = self.tool.take().filter(|_| !ok).map(|t| t.lent).unwrap_or_default();
+        let run = self.tool.take();
+        let lent = run.as_ref().filter(|_| !ok).map(|t| t.lent.clone()).unwrap_or_default();
+        let revision = self.session.as_ref().map_or(0, |s| s.sent);
+        self.unproved = run.zip(unproved).map(|(run, key)| super::refusal::Unproved { run, revision, key });
         self.before_model = None;
         self.drive = None;
         if let Some(s) = self.session.as_mut() {
             s.signed = None;
+        }
+        if let Some(key) = left {
+            self.say(i18n::t(key), cx);
         }
         self.blend_handle_reset();
         self.move_forget_entered();
         self.picking.ghosts = Default::default();
         self.hover = None;
         self.drop_held(cx);
+        self.adopt_import_colors();
         self.show_built();
         if !lent.is_empty() && self.picking.selection.picks.is_empty() {
             self.set_selection(lent, cx);
@@ -484,7 +626,13 @@ impl Viewport {
         Some(
             entries
                 .iter()
-                .map(|e| row_label(e, resolve(&self.scene, self.picking.lines(), e).as_ref(), &body))
+                .map(|e| match resolve(&self.scene, self.picking.lines(), e) {
+                    Some(Pick::Plane { id }) => (super::mirror::plane_label(doc, &id), self.plane_of(&id).is_some()),
+                    Some(Pick::Sketch { feature: id }) => {
+                        (crate::timeline::labels::name_of(doc, &id), tools::feature(doc, &id).is_some())
+                    }
+                    found => row_label(e, found.as_ref(), &body),
+                })
                 .collect(),
         )
     }

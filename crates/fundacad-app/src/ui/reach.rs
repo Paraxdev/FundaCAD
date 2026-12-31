@@ -18,6 +18,7 @@ pub const OWNS_ESC: &str = "OwnsEsc";
 /// The window root binds Tab to a focus walk of its own and the shell Esc to its command, which would take the keys
 /// before any key listener.
 pub fn init(cx: &mut App) {
+    crate::shell::numpad::select_on_tab(cx);
     cx.bind_keys([KeyBinding::new("escape", NoAction, Some(OWNS_ESC))]);
     cx.bind_keys(["tab", "shift-tab"].map(|k| KeyBinding::new(k, NoAction, Some(OWNS_TAB))));
 }
@@ -374,6 +375,7 @@ pub struct Reached<E: InteractiveElement + ParentElement + Styled + IntoElement 
     el: E,
     claim: bool,
     inset: bool,
+    last: bool,
     stop: Stop,
 }
 
@@ -381,7 +383,7 @@ pub fn reached<E: InteractiveElement + ParentElement + Styled + IntoElement + 's
     id: impl Into<ElementId>,
     el: E,
 ) -> Reached<E> {
-    Reached { id: id.into(), el, claim: false, inset: false, stop: Stop::Own }
+    Reached { id: id.into(), el, claim: false, inset: false, last: false, stop: Stop::Own }
 }
 
 impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> Reached<E> {
@@ -394,6 +396,12 @@ impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> Rea
     /// Its place in a [`Row`].
     pub fn part(mut self, stop: Stop) -> Self {
         self.stop = stop;
+        self
+    }
+
+    /// Tab reaches it after everything else in the window.
+    pub fn last(mut self) -> Self {
+        self.last = true;
         self
     }
 
@@ -414,7 +422,7 @@ impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> Sta
 
 impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> RenderOnce for Reached<E> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Reached { id, el, claim, inset, stop } = self;
+        let Reached { id, el, claim, inset, last, stop } = self;
         if !active() {
             return el;
         }
@@ -423,6 +431,7 @@ impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> Ren
             Stop::Row(focus) => focus,
             Stop::Skip => return el,
         };
+        let focus = if last { focus.tab_index(1) } else { focus };
         if claim {
             window.focus(&focus, cx);
         }

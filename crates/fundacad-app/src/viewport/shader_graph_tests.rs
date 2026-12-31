@@ -178,7 +178,7 @@ fn every_addable_kind_is_listed_once_under_the_group_of_its_definition() {
     want.sort();
     assert_eq!(listed, want);
     let names: Vec<_> = grouped.iter().map(|(g, _)| *g).collect();
-    assert_eq!(names, vec!["patterns", "edges", "colour", "maths", "surface"]);
+    assert_eq!(names, vec!["patterns", "edges", "colour", "maths", "vectors", "surface"]);
     assert_eq!(names, groups());
 }
 
@@ -262,9 +262,9 @@ fn links_convert_between_compatible_sockets_and_refuse_the_rest() {
     assert_eq!(conversion(Float, Float), Some(Convert::Same));
     assert_eq!(conversion(Float, Color), Some(Convert::Gray));
     assert_eq!(conversion(Color, Float), Some(Convert::Luminance));
-    assert_eq!(conversion(Float, Vector), Some(Convert::Height));
-    assert_eq!(conversion(Color, Vector), Some(Convert::Height));
-    for (a, b) in [(Shader, Float), (Shader, Color), (Float, Shader), (Color, Shader), (Vector, Float), (Vector, Color)]
+    assert_eq!(conversion(Float, Normal), Some(Convert::Height));
+    assert_eq!(conversion(Color, Normal), Some(Convert::Height));
+    for (a, b) in [(Shader, Float), (Shader, Color), (Float, Shader), (Color, Shader), (Normal, Float), (Normal, Color)]
     {
         assert_eq!(conversion(a, b), None, "{a:?} into {b:?}");
     }
@@ -313,7 +313,11 @@ fn every_material_field_is_a_principled_input_with_the_fields_range() {
     let depth = principled_inputs().iter().find(|i| i.key == "tintDepth").unwrap();
     assert_eq!((depth.lo, depth.hi), material::TINT_DEPTH_RANGE);
     for i in principled_inputs() {
-        assert!(principled_store(i.key).is_some() || i.socket == Socket::Vector, "{} keeps no value", i.key);
+        assert!(
+            principled_store(i.key).is_some() || matches!(i.socket, Socket::Normal | Socket::Height),
+            "{} keeps no value",
+            i.key
+        );
     }
 }
 
@@ -340,9 +344,11 @@ fn a_principled_input_written_reads_back_from_the_material() {
 
 #[test]
 fn the_panel_plugs_a_source_into_an_input_through_the_graph() {
-    assert!(pluggable(Socket::Vector).contains(&"noise") && pluggable(Socket::Vector).contains(&"bump"));
+    assert!(pluggable(Socket::Normal).contains(&"noise") && pluggable(Socket::Normal).contains(&"bump"));
     assert!(pluggable(Socket::Float).contains(&"rgb") && !pluggable(Socket::Float).contains(&"bump"));
     assert!(pluggable(Socket::Color).contains(&"noise"));
+    let normal = pluggable(Socket::Normal);
+    assert!(["position", "projection", "mapping"].iter().all(|k| !normal.contains(k)) && normal.contains(&"direction"));
     let mut d = doc();
     let plug = Edit::Plug { kind: "noise".into(), to: "bsdf".into(), input: "roughness".into() };
     apply(&mut d, "m-a", &plug).unwrap();
@@ -430,7 +436,7 @@ fn a_preview_band_sits_over_the_header_and_moves_the_rows_down() {
     assert_eq!(layout::height(&n), layout::height(&hidden) + layout::PREVIEW);
     assert_eq!(layout::row_y(&n, 0), 20.0 + layout::PREVIEW + layout::HEADER);
     assert_eq!(layout::output_socket(&n).unwrap().1, layout::output_socket(&hidden).unwrap().1 + layout::PREVIEW);
-    let g = Graph { nodes: vec![n.clone()], output: String::new(), extra: Default::default() };
+    let g = Graph { nodes: vec![n.clone()], output: String::new(), frames: vec![], extra: Default::default() };
     assert_eq!(layout::hit(&g, (60.0, 30.0)), Hit::Header("n".into()), "the band drags the card");
     let head = 20.0 + layout::PREVIEW + 5.0;
     assert_eq!(layout::hit(&g, (60.0, head)), Hit::Header("n".into()));

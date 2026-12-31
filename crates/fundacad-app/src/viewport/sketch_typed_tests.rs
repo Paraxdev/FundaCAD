@@ -4,6 +4,7 @@ use super::polish_tests::{click_on, corner, editor, features, keys, read, run, s
 use crate::i18n;
 use crate::shell::test_app::open;
 use crate::sketch::Tool;
+use crate::viewport::OverlayKind;
 
 #[gpui::test]
 fn a_chamfer_typed_in_inches_is_set_in_inches(app: &mut TestAppContext) {
@@ -68,17 +69,15 @@ fn dragging_a_fixed_corner_says_it_is_fixed(app: &mut TestAppContext) {
     let end = |i: usize, x: &str, y: &str| (drawn[i][x].as_f64().unwrap(), drawn[i][y].as_f64().unwrap());
     let (x, y) = end(0, "x1", "y1");
     let (at, to) = (spot(&v, cx, x, y), spot(&v, cx, -20.0, 4.0));
-    // The Fix badge takes a press right on the point.
-    let from = at + point(px(0.), px(9.));
     let fixed = Some(i18n::t("sketch.mode.pointFixed"));
-    left(cx, from, to);
+    left(cx, at, to);
     assert_eq!(read(&v, cx, |v| v.said.clone()), fixed);
     keys(cx, "escape");
     assert_eq!(read(&v, cx, |v| v.said.clone()), None);
     assert_eq!(editor(&v, cx, |e| (e.drag.is_none(), e.entities.clone())), (true, drawn.clone()));
     cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
 
-    left(cx, from, to);
+    left(cx, at, to);
     cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
     assert_eq!(read(&v, cx, |v| v.said.clone()), fixed, "the line outlives the release");
@@ -171,6 +170,28 @@ fn values(v: &super::polish_tests::View, cx: &mut VisualTestContext) -> Vec<Opti
 }
 
 #[gpui::test]
+fn a_typed_sketch_formula_reopens_and_undo_restores_the_geometry_and_bindings(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.edit(|doc| fundacad_core::params::edit::add_param(doc, "span", "38", "mm").map(drop), cx).unwrap();
+        })
+    });
+    let before = read(&v, cx, |v| v.doc().unwrap().clone());
+    keys(cx, "escape d");
+    click_on(&v, cx, -14., -1.5);
+    type_size(cx, "span/2");
+    let key = editor(&v, cx, |e| e.dims(0.).into_iter().find(|d| d.constraint.is_some()).unwrap().key);
+    assert_eq!(values(&v, cx), [None, Some(19.)]);
+    cx.update(|_, cx| v.update(cx, |v, _| v.open_dim(key.clone())));
+    assert_eq!(field(&v, cx), Some(("span/2".into(), true)));
+    keys(cx, "escape ctrl-z");
+    assert_eq!(read(&v, cx, |v| v.doc().unwrap().clone()), before);
+}
+
+#[gpui::test]
 fn an_edit_after_the_first_dimension_click_outlives_the_second(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     sketch_on_xy(&v, cx);
@@ -196,7 +217,7 @@ fn an_edit_after_the_first_dimension_click_outlives_the_second(app: &mut TestApp
     assert_eq!(features(&v, cx), held, "the second click is a step of its own");
 
     click_on(&v, cx, 15.0, -3.5);
-    cx.update(|_, cx| v.update(cx, |v, cx| v.select_sketch_shape(Some(id.clone()), cx)));
+    cx.update(|_, cx| v.update(cx, |v, cx| v.select_sketch_shapes(vec![id.clone()], cx)));
     toggle(&v, cx, crate::sketch::palette::Toggle::Construction, true);
     assert!(editor(&v, cx, |e| e.is_construction(&id)));
     click_on(&v, cx, -14.0, -1.5);
@@ -281,6 +302,22 @@ fn a_press_on_the_open_fields_own_label_keeps_the_dimension_and_its_number_one_s
 }
 
 #[gpui::test]
+fn the_overlay_switch_takes_the_dimensions_off_the_sketch(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    keys(cx, "escape d");
+    click_on(&v, cx, -14.0, -1.5);
+    keys(cx, "4 5 enter");
+    let shown = read(&v, cx, |v| v.placed_dims().len());
+    assert!(shown > 0);
+    for (on, want) in [(false, 0), (true, shown)] {
+        cx.update(|_, cx| v.update(cx, |v, _| v.win.display.overlays.set(OverlayKind::SketchLabels, on)));
+        assert_eq!(read(&v, cx, |v| v.placed_dims().len()), want);
+    }
+}
+
+#[gpui::test]
 fn dragging_the_open_fields_own_label_after_typing_stays_one_step(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     sketch_on_xy(&v, cx);
@@ -310,6 +347,60 @@ fn dragging_the_open_fields_own_label_after_typing_stays_one_step(app: &mut Test
     assert_ne!(features(&v, cx), set);
     keys(cx, "ctrl-z");
     assert_eq!(features(&v, cx), set, "a settled dimension's label moves in a step of its own");
+    keys(cx, "ctrl-z");
+    assert_eq!(features(&v, cx), drawn);
+}
+
+/// The end of the second line of `corner`, taken and carried to (33, 5) with the button still down.
+fn end_held(v: &super::polish_tests::View, cx: &mut VisualTestContext) -> Point<Pixels> {
+    keys(cx, "escape");
+    let (x, y) = editor(v, cx, |e| (e.entities[1]["x2"].as_f64().unwrap(), e.entities[1]["y2"].as_f64().unwrap()));
+    let (from, to) = (spot(v, cx, x, y), spot(v, cx, 33.0, 5.0));
+    left(cx, from, to);
+    assert!(editor(v, cx, |e| e.drag.is_some()));
+    to
+}
+
+#[gpui::test]
+fn a_point_let_go_beside_the_view_keeps_its_place(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    let drawn = features(&v, cx);
+    end_held(&v, cx);
+    let beside = read(&v, cx, |v| v.win.bounds.origin) - point(px(4.), px(4.));
+    cx.simulate_mouse_up(beside, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    run(cx, "finish-sketch");
+    let moved = features(&v, cx);
+    assert!((moved[0]["entities"][1]["x2"].as_f64().unwrap() - 33.0).abs() < 0.5, "{moved:?}");
+    keys(cx, "ctrl-z");
+    assert_eq!(features(&v, cx), drawn);
+}
+
+#[gpui::test]
+fn finishing_with_a_point_still_held_keeps_its_place(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    end_held(&v, cx);
+    run(cx, "finish-sketch");
+    let moved = features(&v, cx);
+    assert!((moved[0]["entities"][1]["x2"].as_f64().unwrap() - 33.0).abs() < 0.5, "{moved:?}");
+}
+
+#[gpui::test]
+fn undo_waits_while_a_point_is_held(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    let drawn = features(&v, cx);
+    let to = end_held(&v, cx);
+    keys(cx, "ctrl-z");
+    assert_eq!(features(&v, cx), drawn, "the step before stays while the point is held");
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_ne!(features(&v, cx), drawn);
     keys(cx, "ctrl-z");
     assert_eq!(features(&v, cx), drawn);
 }

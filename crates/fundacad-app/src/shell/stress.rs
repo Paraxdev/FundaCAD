@@ -4,6 +4,7 @@
 
 mod arrows;
 mod drag;
+mod lit;
 #[cfg(test)]
 #[path = "stress_look_tests.rs"]
 mod look_tests;
@@ -23,27 +24,28 @@ mod view;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fundacad_client::{Answer, Body, Doc};
+use fundacad_client::{Answer, Body, Doc, Requests};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use serde_json::{json, Value};
 
 use super::inspect::{action, button};
-use super::params::place::RIGHT_CLEAR;
+use super::layout::{self, Edge, Part};
 use crate::commands::{register, Group};
 use crate::i18n::{self, Label};
 use crate::motion::glass_in;
 use crate::overlay::{self, Toast};
 use crate::selection::{Pick, PickKind};
 use crate::theme::{ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_SMALL, R_LG, R_PILL, S_1, S_2, S_4, W_SEMIBOLD};
-use crate::ui::{icon_button, solid_card, text};
+use crate::ui::field::{self, Check};
+use crate::ui::{compact, icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use model::{FaceSet, Setup};
-use verdict::{format_result, panel_message, sentence, ResultView};
+use verdict::{format_result, own_loads, panel_message, sentence, ResultView};
 
 /// _stress.scss `.stress-panel` width.
-const PANEL_W: f32 = 340.;
+pub(super) const PANEL_W: f32 = 340.;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Step {
@@ -70,6 +72,7 @@ enum Key {
     Nu,
     Yield,
     Density,
+    Elongation,
     Size,
 }
 
@@ -93,11 +96,15 @@ pub struct StressPanel {
     loaded: Option<Value>,
     /// The viewport's count of documents opened when the setup was read.
     opened: u64,
+    /// The mesh the loads' facings were last read from.
+    faced: Option<Arc<Body>>,
     fields: HashMap<Key, Field>,
     more_open: bool,
     details_open: bool,
     running: bool,
     ticket: u64,
+    /// The run's own requests at the engine, which Cancel stops.
+    asked: Requests,
     task: Option<Task<()>>,
     error: Option<String>,
     result: Option<ResultView>,
@@ -108,6 +115,8 @@ pub struct StressPanel {
     pins: Vec<probe::Pin>,
     /// The row a click on the body places a spot for.
     placing: Option<Target>,
+    /// The row under the pointer, whose places light up in the view.
+    lit: Option<Target>,
     /// Edited since the setup was read or saved, and the save waiting for the edits to stop.
     dirty: bool,
     save_task: Option<Task<()>>,
@@ -158,8 +167,14 @@ fn field_live(key: &Key, s: &Setup) -> bool {
     }
 }
 
-/// By Debug text, so a blank field the Run did not need (NaN) reads as unchanged.
+/// By Debug text, so a blank field the Run did not need (NaN) reads as unchanged. How the faces lie is the model's.
 fn same_setup(a: &Setup, b: &Setup) -> bool {
+    let own = |s: &Setup| {
+        let mut s = s.clone();
+        s.loads.iter_mut().for_each(|l| l.faces.facings.clear());
+        s
+    };
+    let (a, b) = (own(a), own(b));
     a == b || format!("{a:?}") == format!("{b:?}")
 }
 
@@ -215,6 +230,10 @@ pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut
     });
 }
 
+pub(super) fn is_open(cx: &App) -> bool {
+    cx.try_global::<Panel>().is_some_and(|p| p.0.read(cx).open)
+}
+
 pub(super) fn view(cx: &App) -> Option<AnyView> {
     cx.try_global::<Panel>().map(|p| p.0.clone().into())
 }
@@ -228,6 +247,7 @@ impl StressPanel {
             this.retry_save(cx);
             if this.open {
                 this.load(cx);
+                this.face_loads(cx);
                 this.sync_view(cx);
                 cx.notify();
             } else if this.setup.is_some() && this.viewport.read(cx).opened() != this.opened {
@@ -240,7 +260,7 @@ impl StressPanel {
         let escape = cx.intercept_keystrokes(move |e, _, cx| {
             if e.keystroke.key == "escape"
                 && !e.keystroke.modifiers.modified()
-                && !super::panel_keys::escape_kept()
+                && !super::panel_keys::key_kept()
                 && !crate::ui::select::is_open(cx)
             {
                 let _ = panel.update(cx, |p, cx| {
@@ -265,11 +285,13 @@ impl StressPanel {
             setup: None,
             loaded: None,
             opened: 0,
+            faced: None,
             fields: HashMap::new(),
             more_open: false,
             details_open: false,
             running: false,
             ticket: 0,
+            asked: Requests::default(),
             task: None,
             error: None,
             result: None,
@@ -279,6 +301,7 @@ impl StressPanel {
             pins: Vec::new(),
             glyphs_for: None,
             placing: None,
+            lit: None,
             dirty: false,
             save_task: None,
             save_refused: false,
@@ -299,6 +322,7 @@ impl StressPanel {
         self.open = true;
         self.step = Step::Setup;
         self.load(cx);
+        self.face_loads(cx);
         self.sync_view(cx);
         self.viewport.update(cx, |v, cx| v.open_card(None, cx));
         cx.notify();
@@ -312,6 +336,8 @@ impl StressPanel {
         self.open = false;
         self.probe = false;
         self.placing = None;
+        self.lit = None;
+        self.sync_lit(cx);
         self.sync_view(cx);
         cx.notify();
     }
@@ -324,6 +350,8 @@ impl StressPanel {
             self.set_animate(false, cx);
         }
         self.step = step;
+        self.lit = None;
+        self.sync_lit(cx);
         cx.notify();
     }
 
@@ -349,11 +377,36 @@ impl StressPanel {
         self.arrow = None;
         self.placing = None;
         if other_doc {
+            self.lit = None;
             self.forget_results();
         }
         self.loaded = saved;
         self.opened = opened;
+        self.faced = None;
         self.fields.clear();
+        self.sync_lit(cx);
+    }
+
+    /// Reads how the loads' faces lie off the body as it is built now. A face not found keeps what it had.
+    fn face_loads(&mut self, cx: &App) {
+        let Some(s) = self.setup.as_mut() else { return };
+        let bodies = self.viewport.read(cx).bodies();
+        let Some(b) = bodies.iter().find(|b| Some(&b.id) == s.body.as_ref()) else { return };
+        if self.faced.as_ref().is_some_and(|f| Arc::ptr_eq(f, b)) {
+            return;
+        }
+        let shapes = arrows::face_shapes(b);
+        for l in &mut s.loads {
+            for (sel, facing) in l.faces.selectors.iter().zip(&mut l.faces.facings) {
+                let faces = arrows::faces_of(b, &shapes, sel);
+                let shapes = || faces.iter().filter_map(|f| shapes.get(f));
+                let area: f64 = shapes().map(|f| f.area).sum();
+                if area > 0. {
+                    *facing = Some((shapes().map(|f| f.normal).sum::<glam::DVec3>().to_array(), area));
+                }
+            }
+        }
+        self.faced = Some(b.clone());
     }
 
     /// What a run of the last document left, which holds its model.
@@ -382,12 +435,9 @@ impl StressPanel {
             self.error = None;
             self.schedule_save(cx);
             self.sync_marks(cx);
+            self.sync_lit(cx);
             cx.notify();
         }
-    }
-
-    fn ready(&self) -> bool {
-        self.setup.as_ref().is_some_and(|s| s.request().is_ok())
     }
 
     fn run(&mut self, cx: &mut Context<Self>) {
@@ -411,11 +461,11 @@ impl StressPanel {
         let model = model_of(self.viewport.read(cx).doc());
         let kinds: Vec<_> = setup.supports.iter().map(|s| s.kind).collect();
         self.ticket += 1;
-        let ticket = self.ticket;
+        let (ticket, asked) = (self.ticket, self.asked);
         self.running = true;
         self.error = None;
         self.task = Some(cx.spawn(async move |this, cx| {
-            let answer = cx.background_spawn(async move { client.request_built("stress", fields) }).await;
+            let answer = cx.background_spawn(async move { client.of(asked).request_built("stress", fields) }).await;
             let _ = this.update(cx, |p, cx| {
                 if p.ticket == ticket {
                     p.answered(answer, Ran { setup, model }, &kinds, cx);
@@ -428,14 +478,19 @@ impl StressPanel {
     fn answered(&mut self, answer: Answer, ran: Ran, kinds: &[model::SupportKind], cx: &mut Context<Self>) {
         self.running = false;
         self.task = None;
+        let rows = ran.setup.sent_loads();
+        let refusal = |message: &str| Some(sentence(&panel_message(&own_loads(message, &rows))));
         match answer {
-            Ok(m) => match m.get("error") {
+            Ok(mut m) => match m.get("error") {
                 Some(e) => {
                     let msg = e.get("message").and_then(Value::as_str).map_or(e.to_string(), str::to_string);
-                    self.error = Some(sentence(&panel_message(&msg)));
+                    self.error = refusal(&msg);
                     self.show_step(Step::Setup, cx);
                 }
                 None => {
+                    for w in m.get_mut("warnings").and_then(Value::as_array_mut).into_iter().flatten() {
+                        *w = w.as_str().map(|w| own_loads(w, &rows).into()).unwrap_or_default();
+                    }
                     self.result = Some(format_result(&m, super::view_controls::units::unit(), kinds));
                     self.ran = Some(ran);
                     self.details_open = false;
@@ -447,7 +502,7 @@ impl StressPanel {
             },
             Err(r) if r.cancelled => {}
             Err(r) => {
-                self.error = Some(sentence(&panel_message(&r.message)));
+                self.error = refusal(&r.message);
                 self.show_step(Step::Setup, cx);
             }
         }
@@ -456,7 +511,7 @@ impl StressPanel {
 
     fn cancel(&mut self, cx: &mut Context<Self>) {
         if let Some(link) = self.viewport.read(cx).session_link(None) {
-            link.client.cancel_requests();
+            link.client.of(self.asked).cancel();
         }
         self.ticket += 1;
         self.running = false;
@@ -497,7 +552,7 @@ impl StressPanel {
         }
         self.edit(
             move |s| {
-                s.body = body;
+                s.set_body(body);
                 match target {
                     Target::Support(id) => {
                         s.supports.iter_mut().filter(|x| x.id == id).for_each(|x| x.faces = faces.clone())
@@ -530,6 +585,7 @@ impl StressPanel {
             Key::Nu => shown_num(s.custom.nu),
             Key::Yield => shown_num(s.custom.yield_),
             Key::Density => shown_num(s.custom.density),
+            Key::Elongation => s.custom.elongation.map_or(String::new(), shown_num),
             Key::Size => s.size.map_or(String::new(), shown_num),
         }
     }
@@ -558,6 +614,7 @@ impl StressPanel {
                     Key::Nu => s.custom.nu = v,
                     Key::Yield => s.custom.yield_ = v,
                     Key::Density => s.custom.density = v,
+                    Key::Elongation => s.custom.elongation = (!text.trim().is_empty()).then_some(v),
                     Key::Size => s.size = (!text.trim().is_empty()).then_some(v),
                 }
             },
@@ -588,23 +645,24 @@ impl StressPanel {
             self.fields.insert(key.clone(), Field { input, _events: events });
         }
         let input = self.fields[&key].input.clone();
-        let bad = self.key_text(&key).is_empty() && key != Key::Size && !input.read(cx).value().trim().is_empty();
+        let bad = self.key_text(&key).is_empty() && !input.read(cx).value().trim().is_empty();
+        let (fill, edge) = field::well(t, if bad { Check::Error } else { Check::Fine }, 0.);
         div()
             .flex()
             .items_center()
             .gap(px(S_1))
             .child(
-                div()
+                super::numpad::bind(div(), &input, super::numpad::kind(unit.unwrap_or_default()))
                     .w(px(w))
-                    .h(px(26.))
+                    .h(px(compact::press(26.)))
                     .px(px(S_2))
                     .flex()
                     .items_center()
                     .rounded(px(R_LG))
                     .squircle()
-                    .bg(t.field_bg)
+                    .bg(fill)
                     .border_1()
-                    .border_color(if bad { t.error } else { t.control_edge })
+                    .border_color(edge)
                     .child(
                         Input::new(&input)
                             .appearance(false)
@@ -617,7 +675,12 @@ impl StressPanel {
             .children(unit.map(|u| text(t, FS_SMALL).text_color(t.text_mute).child(u.to_string())))
     }
 
+    /// What stands in the way of a Run, else what to do next.
     fn hint(&self) -> String {
+        let setting_up = !self.probe && self.placing.is_none() && self.step == Step::Setup;
+        if let Some(Err(why)) = self.setup.as_ref().filter(|_| setting_up).map(Setup::request) {
+            return sentence(&why);
+        }
         i18n::t(if self.probe {
             "stress.frame.hintProbe"
         } else if self.placing.is_some() {
@@ -625,8 +688,7 @@ impl StressPanel {
         } else {
             match self.step {
                 Step::Results if self.result.is_some() => "stress.frame.hintResults",
-                _ if self.ready() => "stress.frame.hintReady",
-                _ => "stress.frame.hintSetup",
+                _ => "stress.frame.hintReady",
             }
         })
     }
@@ -674,13 +736,18 @@ impl Render for StressPanel {
         }
         let t = cx.theme().clone();
         let t = &t;
-        let stage_w = super::stage_w(window);
-        let width = PANEL_W.min(stage_w - 2. * FLOAT_GAP).max(200.);
-        let right = if stage_w - RIGHT_CLEAR - width >= FLOAT_GAP { RIGHT_CLEAR } else { FLOAT_GAP };
-        let size = window.viewport_size();
+        let hosted = layout::hosted(Part::Stress);
+        let (right, width, most) = match hosted {
+            true => (0., layout::width(Part::Stress), 0.),
+            false => layout::beside(Part::Stress, super::stage_w(window)),
+        };
+        // Placed in the window's pixels, drawn in its own.
+        let z = window.area_zoom();
         // Below the view cube, as FundaCAD 1's panel sits under its cube.
-        let top = super::view_cube::MARGIN + super::view_cube::SIZE + FLOAT_GAP;
-        let room = (size.height - px(super::titlebar::HEIGHT) - super::status::reach()) / px(1.) - top - FLOAT_GAP;
+        let top = super::view_cube::MARGIN + super::view_cube::size() + FLOAT_GAP;
+        let above = super::titlebar::HEIGHT + layout::bar() + top + FLOAT_GAP;
+        let room = (window.viewport_size().height * z - super::status::reach()).as_f32() - above;
+        let (top, room) = (top / z, room / z);
 
         let head = div()
             .flex()
@@ -721,9 +788,10 @@ impl Render for StressPanel {
             } else {
                 row.child(
                     action(t, "stress-run", "play", i18n::t("stress.frame.run"), true)
+                        .debug_selector(|| "stress-run".into())
                         .flex_1()
                         .justify_center()
-                        .h(px(32.))
+                        .h(px(compact::press(32.)))
                         .on_click(cx.listener(|this, _, _, cx| this.run(cx))),
                 )
             }
@@ -731,20 +799,32 @@ impl Render for StressPanel {
         let card = solid_card(t)
             .debug_selector(|| "stress-panel".into())
             .bg(t.float_bg_solid)
-            .w(px(width))
-            .max_h(px(room.max(160.)))
+            .map(|d| match compact::on() {
+                true => d.w_full().max_h(px(super::sheets::stand_h())),
+                false if hosted => layout::fitted(Part::Stress, d.w(px(width))),
+                false => d.w(px(width)).max_h(px(room.max(160.))),
+            })
             .p(px(S_4))
             .gap(px(S_2))
-            .child(head)
+            .child(layout::handle(Part::Stress, head))
             .child(tabs)
             .child(div().id("stress-body").flex().flex_col().min_h_0().overflow_y_scroll().child(body))
-            .child(text(t, FS_SMALL).text_color(t.text_mute).child(self.hint()))
+            .child(match self.error.as_ref().filter(|_| self.step == Step::Setup) {
+                Some(e) => text(t, FS_SMALL).text_color(t.error.mix(0.6, t.text)).child(e.clone()),
+                None => text(t, FS_SMALL).text_color(t.text_mute).child(self.hint()),
+            })
             .children(foot);
         let region = super::regions::Region::Panel(super::regions::Panel::Stress);
-        super::regions::around(region, glass_in("stress-in", card).into_any_element(), window, cx)
-            .absolute()
-            .top(px(top))
-            .right(px(right))
-            .into_any_element()
+        let card = super::regions::around(region, glass_in("stress-in", card).into_any_element(), window, cx);
+        match compact::on() {
+            true => super::sheets::stand(div()).child(card).into_any_element(),
+            false if hosted => layout::frame(Part::Stress, card).into_any_element(),
+            false => card
+                .child(layout::edge(Part::Stress, Edge::Left, width, most, cx))
+                .absolute()
+                .top(px(top))
+                .right(px(right))
+                .into_any_element(),
+        }
     }
 }

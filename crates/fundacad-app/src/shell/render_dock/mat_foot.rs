@@ -49,10 +49,11 @@ impl Shell {
         };
 
         let clearable = self.viewport.read(cx).doc().is_some_and(|d| {
+            let worn = material::Worn::new(d);
             if faces.is_empty() {
-                bodies.iter().any(|b| material::body_material(d, b).is_some())
+                bodies.iter().any(|b| worn.body(b).is_some())
             } else {
-                faces.iter().any(|(b, f)| material::face_material(d, b, *f).is_some())
+                faces.iter().any(|(b, f)| worn.face(b, *f).is_some())
             }
         });
         let (vp, from_bodies, from_faces) = (self.viewport.clone(), bodies.clone(), faces.clone());
@@ -123,10 +124,10 @@ fn menu(vp: &Entity<crate::viewport::Viewport>, ids: &[String]) -> Vec<MenuRow> 
                 .icon("import"),
         ),
         MenuRow::Item(
-            MenuItem::call(t_("render.mat.export"), move |window, cx| mat_library::export(&v_out, window, cx))
+            MenuItem::call(t_("render.mat.exportAll"), move |window, cx| mat_library::export(&v_out, None, window, cx))
                 .icon("export"),
         ),
         MenuRow::Separator,
-        MenuRow::Item(delete.icon("removeBody").danger().disabled(ids.is_empty())),
+        MenuRow::Item(delete.icon("trash").danger().disabled(ids.is_empty())),
     ]
 }

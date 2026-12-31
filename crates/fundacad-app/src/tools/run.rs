@@ -6,8 +6,12 @@
 #[path = "tool_run_tests.rs"]
 mod tests;
 
+use std::sync::Arc;
+
+use fundacad_core::body_ids::same_but_map;
 use serde_json::{json, Value};
 
+use super::sketch_move::{self, Moved};
 use super::{empty, feature, index_of, set_target, Doc, Target};
 use crate::i18n;
 use crate::selection::{Pick, PickKind};
@@ -30,16 +34,35 @@ pub struct Run {
     pub pinned: bool,
     /// Begun from the selection gizmo, so an OK that moved nothing writes nothing. Runtime only, never saved.
     pub ambient: bool,
+    /// The step did not build before this run, so an OK that leaves it broken is taken. Runtime only, never saved.
+    pub broken: bool,
+    /// What a Move that carries sketches writes on them. Runtime only, never saved.
+    pub moved: Option<Arc<Moved>>,
+    /// The reference the next click replaces. Runtime only, never saved.
+    pub repick: Option<crate::viewport::repick::Lost>,
     /// A plugin that holds the view was told of this run.
     pub told: std::cell::Cell<bool>,
     /// The selection the tool was started on, which Cancel puts back. Runtime only, never saved.
     pub lent: Vec<Pick>,
+    /// A drag or OK left the depth at zero, so the step's error is no longer held back.
+    pub let_go: bool,
+    /// The error held back while the step had no depth yet, and the build it came from.
+    pub hushed: Option<(u64, String)>,
     /// The user's rollback marker while arming rolls the build back, put back when it disarms.
     held: Option<Option<Value>>,
     /// The user's rollback marker while the blend handle sits on the origin and the build stops before the blend.
     origin: Option<Option<Value>>,
+    /// The path a Path Pattern had when its edges were armed or last looked at. Runtime only, never saved.
+    pub followed: Option<Value>,
     /// The feature as it stood when `offer` armed a pick it does not need, any other edit to it ends the pick.
     offered: Option<Value>,
+}
+
+/// An edit made while a tool runs that is not the tool's: the documents with it in, and the user's rollback marker.
+pub struct Beside {
+    pub now: Doc,
+    before: Doc,
+    marker: Option<Value>,
 }
 
 /// "edge" or "edges", the word a prompt uses for what a field takes.
@@ -86,10 +109,16 @@ impl Run {
             aside: None,
             pinned: false,
             ambient: false,
+            broken: false,
+            moved: None,
+            repick: None,
             told: Default::default(),
             lent: Vec::new(),
+            let_go: false,
+            hushed: None,
             held: None,
             origin: None,
+            followed: None,
             offered: None,
         }
     }
@@ -99,6 +128,7 @@ impl Run {
             return;
         }
         self.offered = None;
+        self.followed = super::along::path(self, doc);
         self.arm = arm;
         match (arm.is_some(), self.held.is_some()) {
             (true, false) => {
@@ -148,13 +178,15 @@ impl Run {
         self.origin.is_some()
     }
 
-    /// `doc` with the user's rollback marker in place of the one arming or the origin put there, as a save writes it.
+    /// `doc` as a save writes it: the user's rollback marker in place of the one arming or the origin put there, and no
+    /// step of a move that carries sketches alone.
     pub fn for_save(&self, doc: &Doc) -> Option<Doc> {
-        if self.held.is_none() && self.origin.is_none() {
+        if self.held.is_none() && self.origin.is_none() && self.moved.is_none() {
             return None;
         }
         let mut d = doc.clone();
         restore(&mut d, self.user_marker(doc));
+        sketch_move::strip(&mut d, &self.before, &self.feature);
         Some(d)
     }
 
@@ -182,6 +214,9 @@ impl Run {
 
     /// Ends an offered pick once the feature changed some other way, as a row or a key setting the plane.
     pub fn settle(&mut self, doc: &mut Doc) {
+        if super::along::answered(self, doc) {
+            return self.set_arm(doc, None);
+        }
         let Some(was) = &self.offered else { return };
         if feature(doc, &self.feature) != Some(was) {
             let next = self.next_empty(doc);
@@ -265,6 +300,53 @@ impl Run {
         ))
     }
 
+    /// The edit `f` of `doc`, when it leaves this run's step alone and so has to outlive a Cancel. None for an edit of
+    /// the step itself.
+    pub fn beside(&self, doc: &Doc, f: impl Fn(&mut Doc) -> Result<(), String>) -> Option<Beside> {
+        let mut now = doc.clone();
+        let marker = self.user_marker(doc);
+        let rolled = marker.as_ref() != doc.get("rollback");
+        restore(&mut now, marker);
+        f(&mut now).ok()?;
+        let marker = now.get("rollback").cloned();
+        if rolled {
+            self.roll_back(&mut now, &marker);
+        }
+        // Note: `f` may count on finding the step, which `before` lacks while it is new.
+        let alone = |a: &Doc, b: &Doc| feature(a, &self.feature) == feature(b, &self.feature);
+        if !alone(&now, doc) {
+            return None;
+        }
+        let mut before = self.before.clone();
+        f(&mut before).ok()?;
+        fundacad_core::body_ids::settle_edit(&self.before, &mut before);
+        (alone(&before, &self.before) && before != self.before).then_some(Beside { now, before, marker })
+    }
+
+    /// Takes the edit into what Cancel puts back, and hands out what was there before it.
+    pub fn take_beside(&mut self, edit: Beside) -> Doc {
+        for held in [&mut self.held, &mut self.origin].into_iter().flatten() {
+            held.clone_from(&edit.marker);
+        }
+        std::mem::replace(&mut self.before, edit.before)
+    }
+
+    /// Takes the last edit made beside this run out of `doc` again, `was` what `take_beside` handed out for it.
+    /// Features stay, as the running step is among them.
+    pub fn drop_beside(&mut self, doc: &mut Doc, was: Doc) {
+        let edited = std::mem::replace(&mut self.before, was);
+        let keys: std::collections::BTreeSet<&String> = edited.keys().chain(self.before.keys()).collect();
+        for k in keys {
+            if matches!(k.as_str(), "features" | "rollback" | "bodyIds") || edited.get(k) == self.before.get(k) {
+                continue;
+            }
+            match self.before.get(k) {
+                Some(v) => doc.insert(k.clone(), v.clone()),
+                None => doc.remove(k),
+            };
+        }
+    }
+
     /// OK checks the needed targets are there and gives back the step to record, Cancel restores the document.
     pub fn finish(&mut self, doc: &mut Doc, ok: bool) -> Result<Option<(Doc, String)>, String> {
         if ok {
@@ -277,9 +359,10 @@ impl Run {
             doc.clone_from(&self.before);
             return Ok(None);
         }
-        if *doc != self.before {
+        sketch_move::strip(doc, &self.before, &self.feature);
+        if !same_but_map(doc, &self.before) {
             super::joint::drop_zeros(doc, &self.feature);
         }
-        Ok((*doc != self.before).then(|| (self.before.clone(), self.label.clone())))
+        Ok((!same_but_map(doc, &self.before)).then(|| (self.before.clone(), self.label.clone())))
     }
 }

@@ -7,8 +7,9 @@ mod tests;
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
 
-// 100 KB per decoded 160 px BGRA image, so about 10 MB at most.
-pub const CAP: usize = 96;
+// 100 KB per decoded 160 px BGRA image, so 32 MB at most. More than the shipped materials, whose tiles would push
+// each other out otherwise.
+pub const CAP: usize = 320;
 
 pub struct Lru<K, V> {
     cap: usize,

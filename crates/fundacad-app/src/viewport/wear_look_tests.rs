@@ -96,7 +96,7 @@ fn one(name: &str, b: Body, f: Finish, aspect: f32) -> Case {
 }
 
 fn with_graphs(c: &Case) -> Overlay {
-    Overlay { graphs: c.bodies.iter().map(|(_, f)| f.graph).collect(), ..overlay(c, Refraction::Full) }
+    Overlay { graphs: c.bodies.iter().map(|(_, f)| f.graph.clone()).collect(), ..overlay(c, Refraction::Full) }
 }
 
 /// The Realtime picture once the room and the edges are there.
@@ -140,7 +140,7 @@ fn wear_and_occlusion_lie_where_the_tracer_puts_them() {
     let mut r = renderer();
     let mut scene = Scene::default();
     for c in worn_cases(at.0 as f32 / at.1 as f32) {
-        let mut bare = one(&c.name, (*c.bodies[0].0).clone(), c.bodies[0].1, 1.0);
+        let mut bare = one(&c.name, (*c.bodies[0].0).clone(), c.bodies[0].1.clone(), 1.0);
         bare.cam = c.cam.clone();
         bare.bodies[0].1.graph = Default::default();
         let mut both = |c: &Case| (shown((&mut r, &mut scene), c, at), traced(c, at, 256));
@@ -171,7 +171,7 @@ fn a_fillet_up_to_about_the_width_wears_at_any_amount() {
     for (round, amount, wears) in cases {
         let f = finish(serde_json::json!({"id": "m", "color": "#2f5f8f", "metalness": 0, "roughness": 0.45,
             "wearAmount": amount, "wearWidth": 1.0}));
-        let c = one("fillet", soft_box(round), f, at.0 as f32 / at.1 as f32);
+        let c = one("fillet", soft_box(round), f.clone(), at.0 as f32 / at.1 as f32);
         let mut bare = one("fillet", soft_box(round), Finish { graph: Default::default(), ..f }, 1.0);
         bare.cam = c.cam.clone();
         let (a, z) = (shown((&mut r, &mut scene), &c, at), shown((&mut r, &mut scene), &bare, at));

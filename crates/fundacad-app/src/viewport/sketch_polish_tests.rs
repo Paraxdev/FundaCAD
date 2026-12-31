@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 
 use glam::DVec2;
 
-use super::Viewport;
+use super::{Viewport, BESIDE};
 use crate::commands;
 use crate::i18n;
 use crate::shell::test_app::{open, wait};
@@ -127,7 +127,7 @@ fn a_badge_takes_the_click_only_in_select(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     sketch_on_xy(&v, cx);
     corner(&v, cx);
-    let at = spot(&v, cx, 3.0, 9.0);
+    let at = spot(&v, cx, 3.0, 9.0) + point(px(BESIDE.0), px(BESIDE.1));
     let constraints = editor(&v, cx, |e| e.constraints.clone());
     assert_eq!(editor(&v, cx, |e| e.tool), Tool::Line);
     assert_eq!(read(&v, cx, |v| v.glyph_at(at)), None);
@@ -137,7 +137,7 @@ fn a_badge_takes_the_click_only_in_select(app: &mut TestAppContext) {
     keys(cx, "escape escape");
     assert_eq!(editor(&v, cx, |e| e.tool), Tool::Select);
     let badge = read(&v, cx, |v| v.glyph_at(at));
-    assert!(badge.is_some(), "a badge sits on the corner");
+    assert!(badge.is_some(), "a badge sits beside the corner");
     click(cx, at);
     assert_ne!(editor(&v, cx, |e| e.constraints.clone()), constraints);
     keys(cx, "ctrl-z");
@@ -316,6 +316,31 @@ fn a_zero_typed_for_the_shape_in_flight_says_why_and_keeps_the_click(app: &mut T
 }
 
 #[gpui::test]
+fn the_last_count_of_sides_stays_for_the_next_polygon_and_the_next_sketch(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    let sides = |v: &View, cx: &mut VisualTestContext| {
+        editor(v, cx, |e| e.entities.iter().map(|e| e["sides"].as_u64().unwrap()).collect::<Vec<_>>())
+    };
+    sketch_on_xy(&v, cx);
+    run(cx, "polygon");
+    click_on(&v, cx, -13.0, 8.0);
+    keys(cx, "+ +");
+    click_on(&v, cx, -4.0, 11.0);
+    click_on(&v, cx, 17.0, 8.0);
+    let to = spot(&v, cx, 24.0, 11.0);
+    cx.simulate_mouse_move(to, None, Modifiers::none());
+    keys(cx, "9 enter");
+    assert_eq!(sides(&v, cx), [8, 8]);
+    run(cx, "finish-sketch");
+    sketch_on_xy(&v, cx);
+    run(cx, "polygon");
+    click_on(&v, cx, 13.0, -8.0);
+    keys(cx, "-");
+    click_on(&v, cx, 2.0, 3.0);
+    assert_eq!(sides(&v, cx), [7]);
+}
+
+#[gpui::test]
 fn three_clicks_in_a_slanted_row_draw_nothing_and_keep_two(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     sketch_on_xy(&v, cx);
@@ -429,15 +454,37 @@ fn a_lit_badge_goes_dark_as_a_tool_is_armed(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     sketch_on_xy(&v, cx);
     corner(&v, cx);
-    let at = spot(&v, cx, 3.0, 9.0);
+    let at = spot(&v, cx, 3.0, 9.0) + point(px(BESIDE.0), px(BESIDE.1));
     for key in ["l", "r"] {
         keys(cx, "escape");
         assert_eq!(editor(&v, cx, |e| e.tool), Tool::Select);
         cx.simulate_mouse_move(at + point(px(90.), px(70.)), None, Modifiers::none());
         cx.simulate_mouse_move(at, None, Modifiers::none());
         cx.run_until_parked();
-        assert!(read(&v, cx, |v| v.sketch_ui.glyph_hover.is_some() && !v.sketch_ui.lit.is_empty()));
+        assert!(read(&v, cx, |v| v.sketch_ui.glyph_hover.is_some() && v.sketch_ui.lit.is_some()));
         keys(cx, key);
-        assert!(read(&v, cx, |v| v.sketch_ui.glyph_hover.is_none() && v.sketch_ui.lit.is_empty()), "{key}");
+        assert!(read(&v, cx, |v| v.sketch_ui.glyph_hover.is_none() && v.sketch_ui.lit.is_none()), "{key}");
+    }
+}
+
+#[gpui::test]
+fn a_palette_row_that_goes_away_under_the_pointer_leaves_nothing_lit(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    let lit = |cx: &mut VisualTestContext| read(&v, cx, |v| v.sketch_ui.lit.clone());
+    for row in ["rel-0", "palette-held"] {
+        let at = cx.debug_bounds(row).unwrap_or_else(|| panic!("no {row}")).center();
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        cx.run_until_parked();
+        assert!(lit(cx).is_some_and(|(_, ids)| !ids.is_empty()), "{row}");
+        for _ in 0..8 {
+            if shapes(&v, cx) > 0 {
+                keys(cx, "ctrl-z");
+            }
+        }
+        cx.run_until_parked();
+        assert_eq!(lit(cx), None, "{row}");
+        corner(&v, cx);
     }
 }

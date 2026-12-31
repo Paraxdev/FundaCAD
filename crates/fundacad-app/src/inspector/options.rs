@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 
 use super::hole::{self, HOLE_SIZES};
 use crate::i18n::{t, tr};
+use crate::items::listed_name;
 
 pub mod modify;
 
@@ -86,6 +87,8 @@ const THIN_SIDES: &[Opt] = &[
 ];
 const RIB_SIDES: &[Opt] =
     &[("center", "field.option.centered"), ("inside", "field.option.inside"), ("outside", "field.option.outside")];
+const LOFT_ENDS: &[Opt] =
+    &[("free", "field.option.free"), ("straight", "field.option.straight"), ("tangent", "tool.tangent")];
 const HOLE_SIZE_OPTIONS: &[Opt] = &{
     let mut out = [("", ""); HOLE_SIZES.len()];
     let mut i = 0;
@@ -102,6 +105,9 @@ pub const NO_DRIVE: &str = "";
 pub const PICKED_POINT: &str = "picked";
 /// An axis that is not one of the choices: a line, a picked edge or a face.
 pub const PLACED_AXIS: &str = "placed";
+
+const RELIEF: ChoiceField =
+    choice("operation", "field.operation", &[("join", "field.option.emboss"), ("cut", "field.option.engrave")], "join");
 
 /// `FEATURE_CHOICE_FIELDS`. No row for a sketch or datum `plane`: it is a placed plane, and three world planes would
 /// silently discard it.
@@ -138,15 +144,23 @@ pub fn choice_fields(ty: &str) -> &'static [ChoiceField] {
                 )]
             }
         }
+        "emboss" => const { &[RELIEF] },
         "textOnFace" => {
             const {
                 &[
+                    choice("font", "textTool.font", &[], ""),
                     choice(
-                        "operation",
-                        "field.operation",
-                        &[("join", "field.option.emboss"), ("cut", "field.option.engrave")],
-                        "join",
+                        "style",
+                        "textTool.style",
+                        &[
+                            ("regular", "textTool.regular"),
+                            ("bold", "textTool.bold"),
+                            ("italic", "textTool.italic"),
+                            ("bolditalic", "textTool.boldItalic"),
+                        ],
+                        "regular",
                     ),
+                    RELIEF,
                     choice(
                         "align",
                         "field.align",
@@ -168,7 +182,15 @@ pub fn choice_fields(ty: &str) -> &'static [ChoiceField] {
                 ]
             }
         }
-        "loft" => const { &[choice("operation", "field.operation", BOOLEAN_OPS, "new")] },
+        "loft" => {
+            const {
+                &[
+                    choice("operation", "field.operation", BOOLEAN_OPS, "new"),
+                    choice("start", "field.start", LOFT_ENDS, "free"),
+                    choice("end", "field.end", LOFT_ENDS, "free"),
+                ]
+            }
+        }
         // The builder has no sweep intersect.
         "sweep" => {
             const {
@@ -182,6 +204,9 @@ pub fn choice_fields(ty: &str) -> &'static [ChoiceField] {
                     choice("path", "field.path", &[], ""),
                 ]
             }
+        }
+        "pipe" => {
+            const { &[choice("operation", "field.operation", BOOLEAN_OPS, "new"), choice("path", "field.path", &[], "")] }
         }
         "thicken" => {
             const {
@@ -198,6 +223,25 @@ pub fn choice_fields(ty: &str) -> &'static [ChoiceField] {
         "draft" => const { &[choice("axis", "field.pullAxis", AXES, "Z")] },
         "patternLinear" => const { &[choice("axis", "field.direction", AXES, "X")] },
         "patternCircular" => const { &[choice("axis", "field.axis", AXES, "Z")] },
+        "patternPath" => {
+            const {
+                &[
+                    choice("path", "field.path", &[], ""),
+                    choice(
+                        "spread",
+                        "field.spread",
+                        &[("even", "field.option.evenly"), ("distance", "field.option.fixedDistance")],
+                        "even",
+                    ),
+                    choice(
+                        "orientation",
+                        "field.orientation",
+                        &[("follow", "field.option.followPath"), ("keep", "field.option.keepOrientation")],
+                        "follow",
+                    ),
+                ]
+            }
+        }
         "mechanism" => const { &[choice("drive", "field.drive", &[(NO_DRIVE, "field.option.none")], NO_DRIVE)] },
         // The builder reads press-pull's operation off the sign of `distance`, `mode` is the explicit choice.
         "press-pull" => {
@@ -309,7 +353,10 @@ pub fn toggle_fields(ty: &str) -> &'static [ToggleField] {
             }
         }
         "thicken" => const { &[toggle("symmetric", "field.symmetric", false)] },
+        "emboss" => const { &[toggle("flip", "shell.section.flip", false)] },
         "rib" => const { &[toggle("flip", "field.flipDirection", false)] },
+        "pipe" => const { &[toggle("hollow", "field.hollow", false)] },
+        "patternPath" => const { &[toggle("reverse", "field.flipDirection", false)] },
         "move" | "duplicate" => modify::COPY,
         "fillet" | "chamfer" => const { &[toggle("tangentEdges", "field.includeTangentEdges", true)] },
         "press-pull" | "offsetFace" => const { &[toggle("followTangent", "field.tangentFacesFollow", true)] },
@@ -378,7 +425,11 @@ pub fn field_applies(ty: &str, field: &str, v: &Map<String, Value>) -> bool {
     match (ty, field) {
         ("chamfer", "distance2") => text(v, "chamferType") == Some("twoDistance"),
         ("hole", _) => hole::field_applies(field, v),
+        ("patternPath", "spacing") => crate::tools::along::stepped(v),
         ("extrude", _) => extrude_field_applies(field, v),
+        ("loft", "startStrength") => or(v, "start", "free") != "free",
+        ("loft", "endStrength") => or(v, "end", "free") != "free",
+        ("pipe", "thickness") => present(v, "thickness"),
         ("press-pull", "upToOffset") => present(v, "upTo") || present(v, "upToPlane") || present(v, "upToPoint"),
         ("mechanism", "offset" | "angle") => drive_field(v) == Some(field),
         // The tool writes followTangent only for a round face with tangent neighbours, absent means nothing to act on.
@@ -407,8 +458,18 @@ pub fn mirror_plane_name(plane: Option<&Value>) -> Option<&str> {
     }
 }
 
+/// The default font and the text's own. The fonts of this machine come from the engine, which the shell asks.
+pub fn font_choice(f: &Map<String, Value>) -> (Vec<Choice>, String) {
+    let now = text(f, "font").unwrap_or_default();
+    let own = (!now.is_empty()).then(|| Choice::new(now, now));
+    (std::iter::once(Choice::new("", t("textTool.defaultFont"))).chain(own).collect(), now.to_string())
+}
+
 /// The builder's default when the feature does not carry the field or carries one the row cannot offer.
 pub fn choice_value(ty: &str, f: &Map<String, Value>, c: &ChoiceField) -> String {
+    if (ty, c.field) == ("patternPath", "spread") && crate::tools::along::stepped(f) {
+        return "distance".into();
+    }
     let v = if ty == "mirror" && c.field == "plane" { mirror_plane_name(f.get("plane")) } else { text(f, c.field) };
     match v {
         Some(v) if c.options.iter().any(|(o, _)| *o == v) => v.to_string(),
@@ -420,6 +481,9 @@ pub fn toggle_value(f: &Map<String, Value>, t: &ToggleField) -> bool {
     if t.field == "copy" {
         return modify::is_copy(f);
     }
+    if t.field == "hollow" {
+        return present(f, "thickness");
+    }
     f.get(t.field).and_then(Value::as_bool).unwrap_or(t.fallback)
 }
 
@@ -427,17 +491,11 @@ fn is_datum_field(field: &str) -> bool {
     matches!(field, "startPlane" | "startPoint" | "upToPlane" | "upToPlane2" | "upToPoint" | "upToPoint2")
 }
 
-fn named(f: &Map<String, Value>, trim: bool) -> String {
-    let id = text(f, "id").unwrap_or_default();
-    let name = text(f, "name").map(|n| if trim { n.trim() } else { n }).unwrap_or_default();
-    if name.is_empty() { id } else { name }.to_string()
-}
-
 fn of_type<'a>(features: &'a [&'a Map<String, Value>], ty: &'a str) -> impl Iterator<Item = Choice> + 'a {
     features
         .iter()
         .filter(move |f| text(f, "type") == Some(ty))
-        .map(|f| Choice::new(text(f, "id").unwrap_or(""), named(f, false)))
+        .map(|f| Choice::new(text(f, "id").unwrap_or(""), listed_name(f, features)))
 }
 
 /// The features above `id`, all of them when it is not in the list.
@@ -500,12 +558,7 @@ fn pattern_axis_datum(axis: Option<&Value>) -> Option<&str> {
 pub fn pattern_axis_choice(f: &Map<String, Value>, features: &[&Map<String, Value>]) -> (Vec<Choice>, String) {
     let earlier = above(features, text(f, "id").unwrap_or_default());
     let mut options: Vec<Choice> = owned(AXES);
-    options.extend(
-        earlier
-            .iter()
-            .filter(|x| text(x, "type") == Some("datumAxis"))
-            .map(|x| Choice::new(text(x, "id").unwrap_or(""), named(x, true))),
-    );
+    options.extend(of_type(earlier, "datumAxis"));
     let axis = f.get("axis").filter(|a| !a.is_null());
     let datum = pattern_axis_datum(axis);
     let placed = present(f, "axisRef") || (axis.is_some_and(|a| !a.is_string()) && datum.is_none());
@@ -601,6 +654,12 @@ pub fn thin_toggle_patch(f: &Map<String, Value>, on: bool) -> Patch {
         patch.push(("thickness".into(), Some(Value::from(2))));
     }
     patch
+}
+
+/// A pipe is hollow while it has a wall thickness, a new wall is a tenth of its diameter.
+pub fn hollow_patch(f: &Map<String, Value>, on: bool) -> Patch {
+    let wall = f.get("diameter").and_then(Value::as_f64).map_or(1.0, |d| (d * 100.0).round() / 1000.0);
+    vec![("thickness".into(), on.then(|| f.get("thickness").cloned().unwrap_or_else(|| Value::from(wall))))]
 }
 
 /// A mirror naming bodies keeps its plane as `{name}`: older builds read a bare one as a mirror of the active body.

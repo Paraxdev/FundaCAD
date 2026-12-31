@@ -7,7 +7,8 @@ use gpui::*;
 
 use super::pick::{self, Reading, SurfacePoint};
 use crate::selection::Mods;
-use crate::viewport::Viewport;
+use crate::theme::Theme;
+use crate::viewport::{OverlayKind, Viewport};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Mode {
@@ -103,15 +104,15 @@ fn round4(v: f32) -> f64 {
     (f64::from(v) * 1e4).round() / 1e4 + 0.
 }
 
-pub(super) fn pill(text: String) -> Div {
+pub(super) fn pill(t: &Theme, text: String) -> Div {
     div()
         .absolute()
         .px_1()
         .rounded(px(crate::theme::R_SM))
         .squircle()
-        .bg(rgba(0x15131cd9))
-        .text_size(px(12.))
-        .text_color(rgb(0xf2f0f7))
+        .bg(t.float_bg_solid.fade(0.85))
+        .text_size(crate::prefs::label_size::font(crate::theme::FS_SMALL))
+        .text_color(t.text)
         .whitespace_nowrap()
         .child(text)
 }
@@ -227,7 +228,9 @@ impl Viewport {
                 window.paint_path(path, color);
             }
         };
-        for s in &p.spots {
+        self.paint_stress_lit(bounds, window);
+        let glyphs = self.win.display.shows(OverlayKind::Stress);
+        for s in p.spots.iter().filter(|_| glyphs) {
             stroke(
                 ring(v3(s.at), v3(s.normal), s.radius as f32).into_iter().filter_map(&at).collect(),
                 hex(s.color),
@@ -241,8 +244,11 @@ impl Viewport {
                 window,
             );
         }
-        self.paint_stress_pins(bounds, window);
-        self.paint_stress_arrows(bounds, window);
+        if glyphs {
+            self.paint_stress_pins(bounds, window);
+            self.paint_stress_arrows(bounds, window);
+            self.paint_stress_rims(bounds, window);
+        }
         let Some((mesh, scale)) = self.stress_shown() else { return };
         let dot = |c: Point<Pixels>, r: f32, color: Hsla, window: &mut Window| {
             let mut path = PathBuilder::fill();
@@ -269,7 +275,7 @@ impl Viewport {
     }
 
     /// The labels of the pins and of the readout beside the cursor.
-    pub(in crate::viewport) fn stress_layer(&self) -> Option<AnyElement> {
+    pub(in crate::viewport) fn stress_layer(&self, t: &Theme) -> Option<AnyElement> {
         let p = &self.stress.probe;
         let shown = self.stress_shown();
         if p.cursor.is_none() && (p.marks.is_empty() || shown.is_none()) {
@@ -287,12 +293,12 @@ impl Viewport {
                     continue;
                 };
                 let text = if m.weak { m.label.clone() } else { format!("{n}  {}", m.label) };
-                let label = pill(text).left(px(s.x + 8.)).top(px(s.y - 8.));
+                let label = pill(t, text).left(px(s.x + 8.)).top(px(s.y - 8.));
                 layer = layer.child(if m.weak { label.font_weight(FontWeight::SEMIBOLD) } else { label });
             }
         }
         if let Some((c, text)) = &p.cursor {
-            layer = layer.child(pill(text.clone()).left(px(c.x + 14.)).top(px(c.y + 14.)));
+            layer = layer.child(pill(t, text.clone()).left(px(c.x + 14.)).top(px(c.y + 14.)));
         }
         Some(layer.into_any_element())
     }

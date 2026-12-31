@@ -181,12 +181,12 @@ mod model {
 
     #[test]
     fn a_flyout_is_one_column_unless_the_window_is_too_short() {
-        let modify = [3, 4, 4];
-        assert_eq!(pack(&modify, flyout_rows(900.)), vec![vec![(0, 0, 3), (1, 0, 4), (2, 0, 4)]]);
-        let short = flyout_rows(2. * FLYOUT_CARD + 8. * FLYOUT_ROW);
+        let modify = [3, 3, 5];
+        assert_eq!(pack(&modify, flyout_rows(900.)), vec![vec![(0, 0, 3), (1, 0, 3), (2, 0, 5)]]);
+        let short = flyout_rows(2. * FLYOUT_CARD + 8. * flyout_row());
         assert_eq!(short, 8);
         let cols = pack(&modify, short);
-        assert_eq!(cols, vec![vec![(0, 0, 3), (1, 0, 4)], vec![(2, 0, 4)]], "a card moves whole to the next column");
+        assert_eq!(cols, vec![vec![(0, 0, 3), (1, 0, 3)], vec![(2, 0, 5)]], "a card moves whole to the next column");
         assert_eq!(pack(&[7], 3), vec![vec![(0, 0, 3)], vec![(0, 3, 6)], vec![(0, 6, 7)]], "a card too tall is cut");
         assert_eq!(flyout_rows(10.), 1);
         assert_eq!(pack(&[2, 2], 1), vec![vec![(0, 0, 1)], vec![(0, 1, 2)], vec![(1, 0, 1)], vec![(1, 1, 2)]]);
@@ -198,7 +198,11 @@ mod model {
         let rail = model_rail(&none);
         let modify = find(&rail, "Modify").unwrap();
         let sizes: Vec<usize> = cards(&modify.items).iter().map(|c| c.len()).collect();
-        assert_eq!(sizes, [3, 4, 4]);
+        assert_eq!(sizes, [3, 3, 5]);
+        let mut tools = Vec::new();
+        leaves(&modify.items, &mut tools);
+        assert!(tools.windows(3).any(|s| s == ["offset-face", "fill-surface", "thicken"]));
+        assert!(tools.iter().any(|id| id == "emboss"));
     }
 
     #[test]
@@ -237,7 +241,8 @@ mod model {
         assert_eq!(on_rail.len(), n, "no tool twice");
         want.sort();
         assert_eq!(on_rail, want);
-        for id in ["fam:primitive", "fam:plane", "fam:axis", "fam:pattern", "fam:analyze", "fam:light"] {
+        for id in ["fam:primitive", "fam:plane", "fam:axis", "fam:surfaces", "fam:pattern", "fam:analyze", "fam:light"]
+        {
             assert_eq!(find(&model_rail(&none), id).map(|f| f.style), Some(Style::Variants), "{id}");
         }
     }
@@ -293,7 +298,7 @@ mod model {
     #[test]
     fn the_selection_offers_follow_its_winning_kind() {
         let edges = Counts { edge: 2, face: 1, ..Default::default() };
-        assert_eq!(offers(edges), vec!["fillet", "chamfer"]);
+        assert_eq!(offers(edges), vec!["fillet", "chamfer", "pipe", "fill-surface"]);
         let bodies = Counts { body: 2, ..Default::default() };
         let o = offers(bodies);
         assert_eq!(&o[..2], &["fillet", "chamfer"]);

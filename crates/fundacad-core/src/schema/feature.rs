@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::selector::{Axis3, Selector};
-use super::sketch::{plain_struct, SketchConstraint, SketchEntity, SketchPattern};
+use super::sketch::{plain_struct, SketchConstraint, SketchEntity, SketchPattern, TextAlign, TextStyle};
 use super::value::{nullable, open_enum, tagged_enum, Extra, Num, OneOrMany, Real, Vec3};
 use super::FaceColorRuns;
 
@@ -76,12 +76,24 @@ open_enum! {
     pub enum HoleExtent { Blind = "blind", Through = "through" }
 }
 open_enum! {
-    pub enum ImportFormat { Stl = "stl", ThreeMf = "3mf", Step = "step", Obj = "obj", Brep = "brep", Glb = "glb", Iges = "iges", Fcstd = "fcstd", Ply = "ply", Off = "off", Amf = "amf", Gltf = "gltf", Vrml = "vrml", X3d = "x3d", Xbf = "xbf", Rhino = "3dm", Ifc = "ifc", Dxf = "dxf", Fbx = "fbx", ThreeDs = "3ds", Svg = "svg" }
+    pub enum ImportFormat { Stl = "stl", ThreeMf = "3mf", Step = "step", Obj = "obj", Brep = "brep", Glb = "glb", Iges = "iges", Fcstd = "fcstd", Ply = "ply", Off = "off", Amf = "amf", Gltf = "gltf", Vrml = "vrml", X3d = "x3d", Xbf = "xbf", Rhino = "3dm", Ifc = "ifc", Dxf = "dxf", Fbx = "fbx", ThreeDs = "3ds", Svg = "svg", Blend = "blend" }
 }
 open_enum! {
     /// Which areas of a sketch's closed outlines are filled: absent fills every
     /// outline, `evenodd` the areas inside an odd number of them.
     pub enum FillRule { EvenOdd = "evenodd" }
+}
+open_enum! {
+    /// A path pattern's copies over the whole length, or `spacing` apart. Absent means `distance` once `spacing` is set.
+    pub enum PathSpread { Even = "even", Distance = "distance" }
+}
+open_enum! {
+    /// Whether each copy of a path pattern turns with the path.
+    pub enum PathOrientation { Follow = "follow", Keep = "keep" }
+}
+open_enum! {
+    /// How a loft leaves a profile at its end: `straight` out of the profile, `tangent` to the face it lies on.
+    pub enum LoftEnd { Free = "free", Straight = "straight", Tangent = "tangent" }
 }
 open_enum! {
     pub enum SplitKeep { Top = "top", Bottom = "bottom", Both = "both" }
@@ -175,6 +187,30 @@ pub enum PointRef {
         body: Option<String>,
     },
 }
+
+feature_struct!(
+    /// One closed, planar loop on a single body. Produces a separate surface.
+    FillSurface { edges: OneOrMany<Selector> }
+);
+
+feature_struct!(
+    /// The smooth surface a cage of points and faces settles on.
+    Freeform {
+        /// What `points` are measured from. The planes of `symmetry` run through it.
+        #[serde(default, skip_serializing_if = "Option::is_none")] origin: Option<Vec3>,
+        points: Vec<Vec3>,
+        /// Point numbers, counterclockwise seen from outside.
+        faces: Vec<Vec<u32>>,
+        /// Edges that stay sharp, as pairs of point numbers.
+        #[serde(default, skip_serializing_if = "Option::is_none")] creases: Option<Vec<[u32; 2]>>,
+        /// `x`, `y`, `z`: the directions the editor mirrors. The cage itself is always whole.
+        #[serde(default, skip_serializing_if = "Option::is_none")] symmetry: Option<Vec<String>>,
+        /// Absent makes a solid of a closed cage, `surface` leaves it a skin.
+        #[serde(default, skip_serializing_if = "Option::is_none")] result: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] operation: Option<Operation>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] targets: Option<Vec<String>>,
+    }
+);
 
 feature_struct!(
     /// `profile`: -1 chamfer, 0 circular, +1 sharp corner.
@@ -296,16 +332,44 @@ feature_struct!(Loft {
     #[serde(default, skip_serializing_if = "Option::is_none")] profiles: Option<Vec<LoftProfile>>,
     /// The legacy whole-sketch form of `profiles`.
     #[serde(default, skip_serializing_if = "Option::is_none")] sketches: Option<Vec<String>>,
+    /// At the first profile, absent means free.
+    #[serde(default, skip_serializing_if = "Option::is_none")] start: Option<LoftEnd>,
+    /// How far `start` reaches as a share of the way to the next profile. Absent means 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")] start_strength: Option<Num>,
+    /// At the last profile, absent means free.
+    #[serde(default, skip_serializing_if = "Option::is_none")] end: Option<LoftEnd>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] end_strength: Option<Num>,
     #[serde(default, skip_serializing_if = "Option::is_none")] operation: Option<Operation>,
     #[serde(default, skip_serializing_if = "Option::is_none")] targets: Option<Vec<String>>,
 });
 
 feature_struct!(Sweep {
     profile: String,
+    /// World point inside the chosen area. Without it, sweep the whole sketch.
+    #[serde(default, skip_serializing_if = "Option::is_none")] region: Option<Vec3>,
     path: String,
+    /// Degrees the profile turns about the path up to its end, right handed about the way it runs. Absent means 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")] twist: Option<Num>,
+    /// The profile's size at the end of the path, as a factor. Absent means 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")] end_scale: Option<Num>,
     operation: Operation,
     #[serde(default, skip_serializing_if = "Option::is_none")] targets: Option<Vec<String>>,
 });
+
+feature_struct!(
+    /// A round tube along a sketch's curves (`path`) or a chain of model edges (`edges`), `diameter` across its outside.
+    Pipe {
+        #[serde(default, skip_serializing_if = "Option::is_none")] path: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] edges: Option<OneOrMany<Selector>>,
+        diameter: Num,
+        /// The wall. Absent means solid.
+        #[serde(default, skip_serializing_if = "Option::is_none")] thickness: Option<Num>,
+        /// Of the pipe's middle line at a sharp corner. Absent or 0 leaves the corner mitered.
+        #[serde(default, skip_serializing_if = "Option::is_none")] bend_radius: Option<Num>,
+        operation: Operation,
+        #[serde(default, skip_serializing_if = "Option::is_none")] targets: Option<Vec<String>>,
+    }
+);
 
 feature_struct!(
     /// The reference (`planeId`, else `face`, else `plane`) shifted by `shiftX`, `shiftY` and `offset` along its own
@@ -473,11 +537,27 @@ feature_struct!(
     }
 );
 
+/// One more thing a split cuts with. Read by its key, a face by its selector.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum SplitCutter {
+    /// XY, XZ, YZ or a datum plane's id.
+    Plane { plane: String },
+    /// Every curve of the sketch, run along its normal.
+    Sketch { sketch: String },
+    /// The skin of a body, which stays.
+    Body { body: String },
+    /// The whole surface the face lies on.
+    Face { face: Selector },
+}
+
 feature_struct!(Split {
     #[serde(default, skip_serializing_if = "Option::is_none")] plane: Option<PlaneSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")] plane_id: Option<String>,
     /// Moves the plane along its normal, absent is 0.
     #[serde(default, skip_serializing_if = "Option::is_none")] offset: Option<Num>,
+    /// These cut together with the plane, which may then be absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")] cutters: Option<Vec<SplitCutter>>,
     keep: SplitKeep,
     #[serde(default, skip_serializing_if = "Option::is_none")] body: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] bodies: Option<Vec<String>>,
@@ -605,6 +685,24 @@ feature_struct!(
 );
 
 feature_struct!(
+    /// Closed sketch areas centered at the face anchor. Flip mirrors the sketch horizontally before rotation.
+    Emboss {
+        sketch: String,
+        face: Selector,
+        depth: Num,
+        #[serde(default, skip_serializing_if = "Option::is_none")] region: Option<Vec3>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] regions: Option<Vec<Vec3>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] operation: Option<Operation>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] body: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] point: Option<Vec3>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] at: Option<[Num; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] angle: Option<Num>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] scale: Option<Num>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] flip: Option<bool>,
+    }
+);
+
+feature_struct!(
     /// Text laid on a face, wrapped around a round one so the letters keep their size. `at`, in fractions of the face's
     /// (u, v) range, wins over `point`; join embosses, cut engraves.
     TextOnFace {
@@ -615,8 +713,8 @@ feature_struct!(
         #[serde(default, skip_serializing_if = "Option::is_none")] operation: Option<Operation>,
         #[serde(default, skip_serializing_if = "Option::is_none")] body: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] font: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")] style: Option<super::sketch::TextStyle>,
-        #[serde(default, skip_serializing_if = "Option::is_none")] align: Option<super::sketch::TextAlign>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] style: Option<TextStyle>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] align: Option<TextAlign>,
         #[serde(default, skip_serializing_if = "Option::is_none")] angle: Option<Num>,
         #[serde(default, skip_serializing_if = "Option::is_none")] point: Option<Vec3>,
         #[serde(default, skip_serializing_if = "Option::is_none")] at: Option<[Num; 2]>,
@@ -645,6 +743,25 @@ feature_struct!(
     PatternCircular {
         count: Num, angle: Num, axis: PatternAxis,
         #[serde(default, skip_serializing_if = "Option::is_none")] axis_ref: Option<Selector>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] bodies: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] features: Option<Vec<String>>,
+    }
+);
+feature_struct!(
+    /// Along a sketch's curves (`path`) or a chain of model edges (`edges`). The source is copy one and stays, `spread`
+    /// picks between the whole length and `spacing` apart.
+    PatternPath {
+        count: Num,
+        #[serde(default, skip_serializing_if = "Option::is_none")] path: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] edges: Option<OneOrMany<Selector>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] spread: Option<PathSpread>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] spacing: Option<Num>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] start_offset: Option<Num>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] end_offset: Option<Num>,
+        /// Absent means `follow`.
+        #[serde(default, skip_serializing_if = "Option::is_none")] orientation: Option<PathOrientation>,
+        /// Runs from the path's other end, or round a closed path the other way.
+        #[serde(default, skip_serializing_if = "Option::is_none")] reverse: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")] bodies: Option<Vec<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")] features: Option<Vec<String>>,
     }
@@ -735,6 +852,8 @@ tagged_enum! {
     pub enum Feature, tag = "type", first = ["id"] {
         Sketch(SketchFeature) = "sketch",
         Extrude(Extrude) = "extrude",
+        FillSurface(FillSurface) = "fillSurface",
+        Freeform(Freeform) = "freeform",
         Fillet(Fillet) = "fillet",
         Chamfer(Chamfer) = "chamfer",
         PressPull(PressPull) = "press-pull",
@@ -744,6 +863,7 @@ tagged_enum! {
         Loft(Loft) = "loft",
         Rib(Rib) = "rib",
         Sweep(Sweep) = "sweep",
+        Pipe(Pipe) = "pipe",
         DatumPlane(DatumPlane) = "datumPlane",
         DatumPoint(DatumPoint) = "datumPoint",
         DatumAxis(DatumAxis) = "datumAxis",
@@ -764,9 +884,11 @@ tagged_enum! {
         Hole(Hole) = "hole",
         Thread(Thread) = "thread",
         TextOnFace(TextOnFace) = "textOnFace",
+        Emboss(Emboss) = "emboss",
         PatternRect(PatternRect) = "patternRect",
         PatternLinear(PatternLinear) = "patternLinear",
         PatternCircular(PatternCircular) = "patternCircular",
+        PatternPath(PatternPath) = "patternPath",
         SimplifyMesh(SimplifyMesh) = "simplifyMesh",
         Scale(Scale) = "scale",
         Move(Move) = "move",
@@ -783,6 +905,8 @@ macro_rules! each_known {
         match $self {
             Feature::Sketch($f) => $e,
             Feature::Extrude($f) => $e,
+            Feature::FillSurface($f) => $e,
+            Feature::Freeform($f) => $e,
             Feature::Fillet($f) => $e,
             Feature::Chamfer($f) => $e,
             Feature::PressPull($f) => $e,
@@ -792,6 +916,7 @@ macro_rules! each_known {
             Feature::Loft($f) => $e,
             Feature::Rib($f) => $e,
             Feature::Sweep($f) => $e,
+            Feature::Pipe($f) => $e,
             Feature::DatumPlane($f) => $e,
             Feature::DatumPoint($f) => $e,
             Feature::DatumAxis($f) => $e,
@@ -812,9 +937,11 @@ macro_rules! each_known {
             Feature::Hole($f) => $e,
             Feature::Thread($f) => $e,
             Feature::TextOnFace($f) => $e,
+            Feature::Emboss($f) => $e,
             Feature::PatternRect($f) => $e,
             Feature::PatternLinear($f) => $e,
             Feature::PatternCircular($f) => $e,
+            Feature::PatternPath($f) => $e,
             Feature::SimplifyMesh($f) => $e,
             Feature::Scale($f) => $e,
             Feature::Move($f) => $e,
@@ -848,6 +975,56 @@ impl Feature {
     /// label any feature may carry.
     pub fn unread_fields(&self) -> Vec<&str> {
         self.extra().map(|e| e.keys().map(String::as_str).filter(|k| *k != "name").collect()).unwrap_or_default()
+    }
+
+    /// The options set to a value this build does not know and builds without an error, as field, value and what the
+    /// build takes instead. Every other option fails its feature on an unknown value.
+    pub fn unread_options(&self) -> Vec<(&'static str, &str, &'static str)> {
+        fn text<'a>(v: &'a Option<String>, known: &[&str]) -> Option<&'a str> {
+            v.as_deref().filter(|v| !v.is_empty() && !known.contains(v))
+        }
+        fn font<'a>(style: &'a Option<TextStyle>, align: &'a Option<TextAlign>) -> [Found<'a>; 2] {
+            [
+                ("style", style.as_ref().and_then(TextStyle::unlisted), "regular"),
+                ("align", align.as_ref().and_then(TextAlign::unlisted), "left"),
+            ]
+        }
+        type Found<'a> = (&'static str, Option<&'a str>, &'static str);
+        let found: Vec<Found> = match self {
+            Feature::Fillet(f) => vec![
+                ("sizeType", text(&f.size_type, &["radius", "chord"]), "radius"),
+                ("continuity", text(&f.continuity, &["G1", "G2", "G3"]), "G1"),
+            ],
+            Feature::Chamfer(f) => vec![("chamferType", text(&f.chamfer_type, &["equal", "twoDistance"]), "equal")],
+            Feature::Freeform(f) => vec![("result", text(&f.result, &["solid", "surface"]), "solid")],
+            Feature::PressPull(f) => {
+                vec![("direction", f.direction.as_ref().and_then(PressPullDirection::unlisted), "normal")]
+            }
+            Feature::Hole(f) => vec![
+                ("standard", f.standard.as_ref().and_then(HoleStandard::unlisted), "custom"),
+                ("fit", f.fit.as_ref().and_then(HoleFit::unlisted), "normal"),
+                ("extent", f.extent.as_ref().and_then(HoleExtent::unlisted), "blind"),
+            ],
+            Feature::Thread(f) => vec![("hand", f.hand.as_ref().and_then(Hand::unlisted), "right")],
+            Feature::TextOnFace(f) => font(&f.style, &f.align).to_vec(),
+            Feature::Sketch(f) => {
+                let texts = f.entities.iter().filter_map(|e| match e {
+                    SketchEntity::Text(t) => Some(font(&t.style, &t.align)),
+                    _ => None,
+                });
+                std::iter::once(("fillRule", f.fill_rule.as_ref().and_then(FillRule::unlisted), "every outline filled"))
+                    .chain(texts.flatten())
+                    .collect()
+            }
+            _ => return Vec::new(),
+        };
+        let mut out = Vec::new();
+        for (field, value, instead) in found {
+            if let Some(value) = value.filter(|v| !out.contains(&(field, *v, instead))) {
+                out.push((field, value, instead));
+            }
+        }
+        out
     }
 
     pub fn is_core_type(type_name: &str) -> bool {

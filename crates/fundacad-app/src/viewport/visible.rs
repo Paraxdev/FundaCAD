@@ -8,11 +8,12 @@ use fundacad_client::Doc;
 use super::scene::Body;
 use super::Viewport;
 
+pub fn hidden(doc: Option<&Doc>, id: &str) -> bool {
+    doc.and_then(|d| d.get("bodyVisibility")).and_then(|m| m.get(id)).and_then(|v| v.as_bool()) == Some(false)
+}
+
 pub fn shown(doc: Option<&Doc>, bodies: &[Arc<Body>]) -> Vec<Arc<Body>> {
-    let hidden = |id: &str| {
-        doc.and_then(|d| d.get("bodyVisibility")).and_then(|m| m.get(id)).and_then(|v| v.as_bool()) == Some(false)
-    };
-    bodies.iter().filter(|b| !hidden(&b.id)).cloned().collect()
+    bodies.iter().filter(|b| !hidden(doc, &b.id)).cloned().collect()
 }
 
 impl Viewport {
@@ -29,6 +30,7 @@ impl Viewport {
         let mut bodies = shown(self.doc(), &self.built);
         bodies.retain(|b| self.stress_body() != Some(b.id.as_str()));
         super::placing::hold_landing(&mut bodies, self.carry.landing.as_ref());
+        self.freeform_show(&mut bodies);
         if bodies.len() != self.scene.bodies.len()
             || bodies.iter().zip(&self.scene.bodies).any(|(a, b)| !Arc::ptr_eq(a, &b.source))
         {

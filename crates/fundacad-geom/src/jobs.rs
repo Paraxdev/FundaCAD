@@ -77,9 +77,16 @@ fn rebuild_with(
         Some(c) => c.rebuild(&typed, doc, watch),
         None => builder::rebuild(&typed, doc, watch),
     };
-    let Ok(r) = built else {
+    let Ok(mut r) = built else {
         return error_result("cancelled");
     };
+    let mut owes = r.errors.iter().any(|e| e.searching);
+    if let (true, false, Some(c)) = (owes, watch.draft(), cache.as_deref_mut()) {
+        if c.settle(&typed, doc, watch, &mut r).is_err() {
+            return error_result("cancelled");
+        }
+        owes = false;
+    }
     if r.bodies.is_empty() {
         if let Some(first) = r.errors.first().filter(|_| r.skipped.is_empty()) {
             let mut m = Map::new();
@@ -118,10 +125,28 @@ fn rebuild_with(
                     merged.insert(k, v);
                 }
             }
+            // Asks the client for the full build, which searches.
+            if owes {
+                merged.insert(crate::mesh::DRAFT.into(), Value::Bool(true));
+            }
             mesh.fields = merged;
             JobResult::Mesh(mesh)
         }
         other => other,
+    }
+}
+
+/// The refusal of the blend `feature` of `document` with its search for a size that fits done, empty when it builds.
+pub fn blend_fit_result(req: &Map<String, Value>, watch: &dyn Watch, cache: &mut RebuildCache) -> JobResult {
+    let doc = req.get("document").unwrap_or(&Value::Null);
+    let id = req.get("feature").and_then(Value::as_str).unwrap_or_default();
+    let typed: CadDocument = match CadDocument::from_value_lenient(doc) {
+        Ok(d) => d,
+        Err(e) => return error_result(&format!("the document does not parse: {e}")),
+    };
+    match cache.refusal(&typed, doc, watch, id) {
+        Ok(found) => JobResult::Json(found.map(|e| ("refusal".to_owned(), e.wire_full())).into_iter().collect()),
+        Err(_) => error_result("cancelled"),
     }
 }
 
@@ -138,6 +163,7 @@ fn add_pass_errors(fields: &mut Map<String, Value>, failed: Vec<Value>) {
                 message: if faces > 1 { format!("{message} ({faces} faces left plain)") } else { message.to_owned() },
                 code: Some("mesh-pass".into()),
                 detail: None,
+                searching: false,
             }
         })
         .collect();
@@ -256,6 +282,13 @@ impl Jobs for GeomJobs {
                 crate::bench::dump("import");
                 r
             }
+            "blendFit" => {
+                let watch = EngineWatch(ctx);
+                let _beat = crate::heartbeat::install(watch.heartbeat());
+                let _cancel = crate::cancel::install(watch.cancel_token());
+                let mut cache = cache::global().lock().unwrap_or_else(|p| p.into_inner());
+                blend_fit_result(req, &watch, &mut cache)
+            }
             "listFonts" => crate::text::list_fonts_result(),
             "tessellateText" => crate::text::tessellate_result(req),
             "migrateGeometry" => crate::import::migrate_result(req),
@@ -270,6 +303,7 @@ impl Jobs for GeomJobs {
             "faceAnchor" => crate::features::text_on_face::face_anchor_result(req, &EngineWatch(ctx)),
             "profileCuts" => crate::features::sketch::profile_cuts_result(req),
             "sketchOutline" => crate::features::sketch::sketch_outline_result(req, &EngineWatch(ctx)),
+            "bodyOutline" => crate::outline::body_outline_result(req, &EngineWatch(ctx)),
             "patternAxis" => crate::features::pattern::pattern_axis_result(req, &EngineWatch(ctx)),
             "projectGeometry" => crate::projection::project_geometry_result(req, &EngineWatch(ctx)),
             #[cfg(feature = "plugins")]

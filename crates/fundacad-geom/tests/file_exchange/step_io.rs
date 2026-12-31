@@ -8,7 +8,7 @@ use fundacad_isolated_test::isolated_test as test;
 use opencascade::primitives::Shape;
 use opencascade::xcaf;
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -237,4 +237,89 @@ fn step_names_in_a_local_code_page_read_as_written() {
     let path = dir.join("utf8.step");
     std::fs::write(&path, replace_all(&written, b"NAMEHOLDER", "Gr\u{f6}\u{df}e".as_bytes())).unwrap();
     assert_eq!(xcaf::read_step_assembly(&path).unwrap().nodes[0].name, "Gr\u{f6}\u{df}e");
+}
+
+const YELLOW_FACE: &str = "#90001 = MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(#90002),#CONTEXT);
+#90002 = STYLED_ITEM('color',(#90003),#PAINTED);
+#90003 = PRESENTATION_STYLE_ASSIGNMENT((#90004));
+#90004 = SURFACE_STYLE_USAGE(.BOTH.,#90005);
+#90005 = SURFACE_SIDE_STYLE('',(#90006));
+#90006 = SURFACE_STYLE_FILL_AREA(#90007);
+#90007 = FILL_AREA_STYLE('',(#90008));
+#90008 = FILL_AREA_STYLE_COLOUR('',#90009);
+#90009 = COLOUR_RGB('',1.,1.,0.);
+";
+
+fn id_of(data: &str, entity: &str) -> String {
+    let line = data.lines().find(|l| l.contains(&format!(" = {entity}("))).unwrap();
+    line[1..].split(' ').next().unwrap().to_owned()
+}
+
+/// Mirrored as that moves the faces themselves, a box with a placement is written as an assembly.
+fn placed_box(at: f64) -> Shape {
+    kernel::mirrored(&kernel::make_box(10.0, 20.0, 5.0).unwrap(), [at, 7.0, 3.0], [1.0, 2.0, 0.0]).unwrap()
+}
+
+fn paint_first_face(path: &Path) {
+    let text = std::fs::read_to_string(path).unwrap();
+    let context = text.split("SHAPE_REPRESENTATION('").nth(1).unwrap();
+    let context = context.split(");").next().unwrap().rsplit('#').next().unwrap();
+    let paint = YELLOW_FACE.replace("CONTEXT", context).replace("PAINTED", &id_of(&text, "ADVANCED_FACE"));
+    let (body, _) = text.rsplit_once("ENDSEC;").unwrap();
+    std::fs::write(path, format!("{body}{paint}ENDSEC;\nEND-ISO-10303-21;\n")).unwrap();
+}
+
+#[test]
+fn a_lone_step_part_keeps_its_painted_faces() {
+    let dir = scratch("painted");
+    let store = BlobStore::open(dir.join("blobs")).unwrap();
+    let path = dir.join("plate.step");
+    let mut w = xcaf::StepWriter::new().unwrap();
+    w.add(&placed_box(40.0), None, Some("Bracket"), None).unwrap();
+    w.write(None, &path).unwrap();
+    drop(w);
+    paint_first_face(&path);
+    let reply = import::import_geometry(path.to_str().unwrap(), "step", &store).unwrap();
+    assert_eq!(reply["nodes"], json!([{"name": "plate", "parent": null}]), "a one body file is named by the import");
+    let colors = fundacad_core::face_colors::decode_value(Some(&reply["parts"][0]["faceColors"]), 6);
+    assert_eq!(colors.iter().flatten().collect::<Vec<_>>(), ["#ffff00"], "{colors:?}");
+}
+
+#[test]
+fn a_painted_step_part_keeps_the_surface_beside_its_solid() {
+    let dir = scratch("painted-loose");
+    let store = BlobStore::open(dir.join("blobs")).unwrap();
+    let path = dir.join("plate.step");
+    let sheet = kernel::subshapes(&placed_box(90.0), Kind::Face).swap_remove(0);
+    let mut w = xcaf::StepWriter::new().unwrap();
+    w.add(&kernel::compound([&placed_box(40.0), &sheet]), None, Some("Bracket"), None).unwrap();
+    w.write(None, &path).unwrap();
+    drop(w);
+    paint_first_face(&path);
+    let asm = xcaf::read_step_assembly(&path).unwrap();
+    assert!(!asm.is_assembly && asm.nodes.len() == 1, "the file holds one plain part");
+    let reply = import::import_geometry(path.to_str().unwrap(), "step", &store).unwrap();
+    let parts: Vec<(&Value, &Value)> =
+        reply["parts"].as_array().unwrap().iter().map(|p| (&p["node"], &p["faces"])).collect();
+    assert_eq!(parts, [(&json!(0), &json!(6)), (&json!(0), &json!(1))]);
+    let colors = fundacad_core::face_colors::decode_value(Some(&reply["parts"][0]["faceColors"]), 6);
+    assert_eq!(colors.iter().flatten().collect::<Vec<_>>(), ["#ffff00"], "{colors:?}");
+}
+
+#[test]
+fn step_parts_side_by_side_keep_their_own_names_and_colors() {
+    let dir = scratch("side-by-side");
+    let store = BlobStore::open(dir.join("blobs")).unwrap();
+    let path = dir.join("pair.step");
+    let mut w = xcaf::StepWriter::new().unwrap();
+    w.add(&placed_box(0.0), None, Some("Lid"), Some([1.0, 0.0, 0.0])).unwrap();
+    w.add(&placed_box(60.0), None, Some("Cup"), Some([0.0, 0.0, 1.0])).unwrap();
+    w.write(None, &path).unwrap();
+    drop(w);
+    let reply = import::import_geometry(path.to_str().unwrap(), "step", &store).unwrap();
+    let nodes: Vec<(&Value, &Value)> =
+        reply["nodes"].as_array().unwrap().iter().map(|n| (&n["name"], &n["color"])).collect();
+    assert_eq!(nodes, [(&json!("Lid"), &json!("#ff0000")), (&json!("Cup"), &json!("#0000ff"))]);
+    let parts: Vec<&Value> = reply["parts"].as_array().unwrap().iter().map(|p| &p["node"]).collect();
+    assert_eq!(parts, [0, 1]);
 }

@@ -79,6 +79,8 @@ pub struct Light {
     /// A sun's angular diameter in degrees.
     pub angle: f64,
     pub visible: bool,
+    /// Whether mirrors and glossy surfaces show it.
+    pub in_reflections: bool,
 }
 
 impl Light {
@@ -97,6 +99,7 @@ impl Light {
             size: [100.0, 100.0],
             angle: 0.53,
             visible: true,
+            in_reflections: true,
         }
     }
 
@@ -136,6 +139,7 @@ impl Light {
             "size": self.size,
             "angle": self.angle,
             "visible": self.visible,
+            "reflections": self.in_reflections,
         })
     }
 
@@ -170,6 +174,7 @@ impl Light {
             size: if size.len() == 2 { [size[0].max(0.01), size[1].max(0.01)] } else { d.size },
             angle: num("angle", d.angle).clamp(0.0, 180.0),
             visible: m.get("visible").and_then(Value::as_bool).unwrap_or(true),
+            in_reflections: m.get("reflections").and_then(Value::as_bool).unwrap_or(true),
             ..d
         })
     }
@@ -199,6 +204,7 @@ impl Light {
             spot_blend: self.spot_blend as f32,
             size: [self.size[0] as f32, self.size[1] as f32],
             angle: self.angle as f32,
+            no_reflection: !self.in_reflections,
         }
     }
 }

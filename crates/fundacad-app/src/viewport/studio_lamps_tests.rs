@@ -44,11 +44,22 @@ fn a_spot_blends_from_its_inner_to_its_outer_cone() {
 }
 
 #[test]
-fn hidden_lights_are_left_out_and_eight_is_the_most() {
+fn hidden_lights_are_left_out_and_past_the_limit_the_weakest() {
     let mut off = lamp(Kind::Point);
     off.visible = false;
     assert_eq!(pack(&[off.clone()]).0, 0.0);
-    let many = vec![lamp(Kind::Point); 12];
-    assert_eq!(pack(&many).0, MAX as f32);
-    assert_eq!(pack(&[off, lamp(Kind::Sun)]).0, 1.0);
+    assert_eq!(pack(&[off.clone(), lamp(Kind::Sun)]).0, 1.0);
+    let mut many: Vec<Light> = (0..MAX + 3).map(|i| Light { power: 1.0 + i as f64, ..lamp(Kind::Point) }).collect();
+    many.push(off);
+    many.push(Light { power: 0.1, ..lamp(Kind::Sun) });
+    let shown = packed(&many);
+    assert_eq!((shown.len(), left_out(&many)), (MAX, 4));
+    assert_eq!((shown[0].power, shown[MAX - 1].kind), (5.0, Kind::Sun));
+    assert_eq!(left_out(&many[..MAX]), 0);
+}
+
+#[test]
+fn a_light_no_reflection_shows_is_marked_in_its_kind() {
+    let (_, p) = pack(&[Light { in_reflections: false, ..lamp(Kind::Area) }]);
+    assert_eq!(p[0][3], 6.0);
 }

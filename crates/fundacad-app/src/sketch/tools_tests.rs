@@ -875,9 +875,117 @@ fn a_typed_number_is_named_by_what_it_sets() {
         e.click(p(13.0, 30.0), PPM);
         e.entry_tag()
     };
-    assert_eq!([tag(Tool::Chamfer), tag(Tool::Fillet)], ["D", "R"]);
+    assert_eq!([tag(Tool::Chamfer), tag(Tool::Fillet)], ["Distance", "Radius"]);
     let mut e = editor(elbow());
     e.arm(Tool::Offset);
     e.click(p(-10.0, 7.0), PPM);
     assert_eq!(e.entry_tag(), crate::i18n::t("tool.offset"));
+}
+
+#[test]
+fn a_projected_spline_chain_previews_and_commits_together_without_an_offset_constraint() {
+    let mut e = editor(json!([
+        {"id":"l1","type":"line","x1":3,"y1":7,"x2":13,"y2":7},
+        {"id":"p1","type":"projected",
+        "source":{"kind":"edge","body":"b1","sel":{"kind":"edge","by":"nearest","point":[13,12,0]}},
+        "curve":{"kind":"poly","pts":[[13,7],[13,12],[13,17]]}},
+        {"id":"l2","type":"line","x1":13,"y1":17,"x2":3,"y2":17}
+    ]));
+    e.arm(Tool::Offset);
+    e.click(p(8., 7.), PPM);
+    assert_eq!(e.picked(), ["l1", "p1", "l2"]);
+    e.hover(p(8., 9.), PPM);
+    let preview = e.modify_preview();
+    assert_eq!(preview.len(), 3);
+    assert_eq!(preview[1]["type"], "spline");
+    assert_eq!(preview[1]["points"], json!([{"x":11.0,"y":9.0},{"x":11.0,"y":12.0},{"x":11.0,"y":15.0}]));
+    assert!(e.click(p(8., 9.), PPM).is_some());
+    assert_eq!(ids(&e), ["l1", "p1", "l2", "line1", "spline1", "line2"]);
+    assert!(!e.constraints.iter().any(|c| c["type"] == "offset"));
+}
+
+#[test]
+fn a_collapsed_spline_chain_does_not_fall_back_to_the_picked_line() {
+    let mut e = editor(json!([
+        {"id":"l1","type":"line","x1":3,"y1":7,"x2":13,"y2":7},
+        {"id":"s1","type":"spline","points":[{"x":13,"y":7},{"x":13,"y":12},{"x":13,"y":17}]},
+        {"id":"l2","type":"line","x1":13,"y1":17,"x2":3,"y2":17}
+    ]));
+    assert!(e.offset_copies("l1", 6.).is_none());
+    e.toggle_offset_chain();
+    assert_eq!(e.offset_copies("l1", 6.).unwrap().0.len(), 1);
+}
+
+#[test]
+fn an_open_control_spline_joins_the_line_at_the_sampled_offset() {
+    let e = editor(json!([
+        {"id":"l1","type":"line","x1":3,"y1":7,"x2":13,"y2":7},
+        {"id":"b1","type":"bspline","poles":[{"x":13,"y":7},{"x":17,"y":12},{"x":13,"y":17}],"degree":2,"closed":false}
+    ]));
+    let (pieces, linked) = e.offset_copies("b1", 1.).unwrap();
+    assert!(!linked);
+    assert_eq!(pieces.len(), 2);
+    assert_eq!(pieces[0].0, "l1");
+    assert_eq!(pieces[1].0, "b1");
+    let end = &pieces[1].1["points"][0];
+    assert_eq!(pieces[0].1["x2"], end["x"]);
+    assert_eq!(pieces[0].1["y2"], end["y"]);
+    assert!((end["y"].as_f64().unwrap() - 8.).abs() < 1e-6);
+    assert!(pieces[1].1["points"].as_array().unwrap().len() > 3);
+}
+
+#[test]
+fn a_slot_offsets_to_either_side_and_is_refused_only_when_nothing_is_left() {
+    let slot = json!({"id": "s1", "type": "slot", "x1": 12.0, "y1": -7.0, "x2": 32.0, "y2": 8.0, "width": "w"});
+    let start = || {
+        let mut e = editor(json!([slot]));
+        e.params.insert("w".into(), 6.0);
+        e.arm(Tool::Offset);
+        // On the slanted side, 3 mm off the axis.
+        e.click(p(20.2, 2.9), PPM);
+        assert!(e.offset.is_some());
+        e
+    };
+    // Past the far end, 7 mm out of the round.
+    let mut e = start();
+    e.hover(p(32.0 + 8.0, 8.0 + 6.0), PPM);
+    assert_eq!(e.click(p(40.0, 14.0), PPM).as_deref(), Some("Offset"));
+    let copy = &e.entities[1];
+    let n = |k: &str| copy[k].as_f64().unwrap();
+    assert_eq!((copy["type"].as_str(), n("x1"), n("y1"), n("x2"), n("y2")), (Some("slot"), 12.0, -7.0, 32.0, 8.0));
+    assert!((n("width") - 20.0).abs() < 1e-6, "{copy}");
+    assert_eq!(e.entities[0], slot);
+    assert!(e.constraints.is_empty());
+
+    for (typed, width) in [("-2", Some(2.0)), ("-3", None)] {
+        let mut e = start();
+        for c in typed.chars() {
+            e.entry_key(&c.to_string(), Some(&c.to_string()));
+        }
+        e.entry_key("enter", None);
+        assert_eq!(e.entities.get(1).and_then(|c| c["width"].as_f64()), width, "{typed}");
+        if width.is_none() {
+            assert_eq!(e.notice.as_deref(), Some("Offset: that distance would collapse the shape"));
+        }
+    }
+}
+
+#[test]
+fn a_corner_the_user_joined_is_cut_as_one_that_snapped() {
+    for (tool, size, x) in [(Tool::Chamfer, "5", 15.0), (Tool::Fillet, "2", 18.0)] {
+        let mut e = editor(json!([
+            {"id": "a", "type": "line", "x1": 0, "y1": 0, "x2": 20, "y2": 0},
+            {"id": "b", "type": "line", "x1": 20, "y1": 0, "x2": 20, "y2": 20}
+        ]));
+        e.constraints.push(json!({"type": "coincident", "e1": "b", "p1": 0, "e2": "a", "p2": 1}));
+        e.resolve(false);
+        e.arm(tool);
+        e.click(p(10.0, 0.0), PPM);
+        e.click(p(20.0, 10.0), PPM);
+        e.entry_key(size, Some(size));
+        assert!(e.entry_key("enter", None).is_some());
+        let at = |i: usize, k: &str| e.entities[i][k].as_f64().unwrap();
+        assert!((at(0, "x2") - x).abs() < 1e-6 && (at(1, "y1") - (20.0 - x)).abs() < 1e-6, "{:?}", e.entities);
+        assert!(!e.constraints.iter().any(|c| c["type"] == "coincident"));
+    }
 }

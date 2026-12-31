@@ -12,6 +12,8 @@ mod dispose_tests;
 pub(super) mod mat_fields;
 #[path = "mat_foot.rs"]
 mod mat_foot;
+#[path = "mat_groups.rs"]
+pub(super) mod mat_groups;
 #[path = "mat_head.rs"]
 pub(super) mod mat_head;
 #[path = "mat_library.rs"]
@@ -37,15 +39,19 @@ use serde_json::Value;
 use super::previews::{
     self,
     key::{appearance_key, wide},
-    Scope,
+    Scope, Slot,
 };
-use super::{faded, hint, pane, source_picker, Shell, FADE_H};
+use super::{faded, hint, material_parts, pane, show_fields, source_picker, DockState, Shell, FADE_H};
 use crate::i18n::{t as t_, t_with};
 use crate::selection::Pick;
-use crate::theme::{Theme, S_0};
+use crate::theme::{Theme, S_0, S_2, S_3};
 use crate::timeline::rows::Rows;
+use crate::ui::compact;
+use crate::ui::controls::Segmented;
 use crate::viewport::material::{self, Colour, Finish};
 use crate::viewport::material_drop;
+use crate::viewport::material_groups;
+use crate::viewport::shader_graph::Graph;
 use crate::viewport::trace::feed::page_material;
 use crate::viewport::Viewport;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -57,14 +63,17 @@ impl Global for Search {}
 /// Makes the search box and the Name field once, they need a window, and keeps them in step with the language and
 /// the material shown.
 pub(in crate::shell) fn ensure_search(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
+    let library = material::library(viewport.read(cx).doc());
     let shown = {
-        let v = viewport.read(cx);
-        let library = material::library(v.doc());
-        let (_, picked, _) = focus(v, &library, cx);
+        let (_, picked, _) = focus(viewport.read(cx), &library, cx);
         let m = picked.and_then(|id| library.iter().find(|m| material::id_of(m) == Some(id.as_str())));
         m.and_then(|m| Some((material::id_of(m)?.to_string(), material::name_of(m).to_string())))
     };
-    mat_state::ensure(shown.as_ref().map(|s| s.0.as_str()), window, cx);
+    mat_groups::prune(&library, cx);
+    let id = shown.as_ref().map(|s| s.0.as_str());
+    if mat_state::ensure(id, window, cx) {
+        mat_groups::keep_in_sight(&library, id.unwrap_or_default(), cx);
+    }
     mat_library::ensure_name(viewport, shown, window, cx);
     mat_library::ensure_pane(cx);
     let language = crate::i18n::language();
@@ -175,11 +184,10 @@ pub fn selected_faces(picks: &[Pick]) -> Vec<(String, u32)> {
 
 /// The material every selected face wears, its own or else its body's, None when they differ or wear none.
 pub fn worn_by_faces(doc: Option<&material::Doc>, faces: &[(String, u32)]) -> Option<String> {
-    let doc = doc?;
-    let wears =
-        |(b, f): &(String, u32)| material::face_material(doc, b, *f).or_else(|| material::body_material(doc, b));
+    let worn = material::Worn::new(doc?);
+    let wears = |(b, f): &(String, u32)| worn.face(b, *f).or_else(|| worn.body(b));
     let first = wears(faces.first()?)?;
-    faces.iter().all(|x| wears(x).as_deref() == Some(first.as_str())).then_some(first)
+    faces.iter().all(|x| wears(x) == Some(first)).then(|| first.to_string())
 }
 
 /// Bodies and faces wearing each material, two facts: six bodies is the part's plastic, two faces a dressed detail.
@@ -189,16 +197,17 @@ pub fn usage<'a>(
 ) -> HashMap<String, (usize, usize)> {
     let mut out: HashMap<String, (usize, usize)> = HashMap::new();
     let Some(doc) = doc else { return out };
+    let worn = material::Worn::new(doc);
     for b in bodies {
-        if let Some(m) = material::body_material(doc, b) {
-            out.entry(m).or_default().0 += 1;
+        if let Some(m) = worn.body(b) {
+            out.entry(m.to_string()).or_default().0 += 1;
         }
     }
     let faces = doc.get(material::FACE_KEY).and_then(Value::as_object).into_iter().flatten();
     for (key, id) in faces {
         let (Some((b, f)), Some(_)) = (material::parse_face_key(key), id.as_str()) else { continue };
-        if let Some(m) = material::face_material(doc, b, f) {
-            out.entry(m).or_default().1 += 1;
+        if let Some(m) = worn.face(b, f) {
+            out.entry(m.to_string()).or_default().1 += 1;
         }
     }
     out
@@ -278,9 +287,9 @@ pub fn apply_reason(targets: usize, picked: bool) -> Option<&'static str> {
 
 /// The material every selected body wears, None when they differ or wear none.
 pub fn worn_by(doc: Option<&material::Doc>, bodies: &[String]) -> Option<String> {
-    let doc = doc?;
-    let first = material::body_material(doc, bodies.first()?)?;
-    bodies.iter().all(|b| material::body_material(doc, b).as_deref() == Some(first.as_str())).then_some(first)
+    let worn = material::Worn::new(doc?);
+    let first = worn.body(bodies.first()?)?;
+    bodies.iter().all(|b| worn.body(b) == Some(first)).then(|| first.to_string())
 }
 
 pub fn finish_words(f: &Finish) -> String {
@@ -295,7 +304,7 @@ pub fn finish_words(f: &Finish) -> String {
     }
 }
 
-fn apply(viewport: &Entity<Viewport>, bodies: Vec<String>, id: Option<String>, cx: &mut App) {
+pub fn apply(viewport: &Entity<Viewport>, bodies: Vec<String>, id: Option<String>, cx: &mut App) {
     if bodies.is_empty() {
         return;
     }
@@ -345,42 +354,87 @@ impl Shell {
         let (picks, picked, worn) = focus(v, &library, cx);
         let usage = usage(v.doc(), v.bodies().iter().map(|b| b.id.as_str()));
         let scope: Scope = (self.viewport.entity_id().as_u64(), v.opened());
-        let looks: Vec<(String, String, PageMaterial)> = library
+        let mut looks: Vec<(String, String, PageMaterial)> = library
             .iter()
             .filter_map(|m| {
-                let page = page_material(Some(&material::finish_of(m)?));
+                let page = page_material(Some(&material::finish_in(m, &library)?));
                 Some((material::id_of(m)?.to_string(), appearance_key(&page), page))
             })
             .collect();
+        let entry = library.iter().find(|m| material::id_of(m) == picked.as_deref());
+        let sides = entry.and_then(|m| {
+            let own = material::own_finish(m)?;
+            Some(material_parts::sides(material::id_of(m)?, &Graph::of_material(m), &own, &library))
+        });
+        let sides = sides.unwrap_or_default();
+        for side in &sides {
+            let page = page_material(Some(&side.look));
+            let id = material_parts::side_id(picked.as_deref().unwrap_or_default(), side.key);
+            looks.push((id, appearance_key(&page), page));
+        }
         let first = looks.iter().find(|l| picked.as_deref() == Some(l.0.as_str()));
         let wide = first.map(|l| (wide(&l.1), l.2.clone()));
-        let others = looks.iter().filter(|l| picked.as_deref() != Some(l.0.as_str()));
+        // A folded group's materials wait until it opens.
+        let searched = !query(cx).trim().is_empty();
+        let folded: HashSet<&str> = library
+            .iter()
+            .filter(|m| !searched && !mat_groups::is_open(material_groups::group_of(m), cx))
+            .filter_map(material::id_of)
+            .filter(|id| !usage.contains_key(*id))
+            .collect();
+        let others = looks.iter().filter(|l| picked.as_deref() != Some(l.0.as_str()) && !folded.contains(l.0.as_str()));
         let tiles = first.into_iter().chain(others).map(|l| (l.1.clone(), l.2.clone()));
-        let entry = library.iter().find(|m| material::id_of(m) == picked.as_deref());
         let trial = entry.and_then(|m| source_picker::trial(m, cx)).and_then(|m| {
-            let page = page_material(Some(&material::finish_of(&m)?));
+            let page = page_material(Some(&material::finish_in(&m, &library)?));
             Some((appearance_key(&page), page))
         });
         let tried = trial.as_ref().map(|(key, page)| (self::wide(key), page.clone()));
-        previews::want(tried.into_iter().chain(wide).chain(tiles).collect(), cx);
+        previews::want(Slot::Tab, tried.into_iter().chain(wide).chain(tiles).collect(), cx);
 
         let trial = trial.map(|t| t.0);
         let target = targets(v, cx);
         let tab = Tab { library: &library, picks, picked, worn, usage, scope, looks: &looks, trial, target };
-        let mut out = vec![self.library_part(t, &tab, cx), mat_state::divider(t)];
+        if compact::on() && !cx.try_global::<DockState>().is_some_and(|d| d.fields) {
+            let scroll = cx.try_global::<mat_library::Pane>().map(|p| p.scroll.clone());
+            let library = self.library_part(t, &tab, cx);
+            return vec![part_sheet(t, "library", scroll, vec![library]), self.foot(t, &tab, cx)];
+        }
+        let mut out = Vec::new();
+        if !compact::on() {
+            out.push(self.library_part(t, &tab, cx));
+            out.extend(tab.fields().then(|| mat_state::divider(t)));
+        }
         let edited = tab.picked.as_ref().and_then(|id| {
             let m = library.iter().find(|m| material::id_of(m) == Some(id.as_str()))?;
-            Some((id, m, material::finish_of(m)?))
+            Some((id, m, material::own_finish(m)?))
         });
         let mut rows = Vec::new();
         if let Some((id, m, f)) = edited {
             out.push(self.editor_head(t, &tab, id, m, &f, cx));
             rows.extend(mat_target::reach_line(v, t, &tab.target, id, material::name_of(m)));
-            rows.push(self.material_fields(t, m, &f, cx).into_any_element());
+            let parts = sides.iter().map(|side| {
+                let at = material_parts::side_id(id, side.key);
+                let shown = previews::shown(tab.scope, &at, tab.key_of(&at), cx);
+                material_parts::side_row(t, &self.viewport, id, side, &library, shown)
+            });
+            rows.push(self.material_fields(t, m, &f, (parts.collect(), &library), cx).into_any_element());
         } else if tab.many() {
             rows.push(self.picked_section(&tab.picks.keys, &tab.usage, t).into_any_element());
         } else {
             rows.push(hint(t, t_("render.mat.howto")).into_any_element());
+        }
+        if compact::on() {
+            let scroll = cx.try_global::<mat_state::Fields>().map(|f| f.scroll.clone());
+            let gap = px(super::SECTION_GAP);
+            out.push(div().px(px(S_3)).flex().flex_col().flex_none().gap(gap).children(rows).into_any_element());
+            // Keep the actions reachable after editing without taking space from the short landscape sheet.
+            out.push(self.foot(t, &tab, cx));
+            return vec![part_sheet(t, "fields", scroll, out)];
+        }
+        if !tab.fields() {
+            out.push(div().flex_none().px(px(S_3)).pt(px(S_2)).children(rows).into_any_element());
+            out.push(self.foot(t, &tab, cx));
+            return out;
         }
         let details = pane("rd-details")
             .pt(px(S_0))
@@ -390,6 +444,24 @@ impl Shell {
         out.push(self.foot(t, &tab, cx));
         out
     }
+}
+
+/// The compact tab's library or fields, scrolled as one with the switch between them.
+fn part_sheet(t: &Theme, shown: &'static str, scroll: Option<ScrollHandle>, parts: Vec<AnyElement>) -> AnyElement {
+    let switch = Segmented::new("rd-mat-part", shown)
+        .option("library", t_("render.mat.library"))
+        .icon_last("material")
+        .option("fields", t_("tool.properties"))
+        .icon_last("properties")
+        .full_width()
+        .on_change(|v, _, cx| show_fields(v.as_ref() == "fields", cx));
+    let body = pane(if shown == "library" { "rd-library" } else { "rd-details" })
+        .px_0()
+        .gap(px(S_2))
+        .when_some(scroll, |d, s| d.track_scroll(&s))
+        .child(div().flex_none().px(px(S_3)).child(switch))
+        .children(parts);
+    faded(t.float_bg_solid, FADE_H, [body.into_any_element()]).into_any_element()
 }
 
 /// What a frame of the Material tab is drawn from.
@@ -408,6 +480,11 @@ struct Tab<'a> {
 }
 
 impl Tab<'_> {
+    /// Whether the panel shows anything of what is picked under the library.
+    fn fields(&self) -> bool {
+        self.picked.is_some() || self.many()
+    }
+
     fn many(&self) -> bool {
         self.picks.keys.len() > 1
     }

@@ -192,7 +192,7 @@ fn a_second_drag_edits_the_press_pull_and_skips_zero() {
     let again = pick(&d, Some("pp1"), B1, Vec3::X, Vec3::new(7.0, 1.0, 6.0), Shape::Flat).unwrap();
     assert!(!again.adds());
     assert_eq!((again.feature.as_str(), again.start, again.label()), ("pp1", 2.0, g.label()));
-    assert_eq!((again.value(-1.98), again.value(-2.02)), (0.1, -0.1), "an older press-pull steps over zero");
+    assert_eq!((again.value(-1.98), again.value(-2.02)), (0.01, -0.01), "an older press-pull steps over zero");
     again.apply(&mut d, -1.5).unwrap();
     assert_eq!(ids(&d), ["sk1", "ex1", "f1", "pp1"]);
     assert_eq!(d["features"][3]["operation"], "cut");

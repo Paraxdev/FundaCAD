@@ -6,11 +6,13 @@
 #[path = "edge_blend_tests.rs"]
 mod tests;
 
+use fundacad_core::body_ids::same_but_map;
 use glam::{Vec2, Vec3};
 use gpui::*;
 use serde_json::{json, Map, Value};
 
-use super::pick;
+use super::crease::Way;
+use super::gizmo::HandleKind;
 use super::Viewport;
 use crate::edgedrag::{self as ed, BlendRange, Commit, Gate, Outcomes, Reply, Treatment, Verdict};
 use crate::i18n::tr;
@@ -44,7 +46,7 @@ pub(super) struct Blend {
     original: Option<(usize, Value)>,
     anchor: Vec3,
     tangent: Option<Vec3>,
-    axis: Vec3,
+    way: Way,
     positive: Treatment,
     kind: Treatment,
     signed: f64,
@@ -69,6 +71,15 @@ pub(super) struct Blend {
     edit: Option<Edit>,
     /// The fillet's profile and continuity the popup's switches set, a null for the field taken out.
     extras: Map<String, Value>,
+}
+
+/// A refusal on screen that names no size yet, for the engine's later answer to replace.
+pub(super) struct FitAsked {
+    revision: u64,
+    sent: Value,
+    kind: Treatment,
+    edges: usize,
+    said: String,
 }
 
 /// A fillet or chamfer opened from History, FundaCAD 1's startEdit: while it is live the model stops just after it,
@@ -148,8 +159,39 @@ fn edit_refusal(f: &Value) -> Option<&'static str> {
 }
 
 impl Blend {
+    fn axis(&self) -> Vec3 {
+        self.way.axis(self.positive)
+    }
+
     fn value(&self) -> f64 {
         (self.signed.abs() * 1000.0).round() / 1000.0
+    }
+
+    #[cfg(test)]
+    pub(super) fn signed(&self) -> f64 {
+        self.signed
+    }
+
+    /// The feature and the sharp edges it rounds, None while the model is on its way back to before it.
+    pub(super) fn drawn_here(&self) -> Option<(&str, Vec<Vec<Vec3>>)> {
+        let lines = match &self.edit {
+            Some(e) if e.rollback.is_some() => return None,
+            Some(e) => &e.ghost,
+            None => &self.lines,
+        };
+        Some((&self.id, if lines.len() == self.edges.len() { lines.clone() } else { Vec::new() }))
+    }
+
+    pub(super) fn before(&self) -> &Doc {
+        &self.before
+    }
+
+    pub(super) fn param(&self) -> Option<&str> {
+        self.edit.as_ref()?.param.as_deref()
+    }
+
+    pub(super) fn is_released(&self) -> bool {
+        self.released
     }
 
     fn neutral(&self) -> bool {
@@ -236,6 +278,10 @@ impl Blend {
     fn refusal(&self) -> Option<String> {
         let p = self.edit.as_ref()?.param.as_ref().filter(|_| !self.same_kind() && !self.neutral())?;
         Some(format!("The size follows the parameter {p}, so it stays a {}", self.kind.other().label().to_lowercase()))
+    }
+
+    pub(super) fn first_sent(&self) -> Option<u64> {
+        self.sent.first().map(|(r, _)| *r)
     }
 
     fn sent_at(&self, revision: u64) -> Option<&Option<Value>> {
@@ -333,8 +379,9 @@ impl Viewport {
         }
     }
 
-    /// Across the edge and the view, away from the model's centre, as FundaCAD 1's edgeHandleAxis.
-    pub(super) fn handle_axis(&self, anchor: Vec3, tangent: Option<Vec3>) -> Vec3 {
+    /// Across the edge and the view, away from the model's centre, as FundaCAD 1's edgeHandleAxis. For a point no edge
+    /// of the mesh runs through.
+    pub(super) fn handle_across(&self, anchor: Vec3, tangent: Option<Vec3>) -> Vec3 {
         let forward = (self.win.camera.target - self.win.camera.eye()).normalize_or_zero();
         let across = tangent.map(|t| t.cross(forward)).filter(|a| a.length_squared() > 1e-6);
         let axis = across.unwrap_or_else(|| self.win.camera.view().row(0).truncate()).normalize_or_zero();
@@ -369,7 +416,7 @@ impl Viewport {
     /// The edges a handle shows for while nothing is dragged: the picked ones only, as FC1 edgeNudge.
     pub(super) fn blend_target(&self) -> Option<Target> {
         let busy = self.tool.is_some() || self.sketch.is_some() || self.push.is_some() || self.blend.is_some();
-        if busy || !crate::prefs::direct_edit::edge_drag() {
+        if busy || self.len_open() || !crate::prefs::direct_edit::edge_drag() {
             return None;
         }
         let picked: Vec<&Pick> =
@@ -387,13 +434,13 @@ impl Viewport {
     }
 
     fn target_reach(&self, target: &Target, at: Vec2) -> Option<f32> {
-        self.handle_reach(target.anchor, self.handle_axis(target.anchor, target.tangent), at)
+        self.handle_reach(target.anchor, self.handle_way(target.anchor, target.tangent).axis(Treatment::Fillet), at)
     }
 
     pub(super) fn blend_hover_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let at = self.local(position);
         let hot = match &self.blend {
-            Some(b) => b.grab.is_none() && self.handle_reach(b.anchor, b.axis, at).is_some_and(|r| r <= 0.0),
+            Some(b) => b.grab.is_none() && self.handle_reach(b.anchor, b.axis(), at).is_some_and(|r| r <= 0.0),
             None => self.blend_on_knob(position) || self.area_on_knob(position),
         };
         if hot != self.blend_hot {
@@ -514,7 +561,7 @@ impl Viewport {
             original: Some((at, f)),
             anchor,
             tangent: None,
-            axis: self.handle_axis(anchor, None),
+            way: self.handle_way(anchor, None),
             positive: kind,
             kind,
             signed: value,
@@ -553,10 +600,14 @@ impl Viewport {
             return false;
         }
         let at = self.local(position);
-        if !self.handle_reach(b.anchor, b.axis, at).is_some_and(|r| r <= 0.0) {
+        if !self.handle_reach(b.anchor, b.axis(), at).is_some_and(|r| r <= 0.0) {
             return false;
         }
-        let proj = self.swipe(b, position);
+        // The eye may have moved since, and the pull is read off where it is now.
+        let way = self.handle_way(b.anchor, b.tangent);
+        let b = self.blend.as_mut().expect("checked above");
+        b.way = way;
+        let proj = self.swipe(self.blend.as_ref().expect("checked above"), position);
         let b = self.blend.as_mut().expect("checked above");
         b.grab = Some((b.signed, proj));
         b.moved = false;
@@ -593,10 +644,10 @@ impl Viewport {
             Some((mid, t)) => (mid, t.filter(|_| single)),
             None => (b.anchor, None),
         };
-        let axis = self.handle_axis(anchor, tangent);
+        let way = self.handle_way(anchor, tangent);
         let b = self.blend.as_mut().expect("checked above");
         b.replied = b.replied.max(revision);
-        (b.anchor, b.tangent, b.axis) = (anchor, tangent, axis);
+        (b.anchor, b.tangent, b.way) = (anchor, tangent, way);
         let e = b.edit.as_mut().expect("checked above");
         e.rollback = None;
         e.ghost = ghost;
@@ -605,7 +656,7 @@ impl Viewport {
     }
 
     fn new_blend(&self, t: Target, before: Doc) -> Blend {
-        let axis = self.handle_axis(t.anchor, t.tangent);
+        let way = self.handle_way(t.anchor, t.tangent);
         Blend {
             id: tools::next_id(&before),
             lines: self.entry_lines(&t.edges),
@@ -613,7 +664,7 @@ impl Viewport {
             original: None,
             anchor: t.anchor,
             tangent: t.tangent,
-            axis,
+            way,
             positive: Treatment::Fillet,
             kind: Treatment::Fillet,
             signed: 0.0,
@@ -683,7 +734,7 @@ impl Viewport {
 
     /// How far the cursor has swiped across the dragged edge, in mm.
     fn swipe(&self, b: &Blend, position: Point<Pixels>) -> f64 {
-        self.swipe_at(b.anchor, b.tangent, b.axis, position)
+        self.swipe_at(b.anchor, b.tangent, b.axis(), position)
     }
 
     /// FundaCAD 1's swipeProj: directions projected from a 40 px world step at `anchor`, long enough to beat rounding
@@ -698,11 +749,20 @@ impl Viewport {
 
     /// A push or an edge drag is under way, which edit_step refuses other edits through.
     pub fn edits_held(&self) -> bool {
-        self.push.as_ref().is_some_and(|p| !p.released) || self.blend.as_ref().is_some_and(|b| !b.released)
+        self.push.as_ref().is_some_and(|p| !p.released)
+            || self.blend.as_ref().is_some_and(|b| !b.released)
+            || self.next_pull_held()
     }
 
     pub(super) fn blend_held(&self) -> bool {
         self.blend.as_ref().is_some_and(|b| b.grab.is_some())
+    }
+
+    /// The held blend is a drag already, so letting go at 0 ends it and opens no value box.
+    pub(super) fn blend_dragged(&mut self) {
+        if let Some(b) = self.blend.as_mut() {
+            b.moved = true;
+        }
     }
 
     pub(super) fn blend_to(&mut self, position: Point<Pixels>, fine: bool, cx: &mut Context<Self>) {
@@ -712,7 +772,9 @@ impl Viewport {
             grab_signed,
             grab_proj,
             proj: self.swipe(b, position),
-            step: ed::snap_step(self.mm_per_px(b.anchor), fine),
+            per_px: self.mm_per_px(b.anchor),
+            fine,
+            rates: b.way.rates(b.positive),
             limit: ed::drag_limit(Some(self.radius as f64 * 2.0)),
         });
         let b = self.blend.as_mut().expect("checked above");
@@ -742,6 +804,7 @@ impl Viewport {
         let key = current.as_ref().map(ed::feature_key);
         b.outcomes.refresh(key.as_deref());
         if b.verdict() == Verdict::Refused {
+            self.blend_search();
             cx.notify();
             return;
         }
@@ -750,6 +813,18 @@ impl Viewport {
             Err(e) => return self.say(e, cx),
         };
         self.blend_send(doc, current, cx);
+    }
+
+    /// Asks again for the size that fits when the handle is back on a refusal whose search an edit dropped.
+    fn blend_search(&mut self) {
+        let (Some(b), Some(session)) = (self.blend.as_ref(), self.session.as_ref()) else { return };
+        let Some(sent) = b.current() else { return };
+        let key = ed::feature_key(&sent);
+        let asked = self.blend_fit.as_ref().map(|a| &a.sent);
+        let Some(revision) = b.outcomes.search_due(&key, asked) else { return };
+        let (Ok(doc), Some(said)) = (b.doc_with(Some(&sent)), b.outcomes.refusal.clone()) else { return };
+        session.client.find_fit(revision, doc, &b.id);
+        self.blend_fit = Some(FitAsked { revision, sent, kind: b.kind, edges: b.edges.len(), said });
     }
 
     fn blend_send(&mut self, doc: Doc, preview: Option<Value>, cx: &mut Context<Self>) {
@@ -764,10 +839,13 @@ impl Viewport {
             Ok(Some(revision)) => {
                 b.sent.push((revision, preview));
                 self.win.changes += 1;
+                // The client drops the search with any edit.
+                self.blend_fit = None;
             }
             Ok(None) => {}
             Err(e) => self.refuse(e, cx),
         }
+        self.round_sync();
         cx.notify();
     }
 
@@ -809,6 +887,7 @@ impl Viewport {
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(b) = self.blend.as_mut() else { return false };
+        let mut asked = None;
         let reply = match (&sent, result) {
             (_, None) => Reply::Failed,
             (None, Some(_)) => Reply::Built,
@@ -824,13 +903,23 @@ impl Viewport {
                         let kind = Treatment::of(f["type"].as_str().unwrap_or_default()).unwrap_or(b.kind);
                         let code = e.get("code").and_then(Value::as_str);
                         let message = e.get("message").and_then(Value::as_str).unwrap_or_default();
-                        Reply::Refused(ed::refusal_reason(kind, b.edges.len(), code, message))
+                        let searching = e.get("searching") == Some(&Value::Bool(true));
+                        let reason = if searching { ed::waiting_reason } else { ed::refusal_reason };
+                        let said = reason(kind, b.edges.len(), code, message);
+                        if searching {
+                            let (sent, edges) = (f.clone(), b.edges.len());
+                            asked = Some(FitAsked { revision, sent, kind, edges, said: said.clone() });
+                        }
+                        Reply::Refused(said)
                     }
                 }
             }
         };
         let refused = matches!(reply, Reply::Refused(_));
         b.outcomes.note(sent.as_ref(), reply);
+        if let Some(a) = &asked {
+            b.outcomes.owe(&a.sent, a.revision);
+        }
         let key = b.current().map(|f| ed::feature_key(&f));
         b.outcomes.refresh(key.as_deref());
         let last = b.sent.last().is_none_or(|(r, _)| *r <= revision);
@@ -845,16 +934,38 @@ impl Viewport {
                 (None, Some(_)) => Ok(b.before.clone()),
                 _ => b.doc_with(shown.as_ref()),
             };
+            let refused_doc = asked.as_ref().and_then(|a| b.doc_with(Some(&a.sent)).ok());
+            let id = b.id.clone();
             if let Ok(doc) = doc {
                 self.blend_send(doc, shown, cx);
             }
+            // Any edit drops the search, so it is asked for after the one above.
+            if let (Some(asked), Some(doc), Some(session)) = (asked, refused_doc, &self.session) {
+                session.client.find_fit(asked.revision, doc, &id);
+                self.blend_fit = Some(asked);
+            }
+            self.blend_search();
         }
         refused
     }
 
+    /// The refusal of `revision` with the size that fits, put where the one without it still shows.
+    pub(super) fn blend_fitted(&mut self, revision: u64, refusal: &Map<String, Value>, cx: &mut Context<Self>) {
+        let Some(asked) = self.blend_fit.take_if(|a| a.revision == revision) else { return };
+        let text = |k: &str| refusal.get(k).and_then(Value::as_str);
+        let why = ed::refusal_reason(asked.kind, asked.edges, text("code"), text("message").unwrap_or_default());
+        if let Some(b) = self.blend.as_mut() {
+            b.outcomes.reword(&asked.sent, &why);
+        }
+        if self.said.as_ref() == Some(&asked.said) {
+            self.say(why, cx);
+        }
+        cx.notify();
+    }
+
     fn blend_record(&mut self) {
         let (Some(b), Some(session)) = (self.blend.as_ref(), self.session.as_ref()) else { return };
-        if session.doc != b.before {
+        if !same_but_map(&session.doc, &b.before) {
             self.undo.record(b.before.clone(), None, b.edit.as_ref().map(|e| e.label.clone()));
         }
     }
@@ -955,7 +1066,7 @@ impl Viewport {
                 self.blend_send(before, None, cx);
                 self.blend = None;
             }
-            Commit::Commit { value, unverified } => {
+            Commit::Commit { value, .. } => {
                 let origin = b.neutral() && b.original.is_some();
                 b.signed = value;
                 if let Some(why) = b.refusal() {
@@ -979,7 +1090,7 @@ impl Viewport {
                 }
                 let b = self.blend.as_mut().expect("still there");
                 let waiting = b.sent.last().is_some_and(|(r, _)| *r > b.replied);
-                if unverified && waiting && !b.neutral() {
+                if waiting && !b.neutral() {
                     b.released = true;
                 } else {
                     self.blend_record();
@@ -1046,6 +1157,9 @@ impl Viewport {
                 let Some(ch) = event.keystroke.key_char.as_deref() else { return true };
                 if ch.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '+' | '-' | '*' | '/' | ' ')) {
                     b.resume_typing();
+                    if crate::shell::numpad::replacing() {
+                        b.typing = None;
+                    }
                     b.typing.get_or_insert_with(String::new).push_str(ch);
                 }
             }
@@ -1073,7 +1187,13 @@ impl Viewport {
                 false => format!("{} {}", b.kind.label(), ed::fmt_length(b.value())),
             });
         }
-        self.blend_target().map(|_| "drag the handle: one way fillets, the other chamfers".into())
+        self.blend_target().map(|_| {
+            if crate::ui::touch_prompt() {
+                crate::i18n::t("viewport.edgeLen.tapArrow")
+            } else {
+                "drag the handle: one way fillets, the other chamfers".into()
+            }
+        })
     }
 
     /// The handle's arrow and knob, over the model.
@@ -1084,19 +1204,22 @@ impl Viewport {
             return self.paint_blend_handle(bounds, [idle, hot, cut, bg], window);
         }
         let (anchor, axis, refused, held) = match (&self.blend, self.blend_target()) {
-            (Some(b), _) => (b.anchor, b.axis, b.outcomes.refusal.is_some(), b.grab.is_some()),
-            (None, Some(t)) => (t.anchor, self.handle_axis(t.anchor, t.tangent), false, false),
-            (None, None) => match self.area_handle() {
-                Some((a, n)) => (a, n, false, false),
-                None => return,
-            },
+            (Some(b), _) => (b.anchor, b.axis(), b.outcomes.refusal.is_some(), b.grab.is_some()),
+            (None, Some(t)) => (t.anchor, self.handle_way(t.anchor, t.tangent).axis(Treatment::Fillet), false, false),
+            (None, None) => {
+                let Some((a, k, scale)) = self.area_arrow() else { return };
+                let o = Vec2::new(bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
+                let color = if self.blend_hot { hot } else { idle };
+                return super::gizmo::drag_handle(window, HandleKind::Pull, [a + o, k + o], scale, [color, bg]);
+            }
         };
         if let Some(e) = self.blend.as_ref().and_then(|b| b.edit.as_ref()) {
             self.paint_ghost(&e.ghost, bounds, idle.opacity(0.55), window);
         }
         if let Some(b) = self.blend.as_ref().filter(|b| b.grab.is_some() && !b.neutral()) {
             let ghost = b.edit.as_ref().map(|e| e.ghost.as_slice()).unwrap_or_default();
-            if let Some(color) = super::edge_band::band_colour(refused, self.engine_behind(), hot) {
+            if let Some(color) = super::edge_band::band_colour(refused || self.round_drawn(), self.engine_behind(), hot)
+            {
                 self.paint_band(b.lines.iter().chain(ghost), b.value(), bounds, color, window);
             }
         }
@@ -1107,7 +1230,14 @@ impl Viewport {
             (false, false) => idle,
         };
         let o = Vec2::new(bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
-        super::gizmo::drag_handle(window, a + o, k + o, self.handle_scale(anchor), color, bg);
+        let kind = self.blend.as_ref().map_or(Some(Treatment::Fillet), |b| (!b.neutral()).then_some(b.kind));
+        super::gizmo::drag_handle(
+            window,
+            HandleKind::Blend(kind),
+            [a + o, k + o],
+            self.handle_scale(anchor),
+            [color, bg],
+        );
     }
 
     /// The sharp edges a blend opened from History rounds, as FundaCAD 1's BlendEditGhost guide.
@@ -1148,7 +1278,7 @@ impl Viewport {
         Some(EdgeReadout {
             id: b.id.clone(),
             fillet: b.kind == Treatment::Fillet,
-            letter: b.kind.letter(),
+            name: crate::i18n::t(b.kind.size_key()),
             value,
             feature: b.feature(b.kind, b.value().max(ed::MIN_EDGE_VALUE)),
             at: point(s.x + px(READOUT_GAP), s.y + px(READOUT_GAP)),
@@ -1190,7 +1320,7 @@ const READOUT_GAP: f32 = 16.0;
 pub struct EdgeReadout {
     pub id: String,
     pub fillet: bool,
-    pub letter: &'static str,
+    pub name: String,
     /// The size or the typed text with its caret.
     pub value: String,
     /// The blend as the handle has it, for the switches, with a floor size on the origin.

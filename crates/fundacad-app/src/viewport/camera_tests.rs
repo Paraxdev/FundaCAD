@@ -45,6 +45,9 @@ fn a_drag_across_the_view_height_turns_a_full_turn() {
     let mut tall = Camera::default();
     tall.orbit(Vec2::new(100.0, 0.0), 1200.0);
     assert!((tall.yaw - (yaw - TAU / 12.0)).abs() < 1e-5);
+    let mut phone = Camera::default();
+    phone.orbit(Vec2::new(100.0, 0.0), 380.0);
+    assert!((phone.yaw - (yaw - TAU / 6.0)).abs() < 1e-5, "a low view turns no faster than a 600 px one");
 }
 
 #[test]

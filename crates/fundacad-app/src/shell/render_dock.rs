@@ -1,19 +1,27 @@
 //! FundaCAD 1's Render workspace: RenderDock.vue's Material, Environment and Camera tabs beside the view. Only what
 //! the realtime view can draw is live, the rest is laid out as FundaCAD 1 has it, greyed.
 
+pub(crate) mod curve_editor;
 pub(in crate::shell) mod custom_env;
 #[cfg(test)]
 mod dock_corners_tests;
+mod env_names;
+pub(crate) mod material_parts;
+pub(crate) mod material_picker;
 mod materials;
+mod node_frames;
+mod node_names;
 #[cfg(test)]
 mod node_perf_tests;
 mod node_previews;
+mod node_selection;
 #[cfg(test)]
 mod panel_tests;
 pub(crate) mod picture_node;
 pub(super) mod previews;
 mod printed;
 pub(crate) mod ramp_editor;
+pub(crate) mod script_node;
 pub(crate) mod shader_editor;
 pub(crate) mod source_picker;
 #[cfg(test)]
@@ -21,6 +29,8 @@ pub(crate) mod source_picker;
 mod tests;
 pub(super) mod tracer_panel;
 pub(crate) mod value_field;
+
+pub(super) use materials::mat_library::import_file as import_materials;
 
 use crate::viewport::trace::limits::{self, Side};
 use crate::viewport::trace::picture::{self as traced, Phase};
@@ -32,6 +42,7 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::layout::{self, Edge, Part, Place};
 use super::view_controls::widgets;
 use super::Shell;
 use crate::i18n::{t as t_, Label};
@@ -44,12 +55,12 @@ use crate::theme::{
     W_BOLD, W_MEDIUM, W_SEMIBOLD,
 };
 use crate::ui::tokens::{BORDER, S_1_5};
-use crate::ui::{icon, solid_card, text, tooltip, Button, Control as _};
+use crate::ui::{compact, icon, solid_card, text, tooltip, Button, Control as _};
 use crate::viewport::studio::{
     Ground, Workspace, BRIGHTNESS_STEP, DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
 };
-use crate::viewport::{Display, Viewport, FOV_MAX, FOV_MIN};
-pub(super) use materials::selected_bodies;
+use crate::viewport::{studio_lamps, Display, Viewport, FOV_MAX, FOV_MIN};
+pub(super) use materials::{apply as apply_material, selected_bodies, worn_by};
 
 /// _renderdock.scss `#renderdock` width.
 pub const DOCK_W: f32 = 300.;
@@ -232,6 +243,8 @@ struct DockState {
     /// Path traced is ticked, which takes effect only while the view is path traced.
     traced: bool,
     job: Option<Job>,
+    /// The compact Material tab shows the material's fields in place of the library.
+    fields: bool,
 }
 
 impl Default for DockState {
@@ -244,6 +257,7 @@ impl Default for DockState {
             saving: false,
             traced: true,
             job: None,
+            fields: false,
         }
     }
 }
@@ -307,7 +321,8 @@ pub(super) fn focus_lost(viewport: &Entity<Viewport>, window: &Window, cx: &App)
 
 /// The delete command's first taker, true while the material library has the keys.
 pub(crate) fn delete_picked(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> bool {
-    library_shown(viewport, cx) && materials::mat_library::delete_picked(viewport, window, cx)
+    env_names::delete_focused(viewport, window, cx)
+        || (library_shown(viewport, cx) && materials::mat_library::delete_picked(viewport, window, cx))
 }
 
 fn dock_state(cx: &mut App) -> &mut DockState {
@@ -484,6 +499,24 @@ fn save_picture(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) 
     super::view_controls::capture::save_png(picture, Some("render"), window, cx, saved);
 }
 
+/// Save picture at `scale` without its dialog.
+#[cfg(feature = "shot")]
+pub fn picture_for_shot(viewport: &Entity<Viewport>, path: std::path::PathBuf, scale: f32, cx: &mut App) {
+    if path_traced(viewport, cx) {
+        return match viewport.read(cx).traced_size(scale) {
+            Some(size) => start_traced(size, path, cx),
+            None => log::error!("shot: the tracer is not ready"),
+        };
+    }
+    let accent = cx.theme().accent.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
+    let Some(picture) = viewport.update(cx, |v, _| v.render_still(scale, accent, false, false)) else {
+        return log::error!("shot: nothing drawn yet");
+    };
+    let size = (picture.width, picture.height);
+    let read = move || picture.read().ok_or_else(|| "the GPU did not return the picture".to_string());
+    super::view_controls::capture::write_png(path, read, size, cx, |written, cx| saved(Some(written), cx));
+}
+
 fn edit(viewport: &Entity<Viewport>, cx: &mut App, f: impl FnOnce(&mut Display)) {
     viewport.update(cx, |v, cx| {
         let mut d = v.display().clone();
@@ -517,7 +550,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
             if let Some(tab) = tab {
                 cx.default_global::<DockState>().tab = tab;
             }
-            edit(&v, cx, |d| d.workspace = workspace);
+            edit(&v, cx, |d| d.enter(workspace));
             tracer_panel::set_asked(id == TRACER, cx);
             if id == TRACER {
                 tracer_panel::reveal(cx);
@@ -547,6 +580,11 @@ fn pane(id: impl Into<SharedString>) -> Stateful<Div> {
         .flex()
         .flex_col()
         .gap(px(SECTION_GAP))
+}
+
+pub(in crate::shell) fn show_fields(on: bool, cx: &mut App) {
+    cx.default_global::<DockState>().fields = on;
+    cx.refresh_windows();
 }
 
 /// A `pane` whose content fades into `bg` over the last `h` at the lower edge.
@@ -590,7 +628,7 @@ fn tipped_row(
     control: impl IntoElement,
     value: Option<String>,
 ) -> AnyElement {
-    let line = |d: Div| d.min_h(px(LINE_H)).flex().items_center();
+    let line = |d: Div| d.min_h(px(compact::press(LINE_H))).flex().items_center();
     let name = format!("rd-label-{label}");
     div()
         .flex()
@@ -628,13 +666,13 @@ fn action_chip(
     label: String,
     enabled: bool,
 ) -> Transition<Stateful<Div>> {
-    glyph_chip(t, id, Some(glyph), label, false, enabled)
+    glyph_chip(t, id, Some(icon(glyph.0, 12., glyph.1).into_any_element()), label, false, enabled)
 }
 
 fn glyph_chip(
     t: &Theme,
     id: impl Into<ElementId>,
-    glyph: Option<(&str, Rgb)>,
+    mark: Option<AnyElement>,
     label: String,
     on: bool,
     enabled: bool,
@@ -644,7 +682,7 @@ fn glyph_chip(
     let el = text(t, FS_MICRO)
         .id(id.clone())
         .debug_selector(move || name)
-        .min_h(px(LINE_H))
+        .min_h(px(compact::press(LINE_H)))
         .flex()
         .items_center()
         .px(px(S_2))
@@ -653,7 +691,7 @@ fn glyph_chip(
         .rounded(px(CONTROL_R))
         .squircle()
         .gap(px(S_1))
-        .children(glyph.map(|(g, ink)| icon(g, 12., ink)))
+        .children(mark)
         .child(label);
     let el = if enabled { el.when(!on, |d| d.cursor_pointer()) } else { el.opacity(DISABLED) };
     let rest = Paint::new(t.panel_2, t.text_dim, t.line);
@@ -680,7 +718,7 @@ pub(super) fn forget_document(cx: &mut App) {
     materials::forget_document(cx);
 }
 
-/// The width the open dock takes off the right of the window, 0 while it is put away.
+/// The width the open dock takes off the window, 0 while it is put away or over the view.
 pub fn reserved() -> f32 {
     RESERVED.get()
 }
@@ -724,6 +762,7 @@ pub(crate) fn slider(t: &Theme, id: &'static str, frac: f32, set: Option<Rc<dyn 
     .size_full();
     let el = div()
         .id(id)
+        .debug_selector(move || id.into())
         .relative()
         .h(px(16.))
         .w_full()
@@ -833,7 +872,7 @@ impl Shell {
             tracer_panel::to_top(cx);
         }
         if sketching && workspace == Workspace::Render {
-            edit(&self.viewport, cx, |d| d.workspace = Workspace::Model);
+            edit(&self.viewport, cx, |d| d.enter(Workspace::Model));
             return None;
         }
         if !dock_open(workspace, crate::home::is_shown(cx), sketching) {
@@ -842,7 +881,13 @@ impl Shell {
             }
             return None;
         }
-        RESERVED.set(DOCK_W + S_3);
+        let compact = crate::ui::compact::on();
+        if compact && self.sheet() != Some(super::sheets::Sheet::Render) {
+            return None;
+        }
+        let (width, at) = (layout::width(Part::Render), layout::place(Part::Render));
+        let beside = (width + S_3) * layout::zoom(layout::Area::Panels);
+        RESERVED.set(if at.is_some_and(|at| at != Place::Float) { beside } else { 0. });
         let now = tab_now(cx);
         let tabs = Tab::ALL.map(|tab| {
             let on = tab == now;
@@ -884,7 +929,10 @@ impl Shell {
         });
         let body = match now {
             Tab::Material => self.material_tab(t, cx),
-            Tab::Environment => vec![pane("rd-scroll").children(self.environment_tab(t, cx)).into_any_element()],
+            Tab::Environment => {
+                env_names::prepare(cx);
+                vec![pane("rd-scroll").children(self.environment_tab(t, cx)).into_any_element()]
+            }
             Tab::Camera => {
                 let body = pane("rd-scroll").children(self.camera_tab(t, cx));
                 vec![tracer_panel::scrolled(body, cx).into_any_element()]
@@ -895,33 +943,38 @@ impl Shell {
             // The id keeps one tab's scroll from the next.
             _ => vec![faded(t.float_bg_solid, FADE_H, body).id(now.id()).mb(px(FOOT_GAP)).into_any_element()],
         };
-        Some(
-            solid_card(t)
-                .id("renderdock")
-                .debug_selector(|| "renderdock".into())
-                .w(px(DOCK_W))
-                .flex_none()
-                .m(px(S_3))
-                .ml_0()
-                .bg(t.float_bg_solid)
-                .border_color(t.line)
-                .text_color(t.text)
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .gap(px(S_0))
-                        .px(px(S_3))
-                        .py(px(S_1_5))
-                        .border_b_1()
-                        .border_color(t.line)
-                        .children(tabs),
-                )
-                .children(body)
-                .key_context(super::regions::context(super::regions::Region::Render))
-                .child(super::regions::mark(super::regions::Region::Render, window, cx))
-                .into_any_element(),
-        )
+        let card = solid_card(t)
+            .id("renderdock")
+            .debug_selector(|| "renderdock".into())
+            .w(px(crate::ui::compact::card_w(width)))
+            .flex_1()
+            .min_h_0()
+            .bg(t.float_bg_solid)
+            .border_color(t.line)
+            .text_color(t.text)
+            .child(layout::handle(
+                Part::Render,
+                div()
+                    .flex()
+                    .flex_none()
+                    .gap(px(S_0))
+                    .px(px(S_3))
+                    .py(px(S_1_5))
+                    .border_b_1()
+                    .border_color(t.line)
+                    .children(tabs),
+            ))
+            .children(body)
+            .key_context(super::regions::context(super::regions::Region::Render))
+            .child(super::regions::mark(super::regions::Region::Render, window, cx));
+        let beside = div().relative().flex().flex_col().flex_none().m(px(S_3));
+        let (edge, beside) = match at {
+            Some(Place::Left) => (Edge::Right, beside.mr_0()),
+            Some(Place::Right) => (Edge::Left, beside.ml_0()),
+            _ => return Some(card.into_any_element()),
+        };
+        let edge = layout::edge(Part::Render, edge, width, layout::most(Part::Render), cx);
+        Some(beside.child(card).child(edge).into_any_element())
     }
 
     fn environment_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
@@ -991,11 +1044,18 @@ impl Shell {
                 });
         let aiming = self.viewport.read(cx).key_aiming();
         let v = self.viewport.clone();
-        let aim = glyph_chip(t, "rd-key-aim", Some(("light", t.text_dim)), t_("render.keyLight.aim"), aiming, true)
-            .debug_selector(|| "rd-key-aim".into())
-            .on_click(move |_, _, cx| {
-                v.update(cx, |v, cx| if v.key_aiming() { v.finish_key_aim(cx) } else { v.start_key_aim(cx) })
-            });
+        let aim = glyph_chip(
+            t,
+            "rd-key-aim",
+            Some(icon("light", 12., t.text_dim).into_any_element()),
+            t_("render.keyLight.aim"),
+            aiming,
+            true,
+        )
+        .debug_selector(|| "rd-key-aim".into())
+        .on_click(move |_, _, cx| {
+            v.update(cx, |v, cx| if v.key_aiming() { v.finish_key_aim(cx) } else { v.start_key_aim(cx) })
+        });
         let (azimuth, elevation) = key_angles_text(studio.key_azimuth, studio.key_elevation);
         let angles = crate::i18n::t_with(
             "render.keyLight.angles",
@@ -1007,7 +1067,7 @@ impl Shell {
             let rows = vec![chips([aim, reset]).into_any_element(), hint(t, angles).into_any_element()];
             (rows, "render.shadows.hint")
         };
-        vec![
+        let mut out = vec![
             section(
                 t,
                 "render.studio.title",
@@ -1046,6 +1106,20 @@ impl Shell {
                 ],
             ),
             section(t, "render.keyLight.title", key_rows),
+        ];
+        let lights = crate::viewport::lights::lights(self.viewport.read(cx).doc());
+        if studio_lamps::left_out(&lights) > 0 {
+            let count = lights.iter().filter(|l| l.visible).count();
+            let note = crate::i18n::t_with(
+                "render.lights.most",
+                &[
+                    ("count", crate::i18n::Arg::Num(count as f64)),
+                    ("most", crate::i18n::Arg::Num(studio_lamps::MAX as f64)),
+                ],
+            );
+            out.push(section(t, "items.folder.lights", vec![hint(t, note).into_any_element()]));
+        }
+        out.extend([
             section(
                 t,
                 "prefs.bloom.title",
@@ -1065,7 +1139,8 @@ impl Shell {
                 vec![chips([shadows]).into_any_element(), hint(t, t_(shadows_hint)).into_any_element()],
             ),
             self.printed_section(t, cx),
-        ]
+        ]);
+        out
     }
 
     fn camera_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
@@ -1215,7 +1290,7 @@ impl Shell {
             let seg_id = SharedString::from(format!("workspace-{}", w.id()));
             let el = text(t, FS_SMALL)
                 .id(seg_id.clone())
-                .h(px(20.))
+                .h(px(if crate::ui::compact::on() { 36. } else { 20. }))
                 .px(px(S_2))
                 .flex()
                 .items_center()
@@ -1246,7 +1321,7 @@ impl Shell {
                 .squircle()
                 .bg(t.field_bg)
                 .border_1()
-                .border_color(t.control_edge)
+                .border_color(t.field_edge)
                 .child(segment(Workspace::Model, "box", t_("shell.main")))
                 .child(segment(Workspace::Render, "material", t_("render.dock.label"))),
         )

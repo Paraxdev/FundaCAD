@@ -3,16 +3,19 @@
 //! in FundaCAD 1.
 
 mod camera;
-mod client;
+pub(super) mod client;
 mod mapping;
-mod net;
-mod presets;
+pub(super) mod net;
+pub(super) mod presets;
 pub(crate) mod project;
-mod slicer;
+pub(super) mod slicer;
 
 #[cfg(test)]
 #[path = "list_layout_tests.rs"]
 mod list_layout_tests;
+#[cfg(test)]
+#[path = "package_tests.rs"]
+mod package_tests;
 #[cfg(test)]
 #[path = "send_tests.rs"]
 mod send_tests;
@@ -23,7 +26,7 @@ use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 
 use super::Native;
 use crate::commands::Group;
@@ -48,10 +51,11 @@ pub const NATIVE: Native = Native {
     manifest: include_str!("../../../../../plugins/FundaCAD.Printing/manifest.json"),
     install,
     settings: None,
+    reset: None,
 };
 
 /// FundaCAD 1's `fundacad.activePrinter`.
-const ACTIVE_KEY: &str = "activePrinter";
+pub const ACTIVE_KEY: &str = "activePrinter";
 const POLL: Duration = Duration::from_secs(2);
 const MAX_POLL_FAILS: u32 = 3;
 
@@ -650,6 +654,8 @@ impl Printing {
         let mut settings = ExportSettings { format: ExportFormat::ThreeMfProject, ..Default::default() };
         settings.pick_refinement(prefs.mesh);
         let orca = install.kind.takes_orca_presets();
+        let mut running = serde_json::Map::new();
+        vp.export_whole(&mut running);
         self.last_send = Some(LastSend { blob_dir: link.blob_dir.clone(), install: install.clone(), prefs, name });
         self.slicing = true;
         overlay::toast(cx, Toast::info(tr!("printing.slicer.exporting", program = &install.label)));
@@ -670,6 +676,7 @@ impl Printing {
             if let Some(p) = &presets {
                 fields.insert("settings".into(), serde_json::Value::Object(p.iter().cloned().collect()));
             }
+            fields.extend(running);
             let result = client.export(fields).map_err(|r| tr!("printing.slicer.exportFailed", reason = &r.message))?;
             let written = fundacad_client::transfer::export::written_paths(&result);
             Ok::<_, String>((written.first().map_or(path, PathBuf::from), presets.is_some()))
@@ -786,7 +793,7 @@ impl Printing {
             .rounded(px(R_LG))
             .squircle()
             .border_1()
-            .border_color(t.control_edge)
+            .border_color(t.field_edge)
             .bg(t.field_bg)
             .cursor_pointer()
             .child(text(t, FS_SMALL).min_w_0().truncate().child(chosen))
@@ -1082,7 +1089,7 @@ impl Printing {
     }
 
     fn render_edit(&self, t: &Theme, e: &Edit, cx: &mut Context<Self>) -> Div {
-        let field = |s: &Entity<InputState>| Input::new(s).text_size(px(FS_SMALL)).flex_1();
+        let field = |s: &Entity<InputState>| crate::ui::field::boxed(t, s).text_size(px(FS_SMALL)).flex_1();
         let kind = |k: PrinterKind, label: &str, cx: &mut Context<Self>| {
             choice(t, SharedString::from(format!("printer-kind-{k:?}")), i18n::t(label), e.kind == k, true).on_click(
                 cx.listener(move |this, _, _, cx| {
@@ -1253,7 +1260,7 @@ impl Printing {
         let hidden = Checkbox::new("slicer-hidden", on)
             .label(label)
             .on_click(move |_, _, cx| set(Box::new(move |d| d.prefs.include_hidden = !on))(cx));
-        let name = Input::new(&self.file_name).text_size(px(FS_SMALL)).rounded(px(R_LG)).squircle().flex_1();
+        let name = crate::ui::field::boxed(t, &self.file_name).text_size(px(FS_SMALL)).flex_1();
         body = body
             .child(row(t, i18n::t("printing.orca.name"), name))
             .child(row(t, i18n::t("printing.orca.mesh"), mesh))
@@ -1345,6 +1352,7 @@ impl Printing {
             .id("printer-camera")
             .occlude()
             .w(px(480.))
+            .max_w_full()
             .bg(t.float_bg_solid)
             .p(px(S_3))
             .gap(px(S_2))

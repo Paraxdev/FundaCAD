@@ -39,6 +39,16 @@ fn the_master_switch_hides_every_overlay_and_keeps_their_own() {
 }
 
 #[test]
+fn sketch_labels_need_the_palettes_switch_and_the_overlays() {
+    let mut d = Display::default();
+    d.sketch.constraints = false;
+    assert_eq!((d.sketch_dimensions(), d.sketch_marks()), (true, false));
+    d.overlays.set(OverlayKind::SketchLabels, false);
+    d.sketch.constraints = true;
+    assert_eq!((d.sketch_dimensions(), d.sketch_marks()), (false, false));
+}
+
+#[test]
 fn overlays_read_fundacad_1s_saved_shape() {
     let o: Overlays = serde_json::from_str(r#"{"on":false,"kinds":{"edges":false,"sketchLabels":true}}"#).unwrap();
     assert!(!o.on);
@@ -55,13 +65,34 @@ fn display_round_trips_through_the_settings_store() {
     d.projection = Projection::Auto;
     d.sketch.snap = false;
     d.xray = true;
+    d.stripes = Stripes { direction: StripeDirection::Diagonal, width: 5 };
     d.save();
     let back = Display::load();
     assert_eq!(back.view_mode, ViewMode::Matcap);
     assert_eq!(back.matcap, Matcap::Wax);
     assert_eq!(back.projection, Projection::Auto);
     assert!(!back.sketch.snap);
+    assert_eq!(back.stripes, d.stripes);
     assert!(!back.xray, "X-ray lasts only for the run");
+}
+
+#[test]
+fn each_workspace_keeps_its_own_mode_and_overlays() {
+    settings::write("viewMode", &ViewMode::Matcap);
+    settings::write("overlaysModel", &Overlays { on: false, kinds: BTreeMap::new() });
+    let mut d = Display::load();
+    d.enter(Workspace::Render);
+    assert_eq!((d.view_mode, d.overlays.on), (ViewMode::Matcap, false), "the choice both shared before");
+
+    d.pick(ViewMode::Realtime);
+    d.overlays.on = true;
+    d.save();
+    for mut d in [d, Display::load()] {
+        d.enter(Workspace::Model);
+        assert_eq!((d.view_mode, d.overlays.on), (ViewMode::Matcap, false));
+        d.enter(Workspace::Render);
+        assert_eq!((d.view_mode, d.overlays.on), (ViewMode::Realtime, true));
+    }
 }
 
 #[test]

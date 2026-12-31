@@ -7,6 +7,7 @@ use gpui::{
     Styled, Window,
 };
 
+use super::grip::{drag_handle, HandleKind};
 use super::{feel, parts, Handle};
 use crate::viewport::Viewport;
 
@@ -37,27 +38,6 @@ pub(in crate::viewport) fn shape(window: &mut Window, pts: &[Vec2], stroke: Opti
 
 pub(super) fn disc(c: Vec2, r: f32) -> Vec<Vec2> {
     (0..DISC_STEPS).map(|i| c + Vec2::from_angle(i as f32 / DISC_STEPS as f32 * std::f32::consts::TAU) * r).collect()
-}
-
-/// The lathed push handle seen side on: `profile` laid along root to tip, its radius across, `scale` of full size.
-fn lathe(profile: &[(f32, f32)], root: Vec2, tip: Vec2, scale: f32) -> Vec<Vec2> {
-    let along = (tip - root) / feel::SHORT_ARROW;
-    let side = along.try_normalize().map_or(Vec2::ZERO, |d| d.perp()) * scale;
-    let right = profile.iter().map(|(r, y)| root + along * *y + side * *r);
-    let left = profile.iter().rev().map(|(r, y)| root + along * *y - side * *r);
-    right.chain(left).collect()
-}
-
-/// manipulator.ts createDragHandle seen side on from `root` to `tip` at `scale`, `color` over a `bg` outline.
-pub(in crate::viewport) fn drag_handle(window: &mut Window, root: Vec2, tip: Vec2, scale: f32, color: Hsla, bg: Hsla) {
-    if root.distance(tip) < 1.0 {
-        shape(window, &disc(root, (4.5 + feel::PUSH_OUTLINE) * scale), None, bg);
-        shape(window, &disc(root, 4.5 * scale), None, color);
-    } else {
-        let outline = feel::outset(&feel::PUSH_PROFILE, feel::PUSH_OUTLINE);
-        shape(window, &lathe(&outline, root, tip, scale), None, bg);
-        shape(window, &lathe(&feel::PUSH_PROFILE, root, tip, scale), None, color);
-    }
 }
 
 /// manipulator.ts createRotationArc seen from the camera: its tube along `arc`, a cone at each end pointing on round
@@ -180,7 +160,8 @@ impl Viewport {
                         (false, true) => cut,
                         (false, false) => idle,
                     };
-                    drag_handle(window, root, tip, scale, color.opacity(hidden), bg.opacity(hidden));
+                    let ink = [color.opacity(hidden), bg.opacity(hidden)];
+                    drag_handle(window, HandleKind::Pull, [root, tip], scale, ink);
                 }
                 (Handle::Taper, arc) if arc.len() >= 2 => {
                     // Red once the walls undercut, a negative taper no mould can draw.
@@ -264,9 +245,11 @@ impl Viewport {
 
 /// A gizmo drag's value in a pill centred on `at`, relative to the viewport.
 pub(super) fn readout(at: Point<Pixels>, text: String, cx: &App) -> AnyElement {
-    use crate::theme::ActiveTheme;
+    use crate::prefs::label_size;
+    use crate::theme::{ActiveTheme, FS_MICRO};
     let t = cx.theme();
-    let (w, h) = (96.0, 24.0);
+    let k = label_size::scale();
+    let (w, h) = (96.0 * k, 24.0 * k);
     div()
         .absolute()
         .left(at.x - px(w / 2.0))
@@ -284,7 +267,7 @@ pub(super) fn readout(at: Point<Pixels>, text: String, cx: &App) -> AnyElement {
                 .bg(Hsla::from(t.panel))
                 .border_1()
                 .border_color(Hsla::from(t.accent))
-                .text_size(px(11.))
+                .text_size(label_size::font(FS_MICRO))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(Hsla::from(t.text))
                 .child(text),

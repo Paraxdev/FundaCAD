@@ -4,12 +4,15 @@
 #[path = "document_open_tests.rs"]
 mod tests;
 
+pub mod limits;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 
 use fundacad_client::{Client, Doc, Event, Options, WorkerCommand};
+use fundacad_format::fnda::Carried;
 use serde_json::Value;
 
 use crate::viewport::mesh;
@@ -26,10 +29,21 @@ pub struct Session {
     pub events: Receiver<Event>,
     pub doc: Doc,
     pub blob_dir: PathBuf,
+    pub read: Read,
     /// The revision of the latest edit handed to the engine, the opening load's at first.
     pub sent: u64,
     /// Follows every edit while a new extrude's operation goes by the sign of its depth.
     pub signed: Option<crate::tools::build::SignedOp>,
+}
+
+/// What reading a file found beside its document.
+#[derive(Default)]
+pub struct Read {
+    /// The sections of a binary file this build cannot read, each with its copy in the session's folder.
+    pub carried: Vec<(Carried, PathBuf)>,
+    /// Sections it could not even copy out.
+    pub dropped: u64,
+    pub repaired: bool,
 }
 
 /// What work beside the view needs of the open document: its engine link, its file and where its blobs unpack.
@@ -68,11 +82,13 @@ impl Session {
     ) -> Result<Option<u64>, String> {
         let signed = self.signed.clone();
         let f = Arc::new(move |d: &mut Doc| {
+            let before = d.clone();
             f(d)?;
             if let Some(s) = &signed {
                 s.apply(d);
             }
             crate::tools::thread::keep_groove(d);
+            fundacad_core::body_ids::settle_edit(&before, d);
             Ok(())
         });
         let before = self.doc.clone();
@@ -88,6 +104,31 @@ impl Session {
         }
         edited
     }
+
+    /// Takes over the body ids the builds recorded, which a save must hold and no person edited.
+    pub fn learn_ids(&mut self) {
+        if let Some(ids) = self.client.body_ids() {
+            self.doc.insert("bodyIds".into(), ids);
+        }
+    }
+}
+
+/// What a file this version is too old to read is refused with.
+pub fn too_new(path: &Path) -> String {
+    crate::i18n::tr!("files.newerFormat", name = crate::files::drop::file_name(path))
+}
+
+fn read_file(path: &Path, blob_dir: &Path) -> Result<(Doc, Read), String> {
+    let sections = blob_dir.join("sections");
+    let file = fundacad_format::container::open_document_full(path, blob_dir, Some(&sections))?;
+    let Ok(Value::Object(mut doc)) = serde_json::from_str::<Value>(&file.document) else {
+        return Err(format!("{} is not a document", path.display()));
+    };
+    fundacad_core::body_ids::settle_opened(&mut doc);
+    fundacad_core::migrate::migrate(&mut doc).map_err(|_| too_new(path))?;
+    let carried = file.carried.into_iter().map(|c| (c.clone(), sections.join(format!("{}.bin", c.hash)))).collect();
+    let repaired = file.report.repaired_shards > 0 || file.report.used_backup_index;
+    Ok((doc, Read { carried, dropped: file.report.dropped_sections, repaired }))
 }
 
 /// `wake` runs on the engine thread after every event.
@@ -98,15 +139,11 @@ pub fn open(path: &Path, wake: impl Fn() + Send + Sync + 'static) -> Result<Open
         return mesh::load_stl(&bytes).map(Opened::Stl);
     }
     let blob_dir = session_blob_dir();
-    let read =
-        fundacad_format::read_document(path, &blob_dir).and_then(|text| match serde_json::from_str::<Value>(&text) {
-            Ok(Value::Object(mut doc)) => {
-                fundacad_core::migrate::migrate(&mut doc).map(|_| doc).map_err(|e| e.to_string())
-            }
-            _ => Err(format!("{} is not a document", path.display())),
-        });
-    match read.and_then(|doc| start_in(doc, blob_dir.clone(), wake)) {
-        Ok(session) => Ok(Opened::Doc(session)),
+    match read_file(path, &blob_dir).and_then(|(doc, read)| Ok((start_in(doc, blob_dir.clone(), wake)?, read))) {
+        Ok((mut session, read)) => {
+            session.read = read;
+            Ok(Opened::Doc(session))
+        }
         Err(e) => {
             let _ = std::fs::remove_dir_all(&blob_dir);
             Err(e)
@@ -133,11 +170,16 @@ pub fn start_waiting(doc: Doc) -> Result<Waiting, String> {
     Ok(Waiting { session, woken })
 }
 
+/// Names the folder the sessions' own go into, for a system that clears the temp folder under a running app.
+pub const SESSIONS_ENV: &str = "FUNDACAD_SESSIONS_DIR";
+
 /// Each session has its own folder: the one it replaces removes its folder as it drops.
 fn session_blob_dir() -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join("fundacad-app-blobs").join(format!("{}-{n}", std::process::id()))
+    let all =
+        std::env::var_os(SESSIONS_ENV).map_or_else(|| std::env::temp_dir().join("fundacad-app-blobs"), PathBuf::from);
+    all.join(format!("{}-{n}", std::process::id()))
 }
 
 /// A `portable` build is its own engine, any other finds `fundacad-engine` beside it. FUNDACAD_ENGINE_EXE beats both.
@@ -157,9 +199,11 @@ fn worker_command() -> Result<WorkerCommand, String> {
 }
 
 fn start_in(doc: Doc, blob_dir: PathBuf, wake: impl Fn() + Send + Sync + 'static) -> Result<Session, String> {
-    let command = crate::plugins::worker(worker_command()?);
+    let command = limits::worker(crate::plugins::worker(worker_command()?));
     let options = Options { blob_dir: Some(blob_dir.clone()), notify: Some(Arc::new(wake)), ..Default::default() };
     let (client, events) = Client::spawn(command, options).map_err(|e| format!("the engine did not start: {e}"))?;
     let sent = client.load(doc.clone())?;
-    Ok(Session { client: Arc::new(client), events, doc, blob_dir, sent, signed: None })
+    let client = Arc::new(client);
+    limits::follow(&client);
+    Ok(Session { client, events, doc, blob_dir, read: Read::default(), sent, signed: None })
 }

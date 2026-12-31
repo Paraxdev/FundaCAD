@@ -25,10 +25,10 @@ pub fn default_root() -> PathBuf {
     if let Some(dir) = std::env::var_os("FUNDACAD_BLOB_DIR").filter(|d| !d.is_empty()) {
         return PathBuf::from(dir);
     }
-    let base = std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
-        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default();
-        PathBuf::from(home).join(".local").join("share")
-    });
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| crate::home_dir().join(".local").join("share"));
     base.join("fundacad").join("blobs")
 }
 

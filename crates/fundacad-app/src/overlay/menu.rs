@@ -1,5 +1,6 @@
 //! One menu piece for the menu bar and every right click menu, FundaCAD 1's ui/Menu.vue and _menu.scss.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -9,9 +10,9 @@ use gpui::*;
 use super::Overlay;
 use crate::commands;
 use crate::motion::{self, mix};
-use crate::theme::{Rgb, Theme, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, S_1, S_2, S_3, S_4};
+use crate::theme::{Rgb, Theme, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, R_PILL, S_1, S_2, S_3, S_4};
 use crate::ui::tokens::{FLOAT_LIST_PAD, MENU_ITEM_RADIUS, Z_MENU};
-use crate::ui::{icon, text};
+use crate::ui::{compact, icon, text};
 
 #[derive(Clone)]
 pub enum Run {
@@ -26,6 +27,8 @@ pub struct MenuItem {
     pub disabled: bool,
     pub checked: Option<bool>,
     pub icon: Option<&'static str>,
+    /// A color dot before the label, 0xRRGGBB.
+    pub swatch: Option<u32>,
     pub danger: bool,
     pub run: Run,
 }
@@ -39,14 +42,23 @@ impl MenuItem {
             disabled: !commands::enabled(cx, id),
             checked: None,
             icon: None,
+            swatch: None,
             danger: false,
             run: Run::Command(SharedString::from(id.to_string())),
         }
     }
 
     pub fn call(label: impl Into<SharedString>, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        let run = Run::Call(Rc::new(run));
-        Self { label: label.into(), hint: None, disabled: false, checked: None, icon: None, danger: false, run }
+        Self::plain(label.into(), None, Run::Call(Rc::new(run)))
+    }
+
+    /// A row for a tool under the name and key the rail shows it with.
+    pub fn tool(id: SharedString, label: SharedString, hint: Option<SharedString>) -> Self {
+        Self::plain(label, hint, Run::Command(id))
+    }
+
+    fn plain(label: SharedString, hint: Option<SharedString>, run: Run) -> Self {
+        Self { label, hint, disabled: false, checked: None, icon: None, swatch: None, danger: false, run }
     }
 
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
@@ -65,6 +77,7 @@ impl MenuItem {
             checked: self.checked,
             disabled: self.disabled,
             icon: self.icon,
+            swatch: self.swatch,
             danger: self.danger,
         }
     }
@@ -85,7 +98,12 @@ impl MenuItem {
 pub enum MenuRow {
     Item(MenuItem),
     Separator,
-    Submenu { label: SharedString, rows: Vec<MenuRow> },
+    Submenu {
+        label: SharedString,
+        rows: Vec<MenuRow>,
+    },
+    /// Heads a submenu opened in place of its menu, back to the rows it came from.
+    Back,
 }
 
 impl MenuRow {
@@ -93,8 +111,18 @@ impl MenuRow {
         match self {
             MenuRow::Item(i) => !i.disabled,
             MenuRow::Separator => false,
+            MenuRow::Back => true,
             MenuRow::Submenu { rows, .. } => rows.iter().any(MenuRow::usable),
         }
+    }
+
+    fn starts_with(&self, letter: char) -> bool {
+        let label = match self {
+            MenuRow::Item(i) => &i.label,
+            MenuRow::Submenu { label, .. } => label,
+            MenuRow::Separator | MenuRow::Back => return false,
+        };
+        label.chars().next().is_some_and(|c| c.to_lowercase().eq(letter.to_lowercase()))
     }
 }
 
@@ -119,6 +147,13 @@ pub struct OpenMenu {
     /// menu, so a timer left by a closed menu never matches a new one.
     pub close_gen: u64,
     pub pointer_in: bool,
+    /// Where the open submenu's card was drawn. It stands beside the menu's own card, so a press on it counts as one
+    /// outside that.
+    sub_at: Rc<Cell<Option<Bounds<Pixels>>>>,
+    sub_scroll: ScrollHandle,
+    scroll: ScrollHandle,
+    /// The rows a submenu took the place of, the compact shell has no room for one beside its menu.
+    trail: Vec<Vec<MenuRow>>,
 }
 
 fn next_gen() -> u64 {
@@ -128,7 +163,33 @@ fn next_gen() -> u64 {
 
 impl OpenMenu {
     pub fn new(rows: Vec<MenuRow>, at: At) -> Self {
-        Self { rows, at, active: None, sub: None, on_active: None, close_gen: next_gen(), pointer_in: false }
+        Self {
+            rows,
+            at,
+            active: None,
+            sub: None,
+            on_active: None,
+            close_gen: next_gen(),
+            pointer_in: false,
+            sub_at: Rc::default(),
+            sub_scroll: ScrollHandle::new(),
+            scroll: ScrollHandle::new(),
+            trail: Vec::new(),
+        }
+    }
+
+    fn enter(&mut self, row: usize) {
+        let Some(MenuRow::Submenu { rows, .. }) = self.rows.get(row) else { return };
+        let rows = std::iter::once(MenuRow::Back).chain(rows.iter().cloned()).collect();
+        self.trail.push(std::mem::replace(&mut self.rows, rows));
+        (self.active, self.sub) = (None, None);
+    }
+
+    /// False in the menu's first rows.
+    fn back(&mut self) -> bool {
+        let Some(rows) = self.trail.pop() else { return false };
+        (self.rows, self.active, self.sub) = (rows, None, None);
+        true
     }
 
     /// A plain row hovered while a flyout is open: hover intent, the row lights now and the flyout waits for
@@ -163,6 +224,10 @@ impl OpenMenu {
 
 /// The next usable row from `from` in direction `step`, wrapping, None when there is none.
 pub fn step(rows: &[MenuRow], from: Option<usize>, step: isize) -> Option<usize> {
+    step_to(rows, from, step, MenuRow::usable)
+}
+
+fn step_to(rows: &[MenuRow], from: Option<usize>, step: isize, fits: impl Fn(&MenuRow) -> bool) -> Option<usize> {
     let n = rows.len() as isize;
     if n == 0 {
         return None;
@@ -174,7 +239,7 @@ pub fn step(rows: &[MenuRow], from: Option<usize>, step: isize) -> Option<usize>
     };
     for _ in 0..n {
         at = (at + step).rem_euclid(n);
-        if rows[at as usize].usable() {
+        if fits(&rows[at as usize]) {
             return Some(at as usize);
         }
     }
@@ -225,23 +290,70 @@ impl Overlay {
         self.tell_active(before, cx);
     }
 
+    /// Lights the next row that starts with `letter`, in the open submenu when there is one.
+    pub(super) fn menu_letter(&mut self, letter: char, cx: &mut Context<Self>) {
+        let Some(m) = &mut self.menu else { return };
+        let before = m.active;
+        let fits = |r: &MenuRow| r.usable() && r.starts_with(letter);
+        match m.sub.and_then(|(row, active)| Some((row, active, m.rows.get(row)?))) {
+            Some((row, active, MenuRow::Submenu { rows, .. })) => {
+                let Some(i) = step_to(rows, active, 1, fits) else { return };
+                m.sub = Some((row, Some(i)));
+                m.sub_scroll.scroll_to_item(i);
+            }
+            _ => {
+                let Some(i) = step_to(&m.rows, m.active, 1, fits) else { return };
+                m.active = Some(i);
+                m.scroll.scroll_to_item(i);
+            }
+        }
+        cx.notify();
+        self.tell_active(before, cx);
+    }
+
     fn step_menu(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(m) = &mut self.menu else { return };
         let in_sub = m.sub.and_then(|(row, active)| match &m.rows[row] {
             MenuRow::Submenu { rows, .. } => Some((row, active, rows.clone())),
             _ => None,
         });
+        let compact = compact::on();
+        if compact {
+            let at = m.active.map(|a| &m.rows[a]);
+            let stepped = match (key, at) {
+                ("escape" | "left", _) | ("enter" | "space", Some(MenuRow::Back)) => m.back(),
+                ("right" | "enter" | "space", Some(MenuRow::Submenu { .. })) => {
+                    m.enter(m.active.unwrap_or(0));
+                    true
+                }
+                _ => false,
+            };
+            if stepped {
+                return cx.notify();
+            }
+        }
         match (key, in_sub) {
             ("escape", Some((row, ..))) | ("left", Some((row, ..))) => {
                 m.sub = None;
                 m.active = Some(row);
             }
             ("escape", None) => return self.close_menu(window, cx),
+            ("f10", _) if matches!(m.at, At::Bar(_)) => {
+                self.close_menu(window, cx);
+                return window.defer(cx, crate::shell::regions::leave_menubar);
+            }
             ("down" | "up", Some((row, active, rows))) => {
-                m.sub = Some((row, step(&rows, active, if key == "down" { 1 } else { -1 })));
+                let next = step(&rows, active, if key == "down" { 1 } else { -1 });
+                m.sub = Some((row, next));
+                if let Some(i) = next {
+                    m.sub_scroll.scroll_to_item(i);
+                }
             }
             ("down" | "up", None) => {
                 m.active = step(&m.rows, m.active, if key == "down" { 1 } else { -1 });
+                if let Some(i) = m.active {
+                    m.scroll.scroll_to_item(i);
+                }
             }
             ("left" | "right", None) => {
                 let open = m.active.filter(|&a| matches!(m.rows[a], MenuRow::Submenu { .. }));
@@ -273,9 +385,10 @@ impl Overlay {
     pub(super) fn render_point_menu(
         &mut self,
         t: &Theme,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let room = window.viewport_size().height - px(S_1) * 2.;
         let m = self.menu.as_ref()?;
         let position = match m.at {
             At::Point(p) => p,
@@ -285,30 +398,41 @@ impl Overlay {
             At::Point(p) => format!("menu-pop:{}:{}", f32::from(p.x) as i32, f32::from(p.y) as i32).into(),
             At::Bar(i) => format!("menu-pop:bar{i}").into(),
         };
-        let popup = motion::pop_in(key, div().child(self.popup(t, cx)));
+        let popup = motion::pop_in(key, div().child(self.popup(t, room, cx)));
         Some(
-            deferred(anchored().position(position).snap_to_window_with_margin(px(S_1)).child(popup))
+            deferred(anchored().position(position).snap_to_window_with_margin(compact::margin(S_1)).child(popup))
                 .with_priority(Z_MENU)
                 .into_any_element(),
         )
     }
 
-    /// The open menu's card, its submenu beside it.
-    pub(super) fn popup(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    /// The open menu's card, its submenu beside it no taller than `room`.
+    pub(super) fn popup(&self, t: &Theme, room: Pixels, cx: &mut Context<Self>) -> AnyElement {
         let Some(m) = &self.menu else { return div().into_any_element() };
         let sub = m.sub;
         let bar = matches!(m.at, At::Bar(_));
         let mut card = bar_card(card(t), bar)
             .id("menu-card")
-            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+            .debug_selector(|| "menu-card".into())
+            // A card that scrolls would clip the submenu beside it.
+            .when(!m.rows.iter().any(|r| matches!(r, MenuRow::Submenu { .. })), |c| {
+                c.max_h(room).overflow_y_scroll().track_scroll(&m.scroll)
+            })
+            .map(compact::fit)
+            .on_hover(cx.listener(|this, over: &bool, window, cx| {
                 if let Some(m) = &mut this.menu {
                     m.pointer_in = *over;
                 }
-                if !*over {
+                // Note: GPUI ends every hover on a key press, which must not take the row the key just lit.
+                if !*over && !window.last_input_was_keyboard() {
                     this.pointer_left(cx);
                 }
             }))
             .on_mouse_down_out(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                let on_sub = |m: &OpenMenu| m.sub.is_some() && m.sub_at.get().is_some_and(|b| b.contains(&e.position));
+                if this.menu.as_ref().is_some_and(on_sub) {
+                    return;
+                }
                 if let Some(At::Bar(i)) = this.menu.as_ref().map(|m| m.at) {
                     this.closed_by = Some((i, e.position));
                 }
@@ -318,6 +442,32 @@ impl Overlay {
             let active = m.active == Some(i);
             card = card.child(match row {
                 MenuRow::Separator => separator(t).into_any_element(),
+                MenuRow::Back => {
+                    let look = RowLook { icon: Some("caretLeft"), ..RowLook::default() };
+                    let el = row_element(t, ("row", i), &crate::i18n::t("menu.back").into(), look)
+                        .debug_selector(|| "menu-back".into())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.menu.as_mut().is_some_and(OpenMenu::back) {
+                                cx.notify();
+                            }
+                        }));
+                    lit(t, ("row-lit", i), active, false, el).into_any_element()
+                }
+                MenuRow::Submenu { label, rows } if compact::on() => {
+                    let look = RowLook { disabled: !row.usable(), ..RowLook::default() };
+                    let el = row_element(t, ("row", i), label, look)
+                        .debug_selector(|| format!("menu-{label}"))
+                        .child(icon("caretRight", 12., t.text_dim))
+                        .when(!rows.is_empty(), |d| {
+                            d.on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(m) = &mut this.menu {
+                                    m.enter(i);
+                                    cx.notify();
+                                }
+                            }))
+                        });
+                    lit(t, ("row-lit", i), active, false, el).into_any_element()
+                }
                 MenuRow::Item(item) => {
                     let item2 = item.clone();
                     let el = row_element(t, ("row", i), &item.label, item.look());
@@ -344,13 +494,13 @@ impl Overlay {
                     );
                     if open {
                         let active_sub = sub.and_then(|(_, a)| a);
-                        el = el.child(
-                            div().absolute().top(px(-5.)).left_full().child(
-                                anchored()
-                                    .snap_to_window_with_margin(px(S_1))
-                                    .child(motion::pop_in(("sub-pop", i), self.sub_card(t, i, rows, active_sub, cx))),
-                            ),
-                        );
+                        el =
+                            el.child(div().absolute().top(px(-5.)).left_full().child(
+                                anchored().snap_to_window_with_margin(px(S_1)).child(motion::pop_in(
+                                    ("sub-pop", i),
+                                    self.sub_card(t, i, rows, active_sub, room, cx),
+                                )),
+                            ));
                     }
                     lit(t, ("row-lit", i), (active || open) && row.usable(), false, el).into_any_element()
                 }
@@ -365,11 +515,19 @@ impl Overlay {
         parent: usize,
         rows: &[MenuRow],
         active: Option<usize>,
+        room: Pixels,
         cx: &mut Context<Self>,
     ) -> Div {
         let bar = self.menu.as_ref().is_some_and(|m| matches!(m.at, At::Bar(_)));
-        let mut card =
-            bar_card(card(t), bar).ml(px(4.)).on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, _| {
+        let at = self.menu.as_ref().map(|m| m.sub_at.clone()).unwrap_or_default();
+        let scroll = self.menu.as_ref().map(|m| m.sub_scroll.clone()).unwrap_or_default();
+        let mut card = bar_card(card(t), bar)
+            .id("menu-sub")
+            .debug_selector(|| "menu-sub".into())
+            .max_h(room)
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, _| {
                 if let Some(m) = &mut this.menu {
                     m.hold_off();
                 }
@@ -381,6 +539,7 @@ impl Overlay {
                     let el = row_element(t, ("sub", j), &item.label, item.look());
                     let el =
                         bar_row(el, bar)
+                            .debug_selector(|| format!("menu-{}", item.label))
                             .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
                                 this.hover_row(parent, Some(Some(j)), cx)
                             }))
@@ -390,7 +549,11 @@ impl Overlay {
                 _ => separator(t).into_any_element(),
             });
         }
-        card
+        div()
+            .relative()
+            .ml(px(S_1))
+            .child(card)
+            .child(canvas(move |b, _, _| at.set(Some(b)), |_, _, _, _| {}).absolute().inset_0())
     }
 
     /// The pointer left the menu card: the row it lit stops being lit, unless a submenu it opened is where it went.
@@ -480,19 +643,23 @@ struct RowLook {
     checked: Option<bool>,
     disabled: bool,
     icon: Option<&'static str>,
+    swatch: Option<u32>,
     danger: bool,
 }
 
 /// `.ui-menu-item`: the check column, the icon, the label and the key.
 fn row_element(t: &Theme, id: impl Into<ElementId>, label: &SharedString, look: RowLook) -> Stateful<Div> {
-    let RowLook { hint, checked, disabled, icon: glyph, danger } = look;
+    let RowLook { hint, checked, disabled, icon: glyph, swatch, danger } = look;
     text(t, FS_BODY)
         .id(id)
         .flex()
         .items_center()
         .gap(px(S_3))
         .px(px(S_4))
-        .py(px(S_2 - 2.))
+        .map(|d| match compact::on() {
+            true => d.h(px(compact::TARGET)).flex_none(),
+            false => d.py(px(S_2 - 2.)),
+        })
         .rounded(px(MENU_ITEM_RADIUS))
         .squircle()
         .whitespace_nowrap()
@@ -501,9 +668,16 @@ fn row_element(t: &Theme, id: impl Into<ElementId>, label: &SharedString, look: 
             d.child(div().w(px(12.)).flex_none().when(on, |d| d.child(icon("check", 12., t.text))))
         })
         .when(danger, |d| d.text_color(t.error))
-        .when_some(glyph, |d, i| d.child(icon(i, 14., if danger { t.error } else { t.text_dim })))
-        .child(div().flex_1().child(label.clone()))
+        .when_some(glyph, |d, i| {
+            d.child(icon(i, crate::ui::tokens::ROW_ICON, if danger { t.error } else { t.text_dim }))
+        })
+        .when_some(swatch, |d, rgb| d.child(dot(t, rgb)))
+        .child(div().flex_1().when(compact::on(), |d| d.min_w_0().truncate()).child(label.clone()))
         .when_some(hint, |d, h| d.child(text(t, FS_MICRO).flex_none().pl(px(S_4)).text_color(t.text_dim).child(h)))
+}
+
+fn dot(t: &Theme, rgb: u32) -> Div {
+    div().flex_none().size(px(S_3)).rounded(px(R_PILL)).border_1().border_color(t.line_strong).bg(Rgb::hex(rgb))
 }
 
 /// The hovered or keyboard active row, its wash and accent eased in over --t-fast.

@@ -5,7 +5,6 @@ use std::collections::HashMap;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::input::Input;
 
 use super::Shell;
 use crate::i18n::{self, tr};
@@ -13,7 +12,7 @@ use crate::inspector::Kind;
 use crate::items;
 use crate::plugins::extra_params::{self, model};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, S_1, S_2, W_SEMIBOLD};
-use crate::ui::{icon, icon_button, text};
+use crate::ui::{compact, icon, icon_button, text};
 
 const KEY: &str = "Parameters";
 const FIELD: &str = "param:";
@@ -107,7 +106,7 @@ impl Shell {
         div()
             .id("row-f:Parameters")
             .flex_none()
-            .h(px(ROW))
+            .h(px(compact::press(ROW)))
             .flex()
             .items_center()
             .pl(px(items::folder_indent(0)))
@@ -155,7 +154,7 @@ impl Shell {
         div()
             .id(SharedString::from(format!("row-{key}")))
             .flex_none()
-            .h(px(ROW))
+            .h(px(compact::press(ROW)))
             .flex()
             .items_center()
             .pl(px(items::folder_indent(1)))
@@ -212,11 +211,15 @@ impl Shell {
                 .items_center()
                 .gap(px(6.))
                 .child(
-                    div().debug_selector(|| format!("param-box-{}", r.name)).flex_1().min_w_0().child(
-                        Input::new(&input)
-                            .text_size(px(FS_SMALL))
-                            .when(problem.is_some(), |i| i.border_color(t.error).focus_bordered(false)),
-                    ),
+                    super::numpad::bind(div(), &input, super::numpad::kind(&r.unit))
+                        .debug_selector(|| format!("param-box-{}", r.name))
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            crate::ui::field::boxed(t, &input)
+                                .text_size(px(FS_SMALL))
+                                .when(problem.is_some(), |i| i.bg(t.error.mix(0.12, t.field_bg)).focus_bordered(false)),
+                        ),
                 )
                 .when(!r.unit.is_empty(), |d| d.child(text(t, FS_SMALL).text_color(t.text_mute).child(r.unit)))
                 .into_any_element()
@@ -224,7 +227,7 @@ impl Shell {
         let problem = self.inspector_problem(&format!("{FIELD}{}", r.name));
         let row = text(t, FS_BODY)
             .flex_none()
-            .h(px(ROW))
+            .h(px(compact::press(ROW)))
             .flex()
             .items_center()
             .gap(px(6.))

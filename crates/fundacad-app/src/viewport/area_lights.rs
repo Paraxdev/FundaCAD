@@ -87,18 +87,18 @@ impl Emitter {
     }
 }
 
-/// The bodies' boxes where a Move drag carries them, strongest first. The body a face drag stretches is left out,
+/// The bodies' boxes where `carry` puts them, strongest first. The body a face drag stretches is left out,
 /// its box no longer fits it.
 pub fn placed(
     boxes: &[(usize, Vec<Emitter>)],
     stretch: Option<usize>,
-    moved: Option<&(Vec<bool>, Mat4)>,
+    carry: impl Fn(usize) -> Option<Mat4>,
 ) -> Vec<Emitter> {
     let bodies = boxes
         .iter()
         .filter(|(i, _)| stretch != Some(*i))
-        .map(|(i, b)| match moved.filter(|(m, _)| m.get(*i) == Some(&true)) {
-            Some((_, m)) => b.iter().map(|e| e.placed(*m)).collect(),
+        .map(|(i, b)| match carry(*i) {
+            Some(m) => b.iter().map(|e| e.placed(m)).collect(),
             None => b.clone(),
         })
         .collect();
@@ -115,7 +115,7 @@ pub type LampRows = [[f32; 4]; studio_lamps::MAX * 3];
 pub fn lamp_rows(lights: &[Light]) -> LampRows {
     let mut out = [[0.0; 4]; studio_lamps::MAX * 3];
     for (i, l) in studio_lamps::packed(lights).iter().enumerate() {
-        let p = fundacad_tracer::lamps::pack(&[l.lamp()], [0.0; 3]);
+        let p = fundacad_tracer::lamps::pack(&l.lamp());
         let e = [p[2][0], p[2][1], p[2][2], 0.0];
         let rows = match l.kind {
             Kind::Area => [[p[3][0], p[3][1], p[3][2], RECT], [p[4][0], p[4][1], p[4][2], 0.0], e],

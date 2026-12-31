@@ -9,7 +9,11 @@ mod session_file_tests;
 #[cfg(test)]
 #[path = "state_tests.rs"]
 mod state_tests;
+#[cfg(test)]
+#[path = "take_tests.rs"]
+mod take_tests;
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use gpui::*;
@@ -99,6 +103,11 @@ impl State {
         doc_id != self.doc_id || self.shown.as_ref() != Some(doc)
     }
 
+    /// Whether `doc`, on screen now, is still the one published as `base`. The user may have changed it since.
+    fn holds(&self, base: Option<i64>, doc_id: &str, doc: &Doc) -> bool {
+        base == Some(self.revision) && !self.differs(doc_id, doc)
+    }
+
     /// The document on screen now. The revision moves whenever it differs from the last one published.
     pub fn show(&mut self, doc_id: &str, doc: &Doc, title: &str, can_edit: bool) {
         if doc_id != self.doc_id {
@@ -162,8 +171,9 @@ impl State {
     }
 }
 
-/// Why a proposal is not taken, None to take it. `same_doc` says it was made for the document open now.
-pub fn refusal(mode: Mode, same_doc: bool, busy: bool, document: Option<&Value>) -> Option<String> {
+/// Why a proposal is not taken, None to take it. `same_doc` says it was made for the document open now, `fresh`
+/// that this has not changed since.
+pub fn refusal(mode: Mode, same_doc: bool, fresh: bool, busy: bool, document: Option<&Value>) -> Option<String> {
     match mode {
         Mode::Off | Mode::Read => Some(
             "that FundaCAD window is sharing its document read-only, set live editing to \"Share, and allow edits\" \
@@ -175,6 +185,11 @@ pub fn refusal(mode: Mode, same_doc: bool, busy: bool, document: Option<&Value>)
              it again with doc_get and retry"
                 .into(),
         ),
+        _ if !fresh => Some(
+            "the document in the app changed before it took this edit, nothing was applied; read it again with \
+             doc_get and retry"
+                .into(),
+        ),
         _ if busy => Some("the FundaCAD window is busy with a tool or a sketch, try again when it is done".into()),
         _ if !document.is_some_and(Value::is_object) => Some("the proposal carried no document".into()),
         _ => None,
@@ -183,6 +198,7 @@ pub fn refusal(mode: Mode, same_doc: bool, busy: bool, document: Option<&Value>)
 
 const NO_DOCUMENT: &str = "no document is open in the FundaCAD window, nothing was applied";
 
+#[derive(Default)]
 struct Live {
     shared: Arc<host::Shared>,
     host: Option<host::Host>,
@@ -226,15 +242,7 @@ pub fn sharing(cx: &App) -> bool {
 }
 
 pub fn install(cx: &mut App) {
-    cx.set_global(Live {
-        shared: Arc::default(),
-        host: None,
-        starting: None,
-        generation: Arc::default(),
-        failed: false,
-        state: State::default(),
-        guests: Vec::new(),
-    });
+    cx.set_global(Live::default());
     cx.on_app_quit(|cx| {
         cx.global_mut::<Live>().stop();
         async {}
@@ -266,10 +274,15 @@ fn tick(cx: &mut App) {
         let gate = live.generation.clone();
         let mine = *gate.lock().unwrap_or_else(|p| p.into_inner());
         std::thread::spawn(move || {
-            let started = live_engine().map(crate::plugins::worker).and_then(|engine| {
-                let file = session_file::path().ok_or("the system names no folder for its session file")?;
-                host::Host::start(engine, file, shared, &gate, mine)
-            });
+            let started =
+                live_engine().map(crate::plugins::worker).map(crate::engine::limits::worker).and_then(|engine| {
+                    let engine = match blob_store() {
+                        Some(dir) => engine.env("FUNDACAD_BLOB_DIR", dir),
+                        None => engine,
+                    };
+                    let file = session_file::path().ok_or("the system names no folder for its session file")?;
+                    host::Host::start(engine, file, shared, &gate, mine)
+                });
             // A host nobody waits for any more is dropped here, which removes the file it wrote.
             let _ = tx.send(started);
         });
@@ -285,10 +298,11 @@ fn tick(cx: &mut App) {
             }
         }
     }
-    if live.host.as_mut().is_some_and(host::Host::exited) {
-        log::warn!("the live engine exited, the open document is no longer shared with assistants");
+    if let Some(status) = live.host.as_mut().and_then(host::Host::exited) {
         live.stop();
-        live.failed = true;
+        // It ends itself over a stalled job, and the next tick starts another.
+        live.failed = status.code() != Some(fundacad_client::EXIT_BREACH);
+        log::warn!("the live engine exited, {status}, sharing the open document again: {}", !live.failed);
         cx.refresh_windows();
         return;
     }
@@ -316,7 +330,7 @@ fn tick(cx: &mut App) {
     };
     let current = doc_id(cx);
     for p in proposals {
-        take(p, mode, current.as_deref(), &viewport, cx);
+        take(p, mode, current.as_deref(), blob_store().as_deref(), &viewport, cx);
     }
     let title = files.read(cx).name().to_string();
     let fresh = match (viewport.read(cx).doc(), doc_id(cx)) {
@@ -344,13 +358,29 @@ fn take(
     p: Map<String, Value>,
     mode: Mode,
     current: Option<&str>,
+    store: Option<&Path>,
     viewport: &Entity<crate::viewport::Viewport>,
     cx: &mut App,
 ) {
     let id = p.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
     let same_doc = current.is_some() && p.get("doc").and_then(Value::as_str) == current;
-    let busy = viewport.read(cx).busy();
-    let refused = refusal(mode, same_doc, busy, p.get("document"));
+    let vp = viewport.read(cx);
+    let base = p.get("baseRevision").and_then(Value::as_i64);
+    let state = &cx.global::<Live>().state;
+    let fresh = current.zip(vp.doc()).is_some_and(|(id, doc)| state.holds(base, id, doc));
+    let refused = refusal(mode, same_doc, fresh, vp.busy(), p.get("document"));
+    let lost = || {
+        let doc = p.get("document")?.as_object()?;
+        let v = viewport.read(cx);
+        let names = crate::files::take_in(doc, v.doc(), v.blob_dir()?, store);
+        (!names.is_empty()).then(|| {
+            format!(
+                "the geometry of {} is not in this computer's store, nothing was applied; import it again and retry",
+                names.join(", ")
+            )
+        })
+    };
+    let refused = refused.or_else(lost);
     let edited = match refused {
         Some(why) => Err(why),
         None => {
@@ -379,6 +409,12 @@ fn take(
         Ok(_) => state.applied(&id),
         Err(why) => state.refused(&id, &why),
     }
+}
+
+/// Where the live engine puts what an assistant imports, the store fundacad-mcp's own engine uses too.
+fn blob_store() -> Option<PathBuf> {
+    let set = std::env::var_os("FUNDACAD_BLOB_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
+    set.or_else(|| Some(settings::config_dir()?.join("blobs")))
 }
 
 /// The portable exe is its own engine, a split build runs the sibling `fundacad-engine`.

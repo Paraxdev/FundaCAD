@@ -9,11 +9,11 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use serde_json::{json, Value};
 
 use super::shader_editor::{self, node_name, Editor};
-use super::{node_previews, ramp_editor};
+use super::{curve_editor, node_previews, ramp_editor};
 use crate::i18n::{t as t_, t_with};
 use crate::theme::{inner_radius, Theme, FS_MICRO, FS_SMALL, R_MD, S_0, S_1, S_2, S_3};
 use crate::ui::button::Size as ButtonSize;
@@ -27,11 +27,12 @@ use crate::viewport::shader_graph::{self, Edit, Graph, Node, Socket};
 use crate::viewport::shader_source::{self, End};
 use crate::viewport::{shader_guide, Viewport};
 
+// The material picker takes the same keys.
 actions!(source_picker, [Up, Down, Left, Right, Pick, Close]);
 
-const CONTEXT: &str = "SourcePicker";
-const COLS: usize = 3;
-const TILE_W: f32 = 118.;
+pub(super) const CONTEXT: &str = "SourcePicker";
+pub(super) const COLS: usize = 3;
+pub(super) const TILE_W: f32 = 118.;
 const THUMB_H: f32 = 44.;
 const MARK: f32 = 12.;
 const NAME_W: f32 = TILE_W - 2.0 * (S_1 + BORDER) - MARK - S_1;
@@ -220,6 +221,7 @@ pub fn open(
     cx: &mut App,
 ) {
     let Some((g, _)) = shader_editor::graph_of(vp, material, cx) else { return };
+    let at = (window.from_area_at(at.0), at.1);
     let groups = tiles(&g, &what, "");
     let sizes: Vec<_> = groups.iter().map(|(_, t)| t.len()).collect();
     let all: Vec<Tile> = groups.into_iter().flat_map(|(_, t)| t).collect();
@@ -300,7 +302,7 @@ fn walk(vp: &Entity<Viewport>, way: Way, cx: &mut App) {
 }
 
 /// The line of the list tile `active` is drawn in, a caption is part of the first row under it.
-fn line_of(sizes: &[usize], active: usize) -> usize {
+pub(super) fn line_of(sizes: &[usize], active: usize) -> usize {
     let (mut line, mut first) = (0, 0);
     for n in sizes {
         if active < first + n {
@@ -316,7 +318,17 @@ fn pick(vp: &Entity<Viewport>, tile: &Tile, window: &mut Window, cx: &mut App) {
     let Some((g, ..)) = listed(vp, cx) else { return };
     let Some(what) = now(cx).map(|p| p.what.clone()) else { return };
     match edit_of(&g, &what, tile) {
-        Some(e) => apply(vp, e, window, cx),
+        Some(e) => {
+            let at = match &what {
+                For::Add(at) | For::Loose(_, at) => g.frame_at(*at, |_| true),
+                For::Input { .. } => None,
+            };
+            let e = match at.map(|f| f.id.clone()) {
+                Some(frame) => Edit::Framed { frame, nodes: vec![], edit: Box::new(e) },
+                None => e,
+            };
+            apply(vp, e, window, cx)
+        }
         None => close(window, cx),
     }
 }
@@ -338,6 +350,7 @@ fn apply(vp: &Entity<Viewport>, e: Edit, window: &mut Window, cx: &mut App) {
     if !panel && !new.is_empty() {
         cx.default_global::<Editor>().selected = new;
         ramp_editor::let_go(cx);
+        curve_editor::let_go(cx);
     }
     cx.refresh_windows();
 }
@@ -368,7 +381,7 @@ pub fn samples() -> Graph {
     }
     let id = |g: &Graph, kind: &str| g.nodes.iter().find(|n| n.kind == kind).map(|n| n.id.clone());
     let (Some(noise), Some(wave)) = (id(&g, "noise"), id(&g, "wave")) else { return g };
-    let work = |n: &&Node| n.spec().is_some_and(|s| ["colour", "maths"].contains(&s.group));
+    let work = |n: &&Node| n.spec().is_some_and(|s| ["colour", "maths", "vectors"].contains(&s.group));
     for n in g.nodes.iter().filter(work).cloned().collect::<Vec<_>>() {
         for (i, from) in n.inputs().iter().filter(|i| i.key != "fac").zip([&noise, &wave]) {
             let _ = g.link(from, &n.id, i.key);
@@ -378,7 +391,12 @@ pub fn samples() -> Graph {
 }
 
 /// The pictures of the tiles, from the node previews' worker.
-fn thumbs(g: &Graph, material: &str, tiles: &[Tile], cx: &mut App) -> Vec<Option<Arc<RenderImage>>> {
+fn thumbs(
+    (g, f, library): (&Graph, &Finish, &[Value]),
+    material: &str,
+    tiles: &[Tile],
+    cx: &mut App,
+) -> Vec<Option<Arc<RenderImage>>> {
     // No test may ask for a GPU device.
     if cfg!(test) {
         return vec![None; tiles.len()];
@@ -388,8 +406,8 @@ fn thumbs(g: &Graph, material: &str, tiles: &[Tile], cx: &mut App) -> Vec<Option
     own.nodes.iter_mut().for_each(|n| n.no_preview = false);
     let kinds = |n: &Node| tiles.iter().any(|t| matches!(t, Tile::Kind(k) if *k == n.kind));
     let nodes = |n: &Node| tiles.iter().any(|t| matches!(t, Tile::Node(id) if *id == n.id));
-    let of_kind = node_previews::pictures("picker", SAMPLES, &sample, kinds, cx);
-    let of_node = node_previews::pictures("picker-own", &format!("\u{1}{material}"), &own, nodes, cx);
+    let of_kind = node_previews::pictures("picker", SAMPLES, (&sample, &Finish::plain(0xcccccc), &[]), kinds, cx);
+    let of_node = node_previews::pictures("picker-own", &format!("\u{1}{material}"), (&own, f, library), nodes, cx);
     let find = |t: &Tile| match t {
         Tile::Plain => None,
         Tile::Kind(k) => sample.nodes.iter().position(|n| n.kind == *k).and_then(|i| of_kind[i].clone()),
@@ -404,7 +422,7 @@ pub fn glyph(kind: &str) -> SharedString {
         return "refImage".into();
     }
     let own = format!("node-{kind}");
-    if crate::assets::ships(&format!("icons/forge/{own}.svg")) {
+    if crate::assets::ships(&crate::ui::icon_path(&own)) {
         return own.into();
     }
     match shader_graph::spec(kind).map(|s| s.group) {
@@ -412,6 +430,7 @@ pub fn glyph(kind: &str) -> SharedString {
         Some("edges") => "node-fresnel",
         Some("maths") => "node-math",
         Some("colour") => "node-mix",
+        Some("vectors") => "node-vectormath",
         _ => "material",
     }
     .into()
@@ -461,7 +480,8 @@ pub fn view(t: &Theme, vp: &Entity<Viewport>, window: &mut Window, cx: &mut App)
     }
     let (g, f, groups) = listed(vp, cx)?;
     let flat: Vec<Tile> = groups.iter().flat_map(|(_, t)| t.clone()).collect();
-    let pics = thumbs(&g, &now(cx)?.material.clone(), &flat, cx);
+    let library = material::library(vp.read(cx).doc());
+    let pics = thumbs((&g, &f, &library), &now(cx)?.material.clone(), &flat, cx);
     let p = now(cx)?;
     let (at, anchor) = p.at;
     let on = plugged(&g, &p.what);
@@ -514,7 +534,7 @@ pub fn view(t: &Theme, vp: &Entity<Viewport>, window: &mut Window, cx: &mut App)
         .overflow_y_scroll()
         .track_scroll(&p.scroll)
         .children(lines);
-    let search = div().flex_none().child(Input::new(&p.input).text_size(px(FS_SMALL)));
+    let search = div().flex_none().child(crate::ui::field::boxed(t, &p.input).text_size(px(FS_SMALL)));
     let head = on.map(|src| {
         let name = names.iter().find(|n| n.0 == src.id).map(|n| n.1.clone()).unwrap_or_default();
         head(t, &g, &p.what, &p.material, src, name, vp)
@@ -560,7 +580,7 @@ struct Look {
 }
 
 /// Nested in a tile's own corner.
-const PIC_R: f32 = inner_radius(R_MD, S_1 + BORDER);
+pub(super) const PIC_R: f32 = inner_radius(R_MD, S_1 + BORDER);
 
 fn tile(t: &Theme, l: Look, tile: &Tile, k: usize, vp: &Entity<Viewport>) -> AnyElement {
     let id = format!("sp-tile-{}", tile.key());
@@ -701,7 +721,10 @@ fn head(t: &Theme, g: &Graph, what: &For, material: &str, src: &Node, name: Stri
                 .flex()
                 .gap(px(S_1))
                 .child(action("sp-disconnect", "unlink", "shader.pick.disconnect", kept, Variant::Plain, off))
-                .child(action("sp-remove", "trash", "shader.pick.remove", gone, Variant::Danger, away)),
+                .children(
+                    (!src.protected())
+                        .then(|| action("sp-remove", "trash", "shader.pick.remove", gone, Variant::Danger, away)),
+                ),
         )
 }
 

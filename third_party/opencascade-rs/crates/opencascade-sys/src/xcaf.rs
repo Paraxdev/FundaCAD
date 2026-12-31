@@ -31,6 +31,7 @@ mod inner {
         pub fn step_assembly_read(
             path: &str,
             codepage: i32,
+            reading: &Message_ProgressRange,
             progress: &Message_ProgressRange,
         ) -> Result<UniquePtr<StepAssembly>>;
         pub fn iges_assembly_read(path: &str, progress: &Message_ProgressRange) -> Result<UniquePtr<StepAssembly>>;

@@ -6,6 +6,8 @@
 #[path = "drag_math_tests.rs"]
 mod tests;
 
+pub mod follow;
+
 use std::collections::{HashMap, HashSet};
 
 use glam::Vec2;
@@ -43,11 +45,11 @@ impl Treatment {
         }
     }
 
-    /// The one-letter label on the heads-up input.
-    pub fn letter(self) -> &'static str {
+    /// The name of its size, a key of the catalog.
+    pub fn size_key(self) -> &'static str {
         match self {
-            Treatment::Fillet => "R",
-            Treatment::Chamfer => "D",
+            Treatment::Fillet => "field.radius",
+            Treatment::Chamfer => "field.distance",
         }
     }
 
@@ -247,46 +249,43 @@ pub fn refusal_reason(kind: Treatment, n: usize, code: Option<&str>, message: &s
     message.to_string()
 }
 
+/// What to say of a refusal whose search for a size that fits still runs: that search decides between too large and
+/// no size at all, so until then only what is certain is said.
+pub fn waiting_reason(kind: Treatment, n: usize, code: Option<&str>, message: &str) -> String {
+    let certain = matches!(code, Some("edgeAlreadySmooth" | "edgeIsSeam" | "blendFoldsOver"));
+    if certain || fits_up_to(message).0.is_some() {
+        return refusal_reason(kind, n, code, message);
+    }
+    tr!("pick.blendNotAtSize", kind = kind.kind(), n = n)
+}
+
 pub struct Scrub {
     /// The signed offset in mm when the handle was grabbed.
     pub grab_signed: f64,
     /// The swipe in mm at grab time, and now.
     pub grab_proj: f64,
     pub proj: f64,
-    /// The snap granularity in mm.
-    pub step: f64,
+    /// Millimeters per screen pixel of the swipe.
+    pub per_px: f64,
+    pub fine: bool,
+    /// What the value gains per mm swiped, on the positive and the negative side.
+    pub rates: [f64; 2],
     /// The largest magnitude the drag may reach, either side of the origin.
     pub limit: f64,
 }
 
-/// Relative to the grab so taking hold never makes the value jump, snapped to a clean step, held inside the limit.
-/// Exactly 0 within one step of the origin, too fine a detent would not let the gesture be abandoned. Off it the step
-/// also shrinks with the size, so a small blend is set as finely as a large one.
+/// Relative to the grab so taking hold never makes the value jump, following the swipe as `follow` keeps a value, held
+/// inside the limit.
 pub fn scrub_signed(s: &Scrub) -> f64 {
-    let raw = s.grab_signed + (s.proj - s.grab_proj);
+    let rate = |v: f64| s.rates[usize::from(v < 0.0)];
+    let swiped = s.grab_signed / rate(s.grab_signed) + (s.proj - s.grab_proj);
+    let raw = swiped * rate(swiped);
     if !raw.is_finite() {
         return 0.0;
     }
-    let dead = if s.step > 0.0 && s.step.is_finite() { s.step } else { MIN_EDGE_VALUE };
-    if raw.abs() < dead {
-        return 0.0;
-    }
-    let stepped = snap(raw, s.step.min(size_step(raw.abs())));
+    let v = follow::follow(raw, s.grab_signed, s.per_px * rate(swiped), s.fine);
     let limit = if s.limit > 0.0 { s.limit } else { f64::INFINITY };
-    stepped.signum() * stepped.abs().min(limit)
-}
-
-/// The screen pixels one drag step spans at most.
-const SNAP_PX: f64 = 4.0;
-
-/// The 1, 2, 5 step no larger than a tenth of `size`, a thousandth of a mm at the least.
-pub fn size_step(size: f64) -> f64 {
-    let want = size / 10.0;
-    if !(want.is_finite() && want > 1e-3) {
-        return 1e-3;
-    }
-    let decade = 10f64.powf(want.log10().floor());
-    [5.0, 2.0, 1.0].iter().map(|m| m * decade).find(|s| *s <= want * 1.001).unwrap_or(decade)
+    v.clamp(-limit, limit)
 }
 
 pub fn snap(v: f64, step: f64) -> f64 {
@@ -296,18 +295,6 @@ pub fn snap(v: f64, step: f64) -> f64 {
         (n * 1e6).round() / 1e6
     } else {
         v
-    }
-}
-
-/// The 1, 2, 5 step a few pixels make at the handle, a tenth of it with Shift held.
-pub fn snap_step(mm_per_px: f64, fine: bool) -> f64 {
-    let want = (mm_per_px * SNAP_PX).max(1e-4);
-    let decade = 10f64.powf(want.log10().floor());
-    let step = [1.0, 2.0, 5.0, 10.0].iter().map(|m| m * decade).find(|s| *s >= want * 0.999).unwrap_or(decade * 10.0);
-    if fine {
-        step / 10.0
-    } else {
-        step
     }
 }
 
@@ -393,6 +380,8 @@ pub struct Outcomes {
     pub refusal: Option<String>,
     refused: HashMap<String, String>,
     built: HashSet<String>,
+    /// The refused values no size search has answered for, with the revision that refused each.
+    owed: HashMap<String, u64>,
 }
 
 impl Outcomes {
@@ -401,6 +390,7 @@ impl Outcomes {
         self.shown = None;
         self.refused.clear();
         self.built.clear();
+        self.owed.clear();
     }
 
     /// The reply for the preview it was sent, which in a fast drag is often not the one on the handle any more.
@@ -417,6 +407,18 @@ impl Outcomes {
         }
     }
 
+    /// The refusal of `sent` at `revision` waits for the size that fits.
+    pub fn owe(&mut self, sent: &Value, revision: u64) {
+        self.owed.insert(feature_key(sent), revision);
+    }
+
+    /// The revision to search a size for while the handle rests on `key`, None when none is owed or `asked`, the one
+    /// being searched, is it.
+    pub fn search_due(&self, key: &str, asked: Option<&Value>) -> Option<u64> {
+        let revision = self.owed.get(key)?;
+        (asked.map(feature_key).as_deref() != Some(key)).then_some(*revision)
+    }
+
     pub fn verdict(&self, key: &str) -> Verdict {
         if self.refused.contains_key(key) {
             Verdict::Refused
@@ -425,6 +427,17 @@ impl Outcomes {
         } else {
             Verdict::Unknown
         }
+    }
+
+    /// The refusal of `sent` in other words, on screen too while it shows there.
+    pub fn reword(&mut self, sent: &Value, why: &str) {
+        let key = feature_key(sent);
+        self.owed.remove(&key);
+        let Some(was) = self.refused.get_mut(&key) else { return };
+        if self.refusal.as_ref() == Some(was) {
+            self.refusal = Some(why.to_owned());
+        }
+        *was = why.to_owned();
     }
 
     /// The reply for this very preview has landed and is on screen.

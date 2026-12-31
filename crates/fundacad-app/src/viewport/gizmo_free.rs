@@ -45,7 +45,7 @@ pub fn carried(f: &Value, shown: &[Arc<Body>]) -> Vec<String> {
         let made = |b: &&Arc<Body>| b.face_owners.iter().flatten().any(|o| owners.contains(&o.as_str()));
         return shown.iter().filter(made).map(|b| b.id.clone()).collect();
     }
-    if !named.is_empty() {
+    if !named.is_empty() || crate::tools::sketch_move::carries(f) {
         return named.into_iter().map(str::to_string).collect();
     }
     shown.last().map(|b| vec![b.id.clone()]).unwrap_or_default()

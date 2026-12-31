@@ -24,7 +24,7 @@ supervises.
                        ▼
 ┌─ Geometry engine (Rust + OpenCASCADE 7.8.1, crates/) ──────────┐
 │  • rebuild(document) -> mesh + per-triangle faceIds + edges     │
-│  • export(document, format, path) -> STEP / STL / 3MF / GLB     │
+│  • export(document, format, path) -> STEP / STL / 3MF / GLB / OBJ│
 │  • selector resolution (topological-naming mitigation)          │
 │  • plugin geometry, as sandboxed WebAssembly components         │
 └─────────────────────────────────────────────────────────────────┘

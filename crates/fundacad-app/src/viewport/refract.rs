@@ -204,6 +204,7 @@ pub struct RefractGpu {
     walk: wgpu::Buffer,
     no_walk: wgpu::TextureView,
     no_peel: wgpu::TextureView,
+    peel_cmp: wgpu::Sampler,
     sized: Option<Sized>,
     params: Option<[f32; 4]>,
 }
@@ -381,7 +382,7 @@ impl RefractGpu {
         });
         let chain_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("refract chain"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("refract.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(concat!(include_str!("refract.wgsl"), include_str!("srgb.wgsl")).into()),
         });
         let chain_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("refract chain"),
@@ -466,6 +467,12 @@ impl RefractGpu {
                     count: None,
                 },
                 uniform_entry(31),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 32,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
             ],
         });
         let layer = |label, vs, fs, groups: &[Option<&wgpu::BindGroupLayout>], targets: &[_]| {
@@ -548,6 +555,11 @@ impl RefractGpu {
         });
         let sampled = wgpu::TextureUsages::TEXTURE_BINDING;
         let no_walk = texture(device, "glass no walk", (1, 1), 1, BEHIND, sampled).create_view(&Default::default());
+        let peel_cmp = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("glass peel"),
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
         // wgpu zeroes it, in front of every surface, so the first peel takes the nearest.
         let no_peel = texture(device, "glass no peel", (1, 1), 1, PEEL_DEPTH, sampled).create_view(&Default::default());
         Self {
@@ -567,6 +579,7 @@ impl RefractGpu {
             walk,
             no_walk,
             no_peel,
+            peel_cmp,
             sized: None,
             params: None,
         }
@@ -669,6 +682,7 @@ impl RefractGpu {
             entries: &[
                 wgpu::BindGroupEntry { binding: 30, resource: wgpu::BindingResource::TextureView(prev) },
                 wgpu::BindGroupEntry { binding: 31, resource: self.walk.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 32, resource: wgpu::BindingResource::Sampler(&self.peel_cmp) },
             ],
         })
     }
@@ -780,10 +794,9 @@ impl RefractGpu {
         pass.draw(0..3, 0..1);
     }
 
-    /// The refracting glass pipeline, with the copy and the walk bound at group 3.
-    pub fn glass<'a>(&'a self, pass: &mut wgpu::RenderPass<'_>) -> Option<&'a wgpu::RenderPipeline> {
+    /// The refracting glass pipeline, and the copy and the walk for group 3.
+    pub fn glass(&self) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup)> {
         let s = self.sized.as_ref()?;
-        pass.set_bind_group(3, &s.group, &[]);
-        Some(&self.glass[usize::from(s.peel.is_none())])
+        Some((&self.glass[usize::from(s.peel.is_none())], &s.group))
     }
 }

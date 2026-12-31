@@ -132,7 +132,7 @@ fn a_mirror_offers_the_datum_planes_above_it_and_keeps_a_missing_one() {
     let d = mirror_doc(json!({ "name": "dp9" }), json!(["b1"]));
     let rows = rows(&d, "m", &[]);
     let c = choice(&rows, "plane");
-    assert_eq!(labels(c), ["XY", "XZ", "YZ", "Shelf", "dp3", "dp9 (missing)"]);
+    assert_eq!(labels(c), ["XY", "XZ", "YZ", "Shelf", "Plane2", "dp9 (missing)"]);
     assert_eq!(c.current, "dp9");
 }
 
@@ -221,6 +221,81 @@ fn a_pattern_axis_datum_is_written_wrapped_and_drops_the_placed_axis() {
     assert_eq!(p["axis"], json!({ "datum": "ax1" }));
     assert!(!p.contains_key("axisRef"));
     assert_eq!(choice(&rows(&d, "p", &[]), "axis").current, "ax1");
+}
+
+#[test]
+fn a_path_pattern_shows_its_spacing_only_at_a_fixed_distance_and_a_sketch_replaces_its_edges() {
+    let mut d = doc(json!([
+        { "id": "s1", "type": "sketch" },
+        { "id": "p", "type": "patternPath", "count": 4, "edges": [{ "kind": "edge" }] },
+    ]));
+    let r = rows(&d, "p", &[]);
+    assert!(number(&r, "spacing").is_none());
+    assert_eq!((choice(&r, "spread").current.as_str(), choice(&r, "orientation").current.as_str()), ("even", "follow"));
+    let offset = number(&r, "startOffset").unwrap();
+    assert_eq!(offset.value, Some(0.));
+    assert!(value_problem("p", offset.rule, -1.).is_some());
+
+    set_option(&mut d, "p", "spread", &json!("distance")).unwrap();
+    assert_eq!(number(&rows(&d, "p", &[]), "spacing").unwrap().value, Some(10.));
+    let spacing = number(&rows(&d, "p", &[]), "spacing").unwrap().target.clone().unwrap();
+    set_number(&mut d, &spacing, 7.5).unwrap();
+    set_option(&mut d, "p", "spread", &json!("even")).unwrap();
+    assert!(number(&rows(&d, "p", &[]), "spacing").is_none());
+    set_option(&mut d, "p", "spread", &json!("distance")).unwrap();
+    assert_eq!(feature(&d, "p")["spacing"], json!(7.5), "the distance typed before comes back");
+
+    assert_eq!(option_patch(&d, "p", "path", &json!("")), None);
+    set_option(&mut d, "p", "path", &json!("s1")).unwrap();
+    assert_eq!((&feature(&d, "p")["path"], feature(&d, "p").get("edges")), (&json!("s1"), None));
+}
+
+#[test]
+fn a_pipe_shows_its_wall_only_while_hollow() {
+    let mut d = doc(json!([
+        { "id": "s1", "type": "sketch" },
+        { "id": "p", "type": "pipe", "diameter": 24, "edges": [{ "kind": "edge" }] },
+    ]));
+    let r = rows(&d, "p", &[]);
+    assert!(number(&r, "thickness").is_none());
+    assert_eq!(number(&r, "bendRadius").unwrap().value, Some(0.));
+    assert!(value_problem("p", number(&r, "diameter").unwrap().rule, 0.).is_some());
+    set_option(&mut d, "p", "hollow", &json!(true)).unwrap();
+    assert_eq!(number(&rows(&d, "p", &[]), "thickness").unwrap().value, Some(2.4));
+    set_option(&mut d, "p", "path", &json!("s1")).unwrap();
+    assert_eq!((&feature(&d, "p")["path"], feature(&d, "p").get("edges")), (&json!("s1"), None));
+    set_option(&mut d, "p", "hollow", &json!(false)).unwrap();
+    assert_eq!(feature(&d, "p").get("thickness"), None);
+}
+
+#[test]
+fn a_loft_end_shows_its_strength_only_while_it_is_held() {
+    let mut d = doc(json!([{ "id": "l", "type": "loft", "profiles": [], "operation": "new" }]));
+    let r = rows(&d, "l", &[]);
+    assert!(number(&r, "startStrength").is_none() && number(&r, "endStrength").is_none());
+    set_option(&mut d, "l", "end", &json!("tangent")).unwrap();
+    let r = rows(&d, "l", &[]);
+    assert!(number(&r, "startStrength").is_none());
+    let strength = number(&r, "endStrength").unwrap();
+    assert_eq!(strength.value, Some(1.));
+    for (v, fits) in [(0., false), (0.2, true), (10., true), (10.5, false)] {
+        assert_eq!(value_problem("s", strength.rule, v).is_none(), fits, "{v}");
+    }
+}
+
+#[test]
+fn a_sweep_writes_its_twist_and_end_scale_only_away_from_plain() {
+    let mut d = doc(json!([{ "id": "w", "type": "sweep", "profile": "a", "path": "b", "operation": "new" }]));
+    let field = |key: &str| Target::Field { feature: "w".into(), key: key.into() };
+    let shown = |d: &Map<String, Value>, key| number(&rows(d, "w", &[]), key).unwrap().value;
+    assert_eq!((shown(&d, "twist"), shown(&d, "endScale")), (Some(0.), Some(1.)));
+    set_number(&mut d, &field("twist"), -90.).unwrap();
+    set_number(&mut d, &field("endScale"), 0.5).unwrap();
+    assert_eq!((shown(&d, "twist"), shown(&d, "endScale")), (Some(-90.), Some(0.5)));
+    assert!(value_problem("s", number(&rows(&d, "w", &[]), "endScale").unwrap().rule, 0.).is_some());
+    set_number(&mut d, &field("twist"), 0.).unwrap();
+    set_number(&mut d, &field("endScale"), 1.).unwrap();
+    assert_eq!((feature(&d, "w").get("twist"), feature(&d, "w").get("endScale")), (None, None));
 }
 
 #[test]
@@ -356,7 +431,8 @@ fn typed_values_of_the_wrong_kind_are_refused() {
     assert_eq!(parse(Kind::Length, "30deg"), Err("° is not a length".into()));
     assert_eq!(parse(Kind::Count, "3mm"), Err("this field is unitless, write a plain number".into()));
     assert_eq!(parse(Kind::Length, "abc"), Err("not a number or a measurement".into()));
-    assert_eq!(parse(Kind::Length, "2 + 3"), Err("not a number or a measurement".into()));
+    assert_eq!(parse(Kind::Length, "2 + 3"), Ok(5.));
+    assert_eq!(parse(Kind::Length, "2 +"), Err("not a number or a measurement".into()));
     assert_eq!(parse(Kind::Length, "  "), Err("empty value".into()));
 }
 
@@ -579,4 +655,31 @@ fn a_rib_has_its_thickness_depth_kind_side_flip_and_body() {
     assert_eq!(feature(&d, "f2")["depth"], json!(12));
     set_number(&mut d, &field("depth"), 0.0).unwrap();
     assert_eq!(feature(&d, "f2").get("depth"), None, "0 runs up to the part again");
+}
+
+#[test]
+fn emboss_has_profile_face_depth_scale_angle_engrave_and_flip_rows() {
+    let mut d = doc(json!([{"id": "s1", "type": "sketch", "plane": "XZ", "entities": []},
+        {"id": "f2", "type": "emboss", "sketch": "s1", "face": {"kind": "face", "body": "body2"},
+            "depth": 0.75, "operation": "cut", "flip": true}]));
+    let r = rows(&d, "f2", &[]);
+    let numbers: Vec<_> = r
+        .iter()
+        .filter_map(|r| match r {
+            Row::Number(n) => Some((n.field.as_str(), n.value)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(numbers, [("depth", Some(0.75)), ("scale", Some(1.0)), ("angle", Some(0.0))]);
+    assert_eq!(choice(&r, "operation").current, "cut");
+    assert!(r.contains(&Row::Toggle { field: "flip", label: "shell.section.flip", on: true }));
+    assert!(r.iter().any(|r| matches!(r, Row::Target { label: "selectionTarget.profile", empty: true, .. })));
+    assert!(r.iter().any(|r| matches!(r, Row::Target { label: "selectionTarget.face", empty: false, .. })));
+    assert!(fields::value_rule("emboss", "depth").positive);
+    assert!(fields::value_rule("emboss", "scale").positive);
+    let scale = Target::Field { feature: "f2".into(), key: "scale".into() };
+    set_number(&mut d, &scale, 0.375).unwrap();
+    assert_eq!(feature(&d, "f2")["scale"], json!(0.375));
+    set_number(&mut d, &scale, 1.0).unwrap();
+    assert!(!feature(&d, "f2").contains_key("scale"));
 }

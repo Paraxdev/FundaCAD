@@ -257,7 +257,7 @@ pub fn source() -> String {
     let main = include_str!("shader.wgsl");
     let from = main.find("fn neutral(").expect("the tone map");
     let to = main[from..].find("\n}").expect("its end") + from + 2;
-    format!("{}\n{}\n", include_str!("env_backdrop.wgsl"), &main[from..to])
+    format!("{}\n{}\n{}\n", include_str!("env_backdrop.wgsl"), include_str!("srgb.wgsl"), &main[from..to])
 }
 
 fn pipeline(

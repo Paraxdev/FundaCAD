@@ -35,6 +35,11 @@ pub fn set(class: Class) {
     os::set(os::of(class));
 }
 
+/// Whether the calling thread is in `class`, true where the system has no such classes.
+pub fn holds(class: Class) -> bool {
+    os::current().is_none_or(|c| c == os::of(class))
+}
+
 #[cfg(target_os = "macos")]
 mod os {
     pub type Class = u32;

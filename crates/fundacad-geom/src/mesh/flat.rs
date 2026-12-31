@@ -217,15 +217,20 @@ fn divide_across_long_sides(
         if is_flat(&[s, p, f], limit) || is_flat(&[p, e, f], limit) {
             continue;
         }
+        let reach = |i: u32| {
+            let d = sub(point(&out.positions, i), p);
+            dot(d, d).sqrt()
+        };
+        let (to_start, to_end) = (reach(start), reach(end));
+        let share = if to_start + to_end > 0.0 { to_start / (to_start + to_end) } else { 0.5 };
+        if let Some(uvs) = &mut out.uvs {
+            let (s, e) = (start as usize * 2, end as usize * 2);
+            let mix = [0, 1].map(|c| uvs[s + c] + (uvs[e + c] - uvs[s + c]) * share as f32);
+            uvs.extend_from_slice(&mix);
+        }
         if let Some(normals) = &mut out.normals {
             // The neighbour's own shading at its new corner, not the flat
             // triangle's, which may be another face's.
-            let reach = |i: u32| {
-                let d = sub(point(&out.positions, i), p);
-                dot(d, d).sqrt()
-            };
-            let (to_start, to_end) = (reach(start), reach(end));
-            let share = if to_start + to_end > 0.0 { to_start / (to_start + to_end) } else { 0.5 };
             let (s, e) = (start as usize * 3, end as usize * 3);
             let mut mix = [0, 1, 2].map(|c| normals[s + c] * (1.0 - share) + normals[e + c] * share);
             let len = dot(mix, mix).sqrt();
@@ -266,6 +271,7 @@ mod tests {
             indices: indices.to_vec(),
             face_ids: (0..indices.len() as u32 / 3).collect(),
             normals: None,
+            uvs: None,
         }
     }
 

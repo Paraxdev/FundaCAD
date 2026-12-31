@@ -17,9 +17,9 @@ fn apply_takes_the_whole_bodies_once_each() {
 #[test]
 fn the_selection_wears_a_material_only_when_every_body_does() {
     let mut d = json!({}).as_object().unwrap().clone();
-    material::assign(&mut d, &["b1".into(), "b2".into()], Some("m-gold"));
-    material::assign(&mut d, &["b3".into()], Some("m-steel"));
-    assert_eq!(worn_by(Some(&d), &["b1".into(), "b2".into()]).as_deref(), Some("m-gold"));
+    material::assign(&mut d, &["b1".into(), "b2".into()], Some("gold"));
+    material::assign(&mut d, &["b3".into()], Some("steel"));
+    assert_eq!(worn_by(Some(&d), &["b1".into(), "b2".into()]).as_deref(), Some("gold"));
     assert_eq!(worn_by(Some(&d), &["b1".into(), "b3".into()]), None);
     assert_eq!(worn_by(Some(&d), &["b4".into()]), None);
     assert_eq!(worn_by(Some(&d), &[]), None);
@@ -43,21 +43,21 @@ fn picked_faces_wear_their_own_material_or_their_body_s() {
     let picks = vec![face("b1", 2), Pick::Body { body: "b2".into() }, face("b1", 2), face("b1", 3)];
     assert_eq!(selected_faces(&picks), [("b1".to_string(), 2), ("b1".to_string(), 3)]);
     let mut d = json!({}).as_object().unwrap().clone();
-    material::assign(&mut d, &["b1".into()], Some("m-gold"));
-    material::assign(&mut d, &["b2".into()], Some("m-steel"));
-    material::assign_faces(&mut d, &[("b1".into(), 2)], Some("m-steel"));
+    material::assign(&mut d, &["b1".into()], Some("gold"));
+    material::assign(&mut d, &["b2".into()], Some("steel"));
+    material::assign_faces(&mut d, &[("b1".into(), 2)], Some("steel"));
     let worn = |faces: &[(&str, u32)]| {
         let faces: Vec<(String, u32)> = faces.iter().map(|(b, f)| (b.to_string(), *f)).collect();
         worn_by_faces(Some(&d), &faces)
     };
-    assert_eq!(worn(&[("b1", 2)]).as_deref(), Some("m-steel"));
-    assert_eq!(worn(&[("b1", 3)]).as_deref(), Some("m-gold"), "a face of its body's material wears that");
+    assert_eq!(worn(&[("b1", 2)]).as_deref(), Some("steel"));
+    assert_eq!(worn(&[("b1", 3)]).as_deref(), Some("gold"), "a face of its body's material wears that");
     assert_eq!(worn(&[("b1", 2), ("b1", 3)]), None);
-    assert_eq!(worn(&[("b1", 2), ("b2", 7)]).as_deref(), Some("m-steel"));
+    assert_eq!(worn(&[("b1", 2), ("b2", 7)]).as_deref(), Some("steel"));
 
     let used = usage(Some(&d), ["b1", "b2", "b3"]);
-    assert_eq!(used.get("m-gold"), Some(&(1, 0)));
-    assert_eq!(used.get("m-steel"), Some(&(1, 1)), "bodies and faces are two counts");
+    assert_eq!(used.get("gold"), Some(&(1, 0)));
+    assert_eq!(used.get("steel"), Some(&(1, 1)), "bodies and faces are two counts");
 }
 
 #[test]

@@ -50,7 +50,7 @@ pub fn body_paint(doc: Option<&Doc>, body: &str) -> Option<u32> {
 
 /// What a body draws with: its material's finish in its paint, or the plain finish in a slot colour.
 pub fn shown(doc: Option<&Doc>, worn: &HashMap<String, Finish>, body: &str) -> Option<Finish> {
-    let finish = worn.get(body).copied();
+    let finish = worn.get(body).cloned();
     match slot_paint(doc, body) {
         Some(color) => Some(Finish { base_color: color, ..finish.unwrap_or_else(|| Finish::plain(color)) }),
         None => finish,

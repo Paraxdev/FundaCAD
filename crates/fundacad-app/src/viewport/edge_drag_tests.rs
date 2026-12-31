@@ -85,7 +85,7 @@ fn pixel(v: &Viewport, s: Vec2) -> Point<Pixels> {
 }
 
 #[test]
-fn a_press_just_off_the_silhouette_starts_no_edge_drag_but_one_just_inside_does() {
+fn an_outline_edge_is_grabbed_from_both_sides_by_what_the_hover_lights() {
     let mut v = Viewport::new();
     v.win.bounds = Bounds::new(point(px(13.0), px(27.0)), size(px(900.0), px(640.0)));
     v.show(&[Arc::new(cube())]);
@@ -93,26 +93,19 @@ fn a_press_just_off_the_silhouette_starts_no_edge_drag_but_one_just_inside_does(
     let lines = v.picking.lines()[0].clone();
     let project = v.screen();
     let centre = project(Vec3::ZERO).unwrap();
-    let spots: Vec<(Vec2, Vec2)> = lines
-        .iter()
-        .map(|l| {
-            let mid = project((l[0] + l[1]) * 0.5).unwrap();
-            let inward = (centre - mid).normalize();
-            (mid - inward * 4.0, mid + inward * 1.5)
-        })
-        .collect();
-    drop(project);
-    let mut silhouettes = 0;
-    for (outside, inside) in spots {
-        let (face, edge) = v.picks_at(pixel(&v, outside), super::EdgeReach::View);
-        if face.is_some() || edge.is_none() {
+    let mut outlines = 0;
+    for l in lines.iter() {
+        let (a, b) = (project(l[0]).unwrap(), project(l[1]).unwrap());
+        let (mid, across) = ((a + b) * 0.5, (b - a).normalize().perp());
+        let out = if across.dot(mid - centre) > 0.0 { across } else { -across };
+        if !v.sees((l[0] + l[1]) * 0.5) || v.picks_at(pixel(&v, mid + out * 8.0), super::EdgeReach::View).0.is_some() {
             continue;
         }
-        silhouettes += 1;
-        assert!(v.edge_under(pixel(&v, outside)).is_none(), "off the model at {outside}");
-        assert!(v.edge_under(pixel(&v, inside)).is_some(), "on the face at {inside}");
+        outlines += 1;
+        let took = [-7.5, -6.5, 6.5, 7.5].map(|d| v.edge_under(pixel(&v, mid + out * d)).is_some());
+        assert_eq!(took, [false, true, true, false], "at {mid}");
     }
-    assert!(silhouettes > 0, "the edge reach takes some silhouette from off the model");
+    assert_eq!(outlines, 6);
 }
 
 #[test]

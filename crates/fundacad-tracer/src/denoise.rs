@@ -39,13 +39,22 @@ fn srgb(v: f32) -> f32 {
     }
 }
 
-/// Exposed linear colour to sRGB RGBA8, the way resolve.wgsl packs it.
+/// A fixed threshold per pixel, shared by RGB so neutral gradients stay gray.
+/// Match resolve.wgsl, including the wraparound of its unsigned arithmetic.
+fn dither(i: u32) -> f32 {
+    let s = i.wrapping_mul(747796405).wrapping_add(2891336453);
+    let w = ((s >> ((s >> 28) + 4)) ^ s).wrapping_mul(277803737);
+    (((w >> 22) ^ w) & 255) as f32 / 256.0 - 127.5 / 256.0
+}
+
+/// Exposed linear color to sRGB RGBA8, the way resolve.wgsl packs it.
 pub fn tone_map(hdr: &[[f32; 3]]) -> Vec<u8> {
     let mut out = Vec::with_capacity(hdr.len() * 4);
-    for &c in hdr {
+    for (i, &c) in hdr.iter().enumerate() {
+        let offset = dither(i as u32);
         let c = neutral(c);
         for v in c {
-            out.push((srgb(v.clamp(0.0, 1.0)).clamp(0.0, 1.0) * 255.0).round() as u8);
+            out.push((srgb(v.clamp(0.0, 1.0)).clamp(0.0, 1.0) * 255.0 + offset).round() as u8);
         }
         out.push(255);
     }

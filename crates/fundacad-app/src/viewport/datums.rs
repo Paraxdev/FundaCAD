@@ -7,6 +7,7 @@ pub mod geom;
 use std::sync::Arc;
 
 use fundacad_client::Mesh as EngineMesh;
+use glam::DVec2;
 use gpui::*;
 use serde_json::Map;
 
@@ -44,6 +45,12 @@ impl Viewport {
         marks
     }
 
+    pub(super) fn plane_of(&self, id: &str) -> Option<crate::sketch::Plane> {
+        let empty = Map::new();
+        let result = self.datums.mesh.as_ref().map_or(&empty, |m| &m.result);
+        crate::sketch::Plane::named(id).or_else(|| geom::plane_named(self.doc()?, result, id))
+    }
+
     /// Half the side of a plane's square, from the size of the model.
     pub(super) fn datum_half(&self) -> f64 {
         self.scene.bounds().map_or(30.0, |(_, r)| (r as f64 * 0.6).max(10.0))
@@ -54,7 +61,10 @@ impl Viewport {
     pub(super) fn datum_plane_under(&self, position: Point<Pixels>) -> Option<(String, crate::sketch::Plane)> {
         let (o, d) = self.ray_at(position);
         let marks = self.datum_marks();
-        let (id, _) = geom::plane_under(&marks, self.datum_half(), o, d)?;
+        let half = self.datum_half();
+        let cursor = DVec2::new(position.x.as_f32() as f64, position.y.as_f32() as f64);
+        let thin = geom::edge_on_under(&marks, half, cursor, |p| self.on_screen(p));
+        let (id, _) = thin.or_else(|| geom::plane_under(&marks, half, o, d))?;
         marks.iter().find_map(|m| match m {
             Mark::Plane { id: q, plane } if q == id => Some((id.to_string(), *plane)),
             _ => None,
@@ -65,7 +75,7 @@ impl Viewport {
         let (o, d) = self.ray_at(position);
         let marks = self.datum_marks();
         let (id, t) = geom::plane_under(&marks, self.datum_half(), o, d)?;
-        let model = super::pick::pick(&self.scene, o, d).map(|h| h.point.distance(o) as f64);
+        let model = self.pick_ray(o, d).map(|h| h.point.distance(o) as f64);
         model.is_none_or(|m| t < m).then(|| Pick::Plane { id: id.to_string() })
     }
 
@@ -83,18 +93,19 @@ impl Viewport {
     /// The planes the running feature's needed fields hold by name.
     fn arm_planes(&self) -> Vec<String> {
         let (Some(tool), Some(doc)) = (self.tool.as_ref(), self.doc()) else { return Vec::new() };
+        let mut out = Vec::new();
         if let Some(id) =
             crate::tools::feature(doc, &tool.feature).and_then(|f| f.get("planeId")).and_then(|p| p.as_str())
         {
-            return vec![id.to_string()];
+            out.push(id.to_string());
         }
-        tool.need
-            .iter()
-            .flat_map(|t| crate::tools::entries(doc, &tool.feature, t.field))
-            .filter_map(|e| {
-                e.get("plane").and_then(|p| p.as_str()).map(str::to_string).or(e.as_str().map(str::to_string))
-            })
-            .collect()
+        let armed = tool.arm.filter(|a| *a == crate::tools::cutters::CUTTERS);
+        let named =
+            tool.need.iter().chain(&armed).flat_map(|t| crate::tools::entries(doc, &tool.feature, t.field)).filter_map(
+                |e| e.get("plane").and_then(|p| p.as_str()).map(str::to_string).or(e.as_str().map(str::to_string)),
+            );
+        out.extend(named);
+        out
     }
 
     /// The datum marks as triangles, and whether they go over the model: FundaCAD 1 tests them against it except
@@ -112,13 +123,14 @@ impl Viewport {
             return (out, 0, on_top);
         }
         let half = self.datum_half();
+        let picked = self.win.select.unwrap_or(LIT);
         let view = draw::View::new(&self.win.camera, self.win.bounds.size.height.as_f32());
         for m in &marks {
             let lit = self.lit_datum(m.id());
             match m {
                 Mark::Plane { plane, .. } => {
                     let c = geom::square(half).map(|q| plane.to_3d(q).as_vec3());
-                    let color = if lit { LIT } else { PLANE };
+                    let color = if lit { picked } else { PLANE };
                     draw::quad(&mut out, c, draw::linear(color, if lit { 0.22 } else { 0.1 }));
                     let (width, edge) = (if lit { 2.0 } else { 1.0 }, draw::linear(color, 0.8));
                     // originTiles.ts draws the rim after the bodies (renderOrder 952) and the fill before them.
@@ -128,11 +140,11 @@ impl Viewport {
                 }
                 Mark::Axis { origin, dir, .. } => {
                     let (a, b) = ((*origin - *dir * half).as_vec3(), (*origin + *dir * half).as_vec3());
-                    let color = draw::linear(if lit { LIT } else { AXIS }, 0.9);
+                    let color = draw::linear(if lit { picked } else { AXIS }, 0.9);
                     draw::dashed(&mut rest, &view, a, b, if lit { 2.5 } else { 1.5 }, 8.0, 4.0, color);
                 }
                 Mark::Point { at, .. } => {
-                    let color = draw::linear(if lit { LIT } else { POINT }, 0.95);
+                    let color = draw::linear(if lit { picked } else { POINT }, 0.95);
                     draw::disc(&mut rest, &view, at.as_vec3(), if lit { 5.0 } else { 3.5 }, color);
                 }
             }

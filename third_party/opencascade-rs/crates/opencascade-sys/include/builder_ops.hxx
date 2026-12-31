@@ -4,6 +4,7 @@
 #pragma once
 #include "rust/cxx.h"
 #include <bindings_common.hxx>
+#include "message_progress.hxx"
 
 #include <BOPAlgo_BOP.hxx>
 #include <BOPAlgo_Builder.hxx>
@@ -72,9 +73,11 @@
 #include <GeomAPI_Interpolate.hxx>
 #include <GeomAPI_ProjectPointOnCurve.hxx>
 #include <Geom_BSplineCurve.hxx>
+#include <Geom_BSplineSurface.hxx>
 #include <TColStd_Array1OfInteger.hxx>
 #include <TColStd_Array1OfReal.hxx>
 #include <TColgp_Array1OfPnt.hxx>
+#include <TColgp_Array2OfPnt.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <GeomLib_IsPlanarSurface.hxx>
@@ -298,24 +301,18 @@ inline BoShape bo_copy_topology(const TopoDS_Shape &s) {
 
 inline double bo_volume(const TopoDS_Shape &s) {
   if (s.IsNull()) return 0.0;
-  GProp_GProps p;
-  BRepGProp::VolumeProperties(s, p);
-  return p.Mass();
+  BO_GUARD(GProp_GProps p; BRepGProp::VolumeProperties(s, p); return p.Mass();)
 }
 
 // Adaptive to a millionth of the body, slow enough to keep for the rare call.
 inline double bo_volume_precise(const TopoDS_Shape &s) {
   if (s.IsNull()) return 0.0;
-  GProp_GProps p;
-  BRepGProp::VolumeProperties(s, p, 1e-6);
-  return p.Mass();
+  BO_GUARD(GProp_GProps p; BRepGProp::VolumeProperties(s, p, 1e-6); return p.Mass();)
 }
 
 inline double bo_area(const TopoDS_Shape &s) {
   if (s.IsNull()) return 0.0;
-  GProp_GProps p;
-  BRepGProp::SurfaceProperties(s, p);
-  return p.Mass();
+  BO_GUARD(GProp_GProps p; BRepGProp::SurfaceProperties(s, p); return p.Mass();)
 }
 
 // Exact boxes of faces that were slow to bound, so the next feature's box of
@@ -438,6 +435,30 @@ inline double bo_extent(const TopoDS_Shape &s) {
   return m;
 }
 
+// `bo_face_fp` of a face without a surface, a scan's: its triangles' area and
+// the centre of that area.
+inline bool bo_scan_fp(const TopoDS_Face &face, const TopLoc_Location &loc, rust::Slice<double> out) {
+  TopLoc_Location own;
+  Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, own);
+  if (tri.IsNull()) return false;
+  double area = 0.0;
+  gp_XYZ sum(0.0, 0.0, 0.0);
+  for (Standard_Integer i = 1; i <= tri->NbTriangles(); ++i) {
+    Standard_Integer n1, n2, n3;
+    tri->Triangle(i).Get(n1, n2, n3);
+    const gp_XYZ a = tri->Node(n1).XYZ(), b = tri->Node(n2).XYZ(), c = tri->Node(n3).XYZ();
+    const double part = 0.5 * (b - a).Crossed(c - a).Modulus();
+    area += part;
+    sum += (a + b + c) * (part / 3.0);
+  }
+  if (!(area > 0.0) || !std::isfinite(area)) return false;
+  gp_Pnt centre(sum / area);
+  if (!own.IsIdentity()) centre.Transform(own.Transformation());
+  if (!loc.IsIdentity()) centre.Transform(loc.Transformation());
+  out[0] = area; out[1] = centre.X(); out[2] = centre.Y(); out[3] = centre.Z();
+  return true;
+}
+
 // (area, centre) of a face in its own frame, then the location applied, as
 // defeature.py `_face_fp` computes it before rounding.
 inline bool bo_face_fp(const TopoDS_Shape &shape, rust::Slice<double> out) {
@@ -449,7 +470,7 @@ inline bool bo_face_fp(const TopoDS_Shape &shape, rust::Slice<double> out) {
     // A reference scan's face is a bare triangulation. BRepGProp_Face::Normal
     // dereferences the missing surface: Windows turns that into a caught
     // exception, Linux segfaults.
-    if (surf.IsNull()) return false;
+    if (surf.IsNull()) return bo_scan_fp(face, loc, out);
     GProp_GProps props;
     BRepGProp::SurfaceProperties(face, props);
     gp_Pnt c;
@@ -1074,10 +1095,13 @@ inline TopoDS_Shape bo_drop_internal_edges(const TopoDS_Shape &s, const TopTools
   }
 }
 
-inline TopoDS_Shape bo_unify(const TopoDS_Shape &s) {
+inline TopoDS_Shape bo_unify(const TopoDS_Shape &s, double linear = 0, double angular = 0) {
   ShapeUpgrade_UnifySameDomain up(s, true, true, true);
   up.AllowInternalEdges(false);
+  if (linear > 0) up.SetLinearTolerance(linear);
+  if (angular > 0) up.SetAngularTolerance(angular);
   try {
+    fc_range();
     up.Build();
     return up.Shape();
   } catch (...) {
@@ -1188,7 +1212,7 @@ inline TopoDS_Shape bo_checked(const TopoDS_Shape &result, const TopoDS_Shape &b
     inside.SetTools(objs);
     inside.SetRunParallel(parallel);
     if (fuzzy > 0) inside.SetFuzzyValue(fuzzy);
-    inside.Build();
+    inside.Build(fc_range());
     ok = inside.IsDone() && bo_volume(inside.Shape()) > sum - 1e-6 * (a + sum) - 1e-9;
   }
   auto contained = [&](const TopoDS_Shape &s) { return kind != 1 || !(a > 0) || bo_cut_inside(base, s); };
@@ -1200,7 +1224,7 @@ inline TopoDS_Shape bo_checked(const TopoDS_Shape &result, const TopoDS_Shape &b
   bop.SetOperation(kind == 0 ? BOPAlgo_FUSE : kind == 1 ? BOPAlgo_CUT21 : BOPAlgo_COMMON);
   bop.SetRunParallel(parallel);
   if (fuzzy > 0) bop.SetFuzzyValue(fuzzy);
-  bop.Perform();
+  bop.Perform(fc_range());
   auto good = [&](double v) { return bo_volume_plausible(kind, a, tv, v) && !(kind == 0 && v <= r); };
   if (!bop.HasErrors()) {
     double r2 = bo_volume(bop.Shape());
@@ -1273,7 +1297,7 @@ inline TopoDS_Shape bo_bool_run(const TopoDS_Shape &base, const TopTools_ListOfS
   op->SetTools(tl);
   op->SetRunParallel(parallel);
   if (fuzzy > 0) op->SetFuzzyValue(fuzzy);
-  op->Build();
+  op->Build(fc_range());
   if (!op->IsDone()) throw std::runtime_error("StdFail_NotDone");
   return op->Shape();
 }
@@ -1412,7 +1436,7 @@ inline BoShape bo_unify_body_known(const TopoDS_Shape &shape, double known) {
       BRepAlgoAPI_Fuse op;
       op.SetArguments(args);
       op.SetTools(tools);
-      op.Build();
+      op.Build(fc_range());
       if (!op.IsDone()) return bo_own(shape);
       try {
         op.SimplifyResult();
@@ -1444,6 +1468,10 @@ inline BoShape bo_unify_body_known(const TopoDS_Shape &shape, double known) {
   } catch (...) {
     return bo_own(shape);
   }
+}
+
+inline BoShape bo_merge_faces(const TopoDS_Shape &shape, double linear, double angular) {
+  return bo_own(bo_unify(shape, linear, angular));
 }
 
 inline BoShape bo_unify_body(const TopoDS_Shape &shape) { return bo_unify_body_known(shape, std::nan("")); }
@@ -1519,6 +1547,29 @@ inline TopoDS_Edge bo_bspline_edge_(rust::Slice<const double> xy, rust::Slice<co
 inline BoShape bo_edge_bspline(rust::Slice<const double> xy, rust::Slice<const double> knots,
                                rust::Slice<const int32_t> mults, int32_t degree, bool periodic) {
   BO_GUARD(return bo_own(bo_bspline_edge_(xy, knots, mults, degree, periodic));)
+}
+
+// A bicubic face over `spans` by `spans` even pieces, clamped at its ends. `spans + 3` poles each way, the
+// first direction runs fastest.
+inline BoShape bo_face_bicubic(rust::Slice<const double> xyz, int32_t spans) {
+  BO_GUARD(
+      const int n = spans + 3;
+      if (spans < 1 || (int)xyz.size() != 3 * n * n) throw std::runtime_error("a bicubic face needs its poles");
+      TColgp_Array2OfPnt poles(1, n, 1, n);
+      for (int v = 0; v < n; ++v)
+        for (int u = 0; u < n; ++u) {
+          const int i = 3 * (v * n + u);
+          poles.SetValue(u + 1, v + 1, gp_Pnt(xyz[i], xyz[i + 1], xyz[i + 2]));
+        }
+      TColStd_Array1OfReal knots(1, spans + 1);
+      TColStd_Array1OfInteger mults(1, spans + 1);
+      for (int i = 0; i <= spans; ++i) {
+        knots.SetValue(i + 1, (double)i / spans);
+        mults.SetValue(i + 1, i == 0 || i == spans ? 4 : 1);
+      }
+      Handle(Geom_BSplineSurface) s = new Geom_BSplineSurface(poles, knots, knots, mults, mults, 3, 3);
+      BRepBuilderAPI_MakeFace mk(s, Precision::Confusion());
+      return bo_own(mk.Face());)
 }
 
 // The point at parameter `t` of an edge's curve, and its parameter range.
@@ -1631,7 +1682,7 @@ inline BoShapes bo_subdivide(const TopoDS_Shape &edges) {
     for (TopoDS_Iterator it(edges); it.More(); it.Next()) tools.Append(it.Value());
     sp.SetArguments(args);
     sp.SetTools(tools);
-    sp.Perform();
+    sp.Perform(fc_range());
     TopoDS_Shape res = sp.Shape();
     double bx0 = cx - w / 2, bx1 = cx + w / 2, by0 = cy - h / 2, by1 = cy + h / 2;
     for (TopExp_Explorer ex(res, TopAbs_FACE); ex.More(); ex.Next()) {
@@ -1683,7 +1734,7 @@ inline std::vector<TopoDS_Shape> profile_cut_edges(const TopoDS_Shape &shapes, c
   if (support.size() > 1) {
     BOPAlgo_Builder gf;
     for (int i = 1; i <= edges.Extent(); ++i) gf.AddArgument(edges.FindKey(i));
-    gf.Perform();
+    gf.Perform(fc_range());
     if (!gf.HasErrors()) TopExp::MapShapes(gf.Shape(), TopAbs_EDGE, pieces);
   }
   if (pieces.IsEmpty()) pieces = edges;
@@ -1748,7 +1799,7 @@ inline BoShapes bo_split_profile_cells(const TopoDS_Shape &cells, double ox, dou
     sp.SetArguments(args);
     sp.SetTools(tools);
     if (fuzz > 0) sp.SetFuzzyValue(fuzz);
-    sp.Perform();
+    sp.Perform(fc_range());
     if (sp.HasErrors()) return out;
     std::vector<TopoDS_Shape> split;
     for (TopExp_Explorer ex(sp.Shape(), TopAbs_FACE); ex.More(); ex.Next()) split.push_back(ex.Current());

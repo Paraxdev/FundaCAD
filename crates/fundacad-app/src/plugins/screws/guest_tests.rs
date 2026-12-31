@@ -69,6 +69,24 @@ fn the_guest_catalogue_expands_every_choice_as_the_native_does() {
     assert!(guest::expand(&g, &guest::ItemChoice { family: "nope".into(), ..Default::default() }).is_err());
 }
 
+#[test]
+fn standard_thread_starts_from_the_package_only_with_document_grants() {
+    let command = crate::tools::thread::standard::COMMAND;
+    assert_eq!(crate::plugins::command_id(super::ID, command), command);
+    let mut guest = load(&["document.read", "document.write"], None);
+    guest.on_event(&Event::Command("fasteners".into())).unwrap();
+    guest.take_outbox();
+    guest.on_event(&Event::Command(command.into())).unwrap();
+    let out = guest.take_outbox();
+    assert_eq!(out.tools, [command]);
+    assert_eq!(out.panel, Some(("library".into(), false)));
+    for grant in ["document.read", "document.write"] {
+        let mut restricted = load(&[grant], None);
+        restricted.on_event(&Event::Command(command.into())).unwrap();
+        assert!(restricted.take_outbox().tools.is_empty());
+    }
+}
+
 /// Builds plugins/FundaCAD.Screws/logic-rs for wasm32-wasip2 once per test run.
 pub fn screws_logic() -> &'static [u8] {
     static WASM: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
@@ -119,6 +137,8 @@ fn load_with(grants: &[&str], placement: Option<Value>, doc: Value) -> Logic {
         settings: None,
         broker: Box::new(Picked(placement, doc)),
         generators: BTreeSet::from(["fastener".to_owned()]),
+        hosts: Vec::new(),
+        ledger: Default::default(),
     };
     let mut l = Logic::load(screws_logic(), setup).unwrap();
     l.activate("en").unwrap();
@@ -132,17 +152,46 @@ fn tree(l: &mut Logic) -> Value {
 }
 
 fn node<'a>(t: &'a Value, id: &str) -> Option<&'a Value> {
-    t["children"].as_array().unwrap().iter().find(|n| n["id"] == id)
+    let kids = t["children"].as_array()?;
+    kids.iter().find_map(|n| if n["id"] == id { Some(n) } else { node(n, id) })
+}
+
+fn told(l: &mut Logic, node: &str, action: &str, value: Value) {
+    let e = UiEvent { surface: "library".into(), node: node.into(), action: action.into(), value: value.to_string() };
+    l.on_event(&Event::Ui(e)).unwrap();
 }
 
 fn pick(l: &mut Logic, node: &str, value: &str) {
-    let e = UiEvent {
-        surface: "library".into(),
-        node: node.into(),
-        action: "change".into(),
-        value: json!(value).to_string(),
-    };
-    l.on_event(&Event::Ui(e)).unwrap();
+    told(l, node, "change", json!(value));
+}
+
+fn select(l: &mut Logic, row: &str) {
+    let (family, _) = row.split_once('|').unwrap();
+    told(l, &format!("sizes:{family}"), "select", json!(row));
+}
+
+fn size_lists(t: &Value) -> Vec<&Value> {
+    let kids = node(t, "list").unwrap()["children"].as_array().unwrap();
+    kids.iter().filter(|n| n["type"] == "list").collect()
+}
+
+/// Every row the list offers, as `family|size`.
+fn offered(t: &Value) -> Vec<String> {
+    let items = size_lists(t).into_iter().flat_map(|n| n["items"].as_array().unwrap());
+    items.map(|i| i["id"].as_str().unwrap().to_owned()).collect()
+}
+
+fn selected(t: &Value) -> Option<String> {
+    size_lists(t).iter().find_map(|n| Some(n["selected"].as_str()?.to_owned()))
+}
+
+fn found(l: &mut Logic, typed: &str) -> Vec<String> {
+    pick(l, "search", typed);
+    offered(&tree(l))
+}
+
+fn named(l: &mut Logic) -> String {
+    node(&tree(l), "name").unwrap()["text"].as_str().unwrap().to_owned()
 }
 
 fn press(l: &mut Logic) {
@@ -153,7 +202,13 @@ fn press(l: &mut Logic) {
 #[test]
 fn the_command_toggles_the_library_panel_and_its_tree_reads() {
     let mut l = load(&["document.read", "document.write"], None);
-    assert_eq!(l.take_outbox().commands, [("fasteners".to_owned(), "panel.title".to_owned())]);
+    assert_eq!(
+        l.take_outbox().commands,
+        [
+            ("fasteners".to_owned(), "panel.title".to_owned()),
+            ("standard-thread".to_owned(), "tool.standardThread".to_owned())
+        ]
+    );
     let id = crate::plugins::command_id(super::ID, "fasteners");
     assert_eq!(id, "fasteners", "the palette id stays the native one");
     l.on_event(&Event::Command("fasteners".into())).unwrap();
@@ -163,35 +218,134 @@ fn the_command_toggles_the_library_panel_and_its_tree_reads() {
     let t = tree(&mut l);
     assert_eq!(t["label"], "panel.title");
     assert_eq!(node(&t, "category").unwrap()["value"], native::CATEGORY_ORDER[0]);
-    assert!(node(&t, "spec").is_some() && node(&t, "insert").unwrap()["enabled"] == true);
-    let captioned: Vec<&str> = t["children"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|n| n["type"] == "choice" && n["caption"] != false)
-        .map(|n| n["id"].as_str().unwrap())
-        .collect();
-    assert_eq!(captioned, ["length"], "as the native, only Length is captioned");
+    let ids: Vec<&str> = t["children"].as_array().unwrap().iter().map(|n| n["id"].as_str().unwrap()).collect();
+    assert_eq!(
+        ids,
+        ["preview", "name", "sizes", "cut", "thread", "insert", "search", "category", "list"],
+        "the part and its button stay above the list that scrolls"
+    );
+    let insert = node(&t, "insert").unwrap();
+    assert!(insert["enabled"] == true && insert["place"] == true);
+    assert_eq!(node(&t, "list").unwrap()["scroll"], true);
+}
+
+#[test]
+fn a_row_of_the_list_is_what_the_panel_shows_and_keeps_what_fits() {
+    let mut l = load(&["document.read", "document.write"], None);
+    select(&mut l, "iso4762|M8");
+    pick(&mut l, "length", "40");
+    assert_eq!(named(&mut l), "ISO 4762 M8x40");
+    let t = tree(&mut l);
+    assert_eq!(selected(&t).as_deref(), Some("iso4762|M8"));
+    assert_eq!(size_lists(&t).iter().filter(|n| n.get("selected").is_some()).count(), 1);
+    pick(&mut l, "category", "Bolts");
+    let t = tree(&mut l);
+    assert!(selected(&t).unwrap().ends_with("|M8"), "the size stays across kinds, {:?}", selected(&t));
+    let before = named(&mut l);
+    select(&mut l, "iso4762|M999");
+    select(&mut l, "nope|M8");
+    assert_eq!(named(&mut l), before, "an unknown row changes nothing");
+}
+
+#[test]
+fn a_search_finds_sizes_standards_and_words_in_both_languages() {
+    let mut l = load(&["document.read", "document.write"], None);
+    let kind = node(&tree(&mut l), "category").unwrap()["value"].clone();
+    let all = found(&mut l, "m4");
+    assert!(all.len() > 5 && all.iter().all(|r| r.ends_with("|M4")), "{all:?}");
+    assert_eq!(node(&tree(&mut l), "category").unwrap()["value"], "", "a search looks in every kind");
+    for typed in ["iso 7380", "ISO7380", "7380"] {
+        let rows = found(&mut l, typed);
+        assert!(!rows.is_empty() && rows.iter().all(|r| r.starts_with("iso7380")), "{typed}: {rows:?}");
+    }
+    let long = found(&mut l, "M4x20");
+    assert!(!long.is_empty() && long.len() < all.len(), "only what comes 20 long");
+    let ten = found(&mut l, "#10");
+    assert!(!ten.is_empty() && ten.iter().all(|r| r.ends_with("|#10")), "{ten:?}");
+    assert!(found(&mut l, "socket m5").contains(&"iso4762|M5".to_owned()));
+    assert!(found(&mut l, "nothing such").is_empty());
+    assert_eq!(node(&tree(&mut l), "none").unwrap()["text"], "panel.noMatches");
+    assert!(node(&tree(&mut l), "insert").is_some(), "the chosen part stays");
+    pick(&mut l, "search", "");
+    assert_eq!(node(&tree(&mut l), "category").unwrap()["value"], kind, "the kind from before is back");
+
+    let mut l = load(&["document.read"], None);
+    l.activate("de").unwrap();
+    for typed in ["mutter m5", "nut m5"] {
+        assert!(found(&mut l, typed).contains(&"iso4032|M5".to_owned()), "{typed}");
+    }
+}
+
+#[test]
+fn a_row_found_by_its_length_or_pitch_comes_in_it() {
+    let mut l = load(&["document.read", "document.write"], None);
+    pick(&mut l, "search", "iso4762 M4x20");
+    select(&mut l, "iso4762|M4");
+    assert_eq!(named(&mut l), "ISO 4762 M4x20");
+    pick(&mut l, "search", "M8x1");
+    let row = offered(&tree(&mut l)).into_iter().next().expect("a fine thread is offered");
+    select(&mut l, &row);
+    let shape = node(&tree(&mut l), "preview").unwrap().clone();
+    assert_eq!(shape["params"]["thread"]["pitch"], 1.0, "{row}");
+}
+
+#[test]
+fn the_preview_is_the_plain_part_with_its_thread_drawn_on() {
+    let mut l = load(&["document.read", "document.write"], None);
+    select(&mut l, "iso4762|M6");
+    pick(&mut l, "length", "50");
+    let plain = node(&tree(&mut l), "preview").unwrap().clone();
+    let thread = &plain["threads"][0];
+    assert_eq!((&thread["diameter"], &thread["pitch"], &thread["left"]), (&json!(6.0), &json!(1.0), &json!(false)));
+    assert_eq!(thread["from"], -50.0);
+    let to = thread["to"].as_f64().unwrap();
+    assert!((-49.0..0.0).contains(&to), "the shank stays plain, {to}");
+    assert!(node(&tree(&mut l), "hand").is_none());
+    pick(&mut l, "thread", "modelled");
+    pick(&mut l, "hand", "left");
+    let modelled = node(&tree(&mut l), "preview").unwrap().clone();
+    assert_eq!(modelled["params"]["thread"]["modelled"], false, "the still never waits for a cut helix");
+    assert_eq!(modelled["threads"][0]["left"], true);
+    let mut l = load(&["document.read", "document.write"], None);
+    pick(&mut l, "category", "Washers");
+    assert_eq!(node(&tree(&mut l), "preview").unwrap()["threads"], json!([]));
+    assert!(node(&tree(&mut l), "thread").is_none());
+}
+
+#[test]
+fn every_kind_at_once_still_fits_a_tree() {
+    let mut l = load(&["document.read", "document.write"], None);
+    pick(&mut l, "category", "");
+    let rows = offered(&tree(&mut l));
+    let want: usize = native::families().iter().map(|f| native::sizes(f).len()).sum();
+    assert_eq!(rows.len(), want);
 }
 
 #[test]
 fn insert_sends_the_spec_the_native_expands_and_waits_for_its_reply() {
     let cases: &[(&str, &[(&str, &str)])] = &[
         ("Socket screws", &[]),
-        ("Bolts", &[("size", "M8"), ("pitch", "1")]),
-        ("Nuts", &[("size", "M5")]),
+        ("Bolts", &[("row", "M8"), ("pitch", "1")]),
+        ("Nuts", &[("row", "M5")]),
         ("Machine screws", &[("thread", "modelled")]),
     ];
     for (category, picks) in cases {
         let mut l = load(&["document.read", "document.write"], None);
         pick(&mut l, "category", category);
         for (n, v) in *picks {
-            pick(&mut l, n, v);
+            if *n != "row" {
+                pick(&mut l, n, v);
+                continue;
+            }
+            let row = offered(&tree(&mut l)).into_iter().find(|r| r.ends_with(&format!("|{v}"))).unwrap();
+            select(&mut l, &row);
         }
         let t = tree(&mut l);
+        let row = selected(&t).unwrap();
+        let (family, size) = row.split_once('|').unwrap();
         let choice = ItemChoice {
-            family: node(&t, "family").unwrap()["value"].as_str().unwrap().into(),
-            size: node(&t, "size").unwrap()["value"].as_str().unwrap().into(),
+            family: family.into(),
+            size: size.into(),
             length: node(&t, "length").and_then(|n| n["value"].as_str()?.parse().ok()),
             drive: node(&t, "drive").and_then(|n| Some(n["value"].as_str()?.to_owned())),
             pitch: node(&t, "pitch").and_then(|n| n["value"].as_str()?.parse().ok()),
@@ -284,6 +438,20 @@ fn a_fastener_dragged_onto_the_view_stands_where_it_landed_and_off_a_face_says_s
     assert!(out.inserts.is_empty());
     assert_eq!(out.notes.len(), 1);
     assert!(out.notes[0].key == "place.dropHint" && !out.notes[0].error);
+    l.take_outbox();
+    let row = json!({"placement": at.clone(), "item": "iso4032|M10"});
+    told(&mut l, "sizes:iso4032", "drop", row);
+    let out = l.take_outbox();
+    assert_eq!(out.inserts.len(), 1, "a row dragged from the list lands as itself");
+    assert_eq!((out.inserts[0].label.as_str(), &out.inserts[0].placement), (named(&mut l).as_str(), &Some(at.clone())));
+    assert_eq!(out.inserts[0].params["thread"]["designation"], "M10");
+    l.on_event(&Event::Reply(Reply { request: out.inserts[0].request, ok: true, body: "f3".into() })).unwrap();
+    pick(&mut l, "search", "iso4762 M4x20");
+    select(&mut l, "iso4762|M4");
+    pick(&mut l, "length", "30");
+    l.take_outbox();
+    told(&mut l, "sizes:iso4762", "drop", json!({"placement": at.clone(), "item": "iso4762|M4"}));
+    assert_eq!(l.take_outbox().inserts[0].label, "ISO 4762 M4x30", "the length it was given stands over the search");
     let mut l = load(&["document.read"], None);
     drop_at(&mut l, json!({"placement": at}));
     let notes = l.take_outbox().notes;

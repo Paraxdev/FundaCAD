@@ -105,6 +105,41 @@ fn a_move_reorders_or_is_refused_untouched() {
 }
 
 #[test]
+fn a_move_across_the_marker_leaves_the_other_steps_built_as_they_were() {
+    let five = || {
+        let features: Vec<Value> = (0..5).map(|n| json!({"id": format!("s{n}"), "type": "box"})).collect();
+        json!({"features": features, "rollback": 3}).as_object().unwrap().clone()
+    };
+    let moved = |id: &str, to: usize| {
+        let mut d = five();
+        move_to(&mut d, id, to).unwrap();
+        d.get("rollback").cloned()
+    };
+    assert_eq!(moved("s3", 1), Some(json!(4)));
+    assert_eq!(moved("s1", 4), Some(json!(2)));
+    assert_eq!(moved("s0", 2), Some(json!(3)));
+    assert_eq!(moved("s4", 3), Some(json!(3)));
+}
+
+#[test]
+fn a_new_step_never_takes_the_id_a_deleted_one_left_in_a_table() {
+    let shown = |d: &fundacad_client::Doc, id: &str| crate::items::sketch_visible(d, id);
+    let mut d = json!({"features": [{"id": "sketch1", "type": "sketch"}], "sketchVisibility": {"sketch1": false}})
+        .as_object()
+        .unwrap()
+        .clone();
+    delete(&mut d, &strings(&["sketch1"])).unwrap();
+    let id = crate::sketch::add_sketch(&mut d, json!("XY")).unwrap();
+    assert!(shown(&d, &id), "{id} was born hidden");
+
+    let mut d = json!({"features": [{"id": "f1", "type": "box"}, {"id": "f2", "type": "box"}],
+        "bodyIds": {"f1:0": "body1", "f2:0": "body2"}, "bodyNames": {"body2": "Lid"}});
+    let d = d.as_object_mut().unwrap();
+    delete(d, &strings(&["f2"])).unwrap();
+    assert_eq!(crate::tools::next_id(d), "f3", "f2 would make body2 again, which is still named Lid");
+}
+
+#[test]
 fn a_note_is_written_beside_the_features_and_a_blank_one_removes_it() {
     let mut d = doc();
     assert_eq!(note(&d, "pad"), None);

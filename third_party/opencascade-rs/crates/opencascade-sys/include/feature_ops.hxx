@@ -7,11 +7,25 @@
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_TransitionMode.hxx>
+#include <BRepFill_CompatibleWires.hxx>
 #include <BRepLib.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
+#include <BSplCLib.hxx>
+#include <ChFi2d_FilletAPI.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
+#include <GeomConvert.hxx>
+#include <GeomFill_Profiler.hxx>
+#include <GeomLib_IsPlanarSurface.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <Geom_BSplineSurface.hxx>
+#include <Geom_Curve.hxx>
 #include <Geom2d_Line.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <Geom_CylindricalSurface.hxx>
+#include <Geom_TrimmedCurve.hxx>
+#include <TColStd_Array2OfReal.hxx>
+#include <TColgp_Array2OfPnt.hxx>
+#include <TopTools_SequenceOfShape.hxx>
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Solid.hxx>
 #include <gp_Mat.hxx>
@@ -255,4 +269,485 @@ inline BoShape fo_screw_sweep(const TopoDS_Shape &wire, double px, double py, do
       return bo_own(mk.Shape());
   };
   BO_GUARD(return run();)
+}
+
+// The part of an edge between two fractions of its length, travelled as the edge is.
+inline BoShape fo_edge_part_impl(const TopoDS_Edge &e, double from, double to) {
+  BRepAdaptor_Curve c(e);
+  double f, l;
+  Handle(Geom_Curve) curve = BRep_Tool::Curve(e, f, l);
+  if (curve.IsNull()) throw std::runtime_error("Standard_NullObject");
+  bool forward = e.Orientation() == TopAbs_FORWARD;
+  double a = forward ? from : 1.0 - to, b = forward ? to : 1.0 - from;
+  double length = GCPnts_AbscissaPoint::Length(c);
+  GCPnts_AbscissaPoint pa(c, length * a, f), pb(c, length * b, f);
+  if (!pa.IsDone() || !pb.IsDone()) throw std::runtime_error("StdFail_NotDone");
+  TopoDS_Edge part =
+      BRepBuilderAPI_MakeEdge(curve, a <= 0.0 ? f : pa.Parameter(), b >= 1.0 ? l : pb.Parameter()).Edge();
+  return bo_own(forward ? part : part.Reversed());
+}
+
+inline BoShape fo_edge_part(const TopoDS_Shape &edge, double from, double to) {
+  BO_GUARD(return fo_edge_part_impl(TopoDS::Edge(edge), from, to);)
+}
+
+// The arc of `radius` that rounds the corner two coplanar edges make at `p`, as [first edge, arc, second edge], each
+// edge cut back to the arc.
+template <class Fillet>
+inline BoShape fo_corner_arc_by(const TopoDS_Edge &first, const TopoDS_Edge &second, const gp_Pnt &p,
+                                const gp_Pln &plane, double radius) {
+  Fillet mk(first, second, plane);
+  if (!mk.Perform(radius) || mk.NbResults(p) < 1) throw std::runtime_error("StdFail_NotDone");
+  TopoDS_Edge a, b;
+  TopoDS_Edge arc = mk.Result(p, a, b);
+  if (arc.IsNull() || a.IsNull() || b.IsNull()) throw std::runtime_error("StdFail_NotDone");
+  BoShape out = bo_compound_new();
+  bo_compound_add(*out, a);
+  bo_compound_add(*out, arc);
+  bo_compound_add(*out, b);
+  return out;
+}
+
+// The analytic fillet of a line and an arc gives up on some corners the general one rounds.
+inline BoShape fo_corner_arc_impl(const TopoDS_Edge &first, const TopoDS_Edge &second, const gp_Pnt &p,
+                                  const gp_Pln &plane, double radius) {
+  try {
+    return fo_corner_arc_by<ChFi2d_FilletAPI>(first, second, p, plane, radius);
+  } catch (...) {
+    return fo_corner_arc_by<ChFi2d_FilletAlgo>(first, second, p, plane, radius);
+  }
+}
+
+inline BoShape fo_corner_arc(const TopoDS_Shape &first, const TopoDS_Shape &second, double px, double py, double pz,
+                             double nx, double ny, double nz, double radius) {
+  BO_GUARD(
+      gp_Pnt p(px, py, pz);
+      return fo_corner_arc_impl(TopoDS::Edge(first), TopoDS::Edge(second), p, gp_Pln(p, gp_Dir(nx, ny, nz)), radius);)
+}
+
+// --- skins through rows of one outline ---------------------------------------
+
+using FoRow = std::vector<double>;  // x*w, y*w, z*w, w of each pole
+
+// What a skin does at its first or last row: `order` 1 leaves with the slope `q`, 2 with no bend.
+struct FoEnd {
+  int order;
+  FoRow q;
+};
+
+struct FoBasis {
+  int degree;
+  std::vector<double> knots;
+  std::vector<int> mults;
+};
+
+// An edge as a B-spline that runs the way its wire does.
+inline Handle(Geom_BSplineCurve) fo_edge_spline(const TopoDS_Edge &e) {
+  double f, l;
+  Handle(Geom_Curve) c = BRep_Tool::Curve(e, f, l);
+  if (c.IsNull()) throw std::runtime_error("Standard_NullObject");
+  Handle(Geom_TrimmedCurve) part = new Geom_TrimmedCurve(c, f, l);
+  Handle(Geom_BSplineCurve) out = GeomConvert::CurveToBSplineCurve(part, Convert_RationalC1);
+  if (out->IsPeriodic()) out->SetNotPeriodic();
+  if (e.Orientation() == TopAbs_REVERSED) out->Reverse();
+  return out;
+}
+
+inline FoBasis fo_basis(const Handle(Geom_BSplineCurve) & c) {
+  FoBasis b;
+  b.degree = c->Degree();
+  for (int i = 1; i <= c->NbKnots(); ++i) {
+    b.knots.push_back(c->Knot(i));
+    b.mults.push_back(c->Multiplicity(i));
+  }
+  return b;
+}
+
+// The surface through `rows` at the heights `at`, cubic between them.
+inline Handle(Geom_BSplineSurface) fo_skin(const FoBasis &u, const std::vector<FoRow> &rows, const std::vector<double> &at,
+                                           const FoEnd &first, const FoEnd &last) {
+  const int n = (int)rows.size(), m = n + 2, dim = (int)rows[0].size();
+  TColStd_Array1OfReal flat(1, m + 4), params(1, m);
+  TColStd_Array1OfInteger order(1, m);
+  std::vector<double> q;
+  auto put = [&](int i, double t, int o, const FoRow &r) {
+    params(i) = t;
+    order(i) = o;
+    q.insert(q.end(), r.begin(), r.end());
+  };
+  put(1, at[0], 0, rows[0]);
+  put(2, at[0], first.order, first.q);
+  for (int i = 1; i + 1 < n; ++i) put(i + 2, at[i], 0, rows[i]);
+  put(m - 1, at[n - 1], last.order, last.q);
+  put(m, at[n - 1], 0, rows[n - 1]);
+  for (int i = 1; i <= 4; ++i) {
+    flat(i) = at[0];
+    flat(m + i) = at[n - 1];
+  }
+  for (int i = 1; i + 1 < n; ++i) flat(4 + i) = at[i];
+  int failed = 0;
+  BSplCLib::Interpolate(3, flat, params, order, dim, q[0], failed);
+  if (failed != 0) throw std::runtime_error("StdFail_NotDone");
+
+  const int nu = dim / 4;
+  TColgp_Array2OfPnt poles(1, nu, 1, m);
+  TColStd_Array2OfReal weights(1, nu, 1, m);
+  for (int j = 0; j < m; ++j) {
+    for (int i = 0; i < nu; ++i) {
+      const double *a = &q[(size_t)j * dim + 4 * i];
+      if (!(a[3] > 1e-9)) throw std::runtime_error("StdFail_NotDone");
+      poles(i + 1, j + 1) = gp_Pnt(a[0] / a[3], a[1] / a[3], a[2] / a[3]);
+      weights(i + 1, j + 1) = a[3];
+    }
+  }
+  TColStd_Array1OfReal uk(1, (int)u.knots.size()), vk(1, n);
+  TColStd_Array1OfInteger um(1, (int)u.knots.size()), vm(1, n);
+  for (int i = 1; i <= uk.Length(); ++i) {
+    uk(i) = u.knots[i - 1];
+    um(i) = u.mults[i - 1];
+  }
+  for (int i = 1; i <= n; ++i) {
+    vk(i) = at[i - 1];
+    vm(i) = i == 1 || i == n ? 4 : 1;
+  }
+  return new Geom_BSplineSurface(poles, weights, uk, vk, um, vm, u.degree, 3);
+}
+
+// The whole of `s` as a face, a flat one on a plane.
+inline TopoDS_Face fo_skin_face(const Handle(Geom_BSplineSurface) & s) {
+  GeomLib_IsPlanarSurface plane(s, 1e-7);
+  if (plane.IsPlanar()) {
+    double u0, u1, v0, v1;
+    s->Bounds(u0, u1, v0, v1);
+    BRepBuilderAPI_MakeWire ring;
+    ring.Add(BRepBuilderAPI_MakeEdge(s->VIso(v0)));
+    ring.Add(BRepBuilderAPI_MakeEdge(s->UIso(u1)));
+    ring.Add(BRepBuilderAPI_MakeEdge(s->VIso(v1)));
+    ring.Add(BRepBuilderAPI_MakeEdge(s->UIso(u0)));
+    if (ring.IsDone()) {
+      BRepBuilderAPI_MakeFace face(plane.Plan(), ring.Wire(), true);
+      if (face.IsDone()) return face.Face();
+    }
+  }
+  BRepBuilderAPI_MakeFace face(s, 1e-7);
+  if (!face.IsDone()) throw std::runtime_error("StdFail_NotDone");
+  return face.Face();
+}
+
+// The one closed solid `faces` bound.
+inline TopoDS_Shape fo_solid_of(const std::vector<TopoDS_Face> &faces) {
+  BRepBuilderAPI_Sewing sew(1e-5);
+  for (const TopoDS_Face &f : faces) sew.Add(f);
+  sew.Perform();
+  TopTools_IndexedMapOfShape shells;
+  TopExp::MapShapes(sew.SewedShape(), TopAbs_SHELL, shells);
+  if (shells.Extent() != 1 || sew.NbFreeEdges() > 0) throw std::runtime_error("StdFail_NotDone");
+  TopoDS_Solid solid = BRepBuilderAPI_MakeSolid(TopoDS::Shell(shells(1))).Solid();
+  BRepLib::OrientClosedSolid(solid);
+  if (!fo_valid(solid) || bo_volume(solid) < 1e-9) throw std::runtime_error("StdFail_NotDone");
+  return solid;
+}
+
+// The slope of the parabola or cubic through the rows nearest one end.
+inline FoRow fo_end_slope(const std::vector<FoRow> &rows, const std::vector<double> &at, bool last) {
+  const int n = (int)rows.size(), k = std::min(n, 5);
+  auto pick = [&](int i) { return last ? n - 1 - i : i; };
+  FoRow out(rows[0].size(), 0.0);
+  const double t0 = at[pick(0)];
+  for (int i = 0; i < k; ++i) {
+    double c = 0.0;
+    if (i == 0) {
+      for (int j = 1; j < k; ++j) c += 1.0 / (t0 - at[pick(j)]);
+    } else {
+      c = 1.0 / (at[pick(i)] - t0);
+      for (int j = 1; j < k; ++j) {
+        if (j != i) c *= (t0 - at[pick(j)]) / (at[pick(i)] - at[pick(j)]);
+      }
+    }
+    for (size_t d = 0; d < out.size(); ++d) out[d] += c * rows[pick(i)][d];
+  }
+  return out;
+}
+
+// Each face of `profile` carried through the places `rows` (12 numbers each, a similarity by rows) at the heights
+// `at`. A leg ends at every row in `joints`, and the skin may turn off sharply there.
+inline BoShape fo_sweep_rows_impl(const TopoDS_Shape &profile, rust::Slice<const double> rows,
+                                  rust::Slice<const double> at, rust::Slice<const size_t> joints) {
+  std::vector<gp_Trsf> place;
+  for (size_t i = 0; i + 11 < rows.size(); i += 12) {
+    const double *m = &rows[i];
+    gp_Trsf t;
+    t.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11]);
+    place.push_back(t);
+  }
+  BoShape out = bo_compound_new();
+  for (TopExp_Explorer f(profile, TopAbs_FACE); f.More(); f.Next()) {
+    const TopoDS_Face &section = TopoDS::Face(f.Current());
+    std::vector<TopoDS_Face> faces{TopoDS::Face(BRepBuilderAPI_Transform(section, place.front(), true).Shape()),
+                                   TopoDS::Face(BRepBuilderAPI_Transform(section, place.back(), true).Shape())};
+    for (TopExp_Explorer e(section, TopAbs_EDGE); e.More(); e.Next()) {
+      Handle(Geom_BSplineCurve) c = fo_edge_spline(TopoDS::Edge(e.Current()));
+      const FoBasis basis = fo_basis(c);
+      for (size_t leg = 0; leg + 1 < joints.size(); ++leg) {
+        std::vector<FoRow> skin;
+        std::vector<double> heights;
+        for (size_t r = joints[leg]; r <= joints[leg + 1]; ++r) {
+          FoRow row;
+          for (int i = 1; i <= c->NbPoles(); ++i) {
+            const gp_Pnt p = c->Pole(i).Transformed(place[r]);
+            const double w = c->Weight(i);
+            row.insert(row.end(), {p.X() * w, p.Y() * w, p.Z() * w, w});
+          }
+          skin.push_back(row);
+          heights.push_back(at[r]);
+        }
+        faces.push_back(fo_skin_face(fo_skin(basis, skin, heights, {1, fo_end_slope(skin, heights, false)},
+                                             {1, fo_end_slope(skin, heights, true)})));
+      }
+    }
+    bo_compound_add(*out, fo_solid_of(faces));
+  }
+  return out;
+}
+
+inline BoShape fo_sweep_rows(const TopoDS_Shape &profile, rust::Slice<const double> rows, rust::Slice<const double> at,
+                             rust::Slice<const size_t> joints) {
+  BO_GUARD(return fo_sweep_rows_impl(profile, rows, at, joints);)
+}
+
+struct FoSection {
+  gp_Pnt centre;
+  gp_Vec normal;
+  std::vector<TopoDS_Wire> rings;  // the outline, then its hole
+};
+
+inline FoSection fo_section(const TopoDS_Face &f) {
+  FoSection s;
+  TopoDS_Wire outer;
+  fo_face_wires(f, outer, s.rings);
+  s.rings.insert(s.rings.begin(), outer);
+  BRepAdaptor_Surface plane(f);
+  if (plane.GetType() != GeomAbs_Plane) throw std::runtime_error("ValueError");
+  s.normal = gp_Vec(plane.Plane().Axis().Direction());
+  GProp_GProps mass;
+  BRepGProp::SurfaceProperties(f, mass);
+  s.centre = mass.CentreOfMass();
+  return s;
+}
+
+// The side of the way round `edges` that their area lies on, 1 for `n` x the tangent.
+inline double fo_inner_side(const std::vector<Handle(Geom_BSplineCurve)> &edges, const gp_Vec &n) {
+  gp_Vec area(0, 0, 0);
+  const gp_Pnt o = edges[0]->StartPoint();
+  for (const auto &c : edges) {
+    const int k = 32;
+    const double a = c->FirstParameter(), b = c->LastParameter();
+    for (int i = 0; i < k; ++i) {
+      area += gp_Vec(o, c->Value(a + (b - a) * i / k)).Crossed(gp_Vec(o, c->Value(a + (b - a) * (i + 1) / k)));
+    }
+  }
+  return area.Dot(n) < 0.0 ? -1.0 : 1.0;
+}
+
+inline gp_Vec fo_tangent(const Handle(Geom_BSplineCurve) & c, double u) {
+  gp_Pnt p;
+  gp_Vec d;
+  c->D1(u, p, d);
+  if (d.Magnitude() < 1e-12) throw std::runtime_error("StdFail_NotDone");
+  return d.Normalized();
+}
+
+// Where the poles of edge `k` go as its outline shrinks into its own plane, by one everywhere.
+inline FoRow fo_shrink_row(const std::vector<Handle(Geom_BSplineCurve)> &edges, size_t k, const gp_Vec &n, double side) {
+  const Handle(Geom_BSplineCurve) &c = edges[k];
+  auto inward = [&](const gp_Vec &t) { return n.Crossed(t) * side; };
+  auto corner = [&](const Handle(Geom_BSplineCurve) & into, const Handle(Geom_BSplineCurve) & out, const gp_Vec &t) {
+    const gp_Vec a = inward(fo_tangent(into, into->LastParameter())), b = inward(fo_tangent(out, out->FirstParameter()));
+    const double open = 1.0 + a.Dot(b);
+    if (open < 0.02) throw std::runtime_error("StdFail_NotDone");
+    return ((a + b) / open).Dot(t);
+  };
+  const size_t count = edges.size();
+  const double u0 = c->FirstParameter(), u1 = c->LastParameter();
+  const double from = corner(edges[(k + count - 1) % count], c, fo_tangent(c, u0));
+  const double to = corner(c, edges[(k + 1) % count], fo_tangent(c, u1));
+  const int degree = c->Degree(), m = c->NbPoles();
+  const TColStd_Array1OfReal &flat = c->KnotSequence();
+  TColStd_Array1OfReal at(1, m);
+  TColStd_Array1OfInteger order(1, m);
+  std::vector<double> q;
+  TColStd_Array1OfReal weights(1, m);
+  c->Weights(weights);
+  for (int i = 1; i <= m; ++i) {
+    double u = 0.0;
+    for (int j = 1; j <= degree; ++j) u += flat(flat.Lower() - 1 + i + j) / degree;
+    u = std::min(std::max(u, u0), u1);
+    at(i) = u;
+    order(i) = 0;
+    double w = 0.0;
+    BSplCLib::D0(u, 0, degree, false, weights, BSplCLib::NoWeights(), c->Knots(), &c->Multiplicities(), w);
+    const gp_Vec t = fo_tangent(c, u);
+    const double share = (u - u0) / (u1 - u0);
+    const gp_Vec d = (inward(t) + t * (from + (to - from) * share)) * w;
+    q.insert(q.end(), {d.X(), d.Y(), d.Z()});
+  }
+  int failed = 0;
+  BSplCLib::Interpolate(degree, flat, at, order, 3, q[0], failed);
+  if (failed != 0) throw std::runtime_error("StdFail_NotDone");
+  FoRow out;
+  for (int i = 0; i < m; ++i) out.insert(out.end(), {q[3 * i], q[3 * i + 1], q[3 * i + 2], 0.0});
+  return out;
+}
+
+// Whether a skin turns back on itself, or past one of the planes in `held`.
+inline bool fo_skin_folds(const Handle(Geom_BSplineSurface) & s, const std::vector<double> &at,
+                          const std::vector<std::pair<gp_Pnt, gp_Vec>> &held) {
+  double u0, u1, v0, v1;
+  s->Bounds(u0, u1, v0, v1);
+  const int across = 12, up = 16;
+  for (int i = 0; i <= across; ++i) {
+    const double u = u0 + (u1 - u0) * i / across;
+    gp_Vec before;
+    for (size_t row = 0; row + 1 < at.size(); ++row) {
+      for (int k = row == 0 ? 0 : 1; k <= up; ++k) {
+        const double v = at[row] + (at[row + 1] - at[row]) * k / up;
+        gp_Pnt p;
+        gp_Vec du, dv;
+        s->D1(u, v, p, du, dv);
+        if (before.Magnitude() > 0.0 && du.Dot(before) <= 0.0) return true;
+        before = du;
+        for (const auto &h : held) {
+          if (gp_Vec(h.first, p).Dot(h.second) < -1e-6) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+// A smooth skin through the flat faces of `sections`. `how` holds what each end does, 0 free, 1 straight out of its
+// profile, 2 in the profile's plane, and how strongly as a share of the way between the profiles.
+inline BoShape fo_loft_ends_impl(const TopoDS_Shape &sections, rust::Slice<const double> how, bool &folds) {
+  std::vector<FoSection> all;
+  for (TopExp_Explorer f(sections, TopAbs_FACE); f.More(); f.Next()) all.push_back(fo_section(TopoDS::Face(f.Current())));
+  const size_t n = all.size(), last = n - 1;
+  if (n < 2 || how.size() < 4) throw std::runtime_error("ValueError");
+  const size_t rings = all[0].rings.size();
+  std::vector<double> at{0.0};
+  for (size_t i = 0; i < n; ++i) {
+    if (all[i].rings.size() != rings || rings > 2) throw std::runtime_error("ValueError");
+    if (i == 0) continue;
+    const double step = all[i].centre.Distance(all[i - 1].centre);
+    if (step < 1e-6) throw std::runtime_error("ValueError");
+    at.push_back(at.back() + step);
+  }
+  // The normals of the two ends, along the way the skin runs.
+  const gp_Vec into(all[0].centre, all[1].centre), out(all[last - 1].centre, all[last].centre);
+  const gp_Vec ends[2] = {all[0].normal * (all[0].normal.Dot(into) < 0.0 ? -1.0 : 1.0),
+                          all[last].normal * (all[last].normal.Dot(out) < 0.0 ? -1.0 : 1.0)};
+  std::vector<std::pair<gp_Pnt, gp_Vec>> held;
+  if (how[0] != 0.0 || n == 2) held.push_back({all[0].centre, ends[0]});
+  if (how[2] != 0.0 || n == 2) held.push_back({all[last].centre, ends[1].Reversed()});
+
+  std::vector<TopoDS_Face> faces;
+  std::vector<TopoDS_Wire> caps[2];
+  double sides[2] = {1.0, 1.0};
+  for (size_t ring = 0; ring < rings; ++ring) {
+    TopTools_SequenceOfShape wires;
+    for (const auto &s : all) wires.Append(s.rings[ring]);
+    BRepFill_CompatibleWires alike(wires);
+    alike.SetPercent(0.1);
+    alike.Perform(true);
+    if (!alike.IsDone()) throw std::runtime_error("StdFail_NotDone");
+    std::vector<std::vector<Handle(Geom_BSplineCurve)>> edges(n);
+    for (size_t i = 0; i < n; ++i) {
+      const TopoDS_Wire w = TopoDS::Wire(alike.Shape().Value((int)i + 1));
+      for (BRepTools_WireExplorer e(w); e.More(); e.Next()) edges[i].push_back(fo_edge_spline(e.Current()));
+      if (edges[i].empty() || edges[i].size() != edges[0].size()) throw std::runtime_error("StdFail_NotDone");
+      if (i == 0) caps[0].push_back(w);
+      if (i == last) caps[1].push_back(w);
+    }
+    const size_t count = edges[0].size();
+    // Rows of poles that belong together, over one basis for each edge.
+    for (size_t k = 0; k < count; ++k) {
+      GeomFill_Profiler common;
+      for (size_t i = 0; i < n; ++i) common.AddCurve(edges[i][k]);
+      common.Perform(1e-7);
+      TColStd_Array1OfReal knots(1, common.NbKnots());
+      TColStd_Array1OfInteger mults(1, common.NbKnots());
+      common.KnotsAndMults(knots, mults);
+      for (size_t i = 0; i < n; ++i) {
+        TColgp_Array1OfPnt poles(1, common.NbPoles());
+        TColStd_Array1OfReal weights(1, common.NbPoles());
+        common.Poles((int)i + 1, poles);
+        common.Weights((int)i + 1, weights);
+        const double unit = weights(1);
+        for (int j = 1; j <= weights.Length(); ++j) weights(j) /= unit;
+        if (std::abs(weights(weights.Length()) - 1.0) > 1e-9) throw std::runtime_error("StdFail_NotDone");
+        edges[i][k] = new Geom_BSplineCurve(poles, weights, knots, mults, common.Degree());
+      }
+    }
+    const double way[2] = {fo_inner_side(edges[0], ends[0]), fo_inner_side(edges[last], ends[1])};
+    if (ring == 0) {
+      sides[0] = way[0];
+      sides[1] = way[1];
+    }
+    for (size_t k = 0; k < count; ++k) {
+      std::vector<FoRow> rows;
+      for (size_t i = 0; i < n; ++i) {
+        FoRow row;
+        for (int j = 1; j <= edges[i][k]->NbPoles(); ++j) {
+          const gp_Pnt p = edges[i][k]->Pole(j);
+          const double w = edges[i][k]->Weight(j);
+          row.insert(row.end(), {p.X() * w, p.Y() * w, p.Z() * w, w});
+        }
+        rows.push_back(row);
+      }
+      FoEnd set[2];
+      for (int end = 0; end < 2; ++end) {
+        const double mode = how[2 * end], strength = how[2 * end + 1];
+        const auto &own = edges[end == 0 ? 0 : last];
+        set[end] = {mode == 0.0 ? 2 : 1, FoRow(rows[0].size(), 0.0)};
+        if (mode == 1.0) {
+          const gp_Vec d = ends[end] * strength;
+          for (int j = 0; j < own[k]->NbPoles(); ++j) {
+            const double w = own[k]->Weight(j + 1);
+            set[end].q[4 * j] = d.X() * w;
+            set[end].q[4 * j + 1] = d.Y() * w;
+            set[end].q[4 * j + 2] = d.Z() * w;
+          }
+        } else if (mode == 2.0) {
+          // Material lies inside the outline and outside the hole, and the skin leaves over it.
+          set[end].q = fo_shrink_row(own, k, ends[end], ring == 0 ? way[end] : -way[end]);
+          for (double &x : set[end].q) x *= end == 0 ? strength : -strength;
+        }
+      }
+      Handle(Geom_BSplineSurface) skin = fo_skin(fo_basis(edges[0][k]), rows, at, set[0], set[1]);
+      if (fo_skin_folds(skin, at, held)) {
+        folds = true;
+        throw std::runtime_error("StdFail_NotDone");
+      }
+      faces.push_back(fo_skin_face(skin));
+    }
+    if (ring == 1) {
+      for (int end = 0; end < 2; ++end) {
+        if (way[end] == sides[end]) caps[end][1] = TopoDS::Wire(caps[end][1].Reversed());
+      }
+    }
+  }
+  for (int end = 0; end < 2; ++end) {
+    const FoSection &s = all[end == 0 ? 0 : last];
+    BRepBuilderAPI_MakeFace cap(gp_Pln(s.centre, gp_Dir(ends[end] * sides[end])), caps[end][0], false);
+    if (rings == 2) cap.Add(caps[end][1]);
+    if (!cap.IsDone()) throw std::runtime_error("StdFail_NotDone");
+    faces.push_back(cap.Face());
+  }
+  BoShape made = bo_compound_new();
+  bo_compound_add(*made, fo_solid_of(faces));
+  return made;
+}
+
+inline BoShape fo_loft_ends(const TopoDS_Shape &sections, rust::Slice<const double> how, bool &folds) {
+  folds = false;
+  BO_GUARD(return fo_loft_ends_impl(sections, how, folds);)
 }

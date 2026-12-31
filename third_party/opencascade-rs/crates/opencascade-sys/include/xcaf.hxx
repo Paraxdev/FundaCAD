@@ -11,6 +11,7 @@
 #include <APIHeaderSection_MakeHeader.hxx>
 #include <BinXCAFDrivers.hxx>
 #include <IFSelect_ReturnStatus.hxx>
+#include <IFSelect_WorkLibrary.hxx>
 #include <IGESCAFControl_Reader.hxx>
 #include <IGESControl_Controller.hxx>
 #include <Interface_Static.hxx>
@@ -57,10 +58,19 @@
 #include <cctype>
 #include <cmath>
 #include <map>
+#include <cstring>
+#include <istream>
 #include <memory>
 #include <stdexcept>
+#include <streambuf>
 #include <string>
 #include <vector>
+
+// As bench.rs reads it, "0" is off.
+inline bool step_bench_phases() {
+  const char *set = std::getenv("FUNDACAD_BENCH_PHASES");
+  return set != nullptr && std::strcmp(set, "0") != 0;
+}
 
 inline TDF_Label xcaf_referred(const TDF_Label &label) {
   if (!label.IsNull() && XCAFDoc_ShapeTool::IsReference(label)) {
@@ -286,9 +296,8 @@ struct StepAssemblyWalk {
     return std::string(e.ToCString());
   }
 
-  // The colours of a product's sub-shape labels. ColorTool::GetColor(shape) finds a face's label by
-  // walking every top-level label and adds a label for each face it misses, quadratic in the faces
-  // of the file, so a 40,000 face assembly spent most of its import there.
+  // The colours of a product's sub-shape labels. ColorTool::GetColor(shape) walks every top-level
+  // label and adds one for each face it misses, quadratic in the faces of the file.
   static TopTools_DataMapOfShapeInteger sub_colors(const TDF_Label &referred) {
     TopTools_DataMapOfShapeInteger out;
     TDF_LabelSequence subs;
@@ -630,7 +639,7 @@ inline std::unique_ptr<StepAssembly> xcaf_assembly_walk(const Handle(TDocStd_Doc
       }
     }
   }
-  if (std::getenv("FUNDACAD_BENCH_PHASES") != nullptr) {
+  if (step_bench_phases()) {
     std::fprintf(stderr, "[bench] step heal %.3f s, sew %.3f s\n", step_heal_spent(), step_loose_sew_spent());
   }
   size_t free_roots = iges ? 1 : static_cast<size_t>(roots.Length());
@@ -640,16 +649,95 @@ inline std::unique_ptr<StepAssembly> xcaf_assembly_walk(const Handle(TDocStd_Doc
   return tree;
 }
 
+// The STEP parser takes no progress range, so its text is handed over in pieces
+// and ends early once the job is cancelled, which the parser refuses at once.
+class StepTextBuffer : public std::streambuf {
+public:
+  StepTextBuffer(std::istream &file, Message_ProgressScope &poll) : m_file(file), m_poll(poll), m_piece(1 << 18) {}
+
+protected:
+  int_type underflow() override {
+    if (m_poll.UserBreak()) {
+      return traits_type::eof();
+    }
+    m_file.read(m_piece.data(), static_cast<std::streamsize>(m_piece.size()));
+    const std::streamsize got = m_file.gcount();
+    if (got <= 0) {
+      return traits_type::eof();
+    }
+    setg(m_piece.data(), m_piece.data(), m_piece.data() + got);
+    return traits_type::to_int_type(*gptr());
+  }
+
+private:
+  std::istream &m_file;
+  Message_ProgressScope &m_poll;
+  std::vector<char> m_piece;
+};
+
+struct StepReadCancelled {};
+
+// Loading the parsed records polls nowhere else. What this throws is no
+// Standard_Failure, which the loader would take for one bad record and read on.
+class StepPolledModel : public StepData_StepModel {
+public:
+  explicit StepPolledModel(Message_ProgressScope &poll) : m_poll(&poll) {}
+
+  void AddEntity(const Handle(Standard_Transient) & entity) override {
+    if (m_poll != nullptr && (++m_added & 0x3ff) == 0 && m_poll->UserBreak()) {
+      throw StepReadCancelled();
+    }
+    StepData_StepModel::AddEntity(entity);
+  }
+
+  void loaded() { m_poll = nullptr; }
+
+private:
+  Message_ProgressScope *m_poll;
+  unsigned m_added = 0;
+};
+
+// STEPControl_Reader::ReadStream with that model in place of its own.
+inline bool step_read_polled(STEPControl_Reader &reader, const std::string &name,
+                             const StepData_ConfParameters &params, std::istream &text,
+                             Message_ProgressScope &poll) {
+  const Handle(XSControl_WorkSession) session = reader.WS();
+  if (session->WorkLibrary().IsNull() || session->Protocol().IsNull()) {
+    return false;
+  }
+  Handle(StepPolledModel) polled = new StepPolledModel(poll);
+  polled->InternalParameters = params;
+  polled->SetSourceCodePage(params.ReadCodePage);
+  Handle(Interface_InterfaceModel) model = polled;
+  try {
+    OCC_CATCH_SIGNALS
+    if (session->WorkLibrary()->ReadStream(name.c_str(), text, model, session->Protocol()) != 0) {
+      return false;
+    }
+  } catch (const Standard_Failure &) {
+    return false;
+  } catch (const StepReadCancelled &) {
+    return false;
+  }
+  polled->loaded();
+  session->SetModel(model);
+  session->SetLoadedFile(name.c_str());
+  session->InitTransferReader(4);
+  return true;
+}
+
 // `codepage` is a Resource_FormatType for the file's unescaped text, what
-// `read.step.codepage` would say, without touching that global.
+// `read.step.codepage` would say, without touching that global. `reading` is
+// only polled, while the file is read, `progress` gets the transfer and walk.
 inline std::unique_ptr<StepAssembly> step_assembly_read(rust::Str path, int32_t codepage,
+                                                        const Message_ProgressRange &reading,
                                                         const Message_ProgressRange &progress) {
   std::string file(path.data(), path.size());
   Handle(TDocStd_Document) doc = new TDocStd_Document(TCollection_ExtendedString("XCAF"));
-  STEPCAFControl_Reader reader;
-  reader.SetNameMode(true);
-  reader.SetColorMode(true);
-  reader.SetLayerMode(true);
+  auto reader = std::make_unique<STEPCAFControl_Reader>();
+  reader->SetNameMode(true);
+  reader->SetColorMode(true);
+  reader->SetLayerMode(true);
   StepData_ConfParameters params;
   params.InitFromStatic();
   params.ReadCodePage = static_cast<Resource_FormatType>(codepage);
@@ -657,9 +745,24 @@ inline std::unique_ptr<StepAssembly> step_assembly_read(rust::Str path, int32_t 
   auto secs = [](std::chrono::steady_clock::time_point a) {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
   };
-  bool timed = std::getenv("FUNDACAD_BENCH_PHASES") != nullptr;
-  if (reader.ReadFile(file.c_str(), params) != IFSelect_RetDone) {
-    throw std::runtime_error("could not read the STEP file (it may be truncated or not STEP)");
+  bool timed = step_bench_phases();
+  // No unwind semantics here: what a throw leaves behind is freed by hand first.
+  bool read = false, stopped = false;
+  {
+    std::shared_ptr<std::istream> opened = OSD_FileSystem::DefaultFileSystem()->OpenIStream(
+        TCollection_AsciiString(file.c_str()), std::ios::in | std::ios::binary);
+    if (opened && opened->good()) {
+      Message_ProgressScope poll(reading, "STEP text", 1);
+      StepTextBuffer text(*opened, poll);
+      std::istream stream(&text);
+      read = step_read_polled(reader->ChangeReader(), file, params, stream, poll);
+      stopped = poll.UserBreak();
+    }
+  }
+  if (stopped || !read) {
+    reader.reset();
+    throw std::runtime_error(stopped ? "cancelled"
+                                     : "could not read the STEP file (it may be truncated or not STEP)");
   }
   if (timed) {
     std::fprintf(stderr, "[bench] step ReadFile %.3f s\n", secs(t0));
@@ -668,7 +771,7 @@ inline std::unique_ptr<StepAssembly> step_assembly_read(rust::Str path, int32_t 
   // Sewing a product's loose faces polls the last of it, so a long one still
   // shows it is alive and stops on a cancel.
   Message_ProgressScope whole(progress, "STEP", 20);
-  if (!reader.Transfer(doc, whole.Next(19))) {
+  if (!reader->Transfer(doc, whole.Next(19))) {
     if (whole.UserBreak()) {
       throw std::runtime_error("cancelled");
     }
@@ -677,6 +780,8 @@ inline std::unique_ptr<StepAssembly> step_assembly_read(rust::Str path, int32_t 
   if (timed) {
     std::fprintf(stderr, "[bench] step Transfer %.3f s\n", secs(t0));
   }
+  // The parsed file is not needed past the transfer, and the walk copies and sews.
+  reader.reset();
   t0 = std::chrono::steady_clock::now();
   auto walked = xcaf_assembly_walk(doc, whole, false, "STEP");
   if (timed) {

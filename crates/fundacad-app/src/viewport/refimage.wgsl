@@ -48,7 +48,7 @@ fn fs(in: Quad) -> @location(0) vec4<f32> {
     }
   }
   if (u.encode_srgb.x > 0.5) {
-    rgb = pow(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
+    rgb = to_srgb(rgb);
   }
   return vec4<f32>(rgb, a);
 }

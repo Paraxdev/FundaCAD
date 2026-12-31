@@ -4,6 +4,8 @@
 #[path = "report_tests.rs"]
 mod tests;
 
+use std::sync::OnceLock;
+
 pub const REPO_URL: &str = "https://github.com/Paraxdev/fundacad";
 /// GitHub refuses an issue body over 65,536 characters, and the body also holds the form's other boxes.
 pub const REPORT_CAP: usize = 55_000;
@@ -11,8 +13,8 @@ pub const REPORT_CAP: usize = 55_000;
 pub const URL_CAP: usize = 2_000;
 const TITLE_CHARS: usize = 70;
 const URL_CUT_MARKER: &str = " \u{2026} (cut, the full text is in the pasted report)";
-const LOG_HEADING: &str = "app log (the end, user names hidden):";
-const LOG_CUT_HEADING: &str = "app log (the end, user names hidden, cut to fit):";
+const LOG_HEADING: &str = "app log (the end, names and paths hidden):";
+const LOG_CUT_HEADING: &str = "app log (the end, names and paths hidden, cut to fit):";
 const REDACTED: &str = "[REDACTED]";
 
 fn redact_after(text: &str, needle: &str, ends: impl Fn(char) -> bool) -> String {
@@ -66,9 +68,19 @@ pub fn redact_home(text: &str, home: &str) -> String {
 
 /// Everything a report shows passes here: the user's home folder and any user name in a path.
 pub fn redact(text: &str) -> String {
-    let home = dirs::home_dir().map(|h| h.display().to_string()).unwrap_or_default();
+    static HOME: OnceLock<String> = OnceLock::new();
+    let home = HOME.get_or_init(|| dirs::home_dir().map(|h| h.display().to_string()).unwrap_or_default());
     let escaped = home.replace('\\', r"\\");
-    redact_user_paths(&redact_home(&redact_home(text, &escaped), &home))
+    redact_user_paths(&redact_home(&redact_home(text, &escaped), home))
+}
+
+/// `text` within `max` bytes, with a mark where the rest was.
+pub fn cut(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_owned();
+    }
+    let end = (0..=max).rev().find(|&i| text.is_char_boundary(i)).unwrap_or(0);
+    format!("{}\n\u{2026} (cut)", &text[..end])
 }
 
 #[derive(Clone, Debug, Default)]
@@ -78,7 +90,10 @@ pub struct Input {
     /// Why this session is safe, None when it is not.
     pub safe_mode: Option<String>,
     pub description: String,
-    pub document: Option<String>,
+    /// Heading and value, one line each.
+    pub facts: Vec<(&'static str, String)>,
+    /// The newest errors and warnings, oldest first.
+    pub recent: Vec<String>,
     pub crash: Option<String>,
     pub log: Option<String>,
 }
@@ -96,11 +111,13 @@ fn assemble(r: &Input, log: Option<(&str, &str)>) -> String {
         format!("system: {}", r.system),
         format!("safe mode: {}", r.safe_mode.as_deref().map_or("off".to_string(), |why| format!("on, {why}"))),
     ];
-    if let Some(doc) = &r.document {
-        lines.push(format!("document: {doc}"));
-    }
+    lines.extend(r.facts.iter().map(|(heading, value)| format!("{heading}: {value}")));
     lines.push(String::new());
     lines.push(r.description.trim_end().to_string());
+    if !r.recent.is_empty() {
+        lines.extend([String::new(), "recent errors and warnings:".into()]);
+        lines.extend(r.recent.iter().cloned());
+    }
     if let Some(crash) = &r.crash {
         lines.extend([String::new(), "crash on the last run:".into(), crash.trim_end().to_string()]);
     }

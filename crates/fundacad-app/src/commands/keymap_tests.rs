@@ -232,6 +232,7 @@ fn bare_keys_wait_for_text_fields_and_every_key_for_overlays() {
     assert_eq!(of("view-step-down-fine", Ctx::Global), "Workspace && !Input && !TypesAhead && !Modal");
     assert_eq!(of("region-next", Ctx::Global), "Workspace && !Modal");
     assert_eq!(of("region-prev", Ctx::Global), "Workspace && !Modal");
+    assert_eq!(of("go-menubar", Ctx::Global), "Workspace && !Modal");
     assert_eq!(of("escape", Ctx::Global), "Workspace && !Input && !Modal");
 }
 

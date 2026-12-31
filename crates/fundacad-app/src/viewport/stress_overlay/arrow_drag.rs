@@ -11,7 +11,8 @@ use super::probe::pill;
 use super::rim::GRAB_R;
 use super::round_sig;
 use crate::i18n::tr;
-use crate::viewport::Viewport;
+use crate::theme::Theme;
+use crate::viewport::{OverlayKind, Viewport};
 
 /// The largest force a drag sets, N; past it the field takes a typed value.
 pub const FORCE_DRAG_MAX: f64 = 1e6;
@@ -176,6 +177,9 @@ impl Viewport {
     /// The force arrow whose grab ball is nearest `position`, within reach, and its root.
     fn arrow_under(&self, position: Point<Pixels>) -> Option<(usize, Vec3)> {
         let cursor = self.local(position);
+        if !self.win.display.shows(OverlayKind::Stress) {
+            return None;
+        }
         let project = self.screen();
         self.stress
             .arrows
@@ -317,9 +321,9 @@ impl Viewport {
     }
 
     /// The force beside the cursor through a drag.
-    pub(in crate::viewport) fn stress_arrow_layer(&self) -> Option<AnyElement> {
+    pub(in crate::viewport) fn stress_arrow_layer(&self, t: &Theme) -> Option<AnyElement> {
         let (c, text) = self.stress.drags.drag.as_ref()?.label.as_ref()?;
-        let label = pill(text.clone()).left(px(c.x + 14.)).top(px(c.y + 14.));
+        let label = pill(t, text.clone()).left(px(c.x + 14.)).top(px(c.y + 14.));
         Some(div().absolute().top_0().left_0().size_full().child(label).into_any_element())
     }
 }

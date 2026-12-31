@@ -1,4 +1,5 @@
 use fundacad_client::Edges;
+use glam::Vec3;
 
 use super::comb_lines;
 
@@ -14,12 +15,12 @@ fn arc(n: usize, r: f32) -> Edges {
 #[test]
 fn a_straight_edge_has_no_comb() {
     let e = Edges { points: vec![0., 0., 0., 1., 0., 0., 2., 0., 0.], counts: vec![3], ..Default::default() };
-    assert!(comb_lines([&e], 10.).is_empty());
+    assert!(comb_lines([(&e, Vec3::ZERO)], 10.).is_empty());
 }
 
 #[test]
 fn an_arc_grows_hairs_toward_its_centre_joined_at_the_tips() {
-    let lines = comb_lines([&arc(6, 5.)], 10.);
+    let lines = comb_lines([(&arc(6, 5.), Vec3::ZERO)], 10.);
     // Four inner points: four hairs and three tip joins.
     assert_eq!(lines.len(), 7);
     let [base, tip] = lines[0];

@@ -142,9 +142,9 @@ fn a_session_does_not_merge_into_a_step_from_before_it() {
 }
 
 #[test]
-fn the_mark_moves_down_as_the_limit_drops_old_steps() {
+fn a_session_at_the_limit_still_stops_undo_at_its_start() {
     let mut u = UndoStack::default();
-    for v in 0..LIMIT as i64 {
+    for v in 0..200 {
         u.record(doc(v), None, None);
     }
     u.hold();
@@ -215,4 +215,42 @@ fn a_step_amended_under_later_ones_leaves_no_trace_of_what_it_did() {
     let mut u = steps();
     u.amend("b", true, |_| panic!("no such step"));
     assert_eq!(u.undo(doc(5)), Some(doc(9)));
+}
+
+#[test]
+fn a_canceled_session_leaves_the_steps_from_before_it() {
+    let mut u = UndoStack::default();
+    u.record(doc(0), None, None);
+    u.hold();
+    u.record(doc(1), Some("a".into()), None);
+    u.record(doc(2), None, None);
+    assert_eq!(u.undo(doc(3)), Some(doc(2)));
+    u.rewind();
+    u.release();
+    assert!(!u.can_redo());
+    assert_eq!(u.undo(doc(1)), Some(doc(0)));
+    assert!(!u.can_undo());
+}
+
+#[test]
+fn a_canceled_session_brings_back_the_redo_and_the_steps_from_before_it() {
+    let mut u = UndoStack::default();
+    for v in 0..limit() as i64 {
+        u.record(doc(v), None, None);
+    }
+    let now = u.undo(doc(limit() as i64)).unwrap();
+    u.hold();
+    for v in 0..limit() as i64 + 5 {
+        u.record(doc(1000 + v), None, None);
+    }
+    assert!(!u.can_redo());
+    u.rewind();
+    assert!(!u.can_undo() && !u.can_redo(), "the session still runs");
+    u.release();
+    assert_eq!(u.redo(now), Some(doc(limit() as i64)));
+    let mut left = 0;
+    while u.undo(doc(0)).is_some() {
+        left += 1;
+    }
+    assert_eq!(left, limit(), "the session pushed older steps out");
 }

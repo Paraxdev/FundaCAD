@@ -376,7 +376,7 @@ pub fn lights() -> Scene {
     lamps.push(area([695.0, 500.0, 260.0], [0.0, 500.0, 260.0], 300.0, 160.0, 120.0, [0.45, 0.7, 1.0]));
     lamps.push(area([0.0, 820.0, 515.0], [0.0, 820.0, 0.0], 500.0, 200.0, 140.0, [1.0, 0.97, 0.92]));
     lamps.push(area([0.0, 990.0, 40.0], [0.0, 900.0, 200.0], 1200.0, 40.0, 60.0, [1.0, 0.4, 0.7]));
-    // Lamps 17 to 20: four spots on the frames, past the tracer's sixteen, so the frames stay unlit.
+    // Lamps 17 to 20: four spots, one on each frame.
     for i in 0..4 {
         let x = -450.0 + 300.0 * i as f32;
         lamps.push(spot([x, 700.0, 515.0], [x, 1000.0, 320.0], 22.0, 0.1, 2.0, 400.0, [1.0, 1.0, 1.0]));
@@ -384,7 +384,6 @@ pub fn lights() -> Scene {
             mat(0xeeeeee, 0.0, 0.7)
         });
     }
-    s.lamps_asked = lamps.len();
     // Emissive meshes, sampled from the emitter table beside the lamps.
     s.add("neon_ring", torus(70.0, 4.0, 160, 16), at_r([0.0, 985.0, 170.0], [90.0, 0.0, 0.0]), glow(0xff2a8a, 3.0));
     s.add("neon_bar", cylinder(4.0, 600.0, 16), at_r([-690.0, 200.0, 120.0], [-90.0, 0.0, 0.0]), glow(0x28d8ff, 3.0));
@@ -475,7 +474,7 @@ pub fn materials() -> Scene {
         target,
         up: [0.0, 0.0, 1.0],
         fov: 30.0,
-        ortho: Some(fundacad_tracer::Ortho { half_height: 158.0 }),
+        ortho: Some(fundacad_tracer::Ortho { half_height: 158.0, back: 0.0 }),
         lens: None,
     };
     let lamps = [

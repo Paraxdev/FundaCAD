@@ -1,5 +1,6 @@
 //! The snapshots on disk, FundaCAD 1's recovery_* commands. Each running app owns one slot in `<config>/recovery`:
-//! `<id>.funda` (written as Save writes, so imported geometry comes back), `<id>.json` saying where it came from and
+//! `<id>.funda` (written as Save writes, so imported geometry comes back, and with a binary document's bytes when it
+//! came from one), `<id>.json` saying where it came from and
 //! when, and `<id>.lock`, held locked while the app runs. A slot whose lock is free belongs to an app that is gone.
 
 use std::fs::{File, OpenOptions};
@@ -8,6 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fundacad_client::Doc;
+use fundacad_format::fnda::Carried;
+use fundacad_format::json_doc::is_binary_doc_path;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,11 +103,17 @@ pub fn write_slot(
     id: &str,
     doc: &Doc,
     blob_dir: Option<&Path>,
+    carried: &[(Carried, PathBuf)],
     envelope: &Envelope,
     stop: &AtomicBool,
 ) -> Result<(), String> {
     let tmp = tmp_path(dir, id);
-    crate::files::write(&tmp, doc, blob_dir)?;
+    let binary = !carried.is_empty() || envelope.source.as_deref().is_some_and(is_binary_doc_path);
+    let lost = crate::files::bring_back(doc, blob_dir, carried, envelope.source.as_deref());
+    if !lost.is_empty() {
+        log::warn!("autosaved without the geometry of {}", lost.join(", "));
+    }
+    crate::files::write_as(&tmp, binary, doc, blob_dir, carried)?;
     if stop.load(Ordering::SeqCst) {
         let _ = std::fs::remove_file(&tmp);
         return Ok(());
@@ -156,13 +165,17 @@ pub fn leftovers(dir: &Path, own: Option<&str>) -> Vec<Leftover> {
 /// an envelope or a document without the other.
 pub fn sweep(dir: &Path, own: Option<&str>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
-    let mut ids: Vec<String> = entries
-        .filter_map(Result::ok)
-        .filter_map(|e| {
-            let name = e.file_name().into_string().ok()?;
+    let names: Vec<String> = entries.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
+    // A document is written to a sibling first, `<id>.tmp.funda.tmp-` and a number, so that name can be left as well.
+    let half = |name: &str| name.split_once(TMP).map(|(id, _)| id.to_owned());
+    let mut ids: Vec<String> = names
+        .iter()
+        .filter_map(|name| {
+            if let Some(id) = half(name) {
+                return Some(id);
+            }
             let id = name
-                .strip_suffix(TMP)
-                .or_else(|| name.strip_suffix(META_TMP))
+                .strip_suffix(META_TMP)
                 .or_else(|| name.strip_suffix(".funda"))
                 .or_else(|| name.strip_suffix(".json"))
                 .or_else(|| name.strip_suffix(".lock"))?;
@@ -175,7 +188,9 @@ pub fn sweep(dir: &Path, own: Option<&str>) {
         if Some(id.as_str()) == own || alive(dir, &id) {
             continue;
         }
-        let _ = std::fs::remove_file(tmp_path(dir, &id));
+        for name in names.iter().filter(|n| half(n).as_ref() == Some(&id)) {
+            let _ = std::fs::remove_file(dir.join(name));
+        }
         let _ = std::fs::remove_file(meta_tmp_path(dir, &id));
         if !(meta_path(dir, &id).is_file() && doc_path(dir, &id).is_file()) {
             remove_snapshot(dir, &id);

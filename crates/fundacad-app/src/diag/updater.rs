@@ -57,6 +57,12 @@ pub fn state(cx: &App) -> Option<&State> {
     cx.try_global::<State>()
 }
 
+/// What a check found and said, once another channel is picked.
+pub fn forget(cx: &mut App) {
+    let state = cx.default_global::<State>();
+    (state.found, state.said) = (None, None);
+}
+
 fn set_phase(cx: &mut App, phase: Phase) {
     cx.default_global::<State>().phase = phase;
     cx.refresh_windows();
@@ -180,6 +186,10 @@ pub fn check_now(cx: &mut App) {
 
 /// The automatic check, from launch on: once per period across launches, an hour after a failure.
 pub fn schedule(cx: &mut App, first_wait: Duration) {
+    // No release carries an Android build yet.
+    if cfg!(target_os = "android") {
+        return;
+    }
     cx.spawn(async move |cx| {
         cx.background_executor().timer(first_wait).await;
         let (mut failed_at, mut reached) = (None, false);
@@ -302,9 +312,10 @@ pub fn start_install(release: Release, cx: &mut App) {
             });
             return;
         }
-        cx.update(|cx| {
+        let asked = cx.update(|cx| {
             set_phase(cx, Phase::Installing);
             overlay::toast(cx, Toast::info(t("updates.installing")));
+            work(cx)
         });
         let version = release.version.clone();
         let installed = cx
@@ -313,30 +324,51 @@ pub fn start_install(release: Release, cx: &mut App) {
                 let check = |p: &std::path::Path| {
                     super::update_sig::verify_file(&key, &asset.signature, &install::expect(&asset, &version), p)
                 };
-                let program = install::apply(&target, &file, &check)?;
-                Ok::<_, String>(install::relaunch(&program))
+                install::apply(&target, &file, &check)
             })
             .await;
-        cx.update(|cx| match installed {
-            Ok(Ok(())) => {
-                log::info!("updated to {}, restarting", release.version);
-                crate::recovery::give_up(cx);
-                cx.quit();
+        match installed {
+            Ok(program) => {
+                log::info!("updated to {}", release.version);
+                restart(asked, move || install::relaunch(&program), cx).await;
             }
-            Ok(Err(why)) => {
-                log::warn!("updated to {} but could not start it: {why}", release.version);
-                set_phase(cx, Phase::Idle);
-                cx.default_global::<State>().found = None;
-                overlay::toast(cx, Toast::warning(tr!("updates.relaunchFailed", product = PRODUCT)));
-            }
-            Err(why) => {
+            Err(why) => cx.update(|cx| {
                 log::warn!("update install failed: {why}");
                 set_phase(cx, Phase::Idle);
                 overlay::toast(cx, download_page(Toast::error(tr!("updates.installFailed", why = why))));
-            }
-        });
+            }),
+        }
     })
     .detach();
+}
+
+/// The document open now and the count of its changes.
+fn work(cx: &App) -> Option<(u64, u64)> {
+    let viewport = crate::files::current(cx)?.read(cx).viewport().clone();
+    let viewport = viewport.read(cx);
+    Some((viewport.opened(), viewport.changes()))
+}
+
+/// Starts the installed program with `start` and quits. Work done since `asked`, when the question before the install
+/// was answered, is asked about again, and the app stays open with it when the user keeps it.
+async fn restart(asked: Option<(u64, u64)>, start: impl FnOnce() -> Result<(), String>, cx: &mut AsyncApp) {
+    let same = cx.update(|cx| work(cx) == asked);
+    let started = match same || may_leave(cx).await {
+        true => start(),
+        false => Err("the user kept the open document".into()),
+    };
+    cx.update(|cx| match started {
+        Ok(()) => {
+            crate::recovery::give_up(cx);
+            cx.quit();
+        }
+        Err(why) => {
+            log::warn!("updated but not restarted: {why}");
+            set_phase(cx, Phase::Idle);
+            cx.default_global::<State>().found = None;
+            overlay::toast(cx, Toast::warning(tr!("updates.relaunchFailed", product = PRODUCT)));
+        }
+    });
 }
 
 /// Unsaved work is asked about first, as closing the window does. Anything that stops the question being asked

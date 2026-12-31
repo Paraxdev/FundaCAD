@@ -1,16 +1,28 @@
 # Connect an AI assistant
 
-FundaCAD has a built-in server that lets an AI assistant build and check parts with the same engine as the app. It works with any assistant that supports MCP.
+An AI assistant can build and check parts in FundaCAD, on your open document or on files of its own. It works with any assistant that supports MCP.
 
-<!-- shot: prefs-ai-assistants | AI assistants page with the Copy button -->
+![The AI assistants page of Preferences with the Live document choices](../img/live-document-setting.png)
 
 1. Open Edit, Preferences (Ctrl+,) and choose AI assistants.
-2. Under How to connect it, pick your assistant in Assistant.
+2. Under How to connect it, click your assistant.
 3. Press Copy. The text has your real path filled in.
 4. Use the text in your assistant:
-    1. **Claude Code**: run the `claude mcp add` command in a terminal, then start a new session.
+    1. **Claude Code**: run the command in a terminal, then start a new session.
     2. **Claude Desktop**: add the block to `claude_desktop_config.json` through Settings, Developer, Edit Config, then restart it.
-    3. **Another MCP host**: start the program with `--mcp`, or give it the same block Claude Desktop takes.
+    3. **Another MCP host**: let it start the program in the text, or give it the same block Claude Desktop takes.
+
+## Work on the open document
+
+At first an assistant cannot see the document in your window, it works on files of its own. To share the document, turn on Let AI assistants reach this window on the same page and choose under Live document:
+
+| Choice | What the assistant can do |
+| --- | --- |
+| Do not share | Nothing with your document, only with its own files |
+| Share, read only | Look at the open document and measure it |
+| Share, and allow edits | Also change it, each edit is one Undo |
+
+Status says who is connected, and so does the title bar.
 
 ## Where it may open and save files
 
@@ -20,17 +32,13 @@ The assistant can open, import, save and export files in any of your folders. It
 2. directly in your home folder
 3. at the root of a drive
 
-To keep it to some folders only, add `--allow-path` and a folder after `--mcp` in the copied text, once per folder. For example `--mcp --allow-path D:/parts`.
+To keep it to some folders only, add `--allow-path` and a folder at the end of the copied command, once per folder. For example `--allow-path D:/parts`.
 
 It then works only in those folders, the folder of your open document and the app's own folders. When it is refused a file, it says why and which folder would let it through.
 
 ### In the Flatpak
 
-The Flatpak keeps the assistant's files in the FundaCAD folder inside your Documents folder. FundaCAD makes that folder when it starts.
-
-For any other file, FundaCAD asks you. The file chooser opens with that file filled in and a title such as "An assistant asks to save bracket.funda". Pick a file to let it through, or press Cancel to refuse.
-
-FundaCAD can only ask while its window is open and Live document is set to share. Otherwise the assistant works only in the FundaCAD folder.
+In the Flatpak the assistant works in the FundaCAD folder inside your Documents folder. FundaCAD makes that folder when it starts. Put a file there before you ask the assistant to open it.
 
 ## Long replies on big models
 

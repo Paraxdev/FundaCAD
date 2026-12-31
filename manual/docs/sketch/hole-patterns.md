@@ -2,7 +2,7 @@
 
 Four of the six tools on the Pattern button draw the holes themselves, so there is nothing to select first.
 
-![A bolt circle of six holes with the count and diameter boxes](../img/sketch-pattern.png)
+![Six holes on a bolt circle around the center of a flange, with the count typed](../img/bolt-circle-six.png)
 
 1. Pick the tool and click the middle of the pattern.
 2. Move the mouse to set its size, and type the counts and the diameter in the boxes.

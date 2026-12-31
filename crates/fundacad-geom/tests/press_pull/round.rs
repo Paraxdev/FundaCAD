@@ -302,3 +302,24 @@ fn a_whole_slot_of_one_copy_widens() {
         assert!(close(got, one + wide, 1e-3), "{got} against {}", one + wide);
     }
 }
+
+#[test]
+fn face_operations_refuse_mixed_owners_before_resolving_nearest_faces() {
+    let a = json!({"kind":"face","body":"body1","by":"nearest","point":[5,0,0]});
+    let b = json!({"kind":"face","body":"body2","by":"nearest","point":[0,0,5]});
+    for kind in ["offsetFace", "thicken"] {
+        for faces in [json!([a, b]), json!([b, a])] {
+            let r = rebuild(&json!({"parameters":{}, "features":[
+                {"id":"a","type":"box","length":10,"width":10,"height":10},
+                {"id":"b","type":"box","length":10,"width":10,"height":10,"operation":"new"},
+                {"id":"edit","type":kind,"faces":faces,"distance":1,"thickness":1,"operation":"join"}
+            ]}));
+            assert_eq!(r.errors.len(), 1);
+            assert!(r.errors[0].message.contains("one body"), "{}", r.errors[0].message);
+            assert_eq!(r.bodies.len(), 2);
+            for body in &r.bodies {
+                assert!((kernel::volume_precise(&body.shape) - 1000.).abs() < 1e-6);
+            }
+        }
+    }
+}

@@ -81,7 +81,7 @@ cargo build --release --features portable --manifest-path crates/fundacad-app/Ca
 6. Render it with materials, glass and glowing parts in the Render workspace.
 7. Add optional plugins, such as fasteners, surface textures and a printer connection.
 8. Let an AI assistant build and check parts through the built-in MCP server. It only runs when an assistant starts it.
-9. Export STL, 3MF, STEP and GLB, or a sketch as DXF and SVG. Import STEP, IGES, DXF, SVG and most mesh files.
+9. Export STL, 3MF, STEP, GLB and OBJ, or a sketch as DXF and SVG. Import STEP, IGES, DXF, SVG and most mesh files.
 
 ## Documentation
 
@@ -101,6 +101,7 @@ Building from source, running the tests and fixing common build problems are in
 6. [`docs/MCP.md`](docs/MCP.md), how an AI assistant connects and what it can do
 7. [`docs/PLUGINS.md`](docs/PLUGINS.md), writing plugins and what they may reach
 8. [`docs/I18N.md`](docs/I18N.md), the languages of the interface, adding a line or a language
+9. [`docs/CLI.md`](docs/CLI.md), creating variants and exporting from the command line
 
 ## Reporting problems
 

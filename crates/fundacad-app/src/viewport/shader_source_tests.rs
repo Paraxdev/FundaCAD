@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::*;
 use crate::viewport::material::{Doc, LIBRARY_KEY};
-use crate::viewport::shader_graph::{apply, of_doc, pluggable, spec, Edit};
+use crate::viewport::shader_graph::{apply, of_doc, pluggable, spec, Edit, LIBRARY, MIX_MATERIALS, REROUTE};
 
 const M: &str = "m-a";
 
@@ -12,8 +12,8 @@ fn doc() -> Doc {
         {"id": "w", "type": "wave", "x": -900.0, "y": 71.0},
         {"id": "n", "type": "noise", "x": -610.0, "y": 33.0,
          "params": {"dims": "4d", "scale": 7.25}, "in": {"w": "w"}},
-        {"id": "v", "type": "voronoi", "x": -911.0, "y": 402.0},
-        {"id": "r", "type": "colorramp", "x": -603.0, "y": 397.0, "in": {"t": "v"}},
+        {"id": "v", "type": "voronoi", "x": -911.0, "y": 702.0},
+        {"id": "r", "type": "colorramp", "x": -603.0, "y": 697.0, "in": {"t": "v"}},
         {"id": "bsdf", "type": "principled", "x": 13.0, "y": -17.0,
          "in": {"roughness": "n", "coat": "n", "baseColor": "r"}},
         {"id": "out", "type": "output", "x": 400.0, "y": 0.0, "in": {"surface": "bsdf"}}
@@ -93,6 +93,25 @@ fn a_swap_keeps_the_shared_settings_and_the_wires_that_fit() {
 }
 
 #[test]
+fn a_mix_plugged_into_the_surface_takes_the_material_that_was_there() {
+    let mut g = graph();
+    plug(&mut g, MIX_MATERIALS, "out", "surface").unwrap();
+    let mix = source(&g, "out", "surface").unwrap();
+    assert_eq!((mix.kind.as_str(), mix.links.len()), (MIX_MATERIALS, 1));
+    assert_eq!(mix.links["a"], "bsdf");
+    assert!(g.source_of("roughness").is_some() && !g.overlapping());
+    plug(&mut g, LIBRARY, "out", "surface").unwrap();
+    assert!(g.nodes.iter().all(|n| n.kind != MIX_MATERIALS) && g.node("bsdf").is_some());
+}
+
+#[test]
+fn a_value_is_never_handed_to_a_pattern_as_its_place() {
+    let mut g = graph();
+    plug(&mut g, "noise", "bsdf", "baseColor").unwrap();
+    assert!(g.source_of("baseColor").unwrap().links.is_empty());
+}
+
+#[test]
 fn a_swap_of_a_shared_source_leaves_it_for_its_other_input() {
     let mut g = graph();
     plug(&mut g, "wave", "bsdf", "roughness").unwrap();
@@ -132,7 +151,7 @@ fn a_loose_wire_lists_only_kinds_that_take_it_and_each_one_lands_on_it() {
     let value = takes(&g, &End::From("v".into()));
     assert!(!value.contains(&"value") && !value.contains(&"rgb"), "they take no wire");
     let into = takes(&g, &End::Into("bsdf".into(), "ior".into()));
-    assert_eq!(into, pluggable(Socket::Float));
+    assert_eq!(into, [pluggable(Socket::Float), vec![REROUTE]].concat());
 }
 
 #[test]
@@ -195,4 +214,29 @@ fn a_link_that_names_an_output_is_the_same_source() {
         g.node(&id).is_none() && !g.links().iter().any(|l| l.0.starts_with(id.as_str())),
         "a shared one goes everywhere"
     );
+}
+
+#[test]
+fn an_output_takes_over_what_another_feeds_but_never_what_feeds_it() {
+    let mut g = graph();
+    let library = g.add(LIBRARY, (0., 0.)).unwrap();
+    assert!(takes_over(&g, &library, "bsdf"));
+    take_over(&mut g, &library, "bsdf").unwrap();
+    assert_eq!(g.node("out").unwrap().links.get("surface"), Some(&library));
+    assert!(!takes_over(&g, &library, "bsdf"), "it feeds nothing now");
+    assert!(take_over(&mut g, &library, "bsdf").is_err());
+
+    let mut g = graph();
+    assert!(!takes_over(&g, "n", "bsdf"), "a number is no material");
+    assert!(!takes_over(&g, "n", "n"));
+    take_over(&mut g, "v", "n").unwrap();
+    let bsdf = &g.node("bsdf").unwrap().links;
+    assert_eq!((bsdf.get("roughness"), bsdf.get("coat")), (Some(&"v".to_string()), Some(&"v".to_string())));
+
+    let mut g = graph();
+    assert!(!takes_over(&g, "n", "w"), "the wave feeds only the noise itself");
+    g.link("w", "bsdf", "metallic").unwrap();
+    take_over(&mut g, "n", "w").unwrap();
+    assert_eq!(g.node("bsdf").unwrap().links.get("metallic").map(String::as_str), Some("n"));
+    assert_eq!(g.node("n").unwrap().links.get("w").map(String::as_str), Some("w"), "that one would close a loop");
 }

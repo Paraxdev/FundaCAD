@@ -77,7 +77,11 @@ notes() {
   else
     printf 'FundaCAD %s, built at [`%s`](https://github.com/%s/commit/%s).\n\n' "$VERSION" "${SHA:0:9}" "$R" "$SHA"
   fi
+  bash "$here/changelog.sh" "$SHA" "$KIND" || echo "::warning::no changelog for these notes" >&2
   printf 'The [install page](https://fundacad.dev/start/install/) says which file to take for Windows, macOS and Linux.\n\n'
+  if [ -f fundacad-2-experimental-android-arm64.apk ]; then
+    printf -- '- `fundacad-2-experimental-android-arm64.apk` is for Android 10 and later on 64 bit ARM. It has no updater, install a newer APK over it.\n'
+  fi
   printf -- '- The setup, portable, AppImage and macOS builds update themselves, Preferences > Updates. `latest.json` and the `.sig` files are for that.\n'
   printf -- '- Each `.fplugin` file is one plugin for every system. Open it in FundaCAD 2, and it asks before it installs.\n'
   printf -- '- FundaCAD 2 installs beside FundaCAD 1 and does not update or remove it. Settings, shortcuts, themes and plugins are not taken over.\n'
@@ -98,7 +102,7 @@ publish_version() {
     return
   fi
   cp latest.json fundacad-2-plugins.json "$tmp/out/"
-  local title="FundaCAD $VERSION" old
+  local title="FundaCAD ${VERSION/-rc./ Release Candidate }" old
   if [ "$own" = draft ]; then
     gh release edit "$TAG" --repo "$R" --target "$SHA" --title "$title" --notes-file "$tmp/notes.md"
     gh release view "$TAG" --repo "$R" --json assets --jq '.assets[].name' > "$tmp/old.txt"
@@ -121,7 +125,7 @@ refresh_rc() {
     echo "::notice::people on Release Candidate already have $rc_feed, so $RC_TAG stays as it is"
     return
   fi
-  local title='FundaCAD 2 release candidate feed (rolling)'
+  local title='Updater files for Release Candidate (not for download)'
   printf 'FundaCAD on the Release Candidate channel reads its updates and its plugin list here. The downloads are on [%s](https://github.com/%s/releases/tag/%s).\n' \
     "$TAG" "$R" "$TAG" > "$tmp/rc.md"
   if [ "$rc_release" = yes ]; then

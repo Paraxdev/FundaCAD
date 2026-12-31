@@ -24,9 +24,9 @@ mod inner {
         pub fn bo_copy(s: &TopoDS_Shape) -> Result<UniquePtr<TopoDS_Shape>>;
         pub fn bo_copy_topology(s: &TopoDS_Shape) -> Result<UniquePtr<TopoDS_Shape>>;
 
-        pub fn bo_volume(s: &TopoDS_Shape) -> f64;
-        pub fn bo_volume_precise(s: &TopoDS_Shape) -> f64;
-        pub fn bo_area(s: &TopoDS_Shape) -> f64;
+        pub fn bo_volume(s: &TopoDS_Shape) -> Result<f64>;
+        pub fn bo_volume_precise(s: &TopoDS_Shape) -> Result<f64>;
+        pub fn bo_area(s: &TopoDS_Shape) -> Result<f64>;
         pub fn bo_bbox(s: &TopoDS_Shape, optimal: bool, out: &mut [f64]) -> bool;
         pub fn bo_extent(s: &TopoDS_Shape) -> f64;
         pub fn bo_face_fp(face: &TopoDS_Shape, out: &mut [f64]) -> bool;
@@ -144,6 +144,8 @@ mod inner {
             degree: i32,
             periodic: bool,
         ) -> Result<UniquePtr<TopoDS_Shape>>;
+        pub fn bo_merge_faces(shape: &TopoDS_Shape, linear: f64, angular: f64) -> UniquePtr<TopoDS_Shape>;
+        pub fn bo_face_bicubic(xyz: &[f64], spans: i32) -> Result<UniquePtr<TopoDS_Shape>>;
         pub fn bo_edge_eval(e: &TopoDS_Shape, t: f64, out: &mut [f64]) -> bool;
         pub fn bo_face_rect(x: f64, y: f64, w: f64, h: f64, angle: f64) -> Result<UniquePtr<TopoDS_Shape>>;
         pub fn bo_wires_from_edges(edges: &TopoDS_Shape, tol: f64) -> Result<UniquePtr<CxxVector<TopoDS_Shape>>>;

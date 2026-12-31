@@ -134,6 +134,13 @@ pub fn register_in(
     }
 }
 
+/// Gives a command another label, as when a plugin's own texts change language.
+pub fn relabel(cx: &mut App, id: &str, label: Label) {
+    if let Some(c) = registry(cx).commands.iter_mut().find(|c| c.id == id) {
+        (c.label, c.source) = (label.text(), label);
+    }
+}
+
 /// Greys the command in menus and leaves it out of the palette while `check` says no.
 pub fn set_enabled(cx: &mut App, id: &str, check: impl Fn(&App) -> bool + 'static) {
     if let Some(c) = registry(cx).commands.iter_mut().find(|c| c.id == id) {
@@ -201,6 +208,7 @@ pub(crate) const NOT_REPEATED: &[&str] = &[
     "hide-selected", "show-all-bodies", "show-console", "show-last-message", "describe-model", "describe-selection",
     "clean-view", "region-next", "region-prev", "go-menubar", "go-tools", "go-items", "go-model", "go-panels",
     "go-history", "next-face", "previous-face", "next-edge", "previous-edge", "browse-geometry",
+    "neighbor-face", "previous-neighbor-face", "select-other",
 ];
 
 fn repeated(c: &Command) -> bool {
@@ -234,12 +242,13 @@ pub fn on_run(action: &Run, window: &mut Window, cx: &mut App) {
     if held_back(action, window, cx) {
         return;
     }
+    crate::shell::numpad::drop_draft();
     as_keyed(|| run(&action.0, window, cx));
 }
 
 /// Whether an open dialog holds this command back. The macOS menu bar never asks the keymap, so its picks and their
 /// keys come through where a binding's predicate would have stopped them.
-fn held_back(action: &Run, window: &Window, cx: &App) -> bool {
+pub(crate) fn held_back(action: &Run, window: &Window, cx: &App) -> bool {
     let stack = window.context_stack();
     let reaches = |b: &KeyBinding| b.predicate().is_none_or(|p| p.depth_of(&stack).is_some());
     stack.iter().any(|c| c.contains(MODAL)) && !cx.key_bindings().borrow().bindings_for_action(action).any(reaches)
@@ -256,14 +265,22 @@ pub fn set_mode(cx: &mut App, mode: Mode) {
     cx.refresh_windows();
 }
 
+/// In the workspace's key context while a plugin's sheet covers the model.
+pub const COVERED: &str = "Covered";
+
 /// The key context of the workspace root, which the table's predicates read.
 pub fn key_context(cx: &App) -> KeyContext {
     let mut context = KeyContext::default();
     context.add("Workspace");
-    context.add(match mode(cx) {
-        Mode::Model => "Model",
-        Mode::Sketch => "Sketch",
-    });
+    // A plugin's sheet covers the model, so the keys that work on it wait.
+    if crate::plugins::sheet::host::is_open(cx) {
+        context.add(COVERED);
+    } else {
+        context.add(match mode(cx) {
+            Mode::Model => "Model",
+            Mode::Sketch => "Sketch",
+        });
+    }
     if crate::shell::render_dock::shader_editor::wants_keys(cx) {
         context.add("Input");
     }
@@ -297,7 +314,7 @@ fn predicate(row: &Shortcut) -> String {
     // A focused field keeps every key but the fixed Ctrl ones (save, palette) and the Ctrl digit views, as in FundaCAD 1.
     let through = combo.is_some_and(|c| match row.action {
         // FundaCAD 1's regionStep: these leave a field too, unless their key is a character it would type.
-        "region-next" | "region-prev" => c.ctrl || (c.key.chars().count() > 1 && c.key != "space"),
+        "region-next" | "region-prev" | "go-menubar" => c.ctrl || (c.key.chars().count() > 1 && c.key != "space"),
         _ => c.ctrl && (row.fixed || c.key.chars().all(|k| k.is_ascii_digit())),
     });
     let list = if combo.is_some_and(typed_ahead) { format!(" && !{TYPES_AHEAD}") } else { String::new() };
@@ -345,6 +362,7 @@ pub fn bind(cx: &mut App) {
     r.rows = rows;
     r.problems = problems;
     r.bound = bound;
+    crate::shell::mac_menu::soon(cx);
 }
 
 /// The person's own keys as the settings hold them.
@@ -393,6 +411,15 @@ pub fn hint(cx: &App, id: &str) -> Option<SharedString> {
     };
     let row = r.rows.iter().find(|s| s.action == id && s.combo.is_some() && s.context.overlaps(ctx))?;
     row.combo.as_ref().map(|c| SharedString::from(keys::shown(&c.to_string())))
+}
+
+/// Whether every key of `id` works with a text field focused too, so the window always answers it before a native menu
+/// showing it would.
+pub fn keyed_everywhere(cx: &App, id: &str) -> bool {
+    let Some(r) = cx.try_global::<Registry>() else { return false };
+    let mut keys =
+        r.rows.iter().filter(|s| s.action == id).filter_map(|s| Some((s.fixed, s.combo.as_ref()?))).peekable();
+    keys.peek().is_some() && keys.all(|(fixed, combo)| fixed && combo.ctrl)
 }
 
 /// Every command the palette offers now: registered, enabled and live in the current mode.

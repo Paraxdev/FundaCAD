@@ -30,7 +30,7 @@ pub(super) struct Target {
     other_cost: Option<Duration>,
     spent: Duration,
     cap: u32,
-    bind: Option<wgpu::BindGroup>,
+    bind: Option<(u64, wgpu::BindGroup)>,
     resolve_bind: Option<wgpu::BindGroup>,
     chain: Option<Chain>,
     held: Option<Held>,
@@ -145,7 +145,7 @@ impl Tracer {
         self.queue.submit([enc.finish()]);
         // The first band traces about what the viewport's does, so a 4K
         // picture never starts with a whole frame in one dispatch.
-        let paths = (self.rows as u64 * self.w as u64).max(self.min_band_paths() as u64);
+        let paths = first_band_paths(self.rows, self.w, self.h, self.min_band_paths());
         let rows = ((paths / w as u64) as u32).clamp(8, h.next_multiple_of(8)).next_multiple_of(8);
         let target = Target {
             accum,
@@ -168,7 +168,7 @@ impl Tracer {
             held: None,
             job: None,
             camera: self.camera,
-            look: self.look,
+            look: self.look.clone(),
             bloom: self.bloom,
             quality,
             tuning: self.tuning,
@@ -252,6 +252,7 @@ impl Tracer {
 
     fn swap(&mut self, t: &mut Target) {
         use std::mem::swap;
+        self.caustics.aside = !self.caustics.aside;
         swap(&mut self.accum, &mut t.accum);
         swap(&mut self.aov, &mut t.aov);
         swap(&mut self.out, &mut t.out);
@@ -278,6 +279,17 @@ impl Tracer {
         swap(&mut self.tuning, &mut t.tuning);
         swap(&mut self.sampling, &mut t.sampling);
         swap(&mut self.denoise_error, &mut t.denoise_error);
+    }
+}
+
+// Only a viewport smaller than a normal band needs a starting budget. A shorter band in a
+// larger viewport already reflects the measured speed and must stay small for a still.
+pub(super) fn first_band_paths(rows: u32, width: u32, height: u32, floor: u32) -> u64 {
+    let paths = u64::from(rows.min(height)) * u64::from(width);
+    if rows >= height {
+        paths.max(u64::from(floor))
+    } else {
+        paths
     }
 }
 

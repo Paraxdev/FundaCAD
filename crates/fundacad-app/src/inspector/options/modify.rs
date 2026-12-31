@@ -17,10 +17,17 @@ pub const SPLIT: &[ChoiceField] =
     &[choice("keep", "field.keep", KEEP, "both"), choice("plane", "field.plane", PLANES, "XY")];
 pub const COPY: &[ToggleField] = &[toggle("copy", "field.copy", false)];
 
+/// A split cut by its cutters alone.
+const NO_PLANE: &str = "none";
+
 /// The world planes and the datum planes above the split, with its planeId over its plane, a picked face as such.
 pub fn split_plane_choice(f: &Map<String, Value>, features: &[&Map<String, Value>]) -> (Vec<Choice>, String) {
     let earlier = above(features, text(f, "id").unwrap_or_default());
     let mut options: Vec<Choice> = owned(PLANES).into_iter().chain(of_type(earlier, "datumPlane")).collect();
+    let alone = crate::tools::cutters::only(f);
+    if alone || f.get("cutters").and_then(Value::as_array).is_some_and(|c| !c.is_empty()) {
+        options.insert(0, Choice::new(NO_PLANE, crate::i18n::t("field.option.none")));
+    }
     let current = match (text(f, "planeId").filter(|s| !s.is_empty()), f.get("plane")) {
         (Some(id), _) => id.to_string(),
         (None, Some(Value::String(name))) => name.clone(),
@@ -28,6 +35,7 @@ pub fn split_plane_choice(f: &Map<String, Value>, features: &[&Map<String, Value
             options.push(Choice::new(PICKED_POINT, crate::i18n::t("field.option.pickedFace")));
             return (options, PICKED_POINT.into());
         }
+        _ if alone => NO_PLANE.into(),
         _ => "XY".into(),
     };
     if !options.iter().any(|o| o.value == current) {
@@ -40,6 +48,7 @@ pub fn split_plane_choice(f: &Map<String, Value>, features: &[&Map<String, Value
 pub fn split_plane_patch(value: &str) -> Option<Patch> {
     match value {
         "" | PICKED_POINT => None,
+        NO_PLANE => Some(["plane", "planeId", "offset"].map(|k| (k.into(), None)).into()),
         v if PLANES.iter().any(|(p, _)| *p == v) => {
             Some(vec![("plane".into(), Some(json!(v))), ("planeId".into(), None), ("offset".into(), None)])
         }
@@ -49,7 +58,7 @@ pub fn split_plane_patch(value: &str) -> Option<Patch> {
 
 /// A split's offset follows its datum plane's own, so only a world plane or a picked face takes one.
 pub fn split_takes_offset(f: &Map<String, Value>) -> bool {
-    text(f, "planeId").is_none_or(str::is_empty)
+    text(f, "planeId").is_none_or(str::is_empty) && !crate::tools::cutters::only(f)
 }
 
 pub fn is_copy(f: &Map<String, Value>) -> bool {

@@ -45,7 +45,22 @@ fn features_append_at_the_end_and_a_missing_list_is_made() {
     append_features(&mut empty, &[json!({"id": "f1"})]).unwrap();
     assert_eq!(empty["features"], json!([{"id": "f1"}]));
     let mut bad = doc(json!({"features": 3}));
-    assert!(append_features(&mut bad, &[]).is_err());
+    assert!(append_features(&mut bad, &[json!({"id": "f1"})]).is_err());
+}
+
+#[test]
+fn every_new_step_lands_at_the_rollback_marker_where_it_is_built() {
+    let two = || doc(json!({"features": [{"id": "s1", "type": "box"}, {"id": "s2", "type": "box"}], "rollback": 1}));
+    let at = |d: &Doc, id: &str| (crate::tools::index_of(d, id), d["rollback"].clone());
+    let mut d = two();
+    append_features(&mut d, &[json!({"id": "i1"}), json!({"id": "i2"})]).unwrap();
+    assert_eq!((at(&d, "i1"), at(&d, "i2")), ((Some(1), json!(3)), (Some(2), json!(3))));
+    let mut d = two();
+    let sketch = crate::sketch::add_sketch(&mut d, json!("XY")).unwrap();
+    assert_eq!(at(&d, &sketch), (Some(1), json!(2)));
+    let mut d = two();
+    let extrude = crate::sketch::add_extrude(&mut d, "s1", 5.0, &[]).unwrap();
+    assert_eq!(at(&d, &extrude), (Some(1), json!(2)));
 }
 
 #[test]

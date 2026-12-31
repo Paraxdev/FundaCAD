@@ -17,9 +17,26 @@ pub struct Mesh {
     pub colors: Option<Vec<[f32; 3]>>,
     /// The B-rep face of each triangle, empty when the mesh has none; the denoise stops at a change of face.
     pub faces: Vec<u32>,
+    pub relief: Option<Relief>,
+    /// The texture coordinates of each vertex, v down, 1e30 where a face has none.
+    pub uvs: Option<Vec<[f32; 2]>>,
+}
+
+/// What a material's Displacement moved a mesh from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Relief {
+    /// How far each vertex went along its normal, in mm.
+    pub lifts: Vec<f32>,
+    /// The body's own mesh, whose box and edges its patterns go by.
+    pub base: std::sync::Arc<Mesh>,
 }
 
 impl Mesh {
+    /// The mesh the body has without its relief.
+    pub fn base(&self) -> &Mesh {
+        self.relief.as_ref().map_or(self, |r| &r.base)
+    }
+
     pub fn tri_count(&self) -> usize {
         self.indices.len() / 3
     }
@@ -89,6 +106,9 @@ pub struct BodyDesc {
     /// Camera rays show the background where it is.
     #[serde(default)]
     pub holdout: bool,
+    /// [`crate::near::field`] of it in its own space, for a material that looks for what is near it.
+    #[serde(skip)]
+    pub near: Option<std::sync::Arc<Vec<[f32; 4]>>>,
 }
 
 impl Default for BodyDesc {
@@ -103,6 +123,7 @@ impl Default for BodyDesc {
             receive_shadow: true,
             camera: true,
             holdout: false,
+            near: None,
         }
     }
 }
@@ -110,8 +131,10 @@ impl Default for BodyDesc {
 impl BodyDesc {
     /// The ray mask the shader culls by: RAY_CAMERA, RAY_SHADOW, RAY_GLASS or RAY_NO_SHADOW, and RAY_BOUNCE.
     pub fn ray_mask(&self) -> u32 {
-        let glass =
-            self.materials.iter().any(|m| m.transmission.unwrap_or(0.0) * (1.0 - m.metalness.unwrap_or(0.0)) > 0.0);
+        let clear = |m: &PageMaterial| {
+            m.opacity.unwrap_or(1.0) < 1.0 || m.transmission.unwrap_or(0.0) * (1.0 - m.metalness.unwrap_or(0.0)) > 0.0
+        };
+        let glass = self.materials.iter().any(clear);
         RAY_BOUNCE
             | if self.camera { RAY_CAMERA } else { 0 }
             | match (self.cast_shadow, glass) {
@@ -160,7 +183,7 @@ pub const RAY_GLASS: u32 = 16;
 /// `GpuInst::extra[3]` for a body without an emitter table.
 pub const NO_EMITTERS: u32 = u32::MAX;
 
-/// Ten vec4s, 160 bytes, the layout the shader's `Inst` struct reads.
+/// Nine vec4s, 144 bytes, the layout the shader's `Inst` struct reads.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GpuInst {
@@ -171,10 +194,8 @@ pub struct GpuInst {
     pub base: [u32; 4],
     /// node base, material count, INST_ flag bits, emitter table offset
     pub extra: [u32; 4],
-    /// relief axis xyz, pitch mm
-    pub relief0: [f32; 4],
-    /// relief origin mm, depth, tint jitter, cavity
-    pub relief1: [f32; 4],
+    /// One more than the row of the position buffer the texture coordinates start at, 0 for none.
+    pub coords: [u32; 4],
 }
 
 /// One instance of a body whose mesh starts at `mesh` (vertex, index,
@@ -185,8 +206,7 @@ pub fn pack_inst(xf: &[f32; 12], mesh: [u32; 4], mat_base: u32, mat_count: u32) 
         w2o: inverse(xf),
         base: [mesh[0], mesh[1], mat_base, mesh[2]],
         extra: [mesh[3], mat_count, 0, NO_EMITTERS],
-        relief0: [0.0; 4],
-        relief1: [0.0; 4],
+        coords: [0; 4],
     }
 }
 
@@ -280,7 +300,9 @@ impl<A: Accel> Scene<A> {
         let mats = |b: &[BodyDesc]| -> Vec<(String, Vec<PageMaterial>)> {
             b.iter().map(|b| (b.id.clone(), b.materials.clone())).collect()
         };
-        if mats(&self.bodies) != mats(&bodies) {
+        // What is near a body lies behind its materials' programs, and comes later than they do.
+        let nears = |b: &[BodyDesc]| -> Vec<_> { b.iter().map(|b| b.near.clone()).collect() };
+        if mats(&self.bodies) != mats(&bodies) || nears(&self.bodies) != nears(&bodies) {
             self.pending.instances = true;
         }
         if self.bodies != bodies {

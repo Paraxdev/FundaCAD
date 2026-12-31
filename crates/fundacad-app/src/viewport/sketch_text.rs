@@ -1,7 +1,7 @@
 //! The Text tool in the view, sketchMode.ts's text placement: a click places text at the point or in the rectangle
 //! around it, a drag draws its box, a click on a text edits it, and the form's values preview live.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -60,6 +60,31 @@ struct Form {
     at: Point<Pixels>,
 }
 
+/// The fonts the engine can draw with here, and the styles each has a face for.
+#[derive(Default)]
+pub struct Fonts {
+    pub families: Vec<String>,
+    pub styles: HashMap<String, Vec<String>>,
+}
+
+impl Fonts {
+    fn read(m: &Map<String, Value>) -> Option<Self> {
+        let words = |v: &Value| -> Option<Vec<String>> {
+            Some(v.as_array()?.iter().filter_map(|f| f.as_str().map(str::to_string)).collect())
+        };
+        let styles = m.get("styles").and_then(Value::as_object).into_iter().flatten();
+        Some(Self {
+            families: words(m.get("families")?)?,
+            styles: styles.filter_map(|(f, s)| Some((f.clone(), words(s)?))).collect(),
+        })
+    }
+
+    /// Whether `font` has `style`, which one not known here keeps open.
+    pub fn has(&self, font: &str, style: &str) -> bool {
+        self.styles.get(font).is_none_or(|s| s.iter().any(|s| s == style))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct TextUi {
     start: Option<(DVec2, Point<Pixels>)>,
@@ -69,7 +94,7 @@ pub(super) struct TextUi {
     subs: Vec<Subscription>,
     cache: Arc<text::Outlines>,
     asked: HashSet<String>,
-    fonts: Vec<String>,
+    fonts: Fonts,
     fonts_asked: bool,
     backoff: text::Backoff,
     bad: [bool; text::FIELDS],
@@ -202,7 +227,12 @@ impl Viewport {
         had
     }
 
-    fn text_fonts(&mut self, cx: &mut Context<Self>) {
+    pub fn fonts(&self) -> &Fonts {
+        &self.sketch_text.fonts
+    }
+
+    /// Asks the engine for its fonts, once.
+    pub fn text_fonts(&mut self, cx: &mut Context<Self>) {
         if self.sketch_text.fonts_asked || !self.sketch_text.backoff.ready(FONTS, Instant::now()) {
             return;
         }
@@ -211,14 +241,11 @@ impl Viewport {
         let opened = self.win.opened;
         cx.spawn(async move |this, cx| {
             let answer = cx.background_spawn(async move { client.request("listFonts", Map::new()) }).await;
-            let families: Option<Vec<String>> = answer.ok().and_then(|m| {
-                let list = m.get("families")?.as_array()?;
-                Some(list.iter().filter_map(|f| f.as_str().map(str::to_string)).collect())
-            });
-            let wait = Self::while_open(&this, opened, cx, |v, cx| match families {
-                Some(families) => {
+            let fonts = answer.ok().and_then(|m| Fonts::read(&m));
+            let wait = Self::while_open(&this, opened, cx, |v, cx| match fonts {
+                Some(fonts) => {
                     v.sketch_text.backoff.ok(FONTS);
-                    v.sketch_text.fonts = families;
+                    v.sketch_text.fonts = fonts;
                     cx.notify();
                     None
                 }
@@ -233,6 +260,8 @@ impl Viewport {
                     if v.sketch_text.form.is_some() {
                         v.text_fonts(cx);
                     }
+                    // An open Text on Face asks again as it draws.
+                    cx.notify();
                 });
             }
         })
@@ -371,7 +400,8 @@ impl Viewport {
                 first.update(cx, |i, cx| {
                     i.focus(window, cx);
                     i.select_all(window, cx);
-                })
+                });
+                window.dismiss_virtual_keyboard();
             });
             self.sketch_text.inputs = Some(Inputs { id, area, nums });
         }
@@ -431,7 +461,7 @@ impl Viewport {
                 }
             })
         };
-        let fonts = text::font_menu(v.font.as_deref(), &self.sketch_text.fonts)
+        let fonts = text::font_menu(v.font.as_deref(), &self.sketch_text.fonts.families)
             .into_iter()
             .map(|font| match font {
                 Some(f) => Choice::new(f.clone(), f),

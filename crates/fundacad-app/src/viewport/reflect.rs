@@ -12,6 +12,8 @@ use gpui_wgpu::wgpu;
 use std::f32::consts::PI;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use super::batch::Target;
+
 /// Steps along a ray, then halvings round the step that met a surface.
 pub const STEPS: u32 = 24;
 pub const REFINE: u32 = 5;
@@ -136,8 +138,20 @@ impl View {
     }
 }
 
-/// The CPU twin of reflect.wgsl's `march`: the pixel a ray from `p` along `dir` meets and how far to trust it, None on
-/// a miss. `at` gives a pixel's world position and normal, None for the background.
+/// What a ray met: a pixel and how far to trust it, 0 on a miss. Up to `clear` mm it was seen to meet nothing, and from
+/// `blocked` on, when above 0, something whose light the frame does not show is in its way.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Met {
+    pub px: Vec2,
+    pub trust: f32,
+    pub clear: f32,
+    pub blocked: f32,
+}
+
+/// `Met::clear` of a ray that met nothing along all its length, past every scene and within a half float.
+pub const FAR: f32 = 6e4;
+
+/// The CPU twin of reflect.wgsl's `march` from `p` along `dir`. `at` gives a pixel's world position and normal, None for the background.
 pub fn march(
     view: &View,
     p: Vec3,
@@ -145,7 +159,7 @@ pub fn march(
     dir: Vec3,
     jitter: f32,
     at: impl Fn(i32, i32) -> Option<(Vec3, Vec3)>,
-) -> Option<(Vec2, f32)> {
+) -> Met {
     let p0 = p + n * view.thickness * 0.1;
     let mut len = view.reach;
     let c0 = view.view_proj * p0.extend(1.0);
@@ -168,16 +182,18 @@ pub fn march(
     let t_end = t_end.clamp(0.0, 1.0);
     let span = d.length();
     if span * t_end < 1.0 {
-        return None;
+        return Met::default();
     }
     let (iw0, iw1) = (1.0 / c0.w, 1.0 / c1.w);
     let (q0, q1) = (p0 * iw0, (p0 + dir * len) * iw1);
-    let depth_at = |t: f32| view.depth((q0 + (q1 - q0) * t) / (iw0 + (iw1 - iw0) * t));
+    let point = |t: f32| (q0 + (q1 - q0) * t) / (iw0 + (iw1 - iw0) * t);
+    let depth_at = |t: f32| view.depth(point(t));
+    let dist_at = |t: f32| point(t).distance(p0).min(FAR);
     let sample = |t: f32| {
         let q = s0 + d * t;
         at(q.x.floor() as i32, q.y.floor() as i32)
     };
-    let (mut prev, mut prev_depth, mut hit) = (0.0, depth_at(0.0), None);
+    let (mut prev, mut prev_depth, mut hit, mut clear) = (0.0, depth_at(0.0), None, None);
     for i in 0..STEPS {
         let t = (t_end * (i as f32 + 1.0 - jitter) / STEPS as f32).max(1.0 / span);
         let depth = depth_at(t);
@@ -188,10 +204,16 @@ pub fn march(
         }
         if diff <= 0.0 {
             prev = t;
+        } else if clear.is_none() {
+            clear = Some(dist_at(prev));
         }
         prev_depth = depth;
     }
-    let (mut lo, mut hi) = (prev, hit?);
+    let Some(hit) = hit else {
+        let whole = t_end >= 1.0 && len >= view.reach;
+        return Met { clear: clear.unwrap_or(if whole { FAR } else { dist_at(t_end) }), ..Met::default() };
+    };
+    let (mut lo, mut hi) = (prev, hit);
     for _ in 0..REFINE {
         let m = (lo + hi) * 0.5;
         if sample(m).is_some_and(|(q, _)| depth_at(m) > view.depth(q)) {
@@ -201,9 +223,11 @@ pub fn march(
         }
     }
     let px = s0 + d * hi;
-    let (_, nh) = sample(hi)?;
+    let met = dist_at(hi);
+    let clear = clear.unwrap_or(met);
+    let Some((_, nh)) = sample(hi) else { return Met { px, clear, ..Met::default() } };
     let conf = edge_fade(px / view.size) * (1.0 - smoothstep(0.75, 1.0, hi)) * smoothstep(0.0, 0.25, nh.dot(-dir));
-    Some((px, conf))
+    Met { px, trust: conf, clear, blocked: met }
 }
 
 /// reflect.wgsl's uniform.
@@ -361,7 +385,9 @@ impl ReflectGpu {
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("realtime reflections"),
-            source: wgpu::ShaderSource::Wgsl(concat!(include_str!("reflect.wgsl"), include_str!("hdr.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(include_str!("reflect.wgsl"), include_str!("srgb.wgsl"), include_str!("hdr.wgsl")).into(),
+            ),
         });
         let trace_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("realtime reflections"),
@@ -547,7 +573,7 @@ impl ReflectGpu {
     }
 
     /// Draws the model seen through the floor with `main` as its camera's uniforms and `studio` as its light,
-    /// `draw` drawing the solid bodies with group 1 bound per draw.
+    /// `draw` drawing the solid bodies with the pipeline and the groups 0 and 2 it is given.
     pub fn mirror(
         &self,
         queue: &wgpu::Queue,
@@ -555,7 +581,7 @@ impl ReflectGpu {
         main: &[u8],
         studio: &wgpu::BindGroup,
         ahead: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::BindGroup),
-        draw: impl Fn(&mut wgpu::RenderPass<'_>, &wgpu::RenderPipeline),
+        draw: impl Fn(&mut wgpu::RenderPass<'_>, &wgpu::RenderPipeline, [(u32, &wgpu::BindGroup); 2], Target<'_>),
     ) {
         let (Some(m), Some((buffer, group))) = (&self.mirror_target, &self.mirror_main) else { return };
         if buffer.size() != main.len() as u64 {
@@ -581,10 +607,8 @@ impl ReflectGpu {
             }),
             ..Default::default()
         });
-        pass.set_pipeline(&self.mirror);
-        pass.set_bind_group(0, group, &[]);
-        pass.set_bind_group(2, studio, &[]);
-        draw(&mut pass, &self.mirror);
+        let target = Target { colour: &[Some(self.format)], depth: MIRROR_DEPTH, samples: 1 };
+        draw(&mut pass, &self.mirror, [(0, group), (2, studio)], target);
         self.mirror_live.store(true, Ordering::Relaxed);
     }
 

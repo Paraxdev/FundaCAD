@@ -3,17 +3,26 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::start::{Fail, Limits as StartLimits, Step};
+use super::start::{Fail, Limits as StartLimits, Made, Step};
+use super::ways::Bad;
 use super::{
-    avail, create, feed, serve, Avail, Cmd, Denoising, Finish, Frame, Loop, Refusal, Run, Shared, CREATE_LIMIT,
-    SLICE_GAP,
+    avail, cpu_failed, create, feed, not_warm, self_check, serve, Avail, Cmd, Denoising, Dressed, Finish, Frame, Loop,
+    Refusal, Run, Shared, Tracer, CREATE_LIMIT, SLICE_GAP,
 };
 use crate::viewport::trace::limits::{Limits, Side};
 use crate::viewport::trace::prefs::{Denoise, TracerPref};
 use crate::viewport::trace::state::IDLE_DISPOSE_MS;
+use fundacad_tracer::Path as TracePath;
 
 const CAP: u32 = 1_000_000;
 const LIMIT: u32 = 30;
+
+#[test]
+fn only_a_view_at_rest_goes_without_a_gap() {
+    use super::{gap_due, RESTED_RUN};
+    assert_eq!([gap_due(false, Duration::ZERO), gap_due(false, RESTED_RUN)], [true; 2]);
+    assert_eq!([gap_due(true, RESTED_RUN / 2), gap_due(true, RESTED_RUN)], [false, true]);
+}
 
 /// A still view traced up to a time limit no step here reaches by itself, a few samples in.
 fn tracing(denoise: Denoise) -> Option<Loop> {
@@ -141,10 +150,10 @@ fn a_kernel_being_built_uses_up_no_time() {
     };
     let frosted = Finish { transmission_weight: 1.0, roughness: 0.5, ..Finish::plain(0xffffff) };
     let need = fundacad_tracer::kernel_of([feed::page_material(Some(&frosted))].iter());
-    let ready = |l: &Loop| l.shared.status.lock().unwrap().kernels[need];
+    let ready = |l: &Loop| l.shared.status.lock().unwrap().kernels.get(need) == Some(&true);
     assert!(!ready(&l));
     l.take(Cmd::All(vec![
-        Cmd::Bodies(vec![(Arc::new(body), Some(frosted), Default::default(), vec![])]),
+        Cmd::Bodies(vec![Dressed { body: Arc::new(body), finish: Some(frosted), ..Default::default() }]),
         Cmd::Mark(2),
     ]));
     let started = Instant::now();
@@ -263,6 +272,15 @@ fn the_thread_answers_while_a_driver_hangs_and_starts_again_when_asked() {
 }
 
 #[test]
+fn a_failed_warm_up_names_the_limit_only_once_it_ran_out() {
+    let (limit, broken) = (Duration::from_secs(1800), "the shader did not compile");
+    let late = not_warm("the GPU did not finish a frame within 1800 s", limit, limit);
+    assert_eq!(late, "the software adapter did not compile the kernels within 30 minutes");
+    let early = not_warm(broken, limit - Duration::from_millis(1), limit);
+    assert_eq!(early, "the software adapter could not compile the kernels, the shader did not compile");
+}
+
+#[test]
 fn two_faults_stop_the_tracer_until_it_is_asked_again() {
     if elsewhere("two_faults_stop_the_tracer_until_it_is_asked_again") {
         return;
@@ -318,13 +336,174 @@ fn a_late_card_traces_and_takes_over_from_the_stand_in() {
     .unwrap();
     stand_in.send(Ok(software)).unwrap();
     reads(|a| *a == Avail::Ready);
-    // A settled picture is sent once, so the next one is the card's.
     let first = settled(1, 0);
+    // Both are the same card here, so only a new tracer's own label tells them apart.
+    shared.status.lock().unwrap().adapter = "stand in".into();
     gpu.send(Ok(card)).unwrap();
+    let until = Instant::now() + WAIT;
+    while shared.status.lock().unwrap().adapter == "stand in" {
+        assert!(Instant::now() < until, "the card never took over");
+        std::thread::sleep(Duration::from_millis(2));
+    }
     let second = settled(1, first);
     tx.send(Cmd::Mark(2)).unwrap();
     settled(2, second);
     assert!(asked.try_recv().is_err(), "nothing else was made");
     drop(tx);
     run.join().unwrap();
+}
+
+/// As a card whose ray queries draw wrong.
+fn only_the_own_bvh(t: &mut Tracer) -> Result<(), Bad> {
+    if t.path() == TracePath::RayQuery {
+        Err(Bad::Drew("wrong".into()))
+    } else {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_device_lost_in_the_check_can_be_tried_again() {
+    let stopped = Bad::Stopped("the device was lost".into());
+    assert!(cpu_failed(stopped).avail().can_retry());
+    assert!(cpu_failed(Bad::Drew("off".into())).avail().is_final());
+    if elsewhere("a_device_lost_in_the_check_can_be_tried_again") {
+        return;
+    }
+    if create(CREATE_LIMIT).is_err() {
+        return eprintln!("skipped: no tracer");
+    }
+    let mut l = Loop::new(Arc::new(Shared::default()), TracerPref::Gpu);
+    l.check = |t| {
+        t.lose_device_for_test();
+        self_check(t)
+    };
+    l.take(Cmd::Run(Run::Trace));
+    l.probe();
+    started(&mut l, |_| matches!(avail::get(), Avail::Refused { .. }));
+    assert!(matches!(avail::get(), Avail::Refused { class: None, .. }), "{:?}", avail::get());
+    assert_eq!(avail::take_notices().len(), 1);
+
+    assert!(avail::claim_retry());
+    l.check = |_| Ok(());
+    l.take(Cmd::Retry);
+    l.probe();
+    started(&mut l, |l| l.tracer.is_some());
+
+    l.failed_check(Bad::Drew("off".into()));
+    assert!(avail::get().is_final(), "a wrong picture stays refused");
+}
+
+fn with_wrong_rays(pref: TracerPref) -> Option<Loop> {
+    match create(CREATE_LIMIT) {
+        Ok(t) if t.path() == TracePath::RayQuery => {}
+        _ => {
+            eprintln!("skipped: no ray queries");
+            return None;
+        }
+    }
+    let mut l = Loop::new(Arc::new(Shared::default()), pref);
+    l.check = only_the_own_bvh;
+    l.take(Cmd::All(vec![
+        Cmd::Size(80, 64),
+        Cmd::Camera(Default::default()),
+        Cmd::Cap(32),
+        Cmd::Mark(1),
+        Cmd::Run(Run::Trace),
+    ]));
+    Some(l)
+}
+
+fn started(l: &mut Loop, done: impl Fn(&Loop) -> bool) {
+    let until = Instant::now() + CREATE_LIMIT;
+    while !done(l) {
+        assert!(Instant::now() < until, "stuck at {:?}", avail::get());
+        l.step_start();
+        if avail::get() == Avail::Ready {
+            l.step();
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn a_card_whose_rays_draw_wrong_traces_with_the_own_bvh() {
+    if elsewhere("a_card_whose_rays_draw_wrong_traces_with_the_own_bvh") {
+        return;
+    }
+    let Some(mut l) = with_wrong_rays(TracerPref::Gpu) else { return };
+    l.probe();
+    started(&mut l, |l| frame(l).is_some_and(|f| f.settled));
+    let t = l.tracer.as_ref().unwrap();
+    assert_eq!((t.path(), t.on_cpu(), l.gpu_fails), (TracePath::Software, false, 0));
+    assert!(avail::take_notices().is_empty(), "nothing failed for the person");
+    assert_eq!(create(CREATE_LIMIT).unwrap().path(), TracePath::Software, "previews follow");
+}
+
+#[test]
+fn a_late_card_whose_rays_draw_wrong_comes_back_behind_the_stand_in() {
+    if elsewhere("a_late_card_whose_rays_draw_wrong_comes_back_behind_the_stand_in") {
+        return;
+    }
+    let Some(mut l) = with_wrong_rays(TracerPref::Auto) else { return };
+    let (card, stand_in) = (create(CREATE_LIMIT).unwrap(), create(CREATE_LIMIT).unwrap());
+    l.made(stand_in, Made::Cpu);
+    l.step();
+    assert!(l.tracer.is_some());
+    l.made(card, Made::Gpu);
+    assert!(l.tracer.is_some() && l.from_cpu, "the stand-in traces on");
+    assert!(!l.start.waiting());
+    started(&mut l, |l| !l.from_cpu && l.tracer.is_some());
+    assert_eq!(l.tracer.as_ref().unwrap().path(), TracePath::Software);
+    assert_eq!((avail::get(), l.use_cpu), (Avail::Ready, false));
+}
+
+fn one_body(etag: &str) -> Cmd {
+    let body = crate::viewport::scene::Body {
+        id: "b1".into(),
+        etag: etag.into(),
+        positions: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        indices: vec![0, 1, 2],
+        ..Default::default()
+    };
+    Cmd::Bodies(vec![Dressed { body: Arc::new(body), ..Default::default() }])
+}
+
+fn picture(id: u64, samples: u32) -> Cmd {
+    let limits = Limits { denoise: Denoise::Off, sample_cap: samples, ..Side::Picture.defaults() };
+    Cmd::Picture(super::super::picture::Request { id, width: 256, height: 256, limits })
+}
+
+#[test]
+fn an_edit_during_a_picture_waits_for_it_and_is_not_shown_as_the_old_scene() {
+    let Some(mut l) = tracing(Denoise::Off) else { return };
+    l.take(picture(7, 1_000_000));
+    l.step();
+    assert!(l.picture.is_some(), "{:?}", l.shared.picture.lock().unwrap().as_ref().map(|p| p.id));
+    l.take(Cmd::All(vec![one_body("e2"), Cmd::Mark(2)]));
+    for _ in 0..10 {
+        l.step();
+        assert!(l.picture.is_some(), "the picture ended too soon to tell");
+        assert_ne!(frame(&l).unwrap().mark, 2, "the old scene under the mark of the new one");
+    }
+    l.take(Cmd::CancelPicture(7));
+    step_until(&mut l, |f| f.mark == 2 && f.samples > 0);
+}
+
+#[test]
+fn an_edit_kept_for_a_picture_that_never_began_is_not_lost() {
+    let Some(mut l) = tracing(Denoise::Off) else { return };
+    l.take(Cmd::All(vec![picture(8, 5000), one_body("e2"), Cmd::Mark(2), Cmd::CancelPicture(8)]));
+    assert!(!l.deferred, "the tracer still holds the scene before the edit");
+    step_until(&mut l, |f| f.mark == 2 && f.samples > 0);
+}
+
+#[test]
+fn a_picture_asked_for_during_another_shows_the_edit_made_meanwhile() {
+    let Some(mut l) = tracing(Denoise::Off) else { return };
+    l.take(picture(9, 5000));
+    l.step();
+    l.take(Cmd::All(vec![one_body("e2"), Cmd::Mark(2), picture(10, 5000)]));
+    l.step();
+    assert!(l.picture.as_ref().is_some_and(|p| p.id == 10) && !l.deferred);
 }

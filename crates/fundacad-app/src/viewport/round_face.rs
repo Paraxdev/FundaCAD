@@ -203,12 +203,12 @@ pub fn delta_for_diameter(r0: f64, diameter: f64) -> f64 {
     diameter / 2.0 - r0
 }
 
-/// The drag that lands the diameter of a full round, or the radius of a partial arc, on `step`.
-pub fn snap_size(r0: f64, delta: f64, step: f64, full: bool) -> f64 {
-    let snap = |v: f64| crate::edgedrag::snap(v, step);
+/// The drag from `from` to `delta` as it is kept, by the diameter of a full round or the radius of a partial arc.
+pub fn follow_size(r0: f64, from: f64, delta: f64, per_px: f64, fine: bool, full: bool) -> f64 {
+    let follow = |k: f64| crate::edgedrag::follow::follow(k * (r0 + delta), k * (r0 + from), k * per_px, fine);
     if full {
-        delta_for_diameter(r0, snap(2.0 * (r0 + delta)))
+        delta_for_diameter(r0, follow(2.0))
     } else {
-        snap(r0 + delta) - r0
+        follow(1.0) - r0
     }
 }

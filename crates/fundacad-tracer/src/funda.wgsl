@@ -31,15 +31,10 @@ fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 // Bit 0 of a surface id marks glass and bit 1 an emitter; ids below 2^23 are the backdrop and the ground.
 fn is_surface(id: f32) -> bool { return id >= 8388608.0; }
 fn id_bits(id: f32) -> u32 { return u32(id) & 3u; }
-fn plain(id: f32) -> bool { return !is_surface(id) || id_bits(id) != 0u; }
 
-// What the colour is divided by: the albedo on an opaque surface, 1 on glass, an emitter and the backdrop.
-fn demod(i: u32) -> vec3f {
-  let id = g2[i].x;
-  let a = g0[i].rgb;
-  if (plain(id) || (a.r + a.g + a.b) / 3.0 <= MIN_ALBEDO) { return vec3f(1.0); }
-  return max(a, vec3f(MIN_ALBEDO));
-}
+// What the colour is divided by. Never by what the first id is: along an outline that is chance, and pixels divided
+// by different things leave black and white dots when they feed each other.
+fn demod(i: u32) -> vec3f { return max(g0[i].rgb, vec3f(MIN_ALBEDO)); }
 
 fn unit(n: vec3f) -> vec3f {
   let l = length(n);
@@ -94,12 +89,7 @@ fn prep(@builtin(global_invocation_id) band: vec3u) {
     }
     v = max(v, spatial * sv / max(k, 1.0));
   }
-  let id = g2[i].x;
-  if (pure(i) && id == ID_BACKDROP) {
-    dst[i] = px(vec4f(c.rgb, 0.0));
-  } else {
-    dst[i] = px(vec4f(irr, v));
-  }
+  dst[i] = px(vec4f(irr, select(v, 0.0, pure(i) && g2[i].x == ID_BACKDROP)));
 }
 
 // A pixel far brighter than the clean pixels of its surface around it, with a noise to match, is a rare bright path

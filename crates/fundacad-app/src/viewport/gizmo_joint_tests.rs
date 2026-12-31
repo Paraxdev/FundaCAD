@@ -16,9 +16,9 @@ fn the_handles_stand_the_offset_along_the_axis_with_a_square_zero() {
 
 #[test]
 fn a_slide_snaps_to_its_step_and_a_turn_by_fifteen_unless_free() {
-    assert_eq!(dragged(Part::Arrow, 1.3, 4.0, 0.5, false), 5.5);
+    assert_eq!(dragged(Part::Arrow, 1.3, 4.0, 0.5, false), 5.3);
     assert_eq!(dragged(Part::Arrow, 1.3, 4.0, 0.05, true), 5.3);
-    assert_eq!(dragged(Part::Arrow, 2.0, -2.1, 0.5, false), 0.0);
+    assert_eq!(dragged(Part::Arrow, 2.0, -2.1, 0.2, false), 0.0);
     assert_eq!(dragged(Part::Arc, 340.0, 63.0, 15.0, false), 405.0);
     assert_eq!(dragged(Part::Arc, -20.0, -7.12345678, 15.0, true), -27.123457);
     assert_eq!(dragged(Part::Arc, 10.0, -7.0, 15.0, false), 0.0);

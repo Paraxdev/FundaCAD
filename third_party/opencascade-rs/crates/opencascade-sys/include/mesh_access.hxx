@@ -11,13 +11,22 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepLib_ToolTriangulatedShape.hxx>
+#include <BRepMesh_Context.hxx>
+#include <BRepMesh_DelabellaMeshAlgoFactory.hxx>
+#include <BRepMesh_FaceDiscret.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepMesh_MeshAlgoFactory.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
+#include <IMeshData_Edge.hxx>
+#include <IMeshData_Face.hxx>
+#include <IMeshData_PCurve.hxx>
 #include <IMeshData_Status.hxx>
+#include <IMeshData_Wire.hxx>
+#include <IMeshTools_MeshAlgo.hxx>
 #include <IMeshTools_Parameters.hxx>
 #include <Message_ProgressRange.hxx>
 #include <Poly_PolygonOnTriangulation.hxx>
@@ -199,6 +208,64 @@ inline double mesh_access_stored_angle(const MeshAccess &m) {
   return most;
 }
 
+// OCCT's default triangulation takes time with the square of the holes in a flat face, Delabella does not. Its answer
+// is kept only when it covers just what the wires enclose, else the default one is made.
+class FcFlatMeshAlgo : public IMeshTools_MeshAlgo {
+public:
+  FcFlatMeshAlgo(const Handle(IMeshTools_MeshAlgo) & usual, const Handle(IMeshTools_MeshAlgo) & quick)
+      : usual(usual), quick(quick) {}
+
+  void Perform(const IMeshData::IFaceHandle &face, const IMeshTools_Parameters &params,
+               const Message_ProgressRange &range) override {
+    if (face->WiresNb() >= MANY && !face->IsSet(IMeshData_Failure)) {
+      quick->Perform(face, params, Message_ProgressRange());
+      if (covers(face)) return;
+      face->UnsetStatus(IMeshData_Failure);
+    }
+    usual->Perform(face, params, range);
+  }
+
+private:
+  // With fewer wires than this neither takes a time worth speaking of.
+  static constexpr int MANY = 8;
+
+  static bool covers(const IMeshData::IFaceHandle &face) {
+    TopLoc_Location at;
+    const Handle(Poly_Triangulation) t = BRep_Tool::Triangulation(face->GetFace(), at);
+    if (face->IsSet(IMeshData_Failure) || t.IsNull() || !t->HasUVNodes()) return false;
+    double inside = 0;
+    for (int w = 0; w < face->WiresNb(); ++w) {
+      const IMeshData::IWireHandle &wire = face->GetWire(w);
+      for (int e = 0; e < wire->EdgesNb(); ++e) {
+        const TopAbs_Orientation way = wire->GetEdgeOrientation(e);
+        const IMeshData::IPCurveHandle &line = wire->GetEdge(e)->GetPCurve(face.get(), way);
+        double swept = 0;
+        for (int i = 1; i < line->ParametersNb(); ++i) swept += line->GetPoint(i - 1).XY() ^ line->GetPoint(i).XY();
+        inside += way == TopAbs_REVERSED ? -swept : swept;
+      }
+    }
+    double covered = 0;
+    for (int i = 1; i <= t->NbTriangles(); ++i) {
+      int a, b, c;
+      t->Triangle(i).Get(a, b, c);
+      const gp_XY o = t->UVNode(a).XY();
+      covered += std::abs((t->UVNode(b).XY() - o) ^ (t->UVNode(c).XY() - o));
+    }
+    return std::abs(covered - std::abs(inside)) <= 1e-7 * covered;
+  }
+
+  Handle(IMeshTools_MeshAlgo) usual, quick;
+};
+
+class FcMeshAlgoFactory : public BRepMesh_MeshAlgoFactory {
+public:
+  Handle(IMeshTools_MeshAlgo) GetAlgo(const GeomAbs_SurfaceType kind, const IMeshTools_Parameters &params) const override {
+    const Handle(IMeshTools_MeshAlgo) usual = BRepMesh_MeshAlgoFactory::GetAlgo(kind, params);
+    if (kind != GeomAbs_Plane) return usual;
+    return new FcFlatMeshAlgo(usual, BRepMesh_DelabellaMeshAlgoFactory().GetAlgo(kind, params));
+  }
+};
+
 inline bool mesh_access_mesh(const MeshAccess &m, double linear, bool relative, double angular, bool parallel,
                              double interior, bool clean_first, const Message_ProgressRange &progress) {
   try {
@@ -216,7 +283,9 @@ inline bool mesh_access_mesh(const MeshAccess &m, double linear, bool relative, 
     BRepMesh_IncrementalMesh mesher;
     mesher.SetShape(m.shape);
     mesher.ChangeParameters() = params;
-    mesher.Perform(progress);
+    const Handle(BRepMesh_Context) context = new BRepMesh_Context(params.MeshAlgo);
+    context->SetFaceDiscret(new BRepMesh_FaceDiscret(new FcMeshAlgoFactory()));
+    mesher.Perform(context, progress);
     if ((mesher.GetStatusFlags() & IMeshData_UserBreak) != 0) {
       // Some faces are meshed and some are not, and the next run would keep the former.
       BRepTools::Clean(m.shape);
@@ -300,9 +369,10 @@ inline bool mesh_access_face_plane_normal(const MeshAccess &m, int32_t face, rus
 // Nodes placed in world space and 0-based triangles as stored. With
 // `with_normals` the surface normals are computed onto the triangulation first
 // and placed like the nodes; they follow the surface, not the face orientation.
+// `uvs` are the texture coordinates of a face without a surface, a scan's.
 inline bool mesh_access_face_triangulation(const MeshAccess &m, int32_t face, bool with_normals,
                                            rust::Vec<double> &nodes, rust::Vec<int32_t> &tris,
-                                           rust::Vec<double> &normals) {
+                                           rust::Vec<double> &normals, rust::Vec<float> &uvs) {
   try {
     const TopoDS_Face &f = m.faces.at(face);
     TopLoc_Location loc;
@@ -345,6 +415,15 @@ inline bool mesh_access_face_triangulation(const MeshAccess &m, int32_t face, bo
           normals.push_back(d.Y());
           normals.push_back(d.Z());
         }
+      }
+    }
+    TopLoc_Location at;
+    if (tri->HasUVNodes() && BRep_Tool::Surface(f, at).IsNull()) {
+      uvs.reserve(2 * n);
+      for (Standard_Integer i = 1; i <= n; ++i) {
+        const gp_Pnt2d p = tri->UVNode(i);
+        uvs.push_back(static_cast<float>(p.X()));
+        uvs.push_back(static_cast<float>(p.Y()));
       }
     }
     return true;

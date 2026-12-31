@@ -254,10 +254,11 @@ impl Viewport {
         let bodies = self.scene.bodies.iter().map(|b| plane_edges::BodyEdges {
             id: &b.source.id,
             lines: &b.lines,
-            mesh: b.source.face_owners.iter().flatten().any(|o| meshes.contains(o)),
+            mesh: b.source.face_owners.iter().flatten().any(|o| meshes.skip_facets(o, b.lines.len())),
         });
         let found = plane_edges::plane_edges(bodies, &e.plane, (self.radius * 2.0) as f64);
         if let Some(e) = self.sketch.as_mut() {
+            e.face_anchors = plane_edges::face_anchors(&found);
             e.plane_edges = found;
             e.edge_hot.clear();
             e.edges_key = Some(key);

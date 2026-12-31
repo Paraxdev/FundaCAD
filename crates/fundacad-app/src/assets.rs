@@ -1,4 +1,4 @@
-//! The app's own assets, served ahead of the kit's: the forge and anvil icon packs and the brand mark.
+//! The app's own assets, served ahead of the kit's: the icons and the brand mark.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -17,7 +17,7 @@ pub struct Assets;
 /// Whether the app ships this file, listed once since every icon asks on every frame.
 pub fn ships(path: &str) -> bool {
     static NAMES: LazyLock<HashSet<String>> = LazyLock::new(|| Own::iter().map(Cow::into_owned).collect());
-    NAMES.contains(path)
+    NAMES.contains(path) || crate::plugins::icons::bytes(path).is_some()
 }
 
 /// The fonts GPUI's SVG renderer asks the asset source for by path, answered with the app's own faces, which the
@@ -31,6 +31,9 @@ impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         if let Some((_, data)) = SVG_FONTS.iter().find(|(p, _)| *p == path) {
             return Ok(Some(Cow::Borrowed(data)));
+        }
+        if let Some(data) = crate::plugins::icons::bytes(path) {
+            return Ok(Some(Cow::Owned(data.to_vec())));
         }
         match Own::get(path) {
             Some(file) => Ok(Some(file.data)),
@@ -51,11 +54,11 @@ mod tests {
 
     #[test]
     fn serves_our_icons_and_the_kits() {
-        assert!(Assets.load("icons/forge/extrude.svg").unwrap().is_some());
+        assert!(Assets.load("icons/app/extrude.svg").unwrap().is_some());
         assert!(Assets.load("brand/fundacad-mark.svg").unwrap().is_some());
-        assert!(!Assets.list("icons/forge/").unwrap().is_empty());
-        assert!(ships("icons/anvil/visible.svg"));
-        assert!(!ships("icons/anvil/extrude.svg"));
+        assert!(!Assets.list("icons/app/").unwrap().is_empty());
+        assert!(ships("icons/app/visible.svg"));
+        assert!(!ships("icons/app/no-such-icon.svg"));
     }
 
     #[test]

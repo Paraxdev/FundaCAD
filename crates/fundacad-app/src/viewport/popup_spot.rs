@@ -42,7 +42,7 @@ pub fn model_point(f: &Value, shown: &[Arc<Body>]) -> Option<(Vec3, [f32; 2])> {
             let n = points.len().max(1) as f32;
             (!points.is_empty()).then(|| (points.iter().sum::<Vec3>() / n, [28., 28.]))
         }
-        "press-pull" | "thread" | "textOnFace" => first("face").map(|p| (p, [CURSOR, CURSOR])),
+        "press-pull" | "thread" | "textOnFace" | "emboss" => first("face").map(|p| (p, [CURSOR, CURSOR])),
         "shell" | "draft" | "offsetFace" | "thicken" => first("faces").map(|p| (p, [CURSOR, CURSOR])),
         "fillet" | "chamfer" => first("edges").map(|p| (p, [CURSOR, CURSOR])),
         // patternTool.ts: below and right of the gizmo, the arrows are the control.
@@ -52,6 +52,10 @@ pub fn model_point(f: &Value, shown: &[Arc<Body>]) -> Option<(Vec3, [f32; 2])> {
             let centre = (Vec3::from(lo) + Vec3::from(hi)) * 0.5;
             let at = gizmo::anchor(kind, f, gizmo::pivot_of(kind, f, centre));
             Some((at, [24. + CURSOR, 84. + CURSOR]))
+        }
+        "patternPath" => {
+            let (lo, hi) = tools::sources_extent(f, shown)?;
+            Some(((Vec3::from(lo) + Vec3::from(hi)) * 0.5, [28., 28.]))
         }
         // moveTool.ts FIELDS_OFFSET_PX, right of the scale cubes so the fields never cover a handle.
         "move" | "duplicate" => {
@@ -117,7 +121,7 @@ pub fn fit_x(anchor: f32, dx: f32, w: f32, left: f32, right: f32) -> f32 {
     if x + w <= right {
         return x;
     }
-    let flipped = anchor - dx - w;
+    let flipped = (anchor - dx - w).min(right - w);
     if flipped >= left {
         flipped
     } else if left + w <= anchor {
@@ -129,9 +133,10 @@ pub fn fit_x(anchor: f32, dx: f32, w: f32, left: f32, right: f32) -> f32 {
 
 /// The tools whose click on the view commits, as FundaCAD 1's "click to commit" and "click to apply", and the clean
 /// click off the handles that ends moveTool.ts, planeOffsetTool.ts and datumPoseTool.ts.
-const CLICK_COMMITS: [&str; 16] = [
+const CLICK_COMMITS: [&str; 18] = [
     "extrude",
     "rib",
+    "pipe",
     "thread",
     "press-pull",
     "shell",
@@ -140,6 +145,7 @@ const CLICK_COMMITS: [&str; 16] = [
     "thicken",
     "patternLinear",
     "patternCircular",
+    "patternPath",
     "split",
     "move",
     "duplicate",
@@ -218,23 +224,35 @@ impl Viewport {
     }
 
     fn popup_anchor(&self) -> Option<(Point<Pixels>, [f32; 2])> {
+        self.popup_root().or_else(|| {
+            let f = tools::feature(self.doc()?, &self.running()?.feature)?;
+            Some((self.to_screen(body_centre(f, &self.shown_bodies())?)?, [CURSOR, CURSOR]))
+        })
+    }
+
+    /// The window point of what the running tool drags or measures from, and how far off it the popup starts.
+    pub(super) fn popup_root(&self) -> Option<(Point<Pixels>, [f32; 2])> {
         let run = self.running()?;
         let f = tools::feature(self.doc()?, &run.feature)?;
         // dimInput.ts position: the blend's popup stands by its handle's root.
         if let Some(h) = self.blend_handle_frame() {
             return Some((self.to_screen(h.anchor)?, [CURSOR, CURSOR]));
         }
-        let rib = f.get("type").and_then(Value::as_str) == Some("rib");
-        let root = || self.gizmo.root(gizmo::Kind::Rib, &run.feature, f).or_else(|| tools::rib::frame(self.doc()?, f));
-        if let Some((o, n)) = rib.then(root).flatten() {
-            let at = o + n * gizmo::along(gizmo::Kind::Rib, f, 0.0) as f32;
+        let wall = gizmo::kind(f).filter(|k| matches!(k, gizmo::Kind::Rib | gizmo::Kind::Pipe));
+        let root = |k| Some((k, self.gizmo.root(k, &run.feature, f).or_else(|| self.normal_frame(k, f))?));
+        if let Some((kind, (o, n))) = wall.and_then(root) {
+            let at = o + n * gizmo::along(kind, f, 0.0) as f32;
             return Some((self.to_screen(at)?, [28., 28.]));
         }
         if let Some(j) = self.joint_frame() {
             return Some((self.to_screen(j.at.as_vec3())?, [72. + CURSOR, CURSOR]));
         }
-        let shown = self.shown_bodies();
-        let (at, offset) = model_point(f, &shown).or_else(|| body_centre(f, &shown).map(|c| (c, [CURSOR, CURSOR])))?;
+        if let Some(m) = &run.moved {
+            let kind = gizmo::Kind::Move;
+            let at = gizmo::anchor(kind, f, gizmo::pivot_of(kind, f, m.centre));
+            return Some((self.to_screen(at)?, [97. + CURSOR, CURSOR]));
+        }
+        let (at, offset) = model_point(f, &self.shown_bodies())?;
         Some((self.to_screen(at)?, offset))
     }
 }

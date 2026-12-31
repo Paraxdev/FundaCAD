@@ -72,14 +72,14 @@ jobs:
         run: |
           cargo fmt --check
           for p in Gears Organic PrintToolbox Printing Screws Texture; do (cd plugins/FundaCAD.$p/geometry-rs && cargo fmt --check) || exit 1; done
-          (cd plugins/FundaCAD.Gears/logic-rs && cargo fmt --check)
+          for p in Gears Printing; do (cd plugins/FundaCAD.$p/logic-rs && cargo fmt --check) || exit 1; done
           rustfmt --edition 2021 --check crates/fundacad-engine/build_identity.rs
 
       # The disk keeping rust-geom does on the self hosted runner, against a fake checkout.
       - name: Warm target dir tests
         run: python3 tests/build/test_warm_target.py
 
-      # The manual's capture tool: its manifests against the pages, its GIF encoder and its retries. It needs
+      # The manual's pictures against the pages and pictures.toml, and the tool that takes them. It needs
       # tomllib, which the runner's Python 3.10 lacks, so this comes last in the job.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

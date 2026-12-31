@@ -1,5 +1,7 @@
 use gpui_wgpu::wgpu::naga;
 
+use crate::viewport::body_buffers::Piece;
+
 fn validated(source: &str) -> naga::Module {
     let module = naga::front::wgsl::parse_str(source).expect("parses");
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
@@ -138,20 +140,19 @@ fn lamp_shadows_bake_and_draw_on_a_real_device() {
         let Ok(adapter) = now(instance.request_adapter(&Default::default())) else { continue };
         let (device, queue) = now(adapter.request_device(&Default::default())).expect("device");
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let uniform = |dynamic| wgpu::BindGroupLayoutEntry {
+        let uniform = wgpu::BindGroupLayoutEntry {
             binding: 0,
             visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: dynamic,
+                has_dynamic_offset: false,
                 min_binding_size: None,
             },
             count: None,
         };
-        let main = device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform(false)] });
-        let body = device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform(true)] });
+        let main =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform] });
+        let body = crate::viewport::renderer::body_layout(&device);
         let format = wgpu::TextureFormat::Bgra8Unorm;
         let depth = wgpu::TextureFormat::Depth24PlusStencil8;
         let float = super::shadow::float_targets(&adapter);
@@ -169,7 +170,7 @@ fn lamp_shadows_bake_and_draw_on_a_real_device() {
                     if i & 2 == 0 { lo.y } else { hi.y },
                     if i & 4 == 0 { lo.z } else { hi.z },
                 ];
-                vertices.push(Vertex { position: p, normal: [0.0, 0.0, 1.0], face: 0 });
+                vertices.push(Vertex { position: p, normal: [0.0, 0.0, 1.0], face: 0, lift: 0.0, uv: [1e30; 2] });
             }
             for q in [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]] {
                 indices.extend([q[0], q[1], q[2], q[0], q[2], q[3]].map(|k| base + k));
@@ -183,7 +184,15 @@ fn lamp_shadows_bake_and_draw_on_a_real_device() {
         let n = vertices.len();
         let mask = init(&vec![0u8; n * 4], wgpu::BufferUsages::VERTEX);
         let selected = init(&vec![0u8; n * 8], wgpu::BufferUsages::VERTEX);
-        let casters = [Caster { vertices: &vb, indices: &ib, first: 0, count: indices.len() as u32, glass: false }];
+        let (shape, order) = (Piece::whole(vb.clone()), Piece::whole(ib.clone()));
+        let casters = [Caster {
+            vertices: &shape,
+            indices: &order,
+            first: 0,
+            count: indices.len() as u32,
+            glass: false,
+            at: glam::Vec3::ZERO,
+        }];
         let mut inside = Light::new(Kind::Point, "p", "p");
         inside.position = [0.0, 0.0, 6.0];
         inside.radius = 1.0;
@@ -204,6 +213,7 @@ fn lamp_shadows_bake_and_draw_on_a_real_device() {
             floor: true,
             bloom: 0.0,
             refraction: Default::default(),
+            rich: true,
         };
         let bounds = Some((glam::Vec3::new(-10.0, -10.0, 0.0), glam::Vec3::new(10.0, 10.0, 12.0)));
         let scene = Scene { lights: &lights, background: [0.0; 4], casters: 1, emitters: &[] };
@@ -215,10 +225,16 @@ fn lamp_shadows_bake_and_draw_on_a_real_device() {
             layout: &main,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: main_buf.as_entire_binding() }],
         });
+        let edge_rows = crate::viewport::edge_rows::EdgeRows::new(&device);
+        let graph_rows = crate::viewport::renderer::graph_rows(&device, 1);
         let body_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &body,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: body_buf.as_entire_binding() }],
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: body_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(edge_rows.view()) },
+                wgpu::BindGroupEntry { binding: 2, resource: graph_rows.as_entire_binding() },
+            ],
         });
         let target = |format, samples| {
             device
@@ -257,8 +273,8 @@ fn lamp_shadows_bake_and_draw_on_a_real_device() {
             });
             pass.set_bind_group(0, &main_group, &[]);
             pass.set_bind_group(1, &body_group, &[0]);
-            let pipeline = studio.bodies(&mut pass);
-            pass.set_pipeline(pipeline);
+            pass.set_bind_group(2, studio.light(), &[]);
+            pass.set_pipeline(studio.bodies());
             pass.set_vertex_buffer(0, vb.slice(..));
             pass.set_vertex_buffer(1, mask.slice(..));
             pass.set_vertex_buffer(2, selected.slice(..));

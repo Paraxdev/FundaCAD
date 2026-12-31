@@ -34,13 +34,18 @@ pub enum Change {
 
 impl Change {
     pub fn apply(&self, doc: &mut Doc) -> Result<(), String> {
-        match self {
-            Self::Rename { from, to } => edit::rename_param(doc, from, to).map(drop),
-            Self::Expr { name, expr } => edit::set_param_expr(doc, name, expr).map(drop),
-            Self::Comment { name, comment } => edit::set_param_comment(doc, name, comment),
-            Self::Add { name, expr, unit } => edit::add_param(doc, name, expr, unit).map(drop),
-            Self::Delete(name) => edit::delete_param(doc, name).map(drop),
-        }
+        let mut trial = doc.clone();
+        let changes = match self {
+            Self::Rename { from, to } => edit::rename_param(&mut trial, from, to),
+            Self::Expr { name, expr } => edit::set_param_expr(&mut trial, name, expr),
+            Self::Comment { name, comment } => return edit::set_param_comment(doc, name, comment),
+            Self::Add { name, expr, unit } => edit::add_param(&mut trial, name, expr, unit),
+            Self::Delete(name) => edit::delete_param(&mut trial, name),
+        }?;
+        crate::inspector::check_bound_angles(doc, &trial)?;
+        crate::sketch::solve::resolve_changed(&mut trial, &changes.sketches)?;
+        *doc = trial;
+        Ok(())
     }
 }
 

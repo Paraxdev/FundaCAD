@@ -1,6 +1,6 @@
 # Plugins
 
-A plugin adds something not everyone needs, such as screws, textures or a link to your printer. All but one are on out of the box.
+A plugin adds something not everyone needs, such as screws, gears or real textures. Extra Parameters comes with FundaCAD, you install the others when you want them.
 
 <!-- shot: prefs-plugins | Plugins page with a switch per plugin -->
 
@@ -12,31 +12,35 @@ A plugin adds something not everyone needs, such as screws, textures or a link t
 | [Surface Texture](texture.md) | Knurling, ribs and other real textures |
 | [Node Bodies](organic.md) | Smooth solids built from sized points |
 | [3D Printing Toolbox](print-toolbox.md) | Holes and edges that print without supports |
+| Technical Drawings | Sheets with views of the part |
+
+## Install one
+
+1. Open Edit, Preferences, Plugins and choose the Get plugins tab.
+2. Find the plugin and press Install.
+3. Read what it can and cannot do, then press Install again.
+
+If you have a `.fplugin` file, drop it on the window, or press Choose a file under Add a plugin. Nothing runs until you install it.
+
+## Turn one off, or remove it
+
+Each plugin on the Installed tab has a switch. Off deletes nothing, a design that uses the plugin still builds and your work comes back when you switch it on again.
+
+Remove deletes the plugin from your computer. Its settings stay in case you install it again, unless you choose Remove and forget settings.
+
+## Change its settings
+
+Click Settings on the plugin's row. Reset to defaults puts back all of that plugin's settings.
+
+## Not in the released versions yet
+
+These work only in a FundaCAD you built from source with the feature `dev-plugins`.
+
+| Plugin | What it is for |
+| --- | --- |
 | [Printer connection](printing.md) | Open a part in your slicer and send jobs |
 | [Game controller](gamepad.md) | Navigate with a gamepad |
 | [3D mouse](spacemouse.md) | Navigate with a 3D mouse |
 | Cloud import link | Import a document from a cloud CAD service by its link, in the File menu |
-| Mouse and keys | Mouse buttons for orbit and pan, a radial menu, your own shortcuts, off by default |
 
-[Reference images](../sketch/reference-image.md) are part of FundaCAD now, under Insert, Reference Image.
-
-## Turn a plugin on or off
-
-Open Edit, Preferences, Plugins. The Installed tab has a switch per plugin. Off deletes nothing, a design that uses the plugin still builds and your work comes back when you switch it on again.
-
-Remove asks first, then deletes the plugin from your computer. Its settings stay unless you tick Remove forgets its settings.
-
-## Change its settings
-
-Click Settings on the plugin's row.
-
-1. The Search plugin settings box finds a setting in any plugin.
-2. The arrow beside a changed setting puts that one back.
-3. Reset to defaults asks first, then puts back all of that plugin's settings.
-
-## Install one
-
-1. On the Get plugins tab, search the list and press Install.
-2. Under Add a plugin, paste a web address and press Read it, or press Choose a file.
-
-Either way FundaCAD first shows what the plugin can and cannot do, and installs it only when you press Install.
+The mouse buttons for orbit and pan are no plugin, they are in [Preferences](../reference/preferences.md) under Navigation. 

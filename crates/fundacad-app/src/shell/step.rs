@@ -34,6 +34,8 @@ pub(super) struct Step {
     lit: Option<Lit>,
     /// The row a tool took last with its `Viewport::tool_run`, where the next bracket goes on from.
     last: Option<(String, u64)>,
+    /// The face whose neighbors are stepped round, and the neighbor lit last.
+    round: Option<(String, String)>,
     /// Whether the keystroke being dispatched was the stepping's. GPUI runs the first capture listener even after an
     /// interceptor stopped the key.
     spent: bool,
@@ -69,6 +71,16 @@ pub(super) fn install(shell: &WeakEntity<Shell>, cx: &mut App) {
         let shell = shell.clone();
         register(cx, id, Label::Command(label), Group::Go, move |window, cx| {
             let _ = shell.update(cx, |s, cx| s.select_step(kind, forward, window, cx));
+        });
+    }
+    let round = [
+        ("neighbor-face", "command.neighborFace", true),
+        ("previous-neighbor-face", "command.previousNeighborFace", false),
+    ];
+    for (id, label, forward) in round {
+        let shell = shell.clone();
+        register(cx, id, Label::Command(label), Group::Go, move |window, cx| {
+            let _ = shell.update(cx, |s, cx| s.step_neighbor(forward, window, cx));
         });
     }
     let shell = shell.clone();
@@ -169,6 +181,9 @@ impl Shell {
         if waits {
             self.step.last = run.map(|run| (lit.row.key.clone(), run));
         }
+        if !add {
+            self.step.round = None;
+        }
         if waits || (plane && !add) {
             self.step_out(cx);
         }
@@ -227,15 +242,7 @@ impl Shell {
         let last = self.step.last.as_ref().map(|(key, _)| key.clone());
         let from = self.step.lit.as_ref().map(|l| l.row.key.clone()).or(last);
         match self.step_row(from, forward, cx) {
-            Some((body, row, words)) => {
-                let pick = self.viewport.read(cx).row_pick(body.as_ref().map(|b| b.id.as_str()), &row);
-                let opened = self.viewport.read(cx).opened();
-                self.step.lit = Some(Lit { row, body, pointer: window.mouse_position(), opened });
-                self.viewport.update(cx, |v, cx| {
-                    v.light(pick, cx);
-                    v.say(words, cx);
-                });
-            }
+            Some((body, row, words)) => self.light_row(body, row, words, window, cx),
             None => {
                 self.step_out(cx);
                 let words = self.no_rows(cx);
@@ -243,6 +250,84 @@ impl Shell {
             }
         }
         true
+    }
+
+    fn light_row(
+        &mut self,
+        body: Option<Arc<Body>>,
+        row: GeomRow,
+        words: String,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.viewport.update(cx, |v, cx| {
+            let pick = v.row_pick(body.as_ref().map(|b| b.id.as_str()), &row);
+            if let Some(Pick::Face { body, face, .. }) = &pick {
+                v.bring_into_view(body, *face, cx);
+            }
+            v.light(pick, cx);
+            v.say(words, cx);
+        });
+        let opened = self.viewport.read(cx).opened();
+        self.step.lit = Some(Lit { row, body, pointer: window.from_area_at(window.mouse_position()), opened });
+    }
+
+    /// Lights the next face round the lit one, else round the one a tool took last, else round the selected one. It
+    /// stays with that face until Enter takes a neighbor or a bracket steps on.
+    fn step_neighbor(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let v = self.viewport.read(cx);
+        if let Some(why) = v.picks_blocked().filter(|_| !v.takes_more()) {
+            return toast(cx, Toast::info(t(why)));
+        }
+        let run = v.tool_run();
+        self.step.last.take_if(|(_, at)| Some(*at) != run);
+        let last = self.step.last.as_ref().map(|(key, _)| key);
+        let stepped = self.step.lit.as_ref().map(|l| &l.row.key).or(last).filter(|k| k.starts_with("f:")).cloned();
+        let round = self.step.round.take().filter(|(_, at)| Some(at) == stepped.as_ref());
+        let picked = || {
+            v.selection().picks.iter().rev().find_map(|p| match p {
+                Pick::Face { body, face, .. } => Some(format!("f:{body}:{face}")),
+                _ => None,
+            })
+        };
+        let (home, at) = match round {
+            Some((home, at)) => (Some(home), Some(at)),
+            None => (stepped.or_else(picked), None),
+        };
+        let bodies = v.shown_bodies();
+        let found = home.as_deref().and_then(|key| {
+            let (id, face) = key.strip_prefix("f:")?.rsplit_once(':')?;
+            let body = bodies.iter().find(|b| b.id == id)?.clone();
+            Some((v.face_neighbors(id, face.parse().ok()?), body))
+        });
+        let Some((faces, body)) = found else {
+            return toast(cx, Toast::info(t("geometry.step.noFace")));
+        };
+        self.items.geo.set_kind(GeomKind::Faces);
+        let filters = self.items.geo.filters();
+        let rows = self.geo_rows(Some(&body));
+        let rows = geo::filter_rows(&rows, &filters);
+        let place = |f: &u32| rows.iter().position(|r| r.index as u32 == *f);
+        let places: Vec<usize> = faces.iter().filter_map(place).collect();
+        let n = places.len();
+        if n == 0 {
+            return toast(cx, Toast::info(t("geometry.step.noNeighbor")));
+        }
+        let next = match at.and_then(|at| places.iter().position(|&i| rows[i].key == at)) {
+            Some(i) => (i + if forward { 1 } else { n - 1 }) % n,
+            None if forward => 0,
+            None => n - 1,
+        };
+        let (i, row) = (places[next], rows[places[next]].clone());
+        self.items.geo.show_row(Some(&body.id), &row.key, i);
+        let words = self.row_words(Some(&body.id), &row, bodies.len(), cx);
+        self.step.round = home.map(|home| (home, row.key.clone()));
+        if !self.on_view(window, cx) {
+            let canvas = self.viewport.update(cx, |v, cx| v.canvas_focus(cx));
+            window.focus(&canvas, cx);
+        }
+        self.light_row(Some(body), row, words, window, cx);
+        cx.notify();
     }
 
     /// Next and Previous Face and Edge, which select where the brackets only light.
@@ -266,6 +351,9 @@ impl Shell {
         };
         self.viewport.update(cx, |v, cx| {
             if let Some(pick) = v.row_pick(body.as_ref().map(|b| b.id.as_str()), &row) {
+                if let Pick::Face { body, face, .. } = &pick {
+                    v.bring_into_view(body, *face, cx);
+                }
                 v.set_selection(vec![pick], cx);
             }
             v.say(words, cx);

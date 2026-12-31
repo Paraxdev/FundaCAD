@@ -9,6 +9,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::{Map, Value};
 
+use super::verdict::tidy_sig;
 use super::StressPanel;
 use crate::i18n::{t as tx, tr};
 use crate::shell::inspect::{action, button, line};
@@ -46,7 +47,7 @@ pub struct Drawn {
     pub legend: (f64, f64),
     pub deform: Option<Deform>,
     pub animate: bool,
-    /// The corner nearest the engine's peak stress, pinned while the colours show.
+    /// The corner nearest where the part gives first, pinned while the colours show.
     pub weak: Option<SurfacePoint>,
     /// Whether the viewport shows it now.
     up: bool,
@@ -63,10 +64,12 @@ pub fn value_range(values: &[f64]) -> (f64, f64) {
     }
 }
 
-/// The legend's end labels, MPa. A minimum under a thousandth of the peak is no colour of its own, so it reads 0.
-pub fn legend_ends((min, max): (f64, f64)) -> [String; 2] {
-    let min = if min.abs() < max.abs() / 1000. { 0. } else { min };
-    [min, max].map(|v| format!("{}", display_round(v) + 0.))
+/// The legend's labels at each quarter, MPa. A minimum under a thousandth of the peak is no colour of its own, so it
+/// reads 0.
+pub fn legend_marks((min, max): (f64, f64)) -> [String; 5] {
+    let low = if min.abs() < max.abs() / 1000. { 0. } else { min };
+    let between = |k: f64| tidy_sig(min + (max - min) * k / 4., 3);
+    [low, between(1.), between(2.), between(3.), max].map(|v| format!("{}", display_round(v) + 0.))
 }
 
 fn numbers(v: Option<&Value>) -> Vec<f64> {
@@ -89,7 +92,8 @@ impl Drawn {
             return Self::default();
         };
         mesh.paint(Colouring::saved());
-        let peak = m.get("maxVonMises").and_then(|p| p.get("at")).map(|a| numbers(Some(a)));
+        let at = |k: &str| m.get(k).and_then(|p| p.get("at")).map(|a| numbers(Some(a)));
+        let peak = at("failure").or_else(|| at("maxVonMises"));
         let weak = peak
             .filter(|a| a.len() == 3)
             .and_then(|a| nearest_vertex(&mesh, [a[0], a[1], a[2]]))
@@ -331,22 +335,34 @@ fn legend(t: &Theme, range: (f64, f64), look: Colouring) -> Div {
         let fill = linear_gradient(90., linear_color_stop(stop(a), 0.), linear_color_stop(stop(b), 1.));
         crate::ui::band_end(div().flex_1().h_full().bg(fill), i, n, R_XS)
     });
-    let [lo, hi] = legend_ends(range);
+    let [marks @ .., hi] = legend_marks(range);
+    let mark = |s: String| text(t, FS_SMALL).child(s);
+    let mut row = div().flex();
+    for (i, m) in marks.into_iter().enumerate() {
+        let last = i == 3;
+        row = row.child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .justify_between()
+                .pl(px(S_1))
+                .border_l_1()
+                .border_color(t.control_edge)
+                .when(last, |d| d.pr(px(S_1)).border_r_1())
+                .child(mark(m))
+                .when(last, |d| d.child(mark(hi.clone()))),
+        );
+    }
     div()
         .flex()
         .flex_col()
         .gap(px(S_1))
+        .child(text(t, FS_SMALL).text_color(t.text_mute).child(format!("{}, MPa", tx("stress.frame.title"))))
         .child(
             div().id("stress-legend").h(px(10.)).flex().rounded(px(R_XS)).squircle().overflow_hidden().children(bands),
         )
-        .child(
-            div()
-                .flex()
-                .justify_between()
-                .child(text(t, FS_SMALL).child(format!("{lo} MPa")))
-                .child(text(t, FS_SMALL).text_color(t.text_mute).child(tx("stress.frame.title")))
-                .child(text(t, FS_SMALL).child(format!("{hi} MPa"))),
-        )
+        .child(row)
 }
 
 fn frac_at(b: Bounds<Pixels>, x: Pixels) -> Option<f32> {

@@ -11,6 +11,8 @@ mod tests;
 
 const PERFORMANCE_KEY: &str = "performanceMode";
 const POTATO_KEY: &str = "potatoMode";
+/// Whether this computer is known to be slow, which makes it Performance until the user picks a mode.
+const SLOW_KEY: &str = "slowComputer";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum RenderMode {
@@ -46,9 +48,30 @@ impl RenderMode {
     }
 }
 
+fn flags() -> [Option<bool>; 2] {
+    [PERFORMANCE_KEY, POTATO_KEY].map(settings::read::<bool>)
+}
+
+/// Whether the user ever picked a mode, Normal included.
+pub fn chosen() -> bool {
+    flags().iter().any(Option::is_some)
+}
+
 pub fn current() -> RenderMode {
-    let flag = |key| settings::read::<bool>(key).unwrap_or(false);
-    RenderMode::from_flags(flag(PERFORMANCE_KEY), flag(POTATO_KEY))
+    match flags() {
+        [None, None] if known_slow() => RenderMode::Performance,
+        [performance, potato] => RenderMode::from_flags(performance.unwrap_or(false), potato.unwrap_or(false)),
+    }
+}
+
+fn known_slow() -> bool {
+    settings::read(SLOW_KEY).unwrap_or(false)
+}
+
+pub fn note_slow(slow: bool) {
+    if slow != known_slow() {
+        settings::write(SLOW_KEY, &slow);
+    }
 }
 
 pub fn set(mode: RenderMode, cx: &mut App) {

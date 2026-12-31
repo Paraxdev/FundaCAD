@@ -191,12 +191,11 @@ pub enum OverlayKind {
     SketchLabels,
     Handles,
     Stress,
-    Section,
     References,
 }
 
 impl OverlayKind {
-    pub const ALL: [OverlayKind; 10] = [
+    pub const ALL: [OverlayKind; 9] = [
         OverlayKind::Edges,
         OverlayKind::Highlight,
         OverlayKind::Grid,
@@ -205,7 +204,6 @@ impl OverlayKind {
         OverlayKind::SketchLabels,
         OverlayKind::Handles,
         OverlayKind::Stress,
-        OverlayKind::Section,
         OverlayKind::References,
     ];
 
@@ -220,7 +218,6 @@ impl OverlayKind {
             OverlayKind::SketchLabels => "sketchLabels",
             OverlayKind::Handles => "handles",
             OverlayKind::Stress => "stress",
-            OverlayKind::Section => "section",
             OverlayKind::References => "references",
         }
     }
@@ -255,9 +252,74 @@ impl Overlays {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StripeDirection {
+    #[default]
+    Horizontal,
+    Vertical,
+    Diagonal,
+}
+
+impl StripeDirection {
+    pub const ALL: [StripeDirection; 3] =
+        [StripeDirection::Horizontal, StripeDirection::Vertical, StripeDirection::Diagonal];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            StripeDirection::Horizontal => "horizontal",
+            StripeDirection::Vertical => "vertical",
+            StripeDirection::Diagonal => "diagonal",
+        }
+    }
+
+    pub fn label(self) -> String {
+        crate::i18n::t(match self {
+            StripeDirection::Horizontal => "viewControls.zebra.horizontal",
+            StripeDirection::Vertical => "viewControls.zebra.vertical",
+            StripeDirection::Diagonal => "viewControls.zebra.diagonal",
+        })
+    }
+}
+
+/// How the zebra stripes run, FundaCAD 1's zebraStripes.ts.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Stripes {
+    pub direction: StripeDirection,
+    pub width: u8,
+}
+
+impl Stripes {
+    pub const MIN_WIDTH: u8 = 1;
+    pub const MAX_WIDTH: u8 = 5;
+
+    /// The shader's `light.y`, 0 being no stripes: tens the direction, ones the width.
+    pub fn uniform(self) -> f32 {
+        let width = self.width.clamp(Self::MIN_WIDTH, Self::MAX_WIDTH);
+        f32::from(self.direction as u8 * 10 + width)
+    }
+}
+
+impl Default for Stripes {
+    fn default() -> Self {
+        Self { direction: StripeDirection::default(), width: 3 }
+    }
+}
+
+/// What the workspace that is not open draws with, FundaCAD 1 keeps the two apart.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Away {
+    view_mode: ViewMode,
+    kept_mode: Option<ViewMode>,
+    overlays: Overlays,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Display {
     pub view_mode: ViewMode,
+    /// The choice the settings keep while Realtime stands in for it.
+    kept_mode: Option<ViewMode>,
     pub matcap: Matcap,
     pub matcap_tint: bool,
     pub overlays: Overlays,
@@ -267,55 +329,129 @@ pub struct Display {
     /// The Sketch Palette's switches, which the Snapping popover shows too.
     pub sketch: Palette,
     pub workspace: Workspace,
+    away: Away,
     pub studio: Studio,
     pub trace: super::trace::TracePrefs,
     /// FundaCAD 1's surface analysis, not saved: zebra stripes, a colour per body and curvature combs on the edges.
     pub zebra: bool,
+    /// Saved, unlike the switch.
+    pub stripes: Stripes,
     pub body_colors: bool,
     pub combs: bool,
 }
 
-const VIEW_MODE_KEY: &str = "viewMode";
+/// The one mode of both workspaces an earlier version kept.
+const OLD_VIEW_MODE_KEY: &str = "viewMode";
 const MATCAP_KEY: &str = "matcapStyle";
 const TINT_KEY: &str = "matcapTint";
-const OVERLAYS_KEY: &str = "overlaysModel";
 const PROJECTION_KEY: &str = "projection";
 const SKETCH_KEY: &str = "sketchPalette";
+const STRIPES_KEY: &str = "zebraStripes";
+
+fn view_mode_key(w: Workspace) -> &'static str {
+    match w {
+        Workspace::Model => "viewModeModel",
+        Workspace::Render => "viewModeRender",
+    }
+}
+
+fn overlays_key(w: Workspace) -> &'static str {
+    match w {
+        Workspace::Model => "overlaysModel",
+        Workspace::Render => "overlaysRender",
+    }
+}
+
+impl Away {
+    /// As saved for `w`. A workspace never saved apart takes the choice both shared.
+    fn load(w: Workspace) -> Self {
+        let mode = settings::read(view_mode_key(w)).or_else(|| settings::read(OLD_VIEW_MODE_KEY));
+        let overlays = settings::read(overlays_key(w)).or_else(|| settings::read(overlays_key(Workspace::Model)));
+        Self { view_mode: mode.unwrap_or_default(), kept_mode: None, overlays: overlays.unwrap_or_default() }
+    }
+
+    fn save(&self, w: Workspace) {
+        settings::write(view_mode_key(w), &self.kept_mode.unwrap_or(self.view_mode));
+        settings::write(overlays_key(w), &self.overlays);
+    }
+}
 
 impl Display {
     pub fn load() -> Self {
+        let Away { view_mode, kept_mode, overlays } = Away::load(Workspace::Model);
         Self {
-            view_mode: settings::read(VIEW_MODE_KEY).unwrap_or_default(),
+            view_mode,
+            kept_mode,
             matcap: settings::read(MATCAP_KEY).unwrap_or_default(),
             matcap_tint: settings::read(TINT_KEY).unwrap_or(true),
-            overlays: settings::read(OVERLAYS_KEY).unwrap_or_default(),
+            overlays,
             xray: false,
             wireframe: false,
             projection: settings::read(PROJECTION_KEY).unwrap_or_default(),
             sketch: settings::read(SKETCH_KEY).unwrap_or_default(),
             workspace: Workspace::Model,
+            away: Away::load(Workspace::Render),
             studio: Studio::load(),
             trace: super::trace::TracePrefs::load(),
             zebra: false,
+            stripes: settings::read(STRIPES_KEY).unwrap_or_default(),
             body_colors: false,
             combs: false,
         }
     }
 
     pub fn save(&self) {
-        settings::write(VIEW_MODE_KEY, &self.view_mode);
+        let open = Away { view_mode: self.view_mode, kept_mode: self.kept_mode, overlays: self.overlays.clone() };
+        open.save(self.workspace);
+        self.away.save(self.workspace.other());
         settings::write(MATCAP_KEY, &self.matcap);
         settings::write(TINT_KEY, &self.matcap_tint);
-        settings::write(OVERLAYS_KEY, &self.overlays);
         settings::write(PROJECTION_KEY, &self.projection);
         settings::write(SKETCH_KEY, &self.sketch);
+        settings::write(STRIPES_KEY, &self.stripes);
         self.studio.save();
         self.trace.save();
+    }
+
+    /// Opens workspace `w`, with the mode and the overlays it was left with.
+    pub fn enter(&mut self, w: Workspace) {
+        if w == self.workspace {
+            return;
+        }
+        self.workspace = w;
+        std::mem::swap(&mut self.view_mode, &mut self.away.view_mode);
+        std::mem::swap(&mut self.kept_mode, &mut self.away.kept_mode);
+        std::mem::swap(&mut self.overlays, &mut self.away.overlays);
+    }
+
+    /// The mode as someone chose it, which the settings then hold.
+    pub fn pick(&mut self, m: ViewMode) {
+        self.view_mode = m;
+        self.kept_mode = None;
+    }
+
+    /// Path traced gives way to Realtime, `for_good` also in the settings.
+    pub(super) fn drop_trace(&mut self, for_good: bool) {
+        self.kept_mode = (!for_good).then_some(self.view_mode);
+        self.view_mode = ViewMode::Realtime;
+        if for_good {
+            self.save();
+        }
     }
 
     /// Whether an overlay draws: its own switch under the master one.
     pub fn shows(&self, k: OverlayKind) -> bool {
         self.overlays.on && self.overlays.kind(k)
+    }
+
+    /// Whether the open sketch's dimensions draw: the palette's switch and the overlay's.
+    pub fn sketch_dimensions(&self) -> bool {
+        self.sketch.dimensions && self.shows(OverlayKind::SketchLabels)
+    }
+
+    /// The constraint badges, which FundaCAD 1 hid with the dimensions.
+    pub fn sketch_marks(&self) -> bool {
+        self.sketch.constraints && self.shows(OverlayKind::SketchLabels)
     }
 }
 
@@ -352,8 +488,12 @@ pub(super) fn set_sketch_flat(on: bool) {
 impl Viewport {
     pub(super) fn load_display() -> Display {
         let mut d = Display::load();
-        if d.view_mode == ViewMode::Pathtraced && super::trace::avail::died_starting() {
-            d.view_mode = ViewMode::Realtime;
+        if [d.view_mode, d.away.view_mode].contains(&ViewMode::Pathtraced) && super::trace::avail::died_starting() {
+            for mode in [&mut d.view_mode, &mut d.away.view_mode] {
+                if *mode == ViewMode::Pathtraced {
+                    *mode = ViewMode::Realtime;
+                }
+            }
             super::trace::avail::note_boot_fallback();
         }
         publish(d.projection);
@@ -373,6 +513,33 @@ impl Viewport {
         self.win.display = d;
         self.apply_sketch_switches();
         cx.notify();
+    }
+
+    /// Takes the display settings as they are stored now, in the workspace that is open.
+    pub fn reload_display(&mut self, cx: &mut Context<Self>) {
+        let mut d = Display::load();
+        d.enter(self.win.display.workspace);
+        self.set_display(d, cx);
+    }
+
+    /// Why the chosen Path traced view stands still, FundaCAD 1's paused states in its order.
+    pub fn trace_paused(&self) -> Option<String> {
+        let d = self.display();
+        if d.view_mode != ViewMode::Pathtraced || ViewMode::Pathtraced.block().is_some() {
+            return None;
+        }
+        let why = if self.clip_plane().is_some() {
+            "section"
+        } else if d.xray {
+            "xray"
+        } else if d.wireframe {
+            "wireframe"
+        } else if self.sketch.is_some() {
+            "sketch"
+        } else {
+            return None;
+        };
+        Some(crate::i18n::tr!("viewControls.mode.paused", why = why))
     }
 
     pub fn filter(&self) -> Filter {

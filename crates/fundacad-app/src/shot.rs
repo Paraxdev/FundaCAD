@@ -14,6 +14,20 @@ pub fn window_size() -> Option<gpui::Size<gpui::Pixels>> {
     Some(gpui::size(gpui::px(side(w)?), gpui::px(side(h)?)))
 }
 
+/// FUNDA_SHOT_INSETS=<top>,<right>,<bottom>,<left>,<keyboard> stands in for a phone's system bars and keyboard. The
+/// size is what the keyboard leaves.
+pub fn insets() -> Option<gpui::WindowInsets> {
+    let v = std::env::var("FUNDA_SHOT_INSETS").ok()?;
+    let n: Vec<gpui::Pixels> = v.split(',').filter_map(|n| n.trim().parse().ok().map(gpui::px)).collect();
+    let [top, right, bottom, left, keyboard] = n[..] else { return None };
+    let zero = gpui::px(0.);
+    Some(gpui::WindowInsets {
+        safe_area: gpui::Edges { top, right, bottom, left },
+        ime: gpui::Edges { top: zero, right: zero, bottom: keyboard, left: zero },
+        ..Default::default()
+    })
+}
+
 /// A shot run opens its window unfocused and behind the others, so it never takes input from the user's work.
 pub fn active() -> bool {
     std::env::var_os("FUNDA_SHOT").is_some()
@@ -110,16 +124,20 @@ pub fn arm(window: AnyWindowHandle, cx: &mut App) {
     .detach();
 }
 
-/// A command id, `menu:<index>`, `toast:<text>`, `ask:<question>`, `key:<keystroke>` such as `key:ctrl-k`,
+/// A command id, `menu:<index>`, `lang:<code>`, `layout:<panel>.<field>=<value>,...`, `toast:<text>`, `ask:<question>`, `key:<keystroke>` such as `key:ctrl-k`,
 /// `click:<x>,<y>` (`,ctrl` or `,shift` to add, `,double` for a double click), `move:<x>,<y>` or `hover:<x>,<y>` in window pixels, `down:`, `drag:`
 /// and `up:` for a held left button, `drag:<x>,<y>,<x2>,<y2>` to sweep with it held (`,hold` keeps it down),
 /// `orbit:<x>,<y>,<x2>,<y2>,<ms>` to sweep with the right button over `ms`, `rclick:<x>,<y>` for a right click, `radial:<x>,<y>[,<hot>]` opens the radial menu there without moving the pointer, `wheel:<x>,<y>,<pixels>`,
+/// `plugin:<id>[,<px down>]` for what a package may use in Preferences, `plugin:<id>,<surface>,<node>` to press a button of its panel,
 /// `refimage:<path>` to insert a reference image on the selected plane or face without the file dialog,
 /// `select:<picks>` or `light:<picks>` as viewport::shot_pick reads them, `shader:<material id>` to open the node
-/// editor on a material, `source:<material id>:<input>,<x>,<y>` for the source picker there, `focus-viewport`, or `wait:<ms>`.
+/// editor on a material, `source:<material id>:<input>,<x>,<y>` for the source picker there, `focus-viewport`,
+/// `camera:<eye x>,<y>,<z>,<target x>,<y>,<z>` (`,<field of view>`), `picture:<scale>,<file.png>` for what Save picture writes, `canvas:b<body>,<x>,<y>` or `canvas:empty,<x>,<y>` for the view's menu with no click, or `wait:<ms>`.
 /// The timed ones (click, sweeps, wait) run in the shot loop, the rest here.
 fn run_step(step: &str, window: &mut gpui::Window, cx: &mut App) {
-    if let Some(i) = step.strip_prefix("menu:").and_then(|i| i.parse().ok()) {
+    if let Some(code) = step.strip_prefix("lang:") {
+        crate::i18n::choose(cx, code);
+    } else if let Some(i) = step.strip_prefix("menu:").and_then(|i| i.parse().ok()) {
         crate::overlay::open_bar(window, cx, i);
     } else if let Some(at) = step.strip_prefix("radial:") {
         let n: Vec<f32> = at.split(',').filter_map(|v| v.trim().parse().ok()).collect();
@@ -129,6 +147,9 @@ fn run_step(step: &str, window: &mut gpui::Window, cx: &mut App) {
             _ => return log::error!("shot: radial:{at} wants x,y or x,y,hot"),
         };
         crate::shell::radial::open_at(gpui::point(gpui::px(x), gpui::px(y)), hot, window, cx);
+    } else if let Some(spec) = step.strip_prefix("layout:") {
+        crate::shell::layout::shot(spec);
+        window.refresh();
     } else if let Some(text) = step.strip_prefix("toast:") {
         let toast = crate::overlay::Toast::info(text.to_string()).with_action("undo", "Undo", |_, _| {});
         crate::overlay::toast(cx, toast);
@@ -162,14 +183,24 @@ fn run_step(step: &str, window: &mut gpui::Window, cx: &mut App) {
         window.dispatch_event(gpui::PlatformInput::Scroll(event), cx);
     } else if step == "focus-viewport" {
         crate::viewport::shot_pick::focus(window, cx);
+    } else if let Some(at) = step.strip_prefix("camera:") {
+        crate::viewport::shot_pick::camera(at, cx);
+    } else if let Some(at) = step.strip_prefix("picture:") {
+        crate::viewport::shot_pick::picture(at, cx);
     } else if let Some(spec) = step.strip_prefix("select:") {
         crate::viewport::shot_pick::run(spec, false, cx);
+    } else if let Some(spec) = step.strip_prefix("canvas:") {
+        crate::viewport::shot_pick::menu(spec, cx);
     } else if let Some(spec) = step.strip_prefix("light:") {
         crate::viewport::shot_pick::run(spec, true, cx);
+    } else if let Some(spec) = step.strip_prefix("plugin:") {
+        crate::plugins::manager::for_shot(spec, window, cx);
     } else if let Some(path) = step.strip_prefix("refimage:") {
         crate::shell::ref_image::insert_path(path.into(), window, cx);
     } else if let Some(id) = step.strip_prefix("shader:") {
         crate::shell::render_dock::shader_editor::open(id.to_string(), cx);
+    } else if let Some(ids) = step.strip_prefix("nodes:") {
+        crate::shell::render_dock::shader_editor::pick_for_shot(ids, cx);
     } else if let Some(spec) = step.strip_prefix("source:") {
         crate::viewport::shot_pick::source(spec, window, cx);
     } else if let Some(question) = step.strip_prefix("ask:") {

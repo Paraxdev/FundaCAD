@@ -236,7 +236,8 @@ fn sweep_takes_the_only_profile_and_path_or_refuses_without_them() {
     assert_eq!(err, Some(t("tool.sweep.needProfile")));
     let one = doc(json!({"features": [slant_path("p1"), rect_sketch("s1", "XY", false)]}));
     let (_, s) = started(tool("sweep").unwrap(), &one, &sel(vec![])).unwrap();
-    assert_eq!(feat(&s), json!({"type": "sweep", "operation": "new", "profile": "s1", "path": "p1"}));
+    let point = crate::sketch::areas::shown(&one, false, None)[1].areas[0].point;
+    assert_eq!(feat(&s), json!({"type": "sweep", "operation": "new", "profile": "s1", "region": point, "path": "p1"}));
     assert_eq!(s.arm(), None);
     let lone = doc(json!({"features": [rect_sketch("s1", "XY", false)]}));
     let err = started(tool("sweep").unwrap(), &lone, &sel(vec![])).err();
@@ -252,7 +253,10 @@ fn sweep_asks_the_profile_in_the_view_then_the_path_when_several_could_be_it() {
     assert_eq!(r.arm, Some(PROFILE));
     assert_eq!(pick_prompt(&s.feature, &PROFILE), Some(t("tool.sweep.pickProfile")));
     r.pick(&mut now, json!({"sketch": "s2", "point": [0.0, 15.5, 7.25]}), None).unwrap();
-    assert_eq!(last(&now), json!({"type": "sweep", "operation": "new", "profile": "s2", "path": null}));
+    assert_eq!(
+        last(&now),
+        json!({"type": "sweep", "operation": "new", "profile": "s2", "region": [0.0, 15.5, 7.25], "path": null})
+    );
     assert_eq!(r.arm, Some(PATH));
     assert_eq!(pick_prompt(&last(&now), &PATH), Some(t("tool.sweep.pickPath")));
     let fid = r.feature.clone();
@@ -261,7 +265,10 @@ fn sweep_asks_the_profile_in_the_view_then_the_path_when_several_could_be_it() {
     let other = Pick::Sketch { feature: "s1".into() };
     assert_eq!(fits(&now, &fid, "path", &other), Ok(()));
     r.pick(&mut now, crate::tools::entry(&other).unwrap(), None).unwrap();
-    assert_eq!(last(&now), json!({"type": "sweep", "operation": "new", "profile": "s2", "path": "s1"}));
+    assert_eq!(
+        last(&now),
+        json!({"type": "sweep", "operation": "new", "profile": "s2", "region": [0.0, 15.5, 7.25], "path": "s1"})
+    );
     assert_eq!((r.arm, r.missing(&now)), (None, None));
     assert_eq!(pick_prompt(&json!({"type": "loft"}), &PROFILE), None);
 }
@@ -283,10 +290,37 @@ fn sweep_refuses_a_profile_with_no_other_sketch_and_keeps_a_picked_path() {
     let d =
         doc(json!({"features": [slant_path("p1"), rect_sketch("s1", "XY", false), rect_sketch("s2", "XZ", false)]}));
     let (_, s) = started(tool("sweep").unwrap(), &d, &sel(vec![area("s2", [13.0, 0.0, 5.0])])).unwrap();
-    assert_eq!(feat(&s), json!({"type": "sweep", "operation": "new", "profile": "s2"}));
+    assert_eq!(feat(&s), json!({"type": "sweep", "operation": "new", "profile": "s2", "region": [13.0, 0.0, 5.0]}));
     let picks = vec![Pick::Sketch { feature: "s1".into() }, Pick::Sketch { feature: "s2".into() }];
     let (_, s) = started(tool("sweep").unwrap(), &d, &sel(picks)).unwrap();
     assert_eq!(feat(&s), json!({"type": "sweep", "operation": "new", "profile": "s1", "path": "s2"}));
+}
+
+#[test]
+fn sweep_keeps_the_chosen_area_when_the_path_changes_and_drops_it_with_the_profile() {
+    let section = json!({"id": "s", "type": "sketch", "plane": "XY", "entities": [
+        {"id": "a", "type": "circle", "x": 13, "y": -3, "radius": 4},
+        {"id": "b", "type": "circle", "x": 25, "y": 8, "radius": 2}
+    ]});
+    let d = doc(json!({"features": [section, slant_path("p1"), slant_path("p2")]}));
+    let shown = crate::sketch::areas::shown(&d, false, None);
+    let [a, b] = shown[0].areas.as_slice() else { panic!("two areas") };
+    let picks = vec![area("s", a.point), Pick::Sketch { feature: "p1".into() }];
+    let (mut r, mut now, _) = run_of(&d, "sweep", picks);
+    let expected = |region, path: &str| json!({"type": "sweep", "operation": "new", "profile": "s", "region": region, "path": path});
+    assert_eq!(last(&now), expected(a.point, "p1"));
+    r.set_arm(&mut now, Some(PATH));
+    r.clear(&mut now).unwrap();
+    assert_eq!(last(&now), json!({"type":"sweep", "operation":"new", "profile":"s", "region":a.point}));
+    r.pick(&mut now, json!("p2"), None).unwrap();
+    assert_eq!(last(&now), expected(a.point, "p2"));
+    r.set_arm(&mut now, Some(PROFILE));
+    r.pick(&mut now, crate::tools::entry(&area("s", b.point)).unwrap(), None).unwrap();
+    assert_eq!(last(&now), expected(b.point, "p2"));
+    r.set_arm(&mut now, Some(PROFILE));
+    r.clear(&mut now).unwrap();
+    assert_eq!(last(&now), json!({"type":"sweep", "operation":"new", "path":"p2"}));
+    assert!(r.missing(&now).is_some());
 }
 
 #[test]
@@ -494,4 +528,72 @@ fn an_edited_or_first_extrude_keeps_its_operation() {
     assert_eq!(SignedOp::for_run(&doc(json!({"features": []})), &first, "e1"), None);
     let edited = doc(json!({"features": [{"id": "e1", "type": "extrude", "distance": 5, "operation": "join"}]}));
     assert_eq!(SignedOp::for_run(&edited, &edited, "e1"), None);
+}
+
+#[test]
+fn emboss_takes_a_whole_sketch_or_the_selected_areas_and_follows_the_face_pick() {
+    let d = doc(json!({"features": [{"id": "b1", "type": "box"}, rect_sketch("s1", "XZ", false)]}));
+    let sketch = Pick::Sketch { feature: "s1".into() };
+    let (_, whole) = started(tool("emboss").unwrap(), &d, &sel(vec![sketch])).unwrap();
+    assert_eq!(whole.arm().map(|t| t.field), Some("face"));
+    assert_eq!(
+        feat(&whole),
+        json!({"type": "emboss", "sketch": "s1", "operation": "join", "depth": 1,
+        "scale": 1, "angle": 0, "flip": false})
+    );
+
+    let target = face([3.125, -2.25, 4.5]);
+    let first = area("s1", [15.0, 0.0, 7.0]);
+    let (_, picked) = started(tool("emboss").unwrap(), &d, &sel(vec![first.clone(), target.clone()])).unwrap();
+    assert_eq!(picked.arm(), None);
+    assert_eq!(
+        feat(&picked),
+        json!({"type": "emboss", "sketch": "s1", "operation": "join", "depth": 1,
+        "scale": 1, "angle": 0, "flip": false, "regions": [[15.0, 0.0, 7.0]], "point": [3.125, -2.25, 4.5],
+        "face": {"kind": "face", "by": "nearest", "body": "body2", "point": [3.125, -2.25, 4.5]}})
+    );
+
+    let (mut run, mut now, start) = run_of(&d, "emboss", vec![]);
+    assert_eq!(start.arm(), Some(EMBOSS_PROFILE));
+    run.pick(&mut now, crate::tools::entry(&first).unwrap(), None).unwrap();
+    assert_eq!(run.arm.map(|a| a.field), Some("face"));
+    run.pick(&mut now, crate::tools::entry(&target).unwrap(), None).unwrap();
+    after_pick(&mut now, &run.feature, "face", &target);
+    assert_eq!((run.arm, last(&now)), (None, feat(&picked)));
+    assert_eq!(run.finish(&mut now, true).unwrap().unwrap().0, d);
+    assert!(!crate::items::sketch_visible(&now, "s1"));
+    assert_eq!(reopen(&last(&now)), Some(("tool.emboss", start.need, None)));
+    assert!(crate::items::sketch_visible(&d, "s1"));
+}
+
+#[test]
+fn emboss_needs_a_closed_area_and_refuses_an_open_sketch_before_the_face_pick() {
+    let d = doc(json!({"features": [path_sketch("open")]}));
+    for picks in [vec![], vec![Pick::Sketch { feature: "open".into() }]] {
+        assert_eq!(started(tool("emboss").unwrap(), &d, &sel(picks)).unwrap_err(), t("tool.emboss.needProfile"));
+    }
+}
+
+#[test]
+fn emboss_repicking_another_body_replaces_both_old_anchor_overrides() {
+    let mut d = doc(json!({"features": [
+        rect_sketch("s1", "XY", false),
+        {"id":"mark","type":"emboss","sketch":"s1","depth":"=depth","scale":0.5,"angle":30,
+         "body":"body1","at":[0.5,0.5],"operation":"cut",
+         "face":{"kind":"face","by":"nearest","body":"body1","point":[0,0,1]}}
+    ]}));
+    let (_, need, _) = reopen(&last(&d)).unwrap();
+    let mut run = Run::new(d.clone(), "Emboss".into(), "Move".into(), "mark".into(), need);
+    run.set_arm(&mut d, Some(Target { field: "face", kind: PickKind::Face, many: false }));
+    let target = face([4.5, 6., 10.]);
+    run.pick(&mut d, crate::tools::entry(&target).unwrap(), None).unwrap();
+    after_pick(&mut d, "mark", "face", &target);
+    let mark = last(&d);
+    assert_eq!(mark["face"]["body"], "body2");
+    assert_eq!(mark["point"], json!([4.5, 6.0, 10.0]));
+    assert!(mark.get("body").is_none() && mark.get("at").is_none());
+    assert_eq!(mark["depth"], "=depth");
+    assert_eq!(mark["scale"], 0.5);
+    assert_eq!(mark["angle"], 30);
+    assert_eq!(mark["operation"], "cut");
 }

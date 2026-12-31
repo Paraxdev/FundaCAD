@@ -29,7 +29,7 @@ fn a_painted_body_keeps_its_materials_finish_and_a_slot_alone_wears_the_plain_on
     assert_eq!(shown(Some(&d), &worn, "e"), None);
     let rows = material::per_body(Some(&d), ["c", "b", "e"].into_iter());
     assert_eq!(
-        rows.iter().map(|f| f.map(|f| f.base_color)).collect::<Vec<_>>(),
+        rows.iter().map(|f| f.as_ref().map(|f| f.base_color)).collect::<Vec<_>>(),
         [Some(0x202020), Some(0xe8e8e8), None]
     );
 }

@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::{plane_def, round, selectors, spot};
 use crate::selection::{Pick, PickKind, Selection};
-use crate::tools::{bodies, Doc, Start, Target};
+use crate::tools::{bodies, sketch_move, Doc, Start, Target};
 
 const FACES: Target = Target { field: "faces", kind: PickKind::Face, many: true };
 const WORLD: [&str; 3] = ["XY", "XZ", "YZ"];
@@ -53,27 +53,30 @@ pub fn draft(_: &Doc, s: &Selection) -> Result<Start, String> {
 }
 
 /// `f` bound to the body its faces share, since the engine takes the active body when none is named.
-fn on_one_body(mut f: Value, s: &Selection) -> Value {
+fn on_one_body(mut f: Value, s: &Selection) -> Result<Start, String> {
     let faces = s.of(PickKind::Face);
-    if let Some(body) = faces.first().and_then(|p| p.body()).filter(|b| faces.iter().all(|p| p.body() == Some(*b))) {
+    if let Some(body) = faces.first().and_then(|p| p.body()) {
+        if faces.iter().any(|p| p.body() != Some(body)) {
+            return Err(crate::i18n::t("tool.offsetFace.oneBody"));
+        }
         f["body"] = json!(body);
     }
-    f
+    start(f, vec![FACES])
 }
 
 pub fn offset_face(_: &Doc, s: &Selection) -> Result<Start, String> {
     let f = json!({"type": "offsetFace", "faces": selectors(s, PickKind::Face), "distance": 1});
-    start(on_one_body(f, s), vec![FACES])
+    on_one_body(f, s)
 }
 
 /// faceOffsetTool.ts in thicken mode: the faces grown into a solid of their own, joined to the body.
 pub fn thicken(_: &Doc, s: &Selection) -> Result<Start, String> {
     let f = json!({"type": "thicken", "faces": selectors(s, PickKind::Face), "thickness": 1, "operation": "join"});
-    start(on_one_body(f, s), vec![FACES])
+    on_one_body(f, s)
 }
 
-/// The first plane picked cuts: a flat face as its plane, a world plane by name, a datum plane by id, else XY. The
-/// bodies it reaches are split, the active body when none is picked.
+/// The first plane picked cuts: a flat face as its plane, a world plane by name, a datum plane by id, else a sketch
+/// along its lines, else XY. The bodies it reaches are split, the active body when none is picked.
 pub fn split(_: &Doc, s: &Selection) -> Result<Start, String> {
     let mut f = json!({"type": "split", "plane": "XY", "keep": "both", "groupSides": true});
     let cut = s.picks.iter().find(|p| matches!(p, Pick::Face { .. } | Pick::Plane { .. }));
@@ -84,7 +87,13 @@ pub fn split(_: &Doc, s: &Selection) -> Result<Start, String> {
             f.as_object_mut().expect("an object").remove("plane");
             f["planeId"] = json!(id);
         }
-        _ => {}
+        _ => {
+            let sketch = s.picks.iter().find(|p| matches!(p, Pick::Sketch { .. } | Pick::Area { .. }));
+            if let Some(cutter) = sketch.and_then(crate::tools::cutters::entry) {
+                f.as_object_mut().expect("an object").remove("plane");
+                f["cutters"] = json!([cutter]);
+            }
+        }
     }
     start(with_bodies(f, bodies(s)), Vec::new())
 }
@@ -150,8 +159,21 @@ pub fn mirror(_: &Doc, s: &Selection) -> Result<Start, String> {
     start(with_bodies(json!({"type": "mirror", "plane": plane}), ids), vec![place::MIRROR_BODIES])
 }
 
-pub fn move_bodies(_: &Doc, s: &Selection) -> Result<Start, String> {
-    start(with_bodies(json!({"type": "move"}), bodies(s)), Vec::new())
+/// The selected sketches move whole, with what is built on them.
+pub fn move_bodies(doc: &Doc, s: &Selection) -> Result<Start, String> {
+    let mut sketches: Vec<String> = Vec::new();
+    for p in &s.picks {
+        if let Pick::Sketch { feature: id } | Pick::Area { sketch: id, .. } = p {
+            if !sketches.contains(id) {
+                sketches.push(id.clone());
+            }
+        }
+    }
+    let mut f = with_bodies(json!({"type": "move"}), sketch_move::not_built_on(doc, &sketches, bodies(s)));
+    if !sketches.is_empty() {
+        f[sketch_move::SKETCHES] = json!(sketches);
+    }
+    start(f, Vec::new())
 }
 
 /// The selected bodies, or the only one there is (`fit`), else a click picks them.

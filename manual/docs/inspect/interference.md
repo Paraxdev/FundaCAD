@@ -2,13 +2,11 @@
 
 Interference finds bodies that overlap, which you want to know before you print an assembly. It needs at least two bodies.
 
-![Interference panel with one clash row, Box and Cylinder with the volume of their overlap, drawn in red in the view](../img/interference-list.png)
+![The Interference card with one clash, the Base and the Peg and the volume they share](../img/interference-clash.png)
 
 1. Under Inspect, open Analyze and pick Interference.
-2. Each row is a button that names a pair of bodies, such as Box and Lid, with the volume of their overlap. The overlap is drawn in red in the view.
-3. Hover a row, or Tab to it, to light that pair in the view. Move away and the lit pair goes back to the one you kept.
-4. Click a row, or press Enter, to keep that pair lit. Press it again to clear it.
-5. When a check ends, a screen reader says how many clashes it found, and how many close pairs and unchecked bodies. A check that fails is read out at once.
+2. Each row names a pair of bodies, such as Box and Lid, with the volume of their overlap. The overlap is drawn in red in the view.
+3. Click a row to select that pair in the view. Click it again to clear it.
 
 An overlap inside a part is hidden, so press X to see through the parts.
 

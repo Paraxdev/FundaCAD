@@ -69,7 +69,7 @@ impl Clocks {
             .and_then(Value::as_str)
             .and_then(|p| std::fs::metadata(p).ok())
             .map_or(0.0, |m| m.len() as f64 / (1024.0 * 1024.0));
-        Duration::from_secs_f64(90f64.max(60.0 + 1.5 * mib))
+        self.stall.max(Duration::from_secs_f64(90f64.max(60.0 + 1.5 * mib)))
     }
 }
 

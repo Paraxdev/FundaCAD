@@ -9,7 +9,7 @@ use std::rc::Rc;
 use fundacad_client::Doc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 
 use super::manager::switch;
 use super::Native;
@@ -18,7 +18,7 @@ use crate::i18n::{self, tr};
 use crate::theme::{
     ActiveTheme as _, Theme, FS_BODY, FS_MICRO, FS_SMALL, R_MD, R_PILL, S_1, S_2, S_3, S_4, W_SEMIBOLD,
 };
-use crate::ui::{icon_button, solid_card, text};
+use crate::ui::{compact, icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use model::{Control, Row};
 
@@ -28,6 +28,7 @@ pub const NATIVE: Native = Native {
     manifest: include_str!("../../../../../plugins/FundaCAD.ExtraParameters/manifest.json"),
     install,
     settings: None,
+    reset: None,
 };
 
 pub struct Tune {
@@ -362,7 +363,7 @@ fn face(
     let el = text(t, FS_MICRO)
         .id(id.clone())
         .px(px(S_2))
-        .h(px(20.))
+        .h(px(compact::press(20.)))
         .flex()
         .items_center()
         .rounded(px(R_MD))
@@ -515,8 +516,8 @@ impl Render for Tune {
                         .flex()
                         .gap(px(S_2))
                         .mt(px(S_1))
-                        .child(Input::new(&self.check_expr).text_size(px(FS_SMALL)).flex_1())
-                        .child(Input::new(&self.check_message).text_size(px(FS_SMALL)).flex_1())
+                        .child(crate::ui::field::boxed(t, &self.check_expr).text_size(px(FS_SMALL)).flex_1())
+                        .child(crate::ui::field::boxed(t, &self.check_message).text_size(px(FS_SMALL)).flex_1())
                         .child(
                             action(t, "check-add", "plus", &i18n::t("extraParams.check.add"))
                                 .on_click(cx.listener(|this, _, w, cx| this.add_check(w, cx))),
@@ -571,16 +572,15 @@ impl Render for Tune {
                 )),
             ));
         }
-        div()
-            .absolute()
-            .top(px(56.))
-            .bottom(px(56.))
-            .left(px(470.))
-            .w(px(420.))
-            .flex()
-            .flex_col()
+        let place = match crate::ui::compact::on() {
+            true => crate::shell::sheets::stand(div()),
+            false => div().absolute().top(px(56.)).bottom(px(56.)).left(px(470.)).w(px(420.)).flex().flex_col(),
+        };
+        place
             .child(
                 solid_card(t)
+                    .debug_selector(|| "tune-panel".into())
+                    .bg(t.float_bg_solid.opaque())
                     .max_h_full()
                     .min_h_0()
                     .p(px(S_4))

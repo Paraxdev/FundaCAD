@@ -4,7 +4,7 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::{doc, Answer, Client, Refused};
+use crate::{doc, Answer, Asks, Refused};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InsertMode {
@@ -127,7 +127,7 @@ impl InsertError {
 /// checked between the two requests, the engine only cancels one in flight. The caller deletes `temp_path`, a
 /// different path the engine wrote to is deleted here.
 pub fn bake(
-    client: &Client,
+    engine: &Asks<'_>,
     source: &Source<'_>,
     temp_path: &str,
     stop: impl Fn() -> bool,
@@ -140,12 +140,12 @@ pub fn bake(
     req.insert("document".into(), Value::Object(doc));
     req.insert("format".into(), json!("step"));
     req.insert("path".into(), json!(temp_path));
-    let exported = client.request("export", req).map_err(InsertError::Build)?;
+    let exported = engine.request("export", req).map_err(InsertError::Build)?;
     let written = exported.get("path").and_then(Value::as_str).unwrap_or(temp_path);
     let read: Answer = if stop() {
         Err(Refused { message: "cancelled".into(), cancelled: true })
     } else {
-        client.request("import", super::import::import_fields(written, "step", None))
+        engine.request("import", super::import::import_fields(written, "step", None))
     };
     if written != temp_path {
         let _ = std::fs::remove_file(written);

@@ -7,23 +7,30 @@ pub mod areas;
 pub mod arrange;
 pub mod body_drag;
 pub mod curves;
+pub mod dim_expr;
 pub mod dim_fields;
 pub mod dim_flow;
 pub mod dim_seed;
 pub mod dims;
+pub mod divide;
 pub mod draw;
 pub mod escape;
 pub mod fill;
 pub mod glyphs;
 pub mod graze;
 pub mod grid;
+pub mod half;
 pub mod heads;
+pub mod hold;
+pub mod infer_along;
 pub mod infer_line;
 pub mod key_cursor;
 pub mod links;
+pub mod lists;
 pub mod loose;
 pub mod menu;
 pub mod modify;
+pub mod oval;
 pub mod pairs;
 pub mod palette;
 pub mod pattern;
@@ -32,6 +39,7 @@ pub mod place;
 pub mod plane;
 pub mod plane_edges;
 pub mod point_entry;
+pub mod point_refs;
 pub mod poles;
 pub mod project;
 pub mod regions;
@@ -73,6 +81,7 @@ pub enum Tool {
     Rectangle3,
     Circle2,
     Circle3,
+    Ellipse,
     Dimension,
     /// A constraint pick tool, by its .funda type.
     Constrain(&'static str),
@@ -111,6 +120,7 @@ impl Tool {
             Tool::Rectangle3 => "rectangle3",
             Tool::Circle2 => "circle2",
             Tool::Circle3 => "circle3",
+            Tool::Ellipse => "ellipse",
             Tool::Dimension => "dimension",
             Tool::Constrain(kind) => kind,
             Tool::Trim => "trim",
@@ -144,6 +154,27 @@ impl Tool {
         }
     }
 
+    /// The tools whose clicks are points of a new shape.
+    pub fn draws(self) -> bool {
+        matches!(
+            self,
+            Tool::Line
+                | Tool::Rectangle
+                | Tool::Circle
+                | Tool::Arc
+                | Tool::Polygon
+                | Tool::Spline
+                | Tool::Bspline
+                | Tool::Point
+                | Tool::Slot
+                | Tool::CenterRectangle
+                | Tool::Rectangle3
+                | Tool::Circle2
+                | Tool::Circle3
+                | Tool::Ellipse
+        )
+    }
+
     /// The modify tools, which pick whole shapes.
     pub fn modifies(self) -> bool {
         matches!(
@@ -164,7 +195,12 @@ impl Tool {
 
     /// FundaCAD 1's prompt for what the tool wants next, actionTables.ts SKETCH_PROMPTS.
     pub fn prompt(self) -> String {
-        crate::i18n::t(&format!("sketch.hint.{}", self.hint()))
+        let hint = self.hint();
+        let group = match self {
+            Tool::Select | Tool::Line | Tool::Rectangle | Tool::Circle if crate::ui::touch_prompt() => "sketch.touch",
+            _ => "sketch.hint",
+        };
+        crate::i18n::t(&format!("{group}.{hint}"))
     }
 
     pub fn label(self) -> String {
@@ -183,6 +219,7 @@ impl Tool {
             Tool::Rectangle3 => "tool.rectangle3",
             Tool::Circle2 => "tool.circle2",
             Tool::Circle3 => "tool.circle3",
+            Tool::Ellipse => "tool.ellipse",
             Tool::Dimension => "tool.dimension",
             Tool::Constrain(kind) => return crate::i18n::t(&format!("tool.{kind}")),
             Tool::Pattern(kind) => pattern::label_key(kind),
@@ -222,7 +259,14 @@ pub struct Drag {
     pub anchors: Vec<snap::Cand>,
     /// The shape held by its body, None for a point.
     pub body: Option<body_drag::Body>,
+    /// The ellipse held by an end of an axis, and which end.
+    pub axis: Option<(String, usize)>,
+    /// The press as a Select click, `(at, tolerance, Shift)`, until the pointer travels.
+    pub tap: Option<(DVec2, f64, bool)>,
 }
+
+/// How far in px a press on a point travels before it drags it.
+const DRAG_PX: f64 = 3.0;
 
 pub struct Editor {
     pub feature: String,
@@ -241,6 +285,10 @@ pub struct Editor {
     pub solved: Solved,
     /// The selected shapes, a rectangle side as `rect~k`.
     pub selected: Vec<String>,
+    /// The selected points of shapes, and the origin.
+    pub sel_points: Vec<point_refs::PointRef>,
+    /// How much further than a pointer's a pick of a point reaches.
+    pub reach: f64,
     pub drag: Option<Drag>,
     pub label_drag: Option<place::LabelDrag>,
     pub polygon_sides: u32,
@@ -257,8 +305,8 @@ pub struct Editor {
     /// The field the view is to open, taken by it.
     pub dim_ask: Option<dim_flow::DimAsk>,
     pub dim_fresh: Option<dim_flow::DimFresh>,
-    /// The point picks of Coincident, Midpoint and Symmetric so far, as (shape, point index).
-    pub points: Vec<(String, i64)>,
+    /// The point picks of the constraint tools and Dimension so far.
+    pub points: Vec<point_refs::PointRef>,
     /// The number a modify tool is waiting for, as typed so far.
     pub entry: Option<String>,
     /// The X and Y box of a draw tool, opened by keys.
@@ -270,6 +318,13 @@ pub struct Editor {
     pub key_walk: key_cursor::KeyWalk,
     // A typed point is placed where it reads, a line from it is not squared to an axis.
     exact: bool,
+    /// Ctrl is held, points land where the pointer is.
+    pub free: bool,
+    /// Where the pointer last was, before any snapping.
+    raw: DVec2,
+    along: Option<infer_along::Along>,
+    /// The origin, once a click of the shape in flight snapped to it.
+    pin: Option<DVec2>,
     pub offset: Option<tools::OffsetPick>,
     /// FundaCAD 1's Chain Selection, on by default: Offset takes the whole connected chain of lines and arcs.
     pub offset_chain: bool,
@@ -293,6 +348,7 @@ pub struct Editor {
     pub pole: Option<(String, usize)>,
     /// The model edges lying in the sketch plane, the host face's outline, set by the view from its scene.
     pub plane_edges: Vec<plane_edges::PlaneEdge>,
+    pub face_anchors: Vec<snap::Cand>,
     /// The plane edges an Offset click would take, lit under the cursor.
     pub edge_hot: Vec<usize>,
     /// Plane edges an Offset click took, waiting for the view to project them.
@@ -303,6 +359,7 @@ pub struct Editor {
     pub edges_key: Option<plane_edges::EdgesKey>,
     /// The areas with what they were found from, since the view asks for them every frame.
     arrangement: Mutex<Option<(RegionKey, Arc<regions::Arrangement>)>>,
+    loose: Mutex<Option<loose::Found>>,
 }
 
 /// What a sketch's areas follow from.
@@ -375,11 +432,28 @@ pub fn write_patterns(doc: &mut Map<String, Value>, id: &str, patterns: &[Value]
 /// Writes a sketch's entities and constraints into its feature.
 pub fn write(doc: &mut Map<String, Value>, id: &str, entities: &[Value], constraints: &[Value]) -> Result<(), String> {
     let f = feature_mut(doc, id).ok_or("the sketch is gone")?;
-    f.insert("entities".into(), Value::Array(entities.to_vec()));
-    if constraints.is_empty() {
-        f.remove("constraints");
+    let old_entities = f.insert("entities".into(), Value::Array(entities.to_vec()));
+    let old_constraints = if constraints.is_empty() {
+        f.remove("constraints")
     } else {
-        f.insert("constraints".into(), Value::Array(constraints.to_vec()));
+        f.insert("constraints".into(), Value::Array(constraints.to_vec()))
+    };
+
+    // The next dimension or shape can reuse a deleted id. Keep its parameter for other expressions,
+    // but detach the target only if this edit removed it from this sketch.
+    let Some(defs) = doc.get_mut("paramDefs").and_then(Value::as_object_mut) else { return Ok(()) };
+    for def in defs.values_mut().filter_map(Value::as_object_mut) {
+        let Some(target) = def.get("target").filter(|t| t["sketch"] == id) else { continue };
+        let (old, new, key) = match target["kind"].as_str() {
+            Some("constraint") => (&old_constraints, constraints, "constraint"),
+            Some("entity") => (&old_entities, entities, "entity"),
+            _ => continue,
+        };
+        let Some(item) = target[key].as_str() else { continue };
+        let has = |list: &[Value]| list.iter().any(|e| e["id"] == item);
+        if !has(new) && old.as_ref().and_then(Value::as_array).is_some_and(|list| has(list)) {
+            def.remove("target");
+        }
     }
     Ok(())
 }
@@ -388,20 +462,19 @@ fn ids(vals: &[Value]) -> Vec<&str> {
     vals.iter().filter_map(|v| v.get("id").and_then(Value::as_str)).collect()
 }
 
-/// A new sketch feature on `plane` (a named plane or a plane def), appended to the document. Its id. A `face`
+/// A new sketch feature on `plane` (a named plane or a plane def), at the rollback marker. Its id. A `face`
 /// selector and `at` point in a plane def move onto the feature, so the sketch follows that face as in FC1.
 pub fn add_sketch(doc: &mut Map<String, Value>, mut plane: Value) -> Result<String, String> {
     let follow: Vec<(&str, Value)> =
         ["face", "at"].into_iter().filter_map(|k| Some((k, plane.as_object_mut()?.remove(k)?))).collect();
+    let id = fresh_id("sketch", &crate::tools::taken_ids(doc));
     let fs = doc.entry("features").or_insert_with(|| json!([])).as_array_mut().ok_or("features is not a list")?;
-    let taken: Vec<&str> = ids(fs);
-    let id = fresh_id("sketch", &taken);
     let n = fs.iter().filter(|f| f.get("type").and_then(Value::as_str) == Some("sketch")).count() + 1;
     let mut f = json!({"id": id, "type": "sketch", "name": format!("Sketch {n}"), "plane": plane, "entities": []});
     for (k, v) in follow {
         f[k] = v;
     }
-    fs.push(f);
+    crate::tools::insert(doc, f)?;
     Ok(id)
 }
 
@@ -462,6 +535,8 @@ impl Editor {
             cursor: None,
             solved: Solved::default(),
             selected: Vec::new(),
+            sel_points: Vec::new(),
+            reach: 1.0,
             drag: None,
             polygon_sides: 6,
             tangent_arc: false,
@@ -478,6 +553,10 @@ impl Editor {
             last_point: None,
             key_walk: Default::default(),
             exact: false,
+            free: false,
+            raw: DVec2::ZERO,
+            along: None,
+            pin: None,
             offset: None,
             offset_chain: true,
             dim_round: None,
@@ -492,11 +571,13 @@ impl Editor {
             texts: Default::default(),
             pole: None,
             plane_edges: Vec::new(),
+            face_anchors: Vec::new(),
             edge_hot: Vec::new(),
             edge_ask: None,
             edge_wait: None,
             edges_key: None,
             arrangement: Mutex::new(None),
+            loose: Mutex::new(None),
         };
         e.resolve(false);
         Some(e)
@@ -530,6 +611,7 @@ impl Editor {
             let ids: Vec<&str> = self.entities.iter().filter_map(|e| e.get("id").and_then(Value::as_str)).collect();
             self.selected.retain(|s| ids.contains(&selection::base(s)));
             self.resolve(false);
+            self.drop_lost_points();
             self.history_moved();
         }
         true
@@ -643,6 +725,7 @@ impl Editor {
             .filter(|(id, _)| !cons.contains(id))
             .map(|(_, p)| p)
             .collect();
+        let open = loose::unmet_ends(&self.solved.entities, &entities, &cons, &polygons);
         let mut out = regions::regions(&entities, &cons);
         out.extend(polygons.iter().cloned());
         let mut groups: Vec<arrange::Group> = regions::curves(&entities, &cons)
@@ -653,14 +736,14 @@ impl Editor {
             p.extend(p.first().copied());
             arrange::Group::of(&p)
         }));
-        if arrange::crossing(&groups) {
+        if !arrange::dense(&groups) && arrange::crossing(&groups) {
             let cells = arrange::trace(&arrange::planarize(&groups));
             // Fewer cells than closed outlines means the walk lost one, keep the outlines then.
             if cells.len() >= out.len() {
                 out = cells;
             }
         }
-        regions::Arrangement { copies, groups, regions: out }
+        regions::Arrangement { copies, groups, regions: out, open }
     }
 
     /// A world point inside each area a whole sketch extrude fills, nested outlines left as holes.
@@ -681,7 +764,7 @@ impl Editor {
         self.first = None;
         self.dim_fresh = None;
         self.points.clear();
-        self.selected.clear();
+        self.select_only(Vec::new());
         self.hot = None;
         self.edge_hot.clear();
         self.edge_wait = None;
@@ -701,7 +784,7 @@ impl Editor {
                 || self.point_box.is_some()
                 || self.pattern.is_some()
                 || self.mirror.as_ref().is_some_and(|m| !m.objects.is_empty() || m.line.is_some()),
-            selection: !self.selected.is_empty(),
+            selection: !self.selected.is_empty() || !self.sel_points.is_empty(),
             armed: self.tool != Tool::Select,
         }
     }
@@ -728,7 +811,7 @@ impl Editor {
                 self.cancel_modify();
                 self.dims_in = None;
             }
-            escape::Action::ClearSelection => self.selected.clear(),
+            escape::Action::ClearSelection => self.select_only(Vec::new()),
             escape::Action::ArmSelect => drop(self.set_tool(Tool::Select)),
             escape::Action::Close => return false,
         }
@@ -737,20 +820,27 @@ impl Editor {
 
     pub fn hover(&mut self, raw: DVec2, px_per_mm: f64) {
         self.key_walk = Default::default();
+        self.raw = raw;
         self.pick_tol = snap::PIXEL_TOL / px_per_mm;
         self.cursor = Some(
-            if matches!(self.tool, Tool::Select | Tool::Dimension | Tool::Constrain(_))
+            if self.free
+                || matches!(self.tool, Tool::Select | Tool::Dimension | Tool::Constrain(_))
                 || (self.tool.modifies() && !self.tool.transforms())
             {
                 Snap::free(raw)
             } else {
                 let es = &self.solved.entities;
-                snap::snap(raw, &snap::candidates(es, &self.plane), &snap::curves(es), px_per_mm, self.snap_grid)
+                let drawn = snap::candidates(es, &self.plane);
+                let anchors = drawn.iter().chain(&self.face_anchors);
+                let mut s = snap::snap(raw, anchors, &snap::curves(es), px_per_mm, self.snap_grid);
+                self.snap_origin(&mut s);
+                s
             },
         );
-        if let Some(c) = self.pick_candidate(raw, snap::PIXEL_TOL / px_per_mm) {
+        if let Some(c) = self.pick_candidate(raw, self.pick_tol * self.reach) {
             self.cursor = Some(c);
         }
+        self.follow_along(raw);
         if self.tool.modifies() {
             self.hot = (self.offset.is_none() && !self.tool.transforms())
                 .then(|| self.modify_hit(raw, snap::PIXEL_TOL / px_per_mm))
@@ -766,6 +856,20 @@ impl Editor {
         self.track_dims();
     }
 
+    /// Ctrl went down or up with the pointer at rest, false when nothing on screen follows from it.
+    pub fn set_free(&mut self, free: bool, px_per_mm: f64) -> bool {
+        if std::mem::replace(&mut self.free, free) == free
+            || self.cursor.is_none()
+            || self.drag.is_some()
+            || self.key_walk.engaged
+            || self.point_box.is_some()
+        {
+            return false;
+        }
+        self.hover(self.raw, px_per_mm);
+        true
+    }
+
     /// The snap lattice at the last hover, 0 with grid snap off.
     fn infer_step(&self) -> f64 {
         if self.snap_grid {
@@ -778,6 +882,9 @@ impl Editor {
     /// The axis a line from `a` to `end` is drawn along, and its end squared to it. As in FundaCAD 1 the side that
     /// closes a chain takes only an axis it already runs on, squaring it would pull it off the start.
     fn line_axis(&self, a: DVec2, end: DVec2, step: f64) -> Option<(&'static str, DVec2)> {
+        if self.free && !self.exact {
+            return None;
+        }
         let tol = if self.closes_chain(end) { 0.0 } else { infer_line::INFER_TOL_DEG };
         snap::axis_of(a, end, step, tol)
     }
@@ -796,6 +903,49 @@ impl Editor {
         (!self.exact || b == end.p).then_some(k)
     }
 
+    /// Moves the end of the line being drawn onto the parallel or perpendicular of a line near it. A real point or
+    /// curve under the pointer is kept, and only named when it lies on that direction already.
+    fn follow_along(&mut self, raw: DVec2) {
+        self.along = None;
+        let turned = self.dims_in.as_ref().is_some_and(|d| d.held(dim_fields::Name::Angle).is_some());
+        if self.tool != Tool::Line || self.free || turned {
+            return;
+        }
+        let (Some(a), Some(at)) = (self.clicks.first().map(|c| c.p), self.cursor.as_ref()) else { return };
+        let squared = |p| snap::axis_of(a, p, 0.0, infer_line::INFER_TOL_DEG).is_some();
+        if squared(raw) || self.line_axis(a, at.p, self.infer_step()).is_some() {
+            return;
+        }
+        let spans = self.solved.entities.iter().flat_map(|e| {
+            let lines = match e {
+                Entity::Rectangle { id, .. } => (0..4).map(|k| format!("{id}~{k}")).collect(),
+                _ => vec![e.id().to_string()],
+            };
+            lines.into_iter().filter_map(|l| dims::span_of(std::slice::from_ref(e), &l).map(|(p, q)| (l, p, q)))
+        });
+        let Some((along, end)) = infer_along::infer_along(a, raw, self.pick_tol, spans) else { return };
+        if !along.holds(a, at.p) {
+            let loose = match at.kind {
+                snap::Kind::Free => true,
+                snap::Kind::Grid | snap::Kind::Align => raw.distance(end) < raw.distance(at.p),
+                _ => false,
+            };
+            if !loose || squared(end) {
+                return;
+            }
+            self.cursor = Some(Snap { kind: snap::Kind::Align, ..Snap::free(end) });
+        }
+        self.along = Some(along);
+    }
+
+    /// The line the one being drawn runs along or square to as shown, and the ends it is shown with.
+    pub fn along_hint(&self) -> Option<(&infer_along::Along, DVec2, DVec2)> {
+        let along = self.along.as_ref().filter(|_| self.tool == Tool::Line)?;
+        let a = self.clicks.first()?.p;
+        let b = self.dims_end().or_else(|| Some(self.cursor.as_ref()?.p))?;
+        along.holds(a, b).then_some((along, a, b))
+    }
+
     pub fn track_dims(&mut self) {
         let pts: Vec<DVec2> = self.clicks.iter().map(|c| c.p).collect();
         let Some(c) = self.cursor.as_ref().map(|c| c.p).filter(|_| !pts.is_empty()) else {
@@ -806,6 +956,46 @@ impl Editor {
             Some(d) if d.pts == pts => d.track(self.tool, c),
             _ => self.dims_in = dim_fields::DimFields::new(self.tool, &pts, c),
         }
+        self.show_sides();
+    }
+
+    fn show_sides(&mut self) {
+        let sides = f64::from(self.polygon_sides);
+        // While a count is typed the field keeps the one from before, which a refused count goes back to.
+        if let Some(f) = self.sides_field().filter(|f| f.text.is_none()) {
+            f.live = sides;
+        }
+    }
+
+    fn sides_field(&mut self) -> Option<&mut dim_fields::DimField> {
+        self.dims_in.as_mut()?.fields.iter_mut().find(|f| f.name == dim_fields::Name::Sides)
+    }
+
+    /// Plus and minus step a polygon's sides, false when the character belongs to a radius being typed.
+    pub fn step_sides(&mut self, ch: Option<&str>) -> bool {
+        let by = match ch {
+            Some("+") => 1,
+            Some("-") => -1,
+            _ => return false,
+        };
+        let Some(d) = &self.dims_in else { return false };
+        if d.fields[d.focus].name == dim_fields::Name::Radius && d.fields[d.focus].text.is_some() {
+            return false;
+        }
+        let Some(f) = self.sides_field() else { return false };
+        (f.text, f.value) = (None, None);
+        let sides = self.polygon_sides.saturating_add_signed(by);
+        self.polygon_sides = sides.clamp(*dim_fields::SIDES.start(), *dim_fields::SIDES.end());
+        self.show_sides();
+        if let Some(d) = &mut self.dims_in {
+            d.problem = None;
+        }
+        true
+    }
+
+    fn polygon_to(&self, a: DVec2, b: DVec2) -> Value {
+        let d = b - a;
+        json!({"type": "polygon", "x": a.x, "y": a.y, "radius": d.length(), "sides": self.polygon_sides, "angle": d.y.atan2(d.x).to_degrees()})
     }
 
     /// Where the shape in flight ends once its locked size fields are taken, None while none is locked.
@@ -815,8 +1005,15 @@ impl Editor {
         Some(dim_fields::end(self.tool, &d.pts, c, |n| d.held(n)))
     }
 
+    /// The ids a new shape must not take, those of patterns and of the shapes they name among them, since a pattern
+    /// copies whatever carries its source's id.
     fn taken(&self) -> Vec<&str> {
-        ids(&self.entities).into_iter().chain(ids(&self.constraints)).collect()
+        let open = self.pattern.iter().map(|q| &q.pat);
+        let named = self.patterns.iter().chain(open).flat_map(|p| {
+            let sources = p.get("sources").and_then(Value::as_array).into_iter().flatten();
+            sources.chain(p.get("id")).filter_map(Value::as_str)
+        });
+        ids(&self.entities).into_iter().chain(ids(&self.constraints)).chain(named).collect()
     }
 
     fn add_entity(&mut self, prefix: &str, mut e: Value) -> String {
@@ -856,6 +1053,9 @@ impl Editor {
                     let e = self.clicks.get(1)?.p;
                     json!({"type": "arc", "x1": a.x, "y1": a.y, "x2": e.x, "y2": e.y, "mx": b.x, "my": b.y})
                 }
+                Tool::Polygon => self.polygon_to(a, b),
+                Tool::Slot => self.slot_to(a, b),
+                Tool::Ellipse => self.ellipse_to(a, b),
                 _ => json!({"type": "circle", "x": a.x, "y": a.y, "radius": a.distance(b)}),
             });
         }
@@ -873,10 +1073,7 @@ impl Editor {
                 json!({"type": "rectangle", "x": c.x, "y": c.y, "width": s.x, "height": s.y})
             }
             (Tool::Circle, _) => json!({"type": "circle", "x": a.x, "y": a.y, "radius": a.distance(end)}),
-            (Tool::Polygon, _) => {
-                let d = end - a;
-                json!({"type": "polygon", "x": a.x, "y": a.y, "radius": d.length(), "sides": self.polygon_sides, "angle": d.y.atan2(d.x).to_degrees()})
-            }
+            (Tool::Polygon, _) => self.polygon_to(a, end),
             (Tool::Arc, 1) => json!({"type": "line", "x1": a.x, "y1": a.y, "x2": end.x, "y2": end.y}),
             (Tool::Arc, _) => {
                 let b = self.clicks[1].p;
@@ -910,25 +1107,27 @@ impl Editor {
         if point_entry::opens(self.tool) {
             self.last_point = Some(at.p);
         }
+        if self.clicks.is_empty() {
+            self.pin = None;
+        }
+        if self.tool.draws() && at.label == Some(snap::Name::Origin) {
+            self.pin = Some(at.p);
+        }
         if let Some(r) = self.draw_click(at.clone()) {
             return r;
         }
         match self.tool {
             Tool::Select => {
-                let hit = self.pick_at(raw, snap::PIXEL_TOL / px_per_mm);
-                self.select_click(hit, shift);
+                self.select_at(raw, snap::PIXEL_TOL / px_per_mm, shift);
                 None
             }
-            Tool::Dimension => self.dim_click(raw, snap::PIXEL_TOL / px_per_mm),
+            Tool::Dimension => self.dim_click(raw, snap::PIXEL_TOL / px_per_mm * self.reach),
             Tool::Pattern(_) => self.pattern_click(raw, at.p, snap::PIXEL_TOL / px_per_mm),
             Tool::Project | Tool::Text => None,
             Tool::Constrain(kind) if picks::KINDS.contains(&kind) => {
-                self.pick_click(kind, raw, snap::PIXEL_TOL / px_per_mm)
+                self.pick_click(kind, raw, snap::PIXEL_TOL / px_per_mm * self.reach)
             }
-            Tool::Constrain(kind) => {
-                let id = self.nearest(raw, snap::PIXEL_TOL / px_per_mm)?;
-                self.rule_pick(kind, id)
-            }
+            Tool::Constrain(kind) => self.rule_click(kind, raw, snap::PIXEL_TOL / px_per_mm * self.reach),
             Tool::Trim
             | Tool::Offset
             | Tool::Extend
@@ -960,6 +1159,7 @@ impl Editor {
                     self.too_small();
                     return None;
                 }
+                let along = self.along.take().filter(|w| axis.is_none() && w.holds(a.p, b));
                 let r = |v: f64| r3(v);
                 let id = self.add_entity(
                     "line",
@@ -971,6 +1171,9 @@ impl Editor {
                 }
                 if let Some(k) = axis {
                     self.push_soft(json!({"type": k, "line": id}));
+                }
+                if let Some(w) = along {
+                    self.push_soft(json!({"type": w.kind, "l1": id, "l2": w.line}));
                 }
                 let closes = self.closes_chain(b);
                 self.clicks = if closes {
@@ -1016,6 +1219,11 @@ impl Editor {
                 let rad = a.p.distance(at.p);
                 if rad < draw::SMALLEST {
                     self.too_small();
+                    return None;
+                }
+                if let Some(d) = self.dims_in.as_mut().filter(|d| d.sides_refused()) {
+                    d.problem = Some(dim_fields::sides_range());
+                    self.notice = d.problem.clone();
                     return None;
                 }
                 self.clicks.clear();
@@ -1095,7 +1303,33 @@ impl Editor {
         }
     }
 
+    /// FC1 pinOriginPoint: the point of `id` drawn on the origin snap stays there.
+    fn pin_origin(&mut self, id: &str) {
+        let Some(o) = self.pin.take() else { return };
+        if let Some((p, _)) = self.fix_points(id).into_iter().find(|(_, q)| q.distance(o) < 1e-3) {
+            self.constraints.push(json!({"type": "fix", "e": id, "p": p}));
+        }
+    }
+
+    /// The points of `id` a Fix can hold, also the ones the solver does not know: a rectangle's and a polygon's center
+    /// and the ends of a slot.
+    pub fn fix_points(&self, id: &str) -> Vec<(i64, DVec2)> {
+        let Some(e) = self.entities.iter().find(|e| e["id"] == id) else { return Vec::new() };
+        let mut out: Vec<_> =
+            solve::resolve(std::slice::from_ref(e), &self.params).iter().flat_map(body_drag::refs).collect();
+        let more: &[(i64, &str, &str)] = match e["type"].as_str() {
+            Some("rectangle") => &[(fundacad_sketch::model::RECT_CENTER, "x", "y")],
+            Some("polygon") => &[(0, "x", "y")],
+            Some("slot") => &[(0, "x1", "y1"), (1, "x2", "y2")],
+            _ => &[],
+        };
+        let at = |x: &str, y: &str| Some(DVec2::new(field(e, x, &self.params)?, field(e, y, &self.params)?));
+        out.extend(more.iter().filter_map(|(p, x, y)| Some((*p, at(x, y)?))));
+        out
+    }
+
     fn finish(&mut self, id: &str) -> Option<String> {
+        self.pin_origin(id);
         self.resolve(true);
         Some(tr!("step.label.add", step = dims::shape_name(&self.entities, id)))
     }
@@ -1194,7 +1428,13 @@ impl Editor {
 
     /// Sets the number at `key` (a `Dim::key`) and solves with drawn axes held. Refused when the sketch cannot take it.
     pub fn set_dim(&mut self, key: &str, value: f64) -> Result<String, String> {
-        if !value.is_finite() || value <= 0.0 {
+        let turns = key.starts_with("entities.") && key.ends_with(".angle");
+        let id = key.strip_prefix("constraints.").and_then(|k| k.strip_suffix(".value"));
+        // These two run from the first point to the second, below zero is the other way.
+        let signed = id.is_some_and(|id| {
+            self.constraints.iter().any(|c| c["id"] == id && (c["type"] == "hDistance" || c["type"] == "vDistance"))
+        });
+        if !value.is_finite() || (value <= 0.0 && !turns && !signed) {
             return Err(tr!("sketch.problem.notSize", value = value));
         }
         let mut parts = key.splitn(3, '.');
@@ -1223,8 +1463,11 @@ impl Editor {
                     .flatten();
                 let (a, b) =
                     slot.or_else(|| dims::span_of(&self.solved.entities, id)).ok_or_else(|| format!("no line {id}"))?;
-                let to = a + (b - a).try_normalize().unwrap_or(DVec2::X) * value;
-                (item["x1"], item["y1"], item["x2"], item["y2"]) = (json!(a.x), json!(a.y), json!(to.x), json!(to.y));
+                let along = (b - a).try_normalize().unwrap_or(DVec2::X) * value;
+                // The solver leaves a slot alone, so its fixed second end has to stay here.
+                let fixed = |p: i64| self.constraints.iter().any(|c| c["type"] == "fix" && c["e"] == id && c["p"] == p);
+                let (a, b) = if slot.is_some() && fixed(1) && !fixed(0) { (b - along, b) } else { (a, a + along) };
+                (item["x1"], item["y1"], item["x2"], item["y2"]) = (json!(a.x), json!(a.y), json!(b.x), json!(b.y));
             }
             _ => item[field] = json!(value),
         }
@@ -1324,7 +1567,7 @@ impl Editor {
             return self.pattern_delete();
         }
         let ids = self.selected_bases();
-        self.selected.clear();
+        self.select_only(Vec::new());
         let label = match ids.as_slice() {
             [] => return None,
             [one] => tr!("step.label.delete", n = 1, step = dims::shape_name(&self.entities, one)),
@@ -1334,8 +1577,26 @@ impl Editor {
         for id in &ids {
             self.drop_constraints_on(id);
         }
+        self.pattern_sources_became(&ids, &[]);
         self.resolve(false);
         Some(label)
+    }
+
+    /// The patterns copying the shapes `ids` copy `pieces` in their place, and one left with nothing to copy goes too.
+    fn pattern_sources_became(&mut self, ids: &[String], pieces: &[String]) {
+        let before = self.patterns.len();
+        self.patterns.retain_mut(|p| {
+            let Some(sources) = p.get_mut("sources").and_then(Value::as_array_mut) else { return true };
+            let ours = |s: &Value| ids.iter().any(|id| s == id);
+            let Some(at) = sources.iter().position(ours) else { return true };
+            sources.retain(|s| !ours(s));
+            sources.splice(at..at, pieces.iter().map(|p| json!(p)));
+            !sources.is_empty()
+        });
+        let gone = before - self.patterns.len();
+        if gone > 0 {
+            self.notice = Some(tr!("sketch.mode.patternsRemoved", n = gone));
+        }
     }
 
     /// Drops every constraint naming the shape `base` or one of its sides.
@@ -1364,10 +1625,26 @@ impl Editor {
             .filter(|e| !grab_points(e).iter().any(|q| q.distance(from) <= 1e-9))
             .cloned()
             .collect();
-        let anchors = snap::candidates(&still, &self.plane);
+        let mut anchors = snap::candidates(&still, &self.plane);
+        anchors.extend_from_slice(&self.face_anchors);
         let (entities, constraints) = (self.entities.clone(), self.constraints.clone());
-        self.drag = Some(Drag { entities, constraints, from, moved: false, told: false, anchors, body: None });
+        let axis = self.axis_end_at(from);
+        let (moved, told, body, tap) = (false, false, None, None);
+        self.drag = Some(Drag { entities, constraints, from, moved, told, anchors, body, axis, tap });
         true
+    }
+
+    /// The press at `p` that grabbed a point also selects, once it lifts without having moved. A selected spline stays
+    /// selected, its handles go with it.
+    pub fn drag_taps(&mut self, p: DVec2, tol: f64, shift: bool) {
+        let handle = self.pole.is_some()
+            || self.point_pick(p, tol).is_some_and(|(id, _)| {
+                self.is_selected(&id)
+                    && matches!(self.solved_entity_of(&id), Some(Entity::Spline { .. } | Entity::Bspline { .. }))
+            });
+        if let Some(d) = self.drag.as_mut().filter(|_| !handle) {
+            d.tap = Some((p, tol, shift));
+        }
     }
 
     /// The unselected spline whose inner fit point the drag just grabbed. Its handles show only once it is selected.
@@ -1383,7 +1660,11 @@ impl Editor {
 
     /// A Select drag to `raw`, pulled onto an anchor it is near unless `free` (Ctrl held).
     pub fn drag_snapped(&mut self, raw: DVec2, px_per_mm: f64, free: bool) {
-        let Some(d) = &self.drag else { return };
+        let Some(d) = &mut self.drag else { return };
+        if d.tap.is_some_and(|(p, ..)| p.distance(raw) * px_per_mm < DRAG_PX) {
+            return;
+        }
+        d.tap = None;
         if d.body.is_some() {
             return self.body_to(raw, px_per_mm);
         }
@@ -1396,6 +1677,9 @@ impl Editor {
     /// Solves the sketch with the grabbed point at `p`, live.
     pub fn drag_to(&mut self, p: DVec2) {
         let Some(d) = &mut self.drag else { return };
+        if let Some((id, k)) = d.axis.clone() {
+            return self.drag_axis(&id, k, p);
+        }
         d.moved = true;
         let how = How::Drag(d.from, p, self.pick_tol);
         let (out, mut solved) = solve::solve(&d.entities, &self.constraints, &self.params, how, false);
@@ -1414,9 +1698,22 @@ impl Editor {
         }
     }
 
+    /// A point, a label or a pattern's handle is held by the pointer, and an undo under it would step the wrong change.
+    pub fn held(&self) -> bool {
+        self.drag.is_some()
+            || self.label_drag.is_some()
+            || self.pattern.as_ref().is_some_and(|q| q.grip.is_some() || q.centre_drag)
+    }
+
     /// Ends a drag, the undo label when it moved anything.
     pub fn drag_end(&mut self) -> Option<String> {
-        let d = self.drag.take().filter(|d| d.moved)?;
+        let d = self.drag.take()?;
+        if !d.moved {
+            if let Some((p, tol, shift)) = d.tap {
+                self.select_at(p, tol, shift);
+            }
+            return None;
+        }
         self.resolve(false);
         let label = if d.body.is_some() { "tool.move" } else { "sketch.step.drag" };
         (d.entities != self.entities || d.constraints != self.constraints).then(|| t(label))
@@ -1427,6 +1724,10 @@ impl Editor {
 fn grab_points(e: &Entity) -> Vec<DVec2> {
     match e {
         Entity::Spline { points, .. } => points.iter().map(|q| DVec2::new(q.x, q.y)).collect(),
+        Entity::Ellipse { x, y, .. } => {
+            let ends = oval::Oval::of(e).map(|o| o.quadrants());
+            ends.into_iter().flatten().chain([DVec2::new(*x, *y)]).collect()
+        }
         _ => e.dim_ref_points().into_iter().map(|(_, q)| DVec2::new(q.x, q.y)).collect(),
     }
 }
@@ -1474,14 +1775,14 @@ pub fn add_revolve(
 }
 
 fn add_feature(doc: &mut Map<String, Value>, ty: &str, mut f: Value) -> Result<String, String> {
+    let id = fresh_id(ty, &crate::tools::taken_ids(doc));
     let fs = doc.entry("features").or_insert_with(|| json!([])).as_array_mut().ok_or("features is not a list")?;
-    let id = fresh_id(ty, &ids(fs));
     let n = fs.iter().filter(|f| f.get("type").and_then(Value::as_str) == Some(ty)).count() + 1;
     let mut word = ty.to_string();
     word[..1].make_ascii_uppercase();
     f["id"] = json!(id);
     f["name"] = json!(format!("{word} {n}"));
-    fs.push(f);
+    crate::tools::insert(doc, f)?;
     Ok(id)
 }
 
@@ -1499,6 +1800,8 @@ mod glyphs_tests;
 mod grid_tests;
 #[cfg(test)]
 mod heads_tests;
+#[cfg(test)]
+mod infer_along_tests;
 #[cfg(test)]
 mod infer_line_tests;
 #[cfg(test)]

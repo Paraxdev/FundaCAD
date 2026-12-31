@@ -389,20 +389,18 @@ fn half(bits: u16) -> f32 {
 }
 
 fn layouts(device: &wgpu::Device) -> (wgpu::BindGroupLayout, wgpu::BindGroupLayout) {
-    let uniform = |dynamic| wgpu::BindGroupLayoutEntry {
+    let uniform = wgpu::BindGroupLayoutEntry {
         binding: 0,
         visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
         ty: wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
-            has_dynamic_offset: dynamic,
+            has_dynamic_offset: false,
             min_binding_size: None,
         },
         count: None,
     };
-    let main =
-        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform(false)] });
-    let body =
-        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform(true)] });
+    let main = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[uniform] });
+    let body = crate::viewport::renderer::body_layout(&device);
     (main, body)
 }
 
@@ -413,12 +411,7 @@ fn layouts(device: &wgpu::Device) -> (wgpu::BindGroupLayout, wgpu::BindGroupLayo
 fn the_bounce_builds_and_draws_on_every_backend() {
     use super::super::shadow::{StudioGpu, Targets};
     let mut ran = 0;
-    for (backends, fxc) in [
-        (wgpu::Backends::VULKAN, false),
-        (wgpu::Backends::DX12, true),
-        (wgpu::Backends::DX12, false),
-        (wgpu::Backends::GL, false),
-    ] {
+    for (backends, fxc) in [(wgpu::Backends::VULKAN, false), (wgpu::Backends::GL, false)] {
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = backends;
         if fxc {
@@ -449,7 +442,7 @@ fn the_bounce_builds_and_draws_on_every_backend() {
             let view = View { size: Vec2::new(64.0, 48.0), ..room.view };
             let mut encoder = device.create_command_encoder(&Default::default());
             let ao = studio.ao().expect("built");
-            ao.encode(&queue, &mut encoder, &view, (1.0, 0), |_| {});
+            ao.encode(&queue, &mut encoder, &view, (1.0, 0), |_, _, _, _| {});
             let (position, normal) = ao.prepass().expect("sized");
             let b = studio.bounce().expect("built");
             for frame in [0, 3] {

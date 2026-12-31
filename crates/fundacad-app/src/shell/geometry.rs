@@ -16,6 +16,7 @@ use crate::motion::row_bg;
 use crate::theme::{
     inner_radius, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_PILL, S_0, S_1, S_2, W_SEMIBOLD,
 };
+use crate::ui::compact;
 use crate::ui::text;
 
 #[derive(Clone, Copy)]
@@ -191,7 +192,7 @@ impl Shell {
                 let el = text(t, FS_SMALL)
                     .id(k.id())
                     .flex_1()
-                    .h(px(26.))
+                    .h(px(compact::press(26.)))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -245,7 +246,7 @@ impl Shell {
                 .id(id)
                 .font_weight(W_SEMIBOLD)
                 .px(px(8.))
-                .h(px(22.))
+                .h(px(compact::press(22.)))
                 .flex()
                 .items_center()
                 .rounded(px(R_PILL))
@@ -290,9 +291,10 @@ impl Shell {
             let selected = g.selected.as_deref() == Some(r.key.as_str());
             let face = (r.kind == GeomKind::Faces).then(|| body_id.clone()).flatten().map(|id| (id, r.index as u32));
             let viewport = self.viewport.clone();
-            let key = r.key.clone();
+            let (key, facts, of) = (r.key.clone(), (*r).clone(), body_id.clone());
             let row = div()
                 .id(SharedString::from(format!("geo-{}", r.key)))
+                .debug_selector(|| format!("geo-{}", r.key))
                 .flex_none()
                 .px(px(10.))
                 .py(px(5.))
@@ -312,7 +314,11 @@ impl Shell {
                         });
                     })
                 })
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                    let pick = this.viewport.read(cx).row_pick(of.as_deref(), &facts);
+                    if this.sketch_takes(pick.as_ref(), ev.click_count(), cx) {
+                        return;
+                    }
                     this.items.geo.selected = Some(key.clone());
                     cx.notify();
                 }))

@@ -1,0 +1,8 @@
+{
+  "version": 10,
+  "features": [
+    { "id": "s", "type": "sketch", "name": "Base circle", "plane": "XY",
+      "entities": [{ "type": "circle", "id": "c1", "radius": 20, "x": 0, "y": 0 }] },
+    { "id": "e", "type": "extrude", "name": "Body", "sketch": "s", "distance": 45, "operation": "new" }
+  ]
+}

@@ -116,3 +116,36 @@ fn a_round_face_gives_its_diameter() {
     let top = face_probe(face_triangles(&body(), 5)).unwrap();
     assert_eq!(diameter(&top), None);
 }
+
+#[test]
+fn an_edge_through_the_inside_of_a_face_touches_it() {
+    let quad = |[a, b, c, d]: [Vec3; 4]| face_probe(vec![[a, b, c], [a, c, d]]).unwrap();
+    let plate = quad([(-20.0, -20.0), (20.0, -20.0), (20.0, 20.0), (-20.0, 20.0)].map(|(x, y)| Vec3::new(x, y, 0.0)));
+    let post = quad([(-3.0, -10.0), (3.0, -10.0), (3.0, 10.0), (-3.0, 10.0)].map(|(y, z)| Vec3::new(16.0, y, z)));
+    let edge = edge_probe(vec![Vec3::new(5.0, 2.0, -10.0), Vec3::new(5.0, 2.0, 10.0)]).unwrap();
+    for (a, b) in [(&plate, &post), (&post, &plate), (&plate, &edge), (&edge, &plate)] {
+        let near = closest(a, b);
+        assert!(near.d < 1e-5, "{near:?}");
+    }
+    let above = edge_probe(vec![Vec3::new(5.0, 2.0, 4.0), Vec3::new(5.0, 2.0, 10.0)]).unwrap();
+    assert!((closest(&plate, &above).d - 4.0).abs() < 1e-5);
+}
+
+#[test]
+fn a_face_or_an_edge_all_the_way_round_gives_no_angle() {
+    let tube = |at: Vec3| {
+        let ring = |k: u32, z: f32| {
+            at + Vec3::from((glam::Vec2::from_angle(k as f32 * std::f32::consts::TAU / 48.0) * 3.0, z))
+        };
+        let sides = (0..48).flat_map(|k| {
+            let [a, b, c, d] = [ring(k, 0.0), ring(k + 1, 0.0), ring(k + 1, 9.0), ring(k, 9.0)];
+            [[a, b, c], [a, c, d]]
+        });
+        (face_probe(sides.collect()).unwrap(), edge_probe((0..=48).map(|k| ring(k, 0.0)).collect()).unwrap())
+    };
+    let ((a, ea), (b, eb)) = (tube(Vec3::ZERO), tube(Vec3::new(20.1, 0.3, 0.0)));
+    for (x, y) in [(&a, &b), (&ea, &eb)] {
+        let r = rows(Some(x), Some(y));
+        assert!(!r.iter().any(|(k, _)| k == "Angle"), "{r:?}");
+    }
+}

@@ -42,12 +42,13 @@ fn settings(shell: &Entity<Shell>, cx: &VisualTestContext) -> (ExportSettings, B
     })
 }
 
-const TILES: [&str; 7] = [
+const TILES: [&str; 8] = [
     "export-format-stl",
     "export-format-3mf",
     "export-format-3mf-project",
     "export-format-step",
     "export-format-glb",
+    "export-format-obj",
     "export-format-dxf",
     "export-format-svg",
 ];
@@ -76,7 +77,7 @@ fn a_tile_swaps_the_questions_for_its_formats_own() {
     let (vp, shell, cx) = shell(&mut app);
     open(&vp, cx);
     show(&shell, cx);
-    assert!(cx.debug_bounds(TILES[5]).is_none(), "no sketch, no 2D tiles");
+    assert!(cx.debug_bounds(TILES[6]).is_none(), "no sketch, no 2D tiles");
     cx.simulate_keystrokes("escape");
     with_sketch(&shell, cx);
     show(&shell, cx);

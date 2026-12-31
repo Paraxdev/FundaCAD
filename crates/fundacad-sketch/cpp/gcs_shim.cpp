@@ -395,11 +395,12 @@ int32_t fc_gcs_add(void* h, int32_t op, const int32_t* idx, int32_t n, int32_t f
     }
 }
 
-// The SolveStatus, or -1 when GCS threw.
-int32_t fc_gcs_solve(void* h, int32_t algorithm)
+// The SolveStatus, or -1 when GCS threw. `freedom` also finds what fc_gcs_free_params reads.
+int32_t fc_gcs_solve(void* h, int32_t algorithm, int32_t freedom)
 {
     Sys* s = static_cast<Sys*>(h);
     try {
+        s->gcs.diagnoseParameters = freedom != 0;
         VEC_pD unknowns;
         for (std::size_t i = 0; i < s->params.size(); i++) {
             if (!s->fixed[i]) {
@@ -432,6 +433,21 @@ void fc_gcs_params(void* h, double* out)
     Sys* s = static_cast<Sys*>(h);
     for (std::size_t i = 0; i < s->params.size(); i++) {
         out[i] = s->params[i];
+    }
+}
+
+// Marks the parameters the constraints leave free to move.
+void fc_gcs_free_params(void* h, uint8_t* out)
+{
+    Sys* s = static_cast<Sys*>(h);
+    bool all = s->gcs.isEmptyDiagnoseMatrix();
+    for (std::size_t i = 0; i < s->params.size(); i++) {
+        out[i] = all && !s->fixed[i];
+    }
+    VEC_pD free;
+    s->gcs.getDependentParams(free);
+    for (double* p : free) {
+        out[p - s->params.data()] = 1;
     }
 }
 

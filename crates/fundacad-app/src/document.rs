@@ -46,7 +46,7 @@ pub struct Param {
 #[derive(Clone, Debug)]
 pub struct Feature {
     pub id: String,
-    /// The forge icon of the feature type.
+    /// The icon of the feature type.
     pub glyph: &'static str,
     pub name: SharedString,
     pub health: Health,
@@ -141,7 +141,7 @@ fn unit_of(def_unit: &str) -> &'static str {
     }
 }
 
-/// The forge icon and the English name of a feature type, as featureMeta in src/ui/featureMeta.ts.
+/// The icon and the English name of a feature type.
 pub(crate) fn meta(f: &Map<String, Value>) -> (&'static str, String) {
     let ty = f.get("type").and_then(Value::as_str).unwrap_or("");
     if let Some((glyph, label)) = built_in(f) {
@@ -168,6 +168,7 @@ pub(crate) fn built_in(f: &Map<String, Value>) -> Option<(&'static str, &'static
         "revolve" => ("revolve", "Revolve"),
         "loft" => ("loft", "Loft"),
         "sweep" => ("sweep", "Sweep"),
+        "pipe" => ("pipe", "Pipe"),
         "rib" if f.get("kind").and_then(Value::as_str) == Some("web") => ("web", "Web"),
         "rib" => ("rib", "Rib"),
         "datumPlane" => ("datumPlane", "Datum Plane"),
@@ -190,14 +191,17 @@ pub(crate) fn built_in(f: &Map<String, Value>) -> Option<(&'static str, &'static
         "torus" => ("torus", "Torus"),
         "shell" => ("shell", "Shell"),
         "offsetFace" => ("offsetFace", "Offset Face"),
+        "fillSurface" => ("fillSurface", "Planar Patch"),
         "thicken" => ("thicken", "Thicken"),
         "draft" => ("draft", "Draft"),
         "hole" => ("hole", "Hole"),
         "thread" => ("thread", "Thread"),
         "textOnFace" => ("text", "Text on Face"),
+        "emboss" => ("emboss", "Emboss"),
         "patternRect" => ("patternRect", "Rect Pattern"),
         "patternLinear" => ("patternLinear", "Linear Pattern"),
         "patternCircular" => ("patternCircular", "Circular Pattern"),
+        "patternPath" => ("patternPath", "Path Pattern"),
         "simplifyMesh" => ("simplifyMesh", "Simplify Mesh"),
         "cleanUp" => ("cleanUp", "Clean Up"),
         "scale" => ("scale", "Scale"),
@@ -205,6 +209,7 @@ pub(crate) fn built_in(f: &Map<String, Value>) -> Option<(&'static str, &'static
         "duplicate" => ("copy", "Duplicate"),
         "joint" => ("assembly", "Joint"),
         "mechanism" => ("mechanism", "Mechanism"),
+        "freeform" => ("freeform", "Freeform"),
         "removeBody" => ("removeBody", "Remove Body"),
         _ => return None,
     })

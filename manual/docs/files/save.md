@@ -19,9 +19,9 @@ While you have unsaved changes, FundaCAD keeps a recovery copy. If the app close
 
 ## Files from a newer version
 
-A file saved by a newer version of FundaCAD still opens. A notice lists the steps this version does not know.
+A file saved by a newer version of FundaCAD still opens. A notice lists the steps this version does not know, and a chip in the title bar opens the list again.
 
 1. The History shows those steps grayed, and saving writes them back unchanged.
 2. The bodies after them may differ until you open the file in the newer version.
-3. The file's saved versions are kept until you save a version here.
+3. The file's saved versions are kept.
 4. Parts of a `.fundab` file that this version does not read are kept only if you save it as `.fundab` again.

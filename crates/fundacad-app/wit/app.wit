@@ -98,6 +98,76 @@ interface host {
     // "focus": index or null, "problem": key or null}, none to close it. A value typed in and taken comes back as a
     // view event, action typed, value {"field", "number", ...}; closing it with Esc or Cancel as action dismiss.
     view-popup: func(popup: option<string>) -> result<_, failure>;
+    // document.read and geometry.build. The outlines of the document's bodies drawn flat, JSON {"views": [{"from":
+    // [x, y, z], "up": [x, y, z]}], "bodies": [ids], "hidden": bool}, all bodies without a list. The reply event
+    // carries the engine's answer as JSON, or why there is none, and a sheet's `outline` marks name it by the returned
+    // request id while the app runs.
+    body-outline: func(request: string) -> result<u64, failure>;
+    // document.read. The JSON this plugin keeps in the open document, none without any.
+    doc-data-get: func() -> result<option<string>, failure>;
+    // document.write. Keeps `value`, JSON of at most 1 MB, in the open document, none to drop it, as one undo step
+    // named by the `label` key.
+    doc-data-set: func(value: option<string>, label: string) -> result<_, failure>;
+    // Shows render(surface), whose root is a `sheet` node, in place of the model view. One sheet is open at a time,
+    // beside a panel.
+    sheet-open: func(surface: string) -> result<_, failure>;
+    sheet-close: func(surface: string);
+    // files.write. Asks the person where to save `bytes`, `name` the file name offered. The reply event says ok with
+    // the name it was saved under, or why not, "cancelled" when the person thought better of it.
+    file-save: func(name: string, bytes: list<u8>) -> result<u64, failure>;
+
+    // Every call below that returns a request id works in the background and is answered by a reply event. Long ones
+    // say how far they are by ui events: surface "", node the request id, action progress, value {"done", "total"} in
+    // bytes, total null when it is not known. Four run at a time. A refusal by the person is a reply whose body is
+    // "refused", a cancelled one says "cancelled".
+
+    record http-request {
+        // GET, HEAD, POST, PUT, PATCH or DELETE.
+        method: string,
+        url: string,
+        // {secret:name} in a value stands for a secret kept for this url's address, which the host puts in.
+        headers: list<tuple<string, string>>,
+        body: list<u8>,
+        // At most 15 minutes, 0 for 30 seconds.
+        timeout-ms: u32,
+    }
+    // network for https:// and a host the manifest names, network.local for http:// and a device on the local
+    // network. The person is asked once per host. Redirects are not followed. The reply body is
+    // {"status", "headers": [[name, value]], "size"}, its bytes wait in reply-bytes. An answer holds at most 16 MB.
+    http-send: func(request: http-request) -> result<u64, failure>;
+    // The bytes that came with a reply, given out once.
+    reply-bytes: func(request: u64) -> option<list<u8>>;
+    // Stops a request that has not been answered, or takes back a question not yet answered.
+    job-cancel: func(request: u64);
+    // secrets. The host asks the person for the key named by the `label` key, keeps it in the system keychain and
+    // sends it only to `origin`, as in "https://api.example.com" or "http://192.168.1.20". The plugin never sees it,
+    // the reply body is "kept".
+    secret-ask: func(name: string, label: string, origin: string) -> result<u64, failure>;
+    secret-has: func(name: string) -> bool;
+    secret-forget: func(name: string) -> result<_, failure>;
+    // process.spawn. The programs this plugin may ask to start, a JSON array of {"id", "label", "kind", "allowed"}:
+    // the slicers found on this computer, kind slicer, and those the person picked. allowed is true, false, or null
+    // while the person was not asked.
+    program-list: func() -> result<u64, failure>;
+    // process.spawn. The person picks a program in a file dialog, the reply body is its entry of program-list.
+    program-pick: func() -> result<u64, failure>;
+    variant program-arg {
+        text(string),
+        // The `file` of a doc-export reply.
+        file(string),
+    }
+    // process.spawn. Starts a program of program-list, each argument passed as one with no shell between. The person
+    // is asked once per program. With `once`, one started before with the same arguments and still open is brought to
+    // the front instead. The reply body is {"started": bool, "focused": bool}.
+    program-start: func(program: string, args: list<program-arg>, once: bool) -> result<u64, failure>;
+    // document.read. The open document as JSON {"name", "open", "bodies": [{"id", "hidden"}]}: its name or its
+    // file's, a number that changes when another document is opened, and the bodies of the last rebuild.
+    doc-info: func() -> result<string, failure>;
+    // document.read and files.write. Exports the open document into a folder the host keeps, JSON {"format": 3mf,
+    // 3mf-project, stl or step, "name", "bodies": [ids] or null for all, "hidden": bool, "refinement": low, medium or
+    // high, "preset": the id of a program whose own print settings a 3mf-project takes along, or null}. The same
+    // name writes the same file again. The reply body is {"file", "size", "preset": bool}.
+    doc-export: func(request: string) -> result<u64, failure>;
 }
 
 world app {

@@ -21,17 +21,21 @@ fn names_and_titles() {
 }
 
 #[test]
-fn only_a_readable_document_saves_in_place() {
+fn only_a_document_of_today_saves_in_place() {
     assert!(saves_in_place(Some(Path::new("a/b.funda"))));
     assert!(saves_in_place(Some(Path::new("a/b.FUNDA"))));
     assert!(saves_in_place(Some(Path::new("a/b.fundacad"))));
-    assert!(!saves_in_place(Some(Path::new("a/b.fundab"))));
+    assert!(saves_in_place(Some(Path::new("a/b.Fundab"))));
+    assert!(!saves_in_place(Some(Path::new("a/b.neocad"))));
     assert!(!saves_in_place(Some(Path::new("a/b.stl"))));
     assert!(!saves_in_place(None));
-    assert_eq!(with_doc_ext(PathBuf::from("a/b.funda")), PathBuf::from("a/b.funda"));
-    assert_eq!(with_doc_ext(PathBuf::from("a/b.fundacad")), PathBuf::from("a/b.fundacad"));
-    assert_eq!(with_doc_ext(PathBuf::from("a/b")), PathBuf::from("a/b.funda"));
-    assert_eq!(with_doc_ext(PathBuf::from("a/b.v2")), PathBuf::from("a/b.v2.funda"));
+    assert_eq!(with_doc_ext(PathBuf::from("a/b.funda"), "funda"), PathBuf::from("a/b.funda"));
+    assert_eq!(with_doc_ext(PathBuf::from("a/b.fundacad"), "funda"), PathBuf::from("a/b.fundacad"));
+    assert_eq!(with_doc_ext(PathBuf::from("a/b.fundab"), "funda"), PathBuf::from("a/b.fundab"));
+    assert_eq!(with_doc_ext(PathBuf::from("a/b"), "funda"), PathBuf::from("a/b.funda"));
+    assert_eq!(with_doc_ext(PathBuf::from("a/b.v2"), "funda"), PathBuf::from("a/b.v2.funda"));
+    assert_eq!(with_doc_ext(PathBuf::from("a/b"), "fundab"), PathBuf::from("a/b.fundab"));
+    assert_eq!(with_doc_ext(PathBuf::from("a/b.funda"), "fundab"), PathBuf::from("a/b.funda"));
 }
 
 #[test]
@@ -55,6 +59,29 @@ fn a_written_document_reads_back_with_its_values() {
     want["version"] = json!(current);
     want.as_object_mut().unwrap().remove("geometry");
     assert_eq!(read, want);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn only_a_file_with_a_packed_mesh_needs_the_newer_version() {
+    use fundacad_core::schema::{DOCUMENT_VERSION, PACKED_MESH_MAGIC, PACKED_MESH_VERSION};
+    let dir = std::env::temp_dir().join(format!("fundacad-app-test-{}-packed", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let stamped = |data: &[u8], ext: &str| {
+        let digest = fundacad_format::container::hash_bytes(data);
+        std::fs::write(dir.join(format!("{digest}.bbrep")), data).unwrap();
+        let mut doc = new_document();
+        doc.insert("features".into(), json!([{"id": "f3", "type": "import", "geom": digest}]));
+        let path = dir.join(format!("part.{ext}"));
+        write(&path, &doc, Some(&dir)).unwrap();
+        let text = fundacad_format::read_document(&path, &dir).unwrap();
+        serde_json::from_str::<serde_json::Value>(&text).unwrap()["version"].clone()
+    };
+    for ext in ["funda", "fundab"] {
+        assert_eq!(stamped(b"\nOpen CASCADE Topology V3 (c)\n", ext), json!(DOCUMENT_VERSION));
+        assert_eq!(stamped(&[PACKED_MESH_MAGIC, b"rest"].concat(), ext), json!(PACKED_MESH_VERSION));
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -272,12 +299,58 @@ fn a_copy_opened_at_a_version_is_clean_and_saves_beside_the_original() {
 }
 
 #[test]
+fn a_dialog_that_does_not_say_which_format_was_picked_offers_them_as_one() {
+    crate::i18n::speak("en");
+    let (ext, filters) = super::save_filters(true, false);
+    assert_eq!(
+        (ext, filters.iter().map(|f| f.1.clone()).collect::<Vec<_>>()),
+        ("fundab", vec![vec!["fundab"], vec!["funda"]])
+    );
+    assert_eq!(
+        super::save_filters(false, true),
+        ("funda", vec![("FundaCAD Document (.funda, .fundab)".to_string(), vec!["funda", "fundab"])])
+    );
+}
+
+#[test]
 fn open_offers_cad_files_and_routes_a_step_to_an_import() {
     use fundacad_client::transfer::files::{route_dropped_name, DropAction};
     let offered = super::openable();
-    for ext in ["funda", "step", "stp", "iges", "stl", "3mf", crate::plugins::package::EXT] {
+    for ext in ["funda", "neocad", "sindri", "step", "stp", "iges", "stl", "3mf", crate::plugins::package::EXT] {
         assert!(offered.contains(&ext), "{ext}");
     }
     assert_eq!(route_dropped_name("D:/parts/Bracket.STEP"), DropAction::Import);
     assert_eq!(route_dropped_name("D:/parts/Bracket.funda"), DropAction::Open);
+}
+
+#[test]
+fn saved_versions_carry_imports_missing_from_the_current_model() {
+    let dir = std::env::temp_dir().join(format!("fundacad-{}-version-blobs", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = b"imported body from another branch";
+    let digest = fundacad_format::container::hash_bytes(data);
+    let blob = format!("{digest}.bbrep");
+    std::fs::write(dir.join(&blob), data).unwrap();
+    let mut doc = new_document();
+    let import = json!({"id":"part","type":"import","geom":digest});
+    doc.insert(
+        "versions".into(),
+        json!({
+            "versions":[{"id":"v1","tree":{"features":["part-object"]}}],
+            "objects":{"part-object":import.to_string(), "unrelated":"invalid"}
+        }),
+    );
+    for ext in ["funda", "fundab"] {
+        let path = dir.join(format!("transfer.{ext}"));
+        let dest = dir.join(ext);
+        std::fs::create_dir_all(&dest).unwrap();
+        assert!(!dest.join(&blob).exists());
+        write(&path, &doc, Some(&dir)).unwrap();
+        let text = fundacad_format::read_document(&path, &dest).unwrap();
+        let read: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let version = crate::home::versions::snapshot_of(&read["versions"], "v1").unwrap();
+        assert_eq!(version["features"][0], import);
+        assert_eq!(std::fs::read(dest.join(&blob)).unwrap(), data);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }

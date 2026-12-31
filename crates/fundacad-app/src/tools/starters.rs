@@ -1,7 +1,7 @@
 //! What each tool makes, featureStarters.ts with FundaCAD 1's defaults. A tool whose references are several kinds at
 //! once (a midplane's two planes, an angled plane's edge and face) reads them from the selection.
 
-mod face_text;
+pub(super) mod face_text;
 mod modify;
 pub mod thread;
 pub mod whole;
@@ -118,25 +118,36 @@ pub const TOOLS: &[Tool] = &[
     t("draft", "tool.draft", modify::draft),
     t("thread", "tool.thread", thread::start),
     t("text-on-face", "tool.textOnFace", face_text::start),
+    t("emboss", "tool.emboss", face_text::emboss),
     t("simplify-mesh", "tool.simplifyMesh", whole::simplify_mesh),
     t("clean-up", "tool.cleanUp", whole::clean_up),
     t("offset-face", "tool.offsetFace", modify::offset_face),
+    t("fill-surface", "tool.fillSurface", |_, s| {
+        let edges = s.of(PickKind::Edge);
+        if edges.windows(2).any(|pair| pair[0].body() != pair[1].body()) {
+            return Err(i18n::t("tool.fillSurface.oneBody"));
+        }
+        edged(json!({"type": "fillSurface"}), s)
+    }),
     t("thicken", "tool.thicken", modify::thicken),
     t("split", "tool.splitBody", modify::split),
     t("separate", "tool.separate", modify::separate),
     t("pattern-linear", "tool.linearPattern", modify::pattern_linear),
     t("pattern-circular", "tool.circularPattern", modify::pattern_circular),
+    t("pattern-path", "tool.pathPattern", crate::tools::along::start),
     t("pattern-rect", "tool.rectPattern", modify::pattern_rect),
     t("mirror", "tool.mirror", modify::mirror),
     t("move", "tool.move", modify::move_bodies),
     t("joint", "tool.joint", crate::tools::joint::start),
     t("mechanism", "tool.mechanism", crate::tools::mechanism::start),
+    t("freeform", "tool.freeform", crate::tools::freeform::start),
     t("scale", "tool.scale", modify::scale),
     t("extrude", "tool.extrude", build::extrude),
     t("presspull", "tool.pressPull", build::press_pull),
     t("revolve", "tool.revolve", build::revolve),
     t("loft", "tool.loft", build::loft),
     t("sweep", "tool.sweep", build::sweep),
+    t("pipe", "tool.pipe", super::pipe::start),
     t("rib", "tool.rib", super::rib::rib),
     t("web", "tool.web", super::rib::web),
     t("hole", "tool.hole", build::hole),
@@ -349,7 +360,7 @@ fn datum_plane(s: &Selection, offset: f64, name: &str) -> Result<Start, String> 
 fn edged(mut f: Value, s: &Selection) -> Result<Start, String> {
     let edges = selectors(s, PickKind::Edge);
     f["edges"] = Value::Array(edges);
-    Ok(Start { feature: f, need: vec![Target { field: "edges", kind: PickKind::Edge, many: true }] })
+    Ok(Start { feature: f, need: vec![build::EDGES] })
 }
 
 /// The first body picked is kept, the rest are used, as FundaCAD 1's boolean starters.

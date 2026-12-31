@@ -34,6 +34,7 @@ struct Walk {
 // The layer before, and the walk again beside it, for the peels.
 @group(3) @binding(30) var peeled: texture_depth_2d;
 @group(3) @binding(31) var<uniform> peel_walk: Walk;
+@group(3) @binding(32) var peel_cmp: sampler_comparison;
 
 const NO_LAYER: u32 = 65535u;
 const GLASS_EVENTS: i32 = 6;
@@ -48,6 +49,8 @@ struct LayerIn {
   @location(0) world: vec3<f32>,
   @location(1) normal: vec3<f32>,
   @location(2) @interpolate(flat) medium: u32,
+  @location(3) lift: vec3<f32>,
+  @location(4) uv: vec2<f32>,
 }
 
 @vertex
@@ -55,11 +58,13 @@ fn vs_glass_layer(
   @location(0) position: vec3<f32>,
   @location(1) normal: vec3<f32>,
   @location(3) mask: f32,
+  @location(5) lift: f32,
+  @location(6) uv: vec2<f32>,
   @builtin(instance_index) medium: u32,
 ) -> LayerIn {
   let world = placed(position + body.offset.xyz * mask);
   let n = vec3<f32>(dot(body.place[0].xyz, normal), dot(body.place[1].xyz, normal), dot(body.place[2].xyz, normal));
-  return LayerIn(u.view_proj * vec4<f32>(world, 1.0), world, n, medium);
+  return LayerIn(u.view_proj * vec4<f32>(world, 1.0), world, n, medium, n * lift, uv);
 }
 
 struct LayerOut {
@@ -78,8 +83,10 @@ fn glass_layer(in: LayerIn, front: bool) -> LayerOut {
   }
   let q = layer_depth(dot(peel_walk.plane, vec4<f32>(in.world, 1.0))) + select(1u, 0u, front);
   let z = f32(q + 1u) / 65536.0;
-  let before = textureDimensions(peeled).x;
-  if (before > 1u && z <= textureLoad(peeled, vec2<i32>(in.clip.xy), 0)) {
+  let size = textureDimensions(peeled);
+  // GLSL cannot load a depth texture, so it is compared, half a step early as the depths are whole steps.
+  let before = textureSampleCompareLevel(peeled, peel_cmp, in.clip.xy / vec2<f32>(size), z - 0.5 / 65536.0);
+  if (size.x > 1u && before > 0.5) {
     discard;
   }
   let e = vec2<u32>(round((oct(normalize(in.normal)) * 0.5 + 0.5) * 4095.0));
@@ -104,6 +111,8 @@ struct SkinOut {
 fn fs_glass_skin(in: LayerIn, @builtin(front_facing) front: bool) -> SkinOut {
   let foot = print_foot(in.world);
   g_foot = graph_foot(in.world);
+  g_lift = in.lift;
+  graph_carried(in.world, in.normal, in.uv);
   let l = glass_layer(in, front);
   let s = surface_at(in.world, normalize(in.normal), to_eye(in.world), foot);
   let c = vec3<u32>(round(sqrt(clamp(s.base * s.cavity, vec3<f32>(0.0), vec3<f32>(1.0))) * 255.0));
@@ -437,7 +446,7 @@ fn backdrop_light(d: vec3<f32>, rough: f32) -> vec3<f32> {
   if (studio.lamp_count.w < 0.5) {
     return unneutral(studio.back.rgb);
   }
-  return env_light(normalize(d + fan), rough) * u.light.x;
+  return shown_room(normalize(d + fan), rough) * u.light.x;
 }
 
 // What a ray that left the glass for good comes to.
@@ -467,7 +476,7 @@ fn open_light(p: vec3<f32>, d: vec3<f32>, rough: f32, gone: f32) -> vec3<f32> {
       let bare = behind_pixel(q);
       lit = min(dot(s.rgb + (1.0 - s.a) * bare, l) / max(dot(bare, l), 1e-4), 1.0);
     } else {
-      lit = 1.0 - floor_shade(q, floor_missing(q).x);
+      lit = 1.0 - floor_shade(q, floor_missing(q, lamp_spin(vec2<f32>(at))).x);
     }
   }
   return unneutral(neutral(sky) * lit);
@@ -680,9 +689,9 @@ fn fs_glass_ray(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 }
 
 @fragment
-fn fs_glass_walk(in: Varying) -> @location(0) vec4<f32> {
-  let foot = print_foot(in.world);
-  g_foot = graph_foot(in.world);
+fn fs_glass_walk(given: Varying) -> @location(0) vec4<f32> {
+  let foot = print_foot(given.world);
+  let in = drawn(given);
   let at = vec2<i32>(in.clip.xy);
   var w = textureLoad(walked, at, 0);
   // A triangle's rim covers samples of a pixel whose middle it misses.
@@ -712,14 +721,14 @@ fn fs_glass_walk(in: Varying) -> @location(0) vec4<f32> {
     let a = body.optics.w;
     return vec4<f32>(encode(neutral(a * lit + (1.0 - a) * mirror) + (1.0 - a) * w.rgb), 1.0);
   }
-  var shown = w.rgb;
-  if (body.optics.x < 1.0 || studio.lamp_count.x > 0.5 || emitters_on() || body.finish.z > 0.0) {
+  var seen = w.rgb;
+  if (body.optics.x < 1.0 || body.graph.x > 0.0 || studio.lamp_count.x > 0.5 || emitters_on() || body.finish.z > 0.0) {
     let lit = studio_lit(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0));
-    shown = neutral(mix(lit.room, unneutral(shown), body.optics.x) + lit.own);
+    seen = neutral(mix(lit.room, unneutral(seen), shown.trans) + lit.own);
   }
   if (body.optics.w < 1.0) {
     let b = textureLoad(behind, at, 0);
-    shown = mix(b.rgb + (1.0 - b.a) * studio.back.rgb, shown, body.optics.w);
+    seen = mix(b.rgb + (1.0 - b.a) * studio.back.rgb, seen, body.optics.w);
   }
-  return vec4<f32>(encode(shown), 1.0);
+  return vec4<f32>(encode(seen), 1.0);
 }

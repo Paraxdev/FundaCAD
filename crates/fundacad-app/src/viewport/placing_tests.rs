@@ -1,9 +1,17 @@
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
-use super::{circle, hold_landing, hole, moved, nearest, placement, rim, snaps, Hit, Placement, SceneBody, Snap};
+use super::{
+    circle, hold_landing, hole, moved, nearest, on_floor, placement, rim, snaps, step, Carried, Hit, Placement,
+    SceneBody, Snap, SHAPE_POLL,
+};
 use crate::viewport::scene::tests::block;
 use crate::viewport::scene::Body;
+use crate::viewport::section_tool::tests::mounted;
+use crate::viewport::Viewport;
 use glam::{Vec2, Vec3};
+use gpui::{point, px, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
 use serde_json::json;
 
 /// A round wall about `centre` along `axis` from 0 to `depth`, `turn` of a full circle of it, as face 0, its normals
@@ -171,4 +179,185 @@ fn a_landing_keeps_its_moved_copy_in_place_of_the_built_body() {
     let mut remade = vec![Arc::new(block(Vec3::X, Vec3::splat(2.0), "ex1"))];
     hold_landing(&mut remade, Some(&landing));
     assert!(!Arc::ptr_eq(&remade[0], &ghost), "a remade body is shown as the engine made it");
+}
+
+#[test]
+fn a_part_on_the_floor_moves_in_steps_that_fit_the_zoom() {
+    assert_eq!([0.001, 0.03, 0.05, 0.3, 0.5, 3.0, 4.0, 60.0].map(step), [0.1, 0.1, 1.0, 1.0, 10.0, 10.0, 100.0, 100.0]);
+}
+
+#[test]
+fn the_floor_is_met_ahead_of_the_eye_and_not_along_the_horizon() {
+    let eye = Vec3::new(10.0, 0.0, 40.0);
+    let down = Vec3::new(3.0, 0.0, -4.0).normalize();
+    assert!(close(on_floor(eye, down, 0.0, 1e3).unwrap(), Vec3::new(40.0, 0.0, 0.0)));
+    assert!(close(on_floor(eye, down, 20.0, 1e3).unwrap(), Vec3::new(25.0, 0.0, 20.0)));
+    assert_eq!(on_floor(eye, down, 0.0, 49.0), None, "too far off");
+    assert_eq!(on_floor(eye, -down, 0.0, 1e3), None, "behind the eye");
+    assert_eq!(on_floor(eye, Vec3::new(1.0, 0.0, -0.01).normalize(), 0.0, 1e9), None);
+    assert!(on_floor(Vec3::new(0.0, 0.0, -5.0), Vec3::Z, 0.0, 1e3).is_some(), "from below too");
+}
+
+type Landed = Rc<RefCell<Vec<Option<Placement>>>>;
+
+/// A part ten long, eight of it below where it stands, and where it was put down.
+fn part() -> (Carried, Landed) {
+    let mesh = crate::plugins::shapes::tests::boxed(Vec3::new(-2.0, -2.0, -8.0), Vec3::new(2.0, 2.0, 2.0));
+    let shape = Arc::new(crate::plugins::shapes::Shape::new(mesh, vec![]));
+    let landed = Landed::default();
+    let log = landed.clone();
+    let carried = Carried {
+        key: "lib:insert".into(),
+        label: "M4x8".into(),
+        land: Rc::new(move |at, _, _| log.borrow_mut().push(at)),
+        part: Some(Rc::new(move |_| Some(shape.clone()))),
+    };
+    (carried, landed)
+}
+
+fn arm(v: &Entity<Viewport>, cx: &mut VisualTestContext, c: &Carried) -> Result<(), String> {
+    let r = cx.update(|_, cx| v.update(cx, |v, cx| v.arm_part(c.clone(), cx)));
+    cx.run_until_parked();
+    r
+}
+
+/// Where the slanted box's top middle is in the window, and a place off the box.
+fn places(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> (Point<Pixels>, Point<Pixels>) {
+    cx.update(|_, cx| {
+        let v = v.read(cx);
+        let b = v.win.bounds;
+        let (lo, hi) = v.scene.bodies[0].extent.unwrap();
+        let on = v.to_screen((lo + hi) / 2.0).unwrap();
+        let off = (1..40)
+            .map(|i| point(on.x, on.y + px(8.0 * i as f32)))
+            .find(|p| b.contains(p) && v.placement_at(*p, None).is_none())
+            .expect("the box does not reach the foot of the view");
+        (on, off)
+    })
+}
+
+fn press(cx: &mut VisualTestContext, at: Point<Pixels>) {
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn an_armed_part_follows_the_pointer_and_a_click_puts_it_there(app: &mut TestAppContext) {
+    let (v, cx) = mounted(app);
+    let (c, landed) = part();
+    let (on, off) = places(&v, cx);
+    arm(&v, cx, &c).unwrap();
+    assert!(!cx.update(|_, cx| v.read(cx).guest_shown()), "nothing until the pointer is over the view");
+
+    cx.simulate_mouse_move(on, None, Modifiers::none());
+    cx.run_until_parked();
+    let want = cx.update(|_, cx| {
+        let v = v.read(cx);
+        assert!(v.guest_shown());
+        assert!(v.hover.is_none(), "no face lights under it");
+        let spot = v.carry.shown.unwrap();
+        assert!(!spot.free);
+        assert_eq!(Some((spot.place, spot.snap)), v.placement_at(on, None));
+        spot.place
+    });
+    press(cx, on);
+    assert_eq!(*landed.borrow(), [Some(want)]);
+    cx.update(|_, cx| {
+        let v = v.read(cx);
+        assert!(!v.placing() && v.carry.shown.is_none());
+        assert!(v.picking.selection.picks.is_empty(), "the click selects nothing");
+        assert!(v.carry.guest.borrow().shape().is_none(), "its picture is gone");
+    });
+
+    arm(&v, cx, &c).unwrap();
+    cx.simulate_mouse_move(off, None, Modifiers::none());
+    press(cx, off);
+    let at = landed.borrow()[1].unwrap();
+    let floor = cx.update(|_, cx| v.read(cx).scene.bodies[0].extent.unwrap().0.z);
+    assert_eq!(at.z, Vec3::Z);
+    assert!((at.origin.z - (floor + 8.0)).abs() < 1e-3, "it stands on the floor, {at:?} over {floor}");
+}
+
+#[gpui::test]
+fn a_part_let_go_before_its_shape_is_made_waits_to_stand_on_the_floor(app: &mut TestAppContext) {
+    let (v, cx) = mounted(app);
+    let (mut c, landed) = part();
+    let (on, off) = places(&v, cx);
+    let (made, ready) = (c.part.take().unwrap(), Rc::new(std::cell::Cell::new(false)));
+    let now = ready.clone();
+    c.part = Some(Rc::new(move |cx| made(cx).filter(|_| now.get())));
+    let put = |cx: &mut VisualTestContext, at| {
+        arm(&v, cx, &c).unwrap();
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        press(cx, at);
+    };
+    put(cx, on);
+    assert_eq!(landed.borrow().len(), 1, "on a face its height does not matter");
+
+    put(cx, off);
+    assert_eq!(landed.borrow().len(), 1);
+    ready.set(true);
+    cx.executor().advance_clock(SHAPE_POLL * 2);
+    cx.run_until_parked();
+    let floor = cx.update(|_, cx| v.read(cx).scene.bodies[0].extent.unwrap().0.z);
+    let at = landed.borrow()[1].unwrap();
+    assert!((at.origin.z - (floor + 8.0)).abs() < 1e-3, "{at:?} over {floor}");
+
+    ready.set(false);
+    put(cx, off);
+    cx.update(|_, cx| v.update(cx, |v, _| v.win.opened += 1));
+    ready.set(true);
+    cx.executor().advance_clock(SHAPE_POLL * 2);
+    cx.run_until_parked();
+    assert_eq!(landed.borrow().len(), 2, "it does not land in another document");
+}
+
+#[gpui::test]
+fn escape_or_a_press_from_before_puts_nothing_down(app: &mut TestAppContext) {
+    let (v, cx) = mounted(app);
+    let (c, landed) = part();
+    let (on, _) = places(&v, cx);
+    arm(&v, cx, &c).unwrap();
+    cx.simulate_mouse_up(on, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| v.read(cx).placing()), "the click on the panel's button is not the one that places");
+
+    cx.simulate_mouse_move(on, None, Modifiers::none());
+    assert!(cx.update(|_, cx| v.update(cx, |v, cx| v.carry_cancel(cx))));
+    cx.run_until_parked();
+    press(cx, on);
+    assert!(landed.borrow().is_empty());
+    assert!(!cx.update(|_, cx| v.update(cx, |v, cx| v.carry_cancel(cx))), "nothing left to end");
+}
+
+#[gpui::test]
+fn a_running_tool_keeps_the_hand_and_one_that_starts_empties_it(app: &mut TestAppContext) {
+    let (v, cx) = mounted(app);
+    let (c, _) = part();
+    let tool = || crate::viewport::ToolRun::new(Default::default(), "Move".into(), "Add".into(), "m1".into(), vec![]);
+    cx.update(|_, cx| v.update(cx, |v, _| v.tool = Some(tool())));
+    assert!(arm(&v, cx, &c).is_err());
+    cx.update(|_, cx| v.update(cx, |v, _| v.tool = None));
+    arm(&v, cx, &c).unwrap();
+    cx.update(|_, cx| v.update(cx, |v, _| v.end_pick_run()));
+    assert!(!cx.update(|_, cx| v.read(cx).placing()));
+}
+
+#[gpui::test]
+fn a_drag_from_a_panel_shows_the_part_only_over_the_view(app: &mut TestAppContext) {
+    let (v, cx) = mounted(app);
+    let (c, _) = part();
+    let (on, off) = places(&v, cx);
+    let mut over = |at: Point<Pixels>| {
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                v.drag_over(at, &c, cx);
+                (v.guest_shown(), v.carry.shown.map(|s| s.free))
+            })
+        })
+    };
+    assert_eq!(over(on), (true, Some(false)));
+    assert_eq!(over(off), (true, Some(true)));
+    assert_eq!(over(point(px(-40.0), px(-40.0))), (false, None));
 }

@@ -6,6 +6,7 @@ use glam::DVec2;
 use serde_json::{json, Value};
 
 use super::modify::{self, Cutter};
+use super::point_refs::Pick;
 use super::selection::base;
 use super::{fresh_id, snap, Editor, Tool};
 use crate::i18n::{t, tr};
@@ -93,10 +94,15 @@ impl Editor {
     /// pending pattern.
     pub fn arm(&mut self, tool: Tool) -> Option<String> {
         let pre = self.selected.clone();
+        let points = self.sel_points.clone();
         let sel = self.selected_bases();
         let kept = self.set_tool(tool);
         match tool {
-            Tool::Dimension => return self.seed_dimension(&pre).or(kept),
+            Tool::Dimension => {
+                let picks: Vec<Pick> =
+                    pre.into_iter().map(Pick::Shape).chain(points.into_iter().map(Pick::Point)).collect();
+                return self.seed_dimension(&picks).or(kept);
+            }
             Tool::Move | Tool::Copy | Tool::Rotate | Tool::Scale => self.selected = sel,
             Tool::Pattern(_) => {
                 let keep: Vec<String> = sel.into_iter().filter(|s| !self.guard(s)).collect();
@@ -206,6 +212,9 @@ impl Editor {
                 json!({"type": "spline", "points": points.iter().map(|p| json!({"x": p.x, "y": p.y})).collect::<Vec<_>>()}),
             ),
             Some(Entity::Point { x, y, .. }) => Some(json!({"type": "point", "x": x, "y": y})),
+            Some(Entity::Ellipse { x, y, rx, ry, angle, .. }) => {
+                Some(json!({"type": "ellipse", "x": x, "y": y, "rx": rx, "ry": ry, "angle": angle}))
+            }
             Some(Entity::Projected { curve, .. }) => curve_json(curve),
             _ => None,
         };
@@ -254,7 +263,9 @@ impl Editor {
             self.push_shape(p, construction);
         }
         let added: Vec<Value> = self.entities.drain(n..).collect();
+        let ids: Vec<String> = added.iter().filter_map(|e| Some(e.get("id")?.as_str()?.to_string())).collect();
         self.entities.splice(at..at, added);
+        self.pattern_sources_became(&[id.to_string()], &ids);
     }
 
     /// The geometry of `id` set to `shape`'s, its id, construction and other keys kept.
@@ -270,7 +281,8 @@ impl Editor {
     }
 
     /// Snap joins the edit of `changed` pulled apart, dropped rather than snapped back, FundaCAD 1's
-    /// dropSeparatedJoins. A coincident the user applied stays.
+    /// dropSeparatedJoins. A coincident the user applied stays, but for the one between two changed shapes, whose
+    /// corner the edit cut away.
     fn drop_separated_joins(&mut self, changed: &[&str]) {
         let now = super::solve::resolve(&self.entities, &self.params);
         let after: Vec<Entity> = self
@@ -291,8 +303,10 @@ impl Editor {
         };
         let gap = |es: &[Entity], c: &Value| Some(at(es, &c["e1"], &c["p1"])?.distance(at(es, &c["e2"], &c["p2"])?));
         let before = &self.solved.entities;
+        let changes = |e: &Value| e.as_str().is_some_and(|id| changed.contains(&id));
         self.constraints.retain(|c| {
-            if c["type"] != "coincident" || c["snap"] != true {
+            let cut = changes(&c["e1"]) && changes(&c["e2"]) && c["e1"] != c["e2"];
+            if c["type"] != "coincident" || c["snap"] != true && !cut {
                 return true;
             }
             !matches!((gap(before, c), gap(&after, c)), (Some(g0), Some(g1)) if g0 <= APART && g1 > APART)
@@ -446,8 +460,8 @@ impl Editor {
             _ if self.offset.is_some() => t("tool.offset"),
             Tool::Rotate => t("tool.rotate"),
             Tool::Scale => t("tool.scale"),
-            Tool::Chamfer => "D".to_string(),
-            _ => "R".to_string(),
+            Tool::Chamfer => t("field.distance"),
+            _ => t("field.radius"),
         }
     }
 
@@ -597,7 +611,7 @@ impl Editor {
     /// The live offset side and distance under the cursor, unless a typed value owns them.
     pub(super) fn offset_follow(&mut self, p: DVec2) {
         let typed = self.typed().and_then(Result::ok);
-        let Some(src) = self.offset.as_ref().and_then(|o| self.shape(&o.id)) else { return };
+        let Some(src) = self.offset.as_ref().and_then(|o| self.offset_shape(&o.id)) else { return };
         let signed = modify::signed_offset_at(&src, p);
         let Some(o) = &mut self.offset else { return };
         if let Some(v) = typed {
@@ -613,12 +627,21 @@ impl Editor {
         }
     }
 
+    fn offset_shape(&self, id: &str) -> Option<Value> {
+        if let Some(e @ Entity::Bspline { .. }) = self.solved_of(id) {
+            let samples = super::curves::pick_path(e)?;
+            let points: Vec<Value> = samples.iter().map(|p| json!({"x":p.x,"y":p.y})).collect();
+            return Some(json!({"type":"spline","points":points}));
+        }
+        self.shape(id)
+    }
+
     /// Every shape in document order with its id, as the chain walk reads them.
     fn all_shapes(&self) -> (Vec<String>, Vec<Value>) {
         self.entities
             .iter()
             .filter_map(|e| e.get("id").and_then(Value::as_str))
-            .filter_map(|id| Some((id.to_string(), self.shape(id)?)))
+            .filter_map(|id| Some((id.to_string(), self.offset_shape(id)?)))
             .unzip()
     }
 
@@ -630,12 +653,18 @@ impl Editor {
         }
         if self.offset_chain {
             let (ids, shapes) = self.all_shapes();
-            if let Some(pieces) = ids.iter().position(|i| i == id).and_then(|k| modify::offset_chain(&shapes, k, dist))
-            {
-                return Some((pieces.into_iter().map(|p| (ids[p.src].clone(), p.shape, p.flip)).collect(), true));
+            let k = ids.iter().position(|i| i == id)?;
+            if let Some(pieces) = modify::offset_chain(&shapes, k, dist) {
+                let linked = pieces.iter().all(|p| p.shape["type"] != "spline");
+                return Some((pieces.into_iter().map(|p| (ids[p.src].clone(), p.shape, p.flip)).collect(), linked));
+            }
+            // Never replace a failed spline chain with just the picked edge.
+            let members = modify::chain_members(&shapes, k);
+            if members.len() > 1 && members.iter().any(|&i| shapes[i]["type"] == "spline") {
+                return None;
             }
         }
-        let (copy, linked) = modify::offset(&self.shape(id)?, dist)?;
+        let (copy, linked) = modify::offset(&self.offset_shape(id)?, dist)?;
         Some((vec![(id.to_string(), copy, false)], linked))
     }
 

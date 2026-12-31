@@ -42,7 +42,7 @@ fn an_oversized_fillet_names_the_kernel_call_that_refused() {
     );
 }
 
-/// Each edge fails alone, so the advice is the kernel's own sentence with the too large code, and the report
+/// Each edge fails alone, so the refusal offers the size all of them build at with the too large code, and the report
 /// names every edge where it lies and how long the kernel took.
 #[test]
 fn an_oversized_fillet_reports_what_failed_where_and_how_long_it_took() {
@@ -57,7 +57,7 @@ fn an_oversized_fillet_reports_what_failed_where_and_how_long_it_took() {
     let said = &err.message;
     let keys = (err.feature_id.as_deref(), err.code.as_deref(), said.starts_with("Fillet failed on Box: "));
     assert_eq!(keys, (Some("b"), Some("blendTooLarge"), true), "{said}");
-    assert!(said.contains("Failed creating a fillet") && said.contains("smaller value"), "the kernel's advice: {said}");
+    assert!(said.contains("at 30mm") && said.contains("It fits up to 4.99mm"), "the size that builds: {said}");
     assert!(!said.contains("cannot end at") && !said.contains("together"), "no corner or group is blamed: {said}");
 
     let mut report: Vec<Value> = r.diagnostics.iter().filter(|d| d["kind"] == "edgeOpFailed").cloned().collect();

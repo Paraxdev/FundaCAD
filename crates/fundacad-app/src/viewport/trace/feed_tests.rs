@@ -1,7 +1,10 @@
 use super::feed::*;
 use crate::viewport::camera::Camera as ViewCamera;
+use crate::viewport::material::finish_of;
+use crate::viewport::material_library::built_in;
 use crate::viewport::scene::Body;
 use crate::viewport::studio::key_direction;
+use fundacad_tracer::{PageMaterial, Printed};
 use glam::Vec3;
 
 const KEY: [f32; 3] = [0.6, 0.0, 0.8];
@@ -26,6 +29,20 @@ fn a_mesh_is_keyed_by_body_and_etag() {
     assert_eq!(d.xf(), [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
     let m = &d.materials[0];
     assert_eq!((m.metalness, m.roughness), (Some(METALNESS), Some(ROUGHNESS)));
+}
+
+#[test]
+fn a_print_keeps_a_picked_finish_and_makes_the_rest_plastic() {
+    let printed = |worn: bool| {
+        let mut own = vec![page_material(None), page_material(built_in("wax").and_then(finish_of).as_ref())];
+        print(&mut own, worn);
+        own.iter().map(|m| m.printed).collect::<Vec<_>>()
+    };
+    assert_eq!(printed(false), [Printed::Plastic, Printed::Lines]);
+    assert_eq!(printed(true), [Printed::Lines, Printed::Lines]);
+    let kernel = |m: PageMaterial| fundacad_tracer::kernel_of([m].iter());
+    let plain = page_material(None);
+    assert_ne!(kernel(PageMaterial { printed: Printed::Lines, ..plain.clone() }), kernel(plain));
 }
 
 #[test]
@@ -74,7 +91,8 @@ fn the_rig_is_key_and_fill_at_the_brightness() {
 fn the_key_light_shines_from_where_it_is_aimed() {
     let at = |azimuth, elevation| {
         let l = look_of(1.0, key_direction(azimuth, elevation), [0.1; 3], None, Default::default(), Env::default());
-        (l, l.lights.unwrap().as_slice().iter().map(|l| l.direction).collect::<Vec<_>>())
+        let lit = l.lights.unwrap().as_slice().iter().map(|l| l.direction).collect::<Vec<_>>();
+        (l, lit)
     };
     let ((a, lit_a), (b, lit_b)) = (at(-35.0, 25.0), at(110.0, 62.5));
     // The compiler works out some of these angles itself, which can round the last digit the other way.
@@ -108,14 +126,14 @@ fn brightness_zero_leaves_the_scene_lamps_alone_to_light_the_model() {
         },
     ]);
     let ground = [0.21, 0.23, 0.26];
-    let off = look_of(0.0, KEY, ground, None, lamps, Default::default());
+    let off = look_of(0.0, KEY, ground, None, lamps.clone(), Default::default());
     assert!(off.lights.unwrap().as_slice().is_empty());
     assert!(off.light_list().as_slice().is_empty());
     assert_eq!((off.env_intensity, off.sun_color), (0.0, [0.0; 3]));
     assert_eq!(off.lamps, lamps);
     assert_eq!(off.lamps.as_slice().len(), 2);
     assert_eq!((off.background, off.sky_top, off.sky_bottom), (Some(ground), ground, ground));
-    let on = look_of(1.25, KEY, ground, None, lamps, Default::default());
+    let on = look_of(1.25, KEY, ground, None, lamps.clone(), Default::default());
     let colours: Vec<[f32; 3]> = on.lights.unwrap().as_slice().iter().map(|l| l.color).collect();
     assert_eq!(colours, vec![[KEY_INTENSITY * 1.25; 3], [FILL_INTENSITY * 1.25; 3]]);
     assert_eq!((on.env_intensity, on.lamps, on.background), (1.25, lamps, Some(ground)));
@@ -145,21 +163,23 @@ fn realtime_bloom_runs_at_any_amount_but_only_with_a_glowing_face() {
 
 #[test]
 fn a_material_reaches_the_tracer_as_three_would_copy_it() {
-    use crate::viewport::material::{finish_of, STARTER};
-    let lit = finish_of(&STARTER[18].to_json()).unwrap();
+    use crate::viewport::material::finish_of;
+    use crate::viewport::material_library::built_in;
+    let finish = |id: &str| finish_of(built_in(id).unwrap()).unwrap();
+    let lit = finish("light-green");
     let m = page_material(Some(&lit));
     assert_eq!(m.emissive, m.color);
     assert!((m.emissive_intensity.unwrap() - 0.8 * 4.0).abs() < 1e-6);
     assert!(!m.no_light);
-    let paint = finish_of(&STARTER[7].to_json()).unwrap();
+    let paint = finish("carpaint-blue");
     let m = page_material(Some(&paint));
-    assert_eq!((m.metalness, m.roughness, m.clearcoat), (Some(0.55), Some(0.38), Some(1.0)));
+    assert_eq!((m.metalness, m.roughness, m.clearcoat), (Some(0.7), Some(0.32), Some(1.0)));
     assert_eq!((m.emissive, m.opacity), (None, None));
-    let glass = page_material(finish_of(&STARTER[15].to_json()).as_ref());
-    assert_eq!((glass.opacity, glass.transmission, glass.attenuation_distance), (None, Some(1.0), Some(20.0)));
-    let wax = page_material(STARTER.iter().find(|p| p.id == "m-wax").and_then(|p| finish_of(&p.to_json())).as_ref());
+    let glass = page_material(Some(&finish("glass-green")));
+    assert_eq!((glass.opacity, glass.transmission, glass.attenuation_distance), (None, Some(1.0), Some(30.0)));
+    let wax = page_material(built_in("wax").and_then(finish_of).as_ref());
     assert_eq!((wax.subsurface, wax.subsurface_scale, wax.transmission), (Some(1.0), Some(1.5), None));
-    let diamond = STARTER.iter().find(|p| p.id == "m-diamond").and_then(|p| finish_of(&p.to_json())).unwrap();
+    let diamond = finish("diamond");
     assert_eq!(page_material(Some(&diamond)).dispersion, Some(5.0), "dispersion reaches the tracer");
     assert_eq!(page_material(Some(&lit)).dispersion, None);
 }

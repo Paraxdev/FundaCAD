@@ -77,12 +77,12 @@ fn the_wanted_list_keeps_order_drops_repeats_and_cached_keys() {
         entry("k-picked", 0x3a7f2c),
         entry("k-b", 0x9c2a4f),
     ];
-    let sent = c.want(list.clone());
+    let sent = c.want(&list.clone());
     assert_eq!(keys(&sent), Some(vec!["k-picked", "k-a", "k-b"]));
     assert_eq!(sent.unwrap()[0].1, list[0].1);
-    assert_eq!(keys(&c.want(list.clone())), None);
+    assert_eq!(keys(&c.want(&list.clone())), None);
     c.landed("k-a".into(), "a");
-    assert_eq!(keys(&c.want(list)), Some(vec!["k-picked", "k-b"]));
+    assert_eq!(keys(&c.want(&list)), Some(vec!["k-picked", "k-b"]));
 }
 
 #[test]
@@ -90,11 +90,11 @@ fn a_library_longer_than_the_cache_wants_only_what_fits_and_settles() {
     let mut c = Cache::new(2);
     let list =
         vec![entry("k-picked", 0x3a7f2c), entry("k-picked", 0x3a7f2c), entry("k-a", 0xd4af37), entry("k-b", 0x9c2a4f)];
-    assert_eq!(keys(&c.want(list.clone())), Some(vec!["k-picked", "k-a"]));
+    assert_eq!(keys(&c.want(&list.clone())), Some(vec!["k-picked", "k-a"]));
     c.landed("k-picked".into(), "picked");
     c.landed("k-a".into(), "a");
-    assert_eq!(keys(&c.want(list.clone())), Some(vec![]));
-    assert_eq!(keys(&c.want(list.clone())), None);
+    assert_eq!(keys(&c.want(&list.clone())), Some(vec![]));
+    assert_eq!(keys(&c.want(&list.clone())), None);
     assert_eq!(c.shown(DOC_A, "b", "k-b"), Shown::Dot);
     assert_eq!(c.shown(DOC_A, "picked", "k-picked"), Shown::Image("picked"));
 }
@@ -102,17 +102,17 @@ fn a_library_longer_than_the_cache_wants_only_what_fits_and_settles() {
 #[test]
 fn an_empty_list_is_sent_once() {
     let mut c: Cache<&str> = Cache::new(4);
-    assert_eq!(keys(&c.want(vec![])), Some(vec![]));
-    assert_eq!(keys(&c.want(vec![])), None);
-    assert_eq!(keys(&c.want(vec![entry("k-one", 0x2c5d8a)])), Some(vec!["k-one"]));
-    assert_eq!(keys(&c.want(vec![])), Some(vec![]));
+    assert_eq!(keys(&c.want(&vec![])), Some(vec![]));
+    assert_eq!(keys(&c.want(&vec![])), None);
+    assert_eq!(keys(&c.want(&vec![entry("k-one", 0x2c5d8a)])), Some(vec!["k-one"]));
+    assert_eq!(keys(&c.want(&vec![])), Some(vec![]));
 }
 
 #[test]
 fn a_second_documents_library_replaces_the_wanted_list() {
     let mut c: Cache<&str> = Cache::new(4);
     let first = vec![entry("k-gold", 0xd4af37), entry("k-glass", 0xe8f0f4)];
-    assert_eq!(keys(&c.want(first)), Some(vec!["k-gold", "k-glass"]));
+    assert_eq!(keys(&c.want(&first)), Some(vec!["k-gold", "k-glass"]));
     let second = vec![entry("k-jade", 0x5f9b6e), entry("k-rubber", 0x1d1f22), entry("k-steel", 0x8a9198)];
-    assert_eq!(keys(&c.want(second)), Some(vec!["k-jade", "k-rubber", "k-steel"]));
+    assert_eq!(keys(&c.want(&second)), Some(vec!["k-jade", "k-rubber", "k-steel"]));
 }

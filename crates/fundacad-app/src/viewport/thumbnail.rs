@@ -48,6 +48,26 @@ pub fn unpad(data: &[u8], row: u32, width: u32, height: u32, bgra: bool) -> Vec<
     out
 }
 
+/// What two renders of one still differ by with nothing changed, in bytes.
+const NOISE: f32 = 1.5;
+
+/// The picture drawn over black and over white with neither behind it: what shines through takes on the ground, so
+/// the difference between the two is how clear a pixel is.
+pub fn see_through(black: &[u8], white: &[u8]) -> Vec<u8> {
+    let pairs = black.chunks_exact(4).zip(white.chunks_exact(4));
+    pairs
+        .flat_map(|(b, w)| {
+            let clear = (0..3).map(|k| f32::from(w[k]) - f32::from(b[k])).sum::<f32>() / 3.;
+            let alpha = if clear <= NOISE { 255. } else { 255. - clear };
+            if alpha <= NOISE {
+                return [0; 4];
+            }
+            let colour = |k: usize| (f32::from(b[k]) * 255. / alpha).round().min(255.) as u8;
+            [colour(0), colour(1), colour(2), alpha.round() as u8]
+        })
+        .collect()
+}
+
 /// The most pixels a still has: with 4x MSAA colour and depth, the resolve and the readback, about 40 bytes each.
 pub const STILL_PIXELS: u64 = 4096 * 4096;
 
@@ -85,7 +105,7 @@ impl Viewport {
         let cam = camera(self.scene.aabb()?)?;
         // Home cards and versions show the model, not the analysis on screen when it was saved.
         let mut look =
-            super::look::Look { zebra: false, body_colors: false, ..super::look::Look::of(&self.win.display) };
+            super::look::Look { zebra: None, body_colors: false, ..super::look::Look::of(&self.win.display) };
         let background = self.win.background;
         self.renderer()?;
         let renderer = self.win.renderer.as_mut()?;
@@ -104,18 +124,40 @@ impl Viewport {
     pub fn still(&mut self, scale: f32, accent: u32) -> Option<Picture> {
         let s = self.win.bounds.size;
         let (w, h) = ((s.width.as_f32() * scale).round() as i32, (s.height.as_f32() * scale).round() as i32);
+        self.still_of((w, h), false, true, accent)
+    }
+
+    /// The still at `w` by `h` device pixels, `clear` with nothing behind it, and without `ground` leaving out the
+    /// grid, the origin and the planes.
+    pub fn still_of(&mut self, (w, h): (i32, i32), clear: bool, ground: bool, accent: u32) -> Option<Picture> {
         if w <= 0 || h <= 0 {
             return None;
         }
         let mut overlay = self.overlay(accent);
+        if !ground {
+            (overlay.grid, overlay.sketch_grid, overlay.triad) = Default::default();
+            (overlay.datums, overlay.datum_planes) = Default::default();
+        }
         overlay.sketches = self.profile_triangles(accent);
         overlay.hover = Default::default();
         overlay.edges = true;
         let background = self.win.background;
         self.renderer()?;
         let renderer = self.win.renderer.as_mut()?;
+        let px = size(DevicePixels(w), DevicePixels(h));
+        if !clear {
+            renderer.set_background(background);
+            return Some(renderer.picture(&self.scene, &self.win.camera, &overlay, px));
+        }
+        if let Some(s) = overlay.look.studio.as_mut() {
+            (s.behind, s.bloom) = (false, 0.);
+        }
+        let [black, white] = [[0; 3], [255; 3]].map(|fill| {
+            renderer.set_background(fill);
+            renderer.picture(&self.scene, &self.win.camera, &overlay, px)
+        });
         renderer.set_background(background);
-        Some(renderer.picture(&self.scene, &self.win.camera, &overlay, size(DevicePixels(w), DevicePixels(h))))
+        Some(black.over_white(white))
     }
 
     /// Render's Save picture: the view at `scale` times its size, as large as the GPU allows, without the grid, the

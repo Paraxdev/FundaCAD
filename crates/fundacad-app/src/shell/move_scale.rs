@@ -76,7 +76,7 @@ impl Shell {
     /// After a drag is let go MOVE and ANGLE count from 0 again on the same document, which a sync passes over.
     pub(super) fn sync_move_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let v = self.viewport.read(cx);
-        let (based, ticks) = (v.move_based(), v.move_ticks());
+        let (based, ticks) = (v.move_based(), v.move_ticks() + v.freeform_ticks());
         if based == self.based && ticks == self.move_ticks {
             return;
         }
@@ -102,6 +102,9 @@ impl Shell {
     pub(super) fn factor_texts(&self, cx: &App) -> Vec<(String, String)> {
         let v = self.viewport.read(cx);
         let Some(id) = self.tool_feature(cx) else { return Vec::new() };
+        if v.freeform_step().is_some() {
+            return self.number_row_texts(cx);
+        }
         let mut out = v.move_factors().map(|s| texts(&id, s)).unwrap_or_default();
         if let Some(t) = v.move_typed() {
             let mark = crate::i18n::decimal_mark();
@@ -118,7 +121,13 @@ impl Shell {
     /// its diameter, then a body move's resize factors.
     pub(super) fn tool_rows(&self, doc: &serde_json::Map<String, serde_json::Value>, id: &str, cx: &App) -> Vec<Row> {
         let v = self.viewport.read(cx);
+        if let Some(f) = v.freeform_view().filter(|f| f.id == id) {
+            return super::freeform_panel::rows(&f);
+        }
         let mut out = crate::inspector::rows(doc, id, v.feature_issues());
+        if crate::tools::feature(doc, id).is_some_and(crate::tools::sketch_move::carries) {
+            out.retain(|r| !matches!(r, Row::Toggle { field: "copy", .. } | Row::Target { .. }));
+        }
         if let Some(s) = v.move_factors() {
             out.extend(rows(id, s));
         }
@@ -128,6 +137,7 @@ impl Shell {
         super::offset_total::rows(&mut out, id, v.offset_thickness());
         super::radial_size::rows(&mut out, id, v.radial_size());
         super::hole_offset::rows(&mut out, id, v.hole_offset());
+        super::text_fonts::rows(&mut out, v.fonts());
         out
     }
 }

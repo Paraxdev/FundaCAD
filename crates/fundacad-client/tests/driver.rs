@@ -2,14 +2,14 @@
 //! set, so resyncs, stale stubs, cancels, crashes and bad frames are covered without an engine build. The script is
 //! one action per rebuild request, counted across restarts through the request log.
 
-use fundacad_client::{Client, Doc, Event, Mesh, Options, WorkerCommand};
+use fundacad_client::{Client, Doc, Event, Mesh, Options, Requests, WorkerCommand};
 use fundacad_protocol::{read_message, write_message, Message};
 use serde_json::{json, Map, Value};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn main() {
     if let Ok(script) = std::env::var("FC_FAKE_SCRIPT") {
@@ -33,6 +33,7 @@ fn main() {
             the_worker_builds_up_to_the_rollback_without_suppressed,
         ),
         ("one_shot_requests_answer_beside_rebuilds", one_shot_requests_answer_beside_rebuilds),
+        ("a_cancel_stops_the_requests_of_its_own_caller_only", a_cancel_stops_the_requests_of_its_own_caller_only),
         ("a_stream_shows_each_chunk_before_the_mesh", a_stream_shows_each_chunk_before_the_mesh),
         ("a_stream_for_a_replaced_document_shows_nothing", a_stream_for_a_replaced_document_shows_nothing),
         ("a_stopped_build_is_not_resent_until_an_edit", a_stopped_build_is_not_resent_until_an_edit),
@@ -41,11 +42,32 @@ fn main() {
         ("a_load_forgets_how_long_builds_took", a_load_forgets_how_long_builds_took),
         ("a_second_cancel_sends_nothing_more", a_second_cancel_sends_nothing_more),
         ("a_stopped_build_that_crashes_is_not_resent", a_stopped_build_that_crashes_is_not_resent),
+        ("a_kernel_call_that_ignores_a_stop_costs_the_worker", a_kernel_call_that_ignores_a_stop_costs_the_worker),
+        (
+            "an_edit_gets_past_a_kernel_call_that_ignores_its_cancel",
+            an_edit_gets_past_a_kernel_call_that_ignores_its_cancel,
+        ),
+        (
+            "a_request_behind_a_full_mesh_that_ignores_its_cancel_is_answered_by_the_next_worker",
+            a_request_behind_a_full_mesh_that_ignores_its_cancel_is_answered_by_the_next_worker,
+        ),
         ("a_draft_is_meshed_in_full_once_the_edits_rest", a_draft_is_meshed_in_full_once_the_edits_rest),
         ("a_drag_of_drafts_is_meshed_in_full_once_at_its_end", a_drag_of_drafts_is_meshed_in_full_once_at_its_end),
         ("an_edit_or_a_request_goes_before_the_full_mesh", an_edit_or_a_request_goes_before_the_full_mesh),
         ("a_full_mesh_that_fails_leaves_the_draft_quietly", a_full_mesh_that_fails_leaves_the_draft_quietly),
         ("only_importing_frames_of_a_request_become_stages", only_importing_frames_of_a_request_become_stages),
+        ("the_size_that_fits_comes_once_the_edits_rest", the_size_that_fits_comes_once_the_edits_rest),
+        (
+            "a_request_pauses_the_size_search_and_an_edit_drops_it",
+            a_request_pauses_the_size_search_and_an_edit_drops_it,
+        ),
+        ("a_build_that_runs_too_long_gives_way_to_a_newer_edit", a_build_that_runs_too_long_gives_way_to_a_newer_edit),
+        ("a_drag_does_not_stop_the_build_sent_in_place", a_drag_does_not_stop_the_build_sent_in_place),
+        (
+            "a_new_environment_waits_for_the_build_and_says_nothing",
+            a_new_environment_waits_for_the_build_and_says_nothing,
+        ),
+        ("an_unchanged_environment_keeps_the_worker", an_unchanged_environment_keeps_the_worker),
     ];
     let only = std::env::args().skip(1).find(|a| !a.starts_with('-'));
     let mut ran = 0;
@@ -65,16 +87,25 @@ fn fake_worker(script: &str, log: &PathBuf) {
     let mut stdin = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();
     let mut held: Option<Value> = None;
+    let mut waiting: Vec<Value> = Vec::new();
     while let Ok(Some(Message::Text(t))) = read_message(&mut stdin) {
         let req: Value = serde_json::from_str(&t).unwrap();
         if req["op"] == "cancel" && req["id"].as_str().is_some_and(|i| i.starts_with("cx")) {
             let mut f = std::fs::OpenOptions::new().create(true).append(true).open(log.with_extension("cx")).unwrap();
             f.write_all(format!("{}\n", req["target"]).as_bytes()).unwrap();
-            if held.as_ref() == Some(&req["target"]) {
-                let id = held.take().unwrap();
+            let at = waiting.iter().position(|id| *id == req["target"]);
+            if let Some(id) = at.map(|i| waiting.remove(i)).or_else(|| held.take_if(|h| *h == req["target"])) {
                 let no = json!({"id": id, "ok": false, "cancelled": true, "error": {"message": "cancelled"}});
                 write_message(&mut stdout, &Message::Text(no.to_string())).unwrap();
             }
+            continue;
+        }
+        if req["op"] == "wait" {
+            waiting.push(req["id"].clone());
+            continue;
+        }
+        if req["op"] == "blendFit" && req["document"]["name"] == "held" {
+            held = Some(req["id"].clone());
             continue;
         }
         if req["op"] != "rebuild" && req["op"] != "computeAll" {
@@ -104,7 +135,7 @@ fn fake_worker(script: &str, log: &PathBuf) {
         let ok = json!({"id": id, "ok": true, "result": {
             "bodies": [{"id": "body1", "etag": format!("e{}", req["revision"]),
                         "positions": [0, 0, 0, 1, 0, 0, 0, 1, 0], "indices": [0, 1, 2]}],
-            "bodyIds": {"f1": "body1"},
+            "bodyIds": {"f1:0": "body1"},
         }});
         let reply = match action {
             "crash" => {
@@ -127,6 +158,9 @@ fn fake_worker(script: &str, log: &PathBuf) {
                 json!({"id": id, "ok": true, "result": {"bodies": [{"id": "body1", "etag": "gone", "unchanged": true}]}})
             }
             "cancel" => json!({"id": id, "ok": false, "cancelled": true, "error": {"message": "cancelled"}}),
+            "deaf" => loop {
+                std::thread::sleep(Duration::from_secs(1));
+            },
             "hold" => {
                 held = Some(id.clone());
                 continue;
@@ -136,7 +170,7 @@ fn fake_worker(script: &str, log: &PathBuf) {
                     std::thread::sleep(Duration::from_millis(400));
                 }
                 let tri = |n: &str| json!({"id": n, "etag": n, "positions": [3, 1, 2, 5, 1.5, 2, 3.5, 4, 2.5], "indices": [0, 1, 2]});
-                let head = json!({"bodyIds": {"f1": "b1"}, "manifest": [{"id": "b1"}, {"id": "b2"}, {"id": "b3"}]});
+                let head = json!({"bodyIds": {"f1:0": "b1"}, "manifest": [{"id": "b1"}, {"id": "b2"}, {"id": "b3"}]});
                 let frames = [
                     (0, false, head),
                     (1, false, json!({"bodies": [tri("b1"), tri("b2")]})),
@@ -189,6 +223,12 @@ fn one_shot(req: &Value, out: &mut impl std::io::Write) {
             say(out, json!({"id": id, "status": "importing", "phase": "heal", "label": "Healing", "pct": -1}));
             say(out, json!({"id": id, "ok": true, "result": {"name": req["path"], "geom": {}}}));
         }
+        "blendFit" => say(
+            out,
+            json!({"id": id, "ok": true, "result": {"refusal": {
+                "feature_id": req["feature"], "message": format!("{} fits", req["document"]["name"]),
+            }}}),
+        ),
         "refuse" => say(out, json!({"id": id, "ok": false, "error": {"message": "no such body"}})),
         "cancel" => say(out, json!({"id": id, "ok": true, "result": {"cancelled": false}})),
         "stop" => say(out, json!({"id": id, "ok": false, "cancelled": true, "error": {"message": "cancelled"}})),
@@ -423,6 +463,28 @@ fn a_crash_resends_once_and_keeps_the_last_stderr() {
     assert_eq!(f.sent()[2], (2, None, true, true));
 }
 
+fn a_new_environment_waits_for_the_build_and_says_nothing() {
+    let f = fake("ok,slow,crash");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    f.wait_sent(2);
+    f.client.set_env(vec![("FC_FAKE_SCRIPT", Some("ok,slow,ok".into()))]);
+    assert!(matches!(f.event(), Event::Mesh(m) if m.revision == 2));
+    f.grow();
+    assert!(matches!(f.event(), Event::Mesh(m) if m.revision == 3), "the new worker read the new script");
+    assert_eq!(f.sent()[1..], [(2, Some(1), false, false), (3, None, true, true)]);
+}
+
+fn an_unchanged_environment_keeps_the_worker() {
+    let f = fake("ok,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.client.set_env(vec![("FC_FAKE_SCRIPT", Some("ok,ok".into())), ("FC_FAKE_UNSET", None)]);
+    f.grow();
+    assert!(!f.mesh().timing.full_send, "the worker still holds the document");
+}
+
 fn a_second_crash_fails_that_revision_only() {
     let f = fake("ok,crash,crash");
     f.client.load(doc("a")).unwrap();
@@ -520,7 +582,7 @@ fn one_shot_requests_answer_beside_rebuilds() {
     flat.insert("sketch".into(), json!("f2"));
     let out = f.client.export(flat).unwrap();
     assert_eq!(out["features"], json!(2));
-    f.client.cancel_requests();
+    f.client.of(Requests::default()).cancel();
     let mut imp = Map::new();
     imp.insert("path".into(), json!("s.ply"));
     assert_eq!(f.client.request("import", imp).unwrap()["name"], json!("s.ply"));
@@ -530,6 +592,28 @@ fn one_shot_requests_answer_beside_rebuilds() {
     f.mesh();
     let died = f.client.request("die", Map::new()).unwrap_err();
     assert!(died.message.contains("stopped"), "{died:?}");
+}
+
+fn a_cancel_stops_the_requests_of_its_own_caller_only() {
+    let f = fake("");
+    let (run, export) = (Requests::default(), Requests::default());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::scope(|s| {
+        for (name, of) in [("run", run), ("export", export)] {
+            let (tx, client) = (tx.clone(), &f.client);
+            s.spawn(move || tx.send((name, client.of(of).request("wait", Map::new()))));
+        }
+        for (name, of) in [("export", export), ("run", run)] {
+            let (who, answer) = loop {
+                f.client.of(of).cancel();
+                if let Ok(a) = rx.recv_timeout(Duration::from_millis(100)) {
+                    break a;
+                }
+            };
+            assert_eq!(who, name);
+            assert!(answer.unwrap_err().cancelled);
+        }
+    });
 }
 
 fn ids(bodies: &[Arc<fundacad_client::Body>]) -> Vec<&str> {
@@ -693,6 +777,43 @@ fn a_stopped_build_that_crashes_is_not_resent() {
     let _ = std::fs::remove_file(f.log.with_extension("cx"));
 }
 
+fn a_kernel_call_that_ignores_a_stop_costs_the_worker() {
+    let f = fake("ok,deaf,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    f.wait_sent(2);
+    f.client.cancel_build();
+    match f.event() {
+        Event::Stopped { revision } => assert_eq!(revision, 2),
+        e => panic!("expected a stop, got {e:?}"),
+    }
+    assert!(matches!(f.event(), Event::WorkerRestarted { .. }));
+    assert_eq!(f.grow(), Some(3));
+    assert_eq!(f.mesh().revision, 3);
+    assert_eq!(f.sent().len(), 3, "the stopped build is not sent again");
+}
+
+fn an_edit_gets_past_a_kernel_call_that_ignores_its_cancel() {
+    let f = fake("ok,deaf,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    f.wait_sent(2);
+    f.grow();
+    assert_eq!(f.mesh().revision, 3);
+    assert_eq!(f.sent()[2..], [(3, None, true, true)]);
+}
+
+fn a_request_behind_a_full_mesh_that_ignores_its_cancel_is_answered_by_the_next_worker() {
+    let f = fake("draft,deaf,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.wait_sent(2);
+    f.client.request("export", Map::new()).unwrap();
+    let _ = std::fs::remove_file(f.log.with_extension("cx"));
+}
+
 fn a_draft_is_meshed_in_full_once_the_edits_rest() {
     let f = fake("draft,ok,ok");
     f.client.load(doc("a")).unwrap();
@@ -765,4 +886,101 @@ fn only_importing_frames_of_a_request_become_stages() {
             })
             .collect();
     assert_eq!(stages, [("Reading".to_owned(), 37), ("Healing".to_owned(), -1)]);
+}
+
+fn the_size_that_fits_comes_once_the_edits_rest() {
+    let f = fake("ok,draft,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.client.find_fit(1, doc("refused"), "f7");
+    f.grow();
+    f.client.find_fit(2, doc("newer"), "f8");
+    assert_eq!(f.mesh().revision, 2);
+    assert_eq!(f.mesh().revision, 2, "the full mesh goes before the search");
+    match f.event() {
+        Event::Fit { revision, refusal } => {
+            assert_eq!((revision, &refusal["feature_id"]), (2, &json!("f8")));
+            assert_eq!(refusal["message"], json!("\"newer\" fits"));
+        }
+        e => panic!("expected the size that fits, got {e:?}"),
+    }
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(f.rx.try_recv().is_err(), "the search an edit dropped never answers");
+    assert_eq!((f.sent().len(), cancels(&f).len()), (3, 0));
+}
+
+fn a_build_that_runs_too_long_gives_way_to_a_newer_edit() {
+    let f = fake("ok,ok,hold,ok,hold,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    f.mesh();
+    let mut revision = 2;
+    for stopped in 1..=2 {
+        f.grow();
+        f.wait_sent(1 + 2 * stopped);
+        let began = Instant::now();
+        std::thread::sleep(Duration::from_millis(700 * (stopped as u64 - 1)));
+        assert_eq!(cancels(&f).len(), stopped - 1, "nothing newer waits for it");
+        f.grow();
+        revision += 2;
+        assert_eq!(f.mesh().revision, revision);
+        let took = began.elapsed();
+        assert!(took > Duration::from_millis(450) && took < Duration::from_millis(950), "{took:?}");
+        assert_eq!(cancels(&f).len(), stopped);
+    }
+    let _ = std::fs::remove_file(f.log.with_extension("cx"));
+}
+
+fn a_drag_does_not_stop_the_build_sent_in_place() {
+    // A busy machine can hold an edit back so long that the drag really rested, which rightly stops the build.
+    let unbroken = (0..20).any(|_| drag_over_a_held_build());
+    assert!(unbroken, "no drag went without a pause");
+}
+
+/// False when two edits came as far apart as a drag that rests.
+fn drag_over_a_held_build() -> bool {
+    const RESTS: Duration = Duration::from_millis(250);
+    let f = fake("ok,hold,hold,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    f.wait_sent(2);
+    f.grow();
+    f.wait_sent(3);
+    let mut rested = false;
+    let mut before = Instant::now();
+    for _ in 0..30 {
+        let asked = Instant::now();
+        f.grow();
+        rested |= before.elapsed() >= RESTS;
+        before = asked;
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let seen = (cancels(&f).len(), f.sent().len());
+    rested |= before.elapsed() >= RESTS;
+    if !rested {
+        assert_eq!(seen, (1, 3), "it runs on while edits keep coming");
+        assert_eq!(f.mesh().revision, 33, "once they rest the last one goes");
+        assert_eq!((cancels(&f).len(), f.sent()[3]), (2, (33, None, true, true)));
+    }
+    let _ = std::fs::remove_file(f.log.with_extension("cx"));
+    !rested
+}
+
+fn a_request_pauses_the_size_search_and_an_edit_drops_it() {
+    let f = fake("ok,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.client.find_fit(1, doc("held"), "f7");
+    std::thread::sleep(Duration::from_millis(400));
+    f.client.request("export", Map::new()).unwrap();
+    assert_eq!(cancels(&f), ["\"ft2\""], "a request does not wait for the search");
+    std::thread::sleep(Duration::from_millis(400));
+    f.grow();
+    assert_eq!(f.mesh().revision, 2);
+    assert_eq!(cancels(&f).len(), 2, "the search had started over, and the edit stopped it");
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(f.rx.try_recv().is_err());
+    let _ = std::fs::remove_file(f.log.with_extension("cx"));
 }

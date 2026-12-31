@@ -1,14 +1,13 @@
-//! Text and number fields. [`Kind::Text`] is FC1 `.sm-input` in _modals.scss, [`Kind::Param`] is `.param-row input`
-//! in _inspector.scss with `.input-error` and `.param-stale`, [`Kind::Pref`] is `.pref-number .sm-input` in
-//! _prefs.scss. The unit chip is `.param-value .dim-unit` over `.dim-unit` in _utilities.scss.
+//! Text and number fields: a sunken well without an outline, washed in the accent while typed into.
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputState};
 
 use super::look::*;
 use super::reach;
 use super::tokens::*;
-use crate::theme::{ActiveTheme, Theme};
+use crate::theme::{ActiveTheme, Rgb, Theme};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
@@ -18,7 +17,7 @@ pub enum Kind {
     Pref,
 }
 
-/// Whether the value stands: `.input-error` for a rejected expression, `.param-stale` for a stale cached one.
+/// Whether the value stands: a rejected expression, or a stale cached one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Check {
     #[default]
@@ -27,27 +26,33 @@ pub enum Check {
     Stale,
 }
 
-/// `.pref-number .sm-input { width: 96px }`.
 pub const PREF_NUMBER_W: f32 = 96.;
-/// `.param-value .dim-unit`, `padding: 2px 5px`.
-pub const UNIT_PAD: (f32, f32) = (2., 5.);
+/// How strongly a field is washed in its accent while typed into, and in its warning.
+const LIT: f32 = 0.12;
 
-/// The _glass.scss finish on `.sm-input` and `.sm-select`: a squircle on a faint wash, focus in a
-/// 60% accent edge and a 14% ring.
-pub fn glass_input(t: &Theme, l: &mut Look, s: Status) {
-    l.radius = R_LG;
-    l.squircle = true;
-    l.bg = t.toggle_hover();
-    l.edge = lerp(t.kbd_line(), t.edge_hover(), s.hot());
-    if s.focus {
-        l.edge = t.accent_mix(0.6);
-        l.shadow.push(css_shadow(0., 0., 0., FIELD_RING, t.accent_mix(0.14)));
+/// The well's fill and outline.
+pub fn well(t: &Theme, check: Check, lit: f32) -> (Rgb, Rgb) {
+    let c = match check {
+        Check::Fine => {
+            return (lerp(t.field_bg, t.accent.mix(LIT, t.field_bg), lit), lerp(t.field_edge, t.accent, lit))
+        }
+        Check::Error => t.error,
+        Check::Stale => t.warn,
+    };
+    (c.mix(LIT, t.field_bg), lerp(t.field_edge, c, lit))
+}
+
+/// Paints a caller's own bordered box as a field, for `motion::toggle` with whether it is typed into.
+pub fn paint<E: Styled>(t: &Theme, check: Check) -> impl Fn(E, crate::motion::Motion) -> E + 'static {
+    let t = t.clone();
+    move |d, m| {
+        let (bg, edge) = well(&t, check, m.on);
+        d.bg(bg).border_color(edge)
     }
 }
 
 pub fn look(t: &Theme, kind: Kind, check: Check, s: Status) -> Look {
     let mut l = Look::new(t);
-    l.bg = t.panel_2;
     l.edge_w = BORDER;
     l.radius = R_LG;
     l.squircle = true;
@@ -62,45 +67,13 @@ pub fn look(t: &Theme, kind: Kind, check: Check, s: Status) -> Look {
         l.h = Some(t.hit(PREF_CONTROL));
         l.pad = Pad::yx(0., S_3);
     }
-    let focus = if s.focus { 1. } else { 0. };
-    l.edge = lerp(lerp(t.line_strong, t.edge_hover(), s.hot()), t.accent, focus);
-    if kind != Kind::Param {
-        glass_input(t, &mut l, s);
-    }
-    if kind == Kind::Param && s.focus {
-        l.bg = t.bg;
-        l.shadow.push(css_shadow(0., 0., 0., FIELD_RING, t.accent_tint));
-    }
-    let flag = match check {
-        Check::Fine => None,
-        Check::Error => Some((t.error, 0.18)),
-        Check::Stale => Some((t.warn, 0.15)),
-    };
-    if let Some((c, a)) = flag {
-        l.edge = c;
-        l.shadow = vec![css_shadow(0., 0., 0., FIELD_RING, c.alpha(a))];
+    (l.bg, l.edge) = well(t, check, if s.focus { 1. } else { 0. });
+    if !s.focus {
+        l.bg = lerp(l.bg, t.hover_wash.mix(0.5, l.bg), s.hot());
     }
     if s.disabled {
         l.opacity = DISABLED_SELECT;
     }
-    l
-}
-
-/// `.param-value .dim-unit`, and `.static` once an expression pins the unit.
-pub fn unit_look(t: &Theme, fixed: bool, s: Status) -> Look {
-    let mut l = Look::new(t);
-    l.text = FS_12;
-    l.pad = Pad::yx(UNIT_PAD.0, UNIT_PAD.1);
-    l.radius = R_XS;
-    l.squircle = true;
-    l.edge_w = BORDER;
-    if fixed {
-        l.fg = t.text_dim;
-        return l;
-    }
-    l.bg = t.panel_2;
-    l.edge = lerp(t.line, t.accent, s.hot());
-    l.fg = lerp(t.text_dim, t.accent_hot, s.hot());
     l
 }
 
@@ -113,7 +86,7 @@ pub struct Field {
     input: Option<Entity<InputState>>,
     value: SharedString,
     placeholder: bool,
-    unit: Option<(SharedString, bool)>,
+    unit: Option<SharedString>,
 }
 
 impl Field {
@@ -154,9 +127,9 @@ impl Field {
         self.placeholder = true;
         self
     }
-    /// The unit chip after the field. `fixed` is `.dim-unit.static`, not pressable.
-    pub fn unit(mut self, u: impl Into<SharedString>, fixed: bool) -> Self {
-        self.unit = Some((u.into(), fixed));
+    /// The unit, muted at the end of the field.
+    pub fn unit(mut self, u: impl Into<SharedString>) -> Self {
+        self.unit = Some(u.into());
         self
     }
 }
@@ -181,30 +154,39 @@ impl RenderOnce for Field {
             .flex()
             .items_center()
             .overflow_hidden();
-        let tf = t.clone();
-        let field = stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
-            let l = look(&tf, kind, check, s);
+        let el = match (&input, kind) {
+            (Some(i), Kind::Param | Kind::Pref) => {
+                let unit = unit.as_ref().map_or("", |u| u.as_ref());
+                crate::shell::numpad::bind(el, i, crate::shell::numpad::kind(unit))
+            }
+            _ => el,
+        };
+        stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
+            let l = look(&t, kind, check, s);
             let d = l.apply(d);
+            let unit = unit.clone().map(|u| div().flex_none().text_color(t.text_mute).child(u));
             match &input {
                 // The input pads itself, the field's own padding would double it.
                 Some(i) => d
                     .p_0()
+                    .when(unit.is_some(), |d| d.pr(px(S_3)))
                     .child(Input::new(i).appearance(false).bordered(false).focus_bordered(false).text_size(px(l.text))),
-                None => d
-                    .whitespace_nowrap()
-                    .text_color(if placeholder { tf.text_mute } else { tf.text })
-                    .child(value.clone()),
+                None => d.whitespace_nowrap().child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_color(if placeholder { t.text_mute } else { t.text })
+                        .child(value.clone()),
+                ),
             }
-        });
-        let chip = unit.map(|(u, fixed)| {
-            let id = child_id(&ctl.id, 0);
-            let forced = ctl.forced.map(|_| Status::REST);
-            stateful(id.clone(), div().id(id).flex_none(), Status::REST, forced, move |d, s| {
-                unit_look(&t, fixed, s).apply(d).child(u.clone())
-            })
-        });
-        div().flex().flex_1().items_center().gap(px(S_1)).min_w_0().child(field).children(chip)
+            .children(unit)
+        })
     }
+}
+
+/// A kit input that draws its own box, as the fields do.
+pub fn boxed(t: &Theme, input: &Entity<InputState>) -> Input {
+    Input::new(input).text_size(px(FS_11)).rounded(px(R_LG)).squircle().bg(t.field_bg).border_color(t.field_edge)
 }
 
 /// The field's frame only, for a caller that lays its own input inside, as the home search does.

@@ -20,7 +20,9 @@ futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 fundacad-core = { path = "../fundacad-core" }
+fundacad-osl = { path = "../fundacad-osl" }
 fundacad-protocol = { path = "../fundacad-protocol" }
+fundacad-sketch = { path = "../fundacad-sketch" }
 base64 = "0.22"
 flate2 = "1"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }

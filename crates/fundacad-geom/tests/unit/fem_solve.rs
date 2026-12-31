@@ -99,7 +99,9 @@ fn go() -> bool {
     true
 }
 
-const STEEL: Material = Material { e: 210_000.0, nu: 0.3 };
+const E: f64 = 210_000.0;
+const NU: f64 = 0.3;
+const STEEL: Material = Material::Isotropic { e: E, nu: NU };
 
 fn balance(s: &Solution) -> f64 {
     let r = norm([0, 1, 2].map(|k| s.applied[k] + s.reaction[k]));
@@ -130,7 +132,7 @@ fn bar(nu: f64, len: f64, n: [usize; 3]) -> (TetMesh, Solution, f64) {
         mesh: &m,
         supports: vec![],
         body_force: None,
-        material: Material { e: 210_000.0, nu },
+        material: Material::Isotropic { e: 210_000.0, nu },
         fixed: vec![0],
         loads: vec![Load { faces: vec![1], kind: LoadKind::Force([force, 0.0, 0.0]) }],
     };
@@ -209,8 +211,8 @@ fn cantilever(n: [usize; 3]) -> Cantilever {
 fn cantilever_matches_timoshenko_and_is_deterministic() {
     let (p, l, b, h) = (100.0, 100.0, 10.0, 10.0);
     let i = b * h * h * h / 12.0;
-    let g = STEEL.e / (2.0 * (1.0 + STEEL.nu));
-    let want = p * l * l * l / (3.0 * STEEL.e * i) + p * l / (5.0 / 6.0 * g * b * h);
+    let g = E / (2.0 * (1.0 + NU));
+    let want = p * l * l * l / (3.0 * E * i) + p * l / (5.0 / 6.0 * g * b * h);
     let want_s = p * (l / 2.0) * (h / 2.0) / i;
     let t0 = std::time::Instant::now();
     let c = cantilever([40, 4, 4]);
@@ -269,7 +271,7 @@ fn reactions_balance_combined_loads() {
         mesh: &m,
         supports: vec![],
         body_force: None,
-        material: Material { e: 2200.0, nu: 0.35 },
+        material: Material::Isotropic { e: 2200.0, nu: 0.35 },
         fixed: vec![0, 4],
         loads: vec![
             Load { faces: vec![1], kind: LoadKind::Force([3.0, -20.0, 7.0]) },
@@ -533,8 +535,8 @@ fn gravity_bends_a_cantilever_by_its_weight() {
     // q L^4 / 8 E I with the shear term q L^2 / 2 k G A.
     let q = rho_g * b * h;
     let i = b * h * h * h / 12.0;
-    let g = STEEL.e / (2.0 * (1.0 + STEEL.nu));
-    let tip_want = q * l.powi(4) / (8.0 * STEEL.e * i) + q * l * l / (2.0 * 5.0 / 6.0 * g * b * h);
+    let g = E / (2.0 * (1.0 + NU));
+    let tip_want = q * l.powi(4) / (8.0 * E * i) + q * l * l / (2.0 * 5.0 / 6.0 * g * b * h);
     let end = face_nodes(&m, &s, 1);
     let tip = -end.iter().map(|&n| s.displacement[n as usize][2]).sum::<f64>() / end.len() as f64;
     eprintln!("gravity: weight {weight:?}, tip {tip:.6e} vs {tip_want:.6e}");
@@ -622,7 +624,7 @@ fn the_error_estimate_is_zero_where_the_solution_is_exact() {
         mesh: &m,
         supports: vec![],
         body_force: None,
-        material: Material { e: 3500.0, nu: 0.0 },
+        material: Material::Isotropic { e: 3500.0, nu: 0.0 },
         fixed: vec![0],
         loads: vec![Load { faces: vec![1], kind: LoadKind::Force(axis.map(|v| v * 700.0)) }],
     };
@@ -647,4 +649,110 @@ fn the_error_estimate_peaks_beside_a_clamped_end() {
         .fold(0.0, f64::max);
     assert!(c.s.element_error[worst] > 3.0 * mid, "{} against {mid} at mid span", c.s.element_error[worst]);
     assert!(cantilever([20, 3, 3]).s.element_error == c.s.element_error);
+}
+
+/// A bar of layered material pulled along its own axis, its layers stacked along `normal`.
+fn pulled(material: Material, turn: bool) -> Solution {
+    let mut m = box_mesh([60.0, 11.0, 7.0], [8, 2, 2], 0.25);
+    if turn {
+        placed(&mut m);
+    }
+    let along = sub(m.nodes[1], m.nodes[0]);
+    let axis = along.map(|v| v / norm(along));
+    let p = Problem {
+        mesh: &m,
+        supports: vec![],
+        body_force: None,
+        material,
+        fixed: vec![0],
+        loads: vec![Load { faces: vec![1], kind: LoadKind::Force(axis.map(|v| v * 700.0)) }],
+    };
+    solve(&p, &mut go).unwrap()
+}
+
+#[test]
+fn alike_in_every_direction_is_the_isotropic_answer() {
+    let plain = pulled(Material::Isotropic { e: 3500.0, nu: 0.36 }, true);
+    for normal in [[0.0, 0.0, 1.0], [0.36, -0.48, 0.8]] {
+        let same = pulled(Material::layered(3500.0, 0.36, 1.0, normal), true);
+        let off = plain.displacement.iter().zip(&same.displacement).map(|(a, b)| norm(sub(*a, *b)));
+        assert!(off.fold(0.0, f64::max) < 1e-9 * plain.max_displacement);
+        assert!((same.max_von_mises / plain.max_von_mises - 1.0).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn a_bar_stretches_more_across_its_layers() {
+    let want = 700.0 * 60.0 / (3500.0 * 77.0);
+    let stretch = |normal| pulled(Material::layered(3500.0, 0.0, 0.5, normal), false).max_displacement;
+    assert!((stretch([0.0, 0.0, 1.0]) / want - 1.0).abs() < 1e-9);
+    assert!((stretch([1.0, 0.0, 0.0]) / want - 2.0).abs() < 1e-9);
+}
+
+#[test]
+fn layers_turned_with_the_part_change_nothing() {
+    let normal = [0.6, 0.0, 0.8];
+    let mut frame = TetMesh { nodes: vec![[0.0; 3], normal], ..TetMesh::default() };
+    placed(&mut frame);
+    let turned = sub(frame.nodes[1], frame.nodes[0]);
+    let here = pulled(Material::layered(3500.0, 0.36, 0.6, normal), false);
+    let there = pulled(Material::layered(3500.0, 0.36, 0.6, turned), true);
+    assert!((there.max_displacement / here.max_displacement - 1.0).abs() < 1e-9);
+    assert!((there.max_von_mises / here.max_von_mises - 1.0).abs() < 1e-9);
+}
+
+#[test]
+fn stiffnesses_no_solid_has_are_refused() {
+    let good = Orthotropic {
+        e: [3000.0, 2000.0, 1000.0],
+        nu: [0.3, 0.3, 0.1],
+        g: [800.0, 600.0, 500.0],
+        frame: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+    };
+    let m = box_mesh([10.0, 10.0, 10.0], [2, 2, 2], 0.0);
+    let run = |o: Orthotropic| {
+        solve(
+            &Problem {
+                mesh: &m,
+                supports: vec![],
+                body_force: None,
+                material: Material::Orthotropic(o),
+                fixed: vec![0],
+                loads: vec![Load { faces: vec![1], kind: LoadKind::Force([1.0, 0.0, 0.0]) }],
+            },
+            &mut go,
+        )
+    };
+    assert!(run(good).is_ok());
+    let mut skewed = good.frame;
+    skewed[2] = [0.0, 0.5, 0.8];
+    for bad in [
+        Orthotropic { e: [3000.0, 0.0, 1000.0], ..good },
+        Orthotropic { g: [800.0, f64::NAN, 500.0], ..good },
+        Orthotropic { nu: [1.5, 0.3, 0.1], ..good },
+        Orthotropic { frame: skewed, ..good },
+    ] {
+        assert!(matches!(run(bad), Err(SolveError::InvalidMaterial(_))));
+    }
+}
+
+#[test]
+fn the_pull_across_a_plane_and_the_hardest_pull_read_the_stress() {
+    use fundacad_geom::fem::elastic::{across, hardest_pull};
+    let n = [0.36, -0.48, 0.8];
+    // A pull of 7 along n beside a pressure of 3 along x.
+    let s = [
+        7.0 * n[0] * n[0],
+        7.0 * n[1] * n[1],
+        7.0 * n[2] * n[2],
+        7.0 * n[0] * n[1],
+        7.0 * n[1] * n[2],
+        7.0 * n[2] * n[0],
+    ];
+    let (pull, shear) = across(&s, n);
+    assert!((pull - 7.0).abs() < 1e-12 && shear < 1e-6);
+    assert!((hardest_pull(&s) - 7.0).abs() < 1e-9);
+    assert_eq!(across(&[0.0, 0.0, 0.0, 0.0, 4.0, 0.0], [0.0, 0.0, 1.0]), (0.0, 4.0));
+    assert!((hardest_pull(&[-5.0, -5.0, -5.0, 0.0, 0.0, 0.0]) + 5.0).abs() < 1e-12);
+    assert!((hardest_pull(&[0.0, 0.0, 0.0, 0.0, 4.0, 0.0]) - 4.0).abs() < 1e-12);
 }

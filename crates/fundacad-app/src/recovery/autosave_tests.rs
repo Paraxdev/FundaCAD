@@ -72,9 +72,10 @@ fn an_empty_or_missing_folder_has_no_leftovers() {
 fn a_running_apps_slot_is_never_a_leftover_and_a_gone_apps_is() {
     let dir = temp("alive");
     let own = Own::claim(&dir, "41-7".into()).unwrap();
-    write_slot(&dir, own.id(), &doc(8.0), None, &envelope(Some("C:/a/plate.funda"), 900), &Default::default()).unwrap();
+    write_slot(&dir, own.id(), &doc(8.0), None, &[], &envelope(Some("C:/a/plate.funda"), 900), &Default::default())
+        .unwrap();
     let other = Own::claim(&dir, "52-3".into()).unwrap();
-    write_slot(&dir, other.id(), &doc(9.0), None, &envelope(None, 950), &Default::default()).unwrap();
+    write_slot(&dir, other.id(), &doc(9.0), None, &[], &envelope(None, 950), &Default::default()).unwrap();
     assert_eq!(leftovers(&dir, Some("41-7")), [], "the other app still runs");
     assert!(Own::claim(&dir, "52-3".into()).is_err(), "a slot is claimed once");
     drop(other);
@@ -95,6 +96,7 @@ fn leftovers_come_newest_first_and_broken_slots_are_skipped() {
             id,
             &doc(at as f64),
             None,
+            &[],
             &envelope(Some(&format!("E:/m/{id}.funda")), at),
             &Default::default(),
         )
@@ -112,12 +114,12 @@ fn leftovers_come_newest_first_and_broken_slots_are_skipped() {
 fn a_cleared_or_discarded_slot_is_gone_and_a_running_one_is_kept() {
     let dir = temp("clear");
     let own = Own::claim(&dir, "7-1".into()).unwrap();
-    write_slot(&dir, "7-1", &doc(3.0), None, &envelope(None, 10), &Default::default()).unwrap();
+    write_slot(&dir, "7-1", &doc(3.0), None, &[], &envelope(None, 10), &Default::default()).unwrap();
     discard(&dir, "7-1");
     assert!(dir.join("7-1.funda").is_file(), "its app still runs");
     own.clear();
     assert!(!dir.join("7-1.funda").exists() && !dir.join("7-1.json").exists());
-    write_slot(&dir, "7-1", &doc(3.0), None, &envelope(None, 10), &Default::default()).unwrap();
+    write_slot(&dir, "7-1", &doc(3.0), None, &[], &envelope(None, 10), &Default::default()).unwrap();
     drop(own);
     assert!(!dir.join("7-1.lock").exists(), "a clean exit frees its lock");
     discard(&dir, "7-1");
@@ -129,8 +131,8 @@ fn a_cleared_or_discarded_slot_is_gone_and_a_running_one_is_kept() {
 fn a_snapshot_written_again_replaces_the_last() {
     let dir = temp("again");
     let own = Own::claim(&dir, "8-2".into()).unwrap();
-    write_slot(&dir, "8-2", &doc(1.5), None, &envelope(None, 10), &Default::default()).unwrap();
-    write_slot(&dir, "8-2", &doc(6.25), None, &envelope(Some("F:/x/y.funda"), 20), &Default::default()).unwrap();
+    write_slot(&dir, "8-2", &doc(1.5), None, &[], &envelope(None, 10), &Default::default()).unwrap();
+    write_slot(&dir, "8-2", &doc(6.25), None, &[], &envelope(Some("F:/x/y.funda"), 20), &Default::default()).unwrap();
     drop(own);
     let left = leftovers(&dir, None);
     assert_eq!(left.len(), 1);
@@ -153,7 +155,7 @@ fn a_write_given_up_while_it_ran_leaves_nothing() {
     let dir = temp("stopped");
     let own = Own::claim(&dir, "9-4".into()).unwrap();
     let stop = std::sync::atomic::AtomicBool::new(true);
-    write_slot(&dir, "9-4", &doc(2.5), None, &envelope(None, 30), &stop).unwrap();
+    write_slot(&dir, "9-4", &doc(2.5), None, &[], &envelope(None, 30), &stop).unwrap();
     assert_eq!(listing(&dir), ["9-4.lock"]);
     drop(own);
     assert_eq!(listing(&dir), Vec::<String>::new());
@@ -168,7 +170,7 @@ fn sweep_deletes_what_gone_apps_left_half_and_keeps_whole_or_running_slots() {
     let running = Own::claim(&dir, "2-2".into()).unwrap();
     std::fs::write(dir.join("2-2.tmp.funda"), "{").unwrap();
     let whole = Own::claim(&dir, "3-3".into()).unwrap();
-    write_slot(&dir, "3-3", &doc(4.0), None, &envelope(None, 40), &Default::default()).unwrap();
+    write_slot(&dir, "3-3", &doc(4.0), None, &[], &envelope(None, 40), &Default::default()).unwrap();
     std::fs::write(dir.join("3-3.tmp.funda"), "{").unwrap();
     drop(whole);
     std::fs::write(dir.join("4-4.lock"), "").unwrap();
@@ -176,6 +178,9 @@ fn sweep_deletes_what_gone_apps_left_half_and_keeps_whole_or_running_slots() {
     std::fs::write(dir.join("6-6.funda"), "{}").unwrap();
     std::fs::write(dir.join("7-7.tmp.funda"), "{").unwrap();
     std::fs::write(dir.join("8-8.json.tmp"), "{").unwrap();
+    std::fs::write(dir.join("3-3.tmp.funda.tmp-31-7"), "{").unwrap();
+    std::fs::write(dir.join("9-9.lock"), "").unwrap();
+    std::fs::write(dir.join("9-9.tmp.funda.tmp-9f04"), "{").unwrap();
     std::fs::write(dir.join("notes.txt"), "kept").unwrap();
     sweep(&dir, Some("1-1"));
     assert_eq!(listing(&dir), ["1-1.lock", "2-2.lock", "2-2.tmp.funda", "3-3.funda", "3-3.json", "notes.txt"]);
@@ -187,12 +192,15 @@ fn sweep_deletes_what_gone_apps_left_half_and_keeps_whole_or_running_slots() {
 mod app {
     use std::path::Path;
 
-    use gpui::{AppContext as _, SharedString, TestAppContext, VisualTestContext};
+    use gpui::{AppContext as _, AppLifecyclePhase, SharedString, TestAppContext, VisualTestContext};
+
+    use serde_json::json;
 
     use super::super::{adopt, give_up, install_in, store, Current};
     use super::{doc, envelope, temp};
     use crate::files::Files;
     use crate::overlay::{asking, notice, press, test_window, toasts};
+    use crate::shell::test_app::open;
     use crate::viewport::Viewport;
 
     fn start(cx: &mut VisualTestContext, dir: &Path) {
@@ -219,6 +227,7 @@ mod app {
             id,
             &doc(2.0),
             None,
+            &[],
             &envelope(Some("G:/k/bracket.funda"), saved_at),
             &Default::default(),
         )
@@ -323,12 +332,12 @@ mod app {
         assert_eq!(cx.update(|_, cx| toasts(cx)), ["Recovered unsaved work, use Save As to keep it"]);
         assert_eq!(cx.update(|_, cx| a.read(cx).clock.adopted.clone()).as_deref(), Some("63-1"));
         a.update(cx, |a, cx| {
-            a.clock.writing = true;
+            a.clock.writing = Some(3);
             a.wrote(3, Err("disk full".into()), cx);
         });
         assert!(names(&dir).iter().any(|n| n == "63-1.funda"), "a failed write keeps it");
         a.update(cx, |a, cx| {
-            a.clock.writing = true;
+            a.clock.writing = Some(4);
             a.wrote(4, Ok(()), cx);
         });
         assert!(names(&dir).iter().all(|n| !n.starts_with("63-1")), "{:?}", names(&dir));
@@ -357,6 +366,89 @@ mod app {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[gpui::test]
+    fn a_snapshot_taken_during_a_pick_keeps_the_marker_the_user_set(app: &mut TestAppContext) {
+        use crate::selection::PickKind;
+        use crate::tools::Target;
+        let Some((files, v, cx)) = crate::shell::test_app::open(app, None) else { return };
+        let dir = temp("during-a-pick");
+        let mut two = doc(5.0);
+        two["features"] = json!([
+            {"id": "s1", "type": "sketch", "plane": "XY", "entities": [{"id": "c1", "type": "circle", "x": 0, "y": 0, "radius": 6}]},
+            {"id": "f1", "type": "extrude", "sketch": "s1", "distance": 4.5},
+            {"id": "b3", "type": "box", "length": 12.5, "width": 5.0, "height": 4},
+        ]);
+        cx.update(|window, cx| {
+            v.update(cx, |v, cx| v.open_doc(two, cx)).unwrap();
+            install_in(dir.clone(), &v, &files, window, cx);
+        });
+        let a = autosave(cx);
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                let longer = |d: &mut fundacad_client::Doc| {
+                    d["features"][2]["length"] = json!(21.5);
+                    Ok(())
+                };
+                v.edit(longer, cx).unwrap();
+                assert!(v.open_tool_step("f1", cx));
+                v.set_arm(Some(Target { field: "upTo", kind: PickKind::Face, many: false }), cx);
+                assert_eq!(v.doc().unwrap()["rollback"], json!(1), "the pick shows the model before the step");
+            });
+        });
+        crate::shell::test_app::wait("the change", cx, |cx| files.read(cx).dirty());
+        a.update(cx, |a, cx| {
+            let long_ago = std::time::Instant::now().checked_sub(super::super::MAX);
+            (a.clock.last_edit, a.clock.oldest_unwritten) = (long_ago, long_ago);
+            a.tick(cx);
+        });
+        let own = cx.update(|_, cx| a.read(cx).own.as_ref().unwrap().id().to_owned());
+        crate::shell::test_app::wait("the snapshot", cx, |_| dir.join(format!("{own}.json")).is_file());
+        let kept = super::read_doc(&dir.join(format!("{own}.funda")));
+        assert_eq!((kept.get("rollback"), &kept["features"][2]["length"]), (None, &json!(21.5)));
+        cx.update(|_, cx| give_up(cx));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The snapshot files after one edit and `phases`, None when no engine is built.
+    fn left_after(name: &str, phases: &[AppLifecyclePhase]) -> Option<usize> {
+        let dir = temp(name);
+        let mut app = TestAppContext::single();
+        let (files, v, cx) = open(&mut app, None)?;
+        cx.update(|window, cx| install_in(dir.clone(), &v, &files, window, cx));
+        cx.run_until_parked();
+        let edit = |d: &mut fundacad_client::Doc| {
+            d.insert("parameters".into(), json!({"width": 40.0}));
+            Ok(())
+        };
+        cx.update(|_, cx| v.update(cx, |v, cx| v.edit(edit, cx))).unwrap();
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| files.read(cx).dirty()));
+        for phase in phases {
+            cx.simulate_app_lifecycle(*phase);
+            if *phase != AppLifecyclePhase::Disconnected {
+                cx.run_until_parked();
+            }
+        }
+        let left = names(&dir).iter().filter(|n| !n.ends_with(".lock")).count();
+        cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+        cx.run_until_parked();
+        cx.simulate_app_lifecycle(AppLifecyclePhase::Background);
+        cx.run_until_parked();
+        assert_eq!(names(&dir).len(), 1, "nothing is unsaved, so only the lock stays");
+        cx.update(|_, cx| give_up(cx));
+        let _ = std::fs::remove_dir_all(&dir);
+        Some(left)
+    }
+
+    #[test]
+    fn an_app_that_leaves_the_screen_writes_a_snapshot_at_once() {
+        use AppLifecyclePhase::*;
+        let Some(left) = left_after("away", &[Inactive, Background]) else { return };
+        assert_eq!(left, 2);
+        assert_eq!(left_after("ended", &[Disconnected]), Some(2), "the process ends right after");
+        assert_eq!(left_after("back", &[Foreground, Active]), Some(0));
+    }
+
     #[test]
     fn the_third_failure_in_a_row_warns() {
         let dir = temp("warn");
@@ -372,4 +464,21 @@ mod app {
         cx.update(|_, cx| give_up(cx));
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+#[test]
+fn a_snapshot_of_a_binary_document_keeps_the_sections_this_build_cannot_read() {
+    let dir = temp("binary");
+    std::fs::create_dir_all(&dir).unwrap();
+    let section = dir.join("index.bin");
+    std::fs::write(&section, b"tomorrow").unwrap();
+    let carried = fundacad_format::fnda::Carried { kind: 9, name: "futureIndex".into(), hash: String::new() };
+    let from = envelope(Some("D:/a/lid.fundab"), 7);
+    write_slot(&dir, "5-1", &doc(2.75), None, &[(carried, section)], &from, &Default::default()).unwrap();
+    let left = leftovers(&dir, None);
+    let blobs = dir.join("blobs");
+    let read = fundacad_format::container::open_document_full(&left[0].doc, &blobs, Some(&blobs)).unwrap();
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&read.document).unwrap(), json!(doc(2.75)));
+    assert_eq!(std::fs::read(blobs.join(format!("{}.bin", read.carried[0].hash))).unwrap(), b"tomorrow");
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -7,16 +7,37 @@ mod tests;
 use super::lights::{Kind, Light};
 use super::look;
 
-pub const MAX: usize = 8;
+pub const MAX: usize = 64;
 
 pub type Packed = [[f32; 4]; MAX * 3];
 
+/// The lights the Realtime look shows, in document order. Past [`MAX`] the suns and the strongest others stay.
 pub fn packed(lights: &[Light]) -> Vec<&Light> {
-    lights.iter().filter(|l| l.visible).take(MAX).collect()
+    let mut shown: Vec<&Light> = lights.iter().filter(|l| l.visible).collect();
+    if shown.len() > MAX {
+        let rank = |l: &Light| if l.kind == Kind::Sun { f32::INFINITY } else { l.power as f32 * luminance(l) };
+        let mut order: Vec<usize> = (0..shown.len()).collect();
+        order.sort_by(|a, b| rank(shown[*b]).total_cmp(&rank(shown[*a])));
+        order.truncate(MAX);
+        order.sort_unstable();
+        shown = order.into_iter().map(|i| shown[i]).collect();
+    }
+    shown
+}
+
+/// How many visible lights the Realtime look has no room for.
+pub fn left_out(lights: &[Light]) -> usize {
+    lights.iter().filter(|l| l.visible).count().saturating_sub(MAX)
+}
+
+pub fn luminance(l: &Light) -> f32 {
+    let [r, g, b, _] = look::linear(l.color, 1.0);
+    0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
 /// Per lamp, in order:
-/// 0. xyz the position in mm, or toward a sun, w the kind (0 point, 1 spot, 2 area, 3 sun)
+/// 0. xyz the position in mm, or toward a sun, w the kind (0 point, 1 spot, 2 area, 3 sun), 4 more when no
+///    reflection shows it
 /// 1. rgb the colour times its intensity (W/sr, or W/m² for a sun), w the spot's outer cosine
 /// 2. xyz the way it shines, w the spot's inner cosine
 pub fn pack(lights: &[Light]) -> (f32, Packed) {
@@ -42,6 +63,7 @@ pub fn pack(lights: &[Light]) -> (f32, Packed) {
             Kind::Area => 2.0,
             Kind::Sun => 3.0,
         };
+        let kind = if l.in_reflections { kind } else { kind + 4.0 };
         let at = if l.kind == Kind::Sun { dir.map(|x| -x) } else { l.position.map(|x| x as f32) };
         out[i * 3] = [at[0], at[1], at[2], kind];
         out[i * 3 + 1] = [r * intensity, g * intensity, b * intensity, outer];

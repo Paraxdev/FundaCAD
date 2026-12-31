@@ -101,11 +101,12 @@ hurts.
 | `FundaCAD.ExtraParameters` | sliders, toggles and choices for parameters, groups, named configurations and checks | `document.read`, `document.write` | `builtin` |
 | `FundaCAD.PrintToolbox` | teardrop and bridged holes, counterbore bridges, sacrificial layers, thread-forming ribs, zip-tie channels, an elephant-foot chamfer and a vertical edge fillet, plus a bed fit check and a printability check, for printing without supports | `document.read`, `document.write`, `geometry.build` | `builtin` |
 | `FundaCAD.Screws` | a library of standard and your own screws, nuts, washers and inserts, inserted as solid bodies | `document.read`, `document.write`, `geometry.build`, `files.read`, `files.write` | `builtin` |
-| `FundaCAD.Printing` | printers on your network, and opening a model in a slicer | `document.read`, `files.read`, `files.write`, `network.local`, `process.spawn` | `builtin` |
+| `FundaCAD.Printing` | opening a model in a slicer | `document.read`, `files.write`, `process.spawn` | `builtin` |
 | `FundaCAD.SpaceMouse` | navigating and moving with a 3D mouse | `device.input`, `document.read`, `document.write` | `builtin` |
 | `FundaCAD.Gamepad` | flying the view and running commands from a game controller or a Steam Deck | `device.input`, `document.read`, `document.write` | `builtin` |
 | `FundaCAD.MultiColor` | filament slots, per body and per texture color | `document.read`, `document.write` | `builtin` |
 | `FundaCAD.PrintLook` | layer lines drawn across bodies in the Realtime view | `document.read` | `builtin` |
+| `FundaCAD.Drawings` | drawing sheets with views, dimensions and a title block, saved as PDF, SVG or DXF | `document.read`, `document.write`, `geometry.build`, `files.write` | `builtin` |
 | `FundaCAD.Organic` | node bodies: rounded solids from sized nodes linked into smooth limbs | `document.read`, `document.write` | `builtin` |
 | `FundaCAD.Texture` | a printed surface texture on picked faces or a whole body | `document.read`, `document.write`, `files.read` | `builtin` |
 | `FundaCAD.Navigation` | mouse button presets, an opt-in radial menu and a shortcut rebinding panel | `input.remap`, `document.read` | `builtin` |
@@ -140,10 +141,6 @@ is the half worth keeping:
 - **Printing claims `process.spawn`.** Opening a model in a slicer starts
   another program on the machine, and that is the most consequential thing
   anything in this app does on the user's behalf.
-- **Printing claims `network.local`, not `network`.** It reaches printers on
-  the local network, and "connect to the internet" would be a worse description
-  rather than a more cautious one. The app side of that grant refuses anything
-  that is not a private or link-local address, so the sentence is also true.
 - **The 3D mouse claims `document.write`.** Its object mode moves the selected
   body, and a move is an edit. Omitting it because the edit arrives through a
   knob rather than a dialog would be describing the input device instead of the
@@ -379,9 +376,8 @@ what a double-click on it does. One point rather than five, because they are all
 the same sentence and five would be five things to remember, four of which fail
 silently.
 
-`icons` is a mark for a verb the app does not have. It is resolved AFTER both
-icon packs, so a pack the user chose keeps the last word: a plugin fills a name
-no pack has, and nothing else. This markup reaches the DOM through `Icon.vue`,
+`icons` is a mark for a verb the app does not have. It is resolved AFTER the
+app's own icons: a plugin fills a name the app has not, and nothing else. This markup reaches the DOM through `Icon.vue`,
 which is the one sanctioned `v-html` in the app, and it is safe on the same terms
 core markup is, every value is a compile-time constant in a bundle whose code
 already runs with the whole of the app's reach.

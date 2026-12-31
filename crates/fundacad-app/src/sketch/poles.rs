@@ -308,7 +308,7 @@ impl Editor {
                 d(a).total_cmp(&d(b))
             })
             .unwrap_or(0);
-        self.selected = vec![id.clone()];
+        self.select_only(vec![id.clone()]);
         self.pole = Some((id, k));
         self.resolve(false);
         Some(t("sketch.step.addControlPoint"))

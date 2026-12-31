@@ -232,3 +232,62 @@ fn without_the_blur_raised_panels_fill_solid_with_the_panel() {
         }
     }
 }
+
+#[test]
+fn contrast_follows_the_os_until_one_is_chosen_and_solid_panels_drop_the_glass() {
+    let os = OsAppearance { dark: true, contrast: true };
+    let pinned = |contrast, solid| Settings { choice: palette::NOIR_ID.into(), contrast, solid, ..Default::default() };
+    let follows = state(pinned(Contrast::System, false), OsAppearance::default(), vec![]);
+    assert_eq!((follows.contrast(), follows.theme().focus_ring_width), (Contrast::Standard, 2.));
+    let asked = follows.with_os(os).unwrap();
+    assert_eq!((asked.contrast(), asked.theme().focus_ring_width), (Contrast::More, 3.));
+    assert_eq!(asked.theme().float_bg.a, 1.);
+    let chosen = state(pinned(Contrast::Standard, false), os, vec![]);
+    assert_eq!((chosen.contrast(), chosen.theme().focus_ring_width), (Contrast::Standard, 2.));
+    assert!(chosen.theme().float_bg.a < 1.);
+    assert_eq!(state(pinned(Contrast::Standard, true), os, vec![]).theme().float_bg.a, 1.);
+}
+
+#[test]
+fn a_chosen_accent_reads_in_every_theme_at_every_contrast() {
+    let steps = [0x00, 0x55, 0xaa, 0xff];
+    let colors: Vec<u32> =
+        steps.iter().flat_map(|r| steps.iter().flat_map(move |g| steps.map(|b| r << 16 | g << 8 | b))).collect();
+    for sh in palette::SHIPPED {
+        let (text, edge) = bar(sh.id);
+        for contrast in [Contrast::Standard, Contrast::More, Contrast::Maximum] {
+            for own in &colors {
+                let t = theme(sh.id, Settings { accent: Some(*own), contrast, ..Default::default() });
+                let label = t.on_accent.contrast(t.accent);
+                assert!(label >= text, "{} #{own:06x} label is {label:.2}", sh.id);
+                for bg in [t.panel, t.panel_2, t.raised, t.raised_2] {
+                    let c = t.accent.contrast(bg);
+                    assert!(c >= edge, "{} #{own:06x} on {bg:?} is {c:.2}", sh.id);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_accent_that_reads_is_kept_as_it_was_chosen() {
+    for own in [0x9a9ff0, 0x3fa9f5, 0xff4d6d, 0xff8a3d] {
+        let t = theme(palette::NOIR_ID, Settings { accent: Some(own), ..Default::default() });
+        assert_eq!(t.accent, Rgb::hex(own));
+        assert_ne!(t.accent_hot, palette::NOIR.accent_hot);
+    }
+}
+
+#[test]
+fn own_colors_stay_over_another_theme_and_are_left_out_of_its_own_ones() {
+    let s = Settings { accent: Some(0x3fa9f5), select: Some(0xff4d6d), ..Default::default() };
+    for id in [palette::NOIR_ID, palette::LIGHT_ID, "mine"] {
+        let mine = custom("mine", Mode::Dark, Palette { select: Some(Rgb::hex(0x00ff00)), ..palette::NOIR });
+        let st = state(Settings { choice: id.into(), ..s.clone() }, OsAppearance::default(), vec![mine]);
+        assert_eq!(st.theme().select, Some(Rgb::hex(0xff4d6d)));
+        assert_eq!(st.exported().palette.select, Some(Rgb::hex(0xff4d6d)));
+        let own = st.plain();
+        assert_eq!(own.select, (id == "mine").then(|| Rgb::hex(0x00ff00)));
+        assert_ne!(own.accent, st.theme().accent);
+    }
+}

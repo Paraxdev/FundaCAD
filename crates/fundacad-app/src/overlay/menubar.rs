@@ -87,7 +87,7 @@ pub fn menus(cx: &App) -> [Vec<MenuRow>; 4] {
         item(cx, "check-links"),
     ];
     file.extend(plugin_rows(cx, &["import-onshape"]));
-    file.extend(plugin_rows(cx, &["open-in-slicer", "send-to-printer", "printer-camera"]));
+    file.extend(plugin_rows(cx, &["open-in-slicer", "update-in-slicer", "send-to-printer", "printer-camera"]));
     let mut edit = vec![
         item(cx, "undo"),
         item(cx, "redo"),
@@ -107,6 +107,7 @@ pub fn menus(cx: &App) -> [Vec<MenuRow>; 4] {
             .chain([item(cx, "reset-camera"), MenuRow::Separator])
             .chain(views.iter().map(|id| item(cx, id)))
             .chain(crate::plugins::spacemouse::view_rows(cx))
+            .chain(crate::shell::layout::menu_rows(cx))
             .collect(),
         vec![
             item(cx, "shortcut-help"),
@@ -121,6 +122,11 @@ pub fn menus(cx: &App) -> [Vec<MenuRow>; 4] {
             item(cx, "about"),
         ],
     ]
+}
+
+/// The four menus as one, each a submenu.
+pub fn menus_in_one(cx: &App) -> Vec<MenuRow> {
+    TITLES.into_iter().zip(menus(cx)).map(|(title, rows)| MenuRow::Submenu { label: t(title).into(), rows }).collect()
 }
 
 trait More {

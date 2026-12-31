@@ -6,18 +6,25 @@ mod tests;
 
 use serde_json::{json, Value};
 
-use super::shader_graph::{conversion, layout, Graph, Node, Param, Socket};
-use super::shader_guide::best_input;
+use super::shader_graph::{layout, Graph, Input, Node, Param, Socket, REROUTE};
+use super::shader_guide::{best_input, goes_unasked};
 
-/// The nodes of the graph that could feed `to`'s `input`, the one that does left out.
+/// The nodes of the graph that could feed `to`'s `input`, the one that does left out, and the reroutes that have no
+/// name to tell them by.
 pub fn reusable(g: &Graph, to: &str, input: &str) -> Vec<String> {
-    let now = source(g, to, input).map(|n| &n.id);
-    let fits = |n: &&Node| now != Some(&n.id) && output_for(g, &n.id, to, input).is_some();
+    let now = [source(g, to, input).map(|n| &n.id), direct(g, to, input).map(|n| &n.id)];
+    let nameless = |n: &Node| n.is_reroute() && n.label().is_none();
+    let fits = |n: &&Node| !now.contains(&Some(&n.id)) && !nameless(n) && output_for(g, &n.id, to, input).is_some();
     g.nodes.iter().filter(fits).map(|n| n.id.clone()).collect()
 }
 
-/// The node plugged into `to`'s `input`.
+/// The node plugged into `to`'s `input`, that behind any reroutes on the way.
 pub fn source<'a>(g: &'a Graph, to: &str, input: &str) -> Option<&'a Node> {
+    g.source_node(g.through(g.node(to)?.links.get(input)?)?)
+}
+
+/// The node at the other end of the wire into `to`'s `input`.
+fn direct<'a>(g: &'a Graph, to: &str, input: &str) -> Option<&'a Node> {
     g.source_node(g.node(to)?.links.get(input)?)
 }
 
@@ -32,7 +39,7 @@ pub fn output_for(g: &Graph, id: &str, to: &str, input: &str) -> Option<String> 
 
 /// The source of `to`'s `input` with every node that feeds nothing but it, none for a source that cannot be deleted.
 pub fn chain(g: &Graph, to: &str, input: &str) -> Vec<String> {
-    let Some(src) = source(g, to, input) else { return vec![] };
+    let Some(src) = direct(g, to, input) else { return vec![] };
     if src.protected() {
         return vec![];
     }
@@ -52,16 +59,18 @@ pub fn chain(g: &Graph, to: &str, input: &str) -> Vec<String> {
 
 /// How many inputs beside `to`'s `input` the node plugged there feeds.
 pub fn other_uses(g: &Graph, to: &str, input: &str) -> usize {
-    let src = source(g, to, input).map(|n| &n.id);
+    let src = direct(g, to, input).map(|n| &n.id);
     wires(g).iter().filter(|(from, t, i)| Some(from) == src && !(t == to && i == input)).count()
 }
 
-/// Whether the node plugged into `to`'s `input` bumps the surface somewhere. Such an input has no plain value.
+/// Whether the node plugged into `to`'s `input` bumps or moves the surface somewhere. Such an input has no plain value.
 pub fn bumps(g: &Graph, to: &str, input: &str) -> bool {
-    let src = source(g, to, input).map(|n| &n.id);
-    let normal =
-        |to: &str, input: &str| g.node(to).and_then(|n| n.input(input)).is_some_and(|i| i.socket == Socket::Vector);
-    wires(g).iter().any(|(from, to, input)| Some(from) == src && normal(to, input))
+    let src = direct(g, to, input).map(|n| &n.id);
+    let shapes = |to: &str, input: &str| {
+        let i = g.node(to).and_then(|n| n.input(input));
+        i.is_some_and(|i| matches!(i.socket, Socket::Normal | Socket::Height))
+    };
+    wires(g).iter().any(|(from, to, input)| Some(from) == src && shapes(to, input))
 }
 
 /// Every link with the id of the node it comes from, whichever output it names.
@@ -71,16 +80,40 @@ fn wires(g: &Graph) -> Vec<(String, String, String)> {
 }
 
 /// Plugs a new `kind` node into `to`'s `input`. What fed it goes when it fed nothing else, and hands on the settings
-/// and the wires the new node can take.
+/// and the wires the new node can take. A material goes into a mix plugged in its place. Reroutes that lead only here
+/// stay, the node going in at their start.
 pub fn plug(g: &mut Graph, kind: &str, to: &str, input: &str) -> Result<(), String> {
     let mut next = g.clone();
+    let (mut to, mut input) = (to.to_string(), input.to_string());
+    for _ in 0..next.nodes.len() {
+        match direct(&next, &to, &input) {
+            Some(r) if r.is_reroute() && !r.muted && other_uses(&next, &to, &input) == 0 => {
+                (to, input) = (r.id.clone(), "in".into());
+            }
+            _ => break,
+        }
+    }
+    let (to, input) = (to.as_str(), input.as_str());
     let n = next.node(to).ok_or("no such node")?.clone();
-    let old = source(&next, to, input).cloned();
-    let freed = old.as_ref().is_some_and(|_| other_uses(&next, to, input) == 0);
+    let old = direct(&next, to, input).cloned();
+    let settings = source(&next, to, input).cloned();
     let id = next.add(kind, (n.pos.0, n.pos.1)).ok_or("no such node")?;
+    let into = old
+        .as_ref()
+        .filter(|o| o.output() == Some(Socket::Shader))
+        .and_then(|_| best_input(&next, &id, Socket::Shader));
+    let freed = old.as_ref().is_some_and(|o| into.is_none() && !o.protected() && other_uses(&next, to, input) == 0);
     next.link(&id, to, input).map_err(|e| format!("{e:?}"))?;
-    if let Some(old) = &old {
-        hand_on(&mut next, old, &id);
+    let beside = old.as_ref().filter(|_| freed).map_or(to, |o| o.id.as_str());
+    if let Some(frame) = next.frame_of(beside).map(|f| f.id.clone()) {
+        next.join(std::slice::from_ref(&id), &frame);
+    }
+    if let (Some(old), Some(into)) = (&old, into) {
+        next.link(&old.id, &id, into).map_err(|e| format!("{e:?}"))?;
+    } else if let Some(old) = &old {
+        if let Some(settings) = &settings {
+            hand_on(&mut next, settings, &id);
+        }
         if freed {
             next.delete(std::slice::from_ref(&old.id));
         }
@@ -111,7 +144,11 @@ fn hand_on(g: &mut Graph, old: &Node, id: &str) {
             (Param::Choice(options), Some(Param::Choice(_))) => {
                 v.as_str().filter(|o| options.contains(o)).map(|o| json!(o))
             }
-            (Param::Colour(_), Some(Param::Colour(_))) | (Param::Stops, Some(Param::Stops)) => Some(v.clone()),
+            (Param::Whole { lo, hi, .. }, Some(Param::Whole { .. })) => within(v, lo, hi),
+            (Param::Colour(_), Some(Param::Colour(_)))
+            | (Param::Stops, Some(Param::Stops))
+            | (Param::Curve, Some(Param::Curve))
+            | (Param::Code, Some(Param::Code)) => Some(v.clone()),
             _ => None,
         };
         new.params.extend(kept.map(|v| (key.to_string(), v)));
@@ -128,7 +165,11 @@ fn hand_on(g: &mut Graph, old: &Node, id: &str) {
     }
     for from in left {
         let Some(n) = g.node(id) else { return };
-        let free = n.inputs().into_iter().find(|i| !n.links.contains_key(i.key) && g.can_link(from, id, i.key).is_ok());
+        let Some(gives) = g.gives(from) else { continue };
+        let fits = |i: &Input| {
+            !n.links.contains_key(i.key) && goes_unasked(gives, i.key) && g.can_link(from, id, i.key).is_ok()
+        };
+        let free = n.inputs().into_iter().find(fits);
         if let Some(i) = free {
             let _ = g.link(from, id, i.key);
         }
@@ -155,23 +196,18 @@ pub fn takes(g: &Graph, end: &End) -> Vec<&'static str> {
     match end {
         End::From(from) => {
             let Some(gives) = g.gives(from) else { return vec![] };
-            let takes = |k: &&str| {
-                let inputs = super::shader_graph::spec(k).map(|s| s.inputs).unwrap_or_default();
-                inputs.iter().any(|i| conversion(gives, i.socket).is_some() && shown_at_first(k, i.key))
+            let takes = |kind: &&str| {
+                let mut g = Graph::implicit();
+                g.add(kind, (0.0, 0.0)).is_some_and(|id| best_input(&g, &id, gives).is_some())
             };
             kinds.filter(takes).collect()
         }
         End::Into(to, input) => match g.node(to).and_then(|n| n.input(input)) {
-            Some(i) => super::shader_graph::pluggable(i.socket),
+            Some(i) if i.socket == Socket::Switch => vec![],
+            Some(i) => super::shader_graph::pluggable(i.socket).into_iter().chain([REROUTE]).collect(),
             None => vec![],
         },
     }
-}
-
-/// Whether a new `kind` node has `input`, some come only with a setting.
-fn shown_at_first(kind: &str, input: &str) -> bool {
-    let mut g = Graph::implicit();
-    g.add(kind, (0.0, 0.0)).and_then(|id| g.node(&id)?.input(input)).is_some()
 }
 
 /// Adds a `kind` node on the loose end of a wire, its socket at `at`.
@@ -194,6 +230,26 @@ pub fn add_on(g: &mut Graph, kind: &str, end: &End, at: (f32, f32)) -> Result<()
     next.node_mut(&id).expect("just added").pos = (at.0 - x, at.1 - y);
     *g = next;
     Ok(())
+}
+
+/// The inputs the output `of` feeds that `from` can feed in its place.
+fn over(g: &Graph, from: &str, of: &str) -> Vec<(String, String)> {
+    let fed = g.links().into_iter().filter(|(f, ..)| f == of && from != of);
+    fed.map(|(_, to, input)| (to, input)).filter(|(to, input)| g.can_link(from, to, input).is_ok()).collect()
+}
+
+/// Whether a wire off `from` let go on the output `of` changes anything.
+pub fn takes_over(g: &Graph, from: &str, of: &str) -> bool {
+    !over(g, from, of).is_empty()
+}
+
+/// Feeds what the output `of` fed from `from`, but for what `from` is itself made of.
+pub fn take_over(g: &mut Graph, from: &str, of: &str) -> Result<(), String> {
+    let to = over(g, from, of);
+    if to.is_empty() {
+        return Err("nothing to take over".into());
+    }
+    to.iter().try_for_each(|(to, input)| g.link(from, to, input).map(|_| ()).map_err(|e| format!("{e:?}")))
 }
 
 /// Deletes the source of `to`'s `input` with all that fed only it.

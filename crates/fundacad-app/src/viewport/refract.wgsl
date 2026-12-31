@@ -31,7 +31,7 @@ fn fs_first(in: Quad) -> @location(0) vec4<f32> {
   if (all(abs(c - chain.decode.yzw) < vec3<f32>(0.002))) {
     return vec4<f32>(0.0);
   }
-  return vec4<f32>(select(c, pow(c, vec3<f32>(2.2)), chain.decode.x > 0.5), 1.0);
+  return vec4<f32>(select(c, from_srgb(c), chain.decode.x > 0.5), 1.0);
 }
 
 // Four bilinear taps a source texel off the middle: a tent over 4x4 texels, smooth enough to sample between levels.

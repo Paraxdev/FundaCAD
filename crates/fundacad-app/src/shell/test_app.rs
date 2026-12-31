@@ -36,6 +36,11 @@ type Opened<'a> = (Entity<Files>, Entity<Viewport>, Entity<Shell>, &'a mut Visua
 
 /// As `open`, with the shell itself.
 pub(crate) fn open_shell(app: &mut TestAppContext, startup: Option<std::path::PathBuf>) -> Option<Opened<'_>> {
+    open_shell_on(app, startup.into_iter().collect())
+}
+
+/// As `open_shell`, started with several files.
+pub(crate) fn open_shell_on(app: &mut TestAppContext, startup: Vec<std::path::PathBuf>) -> Option<Opened<'_>> {
     if fundacad_client::WorkerCommand::locate().is_err() {
         eprintln!("skipped: no fundacad-engine");
         return None;

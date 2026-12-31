@@ -13,7 +13,7 @@ use crate::motion::hover_bg;
 use crate::theme::{
     Theme, FLOAT_CHIP_RADIUS, FLOAT_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, S_1, S_2, S_3, S_4, W_SEMIBOLD,
 };
-use crate::ui::{icon_button, text};
+use crate::ui::{compact, icon_button, reach, text};
 
 pub(super) enum Read {
     Loading,
@@ -31,7 +31,8 @@ pub(super) struct Drawer {
     picked: Option<String>,
     /// Opened from the viewport's Versions button, so closing goes back to the document.
     back: bool,
-    /// Home itself takes the keys at the next draw, the button that opened the drawer is no Tab stop under it.
+    pub(super) focus: FocusHandle,
+    scroll: ScrollHandle,
     pub(super) claim: bool,
 }
 
@@ -39,7 +40,17 @@ pub(super) fn show(cx: &mut App, path: PathBuf, name: String, back: bool) {
     let live = crate::files::current(cx).and_then(|f| f.read(cx).live_versions(&path, cx));
     let loading = live.is_none();
     let read = live.map_or(Read::Loading, Read::Ready);
-    cx.global_mut::<State>().drawer = Some(Drawer { path: path.clone(), name, read, picked: None, back, claim: true });
+    let focus = cx.focus_handle();
+    cx.global_mut::<State>().drawer = Some(Drawer {
+        path: path.clone(),
+        name,
+        read,
+        picked: None,
+        back,
+        focus,
+        scroll: ScrollHandle::new(),
+        claim: true,
+    });
     cx.refresh_windows();
     if !loading {
         return;
@@ -63,13 +74,15 @@ pub(super) fn show(cx: &mut App, path: PathBuf, name: String, back: bool) {
     .detach();
 }
 
-pub(super) fn close(cx: &mut App) {
-    let state = cx.global_mut::<State>();
-    let Some(closed) = state.drawer.take() else { return };
+pub(super) fn close(window: &mut Window, cx: &mut App) {
+    let Some(closed) = cx.global_mut::<State>().drawer.take() else { return };
     if closed.back {
         super::set(cx, false);
-    } else {
+    } else if closed.focus.contains_focused(window, cx) {
+        let state = cx.global_mut::<State>();
         state.drawer_closed = Some(closed.path);
+        let focus = state.focus.clone();
+        window.focus(&focus, cx);
     }
     cx.refresh_windows();
 }
@@ -110,12 +123,19 @@ fn section(t: &Theme, line: String) -> Div {
 }
 
 /// `.home-drawer-act`: a small outlined glass button.
-fn act(t: &Theme, id: impl Into<ElementId>, label: String, tip: String) -> crate::motion::Transition<Stateful<Div>> {
+fn act(
+    t: &Theme,
+    id: impl Into<ElementId>,
+    label: String,
+    tip: String,
+) -> impl StatefulInteractiveElement + IntoElement {
     let id = id.into();
+    let tag = id.clone();
     let el = text(t, FS_MICRO)
         .id(id.clone())
+        .debug_selector(move || tag.to_string())
         .flex_none()
-        .h(px(24.))
+        .h(px(compact::press(24.)))
         .px(px(S_2))
         .flex()
         .items_center()
@@ -127,22 +147,29 @@ fn act(t: &Theme, id: impl Into<ElementId>, label: String, tip: String) -> crate
         .cursor_pointer()
         .child(label)
         .tooltip(crate::ui::tooltip::text(tip));
-    hover_bg(id, el, t.hover_wash, t.raised)
+    reach::reached(id.clone(), hover_bg(id, el, t.hover_wash, t.raised))
 }
 
 fn row() -> Div {
     div().flex().items_center().gap(px(S_2)).px(px(S_2)).py(px(S_1)).rounded(px(FLOAT_CHIP_RADIUS)).squircle().min_w_0()
 }
 
-pub(super) fn view(t: &Theme, cx: &App, now: u64) -> Option<Stateful<Div>> {
+pub(super) fn view(t: &Theme, cx: &App, now: u64) -> Option<reach::Reach> {
     let d = cx.global::<State>().drawer.as_ref()?;
+    Some(reach::dialog(&d.focus, reach::pane(&d.scroll, body(t, d, now))))
+}
+
+fn body(t: &Theme, d: &Drawer, now: u64) -> Stateful<Div> {
     let mut body = div()
         .id("home-drawer")
+        .track_focus(&d.focus)
+        .track_scroll(&d.scroll)
         .absolute()
         .top(px(S_3))
         .right(px(S_3))
         .bottom(px(S_3))
         .w(px(340.))
+        .when(compact::on(), |d| d.max_w(relative(0.94)))
         .p(px(S_4))
         .flex()
         .flex_col()
@@ -163,17 +190,19 @@ pub(super) fn view(t: &Theme, cx: &App, now: u64) -> Option<Stateful<Div>> {
                 .gap(px(S_2))
                 .mb(px(S_2))
                 .child(text(t, FS_BODY).flex_1().min_w_0().truncate().font_weight(W_SEMIBOLD).child(d.name.clone()))
-                .child(
+                .child(reach::reached(
+                    "home-drawer-close",
                     icon_button(t, "home-drawer-close", "close", 24., 13., t.text_dim)
+                        .debug_selector(|| "home-drawer-close".to_string())
                         .tooltip(crate::ui::tooltip::text(i18n::t("home.versions.close")))
-                        .on_click(|_, _, cx| close(cx)),
-                ),
+                        .on_click(|_, window, cx| close(window, cx)),
+                )),
         );
     let s = match &d.read {
-        Read::Loading => return Some(body.child(note(t, i18n::t("home.versions.loading")))),
-        Read::Old => return Some(body.child(note(t, i18n::t("home.versions.old")))),
-        Read::Failed => return Some(body.child(note(t, i18n::t("home.versions.failed")))),
-        Read::Ready(s) if s.versions.is_empty() => return Some(body.child(note(t, i18n::t("home.versions.none")))),
+        Read::Loading => return body.child(note(t, i18n::t("home.versions.loading"))),
+        Read::Old => return body.child(note(t, i18n::t("home.versions.old"))),
+        Read::Failed => return body.child(note(t, i18n::t("home.versions.failed"))),
+        Read::Ready(s) if s.versions.is_empty() => return body.child(note(t, i18n::t("home.versions.none"))),
         Read::Ready(s) => s,
     };
     let shown = d.picked.clone().unwrap_or_else(|| s.current.clone());
@@ -185,11 +214,14 @@ pub(super) fn view(t: &Theme, cx: &App, now: u64) -> Option<Stateful<Div>> {
         body = body.child(
             row()
                 .when(on, |r| r.bg(t.accent_wash))
-                .child(
+                .child(reach::reached(
+                    ("home-branch", i),
                     text(t, FS_SMALL)
                         .id(("home-branch", i))
+                        .debug_selector(move || format!("home-branch-{i}"))
                         .flex_1()
                         .min_w_0()
+                        .min_h(px(compact::press(0.)))
                         .flex()
                         .items_center()
                         .gap(px(S_2))
@@ -200,7 +232,7 @@ pub(super) fn view(t: &Theme, cx: &App, now: u64) -> Option<Stateful<Div>> {
                         })
                         .tooltip(crate::ui::tooltip::text(show_tip))
                         .on_click(move |_, _, cx| pick(cx, pick_b.clone())),
-                )
+                ))
                 .child(
                     act(
                         t,
@@ -259,7 +291,7 @@ pub(super) fn view(t: &Theme, cx: &App, now: u64) -> Option<Stateful<Div>> {
                 ),
         );
     }
-    Some(body)
+    body
 }
 
 /// Shot steps: the drawer on the open document, and Restore of its current branch's oldest version.

@@ -2,9 +2,12 @@
 //! `RWGltf_CafReader`, which the static kernel is built without (it needs RapidJSON).
 
 use std::borrow::Cow;
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
+use fundacad_protocol::body::NO_UV;
 use serde_json::Value;
+
+use super::scene::{self, Astray, Material, Mesh, Picture, Pictures, Scene, BARE};
 
 type Mat4 = [f64; 16];
 
@@ -89,20 +92,47 @@ impl Doc<'_> {
         }
         let count = count as usize;
         let kind = acc.get("componentType").and_then(Value::as_u64).ok_or_else(bad)?;
-        let size = match kind {
-            5120 | 5121 => 1,
-            5122 | 5123 => 2,
-            5125 | 5126 => 4,
-            _ => return Err(bad()),
-        };
-        let Some(view_index) = acc.get("bufferView").and_then(Value::as_u64) else {
+        let mut rows = if acc.get("bufferView").is_some() {
+            self.rows(acc, kind, width, count)?
+        } else {
             // Zero filled, so no larger than the buffers could have held it.
             let held: usize = self.buffers.iter().map(|b| b.len()).sum();
-            if count.checked_mul(size * width).is_none_or(|n| n > held) {
+            if count.checked_mul(component_size(kind).ok_or_else(bad)? * width).is_none_or(|n| n > held) {
                 return Err(bad());
             }
-            return Ok(vec![0.0; count * width]);
+            vec![0.0; count * width]
         };
+        if let Some(sparse) = acc.get("sparse") {
+            let part = |key: &str| sparse.get(key).ok_or_else(bad);
+            let changed = sparse.get("count").and_then(Value::as_u64).filter(|n| *n <= count as u64);
+            let changed = changed.ok_or_else(bad)? as usize;
+            let at = part("indices")?;
+            let index_kind = at.get("componentType").and_then(Value::as_u64).ok_or_else(bad)?;
+            let at = self.rows(at, index_kind, 1, changed)?;
+            let values = self.rows(part("values")?, kind, width, changed)?;
+            for (i, v) in at.into_iter().zip(values.chunks_exact(width)) {
+                let i = i as usize * width;
+                rows.get_mut(i..i + width).ok_or_else(bad)?.copy_from_slice(v);
+            }
+        }
+        if acc.get("normalized").and_then(Value::as_bool) == Some(true) {
+            let whole = match kind {
+                5120 => 127.0,
+                5121 => 255.0,
+                5122 => 32767.0,
+                5123 => 65535.0,
+                _ => 1.0,
+            };
+            rows.iter_mut().for_each(|v| *v = (*v / whole).max(-1.0));
+        }
+        Ok(rows)
+    }
+
+    /// `count` rows of `width` components from the buffer view `source` names.
+    fn rows(&self, source: &Value, kind: u64, width: usize, count: usize) -> Result<Vec<f64>, String> {
+        let bad = || "couldn't read this glTF file, it may be corrupt or not a .glb".to_string();
+        let size = component_size(kind).ok_or_else(bad)?;
+        let view_index = source.get("bufferView").and_then(Value::as_u64).ok_or_else(bad)?;
         let view = self.arr("bufferViews").get(view_index as usize).ok_or_else(bad)?;
         let buffer = view.get("buffer").and_then(Value::as_u64).unwrap_or(0) as usize;
         let bin = self
@@ -118,7 +148,7 @@ impl Doc<'_> {
             return Err(bad());
         }
         let offset = |v: &Value| usize::try_from(v.get("byteOffset").and_then(Value::as_u64).unwrap_or(0));
-        let start = offset(view).ok().zip(offset(acc).ok()).and_then(|(a, b)| a.checked_add(b)).ok_or_else(bad)?;
+        let start = offset(view).ok().zip(offset(source).ok()).and_then(|(a, b)| a.checked_add(b)).ok_or_else(bad)?;
         if count > 0 {
             let end =
                 (count - 1).checked_mul(stride).and_then(|e| e.checked_add(start)).and_then(|e| e.checked_add(element));
@@ -143,6 +173,33 @@ impl Doc<'_> {
         }
         Ok(out)
     }
+}
+
+fn component_size(kind: u64) -> Option<usize> {
+    match kind {
+        5120 | 5121 => Some(1),
+        5122 | 5123 => Some(2),
+        5125 | 5126 => Some(4),
+        _ => None,
+    }
+}
+
+/// Refuses a file whose shape is packed in a way this reader does not know, looks and lights may be missing.
+fn check_extensions(json: &Value) -> Result<(), String> {
+    const LOOKS: [&str; 6] =
+        ["KHR_materials_", "KHR_texture_", "KHR_lights_", "KHR_animation_", "EXT_texture_", "MSFT_texture_"];
+    let required = json.get("extensionsRequired").and_then(Value::as_array);
+    for name in required.into_iter().flatten().filter_map(Value::as_str) {
+        if name.contains("draco") || name.contains("meshopt") {
+            return Err(format!(
+                "this glTF file is compressed ({name}), save it again without mesh compression to import it"
+            ));
+        }
+        if name != "KHR_mesh_quantization" && !LOOKS.iter().any(|l| name.starts_with(l)) {
+            return Err(format!("this glTF file needs '{name}', which the import can't read"));
+        }
+    }
+    Ok(())
 }
 
 /// A GLB's JSON chunk and its BIN chunk, which stands for buffer 0.
@@ -173,27 +230,6 @@ pub fn read_glb(data: &[u8], mm_per_unit: f64) -> Result<(Vec<f64>, Vec<u32>), S
     read_gltf(&json, &[Cow::Borrowed(bin)], mm_per_unit)
 }
 
-fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        let hex =
-            b.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
-        match (b[i], hex) {
-            (b'%', Some(v)) => {
-                out.push(v);
-                i += 3;
-            }
-            (c, _) => {
-                out.push(c);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 /// A buffer `uri` of a .gltf in `dir`: inline base64, or a file in that
 /// folder or below it, never one elsewhere.
 fn buffer_bytes(uri: &str, dir: &Path, budget: &mut u64) -> Result<Vec<u8>, String> {
@@ -207,29 +243,16 @@ fn buffer_bytes(uri: &str, dir: &Path, budget: &mut u64) -> Result<Vec<u8>, Stri
         return Ok(bytes);
     }
     let outside = || format!("this glTF reads its buffer '{uri}' from outside the file's folder, which is refused");
-    let rel = percent_decode(uri).replace('\\', "/");
-    if rel.contains(':') || rel.starts_with('/') {
-        return Err(outside());
-    }
-    let mut clean = PathBuf::new();
-    for c in Path::new(&rel).components() {
-        match c {
-            Component::Normal(p) => clean.push(p),
-            Component::CurDir => {}
-            Component::ParentDir if clean.pop() => {}
-            _ => return Err(outside()),
-        }
-    }
     let missing = |e: std::io::Error| format!("this glTF's buffer file '{uri}' could not be read next to it ({e})");
-    let real = dir.join(&clean).canonicalize().map_err(missing)?;
-    if !real.starts_with(dir.canonicalize().map_err(missing)?) {
-        return Err(outside());
-    }
+    let real = scene::beside_uri(dir, uri).map_err(|e| match e {
+        Astray::Outside => outside(),
+        Astray::Missing(e) => missing(e),
+    })?;
     let len = std::fs::metadata(&real).map_err(missing)?.len();
     if len > *budget {
         return Err(format!(
             "this glTF's buffers are too large to import (limit {} MiB)",
-            super::MAX_IMPORT_FILE_BYTES / (1024 * 1024)
+            super::limits::current().file_bytes / (1024 * 1024)
         ));
     }
     *budget -= len;
@@ -242,7 +265,7 @@ pub fn load_gltf(path: &Path) -> Result<(Value, Vec<Cow<'static, [u8]>>), String
     let json: Value =
         serde_json::from_slice(&text).map_err(|_| "couldn't read this glTF file, it is not glTF JSON".to_string())?;
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let mut budget = super::MAX_IMPORT_FILE_BYTES;
+    let mut budget = super::limits::current().file_bytes;
     let mut buffers = Vec::new();
     for b in json.get("buffers").and_then(Value::as_array).into_iter().flatten() {
         let uri = b
@@ -254,10 +277,16 @@ pub fn load_gltf(path: &Path) -> Result<(Value, Vec<Cow<'static, [u8]>>), String
     Ok((json, buffers))
 }
 
+pub fn read_gltf(json: &Value, buffers: &[Cow<'_, [u8]>], mm_per_unit: f64) -> Result<(Vec<f64>, Vec<u32>), String> {
+    let mesh = read_mesh(json, buffers, mm_per_unit)?;
+    Ok((mesh.pos, mesh.idx))
+}
+
 /// Every triangle primitive of the default scene, node transforms applied,
 /// then metres scaled by `mm_per_unit` and Y up turned Z up.
-pub fn read_gltf(json: &Value, buffers: &[Cow<'_, [u8]>], mm_per_unit: f64) -> Result<(Vec<f64>, Vec<u32>), String> {
+pub fn read_mesh(json: &Value, buffers: &[Cow<'_, [u8]>], mm_per_unit: f64) -> Result<Mesh, String> {
     let bad = || "couldn't read this glTF file, it may be corrupt or not a .glb".to_string();
+    check_extensions(json)?;
     let doc = Doc { json, buffers };
 
     let nodes = doc.arr("nodes");
@@ -282,8 +311,8 @@ pub fn read_gltf(json: &Value, buffers: &[Cow<'_, [u8]>], mm_per_unit: f64) -> R
             }
         };
 
-    let mut pos = Vec::new();
-    let mut idx = Vec::new();
+    let mut out = Mesh::default();
+    let Mesh { pos, idx, uv, normals, worn, .. } = &mut out;
     // A spec glTF reaches each node once; a little slack keeps sloppy exporters importing.
     let mut visits_left = nodes.len().saturating_mul(4).max(1024);
     // Every primitive that adds geometry adds a triangle, so the index cap already bounds a real file.
@@ -307,9 +336,11 @@ pub fn read_gltf(json: &Value, buffers: &[Cow<'_, [u8]>], mm_per_unit: f64) -> R
                 if prim.get("mode").and_then(Value::as_u64).unwrap_or(4) != 4 {
                     continue;
                 }
-                let Some(p) = prim.get("attributes").and_then(|a| a.get("POSITION")).and_then(Value::as_u64) else {
+                let held = |key: &str| prim.get("attributes").and_then(|a| a.get(key)).and_then(Value::as_u64);
+                let Some(p) = held("POSITION") else {
                     continue;
                 };
+                let material = prim.get("material").and_then(Value::as_u64);
                 let points = doc.accessor(p as usize, 3, MAX_VERTICES - pos.len() / 3)?;
                 let nvert = points.len() / 3;
                 let base = u32::try_from(pos.len() / 3).map_err(|_| bad())?;
@@ -331,7 +362,37 @@ pub fn read_gltf(json: &Value, buffers: &[Cow<'_, [u8]>], mm_per_unit: f64) -> R
                 if tris.iter().any(|&t| t as usize >= nvert) {
                     return Err(bad());
                 }
-                idx.extend(tris[..tris.len() / 3 * 3].iter().map(|t| t + base));
+                let mirrored = determinant(&world) < 0.0;
+                for t in tris.chunks_exact(3) {
+                    let t = if mirrored { [t[0], t[2], t[1]] } else { [t[0], t[1], t[2]] };
+                    idx.extend(t.map(|t| t + base));
+                }
+                worn.resize(idx.len() / 3, material.and_then(|m| u32::try_from(m).ok()).unwrap_or(BARE));
+                let set = texture_set(&doc, material);
+                if let Some(t) = held(&format!("TEXCOORD_{set}")) {
+                    let coords = doc.accessor(t as usize, 2, MAX_VERTICES)?;
+                    if coords.len() != nvert * 2 {
+                        return Err(bad());
+                    }
+                    let whole = match doc.arr("accessors")[t as usize].get("componentType").and_then(Value::as_u64) {
+                        Some(5121) => 255.0,
+                        Some(5123) => 65535.0,
+                        _ => 1.0,
+                    };
+                    uv.resize(base as usize * 2, NO_UV);
+                    uv.extend(coords.iter().map(|v| (v / whole) as f32));
+                }
+                if let Some(n) = held("NORMAL") {
+                    let given = doc.accessor(n as usize, 3, MAX_VERTICES)?;
+                    if given.len() != nvert * 3 {
+                        return Err(bad());
+                    }
+                    normals.resize(base as usize * 3, 0.0);
+                    for n in given.chunks_exact(3) {
+                        let [x, y, z] = turned(&world, [n[0], n[1], n[2]]);
+                        normals.extend([x as f32, -z as f32, y as f32]);
+                    }
+                }
             }
         }
         let children = node.get("children").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
@@ -348,7 +409,176 @@ pub fn read_gltf(json: &Value, buffers: &[Cow<'_, [u8]>], mm_per_unit: f64) -> R
     if idx.is_empty() {
         return Err("no geometry found in the glTF file".into());
     }
-    Ok((pos, idx))
+    let nvert = pos.len() / 3;
+    if !uv.is_empty() {
+        uv.resize(nvert * 2, NO_UV);
+    }
+    if !normals.is_empty() {
+        normals.resize(nvert * 3, 0.0);
+    }
+    Ok(out)
+}
+
+fn cofactors(m: &Mat4) -> [[f64; 3]; 3] {
+    let c =
+        |r1: usize, c1: usize, r2: usize, c2: usize| m[c1 * 4 + r1] * m[c2 * 4 + r2] - m[c2 * 4 + r1] * m[c1 * 4 + r2];
+    [
+        [c(1, 1, 2, 2), c(1, 2, 2, 0), c(1, 0, 2, 1)],
+        [c(2, 1, 0, 2), c(2, 2, 0, 0), c(2, 0, 0, 1)],
+        [c(0, 1, 1, 2), c(0, 2, 1, 0), c(0, 0, 1, 1)],
+    ]
+}
+
+fn determinant(m: &Mat4) -> f64 {
+    let c = cofactors(m)[0];
+    m[0] * c[0] + m[4] * c[1] + m[8] * c[2]
+}
+
+/// A normal through `m`, a unit vector or zero when it has no direction left.
+fn turned(m: &Mat4, n: [f64; 3]) -> [f64; 3] {
+    let sign = if determinant(m) < 0.0 { -1.0 } else { 1.0 };
+    let v = cofactors(m).map(|r| sign * (r[0] * n[0] + r[1] * n[1] + r[2] * n[2]));
+    let len = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+    if len > 0.0 && len.is_finite() {
+        v.map(|x| x / len)
+    } else {
+        [0.0; 3]
+    }
+}
+
+const SLOTS: [(&str, &[&str]); 4] = [
+    ("baseColor", &["pbrMetallicRoughness", "baseColorTexture"]),
+    ("metalRough", &["pbrMetallicRoughness", "metallicRoughnessTexture"]),
+    ("normal", &["normalTexture"]),
+    ("emission", &["emissiveTexture"]),
+];
+
+fn at<'a>(v: &'a Value, path: &[&str]) -> Option<&'a Value> {
+    path.iter().try_fold(v, |v, k| v.get(k))
+}
+
+/// The set of texture coordinates the first picture of `material` uses, a mesh carries one here.
+fn texture_set(doc: &Doc, material: Option<u64>) -> u64 {
+    let material = material.and_then(|m| doc.arr("materials").get(m as usize));
+    let info = material.and_then(|m| SLOTS.iter().find_map(|(_, path)| at(m, path)));
+    info.map_or(0, set_of)
+}
+
+fn set_of(info: &Value) -> u64 {
+    let moved = at(info, &["extensions", "KHR_texture_transform", "texCoord"]);
+    moved.or(info.get("texCoord")).and_then(Value::as_u64).unwrap_or(0)
+}
+
+/// The triangles with their materials, the pictures put in the store.
+pub fn read_scene(json: &Value, buffers: &[Cow<'_, [u8]>], mesh: Mesh, pictures: &mut Pictures<'_>) -> Scene {
+    let doc = Doc { json, buffers };
+    let mut out = Scene { mesh, ..Scene::default() };
+    let worn: std::collections::HashSet<u32> = out.mesh.worn.iter().copied().collect();
+    let (mut other_set, mut cut_out) = (false, false);
+    for (i, m) in doc.arr("materials").iter().enumerate() {
+        let mut row = Material::default();
+        if worn.contains(&(i as u32)) {
+            material(&doc, m, i, pictures, &mut row, &mut other_set);
+            cut_out |=
+                m.get("alphaMode").is_some_and(|a| a != "OPAQUE") && row.pictures.iter().any(|p| p.slot == "baseColor");
+        }
+        out.materials.push(row);
+    }
+    if other_set {
+        out.notes.push("Pictures that use a second set of texture coordinates were left out".into());
+    }
+    if cut_out {
+        out.notes.push("A picture that cuts holes into a surface is drawn without the holes".into());
+    }
+    out.notes.extend(pictures.note());
+    out
+}
+
+fn material(doc: &Doc, m: &Value, i: usize, pictures: &mut Pictures<'_>, row: &mut Material, other_set: &mut bool) {
+    let name = m.get("name").and_then(Value::as_str).map(super::clean).filter(|n| !n.is_empty());
+    row.name = name.unwrap_or_else(|| format!("Material {}", i + 1));
+    let number = |path: &[&str], default: f64| at(m, path).and_then(Value::as_f64).unwrap_or(default);
+    let three = |path: &[&str], default: f64| {
+        let v = floats(at(m, path)).filter(|v| v.len() >= 3).unwrap_or_else(|| vec![default; 4]);
+        ([v[0], v[1], v[2]], v.get(3).copied().unwrap_or(1.0))
+    };
+    let (base, alpha) = three(&["pbrMetallicRoughness", "baseColorFactor"], 1.0);
+    row.color(base.map(scene::srgb));
+    row.set("metalness", number(&["pbrMetallicRoughness", "metallicFactor"], 1.0));
+    row.set("roughness", number(&["pbrMetallicRoughness", "roughnessFactor"], 1.0));
+    if m.get("alphaMode").is_some_and(|a| a == "BLEND") && alpha < 1.0 {
+        row.set("opacity", alpha);
+    }
+    for (key, ext, field) in [
+        ("transmissionWeight", "KHR_materials_transmission", "transmissionFactor"),
+        ("ior", "KHR_materials_ior", "ior"),
+        ("clearcoat", "KHR_materials_clearcoat", "clearcoatFactor"),
+        ("clearcoatRoughness", "KHR_materials_clearcoat", "clearcoatRoughnessFactor"),
+    ] {
+        if let Some(v) = at(m, &["extensions", ext, field]).and_then(Value::as_f64) {
+            row.set(key, v);
+        }
+    }
+    let glow = three(&["emissiveFactor"], 0.0).0;
+    row.glow(glow, number(&["extensions", "KHR_materials_emissive_strength", "emissiveStrength"], 1.0));
+    let glows = row.fields.contains_key("emissive");
+    let set = texture_set(doc, Some(i as u64));
+    for (slot, path) in SLOTS {
+        let Some(info) = at(m, path) else { continue };
+        if slot == "emission" && !glows {
+            continue;
+        }
+        if set_of(info) != set {
+            *other_set = true;
+            continue;
+        }
+        let index = |v: Option<&Value>| v.and_then(Value::as_u64).map(|v| v as usize);
+        let Some(texture) = index(info.get("index")).and_then(|t| doc.arr("textures").get(t)) else { continue };
+        let webp = at(texture, &["extensions", "EXT_texture_webp", "source"]);
+        let Some(image) = index(texture.get("source").or(webp)) else { continue };
+        let Some((hash, name)) = picture(doc, image, pictures) else { continue };
+        let mut p = Picture::new(slot, hash, name);
+        let two = |key: &str, default: f64| {
+            let v = floats(at(info, &["extensions", "KHR_texture_transform", key])).filter(|v| v.len() == 2);
+            v.map_or([default; 2], |v| [v[0], v[1]])
+        };
+        (p.offset, p.scale) = (two("offset", 0.0), two("scale", 1.0));
+        p.turn = at(info, &["extensions", "KHR_texture_transform", "rotation"]).and_then(Value::as_f64).unwrap_or(0.0);
+        p.strength = info.get("scale").and_then(Value::as_f64).unwrap_or(1.0);
+        let wrap = index(texture.get("sampler")).and_then(|s| doc.arr("samplers").get(s)?.get("wrapS")?.as_u64());
+        p.repeat = match wrap {
+            Some(33071) => "once",
+            Some(33648) => "mirror",
+            _ => "tile",
+        };
+        row.pictures.push(p);
+    }
+}
+
+fn picture(doc: &Doc, index: usize, pictures: &mut Pictures<'_>) -> Option<(String, String)> {
+    use base64::Engine as _;
+    let image = doc.arr("images").get(index)?;
+    let uri = image.get("uri").and_then(Value::as_str);
+    let name = image.get("name").and_then(Value::as_str).map(super::clean).filter(|n| !n.is_empty());
+    let file = uri.filter(|u| !u.starts_with("data:"));
+    let name = name.or_else(|| file.map(super::clean)).unwrap_or_else(|| format!("Picture {}", index + 1));
+    let key = format!("#{index}");
+    let hash = match (uri, file) {
+        (_, Some(file)) => pictures.named(file),
+        (Some(data), None) => pictures.inside(&key, &name, || {
+            let b64 = data.split_once(";base64,")?.1;
+            base64::engine::general_purpose::STANDARD.decode(b64.trim()).ok()
+        }),
+        (None, None) => pictures.inside(&key, &name, || {
+            let view = doc.arr("bufferViews").get(image.get("bufferView")?.as_u64()? as usize)?;
+            let number = |k: &str, or: u64| view.get(k).map_or(Some(or), Value::as_u64);
+            let from = usize::try_from(number("byteOffset", 0)?).ok()?;
+            let len = usize::try_from(number("byteLength", u64::MAX)?).ok()?;
+            let bin = doc.buffers.get(number("buffer", 0)? as usize)?;
+            Some(bin.get(from..from.checked_add(len)?)?.to_vec())
+        }),
+    };
+    Some((hash?, name))
 }
 
 /// The largest side of the points' bounding box.

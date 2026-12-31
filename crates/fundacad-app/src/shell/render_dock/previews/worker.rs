@@ -22,6 +22,10 @@ const REST_PER_SLICE: u32 = 3;
 const CREATE_LIMIT: Duration = Duration::from_secs(20);
 const IDLE_DROP: Duration = Duration::from_secs(20);
 const PREVIEW_LIMIT: Duration = Duration::from_secs(10);
+/// A slow GPU keeps what it has at the limit from here on, the denoise makes a clean ball of it.
+const ENOUGH_SAMPLES: u32 = 24;
+/// So many below that one after the other, and the GPU is left to the view.
+const TOO_SLOW_IN_A_ROW: u32 = 3;
 
 pub enum Out {
     Landed {
@@ -44,6 +48,7 @@ pub struct Queue {
     list: Vec<(String, PageMaterial)>,
     done: HashSet<String>,
     failed: HashSet<String>,
+    slow: u32,
     dead: bool,
 }
 
@@ -74,6 +79,18 @@ impl Queue {
 
     pub fn failed(&mut self, key: &str) {
         self.failed.insert(key.to_string());
+    }
+
+    pub fn rendered(&mut self, key: &str) {
+        self.slow = 0;
+        self.done(key);
+    }
+
+    /// True once this GPU is too slow for previews at all.
+    pub fn too_slow(&mut self, key: &str) -> bool {
+        self.failed(key);
+        self.slow += 1;
+        self.slow >= TOO_SLOW_IN_A_ROW
     }
 
     pub fn die(&mut self) {
@@ -112,7 +129,8 @@ pub fn spawn(out: async_channel::Sender<Out>) -> Sender<Vec<(String, PageMateria
 enum Rendered {
     Pixels(Vec<u8>),
     Dropped,
-    TooSlow,
+    /// With the samples it had.
+    TooSlow(u32),
     Fault(String),
 }
 
@@ -209,9 +227,12 @@ impl Worker {
         match rendered {
             Rendered::Pixels(rgba) => self.land(k, &rgba),
             Rendered::Dropped => {}
-            Rendered::TooSlow => {
-                log::info!("previews: {k} took over {} s, skipped", PREVIEW_LIMIT.as_secs());
-                self.queue.failed(&k);
+            Rendered::TooSlow(samples) => {
+                log::info!("previews: {k} had {samples} samples after {} s, skipped", PREVIEW_LIMIT.as_secs());
+                if self.queue.too_slow(&k) {
+                    log::info!("previews: this GPU is too slow for them, none until the next start");
+                    self.die();
+                }
             }
             Rendered::Fault(f) => {
                 log::warn!("previews: tracer fault, {f}");
@@ -228,9 +249,10 @@ impl Worker {
 
     // Traced in short slices with rests between, and given up when the newest list no longer wants it.
     fn trace(&mut self, k: &str, m: PageMaterial) -> Rendered {
-        let started = Instant::now();
+        let mut started = Instant::now();
         let (w, h) = key::size(k);
         let t = self.tracer.as_mut().expect("made in render");
+        t.take_build_time();
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             studio_ball::stage(t, m, (w, h));
             t.set_bloom(None);
@@ -249,6 +271,8 @@ impl Worker {
                 Ok(done) => done,
                 Err(_) => return Rendered::Fault("the tracer panicked".into()),
             };
+            // Building a kernel takes a phone many seconds, once, and says nothing about the next preview.
+            started += t.take_build_time();
             if let Some(f) = t.fault() {
                 return Rendered::Fault(f);
             }
@@ -256,7 +280,11 @@ impl Worker {
                 break;
             }
             if started.elapsed() > PREVIEW_LIMIT {
-                return Rendered::TooSlow;
+                if p.samples() < ENOUGH_SAMPLES || !p.stop() {
+                    return Rendered::TooSlow(p.samples());
+                }
+                // The next pass only reads the denoise's input.
+                continue;
             }
             std::thread::sleep(pace(slice.elapsed()));
             if !self.drain() {
@@ -290,7 +318,7 @@ impl Worker {
             }
             let _ = store::prune(d, store::CAP, store::FLOOR, key::RENDER_VERSION);
         }
-        self.queue.done(&k);
+        self.queue.rendered(&k);
         // Decoded from the stored bytes, so the first sight matches every later disk hit.
         match codec::decode(&bytes) {
             Ok(frame) => self.send(Out::Landed { key: k, frame }),

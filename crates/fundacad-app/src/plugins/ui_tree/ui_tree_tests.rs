@@ -1,11 +1,13 @@
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use serde_json::{json, Map, Value};
 
 use super::draw::{dropped, format_number, number_of, stepped};
 use super::{
     flatten, parse, ButtonStyle, ChoiceStyle, Kind, Node, NumKind, Strings, SummaryRow, Tone, MAX_DEPTH,
-    MAX_DRAG_LABEL, MAX_NODES, MAX_TREE_BYTES,
+    MAX_DRAG_LABEL, MAX_NODES, MAX_THREADS, MAX_TREE_BYTES,
 };
 
 fn values(v: Value) -> Map<String, Value> {
@@ -30,11 +32,15 @@ fn every_node_of_the_table_reads() {
         {"type": "list", "id": "li", "items": [{"id": "1", "label": "One", "detail": "d"}], "selected": "1", "reorder": true},
         {"type": "grid", "id": "g", "items": []},
         {"type": "image", "id": "im", "asset": "a.png"},
-        {"type": "progress", "id": "p", "value": 2.0, "label": "t.p"}
+        {"type": "progress", "id": "p", "value": 2.0, "label": "t.p"},
+        {"type": "text", "id": "find", "label": "t.find", "field": "find", "search": true},
+        {"type": "column", "id": "sc", "scroll": true, "children": [{"type": "label", "id": "l2", "text": "t.l"}]},
+        {"type": "shape", "id": "sh", "label": "M4x12", "generator": "bolt", "params": {"d": 4}, "drag": true,
+         "threads": [{"diameter": 4, "pitch": 0.7, "from": -12, "to": 0, "left": true}]}
     ]});
     let root = parse(&tree.to_string()).unwrap();
-    assert_eq!(root.children().len(), 14);
-    let Kind::Section { collapsed: true, children, .. } = &root.children()[0].kind else { panic!() };
+    assert_eq!(root.children().len(), 17);
+    let Kind::Section { collapsed: Some(true), children, .. } = &root.children()[0].kind else { panic!() };
     let Kind::Label { tone: Tone::Warn, .. } = &children[0].children()[0].kind else { panic!() };
     let Kind::Number { kind: NumKind::Length, step: Some(s), bindable: true, .. } = root.children()[2].kind else {
         panic!()
@@ -43,6 +49,73 @@ fn every_node_of_the_table_reads() {
     let Kind::List { grid: true, .. } = root.children()[11].kind else { panic!() };
     let Kind::Progress { value } = root.children()[13].kind else { panic!() };
     assert_eq!(value, 1.0, "progress is clamped");
+    let Kind::Text { search: true, secret: false, .. } = root.children()[14].kind else { panic!() };
+    let Kind::Scroll(c) = &root.children()[15].kind else { panic!() };
+    assert_eq!(c.len(), 1);
+    let ask = root.shape().unwrap();
+    assert_eq!((ask.generator.as_str(), &ask.params), ("bolt", &json!({"d": 4})));
+    let thread = ask.threads[0];
+    assert_eq!((thread.diameter, thread.pitch, thread.from, thread.to, thread.left), (4.0, 0.7, -12.0, 0.0, true));
+}
+
+#[test]
+fn a_shape_says_what_is_wrong_with_it_and_a_hidden_one_is_not_shown() {
+    let shape = |with: Value| {
+        let mut o = json!({"type": "shape", "id": "s", "label": "l", "generator": "g"});
+        o.as_object_mut().unwrap().extend(values(with));
+        parse(&o.to_string())
+    };
+    assert_eq!(shape(json!({})).unwrap().shape().unwrap().params, json!({}));
+    let thread = json!({"diameter": 4, "pitch": 0.7, "from": 0, "to": 1});
+    let with = |k: &str, v: Value| {
+        let mut t = thread.clone();
+        t[k] = v;
+        json!({"threads": [t]})
+    };
+    for (bad, says) in [
+        (json!({"generator": 3}), "generator"),
+        (json!({"threads": {}}), "threads"),
+        (json!({"threads": vec![thread.clone(); MAX_THREADS + 1]}), "at most"),
+        (json!({"threads": [{"diameter": 4}]}), "pitch"),
+        (with("pitch", json!(0)), "above zero"),
+        (with("turns", json!(3)), "turns"),
+        (json!({"label": null}), "label"),
+    ] {
+        let e = shape(bad.clone()).unwrap_err();
+        assert!(e.contains(says), "{bad}: {e}");
+    }
+    let hidden = json!({"type": "column", "id": "r", "children": [
+        {"type": "shape", "id": "s", "label": "l", "generator": "g", "visible": false}]});
+    assert!(parse(&hidden.to_string()).unwrap().shape().is_none());
+    let row = json!({"type": "row", "id": "r", "scroll": true, "children": []});
+    assert!(parse(&row.to_string()).unwrap_err().contains("scroll"), "only a column scrolls");
+}
+
+/// `tree` drawn in a window of its own, and every action it sent.
+fn drawn(app: &mut gpui::TestAppContext, tree: Value) -> (&mut gpui::VisualTestContext, Rc<RefCell<Vec<Value>>>) {
+    app.update(|cx| crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx));
+    let node = parse(&tree.to_string()).unwrap();
+    let picked = Rc::new(RefCell::new(Vec::new()));
+    let log = picked.clone();
+    let (view, cx) = app.add_window_view(|_, cx| Chips { focus: cx.focus_handle(), node, picked: log });
+    let root = cx.read(|cx| view.read(cx).focus.clone());
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&root, cx);
+    });
+    (cx, picked)
+}
+
+#[test]
+fn a_placing_button_stays_a_plain_press_without_a_document() {
+    let mut app = gpui::TestAppContext::single();
+    let tree = json!({"type": "button", "id": "go", "label": "k.go", "place": true, "drag": true});
+    let (cx, picked) = drawn(&mut app, tree);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.simulate_click(gpui::point(gpui::px(12.0), gpui::px(12.0)), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(*picked.borrow(), [Value::Null]);
 }
 
 #[test]
@@ -409,6 +482,18 @@ fn a_repeat_holds_plain_number_rows_that_alone_may_carry_label_args() {
         .contains("unknown key"));
 }
 
+#[test]
+fn options_stand_abreast_only_where_the_card_has_room() {
+    let options = |labels: &[&str]| labels.iter().map(|l| (json!(l), l.to_string())).collect::<Vec<_>>();
+    let fits = |labels: &[&str], room: f32| super::draw::abreast(&options(labels), 4, room, &Strings::default());
+    let titled = ["Front view", "Side view", "Base plate"];
+    assert!(fits(&titled, 360.));
+    assert!(!fits(&titled, 260.), "a phone's card is narrower");
+    assert!(fits(&["1", "2", "3"], 124.));
+    assert!(!fits(&["1", "2", "3"], 123.), "short options keep their least width and the gaps");
+    assert!(!fits(&["1", "2", "3", "4", "5"], 360.));
+}
+
 struct Chips {
     focus: gpui::FocusHandle,
     node: Node,
@@ -421,7 +506,14 @@ impl gpui::Render for Chips {
         use gpui::{InteractiveElement as _, ParentElement as _};
         let (strings, picked) = (Strings::default(), self.picked.clone());
         let emit: super::draw::Emit = std::rc::Rc::new(move |a, _, _| picked.borrow_mut().push(a.value));
-        let surface = super::draw::Surface { key: "t", strings: &strings, values: &Map::new(), emit };
+        let surface = super::draw::Surface {
+            key: "t",
+            strings: &strings,
+            values: &Map::new(),
+            emit,
+            placing: Default::default(),
+            width: crate::ui::tokens::PLUGIN_PANEL_W,
+        };
         let drawn = super::draw::draw(cx.theme(), &self.node, &surface);
         crate::ui::reach::dialog(&self.focus, gpui::div().track_focus(&self.focus).child(drawn))
     }
@@ -462,4 +554,79 @@ fn chip_choices_are_tab_stops_in_a_dialog_unless_disabled() {
     };
     assert_eq!(picks(true), [json!("s"), json!("m")]);
     assert!(picks(false).is_empty());
+}
+
+#[test]
+fn a_text_is_said_before_the_button_that_is_pressed_next() {
+    use gpui::AppContext as _;
+    let mut app = gpui::TestAppContext::single();
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
+        crate::theme::kit::bind(cx);
+    });
+    let node = parse(
+        r#"{"type":"column","id":"r","children":[
+            {"type":"text","id":"c","label":"x","field":"name"},
+            {"type":"button","id":"go","label":"y"}]}"#,
+    )
+    .unwrap();
+    let said = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = said.clone();
+    let (_, cx) = app.add_window_view(|window, cx| {
+        let chips = cx.new(|cx| Chips { focus: cx.focus_handle(), node, picked: log });
+        gpui_kit::base::Root::new(chips, window, cx)
+    });
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    let press = |cx: &mut gpui::VisualTestContext, y: f32| {
+        cx.simulate_click(gpui::point(gpui::px(30.), gpui::px(y)), gpui::Modifiers::none());
+        cx.run_until_parked();
+    };
+    let field = (4..80).step_by(4).find(|y| {
+        press(cx, *y as f32);
+        cx.simulate_input("a");
+        cx.run_until_parked();
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        let hit = !said.borrow().is_empty();
+        said.borrow_mut().clear();
+        hit
+    });
+    let field = field.expect("the field takes text") as f32;
+    press(cx, field);
+    cx.simulate_input("b");
+    for y in (field as i32 + 24..200).step_by(4) {
+        press(cx, y as f32);
+        if said.borrow().len() > 1 {
+            break;
+        }
+    }
+    let said = said.borrow();
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said[0].as_str().is_some_and(|s| s.contains('b')) && said[1].is_null(), "{said:?}");
+}
+
+#[test]
+fn a_toggle_and_a_text_may_hold_the_plugins_value() {
+    let t = parse(
+        r#"{"type":"column","id":"r","children":[
+            {"type":"toggle","id":"a","label":"x","field":"on","value":true},
+            {"type":"row","id":"b","children":[{"type":"text","id":"c","label":"x","field":"name","value":"Plate"}]},
+            {"type":"toggle","id":"d","label":"x","field":"free"}]}"#,
+    )
+    .unwrap();
+    let mut held = Default::default();
+    t.held(&mut held);
+    assert_eq!(json!(held), json!({"name": "Plate", "on": true}));
+}
+
+#[test]
+fn a_sheet_stands_alone_at_the_root() {
+    let sheet = r#"{"type":"sheet","id":"s","width":297,"height":210,"marks":[{"line":[0,0,1,1]}]}"#;
+    assert!(matches!(parse(sheet).unwrap().kind, Kind::Sheet(_)));
+    let inside = format!(r#"{{"type":"column","id":"r","children":[{sheet}]}}"#);
+    assert!(parse(&inside).unwrap_err().contains("alone"));
+    let bad = r#"{"type":"sheet","id":"s","width":297,"height":210,"marks":[{"star":1}]}"#;
+    assert!(parse(bad).unwrap_err().contains("marks[0]"));
 }

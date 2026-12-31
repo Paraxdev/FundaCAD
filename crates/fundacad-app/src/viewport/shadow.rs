@@ -4,8 +4,10 @@
 
 use glam::Vec3;
 use gpui_wgpu::wgpu;
+use wgpu::util::DeviceExt;
 
 use super::area_lights::{self, AreaUniforms, Emitter};
+use super::body_buffers::Piece;
 use super::lamp_shadows::{self, LampShadowUniforms};
 use super::lights::Light;
 use super::panorama::PanoLook;
@@ -68,12 +70,14 @@ const MAX: wgpu::BlendComponent = wgpu::BlendComponent {
 
 /// A body the bakes draw.
 pub struct Caster<'a> {
-    pub vertices: &'a wgpu::Buffer,
-    pub indices: &'a wgpu::Buffer,
+    pub vertices: &'a Piece,
+    pub indices: &'a Piece,
     pub first: u32,
     pub count: u32,
     /// Glass lets most of the key through and none of it goes into the floor's contact and sky.
     pub glass: bool,
+    /// How far it stands from where its vertices are.
+    pub at: Vec3,
 }
 
 /// The main pass's attachments, which the body and floor pipelines draw into.
@@ -136,6 +140,7 @@ pub struct StudioGpu {
     /// None when FUNDACAD_REALTIME_AO=0, so a GPU that cannot draw its float buffers never builds them.
     ao: Option<super::ao::AoGpu>,
     ao_open: wgpu::TextureView,
+    ao_shown: bool,
     no_map: wgpu::TextureView,
     /// The 2048 key map, made only once shadows are first asked for.
     key_map: Option<wgpu::TextureView>,
@@ -216,11 +221,22 @@ impl LampMaps {
     }
 }
 
-fn draw_casters(pass: &mut wgpu::RenderPass<'_>, casters: &[Caster<'_>], glass: bool) {
-    for c in casters.iter().filter(|c| c.count > 0 && c.glass == glass) {
-        pass.set_vertex_buffer(0, c.vertices.slice(..));
-        pass.set_index_buffer(c.indices.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(c.first..c.first + c.count, 0, 0..1);
+/// Each caster's [`Caster::at`] as the instance [`draw_casters`] draws it with, one spare as a buffer may not be empty.
+fn places(device: &wgpu::Device, casters: &[Caster<'_>]) -> wgpu::Buffer {
+    let rows: Vec<[f32; 3]> = casters.iter().map(|c| c.at.to_array()).chain([[0.0; 3]]).collect();
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("studio caster places"),
+        contents: bytemuck::cast_slice(&rows),
+        usage: wgpu::BufferUsages::VERTEX,
+    })
+}
+
+fn draw_casters(pass: &mut wgpu::RenderPass<'_>, casters: &[Caster<'_>], places: &wgpu::Buffer, glass: bool) {
+    pass.set_vertex_buffer(1, places.slice(..));
+    for (k, c) in (0u32..).zip(casters).filter(|(_, c)| c.count > 0 && c.glass == glass) {
+        pass.set_vertex_buffer(0, c.vertices.slice());
+        pass.set_index_buffer(c.indices.slice(), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(c.first..c.first + c.count, 0, k..k + 1);
     }
 }
 
@@ -472,11 +488,18 @@ impl StudioGpu {
             bind_group_layouts: &[Some(&bake_layout)],
             immediate_size: 0,
         });
-        let positions = [Some(wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<Vertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &wgpu::vertex_attr_array![0 => Float32x3],
-        })];
+        let positions = [
+            Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<Vertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+            }),
+            Some(wgpu::VertexBufferLayout {
+                array_stride: 12,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![1 => Float32x3],
+            }),
+        ];
         let key_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("studio key bake"),
             layout: Some(&bake_pipeline_layout),
@@ -597,7 +620,7 @@ impl StudioGpu {
             Some(wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<Vertex>() as u64,
                 step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32],
+                attributes: &Vertex::ATTRIBUTES,
             }),
             Some(wgpu::VertexBufferLayout {
                 array_stride: 4,
@@ -849,6 +872,7 @@ impl StudioGpu {
             wear_map,
             ao,
             ao_open,
+            ao_shown: true,
             no_map,
             key_map: None,
             glass_map: None,
@@ -1003,7 +1027,8 @@ impl StudioGpu {
         }
         self.baked = Some(baked);
         let mut encoder = device.create_command_encoder(&Default::default());
-        let draw_some = |pass: &mut wgpu::RenderPass<'_>, glass: bool| draw_casters(pass, casters, glass);
+        let places = places(device, casters);
+        let draw_some = |pass: &mut wgpu::RenderPass<'_>, glass: bool| draw_casters(pass, casters, &places, glass);
         let draw = |pass: &mut wgpu::RenderPass<'_>| draw_some(pass, false);
         let depth = |view| wgpu::RenderPassDepthStencilAttachment {
             view,
@@ -1128,6 +1153,7 @@ impl StudioGpu {
             self.lamp_bakes.push((buffer, group));
         }
         let mut encoder = device.create_command_encoder(&Default::default());
+        let places = places(device, casters);
         let views = plan.iter().flat_map(|s| s.views.iter());
         for ((view, target), (buffer, group)) in views.zip(&maps.layers).zip(&self.lamp_bakes) {
             let b = Bake { view_proj: view.to_cols_array_2d(), floor: [0.0; 4] };
@@ -1144,7 +1170,7 @@ impl StudioGpu {
             });
             pass.set_pipeline(&self.key_pipeline);
             pass.set_bind_group(0, group, &[]);
-            draw_casters(&mut pass, casters, false);
+            draw_casters(&mut pass, casters, &places, false);
         }
         queue.submit(Some(encoder.finish()));
         self.lamp_baked = Some(baked);
@@ -1194,7 +1220,8 @@ impl StudioGpu {
         let reflections =
             (r.and_then(|r| r.ssr_view()).unwrap_or(none), r.and_then(|r| r.mirror_view()).unwrap_or(none));
         let screen = b.and_then(|b| b.screen_view()).unwrap_or(none);
-        self.bind_group = group(self.ao.as_ref().and_then(|a| a.view()).unwrap_or(&self.ao_open), reflections, screen);
+        let ao = self.ao.as_ref().filter(|_| self.ao_shown).and_then(|a| a.view()).unwrap_or(&self.ao_open);
+        self.bind_group = group(ao, reflections, screen);
         self.mirror_group = group(&self.ao_open, (none, none), none);
     }
 
@@ -1270,14 +1297,19 @@ impl StudioGpu {
     }
 
     /// The floor's mirror, drawn with `main` as the mirrored camera's group 0 bytes. `ahead` encodes what it reads, that
-    /// group 0 given, `draw` is given the bodies' pipeline.
+    /// group 0 given, `draw` is as [`super::reflect::ReflectGpu::mirror`] takes it.
     pub fn mirror(
         &self,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         main: &[u8],
         ahead: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::BindGroup),
-        draw: impl Fn(&mut wgpu::RenderPass<'_>, &wgpu::RenderPipeline),
+        draw: impl Fn(
+            &mut wgpu::RenderPass<'_>,
+            &wgpu::RenderPipeline,
+            [(u32, &wgpu::BindGroup); 2],
+            super::batch::Target<'_>,
+        ),
     ) {
         if let Some(r) = &self.reflect {
             r.mirror(queue, encoder, main, &self.mirror_group, ahead, draw);
@@ -1286,6 +1318,13 @@ impl StudioGpu {
 
     pub fn area_lit(&self) -> bool {
         self.area_lit
+    }
+
+    /// Whether the bodies read the occlusion, whose last frame would stay on them while nothing draws it anew.
+    pub fn show_ao(&mut self, device: &wgpu::Device, on: bool) {
+        if std::mem::replace(&mut self.ao_shown, on) != on {
+            self.regroup(device);
+        }
     }
 
     /// Sizes the occlusion buffers to a frame of `size` device pixels.
@@ -1337,7 +1376,7 @@ impl StudioGpu {
         self.env_room = Some(key);
     }
 
-    /// A see through body's first pass, drawn after [`Self::bodies`] bound the light.
+    /// A see through body's first pass, which reads [`Self::light`].
     pub fn glass_tint(&self) -> &wgpu::RenderPipeline {
         &self.glass_tint
     }
@@ -1362,10 +1401,14 @@ impl StudioGpu {
         &mut self.refract
     }
 
-    /// The lit bodies' pipeline, with the light bound at group 2.
-    pub fn bodies<'a>(&'a self, pass: &mut wgpu::RenderPass<'_>) -> &'a wgpu::RenderPipeline {
-        pass.set_bind_group(2, &self.bind_group, &[]);
+    /// The lit bodies' pipeline, which reads [`Self::light`].
+    pub fn bodies(&self) -> &wgpu::RenderPipeline {
         &self.body
+    }
+
+    /// The light the bodies and see through ones read at group 2.
+    pub fn light(&self) -> &wgpu::BindGroup {
+        &self.bind_group
     }
 
     pub fn layout(&self) -> &wgpu::BindGroupLayout {

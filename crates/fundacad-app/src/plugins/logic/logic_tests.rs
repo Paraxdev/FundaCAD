@@ -41,6 +41,9 @@ impl Broker for Doc {
     fn selection_get(&mut self) -> Result<String, String> {
         Ok("[\"f1\"]".into())
     }
+    fn doc_data(&mut self, id: &str) -> Result<Option<String>, String> {
+        Ok((id == "Test.Probe").then(|| r#"{"mine":1}"#.into()))
+    }
 }
 
 fn temp(tag: &str) -> PathBuf {
@@ -58,6 +61,8 @@ fn setup(grants: &[&str]) -> Setup {
         settings: None,
         broker: Box::new(Doc),
         generators: ["probe-gen".to_string()].into(),
+        hosts: Vec::new(),
+        ledger: Default::default(),
     }
 }
 
@@ -520,4 +525,92 @@ fn a_tool_edit_or_popup_outside_a_view_event_needs_one_of_the_plugins_tools_runn
     assert!(cmd(&mut l, "tool-edit:{}").starts_with("failed:"));
     *tool.lock().unwrap() = Some("organic".into());
     assert_eq!(cmd(&mut l, "tool-edit:{}"), "ok:");
+}
+
+#[test]
+fn an_outline_needs_both_grants_and_asks_only_for_what_the_engine_draws() {
+    for grants in [&["document.read"][..], &["geometry.build"]] {
+        assert!(cmd(&mut started(setup(grants)), "outline:{}").starts_with("refused:"));
+    }
+    let mut l = started(setup(&["document.read", "geometry.build"]));
+    assert!(cmd(&mut l, "outline:[]").starts_with("failed:"));
+    assert_eq!(cmd(&mut l, r#"outline:{"views":[],"hidden":false,"document":{},"tolerance":1}"#), "ok:1");
+    let out = l.take_outbox().outlines;
+    assert_eq!(out.len(), 1);
+    assert_eq!((out[0].0, serde_json::json!(out[0].1)), (1, serde_json::json!({"views": [], "hidden": false})));
+}
+
+#[test]
+fn what_a_document_keeps_is_read_and_written_behind_the_grants() {
+    let mut l = started(setup(&["document.read"]));
+    assert_eq!(cmd(&mut l, "keeps"), r#"ok:{"mine":1}"#);
+    assert_eq!(cmd(&mut l, "keep:{}"), "refused:document.write");
+    let mut l = started(setup(&["document.write"]));
+    assert_eq!(cmd(&mut l, "keeps"), "refused:document.read");
+    for bad in ["keep:{", "keep:big"] {
+        assert!(cmd(&mut l, bad).starts_with("failed:"), "{bad}");
+    }
+    assert_eq!(l.take_outbox().data, None);
+    assert_eq!(cmd(&mut l, r#"keep:{"a":2}"#), "ok:");
+    assert_eq!(l.take_outbox().data, Some((Some(serde_json::json!({"a": 2})), "probe.keep".into())));
+    assert_eq!(cmd(&mut l, "keep:drop"), "ok:");
+    assert_eq!(l.take_outbox().data, Some((None, "probe.keep".into())));
+}
+
+#[test]
+fn a_sheet_opens_by_a_plain_surface_name_and_closes_only_itself() {
+    let mut l = started(setup(&[]));
+    assert!(cmd(&mut l, "sheet:A/b").starts_with("failed:"));
+    assert_eq!(l.take_outbox().sheet, None);
+    cmd(&mut l, "sheet:page");
+    cmd(&mut l, "sheet-close:other");
+    assert_eq!(l.take_outbox().sheet, Some(("page".into(), true)));
+    cmd(&mut l, "sheet-close:page");
+    assert_eq!(l.take_outbox().sheet, Some(("page".into(), false)));
+}
+
+#[test]
+fn a_file_is_saved_behind_its_grant_under_a_plain_name() {
+    assert_eq!(cmd(&mut started(setup(&[])), "save:a.pdf"), "refused:files.write");
+    let mut l = started(setup(&["files.write"]));
+    for bad in ["", "a", ".pdf", "a/b.pdf", "a\\b.pdf", "..", "C:a.pdf", "con.pdf", "a.pdf.", "a?.pdf"] {
+        assert!(cmd(&mut l, &format!("save:{bad}")).starts_with("failed:"), "{bad}");
+    }
+    assert!(l.take_outbox().saves.is_empty());
+    assert_eq!(cmd(&mut l, "save:Plate 1.2.pdf"), "ok:1");
+    let saves = l.take_outbox().saves;
+    assert_eq!((saves[0].name.as_str(), saves[0].bytes.as_slice()), ("Plate 1.2.pdf", &b"page"[..]));
+}
+
+#[test]
+fn calls_that_leave_the_app_need_their_grant_and_a_named_host() {
+    let hosts = vec!["api.example.com".to_owned()];
+    let mut l = started(Setup { hosts: hosts.clone(), ..setup(&[]) });
+    for (call, grant) in [
+        ("http:https://api.example.com/", "network"),
+        ("http:http://192.168.1.20/", "network.local"),
+        ("key:http://192.168.1.20", "secrets"),
+        ("programs", "process.spawn"),
+        ("program-pick", "process.spawn"),
+        ("start:0", "process.spawn"),
+        ("info", "document.read"),
+        ("export:{}", "document.read"),
+    ] {
+        assert_eq!(cmd(&mut l, call), format!("refused:{grant}"), "{call}");
+    }
+    assert_eq!(cmd(&mut started(setup(&["document.read"])), "export:{}"), "refused:files.write");
+    assert_eq!(cmd(&mut started(setup(&["secrets"])), "key:http://192.168.1.20"), "refused:network.local");
+    let mut l = started(Setup {
+        hosts,
+        ..setup(&["network", "network.local", "secrets", "process.spawn", "document.read", "files.write"])
+    });
+    assert!(cmd(&mut l, "http:https://example.com/").starts_with("failed:"));
+    assert!(cmd(&mut l, "http-host:https://api.example.com/").starts_with("failed:"));
+    assert!(cmd(&mut l, "http-key:https://api.example.com/").starts_with("failed:no key"));
+    assert!(cmd(&mut l, "start:C:/Windows/System32/cmd.exe").starts_with("failed:"));
+    assert!(cmd(&mut l, "export:{}").starts_with("failed:"));
+    assert!(l.take_outbox().calls.is_empty());
+    assert_eq!(cmd(&mut l, "http:https://api.example.com/v1"), "ok:1");
+    assert_eq!(cmd(&mut l, "key:https://api.example.com"), "ok:2");
+    assert_eq!(l.take_outbox().calls.len(), 2);
 }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="log_name">FundaCAD ログ</string>
+    <string name="log_send">ログを送る</string>
+</resources>

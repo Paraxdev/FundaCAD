@@ -4,7 +4,7 @@
 mod common;
 
 use common::{is_error, text_of, FakeEngine};
-use fundacad_mcp::model::FORMAT_VERSION;
+use fundacad_mcp::model::{FORMAT_VERSION, READS_UP_TO};
 use fundacad_mcp::server::FundaCad;
 use serde_json::{json, Value};
 
@@ -37,7 +37,7 @@ async fn a_newer_file_names_the_feature_types_this_build_does_not_know() {
         note_of(&reply),
         Some(
             format!(
-                "this file is from a newer version of FundaCAD (document version 12, this build reads up to {FORMAT_VERSION}). \
+                "this file is from a newer version of FundaCAD (document version 12, this build reads up to {READS_UP_TO}). \
                  3 features were not included because this version does not know them: futureWidget (2), fooBar. \
                  They are kept and saved with the file. Bodies after them may differ. Update FundaCAD to build them."
             )

@@ -294,14 +294,52 @@ fn a_segmented_row_is_one_stop_and_its_arrows_pick() {
     let now = |cx: &mut VisualTestContext| cx.read(|cx| crate::theme::state(cx).settings().contrast);
     assert!(tab_to(cx, "prefs-contrast-0"));
     key(cx, "right");
+    assert_eq!(now(cx), Contrast::Standard);
+    key(cx, "right");
     assert_eq!(now(cx), Contrast::More);
     key(cx, "end");
     assert_eq!(now(cx), Contrast::Maximum);
-    assert!(focused_is(cx, "prefs-contrast-2"), "the focus goes along");
+    assert!(focused_is(cx, "prefs-contrast-3"), "the focus goes along");
     key(cx, "right");
-    assert_eq!(now(cx), Contrast::Standard);
+    assert_eq!(now(cx), Contrast::System);
     key(cx, "tab");
-    assert!(focused_is(cx, "motion"));
+    assert!(focused_is(cx, "solid"));
+}
+
+#[test]
+fn resetting_accessibility_drops_that_pages_choices_and_no_other() {
+    use crate::commands;
+    use crate::overlay::{NoticeTime, NOTICE_TIME_KEY};
+    use crate::theme::Contrast;
+    use crate::viewport::dwell;
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    cx.update(|window, cx| {
+        crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
+        open_at(Page::Access, window, cx);
+        super::super::set_theme(cx, |s| {
+            (s.choice, s.contrast, s.solid, s.large_targets) = ("light".into(), Contrast::Maximum, true, true)
+        });
+        super::super::set_size(125, window, cx);
+        dwell::set_dwell_ms(1200);
+        commands::set_single_keys(cx, false);
+        crate::settings::set(cx, NOTICE_TIME_KEY, &NoticeTime::UntilDismissed.id());
+        view(cx).expect("open").update(cx, |p, cx| p.ask_reset_access(window, cx));
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| ["left", "enter"].iter().for_each(|k| crate::overlay::press(window, cx, k)));
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let s = crate::theme::state(cx).settings();
+        assert_eq!(
+            (s.choice.as_str(), s.contrast, s.solid, s.large_targets),
+            ("light", Contrast::System, false, false)
+        );
+        assert_eq!((super::super::size(), dwell::hover_dwell()), (125, dwell::HOVER_DWELL));
+        assert!(commands::single_keys(cx));
+        assert_eq!(NoticeTime::saved(), NoticeTime::Normal);
+        assert!(!super::super::access_chosen());
+    });
 }
 
 #[test]
@@ -521,4 +559,53 @@ fn a_check_running_across_a_channel_change_asks_the_new_channel() {
     });
     std::env::remove_var(update::FEED_ENV);
     let _ = std::fs::remove_file(feed);
+}
+
+#[test]
+fn a_reset_asks_first_then_applies_the_defaults_and_says_where_the_old_settings_are() {
+    use crate::diag::update::{Channel, Release};
+    use crate::diag::updater;
+    use crate::settings::{read, use_dir, write};
+    let dir = std::env::temp_dir().join(format!("fundacad-app-test-{}-prefs-reset", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    use_dir(&dir);
+    write("recentFiles", &["D:/slanted part.funda"]);
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    cx.update(|window, cx| {
+        crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
+        super::super::set_theme(cx, |s| (s.large_targets, s.contrast) = (true, crate::theme::Contrast::Maximum));
+        super::super::set_size(150, window, cx);
+        open_at(Page::Appearance, window, cx);
+    });
+    let ask = |cx: &mut VisualTestContext, keys: &[&str]| {
+        cx.update(|window, cx| view(cx).expect("open").update(cx, |p, cx| p.ask_reset(window, cx)));
+        cx.run_until_parked();
+        cx.update(|window, cx| keys.iter().for_each(|k| crate::overlay::press(window, cx, k)));
+        cx.run_until_parked();
+    };
+    ask(cx, &["enter"]);
+    assert_eq!(super::super::size(), 150, "Enter on a destructive question is Cancel");
+
+    let lens = crate::viewport::fov_y();
+    cx.update(|_, cx| {
+        crate::viewport::store_fov(70.);
+        let found = Release { version: "9.0.0".into(), channel: Channel::Develop, downgrade: false, asset: None };
+        cx.default_global::<updater::State>().found = Some(found);
+    });
+    ask(cx, &["left", "enter"]);
+    assert_eq!(super::super::size(), 100);
+    assert_eq!(crate::viewport::fov_y(), lens);
+    cx.update(|_, cx| {
+        let s = crate::theme::state(cx).settings();
+        assert_eq!((s.large_targets, s.contrast), (false, crate::theme::Contrast::System));
+        assert!(updater::state(cx).expect("a check").found.is_none(), "an update of the other channel stays on offer");
+    });
+    assert_eq!(read::<Vec<String>>("recentFiles"), Some(vec!["D:/slanted part.funda".into()]));
+    let backups = dir.join("settings-backups");
+    let kept = std::fs::read_dir(&backups).expect("a backup").flatten().next().expect("one").path();
+    assert!(std::fs::read_to_string(&kept).expect("readable").contains("\"interfaceSize\": 150"));
+    let said = cx.update(|_, cx| crate::overlay::toasts(cx));
+    assert!(said.iter().any(|m| m.contains(&kept.display().to_string())), "{said:?}");
 }

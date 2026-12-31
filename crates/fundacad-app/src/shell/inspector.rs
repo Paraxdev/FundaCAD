@@ -9,15 +9,17 @@ use gpui_kit::component::input::Input;
 use serde_json::Value;
 
 use super::history::format_value;
+use super::text_fonts;
 use super::Shell;
 use crate::document::Param;
 use crate::files::dialog::file_dialog;
 use crate::i18n::{self, tr};
 use crate::inspector::{self as model, ChoiceRow, Kind, NumRow, Row, Rule};
 use crate::motion::{self, mix, Transition};
-use crate::theme::{inner_radius, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_PILL, S_0, S_1, S_2, S_3, W_SEMIBOLD};
-use crate::ui::tokens::BORDER;
-use crate::ui::{icon, text};
+use crate::theme::{inner_radius, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_PILL, S_0, S_1, S_2, S_3};
+use crate::ui::field::Check;
+use crate::ui::tokens::{line_normal, BORDER, FS_11, PARAM_VALUE_W};
+use crate::ui::{self, compact, icon, text, tooltip, Select};
 
 #[derive(Default)]
 pub(super) struct Ui {
@@ -57,13 +59,29 @@ fn typed_key(n: &NumRow) -> Option<String> {
     n.target.as_ref().filter(|_| n.expr.is_none()).map(|t| t.key())
 }
 
-/// Whether a typed value reads back as the value there is, so committing it would add an empty undo step.
+/// Whether a typed value is the value there is, so committing it would add an empty undo step.
 pub(super) fn unchanged(current: Option<f64>, typed: f64) -> bool {
-    current.is_some_and(|c| format_value(c) == format_value(typed))
+    current.is_some_and(|c| (c - typed).abs() < 1e-9)
 }
 
 fn shown(n: &NumRow) -> String {
     n.value.map(|v| crate::i18n::show_stored(&format_value(v), crate::i18n::decimal_mark())).unwrap_or_default()
+}
+
+/// What is wrong with a step, tinted and with its sign.
+pub(super) fn note_line(t: &Theme, words: String, warning: bool) -> Div {
+    let c = if warning { t.warn } else { t.error };
+    div()
+        .flex()
+        .items_start()
+        .gap(px(S_2))
+        .px(px(S_2))
+        .py(px(S_1 + S_0))
+        .rounded(px(FLOAT_CHIP_RADIUS))
+        .squircle()
+        .bg(c.fade(0.12))
+        .child(icon(if warning { "warning" } else { "error" }, 14., c).flex_none().mt(px(1.)))
+        .child(text(t, FS_SMALL).flex_1().min_w_0().text_color(t.text).child(words))
 }
 
 impl Shell {
@@ -74,10 +92,12 @@ impl Shell {
             return Some((id, rows));
         }
         let f = &self.doc.features[self.open_step()?];
-        let rows = match &self.source {
-            Some(doc) => model::rows(doc, &f.id, self.viewport.read(cx).feature_issues()),
+        let v = self.viewport.read(cx);
+        let mut rows = match &self.source {
+            Some(doc) => model::rows(doc, &f.id, v.feature_issues()),
             None => f.params.iter().map(param_row).collect(),
         };
+        super::text_fonts::rows(&mut rows, v.fonts());
         Some((f.id.clone(), rows))
     }
 
@@ -99,7 +119,7 @@ impl Shell {
     /// Closes the choice list drawn now, false when none is: one left open on a folded step shows nothing.
     pub(super) fn close_choice(&mut self, cx: &App) -> bool {
         let Some(key) = self.inspector.open_choice.as_deref() else { return false };
-        let history = !self.view_ctl.history_hidden && self.viewport.read(cx).sketch_rail().is_none();
+        let history = self.view_ctl.history_shown() && self.viewport.read(cx).sketch_rail().is_none();
         let shown = (history || self.tool_feature(cx).is_some())
             && self.open_rows(cx).is_some_and(|(id, rows)| {
                 rows.iter().any(|r| matches!(r, Row::Choice(c) if format!("{id}:{}", c.field) == key))
@@ -115,9 +135,10 @@ impl Shell {
         {
             // FUNDA_OPEN_STEP=<index> opens a History step for a screenshot, once the document is read.
             static OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-            if self.source.is_some() && !OPENED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            if self.source.is_some() && !OPENED.load(std::sync::atomic::Ordering::Relaxed) {
                 if let Some(i) = std::env::var("FUNDA_OPEN_STEP").ok().and_then(|s| s.parse::<usize>().ok()) {
                     if let Some(id) = self.row_ids().get(i).cloned() {
+                        OPENED.store(true, std::sync::atomic::Ordering::Relaxed);
                         self.timeline.rows = crate::timeline::rows::Rows { keys: vec![id.clone()], anchor: Some(id) };
                     }
                 }
@@ -127,6 +148,9 @@ impl Shell {
             self.field(&key, &value, window, cx);
         }
         let rows = self.open_rows(cx).map(|(_, rows)| rows).unwrap_or_default();
+        if rows.iter().any(|r| matches!(r, Row::Choice(c) if c.field == text_fonts::FONT)) {
+            self.viewport.update(cx, |v, cx| v.text_fonts(cx));
+        }
         let mark = crate::i18n::decimal_mark();
         let remark = self.inspector.mark.replace(mark).is_some_and(|m| m != mark);
         if remark {
@@ -151,7 +175,9 @@ impl Shell {
             }
             keys.insert(key);
         }
-        self.inspector.problems.retain(|k, _| keys.contains(k) || super::items_params::is_param(k));
+        self.inspector
+            .problems
+            .retain(|k, _| keys.contains(k) || super::items_params::is_param(k) || super::sketch_lists::is_dim(k));
     }
 
     /// Checks what was typed into an open step's number, false when the row is not the inspector's.
@@ -165,6 +191,7 @@ impl Shell {
         let live: &[&str] = match f.get("type").and_then(Value::as_str) {
             Some("extrude") if !thin => &["distance", "taper"],
             Some("rib") => &["thickness"],
+            Some("pipe") => &["diameter"],
             _ => return None,
         };
         let n = self.open_number(key, cx)?;
@@ -284,11 +311,9 @@ impl Shell {
             self.inspector.problems.remove(key);
             return true;
         }
-        let checked =
-            model::parse(n.kind, &typed).and_then(|v| model::value_problem(&n.label, n.rule, v).map_or(Ok(v), Err));
-        let (value, Some(target)) = (checked, n.target.clone()) else { return true };
-        let value = match value {
-            Ok(v) => v,
+        let Some(target) = n.target.clone() else { return true };
+        let (value, formula) = match n.parse_edit(&typed) {
+            Ok(edit) => edit,
             Err(why) => {
                 self.inspector.problems.insert(key.to_string(), why);
                 cx.notify();
@@ -296,7 +321,7 @@ impl Shell {
             }
         };
         self.inspector.problems.remove(key);
-        if unchanged(n.value, value) {
+        if formula.is_none() && unchanged(n.value, value) {
             let text = shown(&n);
             field.input.update(cx, |i, cx| i.set_value(text, window, cx));
             cx.notify();
@@ -304,19 +329,30 @@ impl Shell {
         }
         let step = self.open_rows(cx).map(|(id, _)| crate::timeline::labels::name_of(&self.timeline.doc, &id));
         let label = step.map(|s| tr!("sketch.name.of", label = &n.label, subject = s));
-        let (target, value) = super::offset_total::untotal(target, value, self.offset_thickness(cx));
-        let (target, value) = super::radial_size::unsize(target, value, self.radial_size(cx));
-        let typed = super::move_scale::typed_of(&target);
+        let (adjusted, value) = super::offset_total::untotal(target.clone(), value, self.offset_thickness(cx));
+        let (adjusted, value) = super::radial_size::unsize(adjusted, value, self.radial_size(cx));
+        let move_typed = super::move_scale::typed_of(&target);
+        let axis = super::move_scale::axis_of(&target);
         let let_go = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let noted = let_go.clone();
         let hole = super::hole_offset::axis_of(&target);
-        let edited = self.viewport.update(cx, |v, cx| match (typed, super::move_scale::axis_of(&target)) {
+        let freeform = super::freeform_panel::key_of(&target);
+        let own = move_typed.is_some() || axis.is_some() || hole.is_some() || freeform.is_some();
+        if formula.is_some() && (adjusted != target || own) {
+            self.inspector.problems.insert(key.to_string(), i18n::t("field.problem.noExpressionHere"));
+            cx.notify();
+            return true;
+        }
+        let binding = formula.is_some();
+        let kind = n.kind;
+        let edited = self.viewport.update(cx, |v, cx| match (move_typed, axis) {
+            _ if freeform.is_some() => super::freeform_panel::set(v, freeform.unwrap_or_default(), value, cx),
             _ if hole.is_some() => v.set_hole_offset(hole.unwrap_or_default(), value, cx),
             (Some(which), _) => v.set_move_typed(which, value, cx),
             (_, Some(k)) => v.set_move_factor(k, value, cx),
             _ => {
                 let set = move |d: &mut _| {
-                    let names = model::set_number_noting(d, &target, value)?;
+                    let names = model::apply_edit(d, &adjusted, kind, &typed, value, formula.as_ref())?;
                     *noted.lock().unwrap_or_else(|e| e.into_inner()) = names;
                     Ok(())
                 };
@@ -330,7 +366,7 @@ impl Shell {
         });
         match edited {
             // Kept as typed, as moveTool.ts flags it, so a handle grabbed next and Enter enter it then.
-            Err(why) if typed.is_some() => {
+            Err(why) if move_typed.is_some() || binding => {
                 self.inspector.problems.insert(key.to_string(), why);
                 cx.notify();
                 return true;
@@ -403,21 +439,8 @@ impl Shell {
 
     pub(super) fn row(&self, t: &Theme, id: &str, row: &Row, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         match row {
-            Row::Note { text: words, warning } => {
-                let c = if *warning { t.warn } else { t.error };
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(S_2))
-                    .px(px(S_2))
-                    .py(px(S_1 + S_0))
-                    .rounded(px(FLOAT_CHIP_RADIUS))
-                    .squircle()
-                    .bg(c.fade(0.12))
-                    .child(icon(if *warning { "warning" } else { "error" }, 14., c).flex_none().mt(px(1.)))
-                    .child(text(t, FS_SMALL).flex_1().min_w_0().text_color(t.text).child(words.clone()))
-                    .into_any_element()
-            }
+            Row::Readout(words) => text(t, FS_SMALL).text_color(t.text_mute).child(words.clone()).into_any_element(),
+            Row::Note { text: words, warning } => note_line(t, words.clone(), *warning).into_any_element(),
             Row::Repeats { names } => line(t, &i18n::t("field.features"), value(t, names, false)).into_any_element(),
             Row::Target { label, text: words, empty } => {
                 self.target_row(t, id, label, line(t, &i18n::t(label), value(t, words, *empty)), cx)
@@ -440,7 +463,7 @@ impl Shell {
                 let button = text(t, FS_SMALL)
                     .id(ElementId::Name(format!("file:{id}:{field}").into()))
                     .w(px(120.))
-                    .h(px(32.))
+                    .h(px(compact::press(32.)))
                     .flex_none()
                     .px(px(S_3))
                     .flex()
@@ -450,7 +473,7 @@ impl Shell {
                     .squircle()
                     .bg(t.field_bg)
                     .border_1()
-                    .border_color(t.control_edge)
+                    .border_color(t.field_edge)
                     .cursor_pointer()
                     .text_color(if path.is_some() { t.text } else { t.text_mute })
                     .child(div().truncate().child(shown))
@@ -505,22 +528,21 @@ impl Shell {
             None => div().min_w_0().truncate().child(value.to_string()).into_any_element(),
         };
         let problem = self.inspector.problems.get(&key).cloned();
-        let (rest, lit) = if problem.is_some() { (t.error, t.error) } else { (t.control_edge, t.accent) };
+        let check = if problem.is_some() { Check::Error } else { Check::Fine };
         let field_id = SharedString::from(format!("inspector-text:{key}"));
         let field = text(t, FS_SMALL)
             .id(field_id.clone())
             .flex_1()
             .min_w(px(120.))
-            .h(px(32.))
+            .h(px(compact::press(32.)))
             .px(px(S_3))
             .flex()
             .items_center()
             .rounded(px(R_LG))
             .squircle()
-            .bg(t.field_bg)
             .border_1()
             .child(shown);
-        let field = motion::toggle(field_id, focused, field, move |d, m| d.border_color(mix(rest, lit, m.on)));
+        let field = motion::toggle(field_id, focused, field, crate::ui::field::paint(t, check));
         div()
             .flex()
             .flex_col()
@@ -530,8 +552,23 @@ impl Shell {
             .into_any_element()
     }
 
+    fn feature_type(&self, id: &str) -> &str {
+        let f = self.source.as_ref().and_then(|d| crate::tools::feature(d, id));
+        f.and_then(|f| f.get("type")).and_then(Value::as_str).unwrap_or_default()
+    }
+
     fn choice(&self, t: &Theme, id: &str, c: &ChoiceRow, cx: &mut Context<Self>) -> Div {
         let key = format!("{id}:{}", c.field);
+        if c.field == text_fonts::FONT {
+            let options = c.options.iter().map(|o| ui::Choice::new(o.value.clone(), o.label.clone())).collect();
+            let (shell, id, field) = (cx.entity().downgrade(), id.to_string(), c.field);
+            let select = Select::new(ElementId::Name(format!("choice:{key}").into()), options, c.current.clone())
+                .on_change(move |to, _, cx| {
+                    let (id, to) = (id.clone(), Value::String(to.to_string()));
+                    let _ = shell.update(cx, |s, cx| s.apply_option(id, field, to, cx));
+                });
+            return line(t, &i18n::t(c.label), div().w(px(PARAM_VALUE_W)).flex_none().child(select));
+        }
         let open = self.inspector.open_choice.as_deref() == Some(key.as_str());
         let current = c.options.iter().find(|o| o.value == c.current).map_or(c.current.as_str(), |o| o.label.as_str());
         let flip = key.clone();
@@ -539,7 +576,7 @@ impl Shell {
             .id(ElementId::Name(format!("choice:{key}").into()))
             .debug_selector(|| format!("choice:{key}"))
             .w(px(120.))
-            .h(px(32.))
+            .h(px(compact::press(32.)))
             .flex_none()
             .px(px(S_3))
             .flex()
@@ -550,7 +587,7 @@ impl Shell {
             .squircle()
             .bg(t.field_bg)
             .border_1()
-            .border_color(if open { t.accent } else { t.control_edge })
+            .border_color(if open { t.accent } else { t.field_edge })
             .child(div().min_w_0().truncate().child(current.to_string()))
             .child(icon("caretDown", 12., t.text_mute).flex_none())
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -558,21 +595,39 @@ impl Shell {
                 ui.open_choice = if ui.open_choice.as_ref() == Some(&flip) { None } else { Some(flip.clone()) };
                 cx.notify();
             }));
-        let row = div().flex().flex_col().gap(px(S_1)).child(line(t, &i18n::t(c.label), button));
+        let ty = self.feature_type(id);
+        let about = model::tips::row(ty, c.field).map(i18n::t);
+        let meaning = |value: &str| model::tips::option(ty, c.field, value).map(i18n::t);
+        let head = line(t, &i18n::t(c.label), button)
+            .id(ElementId::Name(format!("choice-row:{key}").into()))
+            .when_some(about.clone().or_else(|| meaning(&c.current)), |d, tip| d.tooltip(tooltip::text(tip)));
+        let row = div().flex().flex_col().gap(px(S_1)).child(head);
         if !open {
             return row;
         }
+        // A finger does not hover, so the list spells the hints out for it.
+        let spelled = crate::ui::touch_prompt();
+        let hint = |words: String| {
+            text(t, FS_11).whitespace_normal().line_height(line_normal(FS_11)).text_color(t.text_dim).child(words)
+        };
         // Stands in for the popup menu fc2/commands brings, listed under the row until then.
         let options = c.options.iter().enumerate().map(|(n, o)| {
             let (id, field, value) = (id.to_string(), c.field, o.value.clone());
+            let meaning = meaning(&o.value);
             let el = text(t, FS_SMALL)
                 .id(ElementId::Name(format!("option:{key}:{n}").into()))
+                .debug_selector(|| format!("option:{key}:{n}"))
                 .px(px(S_2))
                 .py(px(S_1))
                 .rounded(px(inner_radius(FLOAT_CHIP_RADIUS, S_1 + BORDER)))
                 .squircle()
                 .text_color(t.text)
-                .child(o.label.clone());
+                .child(o.label.clone())
+                .map(|d| match meaning {
+                    Some(m) if spelled => d.child(hint(m).debug_selector(|| format!("option-hint:{key}:{n}"))),
+                    Some(m) => d.tooltip(tooltip::text(m)),
+                    None => d,
+                });
             let bg = ElementId::Name(format!("option-bg:{key}:{n}").into());
             motion::row_bg(bg, el, o.value == c.current, t.hover_wash, t.accent_wash).on_click(cx.listener(
                 move |this, _, _, cx| {
@@ -592,6 +647,7 @@ impl Shell {
             .bg(t.raised)
             .border_1()
             .border_color(t.line)
+            .when(spelled, |d| d.w_full().children(about.map(|a| hint(a).px(px(S_2)).py(px(S_1)))))
             .children(options);
         row.child(div().flex().justify_end().child(list))
     }
@@ -607,7 +663,7 @@ impl Shell {
             None => d.child(n.label.clone()),
         });
         let shown = match (input, &n.expr) {
-            (Some(input), None) => div()
+            (Some(input), None) => super::numpad::bind(div(), input, n.kind)
                 .flex_1()
                 .min_w_0()
                 .child(
@@ -619,18 +675,20 @@ impl Shell {
                         .p_0(),
                 )
                 .into_any_element(),
-            (_, Some(expr)) => div().min_w_0().truncate().child(expr.clone()).into_any_element(),
+            (_, Some(expr)) => {
+                div().min_w_0().truncate().child(i18n::show_stored(expr, i18n::decimal_mark())).into_any_element()
+            }
             (None, None) => div().child(shown(n)).into_any_element(),
         };
         let problem = key.and_then(|k| self.inspector.problems.get(&k).cloned());
-        let (rest, lit) = if problem.is_some() { (t.error, t.error) } else { (t.control_edge, t.accent) };
+        let check = if problem.is_some() { Check::Error } else { Check::Fine };
         let unit = n.kind.unit();
         let field_id = SharedString::from(format!("inspector-field:{}", n.field));
         let field = text(t, FS_SMALL)
             .id(field_id.clone())
             .debug_selector(|| field_id.to_string())
             .w(px(120.))
-            .h(px(32.))
+            .h(px(compact::press(32.)))
             .flex_none()
             .px(px(S_3))
             .flex()
@@ -638,13 +696,10 @@ impl Shell {
             .justify_between()
             .rounded(px(R_LG))
             .squircle()
-            .bg(t.field_bg)
             .border_1()
             .child(shown)
-            .when(!unit.is_empty(), |d| {
-                d.child(div().px(px(S_1)).py(px(2.)).font_weight(W_SEMIBOLD).text_color(t.text_mute).child(unit))
-            });
-        let field = motion::toggle(field_id, focused, field, move |d, m| d.border_color(mix(rest, lit, m.on)));
+            .when(!unit.is_empty(), |d| d.child(div().px(px(S_1)).py(px(2.)).text_color(t.text_mute).child(unit)));
+        let field = motion::toggle(field_id, focused, field, crate::ui::field::paint(t, check));
         div()
             .flex()
             .flex_col()

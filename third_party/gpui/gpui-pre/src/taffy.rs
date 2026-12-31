@@ -1,3 +1,4 @@
+// Modified by FundaCAD: laid out bounds are kept in device pixels, as `zoomed` elements each have their own.
 use crate::{
     AbsoluteLength, App, Bounds, DefiniteLength, Edges, GridTemplate, Length, Pixels, Point, Size,
     Style, Window, size,
@@ -30,7 +31,7 @@ struct NodeContext {
 }
 pub struct TaffyLayoutEngine {
     taffy: TaffyTree<NodeContext>,
-    absolute_layout_bounds: FxHashMap<LayoutId, Bounds<Pixels>>,
+    absolute_layout_bounds: FxHashMap<LayoutId, Bounds<f32>>,
     /// Unrounded absolute border-box top-left per-node coordinate in device pixels.
     absolute_outer_origins: FxHashMap<LayoutId, Point<f32>>,
     computed_layouts: FxHashSet<LayoutId>,
@@ -354,6 +355,10 @@ impl TaffyLayoutEngine {
     // 1dp residual into descendants.
 
     pub fn layout_bounds(&mut self, id: LayoutId, scale_factor: f32) -> Bounds<Pixels> {
+        (self.device_bounds(id) / scale_factor).map(Pixels)
+    }
+
+    fn device_bounds(&mut self, id: LayoutId) -> Bounds<f32> {
         if let Some(layout) = self.absolute_layout_bounds.get(&id).cloned() {
             return layout;
         }
@@ -366,7 +371,7 @@ impl TaffyLayoutEngine {
         let absolute_outer_origin = match parent {
             Some(parent_id) => {
                 let parent_id = LayoutId::from(parent_id);
-                self.layout_bounds(parent_id, scale_factor);
+                self.device_bounds(parent_id);
                 let parent_origin = *self
                     .absolute_outer_origins
                     .get(&parent_id)
@@ -384,9 +389,8 @@ impl TaffyLayoutEngine {
             absolute_far.map(round_half_toward_zero),
         );
 
-        let bounds = (snapped_bounds / scale_factor).map(Pixels);
-        self.absolute_layout_bounds.insert(id, bounds);
-        bounds
+        self.absolute_layout_bounds.insert(id, snapped_bounds);
+        snapped_bounds
     }
 }
 

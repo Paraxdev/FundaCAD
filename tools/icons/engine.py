@@ -1,4 +1,4 @@
-"""Geometry and SVG output for the forge icons.
+"""Geometry and SVG output for the app icons.
 
 Solids are convex polyhedra projected isometrically. A scene lists elements back to front, each later element clears a
 small gap in the ones before it, and every element lands in one of two layers: the base svg, tinted with the ink, and
@@ -11,17 +11,19 @@ import re
 import numpy as np
 import shapely
 from shapely import affinity
-from shapely.geometry import LineString, MultiPolygon, Point, Polygon
+from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
-GAP, SEAM, SOFT = 0.75, 0.4, 0.6
+GAP, SEAM, SOFT = 0.95, 0.5, 0.6
 W = 1.7
-FIT = 19.6
+FIT = 21.6
 C30 = math.cos(math.radians(30))
-BODY = (0.24, 0.36, 0.50)
-FULL = (0.72, 0.87, 1.0)
+# Opacity of a face that looks along x, y and up. Faces between them get a tone between, so round bodies shade softly.
+BODY = (0.27, 0.49, 0.82)
+FULL = (0.40, 0.67, 1.0)
+MID, STEP = 0.45, 0.075
 GHOST = (0.09, 0.13, 0.18)
-GHOST_LINE = (0.9, 0.5)
+GHOST_LINE = (1.1, 0.7)
 EPS = 1e-6
 VIEW = np.array([1.0, 1.0, 1.0])
 EMPTY = Polygon()
@@ -137,6 +139,11 @@ def inside(poly, solid, grow):
 class Frag:
     """A visible face region, kept in 2D coordinates of its plane."""
 
+    # Rounding the corners of a thin part would eat all of it.
+    thin = False
+    # How far the tones of a round body lie apart, a wider step makes a smaller file.
+    step = STEP
+
     def __init__(self, n, d, region, src, face):
         self.n, self.d, self.region, self.src, self.face = n, d, region, src, face
         self.k = int(np.argmax(np.abs(n)))
@@ -159,10 +166,9 @@ class Frag:
         return (self.d - self.n @ np.array([x0, y0, 0.0])) / (self.n @ VIEW)
 
     def tone(self):
-        nx, ny, nz = self.n
-        if nz >= max(nx, ny) - 1e-9:
-            return "top"
-        return "left" if ny > nx else "base"
+        """0 for a face along x, MID along y, 1 for one that looks up."""
+        v = self.n[1] ** 2 * MID + self.n[2] ** 2 if self.n[2] > -1e-9 else self.n[1] ** 2 * MID
+        return round(round(float(v) / self.step) * self.step, 3) if v < 0.97 else 1.0
 
 
 def frags_of(solid, src=0, keep_out=(), keep_in=(), flip=False, only=None):
@@ -249,14 +255,19 @@ def visible(frags):
 def shade(frags, vis=None):
     vis = [f.screen() for f in frags] if vis is None else vis
     vis = [shapely.set_precision(v, 1e-4) for v in vis]
-    tones = {"top": [], "left": [], "base": []}
+    tones = {}
     srcs = {}
     for f, g in zip(frags, vis):
-        tones[f.tone()].append(g)
+        tones.setdefault(f.tone(), []).append(g)
         srcs.setdefault(f.src, []).append(g)
     sil = unary_union(vis).buffer(0.01).buffer(-0.01)
-    return dict(sil=sil, top=unary_union(tones["top"]), left=unary_union(tones["left"]),
-                srcs=[unary_union(v) for v in srcs.values()])
+    return dict(sil=sil, tones={t: unary_union(v) for t, v in tones.items()}, srcs=[unary_union(v) for v in srcs.values()])
+
+
+def tinted(k, t):
+    """The opacity of tone t in the (x, y, up) opacities k."""
+    x, y, up = k
+    return x + (y - x) * t / MID if t <= MID else y + (up - y) * (t - MID) / (1 - MID)
 
 
 # ---------- 2D paths ----------
@@ -435,8 +446,11 @@ class Scene:
         self.els = []
 
     # 3D content
-    def solid(self, frags, kind="body", concave=False):
-        self.els.append(dict(t="csg", kind=kind, frags=frags, concave=concave))
+    def solid(self, frags, kind="body", concave=False, group=None, gap=True, soft=None):
+        """Solids of one group touch without a gap. gap may also be a width, soft is how far corners are rounded."""
+        if soft is None:
+            soft = 0.12 if group or any(f.thin for f in frags) else SOFT
+        self.els.append(dict(t="csg", kind=kind, frags=frags, concave=concave, group=group, gap=gap, soft=soft))
         return self
 
     def part(self, part, kind="body"):
@@ -488,14 +502,16 @@ class Scene:
         for e in self.els:
             t = e["t"]
             if t in ("csg", "part"):
-                p = {k: (T(v) if k != "srcs" else [T(g) for g in v]) for k, v in e["part"].items()}
-                p.setdefault("srcs", [])
+                p = e["part"]
+                tones = p.get("tones") or {MID: p["left"], 1.0: p["top"]}
+                p = dict(sil=T(p["sil"]), srcs=[T(g) for g in p.get("srcs", [])], tones={t: T(g) for t, g in tones.items()})
                 kind = e["kind"]
-                sil = soft(p["sil"])
+                sil = soft(p["sil"], e.get("soft", SOFT))
                 if kind == "fused" and len(p["srcs"]) > 1:
                     a, b = p["srcs"][0], unary_union(p["srcs"][1:])
                     sil = sil.difference(a.buffer(SEAM / 2).intersection(b.buffer(SEAM / 2)))
-                items.append(dict(kind=kind, sil=sil, top=p["top"], left=p["left"], gap=kind != "ghost"))
+                items.append(dict(kind=kind, sil=sil, tones=p["tones"], gap=e.get("gap", True) and kind != "ghost",
+                                  group=e.get("group")))
             elif t in ("line", "arrow", "poly"):
                 g = self._stroke_geom(e, T)
                 items.append(dict(kind="flat", sil=g, accent=e["accent"], alpha=e["alpha"], gap=e.get("gap", True)))
@@ -504,13 +520,12 @@ class Scene:
             elif t in ("knock", "cut"):
                 g = e["g"] if t == "cut" else self._line_geom(e["pts"], e["w"], e["closed"], T)
                 for it in items:
-                    for k in ("sil", "top", "left"):
-                        if k in it:
-                            it[k] = it[k].difference(g)
+                    it["sil"] = it["sil"].difference(g)
         for i in range(len(items)):
             for j in range(i + 1, len(items)):
-                if items[j]["gap"]:
-                    hole = items[j]["sil"].buffer(GAP, quad_segs=6)
+                gap = items[j]["gap"]
+                if gap and (items[j].get("group") is None or items[i].get("group") != items[j]["group"]):
+                    hole = items[j]["sil"].buffer(GAP if gap is True else gap, quad_segs=6)
                     items[i]["sil"] = items[i]["sil"].difference(hole)
         base, acc = [], []
         for it in items:
@@ -519,15 +534,21 @@ class Scene:
                 (acc if it["accent"] else base).append(path(it["sil"], it["alpha"]))
                 continue
             if k == "ghost":
-                b, l, t = GHOST
+                tint = GHOST
                 out = base
             else:
-                b, l, t = BODY if k == "body" else FULL
+                tint = BODY if k == "body" else FULL
                 out = acc if k in ("changed", "fused", "xray") else base
             sil = it["sil"]
-            out.append(path(sil, b))
-            out.append(path(it["left"].intersection(sil), over(b, l)))
-            out.append(path(it["top"].intersection(sil), over(b, t)))
+            low = tint[0]
+            out.append(path(sil, low))
+            # Each tone covers every lighter one too, so no seam shows between the bands of a round body.
+            levels = sorted(t for t in it["tones"] if t > 0)
+            for i, t in enumerate(levels):
+                a = tinted(tint, t)
+                lit = unary_union([it["tones"][u] for u in levels[i:]]).buffer(0.01).buffer(-0.01)
+                out.append(path(lit.intersection(sil), over(low, a)))
+                low = a
             if k == "ghost":
                 lw, la = GHOST_LINE
                 edge = sil.difference(sil.buffer(-lw, quad_segs=6))
@@ -547,8 +568,7 @@ class Scene:
                 pts = e["pts"] if e["t"] != "arrow" else [e["a"], e["b"]]
                 geoms.append(LineString([self._proj(p) for p in pts]) if len(pts) > 1 else Point(self._proj(pts[0])))
                 pad = max(pad, e.get("w", 0) / 2, e.get("head", 0) * 0.45)
-        allg = unary_union(geoms)
-        minx, miny, maxx, maxy = allg.bounds
+        minx, miny, maxx, maxy = shapely.total_bounds(geoms)
         x0, y0, x1, y1 = self.fitbox or (12 - self.fitsize / 2, 12 - self.fitsize / 2, 12 + self.fitsize / 2, 12 + self.fitsize / 2)
         s = min((x1 - x0 - 2 * pad) / max(maxx - minx, 1e-6), (y1 - y0 - 2 * pad) / max(maxy - miny, 1e-6), 1.4)
         cx, cy = (minx + maxx) / 2, (miny + maxy) / 2

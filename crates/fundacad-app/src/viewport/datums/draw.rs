@@ -44,11 +44,7 @@ impl View {
     }
 }
 
-/// Linear colour from an sRGB hex, the shader encodes it back.
-pub fn linear(hex: u32, a: f32) -> [f32; 4] {
-    let c = |s: u32| ((s & 0xff) as f32 / 255.0).powf(2.2);
-    [c(hex >> 16), c(hex >> 8), c(hex), a]
-}
+pub use crate::viewport::look::linear;
 
 pub fn tri(out: &mut Vec<DatumVertex>, p: [Vec3; 3], color: [f32; 4]) {
     out.extend(p.map(|p| DatumVertex { position: p.into(), color }));

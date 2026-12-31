@@ -49,6 +49,13 @@ pub struct MeshBody<'a> {
     pub draft: bool,
 }
 
+impl MeshBody<'_> {
+    /// Mesh passes can dominate an edit even on a plane, where relaxing OCCT's angle saves nothing.
+    fn preview_passes(&self) -> bool {
+        self.draft && !self.mesh_passes.is_empty()
+    }
+}
+
 /// Set on a reply that holds a draft, so the client asks again for the full mesh.
 pub const DRAFT: &str = "draft";
 
@@ -182,7 +189,7 @@ fn body_payload_for(
             // BRepMesh keeps a stored mesh finer than asked, so a coarser retry has to clear it.
             force_remesh: clean,
         },
-        VIEWPORT_DENSITY_CAP,
+        if body.preview_passes() { DRAFT_DENSITY_CAP } else { VIEWPORT_DENSITY_CAP },
     );
     let lines = crate::bench::phase("edges", || edge_polylines(&access));
     let from_map: Vec<Value> = match (body.owner_list, body.owner_map) {
@@ -208,6 +215,7 @@ fn body_payload_for(
     let mut b = FullBody {
         positions: tess.positions.iter().map(|&v| v as f32).collect(),
         normals: tess.normals.as_ref().map(|n| n.iter().map(|&v| v as f32).collect()),
+        uvs: tess.uvs,
         indices: tess.indices,
         face_ids: tess.face_ids,
         edges: lines
@@ -241,6 +249,9 @@ fn body_payload_for(
     if b.normals.is_some() {
         payload.insert("normals".into(), Value::Null);
     }
+    if b.uvs.is_some() {
+        payload.insert("uvs".into(), Value::Null);
+    }
     let failed = claims.failures();
     if !failed.is_empty() {
         payload.insert(PASS_ERRORS.into(), Value::Array(failed));
@@ -260,6 +271,9 @@ pub const PASS_ERRORS: &str = "passErrors";
 
 /// A displaced face's triangle budget on screen, an export gets `export::EXPORT_DENSITY_CAP_PER_FACE`.
 pub const VIEWPORT_DENSITY_CAP: u32 = 80_000;
+
+/// Keep displacement work down until edits pause. The plugin can still request fewer triangles.
+const DRAFT_DENSITY_CAP: u32 = 8_000;
 
 /// The faces of a body its mesh passes claim, resolved against the final
 /// shape. Empty without the plugin host or without a pass.
@@ -474,6 +488,9 @@ pub fn etag_with(body: &FullBody, passes: Option<&str>) -> String {
         normals.len(),
         &mut normals.iter().map(|v| v.to_le_bytes()),
     );
+    if let Some(uvs) = &body.uvs {
+        section(b"uvs", uvs.len(), &mut uvs.iter().map(|v| v.to_le_bytes()));
+    }
     section(b"indices", body.indices.len(), &mut body.indices.iter().map(|v| v.to_le_bytes()));
     section(b"faceIds", body.face_ids.len(), &mut body.face_ids.iter().map(|v| v.to_le_bytes()));
     for e in &body.edges {
@@ -570,17 +587,21 @@ fn built_payloads(
     // A fitted payload is cached under its body's starting guess, the profile known before meshing.
     let mut profiles: Vec<ViewportProfile> = faces.iter().map(|&n| profile.for_faces(n)).collect();
     let mut drafted = vec![false; bodies.len()];
+    let mut preview_passes = false;
     for (i, body) in bodies.iter().enumerate() {
         let mut cached = body.shape.and_then(|_| cache.get(body, tolerance, profiles[i]));
         if let (None, true, Some(shape), Some(p)) = (&cached, body.draft, body.shape, profiles[i].draft()) {
             if opencascade::mesh_access::spline_spans(shape) >= profile::DRAFT_SPANS {
                 profiles[i] = p;
                 drafted[i] = true;
-                cached = cache.get(body, tolerance, p);
+                if !body.preview_passes() {
+                    cached = cache.get(body, tolerance, p);
+                }
             }
         }
         let cached = cached.map(Built::Hit);
         if cached.is_none() && body.shape.is_some() {
+            preview_passes |= body.preview_passes();
             misses.push(i);
         } else {
             crate::heartbeat::beat();
@@ -635,10 +656,13 @@ fn built_payloads(
     for (k, (full, took)) in made.into_iter().filter_map(|(k, m)| Some((k, m?))) {
         let i = misses[k];
         let tag = full.fields.get("etag").and_then(Value::as_str).unwrap_or_default();
-        cache.put(&bodies[i], tolerance, profiles[i], strip_envelope(&full), tag, took);
+        // The profile keys the base mesh, not a pass's triangle budget. Never cache a transient displacement.
+        if !bodies[i].preview_passes() {
+            cache.put(&bodies[i], tolerance, profiles[i], strip_envelope(&full), tag, took);
+        }
         out[i] = Some(Built::Fresh(full));
     }
-    (out, drafted.contains(&true))
+    (out, preview_passes || drafted.contains(&true))
 }
 
 /// The payload loop, over `cache` and reporting each body to `on_body`.

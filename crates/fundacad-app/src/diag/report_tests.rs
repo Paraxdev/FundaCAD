@@ -35,7 +35,17 @@ fn a_report_holds_the_description_and_the_whole_log() {
     assert!(r.text.starts_with(
         "FundaCAD problem report (format 2)\nversion: 2.0.0\nsystem: windows x86_64\nsafe mode: off\n\nThe fillet failed"
     ));
-    assert!(r.text.ends_with("app log (the end, user names hidden):\none\ntwo"), "{}", r.text);
+    assert!(r.text.ends_with("app log (the end, names and paths hidden):\none\ntwo"), "{}", r.text);
+}
+
+#[test]
+fn the_facts_come_first_and_what_went_wrong_before_the_log() {
+    let mut i = input(Some("the log"));
+    i.facts = vec![("scene", "3 bodies, 40 triangles".into()), ("plugins", "none".into())];
+    i.recent = vec!["   1.000 [ERROR] boom".into()];
+    let text = build(&i, REPORT_CAP).text;
+    assert!(text.contains("safe mode: off\nscene: 3 bodies, 40 triangles\nplugins: none\n\nThe fillet failed\n"));
+    assert!(text.contains("\n\nrecent errors and warnings:\n   1.000 [ERROR] boom\n\napp log"), "{text}");
 }
 
 #[test]

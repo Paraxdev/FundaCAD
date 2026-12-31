@@ -125,6 +125,9 @@ pub fn instructions_for(live: bool) -> String {
 /// whose dial would otherwise wait out its timeout on every tool call.
 pub const REPROBE: Duration = Duration::from_secs(3);
 
+/// How long the app may take to replace an engine that ended itself over a stalled job.
+const REJOIN: Duration = Duration::from_secs(10);
+
 pub fn log(line: &str) {
     eprintln!("{line}");
 }
@@ -319,11 +322,21 @@ fn doc_file(st: &State) -> Option<PathBuf> {
 struct State {
     doc: Doc,
     path: Option<PathBuf>,
+    /// The app's document `path` and `unread_sections` are of, None while they are the private copy's.
+    session: Option<Value>,
+    /// What the app showed before a `doc_open` here, so an undo of that is told from an edit of the opened document.
+    replaced: Option<Doc>,
     link: Arc<EngineLink>,
     /// Set while working on the document a running app has open; None means the document here is private.
     live: Option<LiveLink>,
     /// True once a tool changed the PRIVATE document, which stops the re-probe pulling the rug out from under it.
     private_edits: bool,
+    /// Where the private document was saved, while nothing changed it since.
+    private_file: Option<PathBuf>,
+    /// Whether an app was sharing its document at the last probe made beside private edits.
+    sharing: bool,
+    /// The running call made its change and only the build after it failed, so its error is no reason to drop the change.
+    change_stands: bool,
     /// By id, only between the first piece of a file and its last.
     uploads: HashMap<String, Upload>,
     /// So a closed app costs one file stat per tool rather than one connect timeout.
@@ -338,15 +351,57 @@ struct State {
     /// The `build` FundaCAD's engine answered the last probe with, kept after
     /// the app goes so work moved to a private engine can be compared with it.
     app_build: Option<Value>,
+    app_pid: Option<i64>,
     /// Sections of the opened `.fundab` this build cannot read, which a JSON
     /// save leaves out.
     unread_sections: Vec<String>,
 }
 
+/// What a call that was refused or stopped puts back.
+struct Before {
+    doc: Doc,
+    path: Option<PathBuf>,
+    session: Option<Value>,
+    private_edits: bool,
+    private_file: Option<PathBuf>,
+    unread_sections: Vec<String>,
+}
+
 impl State {
+    fn before(&self) -> Before {
+        Before {
+            doc: self.doc.clone(),
+            path: self.path.clone(),
+            session: self.session.clone(),
+            private_edits: self.private_edits,
+            private_file: self.private_file.clone(),
+            unread_sections: self.unread_sections.clone(),
+        }
+    }
+
+    fn put_back(&mut self, before: Before) {
+        self.doc = before.doc;
+        self.path = before.path;
+        self.session = before.session;
+        self.private_edits = before.private_edits;
+        self.private_file = before.private_file;
+        self.unread_sections = before.unread_sections;
+        self.reported = None;
+    }
+
     fn invalidate(&mut self) {
         self.mesh = Arc::default();
         self.built_for = None;
+    }
+
+    /// A bare doc_save would write another document over the file the last one was saved to.
+    fn belongs_to(&mut self, session: Option<Value>) {
+        if self.session != session {
+            self.session = session;
+            self.path = None;
+            self.unread_sections.clear();
+            self.reported = None;
+        }
     }
 
     /// Not the timeline itself, which at two hundred features was most of every reply; `doc_get` has it.
@@ -396,15 +451,21 @@ impl FundaCad {
             state: Arc::new(Mutex::new(State {
                 doc: model::new_document(),
                 path: None,
+                session: None,
                 link: Arc::new(link),
                 live: None,
                 private_edits: false,
+                private_file: None,
+                sharing: false,
+                change_stands: false,
                 uploads: HashMap::new(),
                 probed_at: None,
                 mesh: Arc::default(),
                 built_for: None,
                 reported: None,
+                replaced: None,
                 app_build: None,
+                app_pid: None,
                 unread_sections: Vec::new(),
             })),
             turn: Arc::new(Mutex::new(())),
@@ -507,6 +568,7 @@ impl FundaCad {
         if let Some(app) = app {
             let mut st = server.state.lock().await;
             st.app_build = app.build;
+            st.app_pid = app.pid;
             let mut live = LiveLink::new();
             match live.pull_now(&st.link).await {
                 Ok(_) => {
@@ -586,28 +648,23 @@ impl FundaCad {
 
     /// Attach to an app that appeared after start-up: hosts start servers with the HOST, before anyone opened FundaCAD.
     /// Only while private, only when nothing built here would be discarded, and no more often than REPROBE.
-    async fn adopt_running_app(&self) {
+    /// Says so when that ends work on a private document that was saved.
+    async fn adopt_running_app(&self) -> Option<String> {
         {
             let st = self.state.lock().await;
             if st.live.is_some() || st.private_edits {
-                return;
+                return None;
             }
         }
-        if crate::link::mode_from_env() == Mode::Standalone {
-            return; // configured to stay private, so do not go looking
+        if !self.probe_due().await {
+            return None;
         }
+        let app = crate::app_session::find_running_app(None, crate::app_session::PROBE_TIMEOUT).await?;
         {
             let mut st = self.state.lock().await;
-            if st.probed_at.is_some_and(|at| at.elapsed() < REPROBE) {
-                return;
-            }
-            st.probed_at = Some(Instant::now());
+            st.app_build = app.build.clone();
+            st.app_pid = app.pid;
         }
-
-        let Some(app) = crate::app_session::find_running_app(None, crate::app_session::PROBE_TIMEOUT).await else {
-            return;
-        };
-        self.state.lock().await.app_build = app.build.clone();
         let link = Arc::new(EngineLink::attach(app.port, app.token.clone()).with_export_dir(app.export_dir.clone()));
         let mut live = LiveLink::new();
         let doc = match live.pull(&link).await {
@@ -616,7 +673,7 @@ impl FundaCad {
                 // Engine found, but the window is not sharing or went away. Staying private is honest,
                 // and saying why keeps the connector from looking broken.
                 log(&format!("[mcp] FundaCAD is open but not sharing a document: {e}"));
-                return;
+                return None;
             }
         };
         log(&format!(
@@ -626,18 +683,60 @@ impl FundaCad {
             app.port,
             live.title.clone().unwrap_or_else(|| "untitled".into())
         ));
-        let old = {
+        let title = live.title.clone().unwrap_or_else(|| "untitled".into());
+        let (old, saved) = {
             let mut st = self.state.lock().await;
             let old = std::mem::replace(&mut st.link, link);
+            st.belongs_to(live.identity());
             st.live = Some(live);
             st.doc = doc.unwrap_or_else(model::new_document);
             model::fill_defaults(&mut st.doc);
             st.invalidate();
             st.reported = None;
-            old
+            (old, st.private_file.take())
         };
         // Dropped after the swap, never before: a failure above must leave a working private session.
         old.stop().await;
+        saved.map(|file| {
+            format!(
+                "FundaCAD is open again, so the calls now go to the document it shows, {title}. The private work \
+                 before this is saved in {}.",
+                file.display()
+            )
+        })
+    }
+
+    /// Whether to look for the app now, true once per REPROBE and never when configured to stay private.
+    async fn probe_due(&self) -> bool {
+        if crate::link::mode_from_env() == Mode::Standalone {
+            return false;
+        }
+        let mut st = self.state.lock().await;
+        if st.probed_at.is_some_and(|at| at.elapsed() < REPROBE) {
+            return false;
+        }
+        st.probed_at = Some(Instant::now());
+        true
+    }
+
+    /// Whether an app shares its document while private edits keep the calls away from it.
+    async fn app_shares_beside(&self) -> bool {
+        if self.state.lock().await.link.attached {
+            return false; // the engine the environment names, which looks for no app
+        }
+        if self.probe_due().await {
+            let app = crate::app_session::find_running_app(None, crate::app_session::PROBE_TIMEOUT).await;
+            let mut sharing = false;
+            if let Some(app) = app {
+                let link = EngineLink::attach(app.port, app.token);
+                let mut live = LiveLink::new();
+                sharing = live.pull_now(&link).await.is_ok();
+                live.leave(&link).await;
+                link.stop().await;
+            }
+            self.state.lock().await.sharing = sharing;
+        }
+        self.state.lock().await.sharing
     }
 
     /// The app's engine went away under a live session and nothing reconnects a live link, so fall back
@@ -648,11 +747,37 @@ impl FundaCad {
             let mut st = self.state.lock().await;
             let lost = std::mem::replace(&mut st.link, Arc::new(EngineLink::private()));
             st.live = None;
+            st.session = None;
             st.probed_at = None;
             st.invalidate();
             lost
         };
         lost.stop().await;
+    }
+
+    /// As `drop_lost_app`, then waits for the engine an app that still runs starts in place of the lost one, which
+    /// takes it a second or two. Does nothing once the live link is gone.
+    async fn rejoin_app(&self, why: &str) {
+        let pid = {
+            let st = self.state.lock().await;
+            if st.live.is_none() {
+                return;
+            }
+            st.app_pid
+        };
+        self.drop_lost_app(why).await;
+        let until = Instant::now() + REJOIN;
+        loop {
+            self.adopt_running_app().await;
+            {
+                let mut st = self.state.lock().await;
+                if st.live.is_some() || Instant::now() >= until || !pid.is_some_and(crate::app_session::runs) {
+                    return;
+                }
+                st.probed_at = None;
+            }
+            tokio::time::sleep(crate::live::POLL_INTERVAL).await;
+        }
     }
 
     /// Said while on a private engine that is not the build of the app it last reached,
@@ -670,6 +795,17 @@ impl FundaCad {
 
     async fn engine_link(&self) -> Arc<EngineLink> {
         self.state.lock().await.link.clone()
+    }
+
+    /// Offers `document`, made from `before`, to the app and waits for its answer.
+    async fn offer(&self, name: &str, args: &JsonObject, before: &Doc, document: &Doc) -> Result<i64, LiveError> {
+        let mut st = self.state.lock().await;
+        let link = st.link.clone();
+        let live = st.live.as_mut().expect("offered on a live link only");
+        let replaces = matches!(name, "doc_new" | "doc_open" | "doc_set");
+        let edit = matches!(name, "material_set" | "material_remove" | "material_assign")
+            .then(|| materials_doc::live_edit(before, document));
+        live.push(&link, document, &edit_note(name, args), replaces, edit).await
     }
 
     /// One tool against the app's open document: pulled before, so the tool sees what the user sees, and pushed
@@ -693,50 +829,73 @@ impl FundaCad {
                 Err(e) if e.is_lost() => return Err(e),
                 Err(e) => return Ok(Ok(CallToolResponse::Complete(failure(e.message())))),
             };
+            let session = live.identity();
+            st.belongs_to(session);
+            st.change_stands = false;
             st.doc = pulled.unwrap_or_else(model::new_document);
             model::fill_defaults(&mut st.doc);
+            if st.replaced.as_ref() == Some(&st.doc) {
+                st.replaced = None;
+                st.path = None;
+                st.unread_sections.clear();
+            }
             // No invalidate: `view` checks the cached mesh against the document in hand anyway,
             // and dropping it on every pull would make each live build then view rebuild twice.
-            (st.doc.clone(), st.path.clone(), st.unread_sections.clone())
+            st.before()
         };
-        let (before, path_before, unread_before) = before;
 
         let out = run.await;
         let Ok(CallToolResponse::Complete(result)) = out else {
             return Ok(out);
         };
-        // An `edit` or `sketch_merge` that built a failing feature still made its change, the user's to see;
-        // its isError is about the build.
-        if !MUTATORS.contains(&name) || (is_error(&result) && !matches!(name, "edit" | "sketch_merge")) {
+        if !MUTATORS.contains(&name) {
             return Ok(Ok(CallToolResponse::Complete(result)));
         }
         let (changed, document) = {
             let st = self.state.lock().await;
-            (st.doc != before, st.doc.clone())
+            if is_error(&result) && !st.change_stands {
+                return Ok(Ok(CallToolResponse::Complete(result)));
+            }
+            (st.doc != before.doc, st.doc.clone())
         };
         if !changed {
             return Ok(Ok(CallToolResponse::Complete(result))); // nothing to offer
         }
-        let pushed = {
+        let mut pushed = self.offer(name, args, &before.doc, &document).await;
+        if let Some(why) = pushed.as_ref().err().filter(|e| e.is_lost()).map(|e| e.message().to_string()) {
+            // The build after the change can take the engine down. The change itself is made, so it goes to the engine
+            // the app starts next instead of into another run of the tool.
+            let after = self.state.lock().await.before();
+            self.rejoin_app(&why).await;
             let mut st = self.state.lock().await;
-            let live = st.live.as_mut().expect("live checked above");
-            let replaces = matches!(name, "doc_new" | "doc_open" | "doc_set");
-            let edit = matches!(name, "material_set" | "material_remove" | "material_assign")
-                .then(|| materials_doc::live_edit(&before, &document));
-            live.push(&link, &document, &edit_note(name, args), replaces, edit).await
-        };
+            let Some(rev) = st.live.as_ref().map(|l| l.base.unwrap_or(0)) else {
+                st.put_back(before);
+                st.session = None;
+                return Err(LiveError::Lost(why));
+            };
+            if st.session != before.session {
+                return Ok(Ok(CallToolResponse::Complete(failure(OTHER_DOCUMENT))));
+            }
+            let taken = st.doc == document;
+            if !taken && st.doc != before.doc {
+                return Ok(Ok(CallToolResponse::Complete(failure(MOVED_ON))));
+            }
+            st.put_back(after);
+            drop(st);
+            pushed = if taken { Ok(rev) } else { self.offer(name, args, &before.doc, &document).await };
+        }
         match pushed {
             Ok(rev) => {
+                if name == "doc_open" {
+                    self.state.lock().await.replaced = Some(before.doc);
+                }
                 Ok(Ok(CallToolResponse::Complete(append(result, &format!("\n(applied in FundaCAD, revision {rev})")))))
             }
             Err(e) => {
                 // Put back the edit the app never took, and a refused doc_open's path, or a bare doc_save writes
                 // the user's document over that file. A lost engine retries privately from the pulled document.
                 let mut st = self.state.lock().await;
-                st.doc = before;
-                st.path = path_before;
-                st.unread_sections = unread_before;
-                st.reported = None;
+                st.put_back(before);
                 if e.is_lost() {
                     return Err(e);
                 }
@@ -745,6 +904,13 @@ impl FundaCad {
         }
     }
 }
+
+const OTHER_DOCUMENT: &str = "FundaCAD was restarted and shows another document now, so this call was not made. \
+    Read it with doc_get and call again only if it is meant for that document.";
+
+const MOVED_ON: &str =
+    "FundaCAD's engine was restarted and the open document changed meanwhile, so this change was not \
+    sent again. Read it with doc_get, and call again if the change is missing.";
 
 /// Python's `bool(x)` for a JSON value.
 pub(crate) fn truthy(v: Option<&Value>) -> bool {
@@ -851,6 +1017,7 @@ impl FundaCad {
         let mut st = self.state.lock().await;
         st.doc = doc;
         st.unread_sections = unread;
+        fundacad_core::body_ids::settle_opened(&mut st.doc);
         model::fill_defaults(&mut st.doc);
         st.path = Some(path.clone());
         st.invalidate();
@@ -875,7 +1042,7 @@ impl FundaCad {
 
     #[tool(
         name = "doc_import",
-        description = "Read an external geometry file (STEP, IGES, FreeCAD .FCStd, Rhino .3dm, IFC buildings, STL, 3MF, OBJ, PLY, OFF, AMF, BREP, GLB, glTF, VRML, X3D, FBX, 3DS, DXF, SVG) into the timeline as a body, so it can be measured with `inspect` and modeled against. Use it when asked to fit something to a part that exists as a file.\n\
+        description = "Read a geometry file (STEP, IGES, FreeCAD .FCStd, Rhino .3dm, IFC buildings, STL, 3MF, OBJ, PLY, OFF, AMF, BREP, GLB, glTF, VRML, X3D, FBX, 3DS, .blend, DXF, SVG) into the timeline as a body, so it can be measured with `inspect` and modeled against. Use it when asked to fit something to a part that exists as a file.\n\
 `path` is a file the machine FundaCAD runs on can open, and is how anything of real size gets in. `content` is the file itself, for when you have no path to give: gzip it (`compression`, and a STEP shrinks about tenfold), and split it with `part` and `parts` if one message will not hold it.\n\
 But content is written by YOU, so the limit that binds is your own output and not this server's: roughly one message per piece, and a file needing more than a handful of pieces is one to ask for a path to instead. If you cannot reach the file from where you are, ask the person you are working with for its path on the machine FundaCAD runs on, or ask them to open it in FundaCAD themselves (File, Import Mesh), which puts it in the document for `inspect` to measure. Do not substitute a simplified stand-in for the real part: fitting to an approximation is the failure this tool exists to prevent.\n\
 The format comes from the extension unless given. A .gltf whose buffers sit in separate files needs `path`, its neighbors cannot come as `content`. A large STEP can take minutes: it is one read, so do it once and keep the document. A DXF drawing arrives as one sketch per layer on the XY plane, ready to extrude, and only its 3D faces as a body; a binary DXF goes as base64, an ASCII one may go as text. An SVG drawing arrives the same way, one sketch per top level group or Inkscape layer, Y up, healed into closed outlines that extrude with their holes; strokes come in as open curves.",
@@ -1075,7 +1242,7 @@ note: left out of the file, because this build cannot read them and a .funda has
             Ok(e) => e.clone(),
             Err(e) => return Ok(e),
         };
-        let unit = args.get("unit").and_then(Value::as_str).unwrap_or("mm");
+        let unit = args.get("unit").and_then(Value::as_str);
         let comment = args.get("comment").and_then(Value::as_str);
         let mut st = self.state.lock().await;
         let d = match model::set_parameter(&mut st.doc, &name, &expr, unit, comment) {
@@ -1124,7 +1291,10 @@ note: left out of the file, because this build cannot read them and a .funda has
             Ok(f) => f.clone(),
             Err(e) => return Ok(e),
         };
-        let at = args.get("at").and_then(Value::as_i64);
+        let at = match model::position_in(&args, "at") {
+            Ok(at) => at,
+            Err(e) => return Ok(doc_error(e)),
+        };
         let mut st = self.state.lock().await;
         let (fid, notes) = match model::add_feature_noted(&mut st.doc, &feature, at) {
             Ok(r) => r,
@@ -1172,13 +1342,18 @@ note: left out of the file, because this build cannot read them and a .funda has
             Err(e) => return Ok(e),
         };
         let mut st = self.state.lock().await;
+        let lost = fundacad_core::step_uses::affected(&st.doc, std::slice::from_ref(&id));
         let f = match model::remove_feature(&mut st.doc, &id) {
             Ok(f) => f,
             Err(e) => return Ok(doc_error(e)),
         };
         st.invalidate();
         let kind = f.get("type").and_then(Value::as_str).unwrap_or("None");
-        Ok(text(st.state_line(&format!("Removed {id} ({kind})."))))
+        let mut line = format!("Removed {id} ({kind}).");
+        if !lost.is_empty() {
+            line += &format!(" Later steps that need it can now fail: {}.", lost.join(", "));
+        }
+        Ok(text(st.state_line(&line)))
     }
 
     #[tool(
@@ -1192,8 +1367,8 @@ note: left out of the file, because this build cannot read them and a .funda has
             Ok(i) => i,
             Err(e) => return Ok(e),
         };
-        let to = match require(&args, "to") {
-            Ok(t) => t.as_i64().unwrap_or(0),
+        let to = match require(&args, "to").and_then(|t| model::position("to", t).map_err(doc_error)) {
+            Ok(t) => t,
             Err(e) => return Ok(e),
         };
         let mut st = self.state.lock().await;
@@ -1216,13 +1391,18 @@ note: left out of the file, because this build cannot read them and a .funda has
 
     #[tool(
         name = "material_list",
-        description = "The document's render materials (the Render workspace's look of a part: color, metal, glass, glow, paint, patterns) with every set field and which bodies and faces wear each, plus the starter materials to copy from. To dress a part: material_list, material_set, material_assign.",
+        description = "The document's render materials (the Render workspace's look of a part: color, metal, glass, glow) with every set field and what wears each, then the ids of the shipped ones, ready to assign. To dress a part: material_list, material_set, material_assign.",
         input_schema = crate::tools::material_list(),
         annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
-    pub async fn t_material_list(&self, _args: JsonObject) -> Result<CallToolResult, McpError> {
+    pub async fn t_material_list(&self, args: JsonObject) -> Result<CallToolResult, McpError> {
+        let ids = args.get("ids").and_then(Value::as_array).into_iter().flatten();
+        let ids: Vec<String> = ids.filter_map(|v| v.as_str().map(str::to_string)).collect();
         let st = self.state.lock().await;
-        let mut out = materials_doc::list(&st.doc);
+        let mut out = match materials_doc::list(&st.doc, &ids) {
+            Ok(out) => out,
+            Err(e) => return Ok(doc_error(e)),
+        };
         // The mesh of an older build, or of none, says nothing about where the saved faces are now. A live window
         // keeps its own numbers, and no MCP build moves them.
         let built = st.built_for.as_deref() == Some(&signature(&st.doc));
@@ -1320,7 +1500,7 @@ note: left out of the file, because this build cannot read them and a .funda has
 
     #[tool(
         name = "stress",
-        description = "Linear static stress analysis of one body, without changing the document. Hold faces still with `fixed`, or with `supports` that are fixed, pinned (a hole or a pin, free to turn about its axis) or slider (held across the face only), push on others with `loads` (a total force in N or a pressure in MPa), add the body's own weight with `gravity`, pick a `material` by name (PLA, PETG, ABS, ASA, PA12 nylon, PC, aluminum 6061-T6, steel S235) or as {E, nu, yield, density} in MPa and g/cm3. Faces are the per-face selectors `inspect` lists with detail:true and selectors:true. A load, or a fixed support, on a place with no face of its own takes `spots` instead, each {at: [x, y, z], radius}: the surface within the radius of a point on the body. Units are mm, N and MPa. Answers with the peak von Mises stress and where, the largest deflection and where, the safety factor against yield, applied load (with the weight) against reaction, the reaction at each support, the mesh, warnings to heed, and a PNG colored blue (low) to red (high) by stress. Takes seconds to a minute.",
+        description = "Linear static stress analysis of one body, without changing the document. Hold faces still with `fixed`, or with `supports` that are fixed, pinned or slider, push on others with `loads`, add the body's own weight with `gravity`, say how it is `made`, its `material` and, for a printed part, how its `layers` stack. A place with no face of its own takes `spots`. Units are mm, N and MPa. Answers with a verdict (how safe, and where and how it gives first), the peak von Mises stress, the largest deflection, the load against the reaction at each support, the mesh, warnings and a PNG colored by stress. Takes seconds to a minute.",
         input_schema = crate::tools::stress(),
         annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
@@ -2488,6 +2668,7 @@ impl FundaCad {
             .join("\n");
         let all = format!("{head}\nbuild:\n{body}");
         if is_error(&built) {
+            self.state.lock().await.change_stands = true;
             failure(all)
         } else {
             text(all)
@@ -2673,7 +2854,7 @@ impl FundaCad {
         let mut steps: Vec<crate::clash::Step> = Vec::new();
         for value in &sweep.values {
             let mut d = doc.clone();
-            let reply = match model::set_parameter(&mut d, &sweep.param, &json!(value), &unit, None) {
+            let reply = match model::set_parameter(&mut d, &sweep.param, &json!(value), unit.as_str(), None) {
                 Err(e) => Err(e.to_string()),
                 Ok(_) => ask(d).await,
             };
@@ -3503,6 +3684,8 @@ fn stem(source: &str) -> String {
     }
 }
 
+const STOPPED: &str = "This call was stopped before it was done, and nothing was changed.";
+
 #[rmcp::tool_handler(router = self.router)]
 impl ServerHandler for FundaCad {
     fn get_info(&self) -> ServerConfig {
@@ -3553,7 +3736,11 @@ impl ServerHandler for FundaCad {
             "doc_save" | "export" | "ui_do" => Some(self.writing.read().await),
             _ => None,
         };
-        let _turn = self.turn.lock().await;
+        let stopped = context.ct.clone();
+        let _turn = tokio::select! {
+            turn = self.turn.lock() => turn,
+            _ = stopped.cancelled() => return Ok(CallToolResponse::Complete(failure(STOPPED))),
+        };
         let name = request.name.to_string();
         if name == "ui_open" && self.leaving.load(std::sync::atomic::Ordering::SeqCst) {
             return Ok(CallToolResponse::Complete(failure("The client left, so no app is opened.")));
@@ -3569,37 +3756,113 @@ impl ServerHandler for FundaCad {
         }
         // Never fatal to a tool call: working privately is a worse answer than
         // working on the open document, but it is a working one.
-        self.adopt_running_app().await;
+        let back = self.adopt_running_app().await;
+        let writes = MUTATORS.contains(&name.as_str()) || matches!(name.as_str(), "doc_save" | "export");
+        if let Some(note) = back.as_ref().filter(|_| writes) {
+            return Ok(CallToolResponse::Complete(failure(format!(
+                "{note} This call was not made. Read that document with doc_get and call again only if it is meant \
+                 for it."
+            ))));
+        }
+        let before = self.state.lock().await.before();
+        let run = self.run_tool(&name, &args, request, context);
+        let out = if name.starts_with("ui_") || matches!(name.as_str(), "doc_save" | "export") {
+            run.await // cut off halfway, these leave half a file or a window nobody holds
+        } else {
+            tokio::select! {
+                out = run => out,
+                _ = stopped.cancelled() => {
+                    let link = {
+                        let mut st = self.state.lock().await;
+                        st.put_back(before);
+                        st.link.clone()
+                    };
+                    link.hang_up().await;
+                    return Ok(CallToolResponse::Complete(failure(STOPPED)));
+                }
+            }
+        };
+        match (back, out) {
+            (Some(note), Ok(CallToolResponse::Complete(result))) => {
+                Ok(CallToolResponse::Complete(append(result, &format!("\n({note})"))))
+            }
+            (_, out) => out,
+        }
+    }
+}
 
+impl FundaCad {
+    /// One tool, on the app's open document or on the private one.
+    async fn run_tool(
+        &self,
+        name: &str,
+        args: &JsonObject,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, McpError> {
         let mut lost = false;
         for attempt in 0..2 {
             let live = self.state.lock().await.live.is_some();
-            if live && !NO_DOCUMENT.contains(&name.as_str()) {
+            if live && !NO_DOCUMENT.contains(&name) {
                 let tcc = ToolCallContext::new(self, request.clone(), context.clone());
                 let run = self.router.call(tcc);
-                match self.call_live(&name, &args, run).await {
+                match self.call_live(name, args, run).await {
                     Ok(out) => return out,
                     Err(e) if attempt == 0 && e.is_lost() => {
-                        self.drop_lost_app(e.message()).await;
+                        let was = self.state.lock().await.session.clone();
+                        self.rejoin_app(e.message()).await;
                         lost = true;
+                        let st = self.state.lock().await;
+                        if st.live.is_some() && st.session != was && MUTATORS.contains(&name) {
+                            return Ok(CallToolResponse::Complete(failure(OTHER_DOCUMENT)));
+                        }
                         continue;
                     }
                     Err(e) => return Ok(CallToolResponse::Complete(failure(e.message()))),
                 }
             }
-            let mutates = MUTATORS.contains(&name.as_str());
-            if mutates {
-                self.state.lock().await.private_edits = true;
+            if !live
+                && !NO_DOCUMENT.contains(&name)
+                && crate::link::mode_from_env() == Mode::Attach
+                && !self.engine_link().await.attached
+            {
+                return Ok(CallToolResponse::Complete(failure(
+                    "no FundaCAD window is open, and FUNDACAD_MCP_MODE=attach keeps this server to the document open \
+                     in one, so nothing was done. Open FundaCAD, or use FUNDACAD_MCP_MODE=auto to work on a private \
+                     copy when it is closed.",
+                )));
             }
+            let mutates = MUTATORS.contains(&name);
+            let before = if mutates {
+                let mut st = self.state.lock().await;
+                Some((std::mem::replace(&mut st.private_edits, true), st.doc.clone()))
+            } else {
+                None
+            };
             let tcc = ToolCallContext::new(self, request, context);
             let out = self.router.call(tcc).await;
-            // The agent was working on the open document a moment ago: say
+            if let Some((edited, doc)) = before {
+                let mut st = self.state.lock().await;
+                // A refused call is no private work to keep the app's document waiting for.
+                if matches!(&out, Ok(CallToolResponse::Complete(r)) if is_error(r)) && st.doc == doc {
+                    st.private_edits = edited;
+                }
+            }
+            if name == "doc_save" && matches!(&out, Ok(CallToolResponse::Complete(r)) if !is_error(r)) {
+                let mut st = self.state.lock().await;
+                if st.live.is_none() && std::mem::take(&mut st.private_edits) {
+                    st.private_file = st.path.clone();
+                }
+            }
+            // The agent was working on the open document a moment ago, or could be: say
             // that this change did not reach it.
-            if lost && mutates {
+            if mutates && (lost || self.app_shares_beside().await) {
                 if let Ok(CallToolResponse::Complete(result)) = out {
-                    let mut note = "\n(FundaCAD's engine went away, so this was done on a private copy, not in the \
-                         open document. doc_save it to keep it, or reopen FundaCAD and do it again there.)"
-                        .to_string();
+                    let why = if lost { "FundaCAD's engine went away" } else { "FundaCAD opened after private edits" };
+                    let mut note = format!(
+                        "\n({why}, so this was done on a private copy, not in the open document. doc_save it to keep \
+                         it, after that the calls go to the document open in FundaCAD again.)"
+                    );
                     if let Some(mismatch) = self.build_mismatch().await {
                         note.push_str(&format!("\n{mismatch}"));
                     }

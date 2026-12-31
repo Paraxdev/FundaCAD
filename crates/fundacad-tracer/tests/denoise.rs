@@ -95,6 +95,23 @@ fn rmse(a: &[u8], b: &[u8]) -> f64 {
 }
 
 #[test]
+fn dark_gray_uses_both_neighboring_codes_without_shimmer_or_tint() {
+    // At 0.02 neutral maps gray to 0.0025, in the linear part of sRGB.
+    let hdr = vec![[0.02; 3]; 4096];
+    let pixels = denoise::tone_map(&hdr);
+    assert_eq!(pixels, denoise::tone_map(&hdr));
+    let mut total = 0u32;
+    for p in pixels.chunks_exact(4) {
+        assert!(p[0] == 8 || p[0] == 9);
+        assert_eq!(p, [p[0], p[0], p[0], 255]);
+        total += u32::from(p[0]);
+    }
+    assert!((total as f32 / hdr.len() as f32 - 0.0025 * 12.92 * 255.0).abs() < 0.03);
+    let black = denoise::tone_map(&[[0.0; 3]; 256]);
+    assert!(black.chunks_exact(4).all(|p| p == [0, 0, 0, 255]));
+}
+
+#[test]
 fn the_linear_readback_tone_maps_to_the_resolve() {
     let Some(mut t) = traced(16) else { return };
     t.render_samples(16);

@@ -2,65 +2,59 @@
 
 The Environment tab of the Render workspace sets the room and the light around the part. The Camera tab sets the lens and saves a picture.
 
+![The Environment tab with six studios, Rotation, Brightness, Backdrop, Floor and Key light](../img/environment-tab.png)
+
 ## Pick a room
 
-The Studio section of the Environment tab has six built in rooms. A metal is almost all reflection, so the room changes it the most.
+A metal is almost all reflection, so the room changes it the most.
 
-| Room        | Look                                  |
-| ----------- | ------------------------------------- |
-| Studio      | Neutral room, even light, the default |
-| Soft box    | One big light, product shot           |
-| Warm key    | Warm light, cool shade                |
-| Dusk        | Dark, with a bright rim               |
-| Bright room | High key, white walls                 |
-| Flat        | No reflections, easiest to read       |
+| Studio | Look |
+| --- | --- |
+| Studio | Neutral, even light, the default |
+| Soft box | One large light above, for a product picture |
+| Warm key | Orange light, blue fill |
+| Dusk | Dark, with a bright rim |
+| Bright room | High key, white walls |
+| Flat | Sky and ground only, easiest to read |
 
-## Light the part with your own HDR
+For a room of your own, press Import HDR… under Your environments and pick a panorama. Exposure evens out how bright the file is. The document carries the file, so it opens with the same light on another computer. Save as… keeps the whole look under a name.
 
-1. Under Your environments, press Import HDR... and pick an .hdr or .exr panorama. You can also drop the file on the window.
-2. Turn Rotation to swing the panorama round the part.
-3. Use Exposure to even out how bright the file itself is, in stops.
-4. Press Backdrop color behind to show the panorama behind the model instead.
-5. Press Save as... and type a name to keep the whole look. Saved rooms have Rename and Delete.
+## Light the part
 
-A document lit by an HDR carries it, so it opens with the same light on another computer. An HDR lights the scene alone, with no key light.
+1. Rotation turns the room around the part.
+2. Brightness sets how strongly the room and the key light light it. At 0.00x only your own [lights](lights.md) and glowing faces are left. The Model workspace keeps at least 0.40x.
+3. Under Key light, press Aim and drag the sun on the model. Enter keeps it, Esc puts it back, and Reset returns to the default. With an HDR there is no key light.
+4. Shadows adds a real shadow from the key light. It is off to start with.
+5. Bloom spills light off faces that glow. Set Amount to 0 for none.
 
-## Brightness, backdrop and floor
+## Backdrop and floor
 
-1. Environment brightness: Amount sets how strongly the room, the key light and the fill light the model and show in its reflections, from 0.00x to 2.00x. At 0.00x only your scene lights and glowing faces light the model, so with no scene lights it renders black. Scene lights keep their own strength at any brightness. The Model workspace never goes darker than 0.40x.
-2. Backdrop: the color behind the model, Theme, Dark, Mid gray or Light.
-3. Floor: None, or Shadow catcher for an invisible floor that shows only the model's shadow. The Model and Render workspaces each keep their own floor, None by default. Performance mode has no floor.
+1. Backdrop is what is behind the model: Theme, Dark, Mid gray, Light, or Environment to see the room itself.
+2. Set Floor to Shadow catcher for an invisible floor that shows only the shadow.
 
-## Key light, bloom and shadows
+## Show it as a print
 
-1. Key light: press Aim and drag the sun on the model to swing the light that casts the shadows, or type an Azimuth and Elevation. Enter keeps it, Esc puts it back. Reset returns to the default.
-2. Bloom: Amount spills light off faces with Emission turned up, none at zero. In the Path traced view bright highlights spill too.
-3. Shadows: Cast shadows adds a real shadow from the key light, off by default. It stays off in Performance mode and with an HDR.
-
-## For a slow computer
-
-Rendering mode in Preferences, Viewport, is Normal, Performance or Potato.
-
-1. Performance mode drops the heavy effects, glass refraction, a high pixel ratio and the extra lights from glowing parts. It turns on by itself on a weak GPU.
-2. Potato mode is the lowest quality, for slow or virtual machines, and includes Performance mode.
-
-Denoise and Tracer on this tab set up Path traced, see [View modes](view-modes.md).
+Turn on Show as a print, under Printed look, to see layer lines and droop on the part, and set Layer height to yours. It only changes the view, not the shape or an export.
 
 ## Set the lens
 
-![The Camera tab of the Render workspace with the Field of view slider](../img/render-camera-tab.png)
+![The Camera tab with the lens, depth of field, picture size and Save picture](../img/camera-tab.png)
 
-1. Field of view runs from 15° to 70°, 45° by default. A low value keeps edges nearly parallel, like a technical drawing, a high one throws the near corner at you, like a product shot.
-2. Depth of field: Blur is off at zero. Turn it up, then pick an Aperture from f/1.4 to f/22. What the view is centered on stays sharp, so aim at what you want in focus.
+1. Field of view: a low number keeps edges nearly parallel, like a drawing, a high one makes near corners look big. 45° is the default.
+2. Blur: turn it up and pick an Aperture from f/1.4 to f/22. What the view is centered on stays sharp. It shows in Path traced only.
 
-A straight-on view has no lens, so neither setting does anything there.
+A straight on view has no lens, so neither does anything there.
 
 ## Save a picture
 
 1. Frame the view as you want it.
 2. Under Picture, pick a size from 1× to 4× the view. The line below gives the size in pixels.
-3. For a traced picture, switch the view to Path traced (Z), see [View modes](view-modes.md). Once the picture starts clearing, Path traced and Samples show under Picture. Leave Path traced on and pick Samples: 64, 256 or 1024.
-4. For a plain picture, stay in Realtime or Matcap, or turn Path traced off. Edge lines adds the outlines, and Reference images keeps your reference images in, when the model has some.
+3. For a traced picture, switch the view to [Path traced](view-modes.md) first and leave Path traced on under Picture. Samples per pixel is under Path tracer, on its Picture side.
+4. For a plain picture, stay in Realtime or Matcap. Edge lines adds the outlines.
 5. Press Save picture… and choose where the file goes.
 
-While it traces, the button reads Cancel render and a bar under it counts the samples, press the button again (Enter or Space), or Escape anywhere in the Camera tab, to cancel. While the picture is being saved the button reads Saving picture… and waits. The grid, the origin arrows and the sketch planes are always left out.
+While it traces, the button reads Cancel render. The grid, the origin arrows and the sketch planes are always left out.
+
+## On a slow computer
+
+Preferences, Viewport, Rendering mode is Normal, Performance or Potato. Performance drops the heavy effects, such as the floor, shadows and clear glass, and turns on by itself on a computer without a graphics card or with little memory. Potato is the lowest quality.

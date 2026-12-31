@@ -39,7 +39,7 @@ fn names(list: &[(&'static str, Vec<Tile>)]) -> Vec<&'static str> {
 fn an_input_lists_the_plain_value_then_the_nodes_there_then_the_kinds_that_fit() {
     let g = graph();
     let all = tiles(&g, &input("coat"), "");
-    assert_eq!(names(&all), ["", "here", "patterns", "edges", "colour", "maths"]);
+    assert_eq!(names(&all), ["", "here", "patterns", "edges", "colour", "maths", "vectors"]);
     assert_eq!(all[0].1, [Tile::Plain]);
     assert_eq!(all[1].1, [Tile::Node("w".into()), Tile::Node("n".into())]);
     let kinds: Vec<_> = all[2..].iter().flat_map(|g| g.1.clone()).collect();
@@ -92,10 +92,10 @@ fn every_kind_has_a_sample_and_an_icon_that_ships() {
     let g = samples();
     for kind in shader_graph::addable() {
         assert_eq!(g.nodes.iter().filter(|n| n.kind == kind).count(), 1, "{kind}");
-        assert!(crate::assets::ships(&format!("icons/forge/{}.svg", glyph(kind))), "{kind}");
+        assert!(crate::assets::ships(&crate::ui::icon_path(&glyph(kind))), "{kind}");
     }
     for icon in ["unlink", "trash", "node-value"] {
-        assert!(crate::assets::ships(&format!("icons/forge/{icon}.svg")), "{icon}");
+        assert!(crate::assets::ships(&crate::ui::icon_path(icon)), "{icon}");
     }
     let mix = g.nodes.iter().find(|n| n.kind == "mix").unwrap();
     assert!(!mix.links.is_empty(), "a mix shows something mixed");
@@ -378,7 +378,8 @@ fn the_wire_into_the_surface_cannot_lose_the_material_and_a_click_plugs_it_back(
     let before = r.doc();
     click_input(&mut r, "out", "surface");
     assert!(r.cx.debug_bounds("sp-remove").is_none(), "the material node cannot be removed");
-    assert_eq!((r.picker(), r.doc() == before), (false, true));
+    assert_eq!((r.picker(), r.doc() == before), (true, true));
+    r.keys("escape");
 
     let at = layout::input_socket(r.graph().node("out").unwrap(), "surface").unwrap();
     let at = r.at(at);
@@ -549,6 +550,23 @@ fn the_sources_that_read_edges_go_in_and_out_like_the_others(app: &mut TestAppCo
             assert_eq!(r.doc(), before, "{kind} {away} is one step, as is plugging it in");
         }
     }
+}
+
+#[gpui::test]
+fn a_choice_of_a_plugged_source_is_picked_from_a_list(app: &mut TestAppContext) {
+    let Some(mut r) = panel(app) else { return };
+    press("rd-plug-roughness", r.cx);
+    r.cx.simulate_input(&super::node_name("math"));
+    r.redraw();
+    press("sp-tile-math", r.cx);
+    r.redraw();
+    press("rd-sub-roughness-op", r.cx);
+    r.redraw();
+    let list = crate::ui::look::child_id(&"rd-sub-roughness-op".into(), 1);
+    press(&crate::ui::look::child_id(&list, 2).to_string(), r.cx);
+    r.redraw();
+    let src = fed(&mut r, "roughness").unwrap();
+    assert_eq!(r.graph().source_node(&src).unwrap().choice("op"), "multiply");
 }
 
 #[test]

@@ -14,18 +14,18 @@ use crate::selection::Pick;
 use crate::viewport::Viewport;
 
 thread_local! {
-    static ESC_KEPT: Cell<bool> = const { Cell::new(false) };
+    static KEY_KEPT: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Whether the Escape being dispatched closed a menu. GPUI runs every interceptor even after one stopped the key, so
-/// the panels that close on Escape ask this first.
-pub(super) fn escape_kept() -> bool {
-    ESC_KEPT.get()
+/// Whether the key being dispatched closed a menu or went into the number pad. GPUI runs every interceptor even after
+/// one stopped the key, so the others ask this first.
+pub(super) fn key_kept() -> bool {
+    KEY_KEPT.get()
 }
 
-pub(super) fn keep_escape(cx: &mut App) {
-    ESC_KEPT.set(true);
-    cx.defer(|_| ESC_KEPT.set(false));
+pub(super) fn keep_key(cx: &mut App) {
+    KEY_KEPT.set(true);
+    cx.defer(|_| KEY_KEPT.set(false));
 }
 
 fn plain_escape(k: &Keystroke) -> bool {
@@ -49,7 +49,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
             let _ = shell.update(cx, |s, cx| s.drop_history_picks(cx));
             return;
         }
-        let _ = shell.update(cx, |s, cx| s.delete_faces_picked(cx) || s.delete_history_picked(cx));
+        let _ = shell.update(cx, |s, cx| s.delete_faces_picked(cx) || s.delete_history_picked(window, cx));
     });
 }
 
@@ -65,6 +65,12 @@ impl Shell {
         cx.notify();
     }
 
+    fn drop_history_after_items(&mut self, cx: &mut Context<Self>) {
+        if self.items.selection.keys.is_empty() {
+            self.drop_history_picks(cx);
+        }
+    }
+
     /// True when the Items tree has the keys and a picked row, whether or not that row can be deleted.
     fn delete_items_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let keys = self.items.selection.keys.clone();
@@ -77,11 +83,13 @@ impl Shell {
             if !lights.is_empty() {
                 self.act(items::Act::DeleteLights(None), window, cx);
             }
+            self.drop_history_after_items(cx);
         } else {
-            self.delete_rows_of_items(keys, lights, cx);
-        }
-        if self.items.selection.keys.is_empty() {
-            self.drop_history_picks(cx);
+            let delete = move |s: &mut Self, cx: &mut Context<Self>| {
+                s.delete_rows_of_items(keys, lights, cx);
+                s.drop_history_after_items(cx);
+            };
+            self.ask_delete(&steps, delete, window, cx);
         }
         cx.notify();
         true
@@ -89,7 +97,8 @@ impl Shell {
 
     /// The faces picked in the view go before any History step, as in FundaCAD 1. True when a face is picked.
     fn delete_faces_picked(&mut self, cx: &mut Context<Self>) -> bool {
-        let picks = self.viewport.read(cx).selection().picks.clone();
+        let v = self.viewport.read(cx);
+        let picks = v.whole_faces(&v.selection().picks);
         if !picks.iter().any(|p| matches!(p, Pick::Face { .. })) || self.delete_waits(cx) {
             return false;
         }
@@ -104,12 +113,12 @@ impl Shell {
         true
     }
 
-    fn delete_history_picked(&mut self, cx: &mut Context<Self>) -> bool {
+    fn delete_history_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let picked = self.picked_steps(cx);
-        if picked.is_empty() || self.view_ctl.history_hidden || self.source.is_none() || self.delete_waits(cx) {
+        if picked.is_empty() || !self.view_ctl.history_shown() || self.source.is_none() || self.delete_waits(cx) {
             return false;
         }
-        self.delete_rows(picked, cx);
+        self.ask_delete_rows(picked, window, cx);
         cx.notify();
         true
     }
@@ -134,7 +143,7 @@ impl Shell {
             return false;
         }
         let closed = self.timeline.menu.take().is_some()
-            || (!self.view_ctl.items_hidden && self.items.close_menu())
+            || (self.view_ctl.items_shown() && self.items.close_menu())
             // A press elsewhere leaves a choice list open, so a field focused since then answers first.
             || (!typing && self.close_choice(cx))
             || crate::ui::colour_picker::close_open(cx);

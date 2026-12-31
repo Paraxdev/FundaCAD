@@ -17,6 +17,7 @@ mod menubar;
 #[cfg(test)]
 #[path = "modal_layer_tests.rs"]
 mod modal_layer_tests;
+
 mod notice;
 #[cfg(test)]
 #[path = "notice_tests.rs"]
@@ -24,6 +25,9 @@ mod notice_tests;
 mod palette;
 pub mod radial;
 mod score;
+#[cfg(test)]
+#[path = "submenu_tests.rs"]
+mod submenu_tests;
 #[cfg(test)]
 #[path = "palette_toasts_menus_tests.rs"]
 mod tests;
@@ -33,12 +37,13 @@ use std::collections::VecDeque;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
+use gpui_kit::component::input::InputState;
 
 pub use confirm::Choice;
-pub use menu::{MenuItem, MenuRow};
-pub use menubar::menubar;
-pub use notice::notice_slot;
-pub use toast::{NoticeTime, Toast, NOTICE_TIME_KEY};
+pub use menu::{MenuItem, MenuRow, Run as RowRun};
+pub use menubar::{menubar, menus_in_one};
+pub use notice::{notice_slot, say_whole};
+pub use toast::{NoticeTime, Toast, ToastAction, NOTICE_TIME_KEY};
 
 use crate::commands::MODAL;
 use crate::theme::ActiveTheme as _;
@@ -55,8 +60,8 @@ pub struct Overlay {
     /// Asked while a held question was open, each shown once the one before it is answered.
     waiting: VecDeque<confirm::Confirm>,
     toasts: toast::Stack,
-    /// The newest message, without its button, for Show Last Message.
-    last: Option<Toast>,
+    /// The newest message, without its button, and its console entry, for Show Last Message.
+    last: Option<(Toast, Option<u64>)>,
     notice: notice::Slot,
     focus: FocusHandle,
     /// Where the keyboard was before the first overlay opened, given back when the last one closes.
@@ -71,6 +76,7 @@ impl Global for Handle {}
 
 pub fn init(cx: &mut App) {
     palette::bind(cx);
+    confirm::bind(cx);
     crate::commands::register(
         cx,
         "show-last-message",
@@ -106,15 +112,16 @@ fn handle(cx: &App) -> Option<Entity<Overlay>> {
 
 /// Shows a toast. Before the shell is up it is only logged.
 pub fn toast(cx: &mut App, toast: Toast) {
-    if toast.kind == toast::Kind::Error {
-        log::error!("toast: {}", toast.message);
-    } else {
-        log::info!("toast: {}", toast.message);
-    }
+    let level = match toast.kind {
+        toast::Kind::Error => log::Level::Error,
+        toast::Kind::Warning => log::Level::Warn,
+        toast::Kind::Info => log::Level::Info,
+    };
+    let entry = crate::diag::entries::notice(level, &toast.message);
     let Some(overlay) = handle(cx) else { return };
     overlay.update(cx, |o, cx| {
-        o.last = Some(Toast { action: None, ..toast.clone() });
-        o.push_toast(toast, cx)
+        o.last = Some((Toast { action: None, never: None, ..toast.clone() }, entry));
+        o.push_toast(toast, entry, cx)
     });
 }
 
@@ -122,8 +129,8 @@ pub fn toast(cx: &mut App, toast: Toast) {
 fn show_last(cx: &mut App) {
     let Some(overlay) = handle(cx) else { return };
     overlay.update(cx, |o, cx| {
-        let last = o.last.clone().unwrap_or_else(|| Toast::info(crate::i18n::t("toast.noMessages")));
-        o.push_toast(last, cx)
+        let (last, entry) = o.last.clone().unwrap_or_else(|| (Toast::info(crate::i18n::t("toast.noMessages")), None));
+        o.push_toast(last, entry, cx)
     });
 }
 
@@ -134,7 +141,7 @@ pub fn confirm(
     question: impl Into<SharedString>,
     choices: Vec<Choice>,
 ) -> async_channel::Receiver<Option<usize>> {
-    ask(window, cx, question.into(), choices, false, None)
+    ask(window, cx, question.into(), choices, false, None, None)
 }
 
 /// [`confirm`] that stands only while `still` holds for `of`: one that had to wait and finds it gone by its turn is
@@ -153,7 +160,7 @@ pub fn confirm_while<T: 'static>(
         let watch = cx.observe_in(&of, window, |o, _, window, cx| o.answer_moot(window, cx));
         confirm::Moot { gone: Box::new(move |cx| !still(of.read(cx))), answer: otherwise, _watch: watch }
     });
-    ask(window, cx, question.into(), choices, false, Some(waited))
+    ask(window, cx, question.into(), choices, false, Some(waited), None)
 }
 
 /// A question no later one may replace, as a replaced one reads as cancelled: those wait for its answer.
@@ -163,7 +170,18 @@ pub fn confirm_held(
     question: impl Into<SharedString>,
     choices: Vec<Choice>,
 ) -> async_channel::Receiver<Option<usize>> {
-    ask(window, cx, question.into(), choices, true, None)
+    ask(window, cx, question.into(), choices, true, None, None)
+}
+
+/// [`confirm_held`] with a field for a secret, which its first choice takes. The field holds it once that is picked.
+pub fn confirm_secret(
+    window: &mut Window,
+    cx: &mut App,
+    question: impl Into<SharedString>,
+    choices: Vec<Choice>,
+) -> (async_channel::Receiver<Option<usize>>, Entity<InputState>) {
+    let input = cx.new(|cx| InputState::new(window, cx).masked(true));
+    (ask(window, cx, question.into(), choices, true, None, Some(input.clone())), input)
 }
 
 type Waited = Box<dyn FnOnce(&mut Window, &mut Context<Overlay>) -> confirm::Moot>;
@@ -175,18 +193,21 @@ fn ask(
     choices: Vec<Choice>,
     held: bool,
     waited: Option<Waited>,
+    field: Option<Entity<InputState>>,
 ) -> async_channel::Receiver<Option<usize>> {
     let (tx, rx) = async_channel::bounded(1);
     match handle(cx) {
         Some(overlay) => overlay.update(cx, |o, cx| {
             let mut next = confirm::Confirm::new(question, choices, tx);
             next.held = held;
+            next.field = field.map(|f| confirm::Entry::new(f, window, cx));
             if o.confirm.as_ref().is_some_and(|c| c.held) {
                 next.moot = waited.map(|w| w(window, cx));
                 o.waiting.push_back(next);
             } else {
                 o.take_keyboard(window, cx);
                 o.confirm = Some(next);
+                o.enter_field(window, cx);
                 cx.notify();
             }
         }),
@@ -227,6 +248,20 @@ pub fn toasts(cx: &App) -> Vec<SharedString> {
     handle(cx).map_or_else(Vec::new, |o| o.read(cx).toasts.items.iter().map(|i| i.toast.message.clone()).collect())
 }
 
+/// Presses the button of the newest toast, for tests.
+#[cfg(test)]
+pub fn press_toast(window: &mut Window, cx: &mut App) {
+    let item = handle(cx).and_then(|o| o.update(cx, |o, _| o.toasts.items.pop())).expect("a toast is up");
+    (item.toast.action.expect("it has a button").run)(window, cx);
+}
+
+/// Presses Do not show again on the newest toast, for tests.
+#[cfg(test)]
+pub fn refuse_toast(cx: &mut App) {
+    let item = handle(cx).and_then(|o| o.update(cx, |o, _| o.toasts.items.pop())).expect("a toast is up");
+    (item.toast.never.expect("it can be told never to come again"))(cx);
+}
+
 /// Presses a key on the question asked now, as GPUI names it ("enter", "escape", "right"), for tests.
 #[cfg(test)]
 pub fn press(window: &mut Window, cx: &mut App, key: &str) {
@@ -235,10 +270,18 @@ pub fn press(window: &mut Window, cx: &mut App, key: &str) {
     }
 }
 
-/// A right click menu at `position`, in window coordinates.
+/// Types into the field of the question asked now, for tests.
+#[cfg(test)]
+pub fn fill(window: &mut Window, cx: &mut App, value: &str) {
+    let field = handle(cx).and_then(|o| Some(o.read(cx).confirm.as_ref()?.field.as_ref()?.input.clone()));
+    field.expect("the question has a field").update(cx, |s, cx| s.set_value(value, window, cx));
+}
+
+/// A right click menu at `position`, a point of the area being drawn or acted on.
 pub fn open_menu(window: &mut Window, cx: &mut App, position: Point<Pixels>, rows: Vec<MenuRow>) {
     let Some(overlay) = handle(cx) else { return };
-    overlay.update(cx, |o, cx| o.open_menu(menu::OpenMenu::new(rows, menu::At::Point(position)), window, cx));
+    let at = menu::At::Point(window.from_area_at(position));
+    overlay.update(cx, |o, cx| o.open_menu(menu::OpenMenu::new(rows, at), window, cx));
 }
 
 /// A menu at `position` that tells `on_active` which row is lit, as the edge choice lights the edge a row names.
@@ -250,7 +293,7 @@ pub fn open_menu_lit(
     on_active: menu::OnActive,
 ) {
     let Some(overlay) = handle(cx) else { return };
-    let mut menu = menu::OpenMenu::new(rows, menu::At::Point(position));
+    let mut menu = menu::OpenMenu::new(rows, menu::At::Point(window.from_area_at(position)));
     menu.on_active = Some(on_active);
     overlay.update(cx, |o, cx| o.open_menu(menu, window, cx));
 }
@@ -274,7 +317,6 @@ pub fn close_menus(window: &mut Window, cx: &mut App) {
     });
 }
 
-#[cfg(test)]
 pub fn menu_open(cx: &App) -> bool {
     handle(cx).is_some_and(|o| o.read(cx).menu.is_some())
 }
@@ -299,6 +341,10 @@ pub fn toggle_palette(window: &mut Window, cx: &mut App) {
 }
 
 impl Overlay {
+    pub(crate) fn has_notice(&self) -> bool {
+        self.notice.current.is_some()
+    }
+
     fn modal(&self) -> bool {
         self.menu.is_some() || self.radial.is_some() || self.palette.is_some() || self.confirm.is_some()
     }
@@ -325,9 +371,10 @@ impl Overlay {
         cx.notify();
     }
 
-    fn push_toast(&mut self, toast: Toast, cx: &mut Context<Self>) {
+    /// `entry` is the console's, which an error leads to.
+    fn push_toast(&mut self, toast: Toast, entry: Option<u64>, cx: &mut Context<Self>) {
         if toast.kind == toast::Kind::Error {
-            self.show_notice(toast.message, toast.action, cx);
+            self.show_notice(toast, entry, cx);
             return;
         }
         let hold = toast.hold();
@@ -347,7 +394,12 @@ impl Overlay {
         if self.confirm.is_some() {
             self.confirm_key(if tab == Some(true) { "left" } else { key }, window, cx);
         } else if self.menu.is_some() {
-            self.menu_key(key, window, cx);
+            let typed = &event.keystroke;
+            let letter = typed.key_char.as_deref().unwrap_or(key);
+            match letter.chars().next().filter(|c| c.is_alphanumeric() && letter.chars().count() == 1) {
+                Some(c) if !(typed.modifiers.control || typed.modifiers.platform) => self.menu_letter(c, cx),
+                _ => self.menu_key(key, window, cx),
+            }
         } else if self.radial.is_some() {
             self.radial_key(key, window, cx);
         }

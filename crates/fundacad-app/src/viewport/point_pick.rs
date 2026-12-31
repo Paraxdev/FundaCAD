@@ -65,7 +65,7 @@ fn vec2(p: Point<Pixels>) -> Vec2 {
     Vec2::new(p.x.as_f32(), p.y.as_f32())
 }
 
-fn dot(window: &mut Window, at: Vec2, r: f32, color: Hsla) {
+pub(super) fn dot(window: &mut Window, at: Vec2, r: f32, color: Hsla) {
     let bounds = Bounds::new(point(px(at.x - r), px(at.y - r)), size(px(r + r), px(r + r)));
     window.paint_quad(fill(bounds, color).corner_radii(px(r)));
 }

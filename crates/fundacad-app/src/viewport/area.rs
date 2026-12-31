@@ -6,7 +6,7 @@
 #[path = "box_select_tests.rs"]
 mod tests;
 
-use glam::{Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use gpui::{point, px, quad, size, BorderStyle, Bounds, Context, Hsla, KeyDownEvent, Pixels, Point, Window};
 
 use super::edges;
@@ -289,6 +289,8 @@ pub struct Drag {
     additive: bool,
     takes: Takes,
     shot: Shot,
+    /// The camera and view size the shot was taken with.
+    seen: (Mat4, Vec2),
     /// The selection the box would leave, shown while it is dragged and kept on release.
     pub preview: Vec<Pick>,
 }
@@ -311,6 +313,7 @@ impl Viewport {
             && self.arm().is_none()
             && !self.inspect_takes_click()
             && !self.stress_takes_click()
+            && self.exploded().is_none()
     }
 
     fn area_shot(&self) -> Shot {
@@ -331,10 +334,11 @@ impl Viewport {
     /// A build landing mid drag replaces the scene the box was taken of, so it is taken again.
     pub(super) fn area_rescan(&mut self) {
         if self.picking.area.is_some() {
-            let shot = self.area_shot();
+            let (shot, seen) = (self.area_shot(), self.screen_camera());
             if let Some(d) = &mut self.picking.area {
-                d.shot = shot;
+                (d.shot, d.seen) = (shot, seen);
             }
+            self.area_collect();
         }
     }
 
@@ -344,7 +348,8 @@ impl Viewport {
         let from = Vec2::new(local.x.as_f32(), local.y.as_f32());
         let additive = mods.shift;
         let preview = if additive { self.picking.selection.picks.clone() } else { Vec::new() };
-        self.picking.area = Some(Drag { from, at: from, additive, takes: Takes::All, shot, preview });
+        let seen = self.screen_camera();
+        self.picking.area = Some(Drag { from, at: from, additive, takes: Takes::All, shot, seen, preview });
     }
 
     pub(super) fn area_to(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
@@ -356,6 +361,22 @@ impl Viewport {
     }
 
     fn area_update(&mut self, cx: &mut Context<Self>) {
+        if !self.area_follow_view() {
+            self.area_collect();
+        }
+        cx.notify();
+    }
+
+    /// Takes the box again when the view moved or changed its size under it.
+    fn area_follow_view(&mut self) -> bool {
+        let moved = self.picking.area.as_ref().is_some_and(|d| d.seen != self.screen_camera());
+        if moved {
+            self.area_rescan();
+        }
+        moved
+    }
+
+    fn area_collect(&mut self) {
         let Some(d) = &self.picking.area else { return };
         let (r, mode) = d.rect();
         let got = collect(&d.shot, &r, mode);
@@ -399,7 +420,6 @@ impl Viewport {
         if let Some(d) = &mut self.picking.area {
             d.preview = picks;
         }
-        cx.notify();
     }
 
     /// Drops an open box, leaving the selection as it was. False with none open.
@@ -413,6 +433,7 @@ impl Viewport {
 
     /// The release keeps what the box showed, as one selection change.
     pub(super) fn area_end(&mut self, cx: &mut Context<Self>) {
+        self.area_follow_view();
         if let Some(d) = self.picking.area.take() {
             self.set_selection(d.preview, cx);
             cx.notify();
@@ -458,13 +479,16 @@ impl Viewport {
     /// The rubber band, solid for a window and dashed for a crossing, one pixel at any zoom.
     pub(super) fn paint_area(&self, bounds: Bounds<Pixels>, color: Hsla, window: &mut Window) {
         let Some(d) = &self.picking.area else { return };
-        let (r, mode) = d.rect();
-        let (fill, style) = match mode {
-            Mode::Window => (0.1, BorderStyle::Solid),
-            Mode::Crossing => (0.06, BorderStyle::Dashed),
-        };
-        let origin = bounds.origin + point(px(r.min.x), px(r.min.y));
-        let size = size(px(r.max.x - r.min.x), px(r.max.y - r.min.y));
-        window.paint_quad(quad(Bounds { origin, size }, px(0.), color.opacity(fill), px(1.), color, style));
+        paint_box(d.rect(), bounds.origin, color, window);
     }
+}
+
+pub(super) fn paint_box((r, mode): (Rect, Mode), at: Point<Pixels>, color: Hsla, window: &mut Window) {
+    let (fill, style) = match mode {
+        Mode::Window => (0.1, BorderStyle::Solid),
+        Mode::Crossing => (0.06, BorderStyle::Dashed),
+    };
+    let origin = at + point(px(r.min.x), px(r.min.y));
+    let size = size(px(r.max.x - r.min.x), px(r.max.y - r.min.y));
+    window.paint_quad(quad(Bounds { origin, size }, px(0.), color.opacity(fill), px(1.), color, style));
 }

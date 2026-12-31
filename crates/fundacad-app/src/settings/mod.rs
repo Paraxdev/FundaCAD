@@ -1,12 +1,16 @@
 //! The app's own settings, one JSON object in `settings.json` under FundaCAD 2's config folder. Each owner reads and
 //! writes its key, so a key this build does not know is kept as it was.
 
+mod reset;
 #[cfg(test)]
 #[path = "store_tests.rs"]
-mod tests;
+pub(crate) mod tests;
+
+pub use reset::{reset_in, KEEP};
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(not(test))]
 use std::sync::{LazyLock, Mutex, PoisonError};
 
@@ -55,7 +59,18 @@ fn os_config_dir() -> Option<PathBuf> {
 // Tests never reach the real config folder, so file side effects like Remove theme find nothing.
 #[cfg(test)]
 fn os_config_dir() -> Option<PathBuf> {
-    None
+    TEST_CONFIG.with_borrow(Clone::clone)
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_CONFIG: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Gives this test thread a config folder under `dir`.
+#[cfg(test)]
+pub fn use_config_in(dir: &Path) {
+    TEST_CONFIG.set(Some(dir.to_path_buf()));
 }
 
 fn dir_from(env: Option<OsString>, shot_run: bool, portable: Option<PathBuf>, os: Option<PathBuf>) -> Option<PathBuf> {
@@ -121,7 +136,14 @@ impl Store {
         self.save()
     }
 
+    /// Drops the values under `keys`, so each reads as never set.
+    pub fn remove(&mut self, keys: &[&str]) -> Result<(), String> {
+        self.values.retain(|k, _| !keys.contains(&k.as_str()));
+        self.save()
+    }
+
     fn save(&self) -> Result<(), String> {
+        VERSION.fetch_add(1, Ordering::Relaxed);
         let Some(path) = &self.path else { return Ok(()) };
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -167,15 +189,56 @@ fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
     STORE.with_borrow_mut(f)
 }
 
+/// Lets this test's thread keep its settings in `dir`.
+#[cfg(test)]
+pub fn use_dir(dir: &Path) {
+    with_store(|s| *s = Store::load(Some(dir)));
+    VERSION.fetch_add(1, Ordering::Relaxed);
+}
+
 pub fn init(_cx: &mut App) {
     let dir = config_dir();
     let loaded =
         if crate::safe_mode::active().is_some() { Store::safe(dir.as_deref()) } else { Store::load(dir.as_deref()) };
     with_store(|s| *s = loaded);
+    VERSION.fetch_add(1, Ordering::Relaxed);
+}
+
+static VERSION: AtomicU64 = AtomicU64::new(0);
+
+/// Another number after every change of any setting, for what keeps a read value between frames.
+pub fn version() -> u64 {
+    VERSION.load(Ordering::Relaxed)
+}
+
+/// Sets the file back to its defaults and reads it again, and returns where the old one was copied to.
+pub fn reset() -> Result<PathBuf, String> {
+    let dir = with_store(|s| s.path.as_deref().and_then(Path::parent).map(Path::to_path_buf))
+        .or_else(config_dir)
+        .ok_or_else(|| "there is no settings folder".to_string())?;
+    let backup = reset_in(&dir)?;
+    if crate::safe_mode::active().is_none() {
+        with_store(|s| *s = Store::load(Some(&dir)));
+        VERSION.fetch_add(1, Ordering::Relaxed);
+    }
+    Ok(backup)
 }
 
 pub fn get<T: DeserializeOwned>(_cx: &App, key: &str) -> Option<T> {
     read(key)
+}
+
+/// Drops the values under `keys`, so each reads as never set.
+pub fn remove(keys: &[&str]) {
+    let done = with_store(|s| s.remove(keys));
+    if let Err(e) = done {
+        log::warn!("the settings were not saved: {e}");
+    }
+}
+
+/// Whether anything is stored under `key`.
+pub fn is_set(key: &str) -> bool {
+    with_store(|s| s.values.contains_key(key))
 }
 
 /// Logs a failed write: the value still holds for this run.

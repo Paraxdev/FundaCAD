@@ -232,7 +232,7 @@ fn cases(aspect: f32) -> Vec<Case> {
             "cup",
             vec![
                 (Arc::new(cup("cup", Vec3::new(10.0, -12.0, 0.0), (20.0, 17.0, 46.0, 4.0))), None),
-                (block([-34.0, 18.0, 0.0], [0.0, 44.0, 30.0], "block"), Some(red)),
+                (block([-34.0, 18.0, 0.0], [0.0, 44.0, 30.0], "block"), Some(red.clone())),
             ],
         ),
     ];
@@ -252,7 +252,8 @@ fn cases(aspect: f32) -> Vec<Case> {
     let mut out = vec![];
     for (shape, parts) in &shapes {
         for (finish, g) in &finishes {
-            let bodies: Vec<_> = parts.iter().map(|(b, f)| (b.clone(), f.unwrap_or(*g))).collect();
+            let bodies: Vec<_> =
+                parts.iter().map(|(b, f)| (b.clone(), f.clone().unwrap_or_else(|| g.clone()))).collect();
             let cam = framed(&bodies, aspect);
             for (tag, back, room, behind) in [
                 ("dark", DARK, Room::None, false),
@@ -278,6 +279,7 @@ fn studio(c: &Case, refraction: Refraction) -> StudioLook {
         floor: true,
         bloom: 0.0,
         refraction,
+        rich: true,
     }
 }
 
@@ -448,11 +450,11 @@ const TRACED: [(&str, [Patch; 5]); 6] = [
     (
         "ball-frosted-light",
         [
-            ([640, 330], [101.0, 104.0, 109.0]),
-            ([640, 470], [69.0, 86.0, 137.0]),
-            ([560, 470], [130.0, 132.0, 136.0]),
-            ([690, 360], [67.0, 72.0, 90.0]),
-            ([740, 440], [67.0, 79.0, 118.0]),
+            ([640, 330], [153.0, 154.0, 157.0]),
+            ([640, 470], [111.0, 123.0, 163.0]),
+            ([560, 470], [135.0, 138.0, 142.0]),
+            ([690, 360], [79.0, 84.0, 100.0]),
+            ([740, 440], [83.0, 94.0, 129.0]),
         ],
     ),
     (
@@ -478,11 +480,11 @@ const TRACED: [(&str, [Patch; 5]); 6] = [
     (
         "cup-frosted-light",
         [
-            ([600, 270], [122.0, 72.0, 72.0]),
-            ([600, 370], [106.0, 103.0, 106.0]),
-            ([600, 470], [91.0, 91.0, 94.0]),
-            ([480, 400], [187.0, 190.0, 194.0]),
-            ([600, 600], [140.0, 141.0, 145.0]),
+            ([600, 270], [122.0, 74.0, 74.0]),
+            ([600, 370], [112.0, 108.0, 111.0]),
+            ([600, 470], [107.0, 106.0, 108.0]),
+            ([480, 400], [191.0, 193.0, 198.0]),
+            ([600, 600], [154.0, 154.0, 157.0]),
         ],
     ),
 ];
@@ -506,8 +508,8 @@ fn glass_shows_the_colors_the_tracer_does() {
                 (0..3).for_each(|k| got[k] += f32::from(px[p + k]) / 576.0);
             }
             let off = (0..3).map(|k| (got[k] - want[k]).abs()).fold(0.0, f32::max);
-            // The fill casts no shadow of its own on the Realtime floor, so shade seen through glass stays lighter.
-            assert!(off < 34.0, "{name} at {x},{y}: {got:?}, the tracer has {want:?}");
+            // The fill casts no shadow on the Realtime floor and the key a softer one, so shade seen through glass stays lighter.
+            assert!(off < 39.0, "{name} at {x},{y}: {got:?}, the tracer has {want:?}");
             sum += off;
             count += 1.0;
         }
@@ -723,8 +725,9 @@ fn glass_shows_through_a_half_opaque_body_and_the_body_through_glass() {
                 .filter(|&i| (0..3).any(|k| alone[i * 4 + k].abs_diff(empty[k]) > 12))
                 .filter(|&i| (0..3).any(|k| bare[i * 4 + k].abs_diff(empty[k]) > 40))
                 .collect();
+            let lit = |v: u8| crate::viewport::look::linear(u32::from(v), 1.0)[2];
             let mean = |px: &[u8]| {
-                let light = |k: usize| under.iter().map(|&i| (f32::from(px[i * 4 + k]) / 255.0).powf(2.2)).sum::<f32>();
+                let light = |k: usize| under.iter().map(|&i| lit(px[i * 4 + k])).sum::<f32>();
                 Vec3::new(light(0), light(1), light(2)) / under.len() as f32
             };
             let (with, pane_only, ball_only) = (mean(&both), mean(&alone), mean(&bare));
@@ -734,7 +737,7 @@ fn glass_shows_through_a_half_opaque_body_and_the_body_through_glass() {
             );
             assert!(under.len() > 500);
             if side == "front" {
-                let void = Vec3::from([0, 1, 2].map(|k| (f32::from(empty[k]) / 255.0).powf(2.2)));
+                let void = Vec3::from([0, 1, 2].map(|k| lit(empty[k])));
                 let want = pane_only + 0.7 * (ball_only - void);
                 assert!((with - want).abs().max_element() < 0.03, "{first} first: {with} for {want}");
             } else {
@@ -769,8 +772,8 @@ fn a_graph_the_printed_look_and_body_colors_show_on_clear_glass_in_both_ways() {
     .graph;
     type With<'a> = &'a dyn Fn(&mut Overlay);
     let ways: [(&str, With, usize); 4] = [
-        ("roughness", &|o| o.graphs = vec![rough], 5000),
-        ("color", &|o| o.graphs = vec![color], 20000),
+        ("roughness", &|o| o.graphs = vec![rough.clone()], 5000),
+        ("color", &|o| o.graphs = vec![color.clone()], 20000),
         ("printed", &|o| o.look.printed = 0.6, 5000),
         ("body-colors", &|o| o.look.body_colors = true, 20000),
     ];

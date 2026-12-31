@@ -135,7 +135,7 @@ fn page_2(cx: &App) -> Vec<Div> {
     }));
     rows.push(states(cx, "text", |s, i| Field::new(id("tx", i)).value("Bracket").force(s).into_any_element()));
     rows.push(states(cx, "number+unit", |s, i| {
-        Field::number(id("nm", i)).value("12.5").unit("mm", false).force(s).into_any_element()
+        Field::number(id("nm", i)).value("12.5").unit("mm").force(s).into_any_element()
     }));
     rows.push(states(cx, "pref number", |s, i| {
         Field::new(id("pn", i)).kind(FieldKind::Pref).value("60").force(s).into_any_element()
@@ -146,7 +146,7 @@ fn page_2(cx: &App) -> Vec<Div> {
             .gap(px(S_4))
             .ml(px(126.))
             .child(div().w(px(150.)).child(Field::number("err").value("2*x").check(Check::Error)))
-            .child(div().w(px(150.)).child(Field::number("stale").value("4").check(Check::Stale).unit("mm", true)))
+            .child(div().w(px(150.)).child(Field::number("stale").value("4").check(Check::Stale).unit("mm")))
             .child(div().w(px(150.)).child(Field::new("ph").placeholder("Search"))),
     );
     rows
@@ -182,12 +182,8 @@ fn page_3(cx: &App) -> Vec<Div> {
                 .title(name)
                 .action(IconButton::new((name, 1usize), "more").card())
                 .action(IconButton::new((name, 2usize), "close").card())
-                .child(InspectorRow::new("Distance").child(Field::number((name, 3usize)).value("10").unit("mm", false)))
-                .child(
-                    InspectorRow::new("Taper")
-                        .fx(true)
-                        .child(Field::number((name, 4usize)).value("2*a").unit("°", true)),
-                )
+                .child(InspectorRow::new("Distance").child(Field::number((name, 3usize)).value("10").unit("mm")))
+                .child(InspectorRow::new("Taper").fx(true).child(Field::number((name, 4usize)).value("2*a").unit("°")))
                 .child(InspectorRow::new("Flip").child(Switch::new((name, 5usize), true).kind(SwitchKind::Param)))
                 .foot(Button::new((name, 6usize), "OK").primary()),
         )

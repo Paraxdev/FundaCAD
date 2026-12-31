@@ -15,7 +15,7 @@ use fundacad_core::CadDocument;
 use fundacad_protocol::MeshResult;
 use serde_json::{json, Map, Value};
 
-use crate::builder::{self, Cancelled, Rebuild, SketchEntry, Snapshot, State, Tap, Watch};
+use crate::builder::{self, Cancelled, FeatureError, Rebuild, SketchEntry, Snapshot, State, Tap, Watch};
 use crate::import::blobstore::{self, BlobStore};
 use crate::mesh::{self, MeshBody};
 use checkpoint::{Modified, Persist};
@@ -102,6 +102,30 @@ impl Tap for CacheTap<'_> {
     }
 }
 
+/// Passes on only the cancel and the signs of life of the watch it wraps, never its draft.
+struct Searching<'a>(&'a dyn Watch);
+
+impl Watch for Searching<'_> {
+    /// The replay's place in the timeline is not the build's, so it only shows as a sign of life.
+    fn feature_started(&self, _index: usize) {
+        if let Some(beat) = self.0.heartbeat() {
+            beat();
+        }
+    }
+
+    fn cancelled(&self) -> bool {
+        self.0.cancelled()
+    }
+
+    fn cancel_token(&self) -> Option<fundacad_protocol::CancelToken> {
+        self.0.cancel_token()
+    }
+
+    fn heartbeat(&self) -> Option<crate::heartbeat::Beat> {
+        self.0.heartbeat()
+    }
+}
+
 impl RebuildCache {
     pub fn new(store: Option<GeomStore>) -> RebuildCache {
         RebuildCache {
@@ -163,6 +187,7 @@ impl RebuildCache {
         self.disk_from = None;
         self.payloads.clear();
         self.brep_sigs.clear();
+        crate::features::blend::refusal::forget();
     }
 
     /// No document is open any more: the snapshots and payloads it held go, the disk checkpoints stay for a reopen.
@@ -203,6 +228,9 @@ impl RebuildCache {
         watch: &dyn Watch,
         exact: bool,
     ) -> Result<Rebuild, Cancelled> {
+        if watch.cancelled() {
+            return Err(Cancelled);
+        }
         let entered = Instant::now();
         let absent = absent_geometry(raw);
         let keys = self.keys_given(raw, &absent);
@@ -226,16 +254,14 @@ impl RebuildCache {
         if common > 0 {
             if let Some(Some(snap)) = self.ring.get(common - 1) {
                 if builder::ids_resumable(doc, snap) {
-                    let mut snap = snap.clone();
-                    snap.bodies = snap.bodies.iter().map(builder::Body::detached).collect();
-                    resume = Some((common, snap));
+                    resume = Some((common, snap.clone()));
                     source = Source::Ram;
                 }
             }
         }
         if resume.is_none() && !exact {
             if let Some(store) = &self.store {
-                if let Some((start, snap, m)) = checkpoint::restore(store, &keys[..cap.unwrap_or(n)]) {
+                if let Some((start, snap, m)) = checkpoint::restore_watched(store, &keys[..cap.unwrap_or(n)], watch) {
                     if builder::ids_resumable(doc, &snap) {
                         resume = Some((start, snap));
                         modified = m;
@@ -244,15 +270,19 @@ impl RebuildCache {
                 }
             }
         }
+        if watch.cancelled() {
+            return Err(Cancelled);
+        }
         let start = resume.as_ref().map_or(0, |r| r.0);
         // An unchanged body keeps the key the last build stored it under, or every checkpoint after a resume
         // rewrites its blob under a new name (1097 blobs, 438 MB on a big part).
         if source == Source::Ram && start > 0 {
             if let Some((_, snap)) = &resume {
+                let numbering = keys::Numbering::of(&snap.id_events);
                 for b in &snap.bodies {
                     let key = match self.stored.get(&b.id) {
                         Some((ident, key)) if *ident == b.identity() => key.clone(),
-                        _ => keys::blob_key(&keys[start - 1], &b.id),
+                        _ => keys::blob_key(&keys[start - 1], &numbering, &b.id),
                     };
                     modified.insert(b.id.clone(), (b.identity(), key));
                 }
@@ -274,8 +304,8 @@ impl RebuildCache {
         let restored =
             (source == Source::Disk).then(|| resume.as_ref().map(|(at, snap)| (*at, snap.clone()))).flatten();
         // A clone shares the TShapes the build writes pcurves and tolerances into, so the build gets copies.
-        if let (Some(_), Some((_, snap))) = (&restored, resume.as_mut()) {
-            snap.bodies = snap.bodies.iter().map(builder::Body::detached).collect();
+        if let Some((_, snap)) = resume.as_mut() {
+            builder::Body::detach_shapes(&mut snap.bodies, watch)?;
         }
 
         let began = Instant::now();
@@ -290,6 +320,7 @@ impl RebuildCache {
                 watch,
                 keys: &keys,
                 modified,
+                numbering: keys::Numbering::default(),
                 acc_ms: 0.0,
                 budget_ms: self.budget_ms,
                 written: 0,
@@ -313,7 +344,11 @@ impl RebuildCache {
             self.stats = CacheStats { source, resumed_at: start, replayed, ..CacheStats::default() };
             return built;
         }
-        let r = built?;
+        // What a cancelled build got done is kept, the build in its place starts from there.
+        let done = if built.is_ok() { n } else { tap.replayed.last().map_or(start, |i| i + 1) };
+        if built.is_err() && tap.snaps.is_empty() {
+            return built;
+        }
 
         let mut old = std::mem::take(&mut self.ring);
         let mut ring: Vec<Option<Snapshot>> = if source == Source::Ram {
@@ -330,7 +365,7 @@ impl RebuildCache {
             ring.resize_with(i, || None);
             ring.push(Some(snap));
         }
-        ring.resize_with(n, || None);
+        ring.resize_with(done, || None);
         let sketches = tap.sketches.take();
         let sketches_rebuilt = sketches.as_ref().map_or(0, HashMap::len);
         if let Some((at, mut snap)) = restored {
@@ -349,7 +384,8 @@ impl RebuildCache {
 
         let mut written = 0;
         if let Some(mut p) = tap.persist.take() {
-            let slow = elapsed >= self.tip_after || p.acc_ms >= self.tip_after.as_secs_f64() * 1000.0;
+            let slow =
+                built.is_ok() && (elapsed >= self.tip_after || p.acc_ms >= self.tip_after.as_secs_f64() * 1000.0);
             if slow && p.last_saved != Some(n - 1) {
                 if let Some(Some(tip)) = ring.last() {
                     p.save(n - 1, tip);
@@ -361,7 +397,7 @@ impl RebuildCache {
             self.stored.clear();
         }
         let (replayed, slowest) = (tap.replayed, tap.slowest);
-        self.proj_quiet = r.projection_updates.is_empty();
+        self.proj_quiet = built.as_ref().is_ok_and(|r| r.projection_updates.is_empty());
         self.disk_from = match source {
             Source::Full => None,
             Source::Ram => self.disk_from.filter(|&d| d < start),
@@ -369,6 +405,7 @@ impl RebuildCache {
         };
         self.ring = ring;
         self.ring_keys = keys;
+        self.ring_keys.truncate(done);
         self.stats = CacheStats {
             source,
             resumed_at: start,
@@ -380,7 +417,64 @@ impl RebuildCache {
             sketches_rebuilt,
             ..CacheStats::default()
         };
-        Ok(r)
+        if watch.cancelled() {
+            return Err(Cancelled);
+        }
+        built
+    }
+
+    /// The refusal of feature `id` with its search done, None when it builds. Resumes from the nearest snapshot in
+    /// memory and keeps nothing.
+    pub fn refusal(
+        &mut self,
+        doc: &CadDocument,
+        raw: &Value,
+        watch: &dyn Watch,
+        id: &str,
+    ) -> Result<Option<FeatureError>, Cancelled> {
+        let mut raw = raw.clone();
+        let of = |f: &Value| f.get("id").and_then(Value::as_str) == Some(id);
+        let Some(list) = raw.get_mut("features").and_then(Value::as_array_mut) else { return Ok(None) };
+        let Some(at) = list.iter().position(of) else { return Ok(None) };
+        list.truncate(at + 1);
+        let Ok(cut) = CadDocument::from_value_lenient(&raw) else { return Ok(None) };
+        let keys = self.chain_keys(&raw);
+        let common = keys[..at].iter().zip(&self.ring_keys).take_while(|(a, b)| a == b).count();
+        let mut resume = self.ring[..common].iter().enumerate().rev().find_map(|(i, s)| {
+            let snap = s.as_ref().filter(|s| builder::ids_resumable(doc, s))?;
+            Some((i + 1, snap.clone()))
+        });
+        if let Some((_, snap)) = &mut resume {
+            builder::Body::detach_shapes(&mut snap.bodies, watch)?;
+        }
+        let r = builder::rebuild_from(&cut, &raw, &Searching(watch), resume, &mut builder::NoTap)?;
+        Ok(r.errors.into_iter().find(|e| e.feature_id.as_deref() == Some(id)))
+    }
+
+    /// Finishes the refusals a draft build left with their search owed, in `r` and in everything kept of it. A refused
+    /// blend leaves the bodies as they were, so nothing after it is built again.
+    pub fn settle(
+        &mut self,
+        doc: &CadDocument,
+        raw: &Value,
+        watch: &dyn Watch,
+        r: &mut Rebuild,
+    ) -> Result<(), Cancelled> {
+        let owed: Vec<FeatureError> = r.errors.iter().filter(|e| e.searching).cloned().collect();
+        for was in &owed {
+            let Some(id) = &was.feature_id else { continue };
+            let Some(found) = self.refusal(doc, raw, watch, id)? else { continue };
+            let kept = self.ring.iter_mut().flatten().map(|s| &mut s.errors);
+            for errors in kept.chain([&mut r.errors]) {
+                for e in errors.iter_mut().filter(|e| e.searching && e.feature_id == was.feature_id) {
+                    *e = found.clone();
+                }
+            }
+        }
+        if let (false, Some(store), Some(key)) = (owed.is_empty(), &self.store, self.ring_keys.last()) {
+            store.amend_errors(key, r.errors.iter().map(FeatureError::wire_full).collect());
+        }
+        Ok(())
     }
 
     /// The bodies a feature added after the document's last one starts from,
@@ -393,7 +487,9 @@ impl RebuildCache {
         if self.ring_keys.get(..keys.len()) != Some(&keys[..]) {
             return None;
         }
-        self.ring.get(last)?.as_ref().map(|s| s.bodies.clone())
+        let snap = self.ring.get(last)?.as_ref()?;
+        let doc = CadDocument::from_value_lenient(raw).ok()?;
+        builder::ids_resumable(&doc, snap).then(|| snap.bodies.clone())
     }
 
     /// The viewport payloads of a rebuild's bodies, reusing what either tier holds.

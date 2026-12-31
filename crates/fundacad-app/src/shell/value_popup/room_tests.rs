@@ -1,4 +1,6 @@
-use super::{follow, place, Card, Foot, Room, Spot};
+use gpui::{px, Bounds};
+
+use super::{fit, follow, over, place, set_box, set_rail_left, set_size, Card, Foot, Room, Side, Spot};
 
 const M: f32 = 12.;
 
@@ -142,4 +144,36 @@ fn a_dragged_chip_steps_to_another_side_of_the_cursor_off_the_inspect_card_and_t
 fn a_dragged_chip_with_no_clear_side_keeps_right_of_and_below_the_cursor() {
     let everywhere = (f32::NEG_INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::INFINITY);
     assert_eq!(follow((400., 300.), (220., 34.), VIEW, 16., &[everywhere]), (416., 316.));
+}
+
+#[test]
+fn a_popup_goes_over_the_buttons_and_the_sheet_under_it() {
+    let at = |x: f32, y: f32, w: f32, h: f32| Bounds::new(gpui::point(px(x), px(y)), gpui::size(px(w), px(h)));
+    let (buttons, sheet) = (at(216., 770., 188., 52.), at(8., 420., 396., 340.));
+    let spot = Spot { x: 118., y: 740., cap: None };
+    assert_eq!(over(spot, (222., 50.), 863., &[], 12.), 740., "nothing below, it stays");
+    assert_eq!(over(spot, (222., 50.), 780., &[], 12.), 730., "the keyboard's edge");
+    assert_eq!(over(spot, (222., 50.), 863., &[sheet, buttons], 12.), 358.);
+    assert_eq!(over(spot, (90., 50.), 863., &[buttons], 12.), 740., "beside the buttons");
+    assert_eq!(over(Spot { y: 300., ..spot }, (222., 50.), 863., &[sheet], 12.), 300.);
+    let high = at(0., 40., 412., 200.);
+    assert_eq!(over(Spot { y: 90., ..spot }, (222., 50.), 863., &[high], 12.), 252., "under a sheet at the top");
+}
+
+#[test]
+fn a_popup_made_larger_keeps_off_the_help_at_the_bottom() {
+    let help = Bounds::new(gpui::point(px(488.), px(892.)), gpui::size(px(720.), px(60.)));
+    set_box("pill", Side::Middle, Some(help));
+    set_rail_left(1232.);
+    let top = |scale: u32| {
+        crate::shell::layout::set_scale(crate::shell::layout::Area::Values, scale);
+        let at = gpui::point(px(1400.), px(1100.));
+        let h = 36. * scale as f32 / 100.;
+        set_size(322., h, false);
+        (fit(at, Some((1400., 113., 276.)), 1000., M).0.y.as_f32(), h)
+    };
+    assert_eq!(top(100).0, 1100., "as before, the window holds it");
+    let (y, h) = top(150);
+    assert_eq!(y + h, 892. - M);
+    crate::shell::layout::set_scale(crate::shell::layout::Area::Values, 100);
 }

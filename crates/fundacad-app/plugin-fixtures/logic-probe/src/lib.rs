@@ -57,6 +57,66 @@ fn run(c: &str) {
             }
             _ => says(host::menu_register(arg, "probe.menu"), |_| String::new()),
         },
+        "outline" => says(host::body_outline(arg), |id| id.to_string()),
+        "keeps" => says(host::doc_data_get(), |d| d.unwrap_or_else(|| "none".into())),
+        "keep" => {
+            let big = format!("\"{}\"", "x".repeat(1 << 20));
+            let value = match arg {
+                "drop" => None,
+                "big" => Some(big.as_str()),
+                _ => Some(arg),
+            };
+            says(host::doc_data_set(value, "probe.keep"), |_| String::new())
+        }
+        "sheet" => says(host::sheet_open(arg), |_| String::new()),
+        "sheet-close" => {
+            host::sheet_close(arg);
+            "closed".into()
+        }
+        "save" => says(host::file_save(arg, b"page"), |id| id.to_string()),
+        "http" | "http-key" | "http-host" => {
+            let header = match verb {
+                "http-key" => ("Authorization", "Bearer {secret:token}"),
+                "http-host" => ("Host", "other.example.com"),
+                _ => ("X-Probe", "1"),
+            };
+            says(
+                host::http_send(&host::HttpRequest {
+                    method: "GET".into(),
+                    url: arg.into(),
+                    headers: vec![(header.0.into(), header.1.into())],
+                    body: Vec::new(),
+                    timeout_ms: 5000,
+                }),
+                |id| id.to_string(),
+            )
+        }
+        "bytes" => match host::reply_bytes(arg.parse().unwrap_or(0)) {
+            Some(b) => format!("bytes:{}", String::from_utf8_lossy(&b)),
+            None => "bytes none".into(),
+        },
+        "cancel" => {
+            host::job_cancel(arg.parse().unwrap_or(0));
+            return;
+        }
+        "key" => says(host::secret_ask("token", "probe.key", arg), |id| id.to_string()),
+        "key-has" => host::secret_has("token").to_string(),
+        "key-forget" => says(host::secret_forget("token"), |_| String::new()),
+        "programs" => says(host::program_list(), |id| id.to_string()),
+        "program-pick" => says(host::program_pick(), |id| id.to_string()),
+        "start" => {
+            let mut parts = arg.split('|');
+            let id = parts.next().unwrap_or_default();
+            let args: Vec<host::ProgramArg> = parts
+                .map(|p| match p.strip_prefix('@') {
+                    Some(file) => host::ProgramArg::File(file.into()),
+                    None => host::ProgramArg::Text(p.into()),
+                })
+                .collect();
+            says(host::program_start(id, &args, true), |id| id.to_string())
+        }
+        "info" => says(host::doc_info(), |s| s),
+        "export" => says(host::doc_export(arg), |id| id.to_string()),
         "mover" => says(host::mover_register(), |_| String::new()),
         "view" => says(host::view_register(arg, arg == "hovers"), |_| String::new()),
         "overlay" => says(host::view_overlay(arg), |_| String::new()),

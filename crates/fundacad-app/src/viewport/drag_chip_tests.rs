@@ -78,6 +78,14 @@ fn the_chip_names_what_the_drag_did_each_way() {
 }
 
 #[test]
+fn the_chip_counts_in_the_unit_picked() {
+    crate::settings::write("unit", &"cm");
+    let c = chip(18.0);
+    let edited = c.text(&c.before.clone());
+    assert!(edited.contains("1 to 1.8 cm"), "{edited}");
+}
+
+#[test]
 fn the_chip_pins_what_the_drag_edited() {
     let c = chip(18.0);
     let mut now = c.before.clone();

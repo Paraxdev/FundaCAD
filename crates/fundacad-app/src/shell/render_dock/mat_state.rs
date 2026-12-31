@@ -68,20 +68,23 @@ thread_local! {
     static DRAG: Cell<Option<f32>> = const { Cell::new(None) };
 }
 
-/// Runs before the tab is drawn. Another material than last time starts its fields at their top.
-pub(super) fn ensure(edited: Option<&str>, window: &Window, cx: &mut App) {
-    WINDOW_H.set(window.viewport_size().height.into());
+/// Runs before the tab is drawn. Another material than last time starts its fields at their top. True when there were
+/// no fields before, so the library gives up room to them now.
+pub(super) fn ensure(edited: Option<&str>, window: &Window, cx: &mut App) -> bool {
+    WINDOW_H.set(crate::shell::layout::window_h(window).into());
     if !cx.has_global::<Kept>() {
         let kept = crate::settings::get::<Kept>(cx, SETTING).unwrap_or_default();
         cx.set_global(kept);
         cx.set_global(Fields { scroll: ScrollHandle::new(), of: None, held: HashSet::new() });
     }
     let fields = cx.global_mut::<Fields>();
+    let came = fields.of.is_none() && edited.is_some();
     if fields.of.as_deref() != edited {
         fields.scroll.set_offset(Point::default());
         fields.of = edited.map(str::to_string);
         fields.held.clear();
     }
+    came
 }
 
 /// Whether a section shows its rows: as it was left by hand, else while it does something.

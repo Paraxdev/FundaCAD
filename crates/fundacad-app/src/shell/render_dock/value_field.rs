@@ -162,7 +162,12 @@ pub fn key(ks: &Keystroke, cx: &mut App) -> bool {
         "backspace" => edit_entry(cx, Entry::back),
         _ => {
             if let Some(c) = ks.key_char.clone().filter(|c| !m.alt && c.chars().all(|c| !c.is_control())) {
-                edit_entry(cx, |e| e.put(&c));
+                edit_entry(cx, |e| {
+                    if crate::shell::numpad::replacing() {
+                        e.fresh = true;
+                    }
+                    e.put(&c)
+                });
             }
         }
     }
@@ -201,27 +206,38 @@ pub fn field(t: &Theme, z: f32, id: &str, shown: String, (w, h): (f32, f32), cx:
     let l = look(t, false, typing.is_some());
     let wash = match typing {
         Some(_) => Wash::default(),
-        None => Wash { edge: Some(look(t, true, false).edge), ..Wash::default() },
+        None => Wash::bg(look(t, true, false).bg),
     };
-    let el = hover_wash(SharedString::from(format!("{id}-wash")), div().id(SharedString::from(id.to_string())), wash)
-        .flex_none()
-        .w(px(w * z))
-        .h(px(h * z))
-        .px(px(S_2 * z / 2.0))
-        .flex()
-        .items_center()
-        .justify_end()
-        .overflow_hidden()
-        .whitespace_nowrap()
-        .cursor_text()
-        .bg(l.bg)
-        .text_color(l.fg)
-        .text_size(px((l.text * z).max(5.0)))
-        .rounded(px(l.radius * z))
-        .squircle()
-        .border(px(l.edge_w))
-        .border_color(l.edge)
-        .shadow(l.shadow.clone());
+    let el = hover_wash(
+        SharedString::from(format!("{id}-wash")),
+        div().id(SharedString::from(id.to_string())).capture_any_mouse_down({
+            let value = shown.clone();
+            move |ev, w, cx| {
+                if ev.button == MouseButton::Left {
+                    crate::shell::numpad::keyed(&value, "", ev.position, w, cx)
+                }
+            }
+        }),
+        wash,
+    )
+    .flex_none()
+    .w(px(w * z))
+    .h(px(h * z))
+    .px(px(S_2 * z / 2.0))
+    .flex()
+    .items_center()
+    .justify_end()
+    .overflow_hidden()
+    .whitespace_nowrap()
+    .cursor_text()
+    .bg(l.bg)
+    .text_color(l.fg)
+    .text_size(px((l.text * z).max(5.0)))
+    .rounded(px(l.radius * z))
+    .squircle()
+    .border(px(l.edge_w))
+    .border_color(l.edge)
+    .shadow(l.shadow.clone());
     match typing {
         Some(e) => {
             let text = div()

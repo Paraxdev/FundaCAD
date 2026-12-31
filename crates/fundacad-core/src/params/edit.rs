@@ -36,6 +36,8 @@ pub const NON_NUM_STRING_FIELDS: &[&str] = &[
     "ground",
     "drive",
     "mode",
+    "spread",
+    "orientation",
 ];
 
 /// Names a JavaScript object already carries, refused so a document still opens in the web app.

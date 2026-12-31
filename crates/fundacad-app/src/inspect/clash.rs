@@ -92,7 +92,7 @@ pub fn summary(r: &Report) -> String {
 pub fn footer(r: &Report, gap: Option<f64>) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(g) = gap.filter(|_| !r.rows.iter().any(|c| c.close)) {
-        out.push(tr!("interference.noneCloser", amount = crate::inspect::spell(g)));
+        out.push(tr!("interference.noneCloser", amount = crate::prefs::units::current().spell_length(g)));
     }
     out.push(t(if r.rows.is_empty() { "interference.hintClose" } else { "inspect.clash.hintRows" }));
     out

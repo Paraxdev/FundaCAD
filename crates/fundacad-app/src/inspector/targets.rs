@@ -5,6 +5,8 @@ use serde_json::{Map, Value};
 
 use super::options::field_applies;
 use crate::i18n::{t, tr};
+use crate::selection::PickKind;
+use crate::tools::cutters::{self, CUTTERS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TargetKind {
@@ -55,7 +57,7 @@ const FACES: TargetField = row("faces", "selectionTarget.faces", TargetKind::Fac
 /// `FEATURE_TARGETS`: declaration order is row order, what is kept before what is consumed.
 fn targets_of(ty: &str) -> &'static [TargetField] {
     match ty {
-        "fillet" | "chamfer" => const { &[EDGES] },
+        "fillet" | "chamfer" | "fillSurface" => const { &[EDGES] },
         "press-pull" => {
             const {
                 &[
@@ -65,6 +67,7 @@ fn targets_of(ty: &str) -> &'static [TargetField] {
                 ]
             }
         }
+        "emboss" => const { &[TargetField { also_reads: Some("region"), ..PROFILE }, ONE_FACE] },
         "deleteFace" | "hole" | "textOnFace" | "thread" => const { &[ONE_FACE] },
         // An empty set is a sealed hollow, a legitimate and quite different part.
         "shell" => {
@@ -83,9 +86,18 @@ fn targets_of(ty: &str) -> &'static [TargetField] {
         "move" | "duplicate" | "mirror" | "patternRect" | "patternLinear" | "patternCircular" => {
             const { &[BODIES_OR_ACTIVE] }
         }
+        "patternPath" => const { &[BODIES_OR_ACTIVE, empty(EDGES, "selectionTarget.empty.none")] },
         "removeBody" => const { &[BODIES] },
         "mechanism" => const { &[row("ground", "selectionTarget.ground", TargetKind::Body)] },
-        "split" | "separate" => const { &[SPLIT_BODIES] },
+        "split" => {
+            const {
+                &[
+                    SPLIT_BODIES,
+                    empty(row("cutters", "selectionTarget.cutters", TargetKind::Face), "selectionTarget.empty.none"),
+                ]
+            }
+        }
+        "separate" => const { &[SPLIT_BODIES] },
         "extrude" => {
             const {
                 &[
@@ -107,6 +119,7 @@ fn targets_of(ty: &str) -> &'static [TargetField] {
             }
         }
         "sweep" | "loft" => const { &[ACTS_ON] },
+        "pipe" => const { &[empty(EDGES, "selectionTarget.empty.none"), ACTS_ON] },
         "rib" => {
             const { &[empty(row("body", "selectionTarget.actsOn", TargetKind::Body), "selectionTarget.empty.reachedBody")] }
         }
@@ -147,6 +160,12 @@ pub fn read_target<'a>(f: &'a Map<String, Value>, t: &TargetField) -> Vec<&'a Va
 pub fn describe(field: &TargetField, entries: &[&Value]) -> String {
     if entries.is_empty() {
         return t(field.when_empty.unwrap_or("selectionTarget.empty.nothing"));
+    }
+    if field.field == CUTTERS.field {
+        let count = |k: PickKind| entries.iter().filter(|e| cutters::kind(e) == Some(k)).count();
+        let kinds = [PickKind::Body, PickKind::Face, PickKind::Plane, PickKind::Sketch];
+        let parts: Vec<_> = kinds.into_iter().map(|k| (k, count(k))).filter(|(_, n)| *n > 0).collect();
+        return parts.into_iter().map(|(k, n)| k.words(n)).collect::<Vec<_>>().join(", ");
     }
     let mut spans: Vec<(String, usize)> = Vec::new();
     let mut picks = 0;

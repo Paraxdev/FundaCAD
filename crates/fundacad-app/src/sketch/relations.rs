@@ -2,13 +2,13 @@
 //! order it was added, then the joins the geometry implies. Endpoints at one position compile to one solver point, a
 //! real join with no record, so it is listed but cannot be deleted.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use fundacad_sketch::geom::coinc_key;
 use fundacad_sketch::Entity;
 use serde_json::Value;
 
-use super::dims::shape_name;
+use super::dims::Names;
 use crate::i18n::{t, tr};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,18 +87,6 @@ pub(super) fn face(kind: &str) -> (&'static str, &'static str, &'static [&'stati
     }
 }
 
-/// "Line 2", or "Rectangle 1 edge 3" for a rectangle edge operand, None for an id nothing answers to.
-pub fn label(entities: &[Value], id: &str) -> Option<String> {
-    if let Some((base, k)) = id.split_once('~') {
-        let name = label(entities, base)?;
-        return Some(match k.parse::<usize>() {
-            Ok(k) => tr!("sketch.name.edge", name = name, n = k + 1),
-            Err(_) => name,
-        });
-    }
-    entities.iter().any(|e| e.get("id").and_then(Value::as_str) == Some(id)).then(|| shape_name(entities, id))
-}
-
 fn and(labels: Vec<String>) -> String {
     labels.join(&format!(" {} ", t("sketch.relations.and")))
 }
@@ -108,14 +96,22 @@ fn number(v: f64) -> String {
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-/// `fmtDim`: degrees for an angle, millimetres else, a reference dimension in brackets.
+/// `fmtDim`: degrees for an angle, the chosen unit else, a reference dimension in brackets.
 fn value(v: f64, angle: bool, driven: bool) -> String {
-    let s = if angle { format!("{}°", number(v)) } else { format!("{} mm", number(v)) };
+    let unit = crate::prefs::units::current();
+    let s = if angle { format!("{}°", number(v)) } else { format!("{} {}", number(unit.length(v)), unit.id()) };
     if driven {
         format!("({s})")
     } else {
         s
     }
+}
+
+/// The shapes a constraint acts on, a rectangle's edge by its rectangle.
+pub fn operands(c: &Value) -> Vec<String> {
+    let (_, _, fields) = face(c.get("type").and_then(Value::as_str).unwrap_or_default());
+    let ids = fields.iter().filter_map(|f| c.get(*f).and_then(Value::as_str));
+    ids.map(|o| o.split('~').next().unwrap_or(o).to_string()).collect()
 }
 
 pub fn constraint_rows(
@@ -124,6 +120,7 @@ pub fn constraint_rows(
     conflicts: &HashSet<usize>,
     over: &HashSet<usize>,
 ) -> Vec<Row> {
+    let names = Names::of(entities);
     constraints
         .iter()
         .enumerate()
@@ -137,9 +134,9 @@ pub fn constraint_rows(
                 index: Some(i),
                 icon,
                 name: if key.is_empty() { kind.to_string() } else { t(key) },
-                detail: and(operands.iter().filter_map(|o| label(entities, o)).collect()),
+                detail: and(operands.iter().filter_map(|o| names.label(o)).collect()),
                 value: c.get("value").and_then(Value::as_f64).map(|v| value(v, kind == "angle", driven)),
-                entities: operands.iter().map(|o| o.split('~').next().unwrap_or(o).to_string()).collect(),
+                entities: self::operands(c),
                 state,
                 soft: super::solve::is_soft(c),
             }
@@ -147,30 +144,31 @@ pub fn constraint_rows(
         .collect()
 }
 
+/// Each shape with the shapes recorded coincidents tie it to.
+fn ties(recorded: &[Value]) -> HashMap<&str, Vec<&str>> {
+    let mut out: HashMap<&str, Vec<&str>> = HashMap::new();
+    for c in recorded.iter().filter(|c| c.get("type").and_then(Value::as_str) == Some("coincident")) {
+        if let (Some(a), Some(b)) = (c.get("e1").and_then(Value::as_str), c.get("e2").and_then(Value::as_str)) {
+            out.entry(a).or_default().push(b);
+            out.entry(b).or_default().push(a);
+        }
+    }
+    out
+}
+
 /// Whether recorded coincidents between these ids already tie all of them together.
-fn joined_by_records(ids: &[String], recorded: &[Value]) -> bool {
-    let mut reached: HashSet<&str> = ids.first().map(|s| s.as_str()).into_iter().collect();
-    let mut grew = true;
-    while grew {
-        grew = false;
-        for c in recorded {
-            if c.get("type").and_then(Value::as_str) != Some("coincident") {
-                continue;
-            }
-            let (Some(a), Some(b)) = (c.get("e1").and_then(Value::as_str), c.get("e2").and_then(Value::as_str)) else {
-                continue;
-            };
-            if !ids.iter().any(|i| i == a) || !ids.iter().any(|i| i == b) {
-                continue;
-            }
-            if reached.contains(a) != reached.contains(b) {
-                reached.insert(a);
-                reached.insert(b);
-                grew = true;
+fn joined_by_records(ids: &[String], ties: &HashMap<&str, Vec<&str>>) -> bool {
+    let mut reached: Vec<&str> = ids.first().map(String::as_str).into_iter().collect();
+    let mut next = 0;
+    while let Some(id) = reached.get(next).copied() {
+        next += 1;
+        for to in ties.get(id).into_iter().flatten() {
+            if ids.iter().any(|i| i == to) && !reached.contains(to) {
+                reached.push(to);
             }
         }
     }
-    ids.iter().all(|i| reached.contains(i.as_str()))
+    ids.iter().all(|i| reached.contains(&i.as_str()))
 }
 
 /// Endpoints that compile to one solver point, keyed as the solver merges them. A lone endpoint is not a join.
@@ -180,13 +178,16 @@ pub fn implied_joins(
     construction: &dyn Fn(&str) -> bool,
     recorded: &[Value],
 ) -> Vec<Row> {
-    let mut at: Vec<((i64, i64), Vec<String>)> = Vec::new();
+    let (names, ties) = (Names::of(entities), ties(recorded));
+    let mut at: Vec<Vec<String>> = Vec::new();
+    let mut slots: HashMap<(i64, i64), usize> = HashMap::new();
     let mut add = |x: f64, y: f64, id: &str| {
-        let k = coinc_key(x, y);
-        match at.iter_mut().find(|(key, _)| *key == k) {
-            Some((_, list)) if !list.iter().any(|i| i == id) => list.push(id.to_string()),
-            Some(_) => {}
-            None => at.push((k, vec![id.to_string()])),
+        let i = *slots.entry(coinc_key(x, y)).or_insert_with(|| {
+            at.push(Vec::new());
+            at.len() - 1
+        });
+        if !at[i].iter().any(|i| i == id) {
+            at[i].push(id.to_string());
         }
     };
     for e in solved {
@@ -213,12 +214,12 @@ pub fn implied_joins(
         }
     }
     at.into_iter()
-        .filter(|(_, ids)| ids.len() >= 2 && !joined_by_records(ids, recorded))
-        .map(|(_, ids)| Row {
+        .filter(|ids| ids.len() >= 2 && !joined_by_records(ids, &ties))
+        .map(|ids| Row {
             index: None,
             icon: "coincident",
             name: t("sketch.constraint.coincident"),
-            detail: and(ids.iter().filter_map(|i| label(entities, i)).collect()),
+            detail: and(ids.iter().filter_map(|i| names.label(i)).collect()),
             value: None,
             entities: ids,
             state: None,

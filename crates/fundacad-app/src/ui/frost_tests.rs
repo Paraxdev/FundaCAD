@@ -4,7 +4,10 @@
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
-use gpui::{div, Context, ElementId, IntoElement, ParentElement as _, Render, Styled as _, TestAppContext, Window};
+use gpui::{
+    div, px, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, TestAppContext, Window,
+};
 
 use super::{take_frosts, tile};
 use crate::motion::glass_in_after;
@@ -64,4 +67,27 @@ fn an_interrupted_flyout_leaves_no_blur_and_a_reopened_one_settles_fully_open() 
     frame(cx);
     cx.executor().advance_clock(T_STAGGER * TILES as u32 + T_MED + Duration::from_millis(50));
     assert_eq!(frame(cx), vec![1.; TILES], "a reopened flyout settles fully open");
+}
+
+struct Cut;
+
+impl Render for Cut {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = crate::theme::state(cx).theme().clone();
+        let card = || div().flex_none().relative().h(px(80.)).child(super::frost(4., 0.));
+        let list = div().id("list").w(px(60.)).h(px(100.)).flex().flex_col().overflow_y_scroll();
+        div().size_full().bg(t.bg).child(list.children([card(), card(), card()]))
+    }
+}
+
+#[test]
+fn a_card_its_list_cuts_off_is_blurred_only_where_it_shows() {
+    let mut app = TestAppContext::single();
+    app.update(|cx| crate::theme::init(crate::theme::Settings::default(), vec![], cx));
+    let (_, cx) = app.add_window_view(|_, _| Cut);
+    take_frosts();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let seen: Vec<_> = take_frosts().iter().map(|f| (f.bounds.top().as_f32(), f.bounds.size.height.as_f32())).collect();
+    assert_eq!(seen, [(0., 80.), (80., 20.)]);
 }

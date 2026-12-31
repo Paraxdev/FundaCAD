@@ -9,6 +9,7 @@ mod export_view;
 mod import;
 pub(super) mod logic;
 mod picker;
+mod zipped;
 
 #[cfg(test)]
 mod busy_tests;
@@ -19,6 +20,8 @@ mod dialog_tests;
 mod dropped_tests;
 #[cfg(test)]
 mod export_view_tests;
+#[cfg(test)]
+mod import_tests;
 #[cfg(test)]
 mod logic_tests;
 #[cfg(test)]
@@ -68,7 +71,7 @@ impl TransferPrefs {
         }
     }
 
-    fn load() -> Self {
+    pub fn load() -> Self {
         let export: Option<String> = settings::read(EXPORT_KEY);
         let unit: Option<String> = settings::read(IMPORT_UNIT_KEY);
         Self::from_stored(export.as_deref(), settings::read(EXPORT_DIR_KEY), unit.as_deref())
@@ -246,7 +249,7 @@ impl Shell {
     fn close_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(Modal::Busy { client, cancelling, stop, .. }) = &mut self.transfer.modal {
             stop.set();
-            client.cancel_requests();
+            client.of(stop.1).cancel();
             *cancelling = true;
         } else {
             self.transfer.modal = None;
@@ -325,7 +328,7 @@ impl Shell {
 }
 
 /// FundaCAD 1's .busy-bar: a 3px pill on the line colour, filled with the accent up to `pct`.
-pub(super) fn busy_bar(t: &Theme, pct: u8) -> Div {
+pub(crate) fn busy_bar(t: &Theme, pct: u8) -> Div {
     let fill = div().h_full().rounded_full().bg(t.accent).w(relative(f32::from(pct.min(100)) / 100.0));
     div().w_full().h(px(3.0)).rounded_full().overflow_hidden().bg(t.line).child(fill)
 }

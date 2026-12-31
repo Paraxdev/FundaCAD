@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::Shell;
+use super::{tool_float, Shell};
 use crate::commands::{register, Group};
 use crate::i18n::{self, tr, Label};
 use crate::inspector as model;
@@ -19,8 +19,8 @@ use crate::overlay::{self, Toast};
 use crate::selection::{Filter, Pick, PickKind, Selection};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::tools::{self, Target};
-use crate::ui::{chip, text};
-use crate::viewport::{GizmoGrab, MechanismMade, PointsPicked, Viewport};
+use crate::ui::{chip, compact, text};
+use crate::viewport::{FreeformMade, GizmoGrab, MechanismMade, PointsPicked, Viewport};
 
 pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx: &mut App) {
     for tool in tools::TOOLS.iter().filter(|t| !tools::HELD.contains(&t.id)) {
@@ -43,12 +43,20 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
     let steps = shell.clone();
     cx.intercept_keystrokes(move |e, window, cx| {
         let k = &e.keystroke;
+        if super::panel_keys::key_kept() {
+            return cx.stop_propagation();
+        }
         if steps.update(cx, |s, cx| s.step_take_key(k, e.is_held, window, cx)).unwrap_or(false) {
             return cx.stop_propagation();
         }
         let m = k.modifiers;
         // Shift = types + on most layouts.
         let key = if m.shift && (k.key == "=" || k.key_char.as_deref() == Some("+")) { "+" } else { k.key.as_str() };
+        if m.secondary(cx) && k.key == "a" && !typed_elsewhere(&window.context_stack()) {
+            if v.update(cx, |v, cx| v.freeform_pick_all(cx)) {
+                return cx.stop_propagation();
+            }
+        }
         let held = m.control || m.alt || m.platform || m.function || (m.shift && key != "+");
         let typing = typed_elsewhere(&window.context_stack());
         let taken = !held && !typing && v.update(cx, |v, cx| tool_key(v, key, cx));
@@ -64,6 +72,11 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
     .detach();
     cx.subscribe(viewport, |v, done: &PointsPicked, cx| points_picked(&v, done, cx)).detach();
     cx.subscribe(viewport, |v, made: &MechanismMade, cx| {
+        COMMITTING.set(Some(made.0.clone()));
+        v.update(cx, |_, cx| cx.notify());
+    })
+    .detach();
+    cx.subscribe(viewport, |v, made: &FreeformMade, cx| {
         COMMITTING.set(Some(made.0.clone()));
         v.update(cx, |_, cx| cx.notify());
     })
@@ -101,9 +114,16 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
     });
 }
 
-/// A field being typed in, or Home, a dialog, menu or palette on top, keeps its keys from the running tool.
+/// Whether keys are kept from the running tool and the boxes on the model: `typing`, or a page covers the model.
 pub(super) fn typed_elsewhere(stack: &[KeyContext]) -> bool {
-    stack.iter().any(|c| ["Input", crate::commands::MODAL, crate::home::CONTEXT].iter().any(|k| c.contains(k)))
+    typing(stack) || stack.iter().any(|c| c.contains(crate::commands::COVERED))
+}
+
+/// A field or the number pad is typed in, or Home, a dialog, menu or palette is on top.
+pub(super) fn typing(stack: &[KeyContext]) -> bool {
+    super::numpad::editing_draft()
+        || super::panel_keys::key_kept()
+        || stack.iter().any(|c| ["Input", crate::commands::MODAL, crate::home::CONTEXT].iter().any(|k| c.contains(k)))
 }
 
 /// A key the running tool answers, kept from the key table: [ ] - + and up and down for a pattern's count, X for a
@@ -114,6 +134,9 @@ pub(super) fn tool_key(v: &mut Viewport, key: &str, cx: &mut Context<Viewport>) 
     }
     if v.mechanism_picking() {
         return v.mechanism_key(key, cx);
+    }
+    if v.freeform_step().is_some() {
+        return v.freeform_key(key, cx);
     }
     let Some(id) = v.running().map(|r| r.feature.clone()) else { return false };
     let Some(f) = v.doc().and_then(|d| tools::feature(d, &id)).cloned() else { return false };
@@ -249,7 +272,7 @@ fn begin_with(
     let Some(doc) = v.doc() else { return toast(cx, i18n::t("tool.openDocumentFirst")) };
     let boolean = tool.id.starts_with("boolean-");
     let joins = matches!(tool.id, "joint" | "mechanism");
-    if joins && v.body_count() == 0 {
+    if (joins || tool.id == "emboss") && v.body_count() == 0 {
         return toast(cx, i18n::t("tool.needBody"));
     }
     if (boolean || joins) && v.body_count() < 2 {
@@ -261,11 +284,20 @@ fn begin_with(
         }
         return;
     }
+    if tool.id == "freeform" {
+        if let Err(why) = viewport.update(cx, |v, cx| v.start_freeform(cx)) {
+            toast(cx, why);
+        }
+        return;
+    }
     if let Some(why) = tools::whole::refusal(tool.id, v.body_count()) {
         return toast(cx, i18n::t(why));
     }
     let at_once = at_once || tools::whole::adds_at_once(tool.id);
-    let sel = plane_picks(tool.id, v.selection(), |p| v.flat_face(p));
+    let mut sel = plane_picks(tool.id, v.selection(), |p| v.flat_face(p));
+    if tool.id == "thicken" {
+        sel.picks = v.whole_faces(&sel.picks);
+    }
     if let Some(need) = ready.is_none().then(|| tools::points_needed(tool.id, &sel)).flatten() {
         if let Err(why) = viewport.update(cx, |v, cx| v.start_point_pick(tool.id, need, cx)) {
             toast(cx, why);
@@ -285,14 +317,26 @@ fn begin_with(
         let round = sel.of(PickKind::Face).first().and_then(|p| v.round_face(p));
         tools::thread::seat_or_drop(&mut start.feature, round.as_ref());
     }
-    let mut shown = doc.clone();
-    let _ = tools::insert(&mut shown, start.feature.clone());
-    let label = tr!("step.label.add", step = crate::timeline::labels::name_of(&shown, &id));
+    let sketches = tools::sketch_move::ids(&start.feature);
+    if tool.id == "move" && v.body_count() == 0 && sketches.is_empty() {
+        return toast(cx, i18n::t("tool.move.needBodyOrSketch"));
+    }
+    let alone = tools::sketch_move::alone(&start.feature);
+    let label = match sketches.as_slice() {
+        [one] if alone => tr!("step.label.move", step = crate::timeline::labels::name_of(doc, one)),
+        many if alone => tr!("step.label.moveMany", n = many.len()),
+        _ => {
+            let mut shown = doc.clone();
+            let _ = tools::insert(&mut shown, start.feature.clone());
+            tr!("step.label.add", step = crate::timeline::labels::name_of(&shown, &id))
+        }
+    };
     let feature = start.feature.clone();
     let pushes = feature["type"] == "press-pull";
     let offered = tools::offer(tool.id, &sel);
     let begun = viewport.update(cx, |v, cx| {
         let need = start.need.clone();
+        let step = id.clone();
         v.begin_tool(
             i18n::t(tools::treatment::title(tool.id).unwrap_or(tool.label)),
             label,
@@ -300,7 +344,12 @@ fn begin_with(
             need,
             move |d| {
                 before.iter().try_for_each(|b| tools::insert(d, b.clone()))?;
-                tools::insert(d, feature.clone())
+                tools::insert(d, feature.clone())?;
+                // The engine would move the active body for a move that names none.
+                match alone {
+                    true => crate::timeline::ops::set_suppressed(d, std::slice::from_ref(&step), true),
+                    false => Ok(()),
+                }
             },
             cx,
         )?;
@@ -313,6 +362,9 @@ fn begin_with(
         match start.arm() {
             // A boolean with its bodies picked is done at once, as in FundaCAD 1.
             _ if done_at_once(boolean, at_once, &start) => v.finish(true, cx),
+            // A preselection may be part of a loop. Keep the existing picks editable until Apply.
+            None if tools::along::unset(&start.feature) => v.set_arm(Some(tools::along::ALONG), cx),
+            None if tool.id == "fill-surface" => v.set_arm(Some(tools::build::EDGES), cx),
             None => match offered {
                 Some(t) => v.offer_arm(t, cx),
                 None => v.set_arm(None, cx),
@@ -367,18 +419,18 @@ impl Shell {
     pub(super) fn select_committed(&mut self, cx: &App) {
         let Some(id) = COMMITTING.with_borrow(Clone::clone) else { return };
         let v = self.viewport.read(cx);
-        if v.running().is_some_and(|r| r.feature == id) {
+        if v.running().is_some_and(|r| r.feature == id) || v.freeform_step() == Some(id.as_str()) {
             return;
         }
         COMMITTING.set(None);
         if v.doc().is_some_and(|d| tools::feature(d, &id).is_some()) {
-            self.timeline.rows = crate::timeline::rows::Rows { keys: vec![id.clone()], anchor: Some(id.clone()) };
-            self.timeline.reveal.set(Some(id));
+            self.pick_opened(id, cx);
         }
     }
 
     pub(super) fn tool_feature(&self, cx: &App) -> Option<String> {
-        self.viewport.read(cx).running().map(|s| s.feature.clone())
+        let v = self.viewport.read(cx);
+        v.running().map(|s| s.feature.clone()).or_else(|| v.freeform_step().map(str::to_string))
     }
 
     /// A click on a Target row: arms it in the running tool, or starts picking it again for the feature.
@@ -404,9 +456,26 @@ impl Shell {
         });
     }
 
+    /// A row clicked while a sketch waits for its plane, true when it took the click. The second click of a double
+    /// click goes with the first, which started the sketch.
+    pub(super) fn sketch_takes(&mut self, pick: Option<&Pick>, clicks: usize, cx: &mut Context<Self>) -> bool {
+        if clicks >= 2 && std::mem::take(&mut self.sketch_from_row) {
+            return true;
+        }
+        let took = self.viewport.update(cx, |v, cx| v.sketch_take_row(pick, cx));
+        self.sketch_from_row = took && !self.viewport.read(cx).picking_plane();
+        if self.sketch_from_row {
+            self.view_pressed(cx);
+        }
+        took
+    }
+
     /// The items browser's bodies, sketches and planes as the view's selection.
     pub(super) fn picks_from_items(&mut self, cx: &mut Context<Self>) {
         let Some(doc) = self.source.as_ref() else { return };
+        if self.viewport.read(cx).freeform_step().is_some() {
+            return;
+        }
         let picks = item_picks(doc, &self.items.selection.keys);
         if self.viewport.update(cx, |v, cx| v.section_take_row(picks.last(), cx)) {
             return;
@@ -461,18 +530,22 @@ impl Shell {
         if let Some(m) = v.mechanism_view() {
             return Some(self.mechanism_panel(t, m, cx));
         }
+        if let Some(f) = v.freeform_view() {
+            return Some(self.freeform_panel(t, f, window, cx));
+        }
         if let Some(m) = v.blend_members() {
-            return (!m.resolved.is_empty()).then(|| self.blend_panel(t, m, cx));
+            let rows = self.beside_popup(cx).filter(|_| tool_float::shown() && !m.resolved.is_empty())?;
+            return Some(self.blend_panel(t, m, &rows, window, cx));
         }
         let s = v.running()?;
-        // FundaCAD 1 runs these as a gesture with the value popup at the model, no docked card.
-        if v.doc().and_then(|d| tools::feature(d, &s.feature)).and_then(super::value_popup::popup_type).is_some() {
-            return None;
-        }
+        let popup = self.runs_a_popup(cx);
+        let beside = if popup { Some(self.beside_popup(cx).filter(|_| tool_float::shown())?) } else { None };
+        let folded = tool_float::folded();
         let (title, feature, arm) = (s.title.clone(), s.feature.clone(), s.arm);
         let missing = v.doc().and_then(|d| s.missing(d));
         let (listed, has) = (v.target_rows(), v.holds_targets());
-        let rows = self.source.as_ref().map(|d| self.tool_rows(d, &feature, cx)).unwrap_or_default();
+        let all = || self.source.as_ref().map(|d| self.tool_rows(d, &feature, cx)).unwrap_or_default();
+        let rows = beside.unwrap_or_else(all);
         let centre = rows.iter().position(super::hole_offset::ends);
         let mut rows: Vec<AnyElement> = rows.iter().map(|r| self.row(t, &feature, r, window, cx)).collect();
         let button = |label: &'static str, glyph: Option<&'static str>, primary: bool| {
@@ -482,7 +555,7 @@ impl Shell {
             };
             let el = text(t, FS_SMALL)
                 .id(ElementId::Name(format!("tool:{label}").into()))
-                .h(px(28.))
+                .h(px(compact::press(28.)))
                 .px(px(S_3))
                 .flex()
                 .items_center()
@@ -510,9 +583,10 @@ impl Shell {
             .flex()
             .items_center()
             .justify_between()
+            .gap(px(S_2))
             .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).child(title.clone()))
-            .child(text(t, FS_SMALL).text_color(t.text_mute).child(i18n::t("mirror.escCancel")));
-        let picking = arm.as_ref().map(|a| {
+            .children(super::tool_chrome::esc_note(t, cx));
+        let picking = arm.as_ref().filter(|_| !popup || listed.is_some()).map(|a| {
             // The pick's line is in the prompt pill, the card keeps what acts on the picks.
             let key = SharedString::from(format!("tool-prompt:{}", prompt(a)));
             let head = div().flex().items_center().justify_end().gap(px(S_2)).child(
@@ -526,8 +600,14 @@ impl Shell {
                 ),
             );
             // Note: capped and scrolled on its own, a face set on an imported mesh runs to dozens.
-            let list = listed.map(|rows| {
-                div().id("tool-pick-scroll").max_h(px(160.)).overflow_y_scroll().child(self.target_list(t, rows, cx))
+            let list = listed.filter(|_| !folded).map(|rows| {
+                let list = div().id("tool-pick-scroll").child(self.target_list(t, rows, cx));
+                // On a phone it is part of the one list that scrolls.
+                if compact::on() {
+                    list
+                } else {
+                    list.max_h(px(160.)).overflow_y_scroll()
+                }
             });
             prompt_in(key, div().flex().flex_col().gap(px(S_2)).child(head).children(list))
         });
@@ -538,16 +618,20 @@ impl Shell {
             .child(button("common.cancel", None, false).on_click(cx.listener(|this, _, _, cx| {
                 this.viewport.update(cx, |v, cx| v.finish(false, cx));
             })))
-            .child(button("common.ok", Some("check"), true).when(missing.is_some(), |d| d.opacity(0.5)).on_click(
-                cx.listener(|this, _, _, cx| {
-                    this.viewport.update(cx, |v, cx| v.finish(true, cx));
-                }),
-            ));
-        // FundaCAD 1's .tgt-panel: parked under Items, not beside the view controls, its height capped so the
-        // rows scroll and Items gives way rather than the card.
-        let cap = (window.viewport_size().height * 0.46).min(px(360.));
+            .child(
+                button("common.ok", Some("check"), true)
+                    .debug_selector(|| "tool-card-ok".into())
+                    .when(missing.is_some(), |d| d.opacity(0.5))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.viewport.update(cx, |v, cx| v.finish(true, cx));
+                    })),
+            );
+        // Keep the title and confirmation buttons in reach while long lists scroll.
+        let cap = (super::layout::window_h(window) * 0.46).min(px(360.));
         // The padding keeps the target rows' outset borders inside the scroll clip, the margin cancels it.
-        let rows = (!rows.is_empty()).then(|| {
+        let phone = compact::on();
+        let (picking, picked) = if phone && !folded { (None, picking) } else { (picking, None) };
+        let rows = ((!rows.is_empty() || picked.is_some()) && !folded).then(|| {
             div()
                 .id("tool-rows")
                 .flex()
@@ -557,24 +641,33 @@ impl Shell {
                 .overflow_y_scroll()
                 .mx(px(-S_2))
                 .px(px(S_2))
+                .children(picked)
                 .children(rows)
         });
         let card = chip(t)
             .id("tool-card")
-            .w(px(super::items::WIDTH))
-            .flex_none()
-            .max_h(cap)
+            .debug_selector(|| "tool-card".into())
+            .w(px(crate::ui::compact::card_w(super::items::WIDTH)))
+            .map(super::sheets::squeezed)
+            .when(!phone, |d| d.max_h(cap))
             .p(px(S_3))
             .flex()
             .flex_col()
             .gap(px(S_2))
             .occlude()
-            .child(head)
+            .child(self.tool_header(t, head))
             .children(picking)
             .children(rows)
-            .child(foot);
+            // With a value popup up its tick and cross end the tool.
+            .when(!phone && !popup, |d| d.child(foot));
         Some(pop_in(SharedString::from(format!("tool-card-in:{title}")), card).into_any_element())
     }
+}
+
+/// Lights plane `id` under the pointer on its row while a sketch waits for its plane.
+pub(super) fn row_light(viewport: &Entity<Viewport>, id: &str) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
+    let (viewport, id) = (viewport.clone(), id.to_string());
+    move |on, _, cx| viewport.update(cx, |v, cx| v.sketch_row_hover(&id, *on, cx))
 }
 
 /// `b:` and `o:` keys map by prefix alone, the rest look their feature's type up.

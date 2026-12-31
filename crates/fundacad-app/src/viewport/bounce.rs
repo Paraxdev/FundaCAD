@@ -598,7 +598,9 @@ impl BounceGpu {
         });
         let gather_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("realtime bounce"),
-            source: wgpu::ShaderSource::Wgsl(concat!(include_str!("bounce.wgsl"), include_str!("hdr.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(include_str!("bounce.wgsl"), include_str!("srgb.wgsl"), include_str!("hdr.wgsl")).into(),
+            ),
         });
         let gather = full_screen(device, "realtime bounce", &gather_module, &gather_layout, "fs_gather", SCREEN);
         let project_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

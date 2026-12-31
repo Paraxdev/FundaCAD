@@ -83,7 +83,7 @@
     files.sort((a, b) => a.rank - b.rank);
     // The development release is published once and its files are replaced by every build.
     const built = files.map((f) => f.updated).sort().pop();
-    const when = new Date((early && built) || release.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+    const when = new Date((early && built) || release.published_at).toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric" });
     const meta = document.createElement("p");
     meta.className = "fc-release-meta";
     meta.innerHTML = `${early ? "Built" : "Released"} ${esc(when)}. <a href="${esc(release.html_url)}">Release notes</a>`;

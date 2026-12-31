@@ -26,6 +26,8 @@ pub struct Body {
     pub etag: String,
     pub positions: Vec<f32>,
     pub normals: Option<Vec<f32>>,
+    /// Two texture coordinates per vertex, an imported mesh's own.
+    pub uvs: Option<Vec<f32>>,
     pub indices: Vec<u32>,
     /// Per triangle, the face it belongs to, local to this body.
     pub face_ids: Vec<u32>,
@@ -236,13 +238,14 @@ fn u32s(v: Option<&Value>, bufs: &[Buf]) -> Option<Vec<u32>> {
     }
 }
 
-const MESH_KEYS: [&str; 7] = ["positions", "normals", "indices", "faceIds", "faceOwners", "edges", "unchanged"];
+const MESH_KEYS: [&str; 8] = ["positions", "normals", "uvs", "indices", "faceIds", "faceOwners", "edges", "unchanged"];
 
 fn read_body(f: &Map<String, Value>, bufs: &[Buf], id: String, name: String, etag: String) -> Result<Body, String> {
     let positions = f32s(f.get("positions"), bufs).ok_or_else(|| format!("body {id} has no positions"))?;
     let indices = u32s(f.get("indices"), bufs).ok_or_else(|| format!("body {id} has no indices"))?;
     let face_ids = u32s(f.get("faceIds"), bufs).unwrap_or_default();
     let normals = f32s(f.get("normals"), bufs);
+    let uvs = f32s(f.get("uvs"), bufs).filter(|uvs| uvs.len() / 2 == positions.len() / 3);
     let face_owners = f
         .get("faceOwners")
         .and_then(Value::as_array)
@@ -263,7 +266,7 @@ fn read_body(f: &Map<String, Value>, bufs: &[Buf], id: String, name: String, eta
     };
     let fields =
         f.iter().filter(|(k, _)| !MESH_KEYS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
-    Ok(Body { id, name, etag, positions, normals, indices, face_ids, face_owners, edges, fields })
+    Ok(Body { id, name, etag, positions, normals, uvs, indices, face_ids, face_owners, edges, fields })
 }
 
 fn read_packed_edges(packed: &Value, bufs: &[Buf]) -> Edges {

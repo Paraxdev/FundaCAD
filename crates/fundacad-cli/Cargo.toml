@@ -15,13 +15,19 @@ path = "src/main.rs"
 base64 = "0.22"
 flate2 = "1"
 sha2 = "0.10"
+tempfile = "3.27"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 fundacad-core = { path = "../fundacad-core" }
 fundacad-engine = { path = "../fundacad-engine", features = ["ws"] }
 fundacad-format = { path = "../fundacad-format" }
 fundacad-geom = { path = "../fundacad-geom", features = ["plugins"] }
+fundacad-mcp = { path = "../fundacad-mcp" }
 fundacad-protocol = { path = "../fundacad-protocol" }
+fundacad-sketch = { path = "../fundacad-sketch" }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+fundacad-android-keys = { path = "../fundacad-android-keys" }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 libc = "0.2"

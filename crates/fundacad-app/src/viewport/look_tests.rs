@@ -8,18 +8,9 @@ fn display(f: impl FnOnce(&mut Display)) -> Look {
 
 #[test]
 fn realtime_and_path_traced_draw_lit_and_solid() {
-    assert_eq!(
-        display(|_| {}),
-        Look {
-            shading: Shading::Lit,
-            faces: Faces::Solid,
-            brightness: 1.0,
-            zebra: false,
-            body_colors: false,
-            studio: None,
-            printed: 0.0
-        }
-    );
+    let look = display(|_| {});
+    assert!(look.studio.is_some_and(|s| !s.rich));
+    assert_eq!(Look { studio: None, ..look }, Look::default());
     assert_eq!(display(|d| d.view_mode = ViewMode::Pathtraced).shading, Shading::Lit);
     assert_eq!(display(|_| {}).uniform(), [0.0, 0.0, 0.0, 1.0]);
 }
@@ -88,15 +79,16 @@ fn a_faint_edge_is_its_colour_most_of_the_way_to_grey() {
 }
 
 #[test]
-fn only_solid_lit_bodies_in_render_take_the_studio_light() {
+fn only_solid_lit_bodies_take_the_studio_light() {
     use crate::viewport::studio::{Ground, Workspace};
     let mut d = Display::default();
-    assert_eq!(Look::of(&d).studio, None);
+    let model = Look::of(&d).studio.expect("the model view shows the materials too");
+    assert!(!model.rich && !model.floor && !model.behind);
     d.workspace = Workspace::Render;
     d.studio.shadows = true;
     d.studio.ground = Ground::Shadow;
     let s = Look::of(&d).studio.expect("render lights the bodies");
-    assert!(s.shadows && s.floor);
+    assert!(s.shadows && s.floor && s.rich);
     assert_eq!(s.room, d.trace.room);
     for off in [
         |d: &mut Display| d.xray = true,
@@ -142,6 +134,21 @@ fn printed_look_carries_the_layer_height_only_when_lit_and_solid() {
         .printed,
         0.0
     );
+}
+
+#[test]
+fn zebra_stripes_reach_the_shader_with_their_direction_and_width() {
+    use crate::viewport::{StripeDirection, Stripes};
+    let at = |direction, width| {
+        display(|d| {
+            d.zebra = true;
+            d.stripes = Stripes { direction, width };
+        })
+        .light()[1]
+    };
+    assert_eq!(display(|d| d.stripes.width = 5).light()[1], 0.0, "off whatever the stripes are set to");
+    assert_eq!(StripeDirection::ALL.map(|d| at(d, 3)), [3.0, 13.0, 23.0]);
+    assert_eq!([0, 1, 5, 200].map(|w| at(StripeDirection::Vertical, w)), [11.0, 11.0, 15.0, 15.0]);
 }
 
 #[test]

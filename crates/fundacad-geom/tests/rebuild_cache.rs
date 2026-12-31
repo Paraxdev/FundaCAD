@@ -15,7 +15,7 @@ use fundacad_geom::import::{self, blobstore, blobstore::BlobStore};
 use fundacad_geom::kernel;
 use fundacad_geom::measure;
 use fundacad_geom::reply;
-use fundacad_protocol::{JobResult, MeshResult, WireBody};
+use fundacad_protocol::{build_phase, CancelToken, JobResult, MeshResult, WireBody};
 use serde_json::{json, Map, Value};
 
 const TOL: f64 = 0.1;
@@ -123,6 +123,36 @@ fn editing_the_last_feature_replays_only_it_and_matches_a_cold_build() {
     assert_eq!(cache.stats.meshed, 0);
 }
 
+/// Copies of one body share their faces, and a resume copies every body, many at once.
+#[test]
+fn a_resume_over_many_bodies_that_share_faces_matches_a_cold_build() {
+    let mut features = vec![
+        json!({"id": "f1", "type": "sketch",
+         "plane": {"origin": [31.0, -12.0, 7.0], "normal": [0.48, 0.6, 0.64], "xdir": [0.8, -0.64, 0.0]},
+         "entities": [{"type": "rectangle", "id": "r", "width": 8, "height": 6, "x": 3, "y": -4},
+                      {"type": "circle", "id": "c", "radius": 1.5, "x": 4, "y": -4}]}),
+        json!({"id": "f2", "type": "extrude", "sketch": "f1", "distance": 5, "operation": "new"}),
+    ];
+    for i in 1..=24 {
+        features.push(json!({"id": format!("d{i}"), "type": "duplicate", "bodies": ["body1"], "dx": 21 * i, "rz": i}));
+    }
+    features.push(json!({"id": "last", "type": "fillet", "radius": 0.6,
+        "edges": {"kind": "edge", "by": "all", "body": "body1"}}));
+    let last = features.len() - 1;
+    let raw = json!({"parameters": {}, "features": features});
+    let mut cache = RebuildCache::new(None);
+    let (first, _) = warm(&mut cache, &raw);
+    assert_eq!(first["errors"], json!([]));
+    assert_eq!(first["bodies"].as_array().map(Vec::len), Some(25));
+    let edited = edit(&raw, last, "radius", json!(0.9));
+    for _ in 0..3 {
+        let (resumed, replayed) = warm(&mut cache, &edited);
+        assert!(replayed.is_empty() || replayed == [last]);
+        assert_eq!(resumed, cold(&edited));
+        assert_ne!(resumed["etags"], first["etags"]);
+    }
+}
+
 /// `tests/faces/split_wall.brep`: one body whose side is two faces of one surface, which puts `faceBands` in its
 /// payload. faces_parity covers the memory tier, this covers the artifact written to a real store.
 fn split_wall() -> opencascade::primitives::Shape {
@@ -215,6 +245,29 @@ fn a_projecting_sketch_is_never_resumed_past() {
     assert!(replayed.is_empty(), "a quiet prefix still replayed {replayed:?}");
 }
 
+/// A pattern along a path follows its sketch: moving the path builds the copies again, turning them only the pattern.
+#[test]
+fn a_changed_path_moves_the_copies_on_a_warm_rebuild() {
+    let raw = json!({"parameters": {}, "features": [
+        {"id": "b", "type": "box", "length": 2, "width": 2, "height": 2},
+        {"id": "s", "type": "sketch", "plane": "XY",
+         "entities": [{"type": "line", "id": "l", "x1": 0, "y1": 0, "x2": 30, "y2": 0}]},
+        {"id": "pp", "type": "patternPath", "path": "s", "count": 4, "bodies": ["body1"]},
+    ]});
+    let mut cache = RebuildCache::new(None);
+    let (first, _) = warm(&mut cache, &raw);
+    let mut moved = raw.clone();
+    moved["features"][1]["entities"][0]["x2"] = json!(60);
+    let (longer, replayed) = warm(&mut cache, &moved);
+    assert_eq!(replayed, [1, 2]);
+    assert_eq!(longer, cold(&moved));
+    assert_ne!(longer["bbox"], first["bbox"]);
+    let kept = edit(&moved, 2, "count", json!(3));
+    let (three, replayed) = warm(&mut cache, &kept);
+    assert_eq!(replayed, [2]);
+    assert_eq!(three, cold(&kept));
+}
+
 #[test]
 fn a_mid_timeline_edit_resumes_at_it() {
     let mut cache = RebuildCache::new(None);
@@ -251,6 +304,136 @@ fn a_renumbering_body_id_map_is_not_served_from_the_cache() {
     let (got, replayed) = warm(&mut cache, &renumbered);
     assert_eq!(replayed.first(), Some(&0));
     assert_eq!(got, cold(&renumbered));
+}
+
+/// Without a map the join takes body3, so `body3` and `body4` are other boxes than with one.
+fn a_move_after_a_join() -> Value {
+    json!({"parameters": {}, "features": [
+        {"id": "a", "type": "box", "length": 14, "width": 9, "height": 6, "operation": "new"},
+        {"id": "b", "type": "box", "length": 3, "width": 3, "height": 40, "operation": "new"},
+        {"id": "j", "type": "cylinder", "radius": 5, "height": 8, "operation": "join", "targets": ["body1"]},
+        {"id": "c", "type": "box", "length": 21, "width": 5, "height": 7, "operation": "new"},
+        {"id": "d", "type": "box", "length": 4, "width": 25, "height": 11, "operation": "new"},
+        {"id": "m", "type": "move", "bodies": ["body3", "body4"], "rz": 17, "dx": 60, "dy": -8.5, "dz": 3},
+        {"id": "s", "type": "scale", "bodies": ["body4"], "factor": 1.5},
+    ]})
+}
+
+#[test]
+fn the_same_features_under_another_body_id_map_take_no_shape_or_mesh_of_the_first_build() {
+    let root = scratch("other-map");
+    let plain = a_move_after_a_join();
+    let mut mapped = plain.clone();
+    mapped["bodyIds"] = json!({});
+    assert_ne!(cold(&plain)["bodies"], cold(&mapped)["bodies"]);
+    let eager = || {
+        let mut cache = eager_cache(&root);
+        cache.mesh_persist_after = Duration::ZERO;
+        cache
+    };
+    let mut cache = eager();
+    for raw in [&plain, &mapped, &plain, &mapped] {
+        assert_eq!(warm(&mut cache, raw).0, cold(raw));
+    }
+    assert!(cache.held(&plain).is_none() && cache.held(&mapped).is_some());
+    for raw in [&mapped, &plain] {
+        assert_eq!(warm(&mut eager(), raw).0, cold(raw));
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[derive(Default)]
+struct CancelAtSave(CancelToken);
+
+impl Watch for CancelAtSave {
+    fn phase(&self, phase: i64) {
+        if phase == build_phase::SAVING {
+            self.0.cancel();
+        }
+    }
+
+    fn cancelled(&self) -> bool {
+        self.0.is_cancelled()
+    }
+
+    fn cancel_token(&self) -> Option<CancelToken> {
+        Some(self.0.clone())
+    }
+}
+
+fn assembly() -> Value {
+    json!({"features": [
+        {"id":"base", "type":"box", "length":32, "width":19, "height":6, "operation":"new"},
+        {"id":"place", "type":"move", "x":31, "y":-54, "z":7, "rx":12, "ry":17},
+        {"id":"copy", "type":"duplicate", "bodies":["body1"], "dx":51, "rz":23}
+    ]})
+}
+
+#[test]
+fn cancelling_a_tip_write_keeps_the_ram_snapshot_and_leaves_no_partial_checkpoint() {
+    let root = scratch("cancel-save");
+    let raw = assembly();
+    let mut cache = RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+    cache.budget_ms = 1e12;
+    cache.tip_after = Duration::ZERO;
+    let stop = CancelAtSave::default();
+    assert!(cache.rebuild(&typed(&raw), &raw, &stop).is_err());
+    assert!(stop.cancelled());
+    assert_eq!(cache.stats.checkpoints_written, 0);
+    assert_eq!(cache.store().unwrap().stats(), Default::default());
+
+    let (built, replayed) = warm(&mut cache, &raw);
+    assert!(replayed.is_empty());
+    assert_eq!(cache.stats.source, Source::Ram);
+    assert_eq!(built, cold(&raw));
+    let keys = cache.chain_keys(&raw);
+    let store = cache.store().unwrap();
+    let (_, record) = store.find_checkpoint(&keys).expect("a complete checkpoint after retry");
+    assert_eq!(record.manifest.len(), 2);
+    assert!(record.bytes > 0);
+    assert_eq!(record.bytes, store.stats().bytes);
+    let mut reopened = RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+    let (disk, replayed) = warm(&mut reopened, &raw);
+    assert_eq!(reopened.stats.source, Source::Disk);
+    assert!(replayed.is_empty());
+    assert_eq!(disk["bodies"], built["bodies"]);
+    assert_eq!(disk["errors"], json!([]));
+}
+
+#[derive(Default)]
+struct CancelAtCopy(CancelToken);
+
+impl Watch for CancelAtCopy {
+    fn cancelled(&self) -> bool {
+        self.0.is_cancelled()
+    }
+
+    fn cancel_token(&self) -> Option<CancelToken> {
+        self.0.cancel();
+        Some(self.0.clone())
+    }
+}
+
+#[test]
+fn cancelling_a_resume_preserves_the_previous_snapshot_in_memory_and_on_disk() {
+    let root = scratch("cancel-copy");
+    let raw = assembly();
+    let mut cache = RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+    cache.tip_after = Duration::ZERO;
+    let (built, _) = warm(&mut cache, &raw);
+    // Rotations can round a bit differently on disk. Compare each retry with its own uninterrupted path.
+    let open = || RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+    let (disk, _) = warm(&mut open(), &raw);
+    let mut reopened = open();
+    for (cache, source, expected) in [(&mut cache, Source::Ram, built), (&mut reopened, Source::Disk, disk)] {
+        let before = cache.holding();
+        let stop = CancelAtCopy::default();
+        assert!(cache.rebuild(&typed(&raw), &raw, &stop).is_err());
+        assert!(stop.cancelled());
+        assert_eq!(cache.holding(), before);
+        assert_eq!(warm(cache, &raw), (expected, vec![]));
+        assert_eq!(cache.stats.source, source);
+    }
 }
 
 #[test]
@@ -615,6 +798,23 @@ fn three_moved_bodies() -> Value {
     ]})
 }
 
+/// The blob key of a body after `index` of `three_moved_bodies`, whose boxes number in order.
+fn blob_at(keys: &[String], index: usize, body: &str) -> String {
+    use fundacad_geom::cache::keys::{blob_key, Numbering};
+    let made: &[(usize, &str)] = &[(0, "b1"), (1, "b2"), (4, "b3")];
+    let events: Vec<fundacad_core::body_ids::Event> = made
+        .iter()
+        .filter(|(at, _)| *at <= index)
+        .enumerate()
+        .map(|(n, (_, f))| fundacad_core::body_ids::Event {
+            key: format!("{f}:0"),
+            inherit: None,
+            id: format!("body{}", n + 1),
+        })
+        .collect();
+    blob_key(&keys[index], &Numbering::of(&events), body)
+}
+
 fn blob_names(root: &std::path::Path) -> std::collections::BTreeSet<String> {
     let mut out = std::collections::BTreeSet::new();
     for shard in std::fs::read_dir(root.join("blobs")).into_iter().flatten().flatten() {
@@ -656,11 +856,10 @@ fn blobs_an_edit_writes(
 
 #[test]
 fn a_resume_then_a_checkpoint_writes_only_the_changed_bodies() {
-    use fundacad_geom::cache::keys::blob_key;
     let root = scratch("resume-blobs");
     let (_, keys, written) = blobs_an_edit_writes(&root, 4, "length", json!(6.5));
     let expected: std::collections::BTreeSet<String> =
-        [blob_key(&keys[4], "body3"), blob_key(&keys[5], "body3")].into_iter().collect();
+        [blob_at(&keys, 4, "body3"), blob_at(&keys, 5, "body3")].into_iter().collect();
     assert_eq!(written, expected);
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -685,15 +884,14 @@ fn a_reopen_from_that_checkpoint_gives_the_same_document() {
 /// shape) must not name it: a reopen of the first three features would then fail its fingerprint and rebuild cold.
 #[test]
 fn a_body_the_edit_changes_gets_a_new_blob() {
-    use fundacad_geom::cache::keys::blob_key;
     let root = scratch("resume-changed");
     let (edited, keys, written) = blobs_an_edit_writes(&root, 1, "width", json!(4.75));
     let expected: std::collections::BTreeSet<String> = [
-        blob_key(&keys[1], "body2"),
-        blob_key(&keys[2], "body2"),
-        blob_key(&keys[3], "body1"),
-        blob_key(&keys[4], "body3"),
-        blob_key(&keys[5], "body3"),
+        blob_at(&keys, 1, "body2"),
+        blob_at(&keys, 2, "body2"),
+        blob_at(&keys, 3, "body1"),
+        blob_at(&keys, 4, "body3"),
+        blob_at(&keys, 5, "body3"),
     ]
     .into_iter()
     .collect();
@@ -834,4 +1032,56 @@ fn a_ram_resume_after_a_disk_resume_builds_what_a_cold_build_does() {
         "the first build wrote into the snapshot"
     );
     assert!(surface_of(&after_disk) == surface_of(&built(&second)));
+}
+
+/// Builds `first` into a store and reopens `then` from its checkpoint, as a new process would.
+fn reopened(name: &str, first: &Value, then: &Value) -> (Value, Rebuild) {
+    let root = scratch(name);
+    let mut cache = RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+    cache.budget_ms = 0.0;
+    cache.tip_after = Duration::ZERO;
+    warm(&mut cache, first);
+    let mut cache = RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+    let r = cache.rebuild(&typed(then), then, &NoWatch).unwrap();
+    assert_eq!(cache.stats.source, Source::Disk);
+    let m = cache.mesh(&r, TOL, &Map::new(), &mut |_, _| {});
+    (signature(&r, &m), r)
+}
+
+fn with(base: &Value, feature: Value) -> Value {
+    let mut out = base.clone();
+    out["features"].as_array_mut().unwrap().push(feature);
+    out
+}
+
+/// The top the sketch was drawn on rose by 5 mm after it, the sketch itself did not.
+#[test]
+fn a_sketch_read_back_after_a_disk_resume_stays_on_its_plane() {
+    let base = json!({"features": [
+        {"id": "b", "type": "box", "length": 20, "width": 20, "height": 20},
+        {"id": "s", "type": "sketch", "plane": {"origin": [0, 0, 10], "normal": [0, 0, 1], "xdir": [1, 0, 0]},
+         "face": {"kind": "face", "by": "nearest", "point": [5, 5, 10]},
+         "entities": [{"type": "circle", "radius": 2, "x": 3, "y": 0}]},
+        {"id": "pp", "type": "press-pull", "distance": 5,
+         "face": {"kind": "face", "by": "nearest", "point": [5, 5, 10]}},
+    ]});
+    let more = with(&base, json!({"id": "x", "type": "extrude", "sketch": "s", "distance": 20, "operation": "new"}));
+    let (got, r) = reopened("sketch-plane", &base, &more);
+    assert_eq!(r.sketch_planes["s"]["origin"][2], json!(10.0));
+    assert_eq!(got, cold(&more));
+}
+
+/// A sketch that is switched off is no more there after a disk resume than it is without one.
+#[test]
+fn a_sketch_that_is_off_stays_off_after_a_disk_resume() {
+    let base = json!({"features": [
+        {"id": "b", "type": "box", "length": 20, "width": 20, "height": 20},
+        {"id": "s", "type": "sketch", "plane": "XY", "activeWhen": 0,
+         "entities": [{"type": "circle", "radius": 2, "x": 3, "y": 0}]},
+        {"id": "mv", "type": "move", "bodies": ["body1"], "dx": 9},
+    ]});
+    let more = with(&base, json!({"id": "x", "type": "extrude", "sketch": "s", "distance": 20, "operation": "new"}));
+    let (got, r) = reopened("sketch-off", &base, &more);
+    assert_eq!((r.errors.len(), r.bodies.len()), (1, 1));
+    assert_eq!(got, cold(&more));
 }

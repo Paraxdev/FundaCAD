@@ -57,8 +57,10 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.nav = Some(navigate::NavDrag::new(Nav::Orbit, at, MouseButton::Right));
     v.cube_pick = Some(view_override::CubePick { side: "top", missed: true });
     v.repick = true;
+    v.touched = Some(at);
     v.material_aim = Some((0, 3));
     v.free_picks.insert("w".into(), "h".into());
+    v.round_now = Some(round_now::RoundNow::blank("f1"));
     v.move_preview = Some(move_preview::MovePreview {
         feature: "m1".into(),
         bodies: vec!["old".into()],
@@ -69,12 +71,14 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
         ticks: 5,
     });
     v.ambient.computed = 4;
-    v.issues.push(FeatureIssue { feature_id: "f1".into(), message: "gone".into(), warning: false, note: false });
+    v.issue_failed("f1", "gone");
+    v.lost.push(crate::viewport::repick::Lost { feature: "f1".into(), at: [7.0, -4.0, 3.0], edge: true });
     v.undo.record(sketched(), Some("k".into()), None);
     v.message = Some("old message".into());
     v.said = Some("old said".into());
     v.hinted = true;
     v.rebuild_ms = Some(12.5);
+    v.rebuilds.push_back("4 ms".into());
     v.build_seen = build_wait::BuildSeen { built: Some(8), stopped: 3, ..Default::default() };
     v.computing = Some(8);
     v.stop_asked = Some(9);
@@ -92,7 +96,15 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     });
     v.highlight = Some(("old".into(), 2));
     v.sketch = crate::sketch::Editor::open(&sketched(), "sketch1");
-    assert!(v.sketch.is_some());
+    let e = v.sketch.as_mut().unwrap();
+    e.set_tool(crate::sketch::Tool::Circle);
+    for (n, at) in [(1.5, 4.0), (8.0, -3.0)].into_iter().enumerate() {
+        e.hover(at.into(), 100.0);
+        if n == 0 {
+            e.click_with(at.into(), 100.0, false);
+        }
+    }
+    v.dropped = v.sketch.as_ref().and_then(|e| e.half()).map(|half| (half, sketched()));
     v.sketch_ui.picking = true;
     v.sketch_ui.armed = Some(crate::sketch::Tool::Line);
     v.sketch_project.filter = crate::sketch::project::Filter::default();
@@ -101,12 +113,20 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.picking.hover_edge = Some((0, 1));
     v.picking.hover_plane = Some("XZ".into());
     v.dwell_timer = Some(cx.spawn(async |_, _| {}));
-    v.tool = Some(ToolRun::new(Default::default(), "Move".into(), "Add Move 3".into(), "move3".into(), vec![]));
+    let run = || ToolRun::new(Default::default(), "Move".into(), "Add Move 3".into(), "move3".into(), vec![]);
+    v.tool = Some(run());
+    v.unproved = Some(refusal::Unproved { run: run(), revision: 7, key: "k".into() });
     v.inspect.card = Some(inspecting::Card::Measure);
     v.inspect.isolate = Some(vec!["old".into()]);
     v.before_model = Some(Vec::new());
     v.blend_hot = true;
     v.carry.landing = Some((old.clone(), old));
+    v.carry.armed = Some(super::placing::Carried {
+        key: "panel".into(),
+        label: "M4x12".into(),
+        land: std::rc::Rc::new(|_, _, _| {}),
+        part: None,
+    });
     v.carry_on = Some(carry_on::CarryOn { tool: "extrude", land: carry_on::Land::Command });
     let (point, normal) = (Vec3::new(-6.5, 3.0, 2.0), Vec3::X);
     v.hover = Some((pick::Hit { body: 0, face: 1, point, normal }, Err("no depth".into())));
@@ -124,7 +144,6 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.push = Some(Push {
         good: 0.0,
         why: None,
-        merged: false,
         grip: grip.clone(),
         body: "old".into(),
         axis: normal,
@@ -154,6 +173,7 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
         flipped: false,
         at: point,
     });
+    v.edge_len.use_some();
     v.picking.selection.picks = vec![crate::selection::Pick::Sketch { feature: "sketch1".into() }];
     v._wake = Some(cx.spawn(async |_, _| {}));
     v._demo = Some(cx.spawn(async |_, _| {}));
@@ -172,6 +192,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         fitted: _,
         flat_pending,
         pre_sketch,
+        dropped,
         sketch_navigated,
         unsettled,
         nav,
@@ -182,17 +203,25 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         material_aim,
         material_told: _,
         push,
+        next_pull,
         free_picks,
         move_preview,
+        round_now,
         reach,
         chip,
+        edge_len,
         ambient,
         issues,
+        reported,
+        lost,
         undo,
         message: _,
         said,
+        unproved,
+        blend_fit,
         hinted,
         rebuild_ms,
+        rebuilds,
         build_seen,
         computing,
         stop_asked,
@@ -202,6 +231,8 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         key_aim,
         point_pick,
         mechanism,
+        freeform,
+        freeform_landing,
         built,
         before_model,
         faces,
@@ -223,6 +254,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         tool,
         gizmo: _,
         inspect,
+        quick: _,
         blend,
         blend_hot,
         blend_ask,
@@ -234,7 +266,10 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         pictures_from: _,
         carry,
         carry_on,
+        import_colors: _,
+        focus: _,
         right: _,
+        touched,
         _wake: _,
         _demo,
         _refused,
@@ -246,6 +281,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("select_fade", select_fade.t != 1.0),
         ("flat_pending", *flat_pending),
         ("pre_sketch", pre_sketch.is_some()),
+        ("dropped", dropped.is_some()),
         ("sketch_navigated", *sketch_navigated),
         ("unsettled", *unsettled),
         ("nav", nav.is_some()),
@@ -254,16 +290,24 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("repick", *repick),
         ("material_aim", material_aim.is_some()),
         ("push", push.is_some()),
+        ("next_pull", next_pull.is_some()),
         ("free_picks", !free_picks.is_empty()),
         ("move_preview", move_preview.is_some()),
+        ("round_now", round_now.is_some()),
         ("reach", reach.is_some()),
         ("chip", chip.is_some()),
+        ("edge_len", edge_len.used()),
         ("ambient", ambient.computed != 0),
         ("issues", !issues.is_empty()),
+        ("reported", !reported.failed.is_empty()),
+        ("lost", !lost.is_empty()),
         ("undo", undo.open_key().is_some()),
         ("said", said.is_some()),
+        ("unproved", unproved.is_some()),
+        ("blend_fit", blend_fit.is_some()),
         ("hinted", *hinted),
         ("rebuild_ms", rebuild_ms.is_some()),
+        ("rebuilds", !rebuilds.is_empty()),
         ("build_seen", *build_seen != seen),
         ("computing", computing.is_some()),
         ("stop_asked", stop_asked.is_some()),
@@ -272,6 +316,8 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("key_aim", key_aim.is_some()),
         ("point_pick", point_pick.is_some()),
         ("mechanism", mechanism.is_some()),
+        ("freeform", freeform.is_some()),
+        ("freeform_landing", freeform_landing.is_some()),
         ("drive", drive.is_some()),
         ("built", !built.is_empty()),
         ("before_model", before_model.is_some()),
@@ -291,8 +337,9 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("blend", blend.is_some()),
         ("blend_hot", *blend_hot),
         ("blend_ask", blend_ask.is_some()),
-        ("carry", carry.landing.is_some()),
+        ("carry", carry.landing.is_some() || carry.armed.is_some()),
         ("carry_on", carry_on.is_some()),
+        ("touched", touched.is_some()),
         ("demo", _demo.is_some()),
         ("refused", _refused.is_some()),
         ("said_timer", _said.is_some()),
@@ -324,10 +371,14 @@ fn a_second_document_finds_nothing_of_the_first() {
             use_all(v, cx);
             let private = [
                 "sketch_navigated",
+                "next_pull",
                 "reach",
+                "blend_fit",
                 "light_drag",
                 "point_pick",
                 "mechanism",
+                "freeform",
+                "freeform_landing",
                 "drive",
                 "datums",
                 "blend",

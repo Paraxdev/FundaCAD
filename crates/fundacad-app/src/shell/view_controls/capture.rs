@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::*;
 
-use crate::files::dialog::file_dialog;
+use crate::files::dialog::{file_dialog, write_whole};
 use crate::i18n::tr;
 use crate::overlay::{self, Toast};
 use crate::theme::ActiveTheme as _;
@@ -29,10 +29,12 @@ fn document_path(cx: &App) -> Option<PathBuf> {
     crate::files::current(cx).and_then(|f| f.read(cx).path().map(Path::to_path_buf))
 }
 
-/// Draws the view first, as FundaCAD 1 reads the pixels before it awaits the dialog, then asks where to save it.
+/// Draws the view first, as FundaCAD 1 reads the pixels before it awaits the dialog, then asks where to save it. The
+/// view as it stands, or at `chosen`'s scale with its options.
 pub fn screenshot(
     viewport: &Entity<Viewport>,
     saving: std::rc::Rc<std::cell::Cell<bool>>,
+    chosen: Option<(f32, super::screenshot::Options)>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -40,8 +42,17 @@ pub fn screenshot(
         return;
     }
     let accent = cx.theme().accent.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
-    let scale = window.scale_factor();
-    let Some(picture) = viewport.update(cx, |v, _| v.still(scale, accent)) else {
+    let picture = match chosen {
+        None => {
+            let scale = window.scale_factor();
+            viewport.update(cx, |v, _| v.still(scale, accent))
+        }
+        Some((scale, o)) => viewport.update(cx, |v, _| {
+            let (w, h) = v.still_size(scale)?;
+            v.still_of((w as i32, h as i32), o.transparent, o.ground, accent)
+        }),
+    };
+    let Some(picture) = picture else {
         return overlay::toast(cx, Toast::warning(tr!("render.picture.notDrawn")));
     };
     saving.set(true);
@@ -115,7 +126,7 @@ pub fn write_png(
         let written = cx
             .background_spawn(async move {
                 let rgba = read()?;
-                std::fs::write(&path, encode_png(&rgba, w, h)?).map_err(|e| e.to_string())?;
+                write_whole(&path, encode_png(&rgba, w, h)?).map_err(|e| e.to_string())?;
                 Ok::<_, String>(path)
             })
             .await;

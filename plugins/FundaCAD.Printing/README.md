@@ -1,68 +1,43 @@
-# Printer connection
+# Send to Slicer
 
-Sends jobs to a printer on your network, reads its status, and opens a model in
-your slicer.
+Opens the model in your slicer, in its colors: OrcaSlicer, Bambu Studio,
+PrusaSlicer or a program you choose.
 
-## Why these grants
+The commands are File, Send to Slicer and File, Update in Slicer, and both are
+on the rail's Print tile. The panel holds the slicer, the file's name, the mesh
+resolution and whether hidden bodies come along. The slicer, the resolution and
+the hidden bodies are remembered.
 
-`process.spawn` is not padding. Opening a model in a slicer starts another
-program on the machine, and that is the single most consequential thing
-anything in this app does on the user's behalf.
+Sending again under the same name writes the same file, so the slicer keeps its
+project: use its Reload from disk. While the slicer started before is still
+open, it is brought to the front instead of opened a second time. Update in
+Slicer repeats the last send of the open document without the panel.
 
-`network.local`, not `network`. It reaches printers on the local network, and
-"connect to the internet" would be a worse description rather than a more
-cautious one. The app's side of that grant refuses any address that is not
-private or link-local, so the sentence on the screen is also what is enforced.
+Printing itself goes through the slicer's own device tab. Sending G-code to a
+printer straight from FundaCAD is not in this package yet, the code for it is
+in `crates/fundacad-app/src/plugins/printing/` and is built with the feature
+`dev-plugins` only.
 
-`files.read` is the sliced G-code you pick to send: the upload names the file by
-the handle the picker gave back, never by a path.
+## Why it asks for what it asks for
 
-`files.write` is the colored 3MF project on its way to the slicer, or to where
-you save it.
+| grant | what it does with it |
+| --- | --- |
+| `document.read` | reads the document's name and which bodies are hidden, and has them exported |
+| `files.write` | has FundaCAD write the 3MF project into this plugin's own folder |
+| `process.spawn` | starts the slicer on that file, after you allowed that program by name |
 
-## What is here
+It never learns where the slicer is or where the file is, and it reaches no
+network.
 
-Everything. The app contains no knowledge that a printer or a slicer exists, and
-`tests/plugins/coreIndependence.test.ts` refuses the words in its sources.
+## What is in here
 
-- `printerClient.ts`: the Moonraker protocol, the printer list, the status
-  monitor and the camera poller, over the app's generic
-  `plugin_local_request`.
-- `slicer.ts`: where OrcaSlicer installs on each platform and where it keeps
-  its presets.
-- `printFlow.ts`: the two flows, open in the slicer and send to the printer.
-- `printDialog.ts`, `FilamentMappingDialog.vue`, `FilamentMappingHost.vue`: the
-  filament mapping.
-- `exportProject.ts` and `geometry-rs/`: the project 3MF. The engine rebuilds and
-  meshes, and the component in `geometry-rs/` registers the writer that decides what
-  the file looks like, including flattening the slicer's presets into it.
-- `PrintStatusPill.vue`, `CameraPanel.vue`: the live progress pill and camera.
-- `native.ts`: typed wrappers over the app's generic commands.
+| | |
+| --- | --- |
+| `logic-rs/src/lib.rs` | the two commands, and the export, start and answers of a send |
+| `logic-rs/src/panel.rs` | the panel |
+| `geometry-rs/` | the exporter `print-project-3mf`: one object per body with its filament, and the slicer's presets flattened into the project |
 
-`main.ts` is the whole of what the app is told about any of it: four rows in
-File, a PRINT group in the ribbon with its three icons, three action ids, three
-overlays, and one value offered to other plugins.
-
-## Settings, and where they came from
-
-The printer list is `printers.json` and the slicer location is `slicer.json`
-(`slicer_path`, `orca_datadir`), both in this plugin's data directory. The app
-shell used to keep them as `printers.json` and `settings.json` directly under
-its data directory; the first time either is needed they are moved here with
-`plugin_data_adopt`, so an existing configuration keeps working. The active
-printer stays in `fundacad.activePrinter`.
-
-## Why the 3MF PROJECT export is here
-
-The app's own `Export…` still writes 3MF among its formats and is unchanged.
-This is the other one: one object per body with a toolhead assignment each, a
-preset naming one printer model, and a check afterwards that asks a machine what
-filament it has loaded. Every sentence in it is about a printer.
-
-## Why it offers `filaments` rather than drawing the palette
-
-A palette is a list of colors in a document, which belongs to the capability
-that owns colors; what is actually loaded in toolhead 3 right now can only be
-answered here. Neither can draw that panel alone and neither should import the
-other, so the panel belongs to the one that owns the data and this contributes
-the answer under a name the two agree on.
+The send uses FundaCAD's own project export, `doc.export` in
+`docs/fc2/plugin-api.md`. `docs/fc2/slicer-send.md` says how the file, the
+colors and a second send work. Build with
+`python scripts/build-plugin-wasm.py FundaCAD.Printing`.

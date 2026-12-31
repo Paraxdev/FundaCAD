@@ -1,7 +1,8 @@
-use gpui::App;
+use gpui::{App, Context};
 use serde_json::{Map, Value};
 
-use crate::i18n::t;
+use super::refusal::plain;
+use crate::i18n::{t, tr};
 use crate::plugins::Found;
 
 /// A build problem of one feature, for History to mark its step.
@@ -21,17 +22,25 @@ pub fn of_result(result: &Map<String, Value>) -> Vec<FeatureIssue> {
     let issue = |e: &Value, warning: bool| {
         Some(FeatureIssue {
             feature_id: e.get("feature_id")?.as_str()?.to_owned(),
-            message: e.get("message").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            message: plain(e.get("message").and_then(Value::as_str).unwrap_or_default()),
             warning,
             note: false,
         })
     };
     let errors =
         list("featureErrors").filter_map(|e| issue(e, e.get("code").and_then(Value::as_str) == Some("mesh-pass")));
-    let skipped = list("skippedFeatures").filter_map(|e| issue(e, true));
+    let skipped = list("skippedFeatures")
+        .filter_map(|e| Some(FeatureIssue { message: t("feature.note.unknownType"), ..issue(e, true)? }));
     let mut out: Vec<FeatureIssue> = errors.chain(skipped).collect();
     out.extend(advisories(result, &out));
     out
+}
+
+/// The engine's message for the step `id` when a rebuild refused it.
+pub(super) fn error_of(result: &Map<String, Value>, id: &str) -> Option<String> {
+    let errors = result.get("featureErrors")?.as_array()?;
+    let own = errors.iter().find(|e| e["feature_id"] == id && e["code"] != "mesh-pass")?;
+    own["message"].as_str().map(str::to_owned)
 }
 
 /// One note per feature, none for a failed one: the first reason, then every other coded advisory on a line of its own.
@@ -55,7 +64,16 @@ fn advisories(result: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<Featu
             "wallLeavesLineOut" => t("tool.rib.leavesLineOut"),
             "wallLineInside" => t("tool.rib.lineInside"),
             "wallStopsShort" => t("tool.rib.stopsShort"),
-            _ => reason.to_owned(),
+            "blendOverrun" => blend_overrun(reason),
+            "fontMissing" => match reason.split('"').nth(1) {
+                Some(font) => tr!("feature.note.fontMissing", font = font),
+                None => plain(reason),
+            },
+            "unknownOption" => match reason.split('"').nth(1) {
+                Some(value) => tr!("feature.note.unknownOption", value = value),
+                None => plain(reason),
+            },
+            _ => plain(reason),
         };
         let issue = FeatureIssue { feature_id: id.to_owned(), message, warning: true, note: true };
         match out.iter_mut().find(|(i, _)| i.feature_id == id) {
@@ -70,6 +88,13 @@ fn advisories(result: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<Featu
     out.into_iter().map(|(i, _)| i).collect()
 }
 
+/// The engine names the blend and the size that fits only in its reason.
+fn blend_overrun(reason: &str) -> String {
+    let kind = if reason.contains("mm the chamfer runs past") { "chamfer" } else { "fillet" };
+    let (fits, size, size2) = crate::edgedrag::fits_args(reason);
+    tr!("feature.note.blendOverrun", kind = kind, fits = fits, size = size, size2 = size2)
+}
+
 /// A step the engine skipped says which plugin it needs, when one found here owns its type and does not run.
 pub fn name_missing(issues: &mut [FeatureIssue], type_of: impl Fn(&str) -> Option<String>, found: &[Found], cx: &App) {
     for i in issues.iter_mut().filter(|i| i.warning && !i.note) {
@@ -77,13 +102,63 @@ pub fn name_missing(issues: &mut [FeatureIssue], type_of: impl Fn(&str) -> Optio
         let owner = found.iter().find(|f| f.manifest.feature_types.contains(&ty));
         if let Some(f) = owner.filter(|f| !crate::plugins::ready(cx, &f.manifest.id)) {
             let plugin = f.manifest.name_in(&crate::i18n::language()).to_owned();
-            i.message = crate::i18n::tr!("feature.note.needsPlugin", plugin = plugin);
+            i.message = tr!("feature.note.needsPlugin", plugin = plugin);
         }
     }
 }
 
+/// What the engine said in its own words, so the issues can be worded again in another language.
+#[derive(Default)]
+pub(super) struct Reported {
+    result: Map<String, Value>,
+    /// Failures after that result, a step and the engine's message.
+    pub failed: Vec<(String, String)>,
+    /// The step whose missing depth is not an error yet.
+    quiet: Option<String>,
+    /// The engine's message behind the one in the view, and that one.
+    shown: Option<(String, String)>,
+}
+
 impl super::Viewport {
-    pub(super) fn name_missing_plugins(&mut self, cx: &App) {
+    /// Takes the issues of a rebuild, except of the step `quiet`.
+    pub(super) fn issues_built(&mut self, result: &Map<String, Value>, quiet: Option<String>, cx: &App) {
+        let kept = ["featureErrors", "skippedFeatures", "diagnostics"];
+        let result = kept.iter().filter_map(|k| Some((k.to_string(), result.get(*k)?.clone()))).collect();
+        self.reported = Reported { result, quiet, shown: self.reported.shown.take(), ..Default::default() };
+        self.word_issues(cx);
+    }
+
+    pub(super) fn issue_failed(&mut self, id: &str, message: &str) {
+        failed(&mut self.issues, id, message);
+        self.reported.failed.push((id.to_owned(), message.to_owned()));
+    }
+
+    /// Shows the engine's message over the view.
+    pub(super) fn show_failure(&mut self, message: &str) {
+        let worded = plain(message);
+        self.reported.shown = Some((message.to_owned(), worded.clone()));
+        self.message = Some(worded);
+    }
+
+    fn word_issues(&mut self, cx: &App) {
+        self.issues = of_result(&self.reported.result);
+        self.issues.retain(|i| Some(&i.feature_id) != self.reported.quiet.as_ref());
+        for (id, message) in &self.reported.failed {
+            failed(&mut self.issues, id, message);
+        }
+        self.name_missing_plugins(cx);
+    }
+
+    /// The language changed.
+    pub fn reword_issues(&mut self, cx: &mut Context<Self>) {
+        self.word_issues(cx);
+        if let Some((raw, _)) = self.reported.shown.take().filter(|(_, w)| self.message.as_ref() == Some(w)) {
+            self.show_failure(&raw);
+        }
+        cx.notify();
+    }
+
+    fn name_missing_plugins(&mut self, cx: &App) {
         let Some(session) = &self.session else { return };
         let type_of = |id: &str| crate::tools::feature(&session.doc, id)?.get("type")?.as_str().map(str::to_owned);
         name_missing(&mut self.issues, type_of, &crate::plugins::found(cx), cx);
@@ -95,7 +170,7 @@ pub fn failed(issues: &mut Vec<FeatureIssue>, feature_id: &str, message: &str) {
     issues.retain(|i| i.feature_id != feature_id);
     issues.push(FeatureIssue {
         feature_id: feature_id.to_owned(),
-        message: message.to_owned(),
+        message: plain(message),
         warning: false,
         note: false,
     });

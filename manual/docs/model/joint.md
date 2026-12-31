@@ -1,6 +1,6 @@
 # Joint and mechanism
 
-Joint fits one body against another, and Mechanism builds a linkage of moving parts. Both are under Modify on the rail in the Move group.
+Joint fits one body against another, and Mechanism builds a linkage of moving parts. Both are under Assemble on the rail.
 
 <!-- shot: joint-mate | two bodies mated face to face -->
 

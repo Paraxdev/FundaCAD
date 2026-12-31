@@ -5,6 +5,7 @@ use fundacad_sketch::Entity;
 use glam::DVec2;
 use serde_json::{json, Value};
 
+use super::point_refs::PointRef;
 use super::selection::base;
 use super::{fresh_id, Editor, Tool};
 use crate::i18n::{t, tr};
@@ -134,15 +135,18 @@ impl Editor {
     }
 
     fn select_menu(&mut self, at: Option<DVec2>, tol: f64) -> Vec<Entry> {
-        if let Some(hit) = at.and_then(|p| self.pick_at(p, tol)) {
+        let near = |r: &PointRef, p: DVec2| self.ref_pos(r).is_some_and(|q| q.distance(p) <= tol);
+        let on_point = self.selected.len() + self.sel_points.len() > 1
+            && at.is_some_and(|p| self.sel_points.iter().any(|r| near(r, p)));
+        if let Some(hit) = at.filter(|_| !on_point).and_then(|p| self.pick_at(p, tol)) {
             if !self.is_selected(&hit) {
-                self.selected = vec![hit];
+                self.select_only(vec![hit]);
             }
         }
         if let Some(pole) = at.and_then(|p| self.pole_at(p, tol)) {
             self.pole = Some(pole);
         }
-        if self.selected.is_empty() {
+        if self.selected.is_empty() && self.sel_points.len() < 2 {
             return vec![Entry::Exit];
         }
         let ids = self.selected_bases();
@@ -177,7 +181,12 @@ impl Editor {
         };
         if !rules.is_empty() {
             out.extend(rules);
-            out.push(Entry::Separator);
+            if !ids.is_empty() {
+                out.push(Entry::Separator);
+            }
+        }
+        if ids.is_empty() {
+            return if out.is_empty() { vec![Entry::Exit] } else { out };
         }
         out.push(Entry::Construction(ids.iter().all(|id| self.is_construction(id))));
         out.push(Entry::Separator);
@@ -211,6 +220,10 @@ impl Editor {
                 if !self.sized(sel) {
                     out.push(Entry::Radius);
                 }
+                return out;
+            }
+            Entity::Ellipse { .. } => {
+                out.push(Entry::Fix { p: 0, label: "fixCentre" });
                 return out;
             }
             _ => {}
@@ -263,7 +276,7 @@ impl Editor {
                 Some(entry.label())
             }
             Entry::Rule(kind) => self.constrain(kind),
-            Entry::Pair(p) => Some(self.apply_pair(p)),
+            Entry::Pair(p) => self.apply_pair(p),
             Entry::DimRound(kind, on) => {
                 self.dim_round = (!on).then_some(*kind);
                 None

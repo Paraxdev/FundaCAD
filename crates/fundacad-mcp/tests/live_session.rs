@@ -414,3 +414,197 @@ async fn only_a_material_tool_sends_an_edit() {
     assert_eq!(host.proposals.len(), 1);
     assert_eq!(host.proposals[0].get("edit"), None);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bare_save_after_the_app_opened_another_document_leaves_the_first_file_alone() {
+    let engine = RealEngine::start();
+    let mut host = Host::new(engine.socket().await);
+    host.session = Some("doc-a".into());
+    host.tick().await;
+    let dir = tempfile::Builder::new().prefix("live-other-doc-").tempdir().unwrap();
+    let mine = dir.path().join("mine.funda");
+
+    let mcp = Mcp::start(&engine.mcp_env("auto", true), dir.path());
+    let (mcp, first) = while_pumping(mcp, &mut host, "doc_save", json!({"path": mine.to_string_lossy()}), 3.0).await;
+    assert!(!first.is_error, "{}", first.text);
+
+    // The control: the same document, moved on by the user, still saves to its file.
+    host.doc = a_document(2, "edited-in-the-app");
+    host.rev += 1;
+    let (mcp, again) = while_pumping(mcp, &mut host, "doc_save", json!({}), 3.0).await;
+    assert!(!again.is_error && again.text.contains("mine.funda"), "{}", again.text);
+    let saved = std::fs::read(&mine).unwrap();
+    assert!(String::from_utf8_lossy(&saved).contains("edited-in-the-app"));
+
+    host.session = Some("doc-b".into());
+    host.doc = a_document(3, "another-document");
+    host.rev += 1;
+    let (_mcp, bare) = while_pumping(mcp, &mut host, "doc_save", json!({}), 3.0).await;
+    assert!(bare.is_error && bare.text.contains("No path given"), "{}", bare.text);
+    assert_eq!(std::fs::read(&mine).unwrap(), saved, "another document was written over the saved file");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bare_save_after_the_user_undid_a_doc_open_leaves_the_opened_file_alone() {
+    let engine = RealEngine::start();
+    let mut host = Host::new(engine.socket().await);
+    host.session = Some("doc-a".into());
+    host.tick().await;
+    let mine = host.doc.clone();
+    let dir = tempfile::Builder::new().prefix("live-undone-open-").tempdir().unwrap();
+    let theirs = dir.path().join("theirs.funda");
+    let bytes = serde_json::to_vec(&a_document(3, "theirs")).unwrap();
+    std::fs::write(&theirs, &bytes).unwrap();
+
+    let mcp = Mcp::start(&engine.mcp_env("auto", true), dir.path());
+    let open = json!({"path": theirs.to_string_lossy()});
+    let (mcp, opened) = while_pumping(mcp, &mut host, "doc_open", open, 3.0).await;
+    assert!(!opened.is_error, "{}", opened.text);
+
+    host.doc = mine;
+    host.rev += 1;
+    let (_mcp, bare) = while_pumping(mcp, &mut host, "doc_save", json!({}), 3.0).await;
+    assert!(bare.is_error && bare.text.contains("No path given"), "{}", bare.text);
+    assert_eq!(std::fs::read(&theirs).unwrap(), bytes);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_private_edit_does_not_keep_the_assistant_from_the_app_that_opens_next() {
+    let engine = RealEngine::start();
+    let mut host = Host::new(engine.socket().await);
+    host.tick().await;
+    engine.hide();
+    let mut mcp = Mcp::start(&engine.mcp_env("auto", true), &std::env::temp_dir());
+    let refused = mcp.call("feature_remove", json!({"id": "no-such-feature"}));
+    assert!(refused.is_error, "{}", refused.text);
+
+    engine.advertise();
+    tokio::time::sleep(fundacad_mcp::server::REPROBE).await;
+    let read = mcp.call("doc_get", json!({}));
+    assert!(read.text.contains("from-the-app"), "{}", read.text);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_follows_the_app_to_the_engine_it_started_after_a_stall_but_not_to_another_document() {
+    let dir = tempfile::Builder::new().prefix("live-restart-").tempdir().unwrap();
+    let start = |session: &'static str| async {
+        let mut engine = RealEngine::start();
+        engine.session = dir.path().join("session.json");
+        engine.advertise();
+        let mut host = Host::new(engine.socket().await);
+        host.session = Some(session.into());
+        host.tick().await;
+        (engine, host)
+    };
+    let (first, _host) = start("doc-a").await;
+    let mut mcp = Mcp::start(&first.mcp_env("auto", true), dir.path());
+    assert!(mcp.call("doc_get", json!({})).text.contains("from-the-app"));
+
+    drop(first);
+    let (second, mut host) = start("doc-a").await;
+    let wall = json!({"name": "wall", "expr": 3});
+    let (mcp, same) = while_pumping(mcp, &mut host, "param_set", wall, 5.0).await;
+    assert!(same.text.contains("applied in FundaCAD"), "{}", same.text);
+    assert_eq!(host.doc["parameters"]["wall"], json!(3.0));
+
+    drop(second);
+    let (_third, mut host) = start("doc-b").await;
+    let (_mcp, other) = while_pumping(mcp, &mut host, "param_set", json!({"name": "wall", "expr": 4}), 5.0).await;
+    assert!(other.is_error && other.text.contains("another document"), "{}", other.text);
+    assert_eq!(host.proposals, Vec::<Value>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_whose_build_took_the_engine_down_reaches_the_app_on_its_next_engine() {
+    let dir = tempfile::Builder::new().prefix("live-build-lost-").tempdir().unwrap();
+    let start = |env: &'static [(&str, &str)]| {
+        let mut engine = RealEngine::start_with(env);
+        engine.session = dir.path().join("session.json");
+        engine
+    };
+    // The app outlives its engine, here this process.
+    let advertise = |e: &RealEngine| {
+        let app = json!({"port": e.port, "token": e.token, "pid": std::process::id()});
+        std::fs::write(&e.session, app.to_string()).unwrap();
+    };
+    let first = start(&[("FUNDACAD_ENGINE_TEST_OPS", "1"), ("FUNDACAD_TEST_HOLD", "rebuild=20000")]);
+    advertise(&first);
+    let mut host = Host::new(first.socket().await);
+    host.session = Some("doc-a".into());
+    host.tick().await;
+
+    let mut mcp = Mcp::start(&first.mcp_env("auto", true), dir.path());
+    let added = json!({"id": "s1", "type": "sphere", "radius": 4, "name": "from-the-agent"});
+    let call = tokio::task::spawn_blocking(move || {
+        mcp.call("edit", json!({"ops": [{"op": "add", "feature": added}], "build": true}))
+    });
+    host.pump(2.0).await;
+    first.hide();
+    drop(first);
+    // Windows alone takes about four seconds to refuse the dials to the old port.
+    tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+    let second = start(&[]);
+    let mut host = Host::new(second.socket().await);
+    host.session = Some("doc-a".into());
+    host.tick().await;
+    advertise(&second);
+    host.pump(6.0).await;
+    let out = call.await.expect("the tool call thread");
+
+    assert!(out.text.contains("applied in FundaCAD"), "{}", out.text);
+    assert_eq!(host.feature_names(), ["from-the-app", "from-the-agent"]);
+    assert_eq!(host.proposals.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tie_reaches_the_app_although_another_feature_does_not_build() {
+    let line = |id: &str, x1: f64, y1: f64, x2: f64, y2: f64| json!({"type": "line", "id": id, "x1": x1, "y1": y1, "x2": x2, "y2": y2});
+    let engine = RealEngine::start();
+    let mut host = Host::new(engine.socket().await);
+    host.doc = json!({"version": 9, "parameters": {}, "features": [
+        {"id": "b1", "type": "box", "length": 10, "width": 12, "height": 8},
+        {"id": "bad", "type": "fillet", "edges": ["no-such-edge"], "radius": 1},
+        {"id": "s1", "type": "sketch", "plane": "XY", "entities": [
+            line("a", 3.0, 5.0, 13.0, 5.0),
+            line("b", 13.0, 5.0, 13.0, 13.0),
+            line("c", 13.0, 13.0, 3.0, 13.0),
+            line("d", 3.0, 13.0, 3.0, 5.00004)
+        ]}
+    ]});
+    host.tick().await;
+
+    let mcp = Mcp::start(&engine.mcp_env("auto", true), &std::env::temp_dir());
+    let tie = json!({"sketch": "s1", "tolerance": 0.1, "build": true});
+    let (_mcp, out) = while_pumping(mcp, &mut host, "sketch_tie", tie, 8.0).await;
+    assert!(out.is_error && out.text.contains("tied 4 loose ends in s1"), "{}", out.text);
+    assert_eq!(host.proposals.len(), 1, "the tie never reached the app: {}", out.text);
+    assert_eq!(host.doc["features"][2]["constraints"].as_array().map(Vec::len), Some(4), "{}", host.doc["features"][2]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_edit_lets_the_next_call_through_and_never_reaches_the_app() {
+    let engine = RealEngine::start_with(&[("FUNDACAD_ENGINE_TEST_OPS", "1"), ("FUNDACAD_TEST_HOLD", "rebuild=20000")]);
+    let mut host = Host::new(engine.socket().await);
+    host.tick().await;
+
+    let mut mcp = Mcp::start(&engine.mcp_env("auto", true), &std::env::temp_dir());
+    let added = |id: &str| json!({"id": id, "type": "sphere", "radius": 4, "name": id});
+    let slow = json!({"ops": [{"op": "add", "feature": added("stopped")}], "build": true});
+    let after = json!({"feature": added("kept")});
+    let calls = tokio::task::spawn_blocking(move || {
+        mcp.ask("edit", slow);
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        mcp.cancel();
+        let asked = std::time::Instant::now();
+        let read = mcp.call("doc_get", json!({}));
+        let waited = asked.elapsed();
+        (mcp.call("feature_add", after), read, waited)
+    });
+    host.pump(12.0).await;
+    let (added, read, waited) = calls.await.expect("the tool call thread");
+
+    assert!(!read.is_error && !read.text.contains("stopped"), "{}", read.text);
+    assert!(waited < std::time::Duration::from_secs(5), "the next call waited {waited:?} for the stopped one");
+    assert!(!added.is_error, "{}", added.text);
+    assert_eq!(host.feature_names(), ["from-the-app", "kept"]);
+}

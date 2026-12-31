@@ -1,11 +1,13 @@
 //! The error notice in the middle of the title bar, FundaCAD 1's ui/errorNotice.ts and ErrorNotice.vue. One at a
 //! time: a newer error replaces the text and counts, so a burst is one notice saying how many, not a stack.
 
+use crate::ui::compact;
 use std::time::Duration;
 
-use gpui::SharedString;
+use gpui::{App, SharedString, Window};
 
-use super::toast::ToastAction;
+use super::confirm::Choice;
+use super::toast::{Toast, ToastAction};
 
 pub const HOLD: Duration = Duration::from_millis(9000);
 
@@ -15,6 +17,10 @@ pub struct Notice {
     /// Errors since the notice last went away, this one included.
     pub count: u32,
     pub action: Option<ToastAction>,
+    /// A time of its own, which only ever lengthens [`HOLD`].
+    pub own: Option<Duration>,
+    /// The console's entry of it.
+    pub entry: Option<u64>,
     /// Changes on every error, so the timer of an earlier one lets it be.
     pub seq: u64,
     /// No timer runs, so it has a button to close it.
@@ -32,10 +38,11 @@ pub struct Slot {
 }
 
 impl Slot {
-    pub fn show(&mut self, message: SharedString, action: Option<ToastAction>) -> u64 {
+    pub fn show(&mut self, toast: Toast, entry: Option<u64>) -> u64 {
+        let Toast { message, action, own, .. } = toast;
         self.seq += 1;
         let (count, first) = self.current.as_ref().map_or((1, self.seq), |n| (n.count + 1, n.first));
-        self.current = Some(Notice { message, count, action, seq: self.seq, stays: false, first });
+        self.current = Some(Notice { message, count, action, own, entry, seq: self.seq, stays: false, first });
         self.seq
     }
 
@@ -53,19 +60,15 @@ impl Slot {
 }
 
 impl super::Overlay {
-    pub(super) fn show_notice(
-        &mut self,
-        message: SharedString,
-        action: Option<ToastAction>,
-        cx: &mut gpui::Context<Self>,
-    ) {
-        let seq = self.notice.show(message, action);
+    pub(super) fn show_notice(&mut self, toast: Toast, entry: Option<u64>, cx: &mut gpui::Context<Self>) {
+        let seq = self.notice.show(toast, entry);
         self.time_notice(seq, cx);
         cx.notify();
     }
 
     fn time_notice(&mut self, seq: u64, cx: &mut gpui::Context<Self>) {
-        let hold = super::toast::NoticeTime::saved().stretch(HOLD);
+        let own = self.notice.current.as_ref().and_then(|n| n.own).unwrap_or_default();
+        let hold = super::toast::NoticeTime::saved().stretch(HOLD.max(own));
         if let Some(n) = &mut self.notice.current {
             n.stays = hold.is_none();
         }
@@ -82,6 +85,21 @@ impl super::Overlay {
     }
 }
 
+/// Asks nothing, shows `message` in full with a button for each of `ways` and one that closes it.
+pub fn say_whole(message: impl Into<SharedString>, ways: Vec<ToastAction>, window: &mut Window, cx: &mut App) {
+    let choices = ways.iter().map(|w| Choice::plain(w.label.clone()).icon(w.icon));
+    let choices = choices.chain([Choice::plain(crate::i18n::t("common.close"))]).collect();
+    let answer = super::confirm(window, cx, message, choices);
+    window
+        .spawn(cx, async move |cx| {
+            let picked = answer.recv().await.ok().flatten();
+            if let Some(way) = picked.and_then(|i| ways.get(i)) {
+                let _ = cx.update(|window, cx| (way.run)(window, cx));
+            }
+        })
+        .detach();
+}
+
 /// `.notice-slot`: the title bar's free middle, `flex: 1; min-width: 0`, the notice centred in it when there is one.
 pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
     use crate::theme::{FLOAT_CHIP_RADIUS, FS_SMALL, R_PILL, S_1, S_2, S_3, W_MEDIUM};
@@ -92,12 +110,22 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
     let Some(overlay) = super::handle(cx) else { return slot };
     let Some(n) = overlay.read(cx).notice.current.clone() else { return slot };
     let (hover, click, act) = (overlay.downgrade(), overlay.downgrade(), overlay.downgrade());
+    let entry = n.entry;
+    let console = entry.is_some().then(|| ToastAction {
+        label: crate::i18n::t("console.title").into(),
+        icon: "code",
+        run: std::rc::Rc::new(move |_, cx| crate::diag::console::open(entry, cx)),
+    });
+    let ways: Vec<ToastAction> = n.action.clone().into_iter().chain(console).collect();
+    let whole = (n.message.clone(), ways.clone());
+    let ring = focus_outline(t);
     let chip = div()
         .id("error-notice")
+        .debug_selector(|| "error-notice".into())
         .flex()
         .items_center()
         .gap(px(S_2))
-        .h(px(26.))
+        .h(px(compact::press(26.)))
         .min_w_0()
         .px(px(S_3))
         .rounded(px(FLOAT_CHIP_RADIUS))
@@ -109,6 +137,8 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
         .font_weight(W_MEDIUM)
         .text_color(t.error)
         .cursor_pointer()
+        .tab_index(0)
+        .focus_visible(|s| s.shadow(ring))
         .on_hover(move |over: &bool, _, cx| {
             let over = *over;
             let _ = hover.update(cx, |o, cx| {
@@ -137,14 +167,18 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
                 o.notice.dismiss();
                 cx.notify();
             });
-            window.defer(cx, |_, cx| crate::diag::open_console(cx));
+            let (message, ways) = (whole.0.clone(), whole.1.clone());
+            window.defer(cx, move |window, cx| say_whole(message, ways, window, cx));
         });
-    let action = n.action.clone().map(|a| {
+    let bare = compact::on() && n.action.is_none();
+    let action = ways.into_iter().next().map(|a| {
+        let label = a.label.clone();
         div()
             .id("error-notice-action")
+            .debug_selector(|| "error-notice-action".into())
             .flex_none()
             .px(px(S_2))
-            .h(px(26.))
+            .h(px(compact::press(26.)))
             .flex()
             .items_center()
             .rounded(px(FLOAT_CHIP_RADIUS))
@@ -157,7 +191,8 @@ pub fn notice_slot(t: &crate::theme::Theme, cx: &gpui::App) -> gpui::Div {
             .gap(px(S_1 + 2.))
             .whitespace_nowrap()
             .child(crate::ui::icon(a.icon, 14., t.text))
-            .child(a.label.clone())
+            .when(!bare, |d| d.child(a.label.clone()))
+            .when(bare, |d| d.min_w(px(compact::TARGET)).justify_center().tooltip(crate::ui::tooltip::text(label)))
             .on_click(move |_, window, cx| {
                 let _ = act.update(cx, |o, cx| {
                     o.notice.held = false;

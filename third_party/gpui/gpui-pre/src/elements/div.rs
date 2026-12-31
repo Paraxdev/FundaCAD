@@ -1,3 +1,7 @@
+// Modified by FundaCAD: a drag, a tooltip and a debug selector inside a `zoomed` element use the window's pixels.
+// Modified by FundaCAD: a scroll container answers a finger's first scroll event with `prevent_default`.
+// Modified by FundaCAD: an element that acts on a press marks its hitbox for `Window::set_press_reach`, and a
+//               scroll container follows `Window::reveal_focus`.
 //! Div is the central, reusable element that most GPUI trees will be built from.
 //! It functions as a container for other elements, and provides a number of
 //! useful features for laying out and styling its children as well as binding
@@ -411,7 +415,7 @@ impl Interactivity {
     pub fn on_pinch(&mut self, listener: impl Fn(&PinchEvent, &mut Window, &mut App) + 'static) {
         self.pinch_listeners
             .push(Box::new(move |event, phase, hitbox, window, cx| {
-                if phase == DispatchPhase::Bubble && hitbox.is_hovered(window) {
+                if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
                     (listener)(event, window, cx);
                 }
             }));
@@ -2114,6 +2118,7 @@ impl Element for Div {
             (child_max - child_min).into()
         };
 
+        let scrolled = self.interactivity.scroll_offset.clone();
         self.interactivity.prepaint(
             global_id,
             inspector_id,
@@ -2147,6 +2152,11 @@ impl Element for Div {
                         listener(children_bounds, window, cx);
                     }
                 });
+                if let Some(offset) = scrolled.as_ref()
+                    && let Some(delta) = window.reveal_delta(bounds)
+                {
+                    offset.borrow_mut().y += delta;
+                }
 
                 hitbox
             },
@@ -2237,6 +2247,7 @@ pub struct Interactivity {
     pub(crate) scroll_anchor: Option<ScrollAnchor>,
     pub(crate) scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>,
     pub(crate) ongoing_scroll: Option<Rc<RefCell<OngoingScroll>>>,
+    pub(crate) scroll_room: Cell<Point<Pixels>>,
     pub(crate) group: Option<SharedString>,
     /// The base style of the element, before any modifications are applied
     /// by focus, active, etc.
@@ -2416,6 +2427,9 @@ impl Interactivity {
 
         if let Some(focus_handle) = self.tracked_focus_handle.as_ref() {
             window.set_focus_handle(focus_handle, cx);
+            if focus_handle.is_focused(window) {
+                window.focus_drawn_at(bounds);
+            }
 
             if window.a11y.is_active() {
                 if let Some(global_id) = global_id {
@@ -2479,7 +2493,11 @@ impl Interactivity {
                         style.overflow_mask(bounds, window.rem_size()),
                         |window| {
                             let hitbox = if self.should_insert_hitbox(&style, window, cx) {
-                                Some(window.insert_hitbox(bounds, self.hitbox_behavior))
+                                Some(window.insert_hitbox_for(
+                                    bounds,
+                                    self.hitbox_behavior,
+                                    self.acts_on_press(&style),
+                                ))
                             } else {
                                 None
                             };
@@ -2495,6 +2513,11 @@ impl Interactivity {
                 })
             },
         )
+    }
+
+    fn acts_on_press(&self, style: &Style) -> bool {
+        !self.click_listeners.is_empty()
+            || (style.mouse_cursor.is_some() && !self.mouse_down_listeners.is_empty())
     }
 
     fn should_insert_hitbox(&self, style: &Style, window: &Window, cx: &App) -> bool {
@@ -2576,6 +2599,7 @@ impl Interactivity {
             let scroll_max = Point::from(padded_content_size - bounds.size)
                 .map(round_to_two_decimals)
                 .max(&Default::default());
+            self.scroll_room.set(scroll_max);
             // Clamp scroll offset in case scroll max is smaller now (e.g., if children
             // were removed or the bounds became larger).
             let mut scroll_offset = scroll_offset.borrow_mut();
@@ -2627,6 +2651,7 @@ impl Interactivity {
 
                 #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
                 if let Some(debug_selector) = &self.debug_selector {
+                    let bounds = window.from_area(bounds);
                     window
                         .next_frame
                         .record_debug_bounds(debug_selector.clone(), bounds);
@@ -3111,7 +3136,7 @@ impl Interactivity {
                             cx.active_drag = Some(AnyDrag {
                                 view: drag,
                                 value: listener.value,
-                                cursor_offset,
+                                cursor_offset: cursor_offset.map(|v| v * window.area_zoom()),
                                 cursor_style: drag_cursor_style,
                                 external_payload_source,
                             });
@@ -3445,8 +3470,15 @@ impl Interactivity {
             let line_height = window.line_height();
             let hitbox = hitbox.clone();
             let current_view = window.current_view();
+            let room = self.scroll_room.get();
             window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
+                    if event.starts_touch_along(
+                        overflow.x == Overflow::Scroll && room.x > px(0.),
+                        overflow.y == Overflow::Scroll && room.y > px(0.),
+                    ) {
+                        window.prevent_default();
+                    }
                     let mut scroll_offset = scroll_offset.borrow_mut();
                     let old_scroll_offset = *scroll_offset;
                     let mut delta = event.delta.pixel_delta(line_height);
@@ -4034,7 +4066,7 @@ fn show_tooltip(
         ActiveTooltip::Visible {
             tooltip: AnyTooltip {
                 view,
-                mouse_position: window.mouse_position(),
+                mouse_position: window.mouse_position().map(|v| v * window.area_zoom()),
                 check_visible_and_update: Rc::new(move |tooltip_bounds, window, cx| {
                     if long_press_tooltip_active
                         .as_ref()

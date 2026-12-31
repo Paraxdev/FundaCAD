@@ -5,6 +5,7 @@ use gpui::{point, px, size, AppContext as _, Bounds, Pixels, Point, TestAppConte
 use serde_json::json;
 
 use super::{tangent_plane, Route, Target};
+use crate::inspect::section::Section;
 use crate::selection::Pick;
 use crate::shell::test_app::open;
 use crate::sketch::Plane;
@@ -108,6 +109,28 @@ fn hovering_a_flat_face_lights_that_face_and_a_tile_hover_clears_it() {
         assert!(v.hover.is_none(), "a lit tile leaves no face lit");
         assert_eq!(v.sketch_ui.plane_hover, Some((Plane::named("XY").unwrap(), json!("XY"))));
         assert_eq!(v.sketch_target(tile), Some(Target::Tile(Plane::named("XY").unwrap(), json!("XY"))));
+    });
+}
+
+#[test]
+fn a_click_takes_the_face_the_section_leaves_in_sight() {
+    with_view(|v, cx| {
+        slab(v, false);
+        v.sketch_ui.picking = true;
+        // Under the cut the pointer over the top looks through it at the inside of the bottom.
+        let far = at(v, Vec3::new(33.0, 28.0, 8.0));
+        let keep_low = Section { normal: Vec3::Z, at: Vec3::new(0.0, 0.0, -5.0), ..Section::along(2, Vec3::ZERO) };
+        for cut in [keep_low, keep_low.flipped()] {
+            v.inspect.section = Some(cut);
+            v.pick_hover(far, cx);
+            let lit = v.hover_key().map(|k| k.1);
+            let target = v.sketch_target(far);
+            let Some(Target::Face(plane, spec)) = target else { panic!("a flat face is taken, {target:?} {cut:?}") };
+            let (o, d) = v.ray_at(far);
+            let hit = v.pick_ray(o, d).unwrap();
+            assert_eq!(lit, Some(hit.face));
+            assert!(cut.keeps(plane.origin.as_vec3()), "{spec}");
+        }
     });
 }
 
@@ -219,6 +242,72 @@ fn begin_box(v: &gpui::Entity<Viewport>, cx: &mut gpui::VisualTestContext) {
         })
     })
     .unwrap();
+}
+
+#[gpui::test]
+fn what_is_changed_beside_a_running_tool_outlives_its_cancel_as_a_step_of_its_own(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    let state = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| {
+            let d = v.read(cx).doc().unwrap();
+            let ids: Vec<String> = crate::tools::features(d).iter().map(|f| f["id"].as_str().unwrap().into()).collect();
+            (d.get("parameters").and_then(|p| p.get("wall")).cloned(), ids)
+        })
+    };
+    for ok in [false, true] {
+        begin_box(&v, cx);
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                let wall = |d: &mut crate::tools::Doc| {
+                    d.insert("parameters".into(), json!({"wall": 3.0}));
+                    Ok(())
+                };
+                v.edit(wall, cx).unwrap();
+                v.add_imported(vec![json!({"id": "i1", "type": "import", "name": "lid"})], None, cx).unwrap();
+                let deeper = json!({"id": "box1", "type": "box", "width": 12, "height": 7, "depth": 9});
+                v.edit(move |d| crate::tools::replace(d, "box1", deeper.clone()), cx).unwrap();
+                v.finish(ok, cx);
+            })
+        });
+        let (wall, ids) = state(cx);
+        assert_eq!(wall, Some(json!(3.0)), "OK {ok}");
+        assert_eq!((ids.contains(&"i1".into()), ids.contains(&"box1".into())), (true, ok));
+        let undo = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+            state(cx)
+        };
+        if ok {
+            assert_eq!(undo(cx), (Some(json!(3.0)), vec!["i1".into()]));
+        }
+        assert_eq!(undo(cx), (Some(json!(3.0)), vec![]));
+        assert_eq!(undo(cx), (None, vec![]));
+    }
+}
+
+#[gpui::test]
+fn a_panel_drag_given_up_beside_a_running_tool_leaves_the_tool_its_step(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    let state = |v: &Viewport| {
+        let d = v.doc().unwrap();
+        (d.contains_key("customMaterials"), crate::tools::features(d).len())
+    };
+    begin_box(&v, cx);
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            for rough in [0.2, 0.7] {
+                let drag = move |d: &mut crate::tools::Doc| {
+                    d.insert("customMaterials".into(), json!([{"id": "m1", "roughness": rough}]));
+                    Ok(())
+                };
+                v.edit_step(Some("material:m1:roughness".into()), None, drag, cx).unwrap();
+            }
+            assert_eq!(state(v), (true, 1));
+            assert!(v.revert_step("material:", cx));
+            assert_eq!(state(v), (false, 1), "only the drag goes back");
+            v.finish(false, cx);
+            assert_eq!(state(v), (false, 0), "Cancel does not bring the drag back");
+        })
+    });
 }
 
 #[gpui::test]

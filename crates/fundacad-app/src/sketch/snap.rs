@@ -16,6 +16,7 @@ pub enum Kind {
     Midpoint,
     Center,
     Control,
+    Quadrant,
     Curve,
     Align,
 }
@@ -36,11 +37,14 @@ pub enum Curve {
     Arc { entity: String, c: DVec2, r: f64, a0: f64, a1: f64 },
 }
 
-/// A named anchor or line: the world origin, or the line through it along a world axis (`None` off every axis).
+/// Named model anchors and world axes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Name {
     Origin,
     Axis(Option<char>),
+    FaceCenter,
+    FaceCorner,
+    EdgeMidpoint,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -117,6 +121,11 @@ pub fn candidates(entities: &[Entity], plane: &Plane) -> Vec<Cand> {
                 add(*x, *y, Kind::Center, 90, None);
             }
             Entity::Circle { id, x, y, .. } => add(*x, *y, Kind::Center, 90, pt(id, 0)),
+            Entity::Ellipse { id, x, y, .. } => {
+                add(*x, *y, Kind::Center, 90, pt(id, 0));
+                let ends = super::oval::Oval::of(e).map(|o| o.quadrants());
+                ends.into_iter().flatten().for_each(|q| add(q.x, q.y, Kind::Quadrant, 80, None));
+            }
             Entity::Arc { id, x1, y1, x2, y2, mx, my } => {
                 add(*x1, *y1, Kind::Endpoint, 100, pt(id, 0));
                 add(*x2, *y2, Kind::Endpoint, 100, pt(id, 1));
@@ -225,7 +234,7 @@ pub fn shows_marker(select: bool, s: &Snap) -> bool {
         Kind::Free => false,
         _ if !select => true,
         Kind::Align => s.label.is_some(),
-        k => matches!(k, Kind::Endpoint | Kind::Midpoint | Kind::Center | Kind::Control),
+        k => matches!(k, Kind::Endpoint | Kind::Midpoint | Kind::Center | Kind::Control | Kind::Quadrant),
     }
 }
 
@@ -235,6 +244,9 @@ pub fn tag(s: &Snap) -> Option<String> {
     let named = |k: &str| t_with("sketch.snap.kind", &[("kind", Arg::Text(k.into()))]);
     match s.label {
         Some(Name::Origin) => return Some(t("sketch.snap.origin")),
+        Some(Name::FaceCenter) => return Some(t("sketch.snap.faceCenter")),
+        Some(Name::FaceCorner) => return Some(t("sketch.snap.faceCorner")),
+        Some(Name::EdgeMidpoint) => return Some(t("sketch.snap.edgeMidpoint")),
         Some(Name::Axis(a)) => {
             let a = a.map_or("other".to_string(), String::from);
             return Some(t_with("sketch.snap.axis", &[("axis", Arg::Text(a))]));
@@ -246,6 +258,7 @@ pub fn tag(s: &Snap) -> Option<String> {
         Kind::Midpoint => Some(named("midpoint")),
         Kind::Center => Some(named("center")),
         Kind::Control => Some(named("control")),
+        Kind::Quadrant => Some(named("quadrant")),
         Kind::Curve => Some(t("sketch.snap.onCurve")),
         Kind::Free | Kind::Grid | Kind::Align => None,
     }
@@ -258,7 +271,13 @@ pub fn grid_step(px_per_mm: f64) -> f64 {
 
 /// The best snap of `raw` within `PIXEL_TOL` pixels: a point by priority then distance, else alignment with points,
 /// else the grid.
-pub fn snap(raw: DVec2, cands: &[Cand], curves: &[Curve], px_per_mm: f64, grid: bool) -> Snap {
+pub fn snap<'a>(
+    raw: DVec2,
+    cands: impl IntoIterator<Item = &'a Cand>,
+    curves: &[Curve],
+    px_per_mm: f64,
+    grid: bool,
+) -> Snap {
     let tol = PIXEL_TOL / px_per_mm.max(1e-9);
     let mut best: Option<(&Cand, f64)> = None;
     let (mut ax, mut ay): (Option<(&Cand, f64)>, Option<(&Cand, f64)>) = (None, None);
@@ -345,7 +364,7 @@ pub fn drag_snap(raw: DVec2, cands: &[Cand], px_per_mm: f64) -> Option<Snap> {
     let s = snap(raw, cands, &[], px_per_mm, false);
     let keep = match s.kind {
         Kind::Align => s.label.is_some(),
-        k => matches!(k, Kind::Endpoint | Kind::Midpoint | Kind::Center | Kind::Control),
+        k => matches!(k, Kind::Endpoint | Kind::Midpoint | Kind::Center | Kind::Control | Kind::Quadrant),
     };
     keep.then_some(s)
 }

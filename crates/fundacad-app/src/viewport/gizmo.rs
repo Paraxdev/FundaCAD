@@ -23,11 +23,16 @@ pub mod feel;
 pub mod follow;
 #[path = "gizmo_free.rs"]
 pub mod free;
+#[path = "gizmo_grip.rs"]
+mod grip;
+pub(super) use grip::{drag_handle, HandleKind};
 #[path = "gizmo_outline.rs"]
 mod outline;
 #[path = "gizmo_paint.rs"]
 mod paint;
-pub(super) use paint::{drag_handle, shape, taper_arc as paint_taper_arc};
+pub(super) use paint::{shape, taper_arc as paint_taper_arc};
+#[path = "gizmo_freeform.rs"]
+pub mod freeform;
 #[path = "gizmo_parts.rs"]
 pub mod parts;
 #[path = "gizmo_sketch.rs"]
@@ -67,13 +72,22 @@ pub enum Kind {
     Extrude,
     /// A rib or web's thickness, off the middle of its line.
     Rib,
+    /// A pipe's outer diameter, off the middle of its path.
+    Pipe,
 }
 
 impl Kind {
     pub fn along_normal(self) -> bool {
         matches!(
             self,
-            Kind::Split | Kind::Draft | Kind::OffsetFace | Kind::Shell | Kind::Datum | Kind::Extrude | Kind::Rib
+            Kind::Split
+                | Kind::Draft
+                | Kind::OffsetFace
+                | Kind::Shell
+                | Kind::Datum
+                | Kind::Extrude
+                | Kind::Rib
+                | Kind::Pipe
         )
     }
 }
@@ -258,14 +272,21 @@ pub fn kind(f: &Value) -> Option<Kind> {
         "patternRect" => (Kind::Rect, &["spacingX", "spacingY"]),
         "patternCircular" => (Kind::Circular, &["angle"]),
         // A split on a datum plane goes where the datum goes, the inspector shows it no offset either.
-        "split" if f.get("planeId").and_then(Value::as_str).is_none_or(str::is_empty) => (Kind::Split, &["offset"]),
+        "split" if f.get("planeId").and_then(Value::as_str).is_none_or(str::is_empty) => {
+            if f.as_object().is_some_and(crate::tools::cutters::only) {
+                return None;
+            }
+            (Kind::Split, &["offset"])
+        }
         "draft" => (Kind::Draft, &["angle"]),
         // pressPullTool.ts pushes its one face along the normal as an offset face does, with the same arrow.
         "offsetFace" | "press-pull" => (Kind::OffsetFace, &["distance"]),
         // faceOffsetTool.ts's thicken mode, the same arrow on the thickness.
         "thicken" => (Kind::OffsetFace, &["thickness"]),
+        "emboss" => (Kind::OffsetFace, &["depth"]),
         "shell" => (Kind::Shell, &["thickness"]),
         "rib" if f.get("sketch").is_some_and(Value::is_string) => (Kind::Rib, &["thickness"]),
+        "pipe" if !tools::along::unset(f) => (Kind::Pipe, &["diameter"]),
         "extrude" if f.get("thin") != Some(&Value::Bool(true)) && f.get("sketch").is_some_and(Value::is_string) => {
             (Kind::Extrude, &["distance", "taper"])
         }
@@ -312,6 +333,7 @@ pub fn handles(kind: Kind) -> Vec<Handle> {
 pub fn push_key(f: &Value) -> &'static str {
     match f.get("type").and_then(Value::as_str) {
         Some("thicken") => "thickness",
+        Some("emboss") => "depth",
         _ => "distance",
     }
 }
@@ -561,13 +583,20 @@ pub fn draft_angle(delta: f64, lever: f32) -> f64 {
     (-delta).atan2(lever as f64).to_degrees().clamp(-MAX_DRAFT, MAX_DRAFT)
 }
 
+/// Engraving keeps a positive depth in the document while its arrow runs inward.
+fn engraved(f: &Value) -> bool {
+    f.get("type").and_then(Value::as_str) == Some("emboss") && f.get("operation").and_then(Value::as_str) == Some("cut")
+}
+
 /// How far along the normal the arrow stands for the feature's value.
 pub fn along(kind: Kind, f: &Value, lever: f32) -> f64 {
     match kind {
         Kind::Split | Kind::Datum => num(f, "offset"),
+        Kind::OffsetFace if engraved(f) => -num(f, "depth"),
         Kind::OffsetFace | Kind::Extrude => num(f, push_key(f)),
         Kind::Draft => draft_delta(num(f, "angle"), lever),
         Kind::Rib => num(f, "thickness") * rib_share(f),
+        Kind::Pipe => num(f, "diameter") / 2.0,
         _ => 0.0,
     }
 }
@@ -594,6 +623,10 @@ pub fn pushed(kind: Kind, start: &Value, lever: f32, travel: f64, step: f64, fin
                 _ => f["offset"] = json!(v),
             }
         }
+        Kind::OffsetFace if push_key(start) == "depth" => {
+            let change = if engraved(start) { -travel } else { travel };
+            f["depth"] = json!(snap(num(start, "depth") + change, step).max(step));
+        }
         Kind::OffsetFace => {
             let key = push_key(start);
             f[key] = json!(snap(num(start, key) + travel, step));
@@ -603,6 +636,7 @@ pub fn pushed(kind: Kind, start: &Value, lever: f32, travel: f64, step: f64, fin
             let v = snap(num(start, "thickness") + travel / rib_share(start), step);
             f["thickness"] = json!(v.max(step));
         }
+        Kind::Pipe => f["diameter"] = json!(snap(num(start, "diameter") + 2.0 * travel, step).max(step)),
         // extrudeTool.ts drags the depth free, kept to a thousandth as buildFeature writes it.
         Kind::Extrude => f["distance"] = json!(((num(start, "distance") + travel) * 1000.0).round() / 1000.0 + 0.0),
         Kind::Datum => f["offset"] = json!(snap(num(start, "offset") + travel, step)),
@@ -730,6 +764,7 @@ pub fn frame_key(kind: Kind, f: &Value) -> String {
         Kind::Split => format!("{} {} {}", get("plane"), get("bodies"), get("body")),
         Kind::Datum => format!("{} {} {}", get("plane"), get("shiftX"), get("shiftY")),
         Kind::Extrude => format!("{} {}", get("sketch"), get("regions")),
+        Kind::Pipe => format!("{} {}", get("path"), get("edges")),
         Kind::Rib => format!("{} {} {} {}", get("sketch"), get("curves"), get("kind"), get("side")),
         _ => first_face(f).map_or_else(String::new, Value::to_string),
     }
@@ -799,6 +834,7 @@ fn handle_field(kind: Kind, handle: Handle) -> Option<&'static str> {
         (Kind::Datum, Handle::Push(_)) => Some("offset"),
         (Kind::Datum, Handle::Ring(k)) => Some(datum::TURNS[k]),
         (Kind::Extrude, Handle::Taper) => Some("taper"),
+        (Kind::Pipe, Handle::Push(_)) => Some("diameter"),
         _ => None,
     }
 }
@@ -847,9 +883,13 @@ impl Viewport {
                 f.get("features").unwrap_or(&Value::Null)
             );
             if key != self.gizmo.key {
-                let shown = self.shown_bodies();
-                let (lo, hi) = tools::sources_extent(&f, &shown)?;
-                let centre = (Vec3::from(lo) + Vec3::from(hi)) * 0.5;
+                let centre = match &tool.moved {
+                    Some(m) => m.centre,
+                    None => {
+                        let (lo, hi) = tools::sources_extent(&f, &self.shown_bodies())?;
+                        (Vec3::from(lo) + Vec3::from(hi)) * 0.5
+                    }
+                };
                 self.gizmo.pivot = pivot_of(kind, &f, centre);
                 self.gizmo.key = key;
             }
@@ -860,7 +900,7 @@ impl Viewport {
     }
 
     /// Where a normal arrow starts at the value 0 and which way it points.
-    fn normal_frame(&self, kind: Kind, f: &Value) -> Option<(Vec3, Vec3)> {
+    pub(super) fn normal_frame(&self, kind: Kind, f: &Value) -> Option<(Vec3, Vec3)> {
         if kind == Kind::Datum {
             return datum_frame(f);
         }
@@ -869,6 +909,12 @@ impl Viewport {
         }
         if kind == Kind::Rib {
             return tools::rib::frame(self.doc()?, f);
+        }
+        if kind == Kind::Pipe {
+            return match f.get("path").and_then(Value::as_str) {
+                Some(sketch) => tools::pipe::sketch_frame(self.doc()?, sketch),
+                None => tools::pipe::edge_frame(&self.picked_line(f.get("edges")?.as_array()?.first()?)?),
+            };
         }
         if kind == Kind::Split {
             let (o, n) = split_plane(f)?;
@@ -887,6 +933,18 @@ impl Viewport {
             },
         };
         Some((point, face_arrow(kind, normal.try_normalize()?)))
+    }
+
+    /// The points of the edge `selector` means, before the running tool changed its body.
+    fn picked_line(&self, selector: &Value) -> Option<Vec<Vec3>> {
+        const ON_IT: f32 = 0.05;
+        let (body, at) = (selector.get("body")?.as_str()?, vec3(selector.get("point"))?);
+        let lines = match self.before_model.as_deref() {
+            Some(m) => super::edges::polylines(m.iter().find(|b| b.id == body)?),
+            None => self.scene.bodies.get(self.scene.body_index(body)?)?.lines.to_vec(),
+        };
+        let near = lines.into_iter().map(|l| (super::resolve::line_distance(&l, at), l));
+        near.min_by(|a, b| a.0.total_cmp(&b.0)).filter(|(d, _)| *d < ON_IT).map(|(_, l)| l)
     }
 
     /// A draft face's height above the low side of its body along `axis`.
@@ -945,8 +1003,8 @@ impl Viewport {
             }
             false => outline(kind, at, wpp),
         };
-        // A copy cannot carry a resize, FundaCAD 1 hides its cubes too.
-        let copy = f.get("type").and_then(Value::as_str) == Some("duplicate");
+        // Neither a copy nor a sketch can carry a resize, FundaCAD 1 hides their cubes too.
+        let fixed = f.get("type").and_then(Value::as_str) == Some("duplicate") || tools::sketch_move::carries(f);
         let id = f.get("id").and_then(Value::as_str).unwrap_or_default();
         let driven = |h: Handle| {
             let field = handle_field(kind, h);
@@ -955,8 +1013,16 @@ impl Viewport {
         lines
             .iter()
             .filter(|(h, _)| !driven(*h))
-            .filter(|(h, _)| !(copy && matches!(h, Handle::Cube(_))))
+            .filter(|(h, _)| !(fixed && matches!(h, Handle::Cube(_))))
             .map(|(h, line)| {
+                // A face press starts this tool mid-gesture. Its tip must still be under the pointer.
+                if matches!(h, Handle::Push(_)) && f.get("type").and_then(Value::as_str) == Some("press-pull") {
+                    let axis = if parts::push_tone(kind, f).0 { -self.gizmo.normal } else { self.gizmo.normal };
+                    let (root, tip) = self.face_handle_px(at, axis)?;
+                    let origin = self.win.bounds.origin;
+                    let offset = Vec2::new(origin.x.as_f32(), origin.y.as_f32());
+                    return Some((*h, vec![root + offset, tip + offset]));
+                }
                 let l = line.iter().map(screen).collect::<Option<Vec<_>>>()?;
                 Some((*h, if matches!(h, Handle::Cube(_)) { parts::hull(&l) } else { l }))
             })
@@ -976,6 +1042,10 @@ impl Viewport {
             Handle::Cube(k) => (AXES[k], false),
             Handle::Plane(_) | Handle::Origin | Handle::Push(_) | Handle::Free => return None,
         };
+        if !angular && kind.along_normal() && handle != Handle::Taper {
+            // Straight down the arrow the axis alone reads nothing.
+            return self.push_travel(at, axis, position).map(f64::from);
+        }
         if !angular {
             return super::drag::axis_travel(at, axis, o, d).map(f64::from);
         }
@@ -1036,6 +1106,10 @@ impl Viewport {
             Some(_) => Some(gpui::CursorStyle::ClosedHand),
             None => self.gizmo.hover.map(|_| gpui::CursorStyle::OpenHand),
         }
+    }
+
+    pub(super) fn face_arrow_held(&self) -> bool {
+        self.radial_held() || self.gizmo.drag.as_ref().is_some_and(|d| d.start["type"] == "press-pull")
     }
 
     pub(super) fn gizmo_dragging(&self) -> bool {
@@ -1273,7 +1347,7 @@ impl Viewport {
         if self.doc().map(|d| parts::factors(tools::feature(d, &sid))) == Some(s) {
             return;
         }
-        if let Err(e) = self.edit(move |d| parts::set_companion(d, &id, &sid, s, about), cx) {
+        if let Err(e) = self.edit_in_tool(move |d| parts::set_companion(d, &id, &sid, s, about), cx) {
             self.refuse(e, cx);
         }
     }
@@ -1285,7 +1359,9 @@ impl Viewport {
         let tool = self.tool.as_ref().filter(|t| t.arm.is_none())?;
         let doc = self.doc()?;
         let f = tools::feature(doc, &tool.feature)?;
-        let ours = f.get("type").and_then(Value::as_str) == Some("move") && kind(f) == Some(Kind::Move);
+        let ours = f.get("type").and_then(Value::as_str) == Some("move")
+            && kind(f) == Some(Kind::Move)
+            && !tools::sketch_move::carries(f);
         ours.then(|| parts::factors(parts::companion(doc, &tool.before, &tool.feature)))
     }
 
@@ -1308,7 +1384,7 @@ impl Viewport {
             return Ok(());
         }
         let (id, sid, about) = (tool.feature.clone(), r.id, r.about);
-        self.edit(move |d| parts::set_companion(d, &id, &sid, s, about), cx).map(|_| ())
+        self.edit_in_tool(move |d| parts::set_companion(d, &id, &sid, s, about), cx).map(|_| ())
     }
 
     /// pointSnap.ts under the origin dot: a corner, an edge middle or the face centre near the cursor, else the
@@ -1391,6 +1467,7 @@ impl Viewport {
             return;
         }
         let Some(drag) = self.gizmo.drag.take() else { return };
+        self.depth_let_go(cx);
         let stale = self.drag_stale(&drag);
         self.move_preview_release(!stale, cx);
         if stale {
@@ -1450,6 +1527,10 @@ impl Viewport {
         }
         let tool = self.tool.as_ref().filter(|t| t.arm.is_none())?;
         let f = tools::feature(self.doc()?, &tool.feature)?;
+        if let Some(m) = &tool.moved {
+            let leaves = if m.detached.is_empty() { "no" } else { "yes" };
+            return Some(crate::i18n::tr!("tool.sketchMove.prompt", leaves = leaves));
+        }
         let copy = f.get("type").and_then(Value::as_str) == Some("duplicate");
         (kind(f)? == Kind::Move).then(|| crate::i18n::tr!("tool.move.bodyIdle", resize = !copy))
     }

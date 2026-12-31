@@ -167,3 +167,91 @@ fn a_click_on_the_edited_row_closes_it_once_its_typed_value_is_answered(app: &mu
     r.redraw();
     assert_eq!((r.rows(), r.radius("f3")), (vec![], 2.0));
 }
+
+#[gpui::test]
+fn a_condition_is_typed_in_the_row_and_a_wrong_one_stays_there(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let condition = |r: &mut Rig| {
+        r.cx.update(|_, cx| {
+            let doc = r.v.read(cx).doc().unwrap();
+            crate::tools::feature(doc, "f2").unwrap().get("activeWhen").cloned()
+        })
+    };
+    let act = |r: &mut Rig, entry: &'static str| {
+        r.cx.update(|_, cx| r.s.update(cx, |s, cx| s.open_menu("f2", gpui::point(px(900.), px(200.)), cx)));
+        r.redraw();
+        r.press(entry, 1);
+    };
+    act(&mut r, "history-menu:Add condition");
+    r.cx.simulate_keystrokes("n o p e enter");
+    r.redraw();
+    assert_eq!(condition(&mut r), None);
+    assert_eq!(r.status(), crate::i18n::t("field.problem.notMeasurement"));
+    r.cx.simulate_keystrokes("ctrl-a 0 enter");
+    r.settle();
+    assert_eq!(condition(&mut r), Some(json!(0)));
+    act(&mut r, "history-menu:Edit condition");
+    r.cx.simulate_keystrokes("ctrl-a 1 enter");
+    r.settle();
+    assert_eq!(condition(&mut r), Some(json!(1)));
+    act(&mut r, "history-menu:Remove condition");
+    assert_eq!(condition(&mut r), None);
+}
+
+#[gpui::test]
+fn folders_keep_their_steps_editable_and_search_reveals_matches(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    r.press("history-group", 1);
+    r.cx.simulate_keystrokes("r i m");
+    r.redraw();
+    r.press("step-f2", 1);
+    r.press("step-f3", 1);
+    r.press("history-group-save", 1);
+    r.redraw();
+    assert!(r.cx.debug_bounds("history-folder-f2").is_some());
+    r.press("history-folder-f2", 1);
+    assert!(r.cx.debug_bounds("step-f2").is_none());
+    assert!(r.cx.debug_bounds("step-f3").is_none());
+    assert!(r.cx.debug_bounds("step-f4").is_some());
+    r.press("history-search", 1);
+    r.cx.simulate_keystrokes("r i m");
+    r.redraw();
+    assert!(r.cx.debug_bounds("step-f2").is_some());
+    assert!(r.cx.debug_bounds("step-f3").is_some());
+    assert!(r.cx.debug_bounds("step-f4").is_none());
+    r.cx.simulate_keystrokes("z");
+    r.redraw();
+    assert!(r.cx.debug_bounds("history-no-results").is_some());
+    r.press("history-tools-close", 1);
+    assert!(r.cx.debug_bounds("step-f2").is_none());
+    r.press("history-folder-f2", 1);
+    r.press("history-ungroup-1", 1);
+    assert!(r.cx.debug_bounds("history-folder-f2").is_none());
+    r.open("step-f3", "f3");
+}
+
+#[gpui::test]
+fn a_step_takes_the_icon_an_updated_plugin_brings(cx: &mut TestAppContext) {
+    const TY: &str = "historyicontest";
+    let dir = std::env::temp_dir().join(format!("funda-history-icon-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("ui")).unwrap();
+    let bring = |icon: &str| {
+        let json =
+            format!(r#"{{"type": "column", "id": "n", "label": "n", "form": {{"glyph": "{icon}"}}, "children": []}}"#);
+        std::fs::write(dir.join(format!("ui/{TY}.json")), json).unwrap();
+        crate::plugins::forms::register(crate::plugins::forms::read(&dir, &[TY.to_owned()], "en").remove(0).unwrap());
+    };
+    let Some(mut r) = rig(cx) else { return };
+    bring("toolbox/teardrop");
+    let mut doc = crate::files::new_document();
+    doc.insert("features".into(), json!([{"id": "f1", "type": TY}]));
+    r.cx.update(|_, cx| r.v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    r.redraw();
+    let glyph = |r: &mut Rig| r.cx.update(|_, cx| r.s.read(cx).doc.features[0].glyph);
+    assert_eq!(glyph(&mut r), "toolbox/teardrop");
+    bring("gears/gear");
+    r.cx.update(|_, cx| r.v.update(cx, |_, cx| cx.notify()));
+    r.redraw();
+    assert_eq!(glyph(&mut r), "gears/gear");
+    let _ = std::fs::remove_dir_all(dir);
+}

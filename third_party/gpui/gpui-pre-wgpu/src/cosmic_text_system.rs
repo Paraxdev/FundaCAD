@@ -1,3 +1,4 @@
+// Modified by FundaCAD: `new_with_font_dir`.
 use anyhow::{Context as _, Ok, Result};
 use collections::HashMap;
 use cosmic_text::{
@@ -142,6 +143,13 @@ impl CosmicTextSystem {
             system_font_fallback: system_font_fallback.to_string(),
             missing_glyph_sink: None,
         }))
+    }
+
+    /// The fonts of one folder, for a system fontdb does not know, such as Android.
+    pub fn new_with_font_dir(system_font_fallback: &str, dir: &std::path::Path) -> Self {
+        let this = Self::new_without_system_fonts(system_font_fallback);
+        this.0.write().font_system.db_mut().load_fonts_dir(dir);
+        this
     }
 
     pub fn new_without_system_fonts(system_font_fallback: &str) -> Self {

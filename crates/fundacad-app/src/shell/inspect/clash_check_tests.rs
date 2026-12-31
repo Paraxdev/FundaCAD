@@ -19,7 +19,7 @@ fn card(app: &mut TestAppContext) -> (Entity<Viewport>, &mut VisualTestContext) 
         crate::commands::bind(cx);
         crate::diag::init(cx);
         crate::home::init(cx, false);
-        crate::files::set_startup(cx, None);
+        crate::files::set_startup(cx, Vec::new());
     });
     let vp = app.new(|_| Viewport::new());
     let shown = vp.clone();

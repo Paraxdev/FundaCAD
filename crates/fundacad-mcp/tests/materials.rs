@@ -38,16 +38,14 @@ fn saved_document(mcp: &mut Mcp, name: &str) -> Value {
 fn a_material_goes_on_a_body_and_a_face_and_comes_off_again() {
     let mut mcp = Mcp::start(&BTreeMap::new(), &std::env::temp_dir());
     let face = box_part(&mut mcp);
-    assert!(ok(mcp.call("material_list", json!({}))).contains("m-carpaint"));
+    assert!(ok(mcp.call("material_list", json!({}))).contains("paint-gloss-red"));
 
     let made =
-        ok(mcp.call("material_set", json!({"from": "m-glass", "name": "Green glass", "attenuationColor": "#2a8f6a"})));
+        ok(mcp.call("material_set", json!({"from": "glass", "name": "Green glass", "attenuationColor": "#2a8f6a"})));
     assert!(made.contains("Created m-green-glass"), "{made}");
     ok(mcp.call("material_assign", json!({"material": "m-green-glass", "bodies": ["body1"]})));
-    ok(mcp.call(
-        "material_assign",
-        json!({"material": "m-steel", "faces": [face.clone(), {"body": "body1", "face": 4}]}),
-    ));
+    ok(mcp
+        .call("material_assign", json!({"material": "steel", "faces": [face.clone(), {"body": "body1", "face": 4}]})));
 
     let list = ok(mcp.call("material_list", json!({})));
     assert!(list.contains("worn by bodies body1"), "{list}");
@@ -67,15 +65,15 @@ fn a_material_goes_on_a_body_and_a_face_and_comes_off_again() {
 fn what_cannot_be_assigned_is_refused_with_the_reason() {
     let mut mcp = Mcp::start(&BTreeMap::new(), &std::env::temp_dir());
     box_part(&mut mcp);
-    refused(mcp.call("material_assign", json!({"material": "m-steel"})), "bodies");
+    refused(mcp.call("material_assign", json!({"material": "steel"})), "bodies");
     refused(mcp.call("material_assign", json!({"material": "m-none", "bodies": ["body1"]})), "m-none");
-    refused(mcp.call("material_assign", json!({"material": "m-steel", "bodies": ["body9"]})), "body9");
+    refused(mcp.call("material_assign", json!({"material": "steel", "bodies": ["body9"]})), "body9");
     refused(
-        mcp.call("material_assign", json!({"material": "m-steel", "faces": [{"body": "body1", "edge": 0}]})),
+        mcp.call("material_assign", json!({"material": "steel", "faces": [{"body": "body1", "edge": 0}]})),
         "not a face",
     );
     refused(
-        mcp.call("material_assign", json!({"material": "m-steel", "faces": [{"body": "body1", "face": 99}]})),
+        mcp.call("material_assign", json!({"material": "steel", "faces": [{"body": "body1", "face": 99}]})),
         "faces[0]",
     );
     refused(mcp.call("material_remove", json!({"ids": ["m-none"]})), "m-none");
@@ -91,10 +89,10 @@ fn faces_wait_while_the_timeline_is_not_whole_and_bodies_do_not() {
     doc.insert("rollback".into(), json!(1));
     ok(mcp.call("doc_set", json!({"document": doc})));
     refused(
-        mcp.call("material_assign", json!({"material": "m-steel", "faces": [{"body": "body1", "face": 0}]})),
+        mcp.call("material_assign", json!({"material": "steel", "faces": [{"body": "body1", "face": 0}]})),
         "rolled back",
     );
-    ok(mcp.call("material_assign", json!({"material": "m-steel", "bodies": ["body1"]})));
+    ok(mcp.call("material_assign", json!({"material": "steel", "bodies": ["body1"]})));
 }
 
 #[test]
@@ -102,7 +100,7 @@ fn an_assigned_face_is_saved_with_its_print_and_a_later_fillet_does_not_lose_it(
     let mut mcp = Mcp::start(&BTreeMap::new(), &std::env::temp_dir());
     box_part(&mut mcp);
     let top = json!({"kind": "face", "by": "nearest", "point": [0, 0, 5], "body": "body1"});
-    ok(mcp.call("material_assign", json!({"material": "m-steel", "faces": [top]})));
+    ok(mcp.call("material_assign", json!({"material": "steel", "faces": [top]})));
     ok(mcp.call(
         "feature_add",
         json!({"feature": {"id": "soft", "type": "fillet", "radius": 1,
@@ -113,7 +111,7 @@ fn an_assigned_face_is_saved_with_its_print_and_a_later_fillet_does_not_lose_it(
     let keys = saved["faceMaterials"].as_object().expect("the face keys");
     assert_eq!(keys.len(), 1, "{saved}");
     let (key, material) = keys.iter().next().unwrap();
-    assert_eq!(material, "m-steel");
+    assert_eq!(material, "steel");
     let print = &saved["facePrints"][key];
     assert_eq!(print["centroid"], json!([0, 0, 5]), "{print}");
     assert_eq!(print["normal"], json!([0, 0, 1]), "{print}");
@@ -134,7 +132,7 @@ fn a_filleted_face_keeps_one_material_and_the_number_measure_shows() {
     let mut mcp = Mcp::start(&BTreeMap::new(), &std::env::temp_dir());
     box_part(&mut mcp);
     let top = json!({"kind": "face", "by": "nearest", "point": [0, 0, 5], "body": "body1"});
-    ok(mcp.call("material_assign", json!({"material": "m-steel", "faces": [top.clone()]})));
+    ok(mcp.call("material_assign", json!({"material": "steel", "faces": [top.clone()]})));
     ok(mcp.call(
         "feature_add",
         json!({"feature": {"id": "soft", "type": "fillet", "radius": 1,
@@ -142,12 +140,12 @@ fn a_filleted_face_keeps_one_material_and_the_number_measure_shows() {
     ));
 
     // No build between the fillet and this: the assign has to catch up first.
-    ok(mcp.call("material_assign", json!({"material": "m-glass", "faces": [top.clone()]})));
+    ok(mcp.call("material_assign", json!({"material": "glass", "faces": [top.clone()]})));
     let saved = saved_document(&mut mcp, "second");
     let keys = saved["faceMaterials"].as_object().expect("the face keys");
     assert_eq!(keys.len(), 1, "{saved}");
     let (key, material) = keys.iter().next().unwrap();
-    assert_eq!(material, "m-glass");
+    assert_eq!(material, "glass");
     let now: u64 = key.split('#').nth(1).unwrap().parse().unwrap();
 
     let measured = ok(mcp.call("measure", json!({"a": top})));
@@ -168,8 +166,13 @@ fn stable_print(print: &Value) -> Value {
 }
 
 fn assert_same_materials(saved: &Value, want: &Value) {
-    for key in ["features", "materials", "bodyMaterial", "faceMaterials"] {
+    for key in ["features", "bodyMaterial", "faceMaterials"] {
         assert_eq!(saved[key], want[key], "{key}");
+    }
+    // The fixture holds the worn ones, the rest is the shipped set.
+    let rows = saved["materials"].as_array().unwrap();
+    for m in want["materials"].as_array().unwrap() {
+        assert_eq!(rows.iter().find(|r| r["id"] == m["id"]), Some(m));
     }
     let (saved, want) = (saved["facePrints"].as_object().unwrap(), want["facePrints"].as_object().unwrap());
     assert_eq!(saved.keys().collect::<Vec<_>>(), want.keys().collect::<Vec<_>>());
@@ -196,20 +199,23 @@ fn a_saved_file_holds_what_the_app_reads_and_opens_again_unchanged() {
                "surface": {"kind": "brushed", "scale": 2, "amount": 0.6, "angle": 45},
                "surfaceGraph": graph}),
     ));
-    ok(mcp.call("material_set", json!({"from": "m-glass", "name": "Green glass", "attenuationColor": "#2a8f6a"})));
+    ok(mcp.call("material_set", json!({"from": "glass", "name": "Green glass", "attenuationColor": "#2a8f6a"})));
     ok(mcp.call("material_assign", json!({"material": "m-teal-paint", "bodies": ["body1"]})));
     let (top, bottom) = (
         json!({"kind": "face", "by": "nearest", "point": [0, 0, 5], "body": "body1"}),
         json!({"kind": "face", "by": "nearest", "point": [0, 0, -5], "body": "body1"}),
     );
     ok(mcp.call("material_assign", json!({"material": "m-green-glass", "faces": [top]})));
-    ok(mcp.call("material_assign", json!({"material": "m-steel", "faces": [bottom]})));
+    ok(mcp.call("material_assign", json!({"material": "steel", "faces": [bottom]})));
 
     let path = std::env::temp_dir().join(format!("mcp-materials-{}-file.funda", std::process::id()));
     ok(mcp.call("doc_save", json!({"path": path})));
     let saved: Value = serde_json::from_slice(&std::fs::read(&path).expect("saved")).expect("JSON");
     if std::env::var_os("BLESS_MCP_MATERIALS").is_some() {
-        std::fs::write(fixture_path(), serde_json::to_string_pretty(&saved).unwrap() + "\n").expect("blessed");
+        let mut blessed = saved.clone();
+        let worn = ["m-teal-paint", "m-green-glass", "steel"];
+        blessed["materials"].as_array_mut().unwrap().retain(|m| worn.iter().any(|id| m["id"] == *id));
+        std::fs::write(fixture_path(), serde_json::to_string_pretty(&blessed).unwrap() + "\n").expect("blessed");
     }
     let fixture = serde_json::from_slice(&std::fs::read(fixture_path()).expect("the fixture")).expect("JSON");
     assert_same_materials(&saved, &fixture);

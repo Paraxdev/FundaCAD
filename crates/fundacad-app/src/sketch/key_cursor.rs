@@ -145,6 +145,7 @@ impl Editor {
     /// Undo or redo swapped the geometry, so Tab's stops and the snap under the cursor may be gone.
     pub(super) fn history_moved(&mut self) {
         self.key_walk.ring = None;
+        self.along = None;
         if let Some(p) = self.cursor.as_ref().map(|c| c.p).filter(|_| self.key_walk.engaged) {
             let cands = self.key_cands();
             self.cursor = Some(snap_of(p, hit_at(p, &cands)));
@@ -156,7 +157,9 @@ impl Editor {
     }
 
     fn key_cands(&self) -> Vec<Cand> {
-        snap::candidates(&self.solved.entities, &self.plane)
+        let mut cands = snap::candidates(&self.solved.entities, &self.plane);
+        cands.extend_from_slice(&self.face_anchors);
+        cands
     }
 
     /// The grid spacing on screen at the last hover, which the drawn grid and the snap lattice share.
@@ -166,6 +169,7 @@ impl Editor {
 
     fn key_move(&mut self, p: DVec2, c: Option<Cand>) {
         self.cursor = Some(snap_of(p, c.as_ref()));
+        self.along = None;
         self.track_dims();
     }
 

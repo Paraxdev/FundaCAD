@@ -8,8 +8,11 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
+use super::body_rows;
 use super::canvas_menu::{act, command_on, tidy};
 use super::geometry::GeoState;
+use super::layout::{self, Part};
+use super::tool_card::row_light;
 use super::Shell;
 use crate::i18n::{self, tr};
 use crate::items::{
@@ -24,7 +27,7 @@ use crate::theme::{
     ActiveTheme as _, Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_LG, R_PILL, S_1, S_2, S_6,
     W_SEMIBOLD,
 };
-use crate::ui::{float_card, icon, icon_button, solid_card, text};
+use crate::ui::{compact, float_card, icon, icon_button, solid_card, text};
 use crate::viewport::scene::Body;
 use crate::viewport::Viewport;
 
@@ -117,7 +120,7 @@ impl Render for ItemDrag {
             .bg(t.panel)
             .shadow(t.float_shadow.clone())
             .opacity(0.9)
-            .child(icon(self.icon, 14., t.text))
+            .child(icon(self.icon, crate::ui::tokens::ROW_ICON, t.text))
             .child(self.label.clone())
     }
 }
@@ -143,7 +146,7 @@ fn drop_on(key: &str) -> Option<DropOn> {
 }
 
 /// The Move to submenu for bodies: a new element, the top level and every element, the one they are in greyed.
-fn move_bodies_rows(
+pub(super) fn move_bodies_rows(
     shell: &WeakEntity<Shell>,
     elements: &[ElementDef],
     bodies: &[String],
@@ -351,7 +354,7 @@ pub(crate) fn menu_row(
     let id = id.into();
     let row = text(t, FS_SMALL)
         .id(id.clone())
-        .h(px(28.))
+        .h(px(compact::press(28.)))
         .px(px(10.))
         .flex()
         .items_center()
@@ -371,7 +374,7 @@ pub(crate) fn picker(t: &Theme, id: impl Into<ElementId>, label: impl Into<Share
         .debug_selector(|| id.to_string())
         .id(id)
         .font_weight(W_SEMIBOLD)
-        .h(px(30.))
+        .h(px(compact::press(30.)))
         .px(px(11.))
         .flex()
         .items_center()
@@ -381,7 +384,7 @@ pub(crate) fn picker(t: &Theme, id: impl Into<ElementId>, label: impl Into<Share
         .squircle()
         .bg(t.field_bg)
         .border_1()
-        .border_color(t.control_edge)
+        .border_color(t.field_edge)
         .child(div().min_w_0().truncate().child(label.into()))
         .child(icon("caretDown", 10., t.text_dim))
 }
@@ -539,7 +542,7 @@ impl Shell {
                 let label = tr!("items.undo.moveElement", name = name);
                 self.element_edit(label, move |d| items::set_element_parent(d, &id, to.as_deref()), cx);
             }
-            Act::Delete(keys) => self.delete_rows_of_items(keys, Vec::new(), cx),
+            Act::Delete(keys) => self.ask_delete_items(keys, window, cx),
             Act::ExportSketch(id, format) => {
                 let sources = self.source.as_ref().map(super::transfer::logic::flat_sources).unwrap_or_default();
                 let found =
@@ -552,7 +555,7 @@ impl Shell {
         cx.notify();
     }
 
-    fn elements(&self) -> Vec<ElementDef> {
+    pub(super) fn elements(&self) -> Vec<ElementDef> {
         self.source.as_ref().map(|d| items::elements_of(d)).unwrap_or_default()
     }
 
@@ -687,6 +690,12 @@ impl Shell {
         window.focus(&self.items.focus, cx);
         self.items.menu = None;
         let m = mods(&ev.modifiers());
+        if node.kind == Kind::Row && !node.k.starts_with("l:") {
+            let pick = self.row_pick(&node.k);
+            if self.sketch_takes(pick.as_ref(), ev.click_count(), cx) {
+                return;
+            }
+        }
         if ev.click_count() >= 2 && !m.toggle && !m.range {
             match items::double_click(node) {
                 DoubleClick::Open(id) => {
@@ -696,8 +705,8 @@ impl Shell {
                             return self.open_feature(&id, cx)
                         }
                         (Some(false), _) => self.start_rename(&node.k, window, cx),
-                        (Some(true), _) | (None, None) => self.pick_opened(id),
-                        (None, Some(editing)) => self.pick_opened(editing),
+                        (Some(true), _) | (None, None) => self.pick_opened(id, cx),
+                        (None, Some(editing)) => self.pick_opened(editing, cx),
                     }
                     return cx.notify();
                 }
@@ -742,6 +751,10 @@ impl Shell {
             self.items.followed = view_picks(self.viewport.read(cx));
         }
         cx.notify();
+    }
+
+    fn row_pick(&self, key: &str) -> Option<Pick> {
+        super::tool_card::item_picks(self.source.as_ref()?, &[key.to_string()]).pop()
     }
 
     /// A plain click on a joint's row brings up its handles, or its value rows in History where it has none. False
@@ -805,6 +818,8 @@ impl Shell {
         if let (Some(_), Some(doc)) = (node.k.strip_prefix("b:"), self.source.as_ref()) {
             let bodies: Vec<String> = picked.iter().filter_map(|k| k.strip_prefix("b:")).map(str::to_string).collect();
             rows.push(move_bodies_rows(&shell, &els, &bodies, |to| items::all_filed_in(doc, &bodies, to)));
+            rows.push(body_rows::materials(&self.viewport, &bodies, pos, cx));
+            rows.extend(body_rows::import_colors(&self.viewport, &bodies, cx));
             rows.push(MenuRow::Separator);
         }
         let plane = node.k.strip_prefix("o:").or_else(|| node.k.strip_prefix("p:"));
@@ -838,6 +853,8 @@ impl Shell {
         if let Some(id) = node.k.strip_prefix("s:") {
             if picked.len() <= 1 {
                 rows.push(row(i18n::t("items.row.edit"), Act::Edit(id.to_string())));
+                let pick = Pick::Sketch { feature: id.to_string() };
+                rows.push(command_on(cx, &self.viewport, "move", i18n::t("tool.move"), Some(pick)));
             }
             for (key, format) in
                 [("items.sketch.exportDxf", ExportFormat::Dxf), ("items.sketch.exportSvg", ExportFormat::Svg)]
@@ -1021,7 +1038,7 @@ impl Shell {
         let node = &nodes[i];
         if node.kind == Kind::Empty {
             return text(t, FS_SMALL)
-                .h(px(ROW))
+                .h(px(compact::press(ROW)))
                 .flex()
                 .items_center()
                 .pl(px(items::row_indent(node.depth)))
@@ -1125,7 +1142,7 @@ impl Shell {
             .id(SharedString::from(format!("row-{}", node.k)))
             .debug_selector(|| format!("row-{}", node.k))
             .flex_none()
-            .h(px(ROW))
+            .h(px(compact::press(ROW)))
             .flex()
             .items_center()
             .pl(px(indent))
@@ -1146,11 +1163,20 @@ impl Shell {
                 }),
             )
             .children(caret)
-            .child(icon(node.icon, 14., if node.error { t.error.into() } else { Hsla::from(t.text_dim) }))
+            .child(icon(
+                node.icon,
+                crate::ui::tokens::ROW_ICON,
+                if node.error { t.error.into() } else { Hsla::from(t.text_dim) },
+            ))
             .child(label)
             .children(badge)
             .children(eye);
         let renaming = self.items.renaming.is_some();
+        let plane = node.k.strip_prefix("o:").or_else(|| node.k.strip_prefix("p:"));
+        let row = match plane {
+            Some(id) => row.on_hover(row_light(&self.viewport, id)),
+            None => row,
+        };
         let row = match drag_of(node, &self.items.selection).filter(|_| !renaming) {
             Some(dragged) => {
                 let carried = ItemDrag { dragged, icon: node.icon, label: node.label.clone().into() };
@@ -1223,6 +1249,7 @@ impl Shell {
                 .pt(px(S_1))
                 .px(px(S_2))
                 .pb(px(6.))
+                .when(compact::on(), |d| d.h(px(compact::TARGET)).flex().items_center())
                 .relative()
                 .text_color(if on { t.text } else { t.text_dim })
                 .when(on, |d| {
@@ -1248,10 +1275,12 @@ impl Shell {
         };
         let tabs = div().flex().pl(px(5.)).child(tab(0, "items.tab.items", cx)).child(tab(1, "items.tab.geometry", cx));
         let card = float_card(t)
-            .w(px(WIDTH))
+            .w(px(crate::ui::compact::card_w(layout::width(Part::Items))))
             .flex_1()
             .min_h_0()
-            .child(card_head(t, "Items", i18n::t("items.title"), "toggle-items"))
+            .when(!compact::on(), |d| {
+                d.child(layout::handle(Part::Items, card_head(t, "Items", i18n::t("items.title"), "toggle-items")))
+            })
             .child(tabs);
         if self.items_tab == 1 {
             return card.child(self.geometry_tab(t, window, cx));

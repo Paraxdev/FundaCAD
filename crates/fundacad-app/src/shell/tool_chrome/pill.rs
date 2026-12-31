@@ -6,6 +6,7 @@ use gpui::*;
 use super::ToolChrome;
 use crate::motion::prompt_in;
 use crate::shell::status;
+use crate::shell::value_popup::room;
 use crate::theme::{Theme, FLOAT_GAP, FS_SMALL, MONO_FONT, R_PILL, R_SM, S_1, S_2, S_3, S_5, W_MEDIUM, W_SEMIBOLD};
 use crate::ui::{frost, text};
 
@@ -51,6 +52,7 @@ pub fn pill(t: &Theme, c: &ToolChrome, stage_w: f32) -> Div {
         .children(c.key.clone().map(|k| key_cap(t, k)));
     let body = text(t, FS_SMALL)
         .id("tool-prompt")
+        .debug_selector(|| "tool-prompt".into())
         .relative()
         .min_w_0()
         .max_w(px(MAX_W))
@@ -67,6 +69,7 @@ pub fn pill(t: &Theme, c: &ToolChrome, stage_w: f32) -> Div {
         .font_weight(W_MEDIUM)
         .occlude()
         .child(frost(R_PILL, 0.))
+        .child(room::measure_box("pill", room::Side::Middle))
         .child(dot)
         .child(title)
         .when(!c.prompt.is_empty(), |d| d.child(div().min_w_0().child(c.prompt.line())));

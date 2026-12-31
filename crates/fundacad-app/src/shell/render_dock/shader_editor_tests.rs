@@ -71,6 +71,15 @@ fn scrubbing_a_field_moves_a_fraction_as_fast_as_its_track_and_clamps() {
 }
 
 #[test]
+fn scrubbing_a_place_starts_fine_enough_for_a_direction_and_still_crosses_its_range() {
+    let by = |start: f32, dx: f32| scrub_value(start, dx, -250.0, 250.0);
+    assert_eq!([by(0.0, 10.0), by(0.0, -10.0), by(0.3, 20.0)], [0.06, -0.06, 0.8]);
+    assert_eq!(by(-250.0, super::SCRUB_SPAN), 250.0);
+    assert!((20.0..30.0).contains(&by(0.0, 73.0)));
+    assert_eq!(scrub_value(0.0, 20.0, -3.15, 3.15), 0.63, "a turn scrubs evenly");
+}
+
+#[test]
 fn a_linked_input_is_no_slider() {
     let mut g = Graph::implicit();
     let v = g.add("value", (-200.0, 0.0)).unwrap();
@@ -93,9 +102,9 @@ fn a_focused_field_keeps_its_keys_but_the_editors_own_input_does_not_count() {
 /// Every node, socket and param the editor can draw has its own plain name in every shipped language.
 #[test]
 fn every_node_part_has_a_plain_name_in_every_language() {
-    use crate::viewport::shader_graph::{Param, SPECS};
+    use crate::viewport::shader_graph::{specs, Param};
     let mut keys = vec![];
-    for s in &SPECS {
+    for s in specs() {
         keys.push(format!("shader.node.{}", s.kind));
         keys.extend(s.inputs.iter().map(|i| format!("shader.in.{}", i.key)));
         keys.extend(s.params.iter().map(|p| format!("shader.param.{}", p.0)));
@@ -105,9 +114,16 @@ fn every_node_part_has_a_plain_name_in_every_language() {
             }
         }
     }
-    keys.extend(["fac", "color", "normal", "bsdf"].map(|k| format!("shader.out.{k}")));
+    keys.extend(
+        ["fac", "color", "normal", "bsdf", "vector", "world", "body", "facing", "view", "x", "y", "z"]
+            .map(|k| format!("shader.out.{k}")),
+    );
     keys.extend(["roughness", "bump", "color"].map(|k| format!("shader.in.{k}")));
     keys.extend(crate::viewport::shader_graph::groups().iter().map(|g| format!("shader.group.{g}")));
+    let mut g = Graph::implicit();
+    let id = g.add("switch", (0.0, 0.0)).unwrap();
+    g.node_mut(&id).unwrap().params.insert("count".into(), serde_json::json!(6));
+    keys.extend(g.node(&id).unwrap().inputs().iter().map(|i| format!("shader.in.{}", i.key)));
     keys.push("render.value.tip".into());
     let old = ["bsdf", "principled", "texture", "fresnel", "voronoi", "shader", "fac"];
     for code in ["en", "de", "es", "fr", "ja", "zh-CN"] {
@@ -156,7 +172,7 @@ fn the_material_node_folds_its_glass_and_translucency_detail_under_their_lead_ro
     let detail: Vec<&str> = layout::groups().next().unwrap().1.iter().map(|i| i.key).collect();
     assert_eq!(shown.len(), shut.len() + detail.len());
     let at = shown.iter().position(|k| *k == "transmission").unwrap();
-    assert_eq!(shown[at + 1..at + 5], detail, "the detail sits right under its lead");
+    assert_eq!(shown[at + 1..=at + detail.len()], detail, "the detail sits right under its lead");
     assert!(layout::height(open) > layout::height(&n));
     toggle_group(&mut e, "m", "bsdf", "transmission");
     assert!(e.open.is_empty());
@@ -261,6 +277,13 @@ mod look {
         let t = theme(NOIR_ID);
         assert_eq!(socket_colour(&t, Socket::Shader), t.accent);
         assert_eq!(socket_colour(&t, Socket::Float), t.text_dim);
+        let all = [Socket::Float, Socket::Whole, Socket::Color, Socket::Vector, Socket::Normal, Socket::Shader];
+        for (i, a) in all.iter().enumerate() {
+            assert!(
+                all[..i].iter().all(|b| socket_colour(&t, *b) != socket_colour(&t, *a)),
+                "{a:?} looks like another"
+            );
+        }
         let g = Graph::implicit();
         assert_eq!(mark_colour(&t, g.principled().unwrap()), t.accent);
         assert_eq!(mark_colour(&t, g.node(&g.output).unwrap()), t.accent);
@@ -272,8 +295,8 @@ mod look {
     fn a_value_row_is_the_inspectors_number_field() {
         let t = theme(NOIR_ID);
         let rest = field_look(&t, false);
-        assert_eq!((rest.bg, rest.edge), (t.panel_2, t.line_strong));
-        assert_eq!(field_look(&t, true).edge, t.edge_hover());
+        assert_eq!((rest.bg, rest.edge), (t.field_bg, t.field_edge));
+        assert_ne!(field_look(&t, true).bg, rest.bg);
     }
 
     #[test]
@@ -477,6 +500,39 @@ fn a_slider_drag_and_a_typed_value_are_one_undo_step_each() {
 }
 
 #[test]
+fn a_whole_number_row_steps_by_one_and_shows_no_fraction() {
+    if no_engine() {
+        return;
+    }
+    use gpui::{AppContext as _, TestAppContext};
+
+    use crate::viewport::material::LIBRARY_KEY;
+    use crate::viewport::shader_graph::{self, Edit};
+    use crate::viewport::Viewport;
+
+    let mut doc = crate::files::new_document();
+    doc.insert(LIBRARY_KEY.into(), serde_json::json!([{"id": "m-a", "name": "A", "color": "#808080"}]));
+    shader_graph::apply(&mut doc, "m-a", &Edit::Add { kind: "switch".into(), pos: (-200.0, 0.0) }).unwrap();
+    let app = TestAppContext::single();
+    let vp = app.update(|cx| cx.new(|_| Viewport::new()));
+    app.update(|cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    let read = |cx: &gpui::App| {
+        let (g, _) = super::graph_of(&vp, "m-a", cx).unwrap();
+        g.nodes.iter().find(|n| n.kind == "switch").unwrap().clone()
+    };
+    let n = app.update(|cx| read(cx));
+    for (key, v, want, text) in [("count", 3.4, 3, "3"), ("pick", 2.6, 3, "3"), ("i1", 0.4, 0, "0.40")] {
+        app.update(|cx| super::write_value(&vp, "m-a", &n, key, v, cx));
+        let now = app.update(|cx| read(cx));
+        let stored = now.params[key].as_f64().unwrap() as f32;
+        assert_eq!(super::shown(&now, key, stored), text, "{key}");
+        assert!(key == "i1" || stored == want as f32, "{key}: {stored}");
+    }
+    app.update(|cx| super::set_typed(&vp, "m-a", &n.id, "pick", 1.7, cx));
+    assert_eq!(app.update(|cx| read(cx)).params["pick"].as_f64(), Some(2.0));
+}
+
+#[test]
 fn view_state_of_a_deleted_node_is_pruned_so_a_new_node_with_its_id_starts_fresh() {
     let g = Graph::implicit();
     let mut e = Editor::default();
@@ -518,4 +574,19 @@ fn an_open_choice_list_whose_node_or_param_is_gone_is_closed() {
     e.choice = Some(ChoiceMenu { node: "bsdf".into(), key: "kind".into(), active: 0 });
     prune(&mut e, "m", &g);
     assert!(e.choice.is_none(), "the node has no such list");
+}
+
+#[test]
+fn a_switch_row_of_the_node_is_pressed_whole_and_takes_no_wire() {
+    let mut g = Graph::implicit();
+    g.nodes.iter_mut().find(|n| n.id == "bsdf").unwrap().open = vec!["transmission".into()];
+    let n = g.node("bsdf").unwrap();
+    let row = Row::Input("thinWall");
+    assert_eq!(super::switch_of(n, &row), Some("thinWall"));
+    assert_eq!(super::switch_of(n, &Row::Input("ior")), None);
+    assert_eq!(slider_range(n, &row), None);
+    let edge = layout::input_socket(n, "thinWall").unwrap();
+    assert!(!matches!(layout::hit(&g, edge), layout::Hit::Input(..)), "no socket to pull a wire from");
+    let y = layout::row_y(n, layout::rows(n).iter().position(|r| *r == row).unwrap()) + 4.0;
+    assert_eq!(layout::hit(&g, (n.pos.0 + 40.0, y)), layout::Hit::Row("bsdf".into(), row));
 }

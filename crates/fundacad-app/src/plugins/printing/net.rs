@@ -4,7 +4,7 @@
 
 #[cfg(test)]
 #[path = "net_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 use std::io::Read as _;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
@@ -149,7 +149,7 @@ fn exchange(req: &Request, allowed: fn(IpAddr) -> bool, probe: bool) -> Result<R
 /// Hands ureq the addresses the guard checked, so the connection goes to one of them and a second lookup cannot
 /// rebind the name. Keeping the resolved `SocketAddr`s also keeps an IPv6 link local scope id.
 #[derive(Debug)]
-struct Pinned(Vec<SocketAddr>);
+pub struct Pinned(pub Vec<SocketAddr>);
 
 impl Resolver for Pinned {
     fn resolve(&self, _: &Uri, _: &Config, _: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {

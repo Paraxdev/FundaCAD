@@ -1,3 +1,4 @@
+// Modified by FundaCAD: the gesture events convert to the pixels of a `zoomed` element.
 //! Touch gesture recognition vocabulary.
 //!
 //! GPUI recognizes gestures from raw [`TouchEvent`](crate::TouchEvent)s using
@@ -395,7 +396,12 @@ impl InputEvent for TouchDragEvent {
     }
 }
 impl GestureEvent for TouchDragEvent {}
-impl MouseEvent for TouchDragEvent {}
+impl MouseEvent for TouchDragEvent {
+    fn unzoomed(&self, zoom: f32) -> Self {
+        let at = |p| crate::interactive::unzoom(p, zoom);
+        Self { start_position: at(self.start_position), position: at(self.position), ..self.clone() }
+    }
+}
 
 /// A back-navigation gesture, such as the iOS swipe from the leading screen
 /// edge.
@@ -438,7 +444,11 @@ impl InputEvent for BackGestureEvent {
     }
 }
 impl GestureEvent for BackGestureEvent {}
-impl MouseEvent for BackGestureEvent {}
+impl MouseEvent for BackGestureEvent {
+    fn unzoomed(&self, zoom: f32) -> Self {
+        Self { start_position: crate::interactive::unzoom(self.start_position, zoom), ..self.clone() }
+    }
+}
 
 /// A phased long-press gesture recognized from a touch.
 #[derive(Clone, Debug)]
@@ -468,7 +478,12 @@ impl InputEvent for LongPressEvent {
     }
 }
 impl GestureEvent for LongPressEvent {}
-impl MouseEvent for LongPressEvent {}
+impl MouseEvent for LongPressEvent {
+    fn unzoomed(&self, zoom: f32) -> Self {
+        let at = |p| crate::interactive::unzoom(p, zoom);
+        Self { start_position: at(self.start_position), position: at(self.position), ..self.clone() }
+    }
+}
 
 /// Platform gesture recognition services.
 ///

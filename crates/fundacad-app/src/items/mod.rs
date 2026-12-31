@@ -243,12 +243,44 @@ fn features_of<'a>(doc: &'a Map<String, Value>, types: &'a [&str]) -> Vec<&'a Va
     features(doc).filter(|f| str_of(f, "type").is_some_and(|t| types.contains(&t))).collect()
 }
 
+/// Listed in one folder, so they count on together.
+const POINTS_AND_AXES: [&str; 2] = ["datumPoint", "datumAxis"];
+
 fn own_name(f: &Value) -> Option<&str> {
     str_of(f, "name").filter(|n| !n.trim().is_empty())
 }
 
 pub fn datum_plane_name(f: &Value, place: usize) -> String {
-    own_name(f).map_or_else(|| format!("Plane{}", place + 1), str::to_string)
+    own_name(f).map_or_else(|| unnamed("datumPlane", place), str::to_string)
+}
+
+fn unnamed(ty: &str, place: usize) -> String {
+    let word = match ty {
+        "datumPlane" => "Plane",
+        "datumAxis" => "Axis",
+        "datumPoint" => "Point",
+        _ => "Sketch",
+    };
+    format!("{word}{}", place + 1)
+}
+
+/// The Items name of `f`, a sketch or a datum among the document's steps `all`, for a list that offers it.
+pub fn listed_name(f: &Map<String, Value>, all: &[&Map<String, Value>]) -> String {
+    let name = get(f, "name").trim();
+    if !name.is_empty() {
+        return name.to_string();
+    }
+    let folder = |f| match get(f, "type") {
+        ty if POINTS_AND_AXES.contains(&ty) => POINTS_AND_AXES[0],
+        ty => ty,
+    };
+    let (ty, id, own) = (get(f, "type"), get(f, "id"), folder(f));
+    let mut alike = all.iter().filter(|x| folder(x) == own);
+    alike.position(|x| get(x, "id") == id).map_or_else(|| id.to_string(), |n| unnamed(ty, n))
+}
+
+fn get<'a>(f: &'a Map<String, Value>, key: &str) -> &'a str {
+    f.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
 pub(crate) fn flag(doc: &Map<String, Value>, side: &str, id: &str, default: bool) -> bool {
@@ -268,8 +300,9 @@ pub fn body_visible(doc: &Map<String, Value>, id: &str) -> bool {
 pub fn sketch_consumed(doc: &Map<String, Value>, id: &str) -> bool {
     let is = |v: Option<&Value>| v.and_then(Value::as_str) == Some(id);
     features(doc).any(|f| match str_of(f, "type") {
-        Some("extrude" | "revolve" | "rib") => is(f.get("sketch")),
+        Some("extrude" | "revolve" | "rib" | "emboss") => is(f.get("sketch")),
         Some("sweep") => is(f.get("profile")) || is(f.get("path")),
+        Some("pipe") => is(f.get("path")),
         Some("loft") => {
             f.get("sketches").and_then(Value::as_array).is_some_and(|a| a.iter().any(|s| is(Some(s))))
                 || f.get("profiles").and_then(Value::as_array).is_some_and(|a| a.iter().any(|p| is(p.get("sketch"))))
@@ -667,18 +700,16 @@ pub fn nodes(i: &Inputs) -> Vec<Node> {
         folder(&mut out, i.collapse, ("Planes", &t("items.folder.planes"), "plane"), datums.len(), "", rows);
     }
 
-    let refs = features_of(doc, &["datumPoint", "datumAxis"]);
+    let refs = features_of(doc, &POINTS_AND_AXES);
     if !refs.is_empty() && show(Section::Planes) {
         let rows = || {
             refs.iter()
                 .enumerate()
                 .map(|(n, f)| {
                     let axis = str_of(f, "type") == Some("datumAxis");
-                    let label = own_name(f).map_or_else(
-                        || if axis { format!("Axis{}", n + 1) } else { format!("Point{}", n + 1) },
-                        str::to_string,
-                    );
-                    let mut row = feature_row("d", f, label, if axis { "datumAxis" } else { "datumPoint" });
+                    let ty = if axis { "datumAxis" } else { "datumPoint" };
+                    let label = own_name(f).map_or_else(|| unnamed(ty, n), str::to_string);
+                    let mut row = feature_row("d", f, label, ty);
                     row.eye = Some(eye(Category::Datums, row.id(), plane_visible(doc, row.id())));
                     row
                 })
@@ -756,7 +787,7 @@ pub fn nodes(i: &Inputs) -> Vec<Node> {
                 .iter()
                 .enumerate()
                 .map(|(n, f)| {
-                    let label = own_name(f).map_or_else(|| format!("Sketch{}", n + 1), str::to_string);
+                    let label = own_name(f).map_or_else(|| unnamed("sketch", n), str::to_string);
                     let mut row = feature_row("s", f, label, "sketch");
                     row.eye = Some(eye(Category::Sketches, row.id(), sketch_visible(doc, row.id())));
                     row

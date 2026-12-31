@@ -49,6 +49,16 @@ fn a_placed_light_aims_at_the_model_as_bright_as_the_key() {
 }
 
 #[test]
+fn a_light_shows_in_reflections_unless_the_document_says_not() {
+    let mut d = doc(json!({LIGHTS_KEY: [{"id": "a", "kind": "point"}]}));
+    let mut l = lights(Some(&d)).remove(0);
+    assert!(l.in_reflections && !l.lamp().no_reflection);
+    l.in_reflections = false;
+    put(&mut d, &l);
+    assert!(lamps(Some(&d)).as_slice()[0].no_reflection);
+}
+
+#[test]
 fn hidden_lights_are_not_traced() {
     let mut d = doc(json!({}));
     let mut l = Light::new(Kind::Sun, "s", "Sun");

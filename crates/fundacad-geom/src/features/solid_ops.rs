@@ -5,12 +5,12 @@ use glam::DVec3;
 use opencascade::heal::FixOptions;
 use opencascade::modify::{OffsetJoin, OffsetOptions};
 use opencascade::primitives::{Shape, ShapeType, SurfaceType};
-use opencascade::progress::ProgressRange;
+use serde_json::json;
 
 use super::boolean::combine;
 use crate::builder::{py_g, Ctx, FResult, Fail};
 use crate::kernel::{self, BoolKind, Kind};
-use crate::select::{group_by_body, Resolver};
+use crate::select::{group_by_body, Resolver, REFERENCE_NOT_FOUND};
 
 /// The class name an OpenCASCADE failure reaches Python as. The user reads the class, the whole exception text
 /// goes to the error report through the trace.
@@ -93,10 +93,13 @@ fn offset_3d(solid: &Shape, openings: &[Shape], amount: f64) -> Result<Shape, St
         remove_internal_edges: true,
         ..Default::default()
     };
-    let out = solid.thick_solid_by_join(&refs, amount, options, &ProgressRange::detached()).map_err(|e| match &e {
-        opencascade::Error::Occt(m) if m.contains("did not finish") => "RuntimeError".to_owned(),
-        _ => occt_class(&e),
-    })?;
+    let out =
+        solid.thick_solid_by_join(&refs, amount, options, &crate::cancel::progress().start()).map_err(
+            |e| match &e {
+                opencascade::Error::Occt(m) if m.contains("did not finish") => "RuntimeError".to_owned(),
+                _ => occt_class(&e),
+            },
+        )?;
     let out = if out.volume() < 0.0 { out.reversed() } else { out };
     if out.is_valid().unwrap_or(false) {
         return Ok(out);
@@ -135,6 +138,21 @@ fn shell_shape(shape: &Shape, thickness: f64, openings: &[Shape]) -> FResult<Sha
     })
 }
 
+/// The kernel answers a wall with no room for a hollow with the body as it was.
+fn note_solid(ctx: &mut Ctx, id: &str, was: &Shape, now: &Shape) {
+    if now.volume() < was.volume() * (1.0 - 1e-9) {
+        return;
+    }
+    ctx.diagnostics.push(json!({
+        "feature_id": id,
+        "kind": "shell",
+        "resolved": 0,
+        "confidence": 0.0,
+        "lossy": false,
+        "reason": "the wall is thicker than the body, nothing was hollowed",
+    }));
+}
+
 pub fn shell(ctx: &mut Ctx, f: &Shell) -> FResult {
     let t = ctx.val(&f.thickness)?;
     if t == 0.0 {
@@ -142,7 +160,9 @@ pub fn shell(ctx: &mut Ctx, f: &Shell) -> FResult {
     }
     let Some(sels) = f.faces.as_ref().filter(|s| !s.as_slice().is_empty()) else {
         let act = ctx.require_active("Shell")?;
-        let hollow = shell_shape(ctx.bodies[act].shape(), t, &[])?;
+        let part = ctx.bodies[act].shape().clone();
+        let hollow = shell_shape(&part, t, &[])?;
+        note_solid(ctx, &f.id, &part, &hollow);
         ctx.set_shape(act, hollow);
         return Ok(());
     };
@@ -150,7 +170,15 @@ pub fn shell(ctx: &mut Ctx, f: &Shell) -> FResult {
     for (body, group) in group_by_body(ctx, sels, "Shell")? {
         let part = ctx.bodies[body].shape().clone();
         let openings = resolve(ctx, &f.id, &part, &group)?;
-        staged.push((body, shell_shape(&part, t, &openings)?));
+        if openings.is_empty() {
+            return Err(Fail::Value {
+                message: "Shell: the faces to open were not found on the body, pick them again, or clear them for a closed hollow".into(),
+                code: Some(REFERENCE_NOT_FOUND),
+            });
+        }
+        let hollow = shell_shape(&part, t, &openings)?;
+        note_solid(ctx, &f.id, &part, &hollow);
+        staged.push((body, hollow));
     }
     for (body, shape) in staged {
         ctx.set_shape(body, shape);
@@ -168,7 +196,7 @@ fn thicken_face(face: &Shape, depth: f64) -> FResult<Shape> {
         remove_internal_edges: true,
         ..Default::default()
     };
-    let out = face.offset_shape(depth, &[], options, &ProgressRange::detached()).map_err(|e| match e {
+    let out = face.offset_shape(depth, &[], options, &crate::cancel::progress().start()).map_err(|e| match e {
         opencascade::Error::Occt(m) if m.starts_with("BRepOffset_MakeOffset error") => {
             Fail::Internal("RuntimeError".into())
         }
@@ -180,15 +208,29 @@ fn thicken_face(face: &Shape, depth: f64) -> FResult<Shape> {
     Ok(out)
 }
 
+/// A nearest-point selector must never be resolved against a different body's shape.
+pub(super) fn face_owner(
+    ctx: &Ctx,
+    body: Option<&str>,
+    faces: Option<&OneOrMany<Selector>>,
+    label: &str,
+) -> FResult<usize> {
+    let mut owner = body.filter(|b| !b.is_empty());
+    for id in faces.into_iter().flat_map(|f| f.as_slice()).filter_map(Selector::body).filter(|b| !b.is_empty()) {
+        if owner.is_some_and(|b| b != id) {
+            return Err(Fail::msg(format!("{label}: select faces of one body")));
+        }
+        owner = Some(id);
+    }
+    let index = match owner {
+        Some(id) => ctx.find_body(id).ok_or_else(|| Fail::msg(format!("{label}: the target body no longer exists")))?,
+        None => ctx.require_active(label)?,
+    };
+    ctx.editable(index, label)
+}
+
 pub fn thicken(ctx: &mut Ctx, f: &Thicken) -> FResult {
-    let act = match f.body.as_deref().filter(|b| !b.is_empty()) {
-        Some(id) => ctx.find_body(id),
-        None => Some(ctx.require_active("Thicken")?),
-    };
-    let Some(act) = act else {
-        return Err(Fail::msg("Thicken: the target body no longer exists"));
-    };
-    ctx.editable(act, "Thicken")?;
+    let act = face_owner(ctx, f.body.as_deref(), f.faces.as_ref(), "Thicken")?;
     let part = ctx.bodies[act].shape().clone();
     let faces = match f.faces.as_ref().filter(|s| !s.as_slice().is_empty()) {
         Some(sel) => resolve_field(ctx, &f.id, &part, sel)?,

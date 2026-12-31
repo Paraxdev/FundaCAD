@@ -3,7 +3,7 @@
 
 use fundacad_core::CadDocument;
 use fundacad_geom::builder::{self, NoWatch};
-use fundacad_geom::kernel;
+use fundacad_geom::kernel::{self, Kind};
 use fundacad_isolated_test::isolated_test as test;
 use serde_json::{json, Value};
 
@@ -150,6 +150,24 @@ fn an_ellipse_keeps_its_shape() {
 }
 
 #[test]
+fn a_drawn_ellipse_extrudes_to_three_faces_with_a_true_elliptic_rim() {
+    for (rx, ry, angle) in [(6.0, 2.0, 0.0), (2.0, 6.0, 30.0)] {
+        let shape = &build(json!([
+            {"id": "s", "type": "sketch", "plane": "XY",
+             "entities": [{"type": "ellipse", "id": "e", "x": 4, "y": 1, "rx": rx, "ry": ry, "angle": angle}]},
+            {"id": "x", "type": "extrude", "sketch": "s", "distance": 5, "operation": "new"},
+        ]))[0]
+            .shape;
+        assert_eq!((kernel::count(shape, Kind::Face), kernel::count(shape, Kind::Edge)), (3, 3), "{rx} {ry}");
+        assert!((kernel::volume(shape) - std::f64::consts::PI * 60.0).abs() < 1e-6, "{rx} {ry}");
+        let along = f64::to_radians(angle);
+        let half = f64::hypot(rx * along.cos(), ry * along.sin());
+        let b = kernel::bbox(shape).expect("a box");
+        assert!((b[0] - (4.0 - half)).abs() < 1e-4 && (b[3] - (4.0 + half)).abs() < 1e-4, "{b:?} {half}");
+    }
+}
+
+#[test]
 fn a_polygon_keeps_its_shape() {
     keeps_its_shape(
         json!([{"type": "polygon", "id": "g", "x": 2, "y": 3, "radius": 6, "sides": 5, "angle": 10}]),
@@ -243,4 +261,22 @@ fn a_symmetric_pattern_builds_its_copies_on_both_sides() {
                      "angle": 180, "symmetric": true}])),
     );
     assert_close(half, (4.0 * one.0, union(&[one.1, turned(1), turned(2), turned(3)])), "half turn, ends met once");
+}
+
+#[test]
+fn a_pattern_of_too_many_copies_is_refused_before_it_is_made() {
+    for pattern in [
+        json!({"type": "patternCircular", "id": "p", "sources": ["r"], "cx": 0, "cy": -100, "count": 1_000_000,
+            "angle": 360}),
+        json!({"type": "patternRect", "id": "p", "sources": [], "countX": 1e12, "countY": 1e12, "spacingX": 1,
+            "spacingY": 1}),
+        json!({"type": "boltCircle", "id": "p", "cx": 0, "cy": 0, "bcd": 40, "count": 1e15, "diameter": 1}),
+        json!({"type": "hexHoles", "id": "p", "cx": 0, "cy": 0, "spacing": 3, "rings": 1e9, "diameter": 1}),
+    ] {
+        let doc = json!({"features": [{"id": "s", "type": "sketch", "plane": "XY", "patterns": [pattern], "entities":
+            [{"type": "rectangle", "id": "r", "x": 0, "y": 0, "width": 1, "height": 1, "angle": 0}]}]});
+        let typed: CadDocument = serde_json::from_value(doc.clone()).expect("parses");
+        let r = builder::rebuild(&typed, &doc, &NoWatch).expect("not cancelled");
+        assert!(r.errors.iter().any(|e| e.message.contains("at most 100000")), "{:?}", r.errors.len());
+    }
 }

@@ -18,6 +18,7 @@ fn d2(x: f64, y: f64) -> DVec2 {
 pub enum Cutter {
     Poly(Vec<DVec2>),
     Circle(DVec2, f64),
+    Ellipse(super::oval::Oval),
 }
 
 /// Every curve but `skip` as a cutter, polygons included.
@@ -27,6 +28,7 @@ pub fn cutters(ents: &[Entity], polygons: &[(String, Vec<DVec2>)], skip: &str) -
         .filter(|e| e.id() != skip)
         .filter_map(|e| match e {
             Entity::Circle { x, y, radius, .. } => Some(Cutter::Circle(d2(*x, *y), *radius)),
+            Entity::Ellipse { .. } => super::oval::Oval::of(e).map(Cutter::Ellipse),
             _ => super::regions::outline(e)
                 .map(|mut o| {
                     o.push(o[0]);
@@ -110,6 +112,7 @@ pub fn circle_circle_intersect(c1: DVec2, r1: f64, c2: DVec2, r2: f64) -> Vec<DV
 fn seg_hits(c: &Cutter, a: DVec2, b: DVec2) -> Vec<DVec2> {
     match c {
         Cutter::Circle(o, r) => seg_circle_intersect(a, b, *o, *r),
+        Cutter::Ellipse(e) => e.seg_hits(a, b),
         Cutter::Poly(p) => p.windows(2).filter_map(|w| seg_intersect(a, b, w[0], w[1])).collect(),
     }
 }
@@ -117,6 +120,7 @@ fn seg_hits(c: &Cutter, a: DVec2, b: DVec2) -> Vec<DVec2> {
 fn circle_hits(c: &Cutter, o: DVec2, r: f64) -> Vec<DVec2> {
     match c {
         Cutter::Circle(o2, r2) => circle_circle_intersect(o, r, *o2, *r2),
+        Cutter::Ellipse(e) => e.circle_hits(o, r),
         Cutter::Poly(p) => p.windows(2).flat_map(|w| seg_circle_intersect(w[0], w[1], o, r)).collect(),
     }
 }
@@ -174,32 +178,33 @@ fn sorted_params(mut ts: Vec<f64>) -> Vec<f64> {
     ts
 }
 
+/// Where a closed curve cut at the angles `angs` starts and how far it still runs once the span holding `tc` is gone.
+pub fn keep_round(mut angs: Vec<f64>, tc: f64) -> Option<(f64, f64)> {
+    angs.sort_by(f64::total_cmp);
+    angs.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    if angs.len() < 2 {
+        return None;
+    }
+    let n = angs.len();
+    let (lo, hi) = (0..n)
+        .map(|k| (angs[k], angs[(k + 1) % n]))
+        .find(|(a, b)| ccw_delta(*a, tc) <= ccw_delta(*a, *b))
+        .unwrap_or((angs[n - 1], angs[0]));
+    let keep = ccw_delta(hi, lo);
+    (keep >= 1e-3).then_some((hi, keep))
+}
+
 /// The pieces left once the clicked span up to its nearest crossings is gone: a line or arc keeps its outer pieces, a
-/// circle becomes the complementary arc, a curve with no crossing or a rigid shape goes whole (an empty list).
+/// circle or ellipse becomes what is left of it, a curve with no crossing or a rigid shape goes whole (an empty list).
 pub fn trim(e: &Entity, cut: &[Cutter], click: DVec2) -> Vec<Value> {
     match e {
         Entity::Circle { x, y, radius, .. } => {
             let (c, r) = (d2(*x, *y), *radius);
-            let norm = |a: f64| a.rem_euclid(TAU);
-            let mut angs: Vec<f64> =
-                cut.iter().flat_map(|k| circle_hits(k, c, r)).map(|h| norm((h.y - c.y).atan2(h.x - c.x))).collect();
-            angs.sort_by(f64::total_cmp);
-            angs.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-            if angs.len() < 2 {
-                return Vec::new();
-            }
-            let tc = norm((click.y - c.y).atan2(click.x - c.x));
-            let n = angs.len();
-            let (lo, hi) = (0..n)
-                .map(|k| (angs[k], angs[(k + 1) % n]))
-                .find(|(a, b)| ccw_delta(*a, tc) <= ccw_delta(*a, *b))
-                .unwrap_or((angs[n - 1], angs[0]));
-            let keep = ccw_delta(hi, lo);
-            if keep < 1e-3 {
-                return Vec::new();
-            }
-            vec![arc_json(c, r, hi, keep)]
+            let turn = |p: DVec2| (p - c).to_angle().rem_euclid(TAU);
+            let angs = cut.iter().flat_map(|k| circle_hits(k, c, r)).map(turn).collect();
+            keep_round(angs, turn(click)).map(|(from, sweep)| arc_json(c, r, from, sweep)).into_iter().collect()
         }
+        Entity::Ellipse { .. } => super::oval::Oval::of(e).map_or_else(Vec::new, |o| o.trim(cut, click)),
         Entity::Arc { x1, y1, x2, y2, mx, my, .. } => {
             let Some(g) = arc_geom(d2(*x1, *y1), d2(*x2, *y2), d2(*mx, *my)) else { return Vec::new() };
             let ts = cut
@@ -336,7 +341,8 @@ pub fn chamfer(a: (DVec2, DVec2), b: (DVec2, DVec2), d: f64) -> Option<((DVec2, 
     Some((cut(a_start, af, t1), cut(b_start, bf, t2), line_json(t1, t2)))
 }
 
-/// The line or arc split in two at the click, a circle opened there into one near full arc, FundaCAD 1's breakAt.
+/// The line or arc split in two at the click, a circle or ellipse opened there into one near full curve, FundaCAD 1's
+/// breakAt.
 pub fn break_at(e: &Entity, click: DVec2) -> Vec<Value> {
     match e {
         Entity::Line { x1, y1, x2, y2, .. } => {
@@ -349,6 +355,7 @@ pub fn break_at(e: &Entity, click: DVec2) -> Vec<Value> {
             let gap = 1e-3;
             vec![arc_json(c, *radius, (click.y - c.y).atan2(click.x - c.x) + gap, TAU - 2.0 * gap)]
         }
+        Entity::Ellipse { .. } => super::oval::Oval::of(e).map(|o| o.break_at(click)).into_iter().collect(),
         Entity::Arc { x1, y1, x2, y2, mx, my, .. } => {
             let Some(g) = arc_geom(d2(*x1, *y1), d2(*x2, *y2), d2(*mx, *my)) else { return Vec::new() };
             let s = ccw_delta(g.start, (click.y - g.c.y).atan2(click.x - g.c.x));
@@ -378,6 +385,11 @@ fn pts(e: &Value, k: &str) -> Vec<DVec2> {
 
 fn ty(e: &Value) -> &str {
     e.get("type").and_then(Value::as_str).unwrap_or_default()
+}
+
+fn oval(e: &Value) -> super::oval::Oval {
+    let u = DVec2::from_angle(num(e, "angle").to_radians());
+    super::oval::Oval { c: pt(e, "x", "y"), u, rx: num(e, "rx"), ry: num(e, "ry") }
 }
 
 fn polygon_corners(e: &Value) -> Vec<DVec2> {
@@ -410,6 +422,7 @@ pub fn signed_offset_at(e: &Value, p: DVec2) -> Option<f64> {
             let g = arc_geom(pt(e, "x1", "y1"), pt(e, "x2", "y2"), pt(e, "mx", "my"))?;
             g.c.distance(p) - g.r
         }
+        "ellipse" => oval(e).signed_gap(p),
         "rectangle" => {
             let dx = (p.x - num(e, "x")).abs() - num(e, "width") / 2.0;
             let dy = (p.y - num(e, "y")).abs() - num(e, "height") / 2.0;
@@ -423,6 +436,7 @@ pub fn signed_offset_at(e: &Value, p: DVec2) -> Option<f64> {
             let c = polygon_corners(e);
             (0..c.len()).map(|i| -left_of(c[i], c[(i + 1) % c.len()], p)).fold(f64::NEG_INFINITY, f64::max)
         }
+        "slot" => dist_to_seg(pt(e, "x1", "y1"), pt(e, "x2", "y2"), p) - num(e, "width") / 2.0,
         "spline" => {
             let line = pts(e, "points");
             line.windows(2)
@@ -451,6 +465,7 @@ pub fn offset(e: &Value, dist: f64) -> Option<(Value, bool)> {
             let r = num(e, "radius") + dist;
             (r > 1e-3).then(|| (json!({"type": "circle", "x": num(e, "x"), "y": num(e, "y"), "radius": r}), true))
         }
+        "ellipse" => oval(e).offset(dist).map(|c| (c, false)),
         "line" => {
             let (a, b) = (pt(e, "x1", "y1"), pt(e, "x2", "y2"));
             let d = (b - a).normalize_or_zero();
@@ -462,35 +477,8 @@ pub fn offset(e: &Value, dist: f64) -> Option<(Value, bool)> {
             (g.r + dist > 1e-3).then(|| (arc_json(g.c, g.r + dist, g.start, g.delta), true))
         }
         "spline" => {
-            let p = pts(e, "points");
-            if p.len() < 2 {
-                return None;
-            }
-            let n = p.len();
-            let closed = n > 3 && p[0].distance(p[n - 1]) < 1e-9;
-            let moved: Vec<Value> = (0..n)
-                .map(|i| {
-                    let prev = if i > 0 {
-                        p[i - 1]
-                    } else if closed {
-                        p[n - 2]
-                    } else {
-                        p[i]
-                    };
-                    let next = if i + 1 < n {
-                        p[i + 1]
-                    } else if closed {
-                        p[1]
-                    } else {
-                        p[i]
-                    };
-                    let d = next - prev;
-                    let len = if d.length() > 0.0 { d.length() } else { 1.0 };
-                    let q = p[i] + d2(-d.y, d.x) / len * dist;
-                    json!({"x": q.x, "y": q.y})
-                })
-                .collect();
-            Some((json!({"type": "spline", "points": moved}), false))
+            let points = shift_spline(pts(e, "points"), dist)?;
+            Some((spline_json(&points), false))
         }
         "polygon" => {
             let n = num(e, "sides").round().max(3.0);
@@ -498,8 +486,38 @@ pub fn offset(e: &Value, dist: f64) -> Option<(Value, bool)> {
             let c = json!({"type": "polygon", "x": num(e, "x"), "y": num(e, "y"), "radius": r, "sides": e["sides"], "angle": num(e, "angle")});
             (r > 1e-3).then_some((c, false))
         }
+        "slot" => {
+            let mut c = e.clone();
+            let w = num(e, "width") + 2.0 * dist;
+            c["width"] = json!(w);
+            (w > 1e-3).then_some((c, false))
+        }
         _ => None,
     }
+}
+
+fn shift_spline(mut points: Vec<DVec2>, dist: f64) -> Option<Vec<DVec2>> {
+    points.dedup_by(|a, b| a.distance(*b) < 1e-9);
+    let n = points.len();
+    if n < 2 {
+        return None;
+    }
+    let closed = n > 3 && points[0].distance(points[n - 1]) < 1e-9;
+    Some(
+        (0..n)
+            .map(|i| {
+                let prev = if i == 0 && closed { n - 2 } else { i.saturating_sub(1) };
+                let next = if i + 1 == n && closed { 1 } else { (i + 1).min(n - 1) };
+                let d = (points[next] - points[prev]).normalize_or_zero();
+                points[i] + d2(-d.y, d.x) * dist
+            })
+            .collect(),
+    )
+}
+
+pub(super) fn spline_json(points: &[DVec2]) -> Value {
+    let points: Vec<Value> = points.iter().map(|p| json!({"x":p.x,"y":p.y})).collect();
+    json!({"type":"spline","points":points})
 }
 
 /// One curve of an offset chain: its source's index, the copy and whether the copy's radius moves by -value.
@@ -520,34 +538,32 @@ struct Member {
     arc: Option<ArcGeom>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 enum Off {
+    Spline { src: usize, points: Vec<DVec2>, a: DVec2, b: DVec2, lo: f64, hi: f64 },
     Line { src: usize, a: DVec2, b: DVec2, dir: DVec2 },
     Arc { src: usize, a: DVec2, b: DVec2, c: DVec2, r: f64, ccw: bool, flip: bool },
 }
 
-impl Off {
-    fn set_b(&mut self, p: DVec2) {
-        match self {
-            Off::Line { b, .. } | Off::Arc { b, .. } => *b = p,
-        }
-    }
-    fn set_a(&mut self, p: DVec2) {
-        match self {
-            Off::Line { a, .. } | Off::Arc { a, .. } => *a = p,
-        }
-    }
-}
+#[path = "spline_join.rs"]
+mod spline_join;
 
 /// Past this multiple of the distance a corner is left butted, nearly collinear lines meet arbitrarily far away.
 const MITER_LIMIT: f64 = 4.0;
 
 fn ends(e: &Value) -> (DVec2, DVec2) {
+    if let Some(ps) = e["points"].as_array().filter(|ps| !ps.is_empty()) {
+        return (pt(&ps[0], "x", "y"), pt(&ps[ps.len() - 1], "x", "y"));
+    }
     (pt(e, "x1", "y1"), pt(e, "x2", "y2"))
 }
 
 fn is_chain(e: &Value) -> bool {
     matches!(ty(e), "line" | "arc")
+        || (ty(e) == "spline" && e["points"].as_array().is_some_and(|p| p.len() >= 2) && {
+            let (a, b) = ends(e);
+            key(a) != key(b)
+        })
 }
 
 type Key = (i64, i64);
@@ -556,8 +572,7 @@ fn key(p: DVec2) -> Key {
     fundacad_sketch::geom::coinc_key(p.x, p.y)
 }
 
-/// The simple chain of lines and arcs joined end to end through `index`, in walk order, and whether it closes. None
-/// for a lone curve or at a junction, where more than two curves share an end.
+/// Walk the chain through `index` and report whether it closes. Skip lone curves and junctions.
 fn chain_walk(shapes: &[Value], index: usize) -> Option<(Vec<Member>, bool)> {
     if !shapes.get(index).is_some_and(is_chain) {
         return None;
@@ -651,11 +666,11 @@ fn arc_from_ends(c: DVec2, r: f64, a: DVec2, b: DVec2, ccw: bool) -> Option<Valu
     (delta >= 1e-9).then(|| arc_json(c, r, if ccw { s } else { e }, delta))
 }
 
-/// FundaCAD 1's offsetChain: the chain of lines and arcs through `index` offset as one with its corners joined, `dist`
-/// signed as `offset` signs it for the picked curve alone. None for a lone curve or a junction, where the caller falls
-/// back to `offset`, or when the distance swallows the whole chain.
+/// Offset the whole chain, using the picked curve's sign for the distance.
+/// A spline chain with a gap or a collapsed member has no safe offset.
 pub fn offset_chain(shapes: &[Value], index: usize, dist: f64) -> Option<Vec<ChainPiece>> {
     let (path, closed) = chain_walk(shapes, index)?;
+    let has_spline = path.iter().any(|m| ty(&shapes[m.i]) == "spline");
     let value = dist;
     let mut dist = dist;
     if let Some(m) = path.iter().find(|m| m.i == index) {
@@ -666,6 +681,15 @@ pub fn offset_chain(shapes: &[Value], index: usize, dist: f64) -> Option<Vec<Cha
     }
     // Members shift left of the walk, the left normal of a CCW arc points at its centre.
     let offset_one = |m: &Member| -> Option<Off> {
+        if ty(&shapes[m.i]) == "spline" {
+            let mut points = pts(&shapes[m.i], "points");
+            if key(points[0]) != key(m.from) {
+                points.reverse();
+            }
+            let points = shift_spline(points, dist)?;
+            let last = points.len() - 1;
+            return Some(Off::Spline { src: m.i, a: points[0], b: points[last], lo: 0., hi: last as f64, points });
+        }
         let Some(g) = m.arc else {
             let dir = (m.to - m.from).normalize_or_zero();
             let n = d2(-dir.y, dir.x) * dist;
@@ -679,28 +703,18 @@ pub fn offset_chain(shapes: &[Value], index: usize, dist: f64) -> Option<Vec<Cha
         let at = |p: DVec2| polar(g.c, r, (p.y - g.c.y).atan2(p.x - g.c.x));
         Some(Off::Arc { src: m.i, a: at(m.from), b: at(m.to), c: g.c, r, ccw: m.ccw, flip: (dr - value).abs() > 1e-12 })
     };
-    // The root nearest the original corner keeps a line and arc join on the right branch.
-    let join = |s0: &mut Off, s1: &mut Off, corner: DVec2| {
-        let cands = match (*s0, *s1) {
-            (Off::Line { a, b, .. }, Off::Line { a: c, b: d, .. }) => line_intersect(a, b, c, d).into_iter().collect(),
-            (Off::Line { a, b, .. }, Off::Arc { c, r, .. }) | (Off::Arc { c, r, .. }, Off::Line { a, b, .. }) => {
-                line_circle_intersect(a, b, c, r)
-            }
-            (Off::Arc { c, r, .. }, Off::Arc { c: c2, r: r2, .. }) => circle_circle_intersect(c, r, c2, r2),
-        };
-        let Some(best) = cands.into_iter().min_by(|p, q| p.distance(corner).total_cmp(&q.distance(corner))) else {
-            return;
-        };
-        if best.distance(corner) <= MITER_LIMIT * dist.abs() + 1e-9 {
-            s0.set_b(best);
-            s1.set_a(best);
-        }
+    let join = |a: &mut Off, b: &mut Off, corner: DVec2| {
+        let ok = spline_join::join(a, b, corner, MITER_LIMIT * dist.abs() + 1e-9);
+        (ok || !has_spline).then_some(())
     };
     // An inward offset past the smallest feature turns lines backwards, those are dropped and the gap joined again.
     let mut live = path.clone();
     let mut offs: Vec<Off> = Vec::new();
     for _ in 0..=path.len() {
         let built: Vec<Option<Off>> = live.iter().map(offset_one).collect();
+        if has_spline && built.iter().any(Option::is_none) {
+            return None;
+        }
         live = live.iter().zip(&built).filter(|(_, o)| o.is_some()).map(|(m, _)| *m).collect();
         offs = built.into_iter().flatten().collect();
         if offs.is_empty() {
@@ -709,11 +723,11 @@ pub fn offset_chain(shapes: &[Value], index: usize, dist: f64) -> Option<Vec<Cha
         let last = offs.len() - 1;
         for k in 0..last {
             let (l, r) = offs.split_at_mut(k + 1);
-            join(&mut l[k], &mut r[0], live[k].to);
+            join(&mut l[k], &mut r[0], live[k].to)?;
         }
         if closed && last > 0 {
             let (l, r) = offs.split_at_mut(last);
-            join(&mut r[0], &mut l[0], live[last].to);
+            join(&mut r[0], &mut l[0], live[last].to)?;
         }
         let reversed: Vec<usize> = offs
             .iter()
@@ -724,24 +738,29 @@ pub fn offset_chain(shapes: &[Value], index: usize, dist: f64) -> Option<Vec<Cha
         if reversed.is_empty() {
             break;
         }
+        if has_spline {
+            return None;
+        }
         live = live.iter().enumerate().filter(|(k, _)| !reversed.contains(k)).map(|(_, m)| *m).collect();
         if live.is_empty() {
             return None;
         }
     }
-    let pieces: Vec<ChainPiece> = offs
-        .into_iter()
-        .filter_map(|o| match o {
-            Off::Line { src, a, b, .. } => Some(ChainPiece { src, shape: line_json(a, b), flip: false }),
-            Off::Arc { src, a, b, c, r, ccw, flip } => {
-                arc_from_ends(c, r, a, b, ccw).map(|shape| ChainPiece { src, shape, flip })
-            }
-        })
-        .collect();
-    (!pieces.is_empty()).then_some(pieces)
+    let pieces: Vec<ChainPiece> =
+        offs.into_iter()
+            .filter_map(|o| match o {
+                Off::Spline { src, points, a, b, lo, hi } => spline_join::trim(points, a, b, lo, hi)
+                    .map(|p| ChainPiece { src, shape: spline_json(&p), flip: false }),
+                Off::Line { src, a, b, .. } => Some(ChainPiece { src, shape: line_json(a, b), flip: false }),
+                Off::Arc { src, a, b, c, r, ccw, flip } => {
+                    arc_from_ends(c, r, a, b, ccw).map(|shape| ChainPiece { src, shape, flip })
+                }
+            })
+            .collect();
+    (!pieces.is_empty() && (!has_spline || pieces.len() == path.len())).then_some(pieces)
 }
 
-/// Every point of a shape through `f`, the angle of a rectangle or polygon through `turn`.
+/// Every point of a shape through `f`, the angle of a rectangle, polygon or ellipse through `turn`.
 fn map_points(e: &Value, f: impl Fn(DVec2) -> DVec2, turn: impl Fn(f64) -> f64) -> Value {
     let mut out = e.clone();
     for (kx, ky) in [("x1", "y1"), ("x2", "y2"), ("mx", "my"), ("x", "y")] {
@@ -756,9 +775,9 @@ fn map_points(e: &Value, f: impl Fn(DVec2) -> DVec2, turn: impl Fn(f64) -> f64) 
             out[k] = Value::Array(pts(e, k).into_iter().map(&f).map(|q| json!({"x": q.x, "y": q.y})).collect());
         }
     }
-    if matches!(ty(e), "rectangle" | "polygon") {
+    if matches!(ty(e), "rectangle" | "polygon" | "ellipse") {
         let a = turn(num(e, "angle"));
-        if a == 0.0 && ty(e) == "rectangle" {
+        if a == 0.0 && ty(e) != "polygon" {
             if let Some(o) = out.as_object_mut() {
                 o.remove("angle");
             }
@@ -777,7 +796,7 @@ pub fn reflect_point(p: DVec2, a: DVec2, b: DVec2) -> DVec2 {
 /// The mirror image across the line through a and b.
 pub fn reflect(e: &Value, a: DVec2, b: DVec2) -> Value {
     let theta = (b.y - a.y).atan2(b.x - a.x).to_degrees();
-    let period = if ty(e) == "rectangle" { 180.0 } else { 360.0 };
+    let period = if matches!(ty(e), "rectangle" | "ellipse") { 180.0 } else { 360.0 };
     map_points(e, |p| reflect_point(p, a, b), |deg| (2.0 * theta - deg).rem_euclid(period))
 }
 
@@ -789,11 +808,12 @@ pub fn rotate_point(p: DVec2, c: DVec2, deg: f64) -> DVec2 {
     c + DVec2::from_angle(deg.to_radians()).rotate(p - c)
 }
 
-/// The shape turned `deg` degrees counterclockwise about c. A rectangle or polygon keeps an explicit angle so writing
-/// the result over the old one replaces it.
+/// The shape turned `deg` degrees counterclockwise about c. A rectangle, polygon or ellipse keeps an explicit angle so
+/// writing the result over the old one replaces it.
 pub fn rotate(e: &Value, c: DVec2, deg: f64) -> Value {
-    let mut out = map_points(e, |p| rotate_point(p, c, deg), |a| (a + deg).rem_euclid(360.0));
-    if matches!(ty(e), "rectangle" | "polygon") && out.get("angle").is_none() {
+    let period = if ty(e) == "ellipse" { 180.0 } else { 360.0 };
+    let mut out = map_points(e, |p| rotate_point(p, c, deg), |a| (a + deg).rem_euclid(period));
+    if matches!(ty(e), "rectangle" | "polygon" | "ellipse") && out.get("angle").is_none() {
         out["angle"] = json!(0.0);
     }
     if ty(e) == "text" {
@@ -803,7 +823,7 @@ pub fn rotate(e: &Value, c: DVec2, deg: f64) -> Value {
 }
 
 /// The lengths a scale changes.
-pub const SIZE_KEYS: [&str; 4] = ["radius", "width", "height", "boxWidth"];
+pub const SIZE_KEYS: [&str; 6] = ["radius", "width", "height", "boxWidth", "rx", "ry"];
 
 /// The shape scaled by f about c, its lengths with it.
 pub fn scale(e: &Value, c: DVec2, f: f64) -> Value {

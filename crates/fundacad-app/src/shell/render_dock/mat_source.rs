@@ -13,10 +13,12 @@ use super::mat_state;
 use crate::i18n::t as t_;
 use crate::motion::{self, Paint};
 use crate::shell::render_dock::source_picker::{self, For};
-use crate::shell::render_dock::{hint, ramp_editor, shader_editor, slider_frac, Shell, CONTROL_R};
+use crate::shell::render_dock::{
+    curve_editor, hint, picture_node, ramp_editor, script_node, shader_editor, slider_frac, Shell, CONTROL_R,
+};
 use crate::theme::{Theme, DOCK_LABEL_W, FS_SMALL, S_1, S_2};
 use crate::ui::colour_picker::ColourPicker;
-use crate::ui::{icon, text, tooltip};
+use crate::ui::{compact, icon, text, tooltip, Choice, Select};
 use crate::viewport::material::Finish;
 use crate::viewport::shader_graph::{self, Edit, Node, Param};
 use crate::viewport::{shader_guide, shader_program};
@@ -35,7 +37,7 @@ fn word_button(t: &Theme, id: &str, tip: Option<String>) -> Stateful<Div> {
             let ring = t.accent;
             move |s| s.border_color(ring)
         })
-        .h(px(BOX))
+        .h(px(compact::press(BOX)))
         .w_full()
         .min_w_0()
         .flex()
@@ -129,14 +131,15 @@ impl Shell {
                 grid(t, &format!("{input}-{key}"), label.clone(), INDENT, None, control, value).into_any_element()
             };
             body = body.child(match *param {
-                Param::Float { lo, hi, .. } => {
+                Param::Float { lo, hi, .. } | Param::Whole { lo, hi, .. } => {
                     let now = src.value(key, &finish);
+                    let step = if src.whole(key) { 1. } else { 100. };
                     let set: Setter = Rc::new(move |frac, cx| {
-                        let v = ((lo + frac * (hi - lo)) * 100.).round() / 100.;
+                        let v = ((lo + frac * (hi - lo)) * step).round() / step;
                         shader_editor::set_param(&vp, &mid, &nid, key, shader_graph::rounded(v), cx);
                     });
-                    let value =
-                        self.value_field(t, (&e.id, &src.id, key), (lo, hi), now, format!("{now:.2}"), None, cx);
+                    let text = shader_editor::shown(src, key, now);
+                    let value = self.value_field(t, (&e.id, &src.id, key), (lo, hi), now, text, None, cx);
                     line(slide(t, &self.viewport, static_id(id), slider_frac(lo, hi, now), set), Some(value))
                 }
                 Param::Colour(default) => {
@@ -152,25 +155,44 @@ impl Shell {
                     line(super::mat_fields::swatch(t, picker, now).into_any_element(), None)
                 }
                 Param::Choice(options) => {
-                    let now = src.text(key).and_then(|v| options.iter().position(|o| *o == v)).unwrap_or(0);
-                    let next = options[(now + 1) % options.len()];
-                    let el = word_button(t, &id, None)
-                        .child(div().min_w_0().truncate().child(t_(&format!("shader.op.{}", options[now]))))
-                        .on_click(move |_, _, cx| {
-                            shader_editor::set_param(&vp, &mid, &nid, key, Value::from(next), cx);
-                            vp.update(cx, |v, _| v.close_step());
-                        });
-                    line(word_paint(t, &id, el), None)
+                    let now = src.text(key).filter(|v| options.contains(v)).unwrap_or(options[0]).to_string();
+                    let rows = options.iter().map(|o| Choice::new(*o, t_(&format!("shader.op.{o}")))).collect();
+                    let pick = Select::new(SharedString::from(id), rows, now).on_change(move |to, _, cx| {
+                        shader_editor::set_param(&vp, &mid, &nid, key, Value::from(to.as_ref()), cx);
+                        vp.update(cx, |v, _| v.close_step());
+                    });
+                    line(div().flex().child(pick).into_any_element(), None)
                 }
-                Param::Picture => {
-                    let file = super::super::picture_node::file_row(src);
-                    let (glyph, ink) = if file.warns { ("warning", t.warn) } else { ("refImage", t.text_mute) };
+                Param::Picture | Param::Code => {
+                    let code = matches!(param, Param::Code);
+                    let (file, own) = match code {
+                        true => (script_node::row(&e.graph, src), "code"),
+                        false => (picture_node::file_row(src), "refImage"),
+                    };
+                    let (glyph, ink) = if file.warns { ("warning", t.warn) } else { (own, t.text_mute) };
                     let words = div().flex_1().min_w_0().truncate().when(file.warns, |d| d.text_color(t.warn));
                     let el = word_button(t, &id, file.note)
                         .child(icon(glyph, 12., ink))
                         .child(words.child(file.text))
-                        .on_click(move |_, window, cx| super::super::picture_node::choose(&vp, &mid, &nid, window, cx));
+                        .on_click(move |_, window, cx| match code {
+                            true => script_node::open(&vp, &mid, &nid, window, cx),
+                            false => picture_node::choose(&vp, &mid, &nid, window, cx),
+                        });
                     line(word_paint(t, &id, el), None)
+                }
+                // No Library material node gives what an input here takes.
+                Param::Material => div().into_any_element(),
+                Param::Curve => {
+                    let plot = curve_editor::plot(t, 1.0, &id, &self.viewport, &e.id, src, cx);
+                    let point = curve_editor::point_row(t, 1.0, &id, &self.viewport, &e.id, src, cx);
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(S_1))
+                        .mb(px(S_1))
+                        .child(div().flex().child(plot))
+                        .child(div().flex().child(point))
+                        .into_any_element()
                 }
                 Param::Stops => {
                     let bar = ramp_editor::bar(t, 1.0, &id, &self.viewport, &e.id, src, cx);
@@ -185,11 +207,11 @@ impl Shell {
                 }
             });
         }
-        for (k, from) in &src.links {
-            let Some(from) = e.graph.source_node(from) else { continue };
+        for (k, from) in src.shown_links() {
+            let Some(from) = e.graph.through(from).and_then(|from| e.graph.source_node(from)) else { continue };
             let line = format!(
                 "{}: {}",
-                shader_editor::input_label(k),
+                shader_editor::label_on(src, k),
                 shader_guide::name_of(&e.graph, &from.id, shader_editor::node_name)
             );
             body = body.child(hint(t, line));

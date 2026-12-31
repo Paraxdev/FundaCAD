@@ -67,6 +67,7 @@
 *[fillet]: A rounded edge.
 *[Loft]: A shape that blends from one profile to another.
 *[loft]: A shape that blends from one profile to another.
+*[Pipe]: A round bar or tube along a path.
 *[Press/Pull]: Moving a face in or out.
 *[Revolve]: Spinning a profile around an axis.
 *[revolve]: Spinning a profile around an axis.

@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::*;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use super::tools::{self as spec, ChipSpec};
 use super::{Act, Field, ValuePopup};
@@ -45,6 +45,10 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut Contex
 /// The running feature's type when it takes the popup.
 pub fn popup_type(f: &Value) -> Option<&str> {
     let ty = f.get("type").and_then(Value::as_str)?;
+    let shown_as = |test: fn(&Map<String, Value>) -> bool| f.as_object().is_some_and(test);
+    if ty == "thread" && shown_as(crate::tools::thread::standard::standard) || shown_as(crate::tools::cutters::only) {
+        return None;
+    }
     spec::spec(ty).map(|_| ty)
 }
 
@@ -81,7 +85,7 @@ impl Shell {
                 _ => None,
             });
             if let Some((key, input)) = text.and_then(|k| self.fields.get(&k).map(|f| (k, f))) {
-                popup = popup.field(Field::new(s.label.text(), "").input(input.input.clone()));
+                popup = popup.field(Field::new(s.label.text(), "").free_text().input(input.input.clone()));
                 keys.push(key);
                 continue;
             }
@@ -104,7 +108,15 @@ impl Shell {
         }
         let measured = v.offset_thickness().is_some();
         let chips = chip.into_iter().chain(spec::more_chips(ty).iter().copied());
-        for chip in chips.filter(|c| *c != ChipSpec::Total || measured) {
+        let sketches = crate::tools::sketch_move::carries(&f);
+        let styled = crate::shell::text_fonts::next_style(&f, v.fonts()).is_some();
+        let fits = |c: &ChipSpec| match c {
+            ChipSpec::Total => measured,
+            ChipSpec::Copy => !sketches,
+            ChipSpec::Style => styled,
+            _ => true,
+        };
+        for chip in chips.filter(fits) {
             let (label, on) = spec::chip_face(chip, &f);
             let shell = cx.entity().downgrade();
             if chip == ChipSpec::Profile {
@@ -132,15 +144,51 @@ impl Shell {
             popup = popup.chip(label, on, move |_, cx| {
                 let _ = shell.update(cx, |s, cx| s.popup_chip(chip, cx));
             });
-            if let Some(tip) = spec::chip_tip(chip, ty) {
+            if let Some(tip) = spec::chip_tip(chip, &f) {
                 popup = popup.tip(tip);
             }
             if let Some(name) = spec::chip_icon(chip) {
                 popup = popup.chip_icon(name);
             }
         }
-        let problem = keys.iter().find_map(|k| self.inspector_problem(k));
+        if !crate::ui::compact::on() && self.beside_popup(cx).is_some() {
+            let on = crate::shell::tool_float::shown();
+            popup = popup
+                .chip(i18n::t("tool.settings"), on, |window, _| {
+                    crate::shell::tool_float::toggle_shown();
+                    window.refresh();
+                })
+                .chip_icon("settings");
+        }
+        let v = self.viewport.read(cx);
+        let problem = keys.iter().find_map(|k| self.inspector_problem(k)).or_else(|| v.tool_refusal());
         Some((popup.problem(problem.map(SharedString::from)), keys))
+    }
+
+    pub(in crate::shell) fn runs_a_popup(&self, cx: &App) -> bool {
+        let v = self.viewport.read(cx);
+        let f = v.running().zip(v.doc()).and_then(|(r, d)| crate::tools::feature(d, &r.feature));
+        f.and_then(popup_type).is_some()
+    }
+
+    /// The rows of the running tool that its value popup leaves out, for the settings card. None without one to change,
+    /// while the tool waits for its first pick, and for a tool without a popup.
+    pub(in crate::shell) fn beside_popup(&self, cx: &App) -> Option<Vec<Row>> {
+        let v = self.viewport.read(cx);
+        let (run, doc) = (v.running()?, v.doc()?);
+        let ty = popup_type(crate::tools::feature(doc, &run.feature)?)?;
+        if run.missing(doc).is_some() && run.arm != Some(crate::tools::build::UP_TO) {
+            return None;
+        }
+        let blend = v.blend_members();
+        let mut rows = self.source.as_ref().map(|d| self.tool_rows(d, &run.feature, cx)).unwrap_or_default();
+        // A blend's card lists its edges one by one.
+        rows.retain(|r| spec::beside(ty, r) && !(blend.is_some() && matches!(r, Row::Target { .. })));
+        // The popup says why the step does not build.
+        let refused = v.tool_refusal().is_some();
+        rows.retain(|r| !(refused && matches!(r, Row::Note { .. })));
+        let edges = blend.is_some_and(|m| !m.resolved.is_empty());
+        (edges || spec::changes(&rows)).then_some(rows)
     }
 
     fn popup_chip(&mut self, chip: ChipSpec, cx: &mut Context<Self>) {
@@ -154,7 +202,11 @@ impl Shell {
         let Some(f) = self.viewport.read(cx).doc().and_then(|d| crate::tools::feature(d, &id)).cloned() else {
             return;
         };
-        let Some((field, value)) = spec::chip_press(chip, &f) else { return };
+        let Some((field, mut value)) = spec::chip_press(chip, &f) else { return };
+        if chip == ChipSpec::Style {
+            let next = crate::shell::text_fonts::next_style(&f, self.viewport.read(cx).fonts());
+            value = next.map_or(value, Value::from);
+        }
         self.apply_option(id, field, value, cx);
     }
 
@@ -174,12 +226,15 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let Some((popup, keys)) = self.popup_parts(cx) else {
+        let Some((mut popup, keys)) = self.popup_parts(cx) else {
             if let Some((_, keys, _)) = SHOWN.take() {
-                cx.defer_in(window, move |this, window, cx| this.popup_release(&keys, window, cx));
+                self.popup_release(&keys, window, cx);
             }
             return self.edge_popup_card(t, window, cx);
         };
+        // Keep a grip only on a running tool's settings. Edge drags, section
+        // readouts and sketch dimensions use their own popup paths.
+        super::grip::attach(&mut popup, window, cx);
         let inputs: Vec<EntityId> = popup.inputs().iter().map(|i| i.entity_id()).collect();
         let was = SHOWN.replace(Some((popup.id().clone(), keys, inputs.clone())));
         // A rebuild that adds a body replaces the inputs, which would leave focus on one that is gone.
@@ -189,6 +244,9 @@ impl Shell {
         if edge_was || lost || was.is_none_or(|(id, ..)| &id != popup.id()) {
             super::profile_chip::forget();
             super::continuity_chip::forget();
+            if !lost {
+                super::TAPPED.set(false);
+            }
             let first = popup.clone();
             window.defer(cx, move |window, cx| {
                 if keys_reach(false, &window.context_stack()) {
@@ -219,7 +277,7 @@ impl Shell {
         let mut popup = ValuePopup::new(id.clone())
             .at(Some(r.at))
             .beside(Some(r.beside))
-            .field(Field::new(r.letter, unit).text(r.value));
+            .field(Field::new(r.name, unit).text(r.value).on_tap(self.value_tap()));
         if r.fillet {
             let profile = super::blend::profile(&r.feature);
             let vp = self.viewport.downgrade();
@@ -264,14 +322,30 @@ impl Shell {
         ))
     }
 
+    fn value_tap(&self) -> impl Fn(&mut Window, &mut App) + 'static {
+        let vp = self.viewport.downgrade();
+        move |_, cx| drop(vp.update(cx, |v, cx| v.value_tapped(cx)))
+    }
+
     /// The sketch's X and Y box, text only: the viewport's keys type it, so it never takes focus or popup keys.
     fn sketch_popup(&self, cx: &mut Context<Self>) -> Option<ValuePopup> {
         let (h, at, beside) = self.viewport.read(cx).sketch_readout()?;
-        let fields = h
-            .rows
-            .into_iter()
-            .map(|r| Field::new(r.label, r.unit).icon(r.icon).text(r.text).keyed(true).active(r.active).held(r.held));
+        let fields = h.rows.into_iter().enumerate().map(|(i, r)| {
+            let vp = self.viewport.downgrade();
+            Field::new(r.label, r.unit)
+                .icon(r.icon)
+                .text(r.text)
+                .keyed(true)
+                .active(r.active)
+                .held(r.held)
+                .on_tap(move |_, cx| drop(vp.update(cx, |v, cx| v.sketch_field_tapped(i, cx))))
+        });
         let popup = fields.fold(ValuePopup::new(h.id).at(Some(at)).beside(Some(beside)), ValuePopup::field);
+        // A finger draws under a box beside the point, so it stands at the top of the view instead.
+        let popup = match crate::ui::for_fingers(cx) {
+            true => popup.docked(super::room::dock(self.viewport.read(cx).win.bounds, crate::theme::S_3)),
+            false => popup,
+        };
         Some(popup.problem(h.problem.map(SharedString::from)))
     }
 
@@ -293,13 +367,14 @@ impl Shell {
 
     /// The offset of the cut whose arrow shows. Its tick and its cross both keep the cut, as Enter and Esc do.
     fn section_popup_card(&self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let r = self.viewport.read(cx).section_readout()?;
+        let Some(r) = self.viewport.read(cx).section_readout() else { return self.len_popup_card(t, window, cx) };
         let field = Field::new(i18n::t("field.offset"), units::current().id())
             .icon(Some("offsetPlane"))
             .text(r.text)
             .keyed(true)
             .active(true)
-            .held(r.held);
+            .held(r.held)
+            .on_tap(self.value_tap());
         let popup = ValuePopup::new("section").at(Some(r.at)).beside(Some(r.beside)).field(field);
         let (ok, cancel) = (self.viewport.downgrade(), self.viewport.downgrade());
         Some(popup.render(
@@ -311,6 +386,27 @@ impl Shell {
             },
             move |_, cx| {
                 let _ = cancel.update(cx, |v, cx| v.keep_section(cx));
+            },
+        ))
+    }
+
+    /// The size typed on a selected edge or a dragged face.
+    fn len_popup_card(&self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let v = self.viewport.read(cx);
+        let r = v.len_readout()?;
+        let field = Field::new(v.len_label(), v.len_unit()).text(r.text).keyed(true).active(true).held(r.held);
+        let popup = ValuePopup::new("edge-length").at(Some(r.at)).beside(Some(r.beside)).field(field);
+        let popup = popup.problem(v.len_problem().map(SharedString::from));
+        let (ok, cancel) = (self.viewport.downgrade(), self.viewport.downgrade());
+        Some(popup.render(
+            t,
+            window,
+            cx,
+            move |_, cx| {
+                let _ = ok.update(cx, |v, cx| v.len_enter(cx));
+            },
+            move |_, cx| {
+                let _ = cancel.update(cx, |v, cx| v.len_escape(cx));
             },
         ))
     }
@@ -390,8 +486,9 @@ impl Shell {
     }
 
     /// Gives focus back to the shell from a field of a popup that went, its text first set to what the field now
-    /// means, so the blur that follows enters nothing: not a value Esc threw away, nor one undo took back since.
-    fn popup_release(&mut self, keys: &[String], window: &mut Window, cx: &mut Context<Self>) {
+    /// means, so the blur that follows enters nothing: not a value Esc threw away, nor one undo took back since. Done
+    /// while the frame without the popup is built, the blur is sent before anything deferred to after it.
+    fn popup_release(&self, keys: &[String], window: &mut Window, cx: &mut Context<Self>) {
         let held: Vec<&String> = keys
             .iter()
             .filter(|k| self.fields.get(*k).is_some_and(|f| f.input.focus_handle(cx).is_focused(window)))
@@ -399,7 +496,6 @@ impl Shell {
         if held.is_empty() {
             return;
         }
-        self.sync(window, cx);
         for key in held {
             self.popup_reset(key, window, cx);
         }
@@ -407,8 +503,8 @@ impl Shell {
     }
 
     /// Puts what the field `key` means back in it, for a field focus kept from the sync.
-    fn popup_reset(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.inspector_text(key, cx);
+    fn popup_reset(&self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.inspector_text(key, cx).or_else(|| self.texts().remove(key));
         if let (Some(field), Some(text)) = (self.fields.get(key), text) {
             if field.input.read(cx).value() != text {
                 field.input.update(cx, |i, cx| i.set_value(text, window, cx));
@@ -553,10 +649,28 @@ impl Shell {
         keep
     }
 
-    /// Gives the keys back once a form's row took its value, so the next Enter keeps the step.
+    /// Gives the keys back once a form's or the settings card's row took its value, so the next Enter keeps the step.
     pub(in crate::shell) fn form_entered(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.runs_a_form(cx) && self.inspector_problem(key).is_none() {
+        if key == crate::shell::view_controls::screenshot::NAME {
+            return self.add_shot_preset(window, cx);
+        }
+        if self.inspector_problem(key).is_some() {
+            return;
+        }
+        if self.runs_a_form(cx) {
             window.focus(&self.focus, cx);
+            return;
+        }
+        // History shows other steps' rows, their Enter ends there.
+        let run = self.viewport.read(cx).running().map(|r| r.feature.clone());
+        if !run.is_some_and(|id| ["f", "text"].iter().any(|k| key.starts_with(&format!("{k}:{id}:")))) {
+            return;
+        }
+        if let Some((popup, keys)) = self.popup_parts(cx) {
+            // From the settings card back to the value, whose Enter keeps the step.
+            if !keys.iter().any(|k| k == key) {
+                popup.focus_first(window, cx);
+            }
         }
     }
 }

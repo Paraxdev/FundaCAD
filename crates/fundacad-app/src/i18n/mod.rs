@@ -6,6 +6,7 @@ mod decimal;
 mod format;
 mod languages;
 mod overrides;
+mod own_files;
 mod pseudo;
 
 #[cfg(test)]
@@ -27,12 +28,13 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError, RwLock};
 
-use gpui::{App, SharedString};
+use gpui::{App, Global, SharedString};
 
 pub use decimal::{read_typed, show_stored};
 pub use format::Arg;
-pub use languages::{PSEUDO, SHIPPED};
-pub use overrides::{FileError, SkipReason};
+pub use languages::{MAX_BYTES, PSEUDO, SHIPPED};
+pub use overrides::{FileError, SkipReason, MAX_LINE_CHARS};
+pub use own_files::{load, open_languages_dir, read_picked, reload, remove, PickError, Picked};
 
 use format::Node;
 use languages::ReadError;
@@ -72,6 +74,25 @@ fn shipped_table(code: &str) -> Option<&'static Table> {
     (i > 0).then(|| TABLES[i].get_or_init(|| parse_table(LOCALES[i].1)))
 }
 
+/// Every line of help `wanted` names, in the six languages, as a finger reads it: language, key, line.
+#[cfg(test)]
+pub fn lines_for_fingers(wanted: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static str, String)> {
+    let read = |code| {
+        let said = Catalog::new(code, None);
+        let keys = english_table().keys().filter(|k| !k.ends_with(".touch") && wanted(k));
+        keys.map(move |k| (code, k.as_str(), said.text(k, &[]))).collect::<Vec<_>>()
+    };
+    LOCALES.iter().flat_map(|(code, _)| read(*code)).collect()
+}
+
+/// The key of the wording without keyboard keys that `key` has for a finger.
+fn touch_key(key: &str) -> Option<&'static str> {
+    static KEYS: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
+        english_table().keys().filter_map(|k| Some((k.strip_suffix(".touch")?, k.as_str()))).collect()
+    });
+    KEYS.get(key).copied()
+}
+
 type Parsed = Option<Arc<Vec<Node>>>;
 
 fn compiled(src: &str) -> Parsed {
@@ -102,6 +123,19 @@ fn pseudo_compiled(key: &str) -> Parsed {
     nodes
 }
 
+impl From<ReadError> for FileError {
+    fn from(e: ReadError) -> Self {
+        match e {
+            ReadError::TooLarge => FileError::TooLarge,
+            ReadError::NotUtf8 => FileError::NotUtf8,
+            ReadError::Other(why) => {
+                log::warn!("a language file could not be read: {why}");
+                FileError::NotRead
+            }
+        }
+    }
+}
+
 /// What the person's own language file did: the lines it gave, the ones skipped and why, or why it was refused.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DropInStatus {
@@ -128,6 +162,11 @@ impl Catalog {
         Self::with_file(code, own_file.map(|t| Ok(t.to_owned())))
     }
 
+    /// The words of a question asked before `init`, in the language of `setting`.
+    pub fn before_start(setting: &str) -> Self {
+        Self::new(&resolve(setting, &[]), None)
+    }
+
     fn with_file(code: &str, own_file: Option<Result<String, ReadError>>) -> Self {
         let bcp47 = match code {
             PSEUDO => languages::PSEUDO_LANGUAGE.bcp47.to_owned(),
@@ -140,23 +179,12 @@ impl Catalog {
                 let status = DropInStatus { lines: o.lines.len(), skipped: o.skipped, error: o.error };
                 (o.lines, Some(status))
             }
-            Some(Err(e)) => {
-                let error = match e {
-                    ReadError::TooLarge => FileError::TooLarge,
-                    ReadError::NotUtf8 => FileError::NotUtf8,
-                    ReadError::Other(why) => {
-                        log::warn!("the {code} language file could not be read: {why}");
-                        FileError::NotRead
-                    }
-                };
-                (Table::new(), Some(DropInStatus { error: Some(error), ..Default::default() }))
-            }
+            Some(Err(e)) => (Table::new(), Some(DropInStatus { error: Some(e.into()), ..Default::default() })),
         };
         let shipped = if code == PSEUDO { None } else { shipped_table(code) };
         Self { code: code.to_owned(), bcp47, shipped, drop_in, status }
     }
 
-    #[allow(dead_code, reason = "the preferences lane reads it")]
     pub fn code(&self) -> &str {
         &self.code
     }
@@ -170,13 +198,18 @@ impl Catalog {
         format::decimal_mark(&self.bcp47)
     }
 
-    #[allow(dead_code, reason = "the preferences lane reads it")]
     pub fn status(&self) -> Option<&DropInStatus> {
         self.status.as_ref()
     }
 
-    /// The line of `key` with `args` filled in, the key itself when no source has it.
+    /// The line of `key` with `args` filled in, the key itself when no source has it. A phone or tablet reads the
+    /// line's `.touch` wording, where it has one.
     pub fn text(&self, key: &str, args: &[(&str, Arg)]) -> String {
+        let key = Some(key)
+            .filter(|_| crate::ui::fingers())
+            .and_then(touch_key)
+            .filter(|touch| self.drop_in.contains_key(*touch) || !self.drop_in.contains_key(key))
+            .unwrap_or(key);
         if self.code == PSEUDO {
             return pseudo_compiled(key).map_or_else(|| key.to_owned(), |n| format::format(&n, args, "en", "en"));
         }
@@ -249,13 +282,11 @@ macro_rules! tr {
 pub(crate) use tr;
 
 /// The code of the language in use, as "de" or "pseudo".
-#[allow(dead_code, reason = "the preferences lane reads it")]
 pub fn language() -> String {
     current().code.clone()
 }
 
 /// What the person picked, "system" or a code.
-#[allow(dead_code, reason = "the preferences lane reads it")]
 pub fn setting() -> String {
     STATE.read().unwrap_or_else(PoisonError::into_inner).setting.clone()
 }
@@ -341,8 +372,7 @@ pub fn set_language(setting: &str) -> Option<DropInStatus> {
 }
 
 /// Lists the languages folder again and reapplies the setting, for Reload after the person edited a file.
-#[allow(dead_code, reason = "the preferences lane calls it")]
-pub fn reload_language_files() -> Option<DropInStatus> {
+fn reload_language_files() -> Option<DropInStatus> {
     let setting = {
         let mut s = STATE.write().unwrap_or_else(PoisonError::into_inner);
         s.own_files = s.dir.as_deref().map(languages::list).unwrap_or_default();
@@ -361,7 +391,6 @@ pub struct Choice {
 }
 
 /// The languages the picker offers besides System: the shipped ones, pseudo in a debug build, then own files.
-#[allow(dead_code, reason = "the preferences lane reads it")]
 pub fn choices() -> Vec<Choice> {
     let own_files = STATE.read().unwrap_or_else(PoisonError::into_inner).own_files.clone();
     let mut out: Vec<Choice> = SHIPPED
@@ -395,15 +424,24 @@ pub fn init(cx: &mut App) {
 }
 
 /// Saves and applies a language picked in Preferences, and redraws every window in it.
-#[allow(dead_code, reason = "the preferences lane calls it")]
 pub fn choose(cx: &mut App, setting: &str) -> Option<DropInStatus> {
     crate::settings::set(cx, SETTING, &setting);
     let status = set_language(setting);
-    if cfg!(target_os = "macos") {
-        crate::shell::mac_menu::relabel(cx);
-    }
-    cx.refresh_windows();
+    changed(cx);
     status
+}
+
+/// Set again whenever the language in use changed, for what keeps words between two draws.
+pub struct Switched;
+
+impl Global for Switched {}
+
+/// What keeps words of its own takes them again, and every window redraws.
+fn changed(cx: &mut App) {
+    cx.set_global(Switched);
+    crate::plugins::language_changed(cx);
+    crate::shell::mac_menu::soon(cx);
+    cx.refresh_windows();
 }
 
 pub type LabelArgs = &'static [(&'static str, &'static str)];

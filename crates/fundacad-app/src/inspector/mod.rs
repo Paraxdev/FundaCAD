@@ -1,26 +1,33 @@
 //! The rows of one feature, FeatureProperties.vue's model: what the build said of it, what it is applied to, its
 //! choices, switches and numbers, and the document edit behind each. A sketch's numbers are its dimensions, file rows come only from plugins.
 
+mod bare_lengths;
+mod binding;
 mod build_rows;
+pub(crate) mod expr;
 pub(crate) mod fields;
 mod hole;
 pub(crate) mod options;
 pub(crate) mod parse;
 mod targets;
+pub(crate) mod tips;
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
+pub use binding::{check_bound_angles, condition, parse_condition, parse_edit, set_condition, store_formula, Formula};
 pub use fields::{num_fields, value_problem, Kind, Rule};
 pub use hole::diameter as hole_diameter;
 pub use options::{Choice, ChoiceField, Opt, ToggleField};
-pub use parse::{parse, parse_in};
+pub use parse::{parse, parse_in, parse_with};
 pub use targets::{TargetField, TargetKind};
 
 use crate::document::Target;
+use crate::tools::thread::standard;
 use crate::viewport::FeatureIssue;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
+    Readout(String),
     /// What the last build said of the feature, the note its History step carries.
     Note {
         text: String,
@@ -168,13 +175,19 @@ pub fn rows(doc: &Map<String, Value>, id: &str, issues: &[FeatureIssue]) -> Vec<
         let value = f.get(field).and_then(Value::as_str).unwrap_or_default().to_string();
         out.push(Row::Text { field, label, value });
     }
+    let catalog = ty == "thread" && standard::standard(f);
+    let fixed = |key| bound(doc, id, key) || f.get(key).is_some_and(Value::is_string);
+    if catalog {
+        standard::rows(f, &mut out, fixed("pitch"), fixed("clearance"));
+    }
     for c in options::choice_fields(ty).iter().filter(|c| options::field_applies(ty, c.field, f)) {
         let (options, current) = match (ty, c.field) {
             ("patternCircular", "axis") => options::pattern_axis_choice(f, &all),
             ("mechanism", "drive") => options::mechanism_drive_choice(f),
             ("split", "plane") => options::modify::split_plane_choice(f, &all),
             ("revolve", "axis") => build_rows::revolve_axis_choice(doc, f, &all),
-            ("sweep", "path") => build_rows::sweep_path_choice(f, &all),
+            ("sweep" | "patternPath" | "pipe", "path") => build_rows::path_choice(f, &all),
+            ("textOnFace", "font") => options::font_choice(f),
             _ => options::datum_choice_row(ty, f, c.field, &all).unwrap_or_else(|| {
                 (
                     c.options.iter().map(|&(v, l)| Choice { value: v.into(), label: crate::i18n::t(l) }).collect(),
@@ -194,7 +207,24 @@ pub fn rows(doc: &Map<String, Value>, id: &str, issues: &[FeatureIssue]) -> Vec<
     }
     let params = crate::sketch::solve::params(doc);
     for n in num_fields(ty, f, &params).into_iter().filter(|n| options::field_applies(ty, &n.key, f)) {
-        out.push(Row::Number(num_row(doc, f, ty, n)));
+        if catalog
+            && ((n.key == "pitch" && !fixed("pitch"))
+                || (n.key == "clearance"
+                    && !fixed("clearance")
+                    && !f.get("clearance").and_then(Value::as_f64).is_some_and(|v| v > 0.)))
+        {
+            continue;
+        }
+        let mut row = num_row(doc, f, ty, n);
+        if catalog {
+            match row.field.as_str() {
+                "starts" => row.rule.at_most = Some(8.),
+                "offset" | "clearance" => row.rule.at_least = Some(0.),
+                "length" => row.rule.positive = true,
+                _ => {}
+            }
+        }
+        out.push(Row::Number(row));
     }
     out
 }
@@ -211,6 +241,7 @@ fn num_row(doc: &Map<String, Value>, f: &Feature, ty: &str, n: fields::NumField)
     let own = Target::Field { feature: id.to_string(), key: n.key.clone() };
     let (cur, scale) = crate::sketch::dims::virtual_field(f, &n.key)
         .map_or((fields::read_field(f, &n.key), 1.), |(v, k)| (Some(v), k));
+    let sketch_binding = (ty == "sketch").then(|| crate::sketch::dim_expr::binding(doc, id, &n.key)).flatten();
     let (value, expr, target) = match (binding(doc, id, &n.key), cur) {
         (Some((name, d)), _) => {
             let expr = d.get("expr").and_then(Value::as_str).unwrap_or_default();
@@ -231,6 +262,10 @@ fn num_row(doc: &Map<String, Value>, f: &Feature, ty: &str, n: fields::NumField)
         }
         (None, _) => (fields::absent_value(ty, &n.key).map(|v| fields::shown_value(ty, &n.key, v)), None, Some(own)),
     };
+    let (expr, target) = match sketch_binding {
+        Some((_, text)) if !is_plain_number(text) => (Some(text.to_owned()), None),
+        _ => (expr, target),
+    };
     NumRow { rule: fields::value_rule(ty, &n.key), field: n.key, label, kind: n.kind, value, expr, target }
 }
 
@@ -249,6 +284,13 @@ pub fn option_patch(doc: &Map<String, Value>, id: &str, field: &str, value: &Val
     }
     let f = features(doc).into_iter().find(|f| id_of(f) == id)?;
     let ty = type_of(f);
+    if ty == "thread" && matches!(field, "threadSystem" | "threadSize" | "boreAt" | "printFit") {
+        let key = if field == "printFit" { "clearance" } else { "pitch" };
+        if !standard::standard(f) || bound(doc, id, key) || f.get(key).is_some_and(Value::is_string) {
+            return None;
+        }
+        return standard::patch(f, field, value);
+    }
     let s = value.as_str().unwrap_or_default();
     let mut patch: options::Patch = vec![(field.to_string(), (!value.is_null()).then(|| value.clone()))];
     if ty == "patternCircular" && field == "axis" {
@@ -263,8 +305,17 @@ pub fn option_patch(doc: &Map<String, Value>, id: &str, field: &str, value: &Val
     if ty == "revolve" && field == "axis" {
         patch = build_rows::revolve_axis_patch(doc, f, &features(doc), s)?;
     }
-    if ty == "sweep" && field == "path" && s.is_empty() {
+    if ty == "textOnFace" && field == "font" && s.is_empty() {
+        patch = vec![(field.to_string(), None)];
+    }
+    if matches!(ty, "sweep" | "patternPath" | "pipe") && field == "path" && s.is_empty() {
         return None;
+    }
+    if matches!(ty, "patternPath" | "pipe") && field == "path" {
+        patch.push(("edges".into(), None));
+    }
+    if ty == "patternPath" && field == "spread" && s == "distance" && f.get("spacing").is_none_or(Value::is_null) {
+        patch.push(("spacing".into(), Some(json!(10))));
     }
     if ty == "mechanism" && field == "drive" {
         patch = options::mechanism_drive_patch(s);
@@ -275,6 +326,12 @@ pub fn option_patch(doc: &Map<String, Value>, id: &str, field: &str, value: &Val
     let no_distance2 = f.get("distance2").is_none_or(Value::is_null);
     if ty == "chamfer" && field == "chamferType" && s == "twoDistance" && no_distance2 {
         patch.push(("distance2".into(), f.get("distance").cloned()));
+    }
+    if ty == "pipe" && field == "hollow" {
+        if bound(doc, id, "thickness") {
+            return None;
+        }
+        patch = options::hollow_patch(f, value == &Value::Bool(true));
     }
     if ty == "extrude" && field == "thin" {
         patch = options::thin_toggle_patch(f, value == &Value::Bool(true));
@@ -312,6 +369,35 @@ const MAX_DRAFT_DEG: f64 = 60.0;
 /// pressPullTool.ts MAX_PP_TAPER, just under the engine's 89 degree fold.
 pub const MAX_PP_TAPER: f64 = 88.0;
 
+fn angle_limit(ty: &str, key: &str) -> Option<f64> {
+    match (ty, key) {
+        ("draft", "angle") => Some(MAX_DRAFT_DEG),
+        ("press-pull", "taper") => Some(MAX_PP_TAPER),
+        _ => None,
+    }
+}
+
+pub fn apply_edit(
+    doc: &mut Map<String, Value>,
+    target: &Target,
+    kind: Kind,
+    raw: &str,
+    value: f64,
+    formula: Option<&Formula>,
+) -> Result<Vec<String>, String> {
+    if let Target::Field { feature, key } = target {
+        let sketch = crate::sketch::feature(doc, feature).is_some_and(|f| type_of(f) == "sketch");
+        if sketch && (formula.is_some() || crate::sketch::dim_expr::binding(doc, feature, key).is_some()) {
+            crate::sketch::dim_expr::set(doc, feature, key, raw, crate::prefs::units::Unit::Mm)?;
+            return Ok(Vec::new());
+        }
+    }
+    match formula {
+        Some(formula) => binding::bind_field(doc, target, kind, formula),
+        None => set_number_noting(doc, target, value),
+    }
+}
+
 /// A number written where its row points: a parameter through the table, a feature field rounded to what it holds,
 /// and left out again when it is the value an absent field means.
 pub fn set_number(doc: &mut Map<String, Value>, target: &Target, value: f64) -> Result<(), String> {
@@ -325,7 +411,10 @@ pub fn set_number_noting(doc: &mut Map<String, Value>, target: &Target, value: f
             Target::Def(name) => def_stored(doc, name, value),
             _ => value,
         };
-        crate::document::apply(doc, target, value)?;
+        let mut trial = doc.clone();
+        crate::document::apply(&mut trial, target, value)?;
+        check_bound_angles(doc, &trial)?;
+        *doc = trial;
         return Ok(crate::sketch::solve::resolve_sketches(doc));
     };
     if !value.is_finite() {
@@ -341,11 +430,8 @@ pub fn set_number_noting(doc: &mut Map<String, Value>, target: &Target, value: f
     if ty == "fillet" && key == "profile" {
         v = ((v.clamp(-1., 1.) * 50.).round() / 50. * 100.).round() / 100.;
     }
-    if ty == "draft" && key == "angle" {
-        v = v.clamp(-MAX_DRAFT_DEG, MAX_DRAFT_DEG);
-    }
-    if ty == "press-pull" && key == "taper" {
-        v = v.clamp(-MAX_PP_TAPER, MAX_PP_TAPER);
+    if let Some(limit) = angle_limit(&ty, key) {
+        v = v.clamp(-limit, limit);
     }
     let left_out = fields::absent_value(&ty, key) == Some(v) && !fields::written_at_absent(&ty, key);
     let next = (!left_out).then(|| crate::document::number(v));

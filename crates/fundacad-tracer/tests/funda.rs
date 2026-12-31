@@ -2,9 +2,9 @@
 
 mod common;
 
-use fundacad_tracer::denoise::Input;
+use fundacad_tracer::denoise::{self, Input};
 use fundacad_tracer::funda::{Gpu, Options};
-use fundacad_tracer::{Quality, TracerOptions};
+use fundacad_tracer::{Engine, Quality, TracerOptions, Tuning};
 
 const W: usize = 64;
 const H: usize = 48;
@@ -120,5 +120,48 @@ fn half_floats_denoise_like_full_ones() {
         for (i, (a, b)) in a.iter().zip(&b).enumerate() {
             assert!((a - b).abs() <= 0.01 * b.abs() + 1e-4, "{quality:?} at {i}: {a} for {b}");
         }
+    }
+}
+
+#[test]
+fn a_nearly_black_pattern_gets_no_specks() {
+    let mut input = picture();
+    let n = W * H;
+    input.albedo = (0..n).flat_map(|i| [if i / 3 % 2 == 0 { 0.017 } else { 0.023 }; 3]).collect();
+    input.color = (0..n).flat_map(|i| [0.05 + 0.01 * noise(i); 3]).collect();
+    for (i, s) in input.surface.as_mut().unwrap().iter_mut().enumerate() {
+        (s[0], s[1], s[3]) = (8_388_612.0, 8_388_612.0, input.color[i * 3].powi(2) + 1e-5 * SAMPLES as f32);
+    }
+    let filter = Tuning { engine: Engine::Filter, ..Default::default() };
+    let mut runs = vec![denoise::run(&input, Quality::Standard, filter).0];
+    if let Some(gpu) = denoiser(false) {
+        runs.push(gpu.denoise(&input, Quality::Standard, Options::default()).expect("the denoise runs"));
+    }
+    for out in runs {
+        let (lo, hi) = out.iter().fold((f32::MAX, 0f32), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+        assert!(lo > 0.03 && hi < 0.08, "0.05 all over became {lo} to {hi}");
+    }
+}
+
+#[test]
+fn a_thin_outline_against_a_bright_sky_gets_no_dots() {
+    let Some(gpu) = denoiser(false) else { return };
+    let mut input = picture();
+    let (sky, body) = (0.0, 8_388_612.0);
+    let of = |x: usize, share: f32| if x == W / 2 { share } else { 0.0 };
+    for i in 0..W * H {
+        // One column is half a dark bar and half sky, and which of them its first sample met is chance.
+        let bar = of(i % W, 0.5 + 0.1 * noise(i));
+        let first = if noise(i + 7) > 0.0 { (body, sky, bar) } else { (sky, body, 1.0 - bar) };
+        let (a, b, share) = if bar > 0.0 { first } else { (sky, sky, 1.0) };
+        let c = bar * 0.01 + (1.0 - bar) * 0.9;
+        input.color[i * 3..i * 3 + 3].fill(c);
+        input.albedo[i * 3..i * 3 + 3].fill(bar * 0.05 + (1.0 - bar) * 0.9);
+        input.surface.as_mut().unwrap()[i] = [a, b, share, bar * 1e-4 + (1.0 - bar) * 0.81];
+    }
+    let out = gpu.denoise(&input, Quality::Standard, Options::default()).expect("the denoise runs");
+    for y in 0..H {
+        let (raw, c) = (input.color[(y * W + W / 2) * 3], out[(y * W + W / 2) * 3]);
+        assert!((raw - c).abs() < 0.08, "row {y} went from {raw} to {c}");
     }
 }

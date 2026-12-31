@@ -5,7 +5,7 @@
 mod common;
 
 use common::{ball_alone, floor, furnace, matte, place, sphere, BALL_EYE, BALL_TARGET};
-use fundacad_tracer::{Estimator, LightDesc, Lights, Look, PageMaterial, Tracer, TracerOptions};
+use fundacad_tracer::{Estimator, Lamp, LampKind, Lamps, LightDesc, Lights, Look, PageMaterial, Tracer, TracerOptions};
 
 const W: u32 = 128;
 const H: u32 = 96;
@@ -332,7 +332,7 @@ fn nee_bsdf_and_mis_agree() {
     let mut runs = vec![];
     for e in [Estimator::Mis, Estimator::Nee, Estimator::Bsdf] {
         t.set_estimator(e);
-        let hdr = on_floor(&mut t, look, m.clone(), 4096);
+        let hdr = on_floor(&mut t, look.clone(), m.clone(), 4096);
         runs.push((e, mean(&hdr), display_blocks(&t.resolve(), 64)));
     }
     t.set_estimator(Estimator::Default);
@@ -400,6 +400,15 @@ fn on_lamp(i: usize) -> bool {
 }
 
 fn lamp_scene(t: &mut Tracer, bodies: Vec<fundacad_tracer::BodyDesc>, spp: u32) -> Vec<[f32; 3]> {
+    painted_lamp_scene(t, bodies, spp, None)
+}
+
+fn painted_lamp_scene(
+    t: &mut Tracer,
+    bodies: Vec<fundacad_tracer::BodyDesc>,
+    spp: u32,
+    paint: Option<[f32; 3]>,
+) -> Vec<[f32; 3]> {
     t.resize(64, 48);
     t.set_camera(fundacad_tracer::Camera {
         eye: LAMP_EYE,
@@ -410,7 +419,14 @@ fn lamp_scene(t: &mut Tracer, bodies: Vec<fundacad_tracer::BodyDesc>, spp: u32) 
     });
     t.set_look(Look { sky_top: [0.02; 3], sky_bottom: [0.02; 3], ..Look::default() });
     for key in t.set_bodies(bodies) {
-        t.add_mesh(&key, if key.starts_with("floor") { floor(20.0) } else { sphere(0.4, 24, 12) });
+        let mesh = if key.starts_with("floor") {
+            floor(20.0)
+        } else {
+            let mut ball = sphere(0.4, 24, 12);
+            ball.colors = paint.map(|color| vec![color; ball.positions.len()]);
+            ball
+        };
+        t.add_mesh(&key, mesh);
     }
     t.apply();
     t.set_cap(spp);
@@ -442,6 +458,118 @@ fn emitter_nee_bsdf_and_mis_agree() {
             runs[0].1
         );
     }
+}
+
+/// A program with one step ahead of the Material node's input `slot`, held to 0 to 1 and then times `times`.
+fn driving(step: [[f32; 4]; 2], slot: f32, times: f32) -> Vec<[f32; 4]> {
+    vec![[2.0, 0.0, 0.0, 0.0], step[0], step[1], [25.0, 11.0, 0.0, 0.0], [slot, 0.0, 1.0, times], [1.0; 4]]
+}
+
+/// Only light samples can find this lamp. Measure the plate separately so the
+/// red ball itself cannot hide a white reflection.
+#[test]
+fn a_painted_lamp_casts_its_color_when_a_graph_sets_the_strength() {
+    let Some(mut t) = tracer() else { return };
+    t.set_estimator(Estimator::Nee);
+    let lamp = PageMaterial {
+        color: Some([1.0; 3]),
+        vertex_colors: true,
+        graph: driving([[1.0, 0.0, 0.0, 0.0], [1.0; 4]], 7.0, 3.0),
+        emissive_intensity: Some(3.0),
+        ..glowing([1.0; 3])
+    };
+    let hdr = painted_lamp_scene(&mut t, lamp_bodies(lamp, LAMP_AT, 1.0), 256, Some([1.0, 0.0, 0.0]));
+    let mut plate = [0.0; 3];
+    for (i, pixel) in hdr.iter().enumerate() {
+        if !on_lamp(i) {
+            for c in 0..3 {
+                plate[c] += pixel[c] / hdr.len() as f32;
+            }
+        }
+    }
+    assert!(plate[0] > 0.03 && plate[0] > 2.0 * plate[1].max(plate[2]), "plate {plate:?}");
+}
+
+/// A glow a graph varies over the lamp lights the same whether light samples or bounce rays find it, and a graph that
+/// gives one color is the plain lamp of that color.
+#[test]
+fn a_glow_from_a_graph_lights_as_it_shows() {
+    let Some(mut t) = tracer() else { return };
+    let color = [1.0, 0.9, 0.7];
+    let mut pic = |e: Estimator, m: PageMaterial| {
+        t.set_estimator(e);
+        let hdr = lamp_scene(&mut t, lamp_bodies(m, LAMP_AT, 1.5), 4096);
+        (mean(&hdr), display_blocks(&t.resolve(), 64))
+    };
+    let mad = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum::<f64>() / a.len() as f64;
+
+    let plain = pic(Estimator::Mis, glowing(color));
+    let one = driving([[1.0, 0.0, 0.0, 0.0], [color[0], color[1], color[2], 1.0]], 9.0, 12.0);
+    let same = pic(Estimator::Mis, PageMaterial { graph: one, ..glowing(color) });
+    assert!(mad(&plain.1, &same.1) < 1.0, "blocks {:.3} of 255 apart", mad(&plain.1, &same.1));
+    assert!((same.0 / plain.0 - 1.0).abs() < 0.005, "{:.4} against {:.4}", same.0, plain.0);
+
+    let noise = driving([[2.0, 0.0, 0.0, 0.0], [0.4, 2.0, 0.5, 0.0]], 9.0, 12.0);
+    let patchy = PageMaterial { graph: noise, ..glowing([0.5; 3]) };
+    let mis = pic(Estimator::Mis, patchy.clone());
+    assert!(mad(&mis.1, &plain.1) > 1.0, "the pattern shows");
+    for e in [Estimator::Nee, Estimator::Bsdf] {
+        let got = pic(e, patchy.clone());
+        let d = mad(&got.1, &mis.1);
+        println!("{e:?}: {:.4} against {:.4}, {d:.3} of 255 apart", got.0, mis.0);
+        assert!(d < 1.0 && (got.0 / mis.0 - 1.0).abs() < 0.006, "{e:?}: {d:.3}, {:.4} and {:.4}", got.0, mis.0);
+    }
+}
+
+/// A path that leaves a body whose graph drives its glow brings none of it to the next body with a graph.
+#[test]
+fn a_driven_glow_stays_on_its_own_body() {
+    let Some(mut t) = tracer() else { return };
+    let mut pic = |graphs: bool| {
+        let with = |step, slot, times| if graphs { driving(step, slot, times) } else { vec![] };
+        let lamp = PageMaterial {
+            color: Some([0.8; 3]),
+            graph: with([[1.0, 0.0, 0.0, 0.0], [1.0; 4]], 9.0, 0.5),
+            ..PageMaterial { emissive_intensity: Some(0.5), ..glowing([1.0; 3]) }
+        };
+        let mut bodies = lamp_bodies(lamp, LAMP_AT, 1.0);
+        if graphs {
+            // The plate's own color again, through op 20.
+            bodies[1].materials[0].graph = vec![
+                [2.0, 0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0, 0.0],
+                [0.7, 0.7, 0.7, 1.0],
+                [20.0, 11.0, 0.0, 0.0],
+                [1.0; 4],
+                [1.0; 4],
+            ];
+        }
+        mean(&lamp_scene(&mut t, bodies, 2048))
+    };
+    let (plain, driven) = (pic(false), pic(true));
+    println!("plain {plain:.4}, driven {driven:.4}");
+    assert!((driven / plain - 1.0).abs() < 0.01, "{driven:.4} against {plain:.4}");
+}
+
+/// Glass from a graph is the glass of that amount, whatever the material's own amount stands for.
+#[test]
+fn glass_from_a_graph_is_the_glass_it_names() {
+    let Some(mut t) = tracer() else { return };
+    let glass = |amount: f32| PageMaterial {
+        color: Some([0.9, 0.95, 1.0]),
+        transmission: Some(amount),
+        roughness: Some(0.3),
+        metalness: Some(0.0),
+        ..Default::default()
+    };
+    let mut pic = |m: PageMaterial| mean(&render(&mut t, sun(2.0), &m, 2048));
+    let full = pic(glass(1.0));
+    let half = pic(glass(0.5));
+    let one = driving([[1.0, 0.0, 0.0, 0.0], [1.0; 4]], 0.0, 1.0);
+    let driven = pic(PageMaterial { graph: one, ..glass(0.5) });
+    println!("full {full:.4}, half {half:.4}, half driven to full {driven:.4}");
+    assert!((half / full - 1.0).abs() > 0.03, "the amounts differ: {half:.4} and {full:.4}");
+    assert!((driven / full - 1.0).abs() < 0.01, "{driven:.4} against {full:.4}");
 }
 
 /// A lamp marked noLight shows its glow to the camera and lights nothing:
@@ -502,4 +630,97 @@ fn a_camera_move_uploads_nothing() {
     assert_eq!(t.instance_uploads(), n + 1, "one upload for the moved lamp");
     println!("moved lamp: light samples only {:.4}, bounce rays only {:.4}", means[0], means[1]);
     assert!((means[0] / means[1] - 1.0).abs() < 0.02, "the light samples miss the moved lamp: {means:?}");
+}
+
+/// `n` lamps of every kind on a dome round the ball, some near and weak, some far and strong.
+fn dome(n: usize) -> Vec<Lamp> {
+    let kinds = [LampKind::Area, LampKind::Point, LampKind::Spot, LampKind::Point, LampKind::Area, LampKind::Sun];
+    (0..n)
+        .map(|i| {
+            let turn = i as f32 * 2.399963;
+            let z = 0.25 + 0.7 * ((i * 7 % n) as f32 / n as f32);
+            let flat = (1.0 - z * z).sqrt();
+            let way = [flat * turn.cos(), flat * turn.sin(), z];
+            let far = 3.0 + (i % 5) as f32 * 1.5;
+            let direction = way.map(|x| -x);
+            let kind = kinds[i % kinds.len()];
+            Lamp {
+                kind,
+                position: [way[0] * far, way[1] * far, way[2] * far + 0.5],
+                direction,
+                tangent: norm(cross([0.0, 0.0, 1.0], direction)),
+                color: [1.0, 0.6 + 0.1 * (i % 4) as f32, 0.5 + 0.1 * (i % 6) as f32],
+                power: if kind == LampKind::Sun { 0.1 } else { far * far * 1e-6 * (0.5 + (i % 3) as f32) },
+                radius: 0.4,
+                spot_angle: 60.0,
+                size: [0.8, 0.5],
+                angle: 12.0,
+                ..Lamp::default()
+            }
+        })
+        .collect()
+}
+
+fn lamp_lit(lamps: &[Lamp]) -> Look {
+    Look { lamps: Lamps::new(lamps), ..lit(&[], 0.0) }
+}
+
+/// Far more lamps than one light sample can take, by light samples, bounce rays and both.
+#[test]
+fn forty_lamps_agree_however_they_are_found() {
+    let Some(mut t) = tracer() else { return };
+    let mut pic = |e: Estimator| {
+        t.set_estimator(e);
+        let hdr = on_floor(&mut t, lamp_lit(&dome(40)), PageMaterial { roughness: Some(0.3), ..metal() }, 4096);
+        (mean(&hdr), display_blocks(&t.resolve(), 64))
+    };
+    let mis = pic(Estimator::Mis);
+    for e in [Estimator::Nee, Estimator::Bsdf] {
+        let got = pic(e);
+        let mad = got.1.iter().zip(&mis.1).map(|(a, b)| (a - b).abs()).sum::<f64>() / mis.1.len() as f64;
+        println!("{e:?} against Mis: means {:.4} and {:.4}, blocks {mad:.3} of 255 apart", got.0, mis.0);
+        assert!(mad < 1.0 && (got.0 / mis.0 - 1.0).abs() < 0.007, "{e:?}: {mad:.3}, {:.4} and {:.4}", got.0, mis.0);
+    }
+}
+
+#[test]
+fn forty_lamps_equal_the_sum_of_a_few_at_a_time() {
+    let Some(mut t) = tracer() else { return };
+    let lamps = dome(40);
+    let ball = matte([0.8, 0.3, 0.2]);
+    let all = on_floor(&mut t, lamp_lit(&lamps), ball.clone(), 2048);
+    let mut sum = vec![[0.0; 3]; all.len()];
+    for few in lamps.chunks(8) {
+        for (s, x) in sum.iter_mut().zip(on_floor(&mut t, lamp_lit(few), ball.clone(), 1024)) {
+            *s = [0, 1, 2].map(|k| s[k] + x[k]);
+        }
+    }
+    let e = relative_rmse(&blocks(&sum, 64, 4), &blocks(&all, 64, 4));
+    println!("4x4 blocks differ by {:.2} percent rms, means {:.4} and {:.4}", 100.0 * e, mean(&all), mean(&sum));
+    assert!(e < 0.015 && (mean(&all) / mean(&sum) - 1.0).abs() < 0.004, "{e:.4}");
+}
+
+/// A lamp kept out of reflections leaves a mirror black and lights a matte ball as before.
+#[test]
+fn a_lamp_kept_out_of_reflections_still_lights_what_is_matte() {
+    let Some(mut t) = tracer() else { return };
+    let lamp = Lamp {
+        kind: LampKind::Area,
+        position: [1.5, -3.0, 5.0],
+        direction: norm([-1.5, 3.0, -4.0]),
+        tangent: [1.0, 0.0, 0.0],
+        power: 1e-4,
+        size: [2.0, 2.0],
+        ..Lamp::default()
+    };
+    let shiny = PageMaterial { roughness: Some(0.02), ..metal() };
+    let rough = PageMaterial { specular_intensity: Some(0.0), roughness: Some(1.0), ..matte([0.7; 3]) };
+    let mut pic = |hidden: bool, m: &PageMaterial| {
+        mean(&render(&mut t, lamp_lit(&[Lamp { no_reflection: hidden, ..lamp }]), m, 512))
+    };
+    let (mirror, gone) = (pic(false, &shiny), pic(true, &shiny));
+    assert!(mirror > 1e-3 && gone < 1e-3 * mirror, "the mirror reads {mirror:.4}, then {gone:.6}");
+    let (matte, kept) = (pic(false, &rough), pic(true, &rough));
+    println!("mirror {mirror:.4} and {gone:.6}, matte {matte:.4} and {kept:.4}");
+    assert!(matte > 0.01 && (kept / matte - 1.0).abs() < 0.01, "matte {matte:.4}, then {kept:.4}");
 }

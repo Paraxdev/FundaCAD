@@ -2,17 +2,17 @@
 // it would be worked out for every one a pixel holds, dozens of times over on a fine gear.
 
 struct WearShape {
-  // the place in the world, w: graph_foot there
+  // the place in the world, where the surface was before a Displacement, w: graph_foot there
   @location(0) place: vec4<f32>,
   // x: the normal turned to the eye, y: the draw's number, body.wear.w
   @location(1) facing: vec2<u32>,
 }
 
-fn wear_shape(in: Varying) -> WearShape {
-  let foot = graph_foot(in.world);
+fn wear_shape(given: Varying) -> WearShape {
+  let in = drawn(given);
   let raw = normalize(in.normal);
   let n = select(raw, -raw, dot(raw, to_eye(in.world)) < 0.0);
-  return WearShape(vec4<f32>(in.world, foot), vec2<u32>(pack2x16snorm(oct(n)), u32(body.wear.w)));
+  return WearShape(vec4<f32>(in.world - in.lift, g_foot), vec2<u32>(pack2x16snorm(oct(n)), u32(body.wear.w)));
 }
 
 @fragment
@@ -127,20 +127,20 @@ fn wear_worn(own: Surface) -> Surface {
 }
 
 @fragment
-fn fs_studio_worn(in: Varying) -> @location(0) vec4<f32> {
+fn fs_studio_worn(given: Varying) -> @location(0) vec4<f32> {
+  let in = drawn(given);
   let foot = print_foot(in.world);
-  g_foot = graph_foot(in.world);
-  wear_find(vec2<i32>(in.clip.xy), in.world);
+  wear_find(vec2<i32>(in.clip.xy), in.world - in.lift);
   return studio_colour(in, foot);
 }
 
 @fragment
-fn fs_mirror_worn(in: Varying) -> @location(0) vec4<f32> {
+fn fs_mirror_worn(given: Varying) -> @location(0) vec4<f32> {
+  let in = drawn(given);
   let foot = print_foot(in.world);
-  g_foot = graph_foot(in.world);
   if (under_floor(in.world)) {
     discard;
   }
-  wear_find(vec2<i32>(in.clip.xy), in.world);
+  wear_find(vec2<i32>(in.clip.xy), in.world - in.lift);
   return studio_colour(in, foot);
 }

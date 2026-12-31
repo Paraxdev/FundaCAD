@@ -9,6 +9,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/fundacad-android-keys",
     "crates/fundacad-cli",
     "crates/fundacad-client",
     "crates/fundacad-core",
@@ -16,6 +17,8 @@ members = [
     "crates/fundacad-mcp",
     "crates/fundacad-engine",
     "crates/fundacad-format",
+    "crates/fundacad-freeform",
+    "crates/fundacad-osl",
     "crates/fundacad-protocol",
     "crates/fundacad-sketch",
     "crates/fundacad-spnav",

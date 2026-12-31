@@ -23,7 +23,8 @@ pub const PICKABLE_WIDTH: f32 = 2.8;
 pub struct Segment {
     pub a: [f32; 3],
     pub b: [f32; 3],
-    /// 1 for an edge whose faces meet tangentially, drawn faint (renderPrefs.ts tangentEdges "faint").
+    /// 1 for an edge whose faces meet tangentially, drawn faint (renderPrefs.ts tangentEdges "faint"), 2 for the
+    /// outline of a cut face.
     pub faint: f32,
 }
 

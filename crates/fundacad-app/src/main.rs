@@ -2,6 +2,13 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(any(test, target_os = "android"))]
+mod android_folders;
+// Linked for the calls it takes over.
+#[cfg(target_os = "android")]
+use fundacad_android_keys as _;
 mod assets;
 mod commands;
 mod diag;
@@ -9,6 +16,7 @@ mod document;
 mod edgedrag;
 mod engine;
 mod files;
+mod freeform;
 mod home;
 mod i18n;
 mod inspect;
@@ -47,6 +55,7 @@ use gpui::*;
 /// The Flatpak app id, and the Wayland app id and X11 class the .desktop files match.
 pub const APP_ID: &str = "dev.fundacad.Experimental";
 
+#[cfg_attr(target_os = "android", allow(dead_code, reason = "the library starts in android_main"))]
 fn main() -> std::process::ExitCode {
     #[cfg(feature = "portable")]
     if let Some(code) = multicall::dispatch() {
@@ -79,15 +88,16 @@ fn app() {
     diag::file_types::check_in_background();
     // Safe mode keeps to itself, so its Restart normally and later launches start a normal app of their own.
     let server = server.filter(|_| safe_mode::active().is_none()).map(|s| s.serve(instance::WAITS.ack));
-    let mut path =
-        safe_mode::restart_args(std::env::args_os().collect()).into_iter().nth(1).map(std::path::PathBuf::from);
-    if let Some(p) = path.take_if(|p| plugins::package::is_package(p)) {
-        plugins::manager::open_at_start(p);
-    }
+    let (packages, paths) = files::drop::split_packages(files::startup_paths(std::env::args_os().collect()));
+    plugins::manager::open_at_start(packages);
 
     // macOS hands Finder's documents to a running app as URLs, not on the command line.
     let (opened_tx, opened_rx) = async_channel::unbounded::<Vec<std::path::PathBuf>>();
-    let application = gpui_kit::application().with_assets(assets::Assets);
+    #[cfg(target_os = "android")]
+    let application = Application::with_platform(gpui_android::current_platform(false));
+    #[cfg(not(target_os = "android"))]
+    let application = gpui_kit::application();
+    let application = application.with_assets(assets::Assets);
     application.on_open_urls(move |urls| {
         let _ = opened_tx.try_send(urls.iter().filter_map(|u| files::drop::file_url_path(u)).collect());
     });
@@ -98,8 +108,9 @@ fn app() {
         cx.set_text_rendering_mode(TextRenderingMode::Grayscale);
         settings::init(cx);
         i18n::init(cx);
-        let doc = document::Document::named(files::shown_name(path.as_deref()));
+        let doc = document::Document::named(files::shown_name(paths.first().map(std::path::PathBuf::as_path)));
         let title: SharedString = files::window_title(&doc.name, false).into();
+        prefs::move_retired_theme();
         let mut settings = prefs::theme_settings();
         // FUNDA_THEME=<palette id> overrides the stored theme, for the light capture.
         if let Ok(id) = std::env::var("FUNDA_THEME") {
@@ -108,14 +119,21 @@ fn app() {
         theme::init(settings, theme::custom::load(), cx);
         theme::kit::bind(cx);
         overlay::init(cx);
+        #[cfg(target_os = "android")]
+        {
+            let used = files::recent::list(cx).into_iter().map(|r| r.path).collect();
+            let home = std::env::var_os("HOME").unwrap_or_default();
+            files::originals::install(std::path::Path::new(&home), used, cx);
+        }
         prefs::install(cx);
+        prefs::rotation::apply();
         commands::bind(cx);
         if cfg!(target_os = "macos") {
             shell::mac_menu::install(cx);
         }
         diag::init(cx);
-        home::init(cx, home::welcome::shows_at_launch(path.is_some(), home::welcome::on_startup()));
-        files::set_startup(cx, path);
+        home::init(cx, home::welcome::shows_at_launch(!paths.is_empty(), home::welcome::on_startup()));
+        files::set_startup(cx, paths);
         live::install(cx);
         cx.bind_keys([KeyBinding::new(
             crate::primary!("alt-p"),
@@ -125,10 +143,13 @@ fn app() {
         let start_size = size(px(1440.), px(900.));
         #[cfg(feature = "shot")]
         let start_size = shot::window_size().unwrap_or(start_size);
+        let min_size = Some(size(px(ui::compact::DESKTOP.0), px(ui::compact::DESKTOP.1)));
+        #[cfg(feature = "shot")]
+        let min_size = min_size.filter(|_| shot::window_size().is_none());
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, start_size, cx))),
             // Below this the left and right float clusters overlap.
-            window_min_size: Some(size(px(1000.), px(640.))),
+            window_min_size: min_size,
             titlebar: Some(TitlebarOptions { title: Some(title.clone()), ..Default::default() }),
             app_id: Some(APP_ID.into()),
             icon: window_icon(),
@@ -143,13 +164,25 @@ fn app() {
                     .expect("open the kit gallery");
             return shot::arm(window, cx);
         }
-        let (main_window, _) = gpui_kit::open_window(options, cx, move |window, cx| {
+        let opened = gpui_kit::open_window(options, cx, move |window, cx| {
             prefs::apply_size(window, cx);
-            window.on_next_frame(|_, _| safe_mode::mounted());
+            window.on_next_frame(|_, cx| safe_mode::mounted(cx));
             let viewport = cx.new(|_| viewport::Viewport::new());
             cx.new(|cx| shell::Shell::new(viewport, doc, window, cx))
-        })
-        .expect("open the main window");
+        });
+        #[cfg(not(target_os = "android"))]
+        let (main_window, _) = opened.expect("open the main window");
+        #[cfg(target_os = "android")]
+        let (main_window, _) = match opened {
+            Ok(window) => window,
+            Err(error) => {
+                log::error!("open the main window: {error:#}");
+                if !gpui_android::show_startup_error(&i18n::t("android.startupError"), &i18n::t("common.close")) {
+                    cx.quit();
+                }
+                return;
+            }
+        };
         diag::updater::set_home(main_window.into(), cx);
         cx.spawn(async move |cx| {
             while let Ok(paths) = opened_rx.recv().await {

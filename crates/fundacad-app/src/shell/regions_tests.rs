@@ -19,6 +19,7 @@ pub(in crate::shell) type Opened<'a> = (Entity<Viewport>, Entity<Shell>, &'a mut
 /// The shell with every command of the app and no document, none of which needs an engine.
 pub(in crate::shell) fn bare(app: &mut TestAppContext) -> Opened<'_> {
     app.executor().allow_parking();
+    crate::ui::compact::INSETS.set(None);
     app.update(|cx| {
         gpui_kit::init(cx);
         crate::settings::init(cx);
@@ -30,7 +31,7 @@ pub(in crate::shell) fn bare(app: &mut TestAppContext) -> Opened<'_> {
         commands::bind(cx);
         crate::diag::init(cx);
         crate::home::init(cx, false);
-        crate::files::set_startup(cx, None);
+        crate::files::set_startup(cx, Vec::new());
     });
     let vp = app.new(|_| Viewport::new());
     let mut made = None;
@@ -154,7 +155,7 @@ fn an_open_panel_joins_the_walk_and_a_closed_one_is_skipped() {
 }
 
 /// Extrude on a slanted block's face, its value box focused.
-fn in_a_value_box(app: &mut TestAppContext) -> Option<Opened<'_>> {
+pub(in crate::shell) fn in_a_value_box(app: &mut TestAppContext) -> Option<Opened<'_>> {
     let lid = Body { id: "a".into(), ..block(Vec3::new(3.5, -7.25, 1.5), Vec3::new(9., 4., 2.5), "ex1") };
     let mut doc = crate::files::new_document();
     doc.insert("features".into(), json!([{"id": "ex1", "type": "box", "length": 9.0, "width": 4.0, "height": 2.5}]));
@@ -179,7 +180,7 @@ fn typing(cx: &mut VisualTestContext) -> bool {
 
 #[test]
 fn f6_leaves_a_value_box_from_the_model_it_floats_over_and_keeps_what_was_typed() {
-    for (key, to) in [("f6", Region::History), ("shift-f6", Region::Items)] {
+    for (key, to) in [("f6", Region::Panel(Panel::Tool)), ("shift-f6", Region::Items)] {
         let mut app = TestAppContext::single();
         let Some((v, _, cx)) = in_a_value_box(&mut app) else { return };
         assert_eq!(at(cx), Some(Region::Model), "the box counts as the model");
@@ -220,6 +221,25 @@ fn the_menu_bar_opens_its_first_menu_by_key() {
         assert!(cx.update(|_, cx| crate::overlay::menu_open(cx)), "{key} opens the first menu");
         assert_eq!(pitch(cx), before, "{key} leaves the view");
     }
+}
+
+#[test]
+fn f10_goes_to_the_menu_bar_and_back_to_where_the_focus_was() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    let open = |cx: &mut VisualTestContext| cx.read(crate::overlay::menu_open);
+    for from in ["go-items", "go-tools"] {
+        let was = go(cx, from);
+        assert_eq!(press(cx, "f10"), Some(Region::Menubar));
+        assert_eq!(press(cx, "f10"), was, "{from}");
+        press(cx, "f10");
+        press(cx, "down");
+        assert!(open(cx));
+        assert_eq!((press(cx, "f10"), open(cx)), (was, false), "{from}, with a menu open");
+    }
+    cx.update(|window, cx| window.blur(cx));
+    press(cx, "f10");
+    assert_eq!(press(cx, "f10"), None, "nothing had it");
 }
 
 #[test]

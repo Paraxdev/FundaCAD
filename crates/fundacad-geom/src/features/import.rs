@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use crate::builder::{Ctx, FResult, Fail, ImportedMeta};
 use crate::import::blobstore::{self, BlobStore};
+use crate::import::packed_mesh;
 use crate::kernel::{self, Kind};
 
 /// The header `xcaf::to_bin_v3` writes, the only binary format the engine stores.
@@ -29,6 +30,9 @@ fn has_magic(data: &[u8], magic: &[u8]) -> bool {
 /// `_blob_to_shape`: the header is checked because a crafted container
 /// chooses both the bytes and the hash they are stored under.
 pub fn blob_to_shape(data: &[u8]) -> FResult<Shape> {
+    if packed_mesh::is_packed(data) {
+        return packed_mesh::unpack(data).map_err(|e| Fail::msg(format!("the stored mesh could not be read, {e}")));
+    }
     if !data.starts_with(BIN_V3_HEADER) {
         return Err(Fail::msg("stored geometry is not a valid binary BREP (bad header)"));
     }
@@ -179,8 +183,8 @@ fn bind_assembly(ctx: &mut Ctx, f: &Import, shape: &Shape, nodes: &[ImportNode],
             node_ref: Some(format!("{}/{node}", f.id)),
             face_colors: part.face_colors.as_ref().and_then(|c| serde_json::to_value(c).ok()),
             part_color: part.color.clone(),
-            intact: false,
-            scan: false,
+            intact: f.scan == Some(true),
+            scan: f.scan == Some(true),
         };
         ctx.new_body_with(child, Some(label), None, meta);
     }
@@ -198,6 +202,13 @@ pub fn handle(ctx: &mut Ctx, f: &Import) -> FResult {
     }
     let base = base_name(f).to_owned();
     let nodes = non_empty(&f.nodes);
+    if let (true, Some(nodes), Some(parts)) =
+        (f.scan == Some(true) && f.explode != Some(false), nodes, non_empty(&f.parts))
+    {
+        if bind_assembly(ctx, f, &shape, nodes, parts) {
+            return Ok(());
+        }
+    }
     if f.scan == Some(true) {
         let meta = ImportedMeta { intact: true, scan: true, ..Default::default() };
         ctx.new_body_with(shape, Some(base), None, meta);

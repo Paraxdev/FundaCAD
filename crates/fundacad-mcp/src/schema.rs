@@ -70,19 +70,33 @@ const MATERIAL: &str = r##"## material
 The finer fields of `material_set` and its surface patterns. Each takes null to go back to its default.
 
 Fields:
+  group: the heading it stands under in Render's library, a shipped group's id or any text
   castsLight: false when a glowing part should not light its neighbors
   thickness: mm light travels through see-through material, left out is measured from the body
   attenuationColor: "#rrggbb" that light turns into inside see-through material, for tinted glass
   attenuationDistance: mm until light has fully taken that color, 0 is never
   dispersion: 0 to 10, the rainbow fire of a cut gem, needs some thickness
+  transmissionWeight: 0 to 1, how much light a clear material lets through and bends, 1 for glass
+  thinWalled: true for a sheet, such as a window pane or a bubble, light passes it unbent
   scatterDistance: mm until light inside has scattered, for frosted or milky material, 0 is clear
   clearcoatRoughness: 0 to 1, how matte the clearcoat is, 0 is a gloss
+  clearcoatIor: 1 to 2.5, how strongly the clearcoat mirrors, 1.5 when left out
+  clearcoatColor: "#rrggbb" the clearcoat tints what lies under it, white when left out
   iridescenceThickness: 0 to 1000, nm of a thin film whose colors shift with the angle, 0 is none. About 300 to 500 for a soap film or an oil slick, 20 to 60 with iridescenceIor 2.4 for heat tinted steel
   iridescenceIor: 1 to 2.5, how much that film bends light, 1.33 when left out
   iridescence: 0 to 1, the film's strength in FundaCAD 1, not drawn by this version
+  subsurfaceWeight: 0 to 1, light goes in, scatters and comes out elsewhere, as in skin, wax or milk
+  subsurfaceScale: 0 to 1000, mm that light travels under the surface, 0.05 when left out. About 5 for skin, 1.5 for wax
+  subsurfaceRadius: [red, green, blue], each 0.01 to 1, the share of that distance each color reaches, [1, 0.2, 0.1] when left out
+  subsurfaceDirection: -1 to 1, which way light goes on inside, 1 forward, 0 every way
+  specularIntensity: 0 to 1, strength of a non-metal's highlight, 1 when left out
   specularColor: "#rrggbb" tint of a non-metal's highlight, white when left out
   sheen: 0 to 1, soft rim at grazing angles, velvet or cloth
+  sheenRoughness: 0 to 1, how wide that rim is, 0.8 when left out
+  sheenColor: "#rrggbb" of that rim, a pale tone of the base color when left out
   anisotropy: 0 to 1, highlights stretched one way, brushed metal or print layer lines
+  anisotropyRotation: 0 to 180 degrees, turns that way about the surface, 0 is upright
+  diffuseRoughness: 0 to 1, evens out the shading as on clay, chalk or plaster
   flakes: 0 to 1, glitter or metal flake density, as in metallic car paint
   flakeSize: mm per flake
   wearAmount: 0 to 1, how far the finish is worn off along outer edges and small fillets, 0 is none. Works with and without a graph
@@ -94,18 +108,41 @@ Fields:
   dirtAmount: 0 to 1, dirt in inner corners
   dirtColor: "#rrggbb" of the dirt, dark brown when left out
   surface: a simple pattern, {kind: noise, scratches, brushed, voronoi or wave; scale: feature size in mm, above 0; amount: 0 to 1, how much it pushes roughness; angle: radians, the direction of scratches, brushed and wave; bump: 0 to 1, relief; color: "#rrggbb" tint; colorAmount: 0 to 1}
-  surfaceGraph: a node graph as the node editor saves it, wins over `surface`, {nodes: [{id, type, params, in}], output: the output node's id}. `in` maps an input to the id of the node feeding it.
+  surfaceGraph: a node graph as the node editor saves it, wins over `surface`, {nodes: [{id, type, params, in}], output: the output node's id, frames}. `in` maps an input to the id of the node feeding it.
 
 Node types:
-  noise (params dims: 3d, 2d or 4d; kind: fractal, multifractal, ridged, hybrid or hetero; scale, detail, roughness, lacunarity, distortion; offset for ridged, hybrid and hetero; gain for ridged and hybrid; input w, the fourth coordinate, in 4d), voronoi (params metric: straight, block or axis; feature: nearest, second, edge or smooth; scale), scratches, brushed, wave (params scale, angle), fresnel (param power, rises at grazing angles) give a number.
+  noise (params dims: 3d, 2d or 4d; kind: fractal, multifractal, ridged, hybrid or hetero; scale, detail, roughness, lacunarity, distortion; offset for ridged, hybrid and hetero; gain for ridged and hybrid; input w, the fourth coordinate, in 4d), voronoi (params metric: straight, block or axis; feature: nearest, second, edge, smooth or rounded, an edge distance with round corners; scale; "id:random" is a number of its own for each cell), scratches, brushed, wave (params scale, angle), fresnel (param power, rises at grazing angles) give a number.
   edge (params side: outer or inner; width in mm; softness 0 to 1; input breakup, a number that eats into it) rises to 1 at an edge, occlusion (param reach in mm) rises to 1 in a hidden inner corner and is 0 in the open; both are numbers.
+  brick (params width, height, joint, rounded: the edge, all in mm; shift: 0 to 1, how far each row is set off; turn: radians; blend: 0 to 1, how softly the sides of the box projection meet; colorA, colorB, each brick between the two, jointColor) and tiles (the same without shift; shape: square, hexagon or herringbone; height for herringbone) give a color. "id:value" is the height for bump, "id:random" a number of its own for each tile and "id:joint" 1 in the joints.
+  checker (params width in mm, turn, blend, colorA, colorB) gives a color, "id:value" 0 or 1. dots (params spacing, diameter, rounded in mm, shift, turn, blend) gives 1 on a dot, "id:random" a number for each dot.
+  fade (params way: linear along axis, ball out from the middle of the body or tube out from the line of axis; axis: alongZ, alongX or alongY; start and length in mm) gives a number from 0 to 1 over that length. A position wired in replaces the place counted from the middle of the body.
+  wood (params axis, the way the trunk runs; ring: mm; wander: 0 to 4; fiber: 0 to 1; colorA, colorB) and marble (params scale: mm; wander: 0 to 4; vein: 0.02 to 1; colorA the stone, colorB the veins) run through the body in 3D and give a color, "id:value" the number behind it.
+  whitenoise (param scale: mm) gives a number for each small cube, "id:color" a color. flakes (params scale: mm; cover: 0 to 1, the share they take; tilt, uneven: 0 to 1) gives a number for each flake and 0 between them, "id:normal" the way it faces, for the Material node's normal. bodyrandom, the Body node, gives one number for each body, its copies too, "id:center" the middle of its box from the model's origin and "id:size" its box, both vectors in mm.
+  Patterns smaller than a pixel fade into their average.
   ramp (params colorA, colorB, input t), colorramp (param stops "0:#000000;1:#ffffff", input t) turn a number into a color.
-  mix (inputs a, b, t), math (inputs a, b, param op: add, subtract, multiply, min, max, pow) combine numbers.
+  mix (inputs a, b, t), math (inputs a, b) combine numbers. math's param op: add, subtract, multiply, divide, pow, log (of a to base b), sqrt, absolute, sign, min, max, smoothmin and smoothmax (input soft), greater, less, compare (1 when a and b are within input tolerance), round, floor, ceil, fraction, modulo, wrap (from input low up to b), pingpong, snap (to steps of b), sine, cosine, tangent (radians). sqrt, absolute, sign, the roundings, fraction and the three angle ones read a alone. A result with no value, such as a division by 0, is 0. param clamp: clamped holds it to 0 to 1.
+  remap (inputs value, fromMin, fromMax, toMin, toMax; params kind: linear, smooth or stepped; steps, 1 to 32, for stepped; clamp: unclamped or clamped, for linear) gives a number, value carried from one range to another.
+  blend (inputs a, b colors, t; param mode: mix, multiply, screen, overlay, add, subtract, darken, lighten, difference, softlight, hue, saturation, color, value) puts color b over a by t.
+  invert (input color; t), huesat (input color; hue, a turn from -0.5 to 0.5; saturation and value, factors from 0 to 2), brightness (input color; brightness -1 to 1, contrast -1 to 2), gamma (input color; gamma 0.1 to 5) and curve (input color; param points "0:0;1:1", 2 to 8 x:y pairs from 0 to 1, read by each channel) give a color. A number input of these is set in params where nothing is wired.
   rgb (param color) gives a color, value (param value) gives a number, bump (input height; params strength, distance) gives a normal.
+  displacement (inputs height, strength in mm from -20 to 20, 1 when left out, and middle, the height that stays where it is, 0.5 when left out; plain numbers go in params) gives a displacement for principled. It moves the drawn surface in the Render workspace only: the model, its measures and its exports stay as they are.
   picture (params path: a PNG, JPEG or WebP this machine can open, kept inside the document; width: mm, the height follows the picture's shape; use: asColor, asData for roughness maps and other plain numbers, or asNormal for a normal map; projection: box, flat, cylinder or sphere, about the body's own center; axis: alongZ, alongX or alongY, for all but box; turn: radians; offsetX, offsetY: mm; repeat: tile, mirror or once, clear outside it; pixels: smooth or sharp; blend: 0 to 1, how softly box sides meet; strength of a normal map) gives a color. Its further outputs are named after its id: "id:value", its lightness, and "id:alpha" are numbers, "id:normal" a normal while use is asNormal. For relief from a height map, wire "id:value" into bump. material_list shows the kept file as `image` and `name`; send those back to keep it.
-  principled is the Material node: its unlinked inputs are the material's own fields, a link replaces one (baseColor takes a color; metallic, roughness, ior, transmission, subsurface, emission, coat, coatRoughness, film and filmIor take numbers; normal takes bump or a picture's normal).
-  output (input surface from principled; older graphs also roughness, bump, color with params roughAmount, bumpAmount, colorAmount, 0 to 1) is the one sink, shown as Surface out.
-  A node may carry x, y (its place in the node editor) and muted: true.
+  position (the point on the surface in mm; "id" counts from the model's origin, "id:body" from the middle of the body, "id:box" 0 to 1 through the body's box, "id:camera" right, up and ahead of the camera, "id:window" 0 to 1 across the picture and up it), direction ("id" points out of the surface, "id:view" to the eye, "id:reflection" the way a mirror would send the view), mapping (input position, the surface point without a wire; params moveX, moveY, moveZ in mm, turnX, turnY, turnZ in radians, scaleX, scaleY, scaleZ) give a vector. mapping moves, turns and enlarges the pattern it is wired into.
+  camera gives numbers in mm, "id" how far the surface is from the camera and "id:depth" how far ahead of it, and "id:direction", the unit vector from the camera to the surface as right, up and ahead.
+  near (param reach: how far it looks, in mm) sees the other shown bodies: "id" gives 1 where the closest one touches this surface, falling to 0 at reach, "id:distance" how many mm away it is, reach at the most, and "id:toward" the unit vector to it, for grime where parts meet or a glow around a part.
+  script (params code: the text of a shader in Open Shading Language, OSL; unit: how many mm one unit of the script is, 10 when left out) draws a pattern you write. Its parameters become the node's inputs and its outputs the node's outputs, "id" the first and "id:name" the others: float and int are numbers, color a color, point, vector and normal vectors. Unwired they hold the script's default or a param of their name, a color under the name with Color behind it. P is the place counted from the middle of the body, N the way the surface faces, I the way of the look. Functions, structs, arrays, loops with an end known before drawing, noise, cellnoise, spline and the maths of the language work; closures, textures and trace do not. A script that does not read is refused with its line.
+  projection (params projection: box, flat, cylinder, sphere or fromView, which lays the pattern on from where the camera stands; axis: alongZ, alongX or alongY, for flat, cylinder and sphere; centerX, centerY, centerZ in mm from the middle of the body) gives a vector for a pattern's position, the pattern then lies on the body that way; a normal map wired after it turns with it.
+  Every pattern and picture takes a vector as input position, the place they are drawn at; without it they are drawn at the surface point.
+  vectormath (param op: add, subtract, multiply, scale by t, dot, cross, length, distance, normalize, reflect about b, turnabout by angle around b; inputs a, b vectors, t and angle numbers; params aX, aY, aZ, bX, bY, bZ, t, angle where nothing is wired) gives a vector, and a number for dot, length and distance.
+  split (input vector) gives numbers, "id" X or red, "id:y" Y or green, "id:z" Z or blue. combine (inputs or params x, y, z) gives a vector, "id:color" the same as a color.
+  switch (param kind: asValue, asColor or asVector; count: 2 to 6; inputs i1 to i6; input or param pick, a whole number from 1; params i1 to i6 numbers, i1Color colors, i1X, i1Y, i1Z vectors where nothing is wired) passes on the input pick names.
+  A number wired into a vector fills all three axes, a vector wired into a number gives its length, and a vector and a color read as each other. To bend a pattern, add a noise scaled by a few mm to position and wire the sum into the pattern's position.
+  principled is the Material node: its unlinked inputs are the material's own fields, a link replaces one (baseColor, tint and subsurfaceRadius take a color; metallic, roughness, ior, transmission, dispersion, tintDepth in mm, subsurface, coat, coatRoughness, film, filmIor, sheen, anisotropy, anisotropyRotation in degrees and diffuseRoughness take numbers; emission takes a number, the strength of the base color's glow, or a color, the light itself; normal takes bump or a picture's normal, or a vector as the direction itself; displacement takes a displacement node, or a number or color as a height 1 mm deep about 0.5).
+  mixmaterials (inputs a, b, each a principled, a librarymaterial or another mixmaterials; input t, or param t without one, 0 gives a and 1 gives b) blends two whole materials.
+  librarymaterial (param material: the id of another material of this document) gives that material and follows its edits. One made with this material itself is refused.
+  output (input surface from principled, mixmaterials or librarymaterial; older graphs also roughness, bump, color with params roughAmount, bumpAmount, colorAmount, 0 to 1) is the one sink, shown as Surface out.
+  reroute (input in, any wire, which it passes on as it is; param wires: asWire or asName, which shows its name at the inputs it feeds in place of the wires) keeps a large graph readable.
+  A node may carry x, y (its place in the node editor), muted: true and label, a name of its own. The graph may carry frames, [{id, name, nodes: ids, folded}], which group nodes in the editor and change nothing drawn; the Material node and the output stay outside them.
 
 Example:
 {"id": "m-worn", "name": "Worn", "color": "#808890", "surfaceGraph": {"nodes": [{"id": "n", "type": "noise", "params": {"scale": 2}}, {"id": "o", "type": "output", "params": {"roughAmount": 0.5}, "in": {"roughness": "n"}}], "output": "o"}}"##;

@@ -450,3 +450,87 @@ fn copies_of_a_point_get_their_marks_after_the_sketch_closes() {
     let d = patterned(json!({"type": "point", "id": "c", "x": 10, "y": 0}), ring_of_six("c"));
     assert_eq!(crate::sketch::areas::shown(&d, true, None)[0].marks.len(), 6);
 }
+
+#[test]
+fn a_pattern_goes_with_its_last_source_and_a_new_shape_inherits_nothing() {
+    let mut e = editor();
+    let row = |id: &str, sources: &[&str]| {
+        json!({"id": id, "type": "patternRect", "sources": sources, "countX": 3, "countY": 1, "spacingX": 10,
+            "spacingY": 10, "angle": 0})
+    };
+    e.patterns = vec![row("pattern1", &["c"]), row("pattern2", &["c", "r"])];
+    e.selected = vec!["c".into()];
+    assert!(e.delete_shapes().is_some());
+    assert_eq!(e.patterns.len(), 1, "{:?}", e.patterns);
+    assert_eq!(e.patterns[0]["sources"], json!(["r"]));
+    e.selected = vec!["r".into()];
+    assert!(e.delete_shapes().is_some());
+    assert!(e.patterns.is_empty());
+
+    let mut e = editor();
+    e.patterns = vec![row("pattern1", &["c"]), row("pattern2", &["r"])];
+    e.selected = vec!["c".into(), "r".into()];
+    assert!(e.delete_shapes().is_some());
+    assert_eq!(e.notice, Some(tr!("sketch.mode.patternsRemoved", n = 2)));
+}
+
+#[test]
+fn an_older_pattern_of_a_missing_shape_does_not_take_a_new_one() {
+    let mut e = editor();
+    e.entities.clear();
+    e.patterns = vec![json!({"id": "pattern1", "type": "patternRect", "sources": ["circle1"], "countX": 3,
+        "countY": 1, "spacingX": 10, "spacingY": 10, "angle": 0})];
+    e.resolve(false);
+    e.tool = Tool::Circle;
+    e.click(DVec2::new(3., 4.), 10.);
+    e.click(DVec2::new(8., 4.), 10.);
+    assert_eq!(e.entities.len(), 1);
+    assert_eq!(e.derived(), Vec::<Value>::new());
+}
+
+fn pending(pat: Value) -> Pending {
+    Pending {
+        pat,
+        centre: DVec2::ZERO,
+        original: None,
+        sweep: None,
+        typed: Vec::new(),
+        slot: None,
+        centre_drag: false,
+        grip: None,
+        keep_step: true,
+    }
+}
+
+#[test]
+fn a_count_beyond_any_sketch_stays_small_enough_to_draw() {
+    for (kind, name) in
+        [("boltCircle", "count"), ("gridHoles", "countX"), ("hexHoles", "rings"), ("honeycomb", "rings")]
+    {
+        let mut q = pending(defaults(kind, "p", DVec2::ZERO, &[]));
+        q.set(name, 1e6);
+        let n = expand(&q.pat, &[], &none()).len();
+        assert!((1..=30_000).contains(&n), "{kind} {n}");
+    }
+    let c = [json!({"type": "circle", "id": "c", "x": 10, "y": 0, "radius": 1})];
+    for (kind, name) in [("patternRect", "countX"), ("patternCircular", "count")] {
+        let mut q = pending(defaults(kind, "p", DVec2::ZERO, &["c".into()]));
+        q.set(name, 1e6);
+        let n = expand(&q.pat, &c, &none()).len();
+        assert!((1..=5_000).contains(&n), "{kind} {n}");
+    }
+}
+
+#[test]
+fn the_most_copies_a_count_makes_do_not_hold_the_sketch_up() {
+    for (kind, name) in [("boltCircle", "count"), ("honeycomb", "rings")] {
+        let mut e = editor();
+        let mut q = pending(defaults(kind, "p", DVec2::ZERO, &[]));
+        q.set(name, 1e6);
+        e.patterns = vec![q.pat];
+        e.resolve(false);
+        let started = std::time::Instant::now();
+        assert!(!crate::sketch::areas::of_outlines("s", e.plane, &e.regions()).is_empty());
+        assert!(started.elapsed().as_secs() < 30, "{kind} {:?}", started.elapsed());
+    }
+}

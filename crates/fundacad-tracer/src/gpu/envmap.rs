@@ -79,6 +79,7 @@ impl Tracer {
             return;
         }
         self.env = EnvMap::new(&self.device, &self.queue, e);
+        self.lights_made += 1;
         self.write_emitters();
         self.reset_untimed();
     }

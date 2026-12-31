@@ -33,7 +33,7 @@ fn fxc_compiles(hlsl: &str, entry: &str, name: &str) {
         eprintln!("no fxc.exe, {name} checked by naga only");
         return;
     };
-    let dir = std::env::temp_dir().join(format!("fundacad-fxc-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("fundacad-fxc-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join(format!("{name}.hlsl"));
     std::fs::write(&file, hlsl).unwrap();
@@ -54,31 +54,30 @@ fn fxc_compiles(hlsl: &str, entry: &str, name: &str) {
     );
 }
 
-const ALL: Extras = Extras { rich: true, pictures: true, wear: true };
+const ALL: Extras = Extras { rich: true, draws: Draws::Patterns, wear: true, lobes: true, printed: true };
+
+fn with(draws: Draws) -> Extras {
+    Extras { draws, ..Extras::default() }
+}
 
 #[test]
 fn the_software_kernels_compile_for_dx12_fxc() {
     let resolve = include_str!("../resolve.wgsl");
     let glow = format!("{resolve}\n{}", include_str!("../resolve_bloom.wgsl"));
     let funda = crate::funda::source(false);
-    for (name, src, entry) in [
+    let kernels = [
         ("trace", trace_source(Path::Software, false, Extras::default()), "main"),
         ("trace-rich", trace_source(Path::Software, false, RICH_ONLY), "main"),
-        (
-            "trace-pictures",
-            trace_source(Path::Software, false, Extras { rich: false, pictures: true, wear: false }),
-            "main",
-        ),
-        ("trace-both", trace_source(Path::Software, false, Extras { rich: true, pictures: true, wear: false }), "main"),
+        ("trace-pictures", trace_source(Path::Software, false, with(Draws::Pictures)), "main"),
+        ("trace-both", trace_source(Path::Software, false, Extras { rich: true, ..with(Draws::Pictures) }), "main"),
+        ("trace-vectors", trace_source(Path::Software, false, with(Draws::Vectors)), "main"),
+        ("trace-patterns", trace_source(Path::Software, false, with(Draws::Patterns)), "main"),
         ("trace-worn", trace_source(Path::Software, false, Extras { wear: true, ..Extras::default() }), "main"),
+        ("trace-lobes", trace_source(Path::Software, false, Extras { lobes: true, ..Extras::default() }), "main"),
         ("trace-all", trace_source(Path::Software, false, ALL), "main"),
         ("photons", trace_source(Path::Software, false, Extras::default()), "photons"),
         ("cpu-trace", trace_source(Path::Software, true, RICH_ONLY), "main"),
-        (
-            "cpu-pictures",
-            trace_source(Path::Software, true, Extras { rich: true, pictures: true, wear: false }),
-            "main",
-        ),
+        ("cpu-pictures", trace_source(Path::Software, true, Extras { rich: true, ..with(Draws::Pictures) }), "main"),
         ("cpu-all", trace_source(Path::Software, true, ALL), "main"),
         ("cpu-photons", trace_source(Path::Software, true, RICH_ONLY), "photons"),
         ("resolve", resolve.to_string(), "main"),
@@ -87,16 +86,27 @@ fn the_software_kernels_compile_for_dx12_fxc() {
         ("funda-firefly", funda.clone(), "firefly"),
         ("funda-atrous", funda.clone(), "atrous"),
         ("funda-compose", funda, "compose"),
-    ] {
-        fxc_compiles(&to_hlsl(&src, hlsl::ShaderModel::V5_1), entry, name);
-    }
+    ];
+    // FXC takes minutes and close to 1 GB for one path tracing kernel, on one core.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let at_once = std::thread::available_parallelism().map_or(1, |n| (n.get() / 4).clamp(1, 4));
+    std::thread::scope(|s| {
+        for _ in 0..at_once {
+            s.spawn(|| {
+                while let Some((name, src, entry)) =
+                    kernels.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                {
+                    fxc_compiles(&to_hlsl(src, hlsl::ShaderModel::V5_1), entry, name);
+                }
+            });
+        }
+    });
 }
 
 #[test]
 fn the_ray_query_kernel_writes_hlsl() {
-    for bits in 0..8 {
-        let extras = Extras { rich: bits & 1 != 0, pictures: bits & 2 != 0, wear: bits & 4 != 0 };
-        let src = trace_source(Path::RayQuery, false, extras);
+    for i in 0..super::KERNELS {
+        let src = trace_source(Path::RayQuery, false, Extras::at(i));
         assert!(to_hlsl(&src, hlsl::ShaderModel::V6_5).contains("RayQuery"));
     }
 }
@@ -105,4 +115,15 @@ fn the_ray_query_kernel_writes_hlsl() {
 fn the_half_float_denoise_writes_hlsl() {
     let out = to_hlsl(&crate::funda::source(true), hlsl::ShaderModel::V6_2);
     assert!(out.contains("half4") || out.contains("float16_t4") || out.contains("vector<half, 4>"), "no half floats");
+}
+
+/// Note: the previews compile without optimizing in a debug build, and FXC fails on some code either way.
+#[test]
+fn the_node_preview_compiles_for_dx12_fxc() {
+    fxc_compiles(&to_hlsl(&crate::graph_preview::shader_source(), hlsl::ShaderModel::V5_1), "main", "preview");
+}
+
+#[test]
+fn the_displacement_compiles_for_dx12_fxc() {
+    fxc_compiles(&to_hlsl(&crate::graph_heights::shader_source(), hlsl::ShaderModel::V5_1), "main", "displacement");
 }

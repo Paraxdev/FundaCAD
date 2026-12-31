@@ -29,7 +29,8 @@ document has imported bodies, one more top-level key comes last:
 
 - Each key of `geometry` is the lowercase hex BLAKE2b-128 of the decoded bytes,
   and a reader refuses the file when they differ.
-- The bytes are OCCT BinTools, the same blobs the binary format stores.
+- The bytes are OCCT BinTools, or a [packed mesh](#packed-meshes) for a
+  reference mesh, the same blobs the binary format stores.
 - A reader removes `geometry` from the document after publishing the blobs; the
   rest of the app never sees it.
 - A document without imports has no `geometry` key and is plain JSON.
@@ -47,7 +48,9 @@ document has imported bodies, one more top-level key comes last:
   point on the defining plane, mm), `normal` (its unit normal), `offset` (mm
   along `normal` to the cut), `side` (1 keeps the half `normal` points into, -1
   the other) and `ghost` (`hidden`, `faint`, `soft` or `strong`, how the removed
-  half is drawn). It is a view: the engine never reads it, undo leaves it alone
+  half is drawn). `capsOnly` (only the cut faces show) and `outlines` (a line
+  around each body's cut face) are `true` when on and absent when off. It is a
+  view: the engine never reads it, undo leaves it alone
   and versions leave it out. Restoring a version, or an assistant's or a
   plugin's edit of the open document, keeps the cut on screen whatever cut the
   edit holds. Unknown fields are kept, and a version without the key carries it
@@ -66,12 +69,43 @@ The browser build has no Rust to call, so `src/io/files.ts` writes and reads the
 same map itself through the engine's blob store, and refuses a download that
 would lose an import's geometry.
 
+### Packed meshes
+
+An import that stays a mesh (`scan` is true) stores its triangles in a form of
+its own, a tenth to a fifth of the BinTools bytes (a scan of 2 million triangles
+went from 48.0 to 5.0 MB). The bytes start with
+`FundaCAD packed mesh 1` and a line feed, then little endian throughout:
+
+- `u64` the size of the raw data, then one `u32` for each started MiB of it, the
+  packed size of that block, then the blocks, each deflated by itself.
+- The raw data is one node. A node is the byte `1`, a `u32` count and that many
+  nodes (a compound), or the byte `0` and a face.
+- A face: `u32` corners, `u32` triangles, three `f64` where the counting starts
+  per axis, an `f64` step in mm, then a byte of flags (1 texture coordinates, 2
+  normals), then planes of whole numbers.
+- A plane is a byte with a width from 1 to 8 and then that many runs of one byte
+  per number, the lowest byte of every number first.
+- Planes in order: x, y and z of the corners in steps, each the zigzag coded
+  difference from the corner before it. The corners of the triangles, each the
+  zigzag coded difference to the lowest corner not named so far. With flag 1 u
+  and v, the difference of the 32 bits of each `f32` from the one before. With
+  flag 2 the normals as two octahedral `i16`, the difference from the one before.
+
+The step is a power of two and at most 1/16384 mm, so a corner moves by less
+than 0.00004 mm, and a mesh packed again gives the same bytes. Texture
+coordinates are exact. A mesh without flag 2 has the normals its triangles give.
+
+A file that holds a packed mesh is stamped with version 11
+(`PACKED_MESH_VERSION` in `crates/fundacad-core`), so a version that cannot read
+it says that it needs an update. Every other file keeps version 10, and
+documents with BinTools meshes open as they did.
+
 ### Materials
 
 Each entry of the document's material library needs `id`, `name` and `color`
 (`"#rrggbb"`). Every other field is optional and left out when it holds its
 default. A reader clamps a number that is out of range and drops a field of the
-wrong type. These finish fields came with the filament materials:
+wrong type. These finish fields came after the first materials:
 
 | Field | Range | Default | What it is |
 |---|---|---|---|
@@ -80,6 +114,17 @@ wrong type. These finish fields came with the filament materials:
 | `flakes` | 0..1 | 0 | how many tiny mirror facets the surface has |
 | `flakeSize` | 0.01..5 mm | 0.1 | the size of one flake |
 | `scatterDistance` | 0..100 mm | 0 | light scattering inside a see-through finish |
+| `sheenRoughness` | 0..1 | 0.8 | how wide the sheen's rim is |
+| `sheenColor` | `"#rrggbb"` | the color halfway to white | the sheen's color |
+| `anisotropyRotation` | 0..180 degrees | 0 | turns the stretch about the surface |
+| `specularIntensity` | 0..1 | 1 | strength of the highlight, a metal keeps its own |
+| `clearcoatIor` | 1..2.5 | 1.5 | the clearcoat's index of refraction |
+| `clearcoatColor` | `"#rrggbb"` | white | what the clearcoat leaves of light that crosses it |
+| `diffuseRoughness` | 0..1 | 0 | evens out the shading, as on clay or chalk |
+| `subsurfaceScale` | 0..1000 mm | 0.05 | how far light travels under the surface |
+| `subsurfaceRadius` | three of 0.01..1 | 1, 0.2, 0.1 | the share of that red, green and blue reach |
+| `subsurfaceDirection` | -1..1 | 0 | the way light goes on inside, 1 forward |
+| `thinWalled` | boolean | false | a sheet, light passes it unbent, written only when true |
 | `castsLight` | boolean | true | false keeps a glow off the other parts, written only when false |
 
 A field a reader does not know is kept as it is and written back on save, so a

@@ -1,5 +1,5 @@
 //! RenderMaterials.vue's library editing: New, Duplicate, the Name field, Delete, Remove from the model, picking
-//! several tiles, the tile menu, and Import and Export of a library file.
+//! several tiles, the tile menu, and Import and Export of a material file.
 
 #[cfg(test)]
 #[path = "mat_library_tests.rs"]
@@ -11,14 +11,14 @@ use std::path::{Path, PathBuf};
 use gpui::*;
 use serde_json::Value;
 
-use super::{apply_picks, targets, usage};
-use crate::files::dialog::file_dialog;
+use super::{apply_picks, mat_groups, targets, usage};
+use crate::files::dialog::{file_dialog, may_replace, write_whole};
 use crate::i18n::{t as t_, tr};
 use crate::overlay::{self, Choice, MenuItem, MenuRow, Toast};
 use crate::timeline::rows::Rows;
 use crate::viewport::material::{self, Doc, Problem};
-use crate::viewport::pictures;
-use crate::viewport::Viewport;
+use crate::viewport::shader_program::blend;
+use crate::viewport::{material_groups, material_kinds, pictures, Viewport};
 use gpui_kit::component::input::{InputEvent, InputState};
 
 #[derive(Default)]
@@ -64,6 +64,7 @@ pub(super) fn forget_document(cx: &mut App) {
     if cx.has_global::<NameField>() {
         cx.remove_global::<NameField>();
     }
+    mat_groups::forget(cx);
 }
 
 pub fn only(id: &str) -> Rows {
@@ -102,32 +103,40 @@ pub fn step_label(label: &str) -> String {
 
 fn try_edit(
     vp: &Entity<Viewport>,
+    key: Option<&str>,
     label: &str,
     f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
     cx: &mut App,
 ) -> Result<(), String> {
     let label = step_label(&t_(label));
-    vp.update(cx, |v, cx| v.edit_step(None, Some(label), f, cx)).map(|_| ())
+    let key = key.map(str::to_string);
+    vp.update(cx, |v, cx| v.edit_step(key, Some(label), f, cx)).map(|_| ())
 }
 
-fn edit(
+/// Edits under one `key` are one undo step until it is closed.
+pub(super) fn edit(
     vp: &Entity<Viewport>,
+    key: Option<&str>,
     label: &str,
     f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
     cx: &mut App,
 ) -> bool {
-    try_edit(vp, label, f, cx).inspect_err(|e| log::warn!("material library: not edited: {e}")).is_ok()
+    try_edit(vp, key, label, f, cx).inspect_err(|e| log::warn!("material library: not edited: {e}")).is_ok()
 }
 
 fn add(vp: &Entity<Viewport>, seed: Option<&Value>, name: &str, label: &str, cx: &mut App) {
-    let entry = material::new_entry(vp.read(cx).doc(), seed, name);
+    let mut entry = material::new_entry(vp.read(cx).doc(), seed, name);
     let Some(id) = material::id_of(&entry).map(str::to_string) else { return };
-    if edit(vp, label, move |d| material::add(d, &entry), cx) {
+    let mut group = material_groups::group_of(&entry).map(str::to_string);
+    if group.as_deref().is_some_and(|g| material_groups::SHIPPED.contains(&g)) {
+        // One of the user's own stands with those, not among the shipped ones.
+        entry.as_object_mut().and_then(|m| m.remove(material_groups::GROUP_KEY));
+        group = None;
+    }
+    if edit(vp, None, label, move |d| material::add(d, &entry), cx) {
         set_picks(only(&id), cx);
-        // The new tile is the library's last.
-        if let Some(p) = cx.try_global::<Pane>() {
-            p.scroll.scroll_to_bottom();
-        }
+        super::super::show_fields(true, cx);
+        mat_groups::reveal(vp, group.as_deref(), Some(&id), cx);
     }
 }
 
@@ -135,6 +144,12 @@ fn add(vp: &Entity<Viewport>, seed: Option<&Value>, name: &str, label: &str, cx:
 pub(in crate::shell::render_dock) fn add_blank(vp: &Entity<Viewport>, cx: &mut App) {
     let name = material::fresh_name(&material::library(vp.read(cx).doc()), &t_("render.mat.newName"));
     add(vp, None, &name, "render.mat.newTitle", cx);
+}
+
+fn add_kind(vp: &Entity<Viewport>, kind: &material_kinds::Kind, cx: &mut App) {
+    let base = t_(&format!("render.kind.{}", kind.key));
+    let name = material::fresh_name(&material::library(vp.read(cx).doc()), &base);
+    add(vp, Some(&material_kinds::seed(kind)), &name, "render.mat.newTitle", cx);
 }
 
 /// RenderMaterials.vue addMaterial seeded from `id`, under its name and a copy mark.
@@ -150,7 +165,7 @@ fn remove_now(vp: &Entity<Viewport>, ids: Vec<String>, cx: &mut App) {
         material::remove(d, &ids);
         Ok(())
     };
-    if edit(vp, "render.mat.delete", removed, cx) {
+    if edit(vp, None, "render.mat.delete", removed, cx) {
         set_picks(Rows::default(), cx);
     }
 }
@@ -198,6 +213,7 @@ pub(super) fn unassign(vp: &Entity<Viewport>, ids: Vec<String>, cx: &mut App) {
     if !ids.is_empty() {
         edit(
             vp,
+            None,
             "render.mat.unassignPicked",
             move |d| {
                 material::unassign(d, &ids);
@@ -208,7 +224,7 @@ pub(super) fn unassign(vp: &Entity<Viewport>, ids: Vec<String>, cx: &mut App) {
     }
 }
 
-/// RenderMaterials.vue newMaterialMenu: a blank one, or one like the material picked.
+/// RenderMaterials.vue newMaterialMenu: a blank one, one like the material picked, or one of a kind of surface.
 pub(super) fn new_menu(
     vp: &Entity<Viewport>,
     from: Option<(String, String)>,
@@ -223,6 +239,11 @@ pub(super) fn new_menu(
         let label = tr!("render.mat.newFrom", name = name);
         rows.push(MenuRow::Item(MenuItem::call(label, move |_, cx| duplicate(&v, &id, cx))));
     }
+    rows.push(MenuRow::Separator);
+    rows.extend(material_kinds::KINDS.iter().map(|kind| {
+        let v = vp.clone();
+        MenuRow::Item(MenuItem::call(t_(&format!("render.kind.{}", kind.key)), move |_, cx| add_kind(&v, kind, cx)))
+    }));
     overlay::open_menu(window, cx, at, rows);
 }
 
@@ -258,6 +279,19 @@ pub(super) fn tile_menu(vp: &Entity<Viewport>, id: &str, at: Point<Pixels>, wind
     let none_worn = worn.is_empty();
     let off = MenuItem::call(tr!("render.mat.unassign", n = n), move |_, cx| unassign(&v, worn.clone(), cx));
     rows.push(MenuRow::Item(off.disabled(none_worn)));
+    rows.push(MenuRow::Submenu {
+        label: t_("render.mat.group.moveTo").into(),
+        rows: mat_groups::move_rows(vp, &ids, cx),
+    });
+    let (v, all) = (vp.clone(), ids.clone());
+    let out = MenuItem::call(t_("render.mat.export"), move |window, cx| {
+        let name = match all.as_slice() {
+            [id] => name_now(&v, id, cx).unwrap_or_default(),
+            _ => t_("render.mat.libraryLabel"),
+        };
+        export(&v, Some((all.clone(), name)), window, cx)
+    });
+    rows.push(MenuRow::Item(out));
     rows.push(MenuRow::Separator);
     let v = vp.clone();
     let del =
@@ -360,67 +394,81 @@ fn name_now(vp: &Entity<Viewport>, id: &str, cx: &App) -> Option<String> {
 fn rename(vp: &Entity<Viewport>, id: &str, typed: &str, cx: &mut App) {
     let (id, typed) = (id.to_string(), typed.trim().to_string());
     if !typed.is_empty() && name_now(vp, &id, cx).is_some_and(|now| now != typed) {
-        edit(vp, "render.mat.name", move |d| material::rename(d, &id, &typed), cx);
+        edit(vp, None, "render.mat.name", move |d| material::rename(d, &id, &typed), cx);
     }
 }
 
-/// `path` ending in the library suffix, which a save dialog may have left off.
+/// `path` ending in the material file suffix, which a save dialog may have left off.
 pub fn with_library_ext(path: PathBuf) -> PathBuf {
     let ext = material::LIBRARY_FILE_EXT;
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    if name.to_lowercase().ends_with(&format!(".{ext}")) {
+    let low = name.to_lowercase();
+    if low.ends_with(&format!(".{ext}")) {
         return path;
     }
-    let stem = name.strip_suffix(".json").or_else(|| name.strip_suffix(".JSON")).unwrap_or(&name);
-    path.with_file_name(format!("{stem}.{ext}"))
+    let old = [".fcmat.json", ".json"].into_iter().find(|old| low.ends_with(old)).map_or(0, str::len);
+    path.with_file_name(format!("{}.{ext}", &name[..name.len() - old]))
 }
 
-/// Writes beside `path` first and moves it over, so a failed write leaves the file that was there whole.
-fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
-    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let temp = path.with_file_name(format!(".{name}.tmp"));
-    std::fs::write(&temp, text).and_then(|_| std::fs::rename(&temp, path)).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temp);
-    })
+/// The name a material file is offered under, `name` without what a file name cannot hold.
+pub fn export_name(name: &str) -> String {
+    let safe = crate::files::safe_name(name);
+    let stem = if safe.is_empty() { "materials" } else { &safe };
+    format!("{stem}.{}", material::LIBRARY_FILE_EXT)
 }
 
-/// The name a library file is offered under, the document's own when it has a file, else `fallback`.
-pub fn export_name(doc_path: Option<&Path>, fallback: &str) -> String {
-    let stem = doc_path.and_then(Path::file_stem).map(|s| s.to_string_lossy().to_string());
-    format!("{}.{}", stem.unwrap_or_else(|| fallback.to_string()), material::LIBRARY_FILE_EXT)
+/// The materials `ids` of `library` and the ones they are mixed from, in its order.
+pub fn with_parts(library: &[Value], ids: &[String]) -> Vec<Value> {
+    let picked = |m: &&Value| material::id_of(m).is_some_and(|id| ids.iter().any(|x| x == id));
+    let mut out: Vec<Value> = library.iter().filter(picked).cloned().collect();
+    let parts: Vec<Value> = out.iter().flat_map(|m| blend::parts(m, library)).collect();
+    out.extend(parts);
+    library.iter().filter(|m| out.iter().any(|o| material::id_of(o) == material::id_of(m))).cloned().collect()
 }
 
-/// io/files.ts exportMaterialLibrary.
-pub(super) fn export(vp: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
+/// io/files.ts exportMaterialLibrary: the materials `only` names and what the file is called, or the whole library.
+pub(super) fn export(vp: &Entity<Viewport>, only: Option<(Vec<String>, String)>, window: &mut Window, cx: &mut App) {
     let Some(doc) = vp.read(cx).doc() else {
         return overlay::toast(cx, Toast::error(t_("files.openDocumentFirst")));
     };
-    let text = material::serialize_library(&material::library(Some(doc)));
+    let library = material::library(Some(doc));
+    let (rows, name) = match only {
+        Some((ids, name)) => (with_parts(&library, &ids), name),
+        None => {
+            let path = crate::files::current(cx).and_then(|f| f.read(cx).path().map(Path::to_path_buf));
+            let stem = path.as_deref().and_then(Path::file_stem).map(|s| s.to_string_lossy().to_string());
+            (library, stem.unwrap_or_else(|| t_("render.mat.libraryLabel")))
+        }
+    };
+    let text = material::serialize_library(&rows);
     let blobs = vp.read(cx).blob_dir().map(Path::to_path_buf);
-    let doc_path = crate::files::current(cx).and_then(|f| f.read(cx).path().map(Path::to_path_buf));
     let dialog = file_dialog(window)
         .set_title(t_("render.mat.exportTitle"))
-        .add_filter(t_("files.filter.materials"), &["json"])
-        .set_file_name(export_name(doc_path.as_deref(), &t_("render.mat.libraryLabel")));
-    cx.spawn(async move |cx| {
-        let Some(picked) = dialog.save_file().await else { return };
-        let path = with_library_ext(picked.path().to_path_buf());
-        let at = path.clone();
-        let written = cx
-            .background_spawn(async move {
-                let text = match blobs {
-                    Some(dir) => pictures::with_files(text, &dir),
-                    None => text,
-                };
-                write_whole(&at, &text)
-            })
-            .await;
-        if let Err(e) = written {
-            let why = tr!("files.writeFailed", path = path.display().to_string(), error = e.to_string());
-            let _ = cx.update(|cx| overlay::toast(cx, Toast::error(why)));
-        }
-    })
-    .detach();
+        .add_filter(t_("files.filter.materials"), &[material::LIBRARY_FILE_EXT])
+        .set_file_name(export_name(&name));
+    window
+        .spawn(cx, async move |cx| {
+            let Some(picked) = dialog.save_file().await else { return };
+            let path = with_library_ext(picked.path().to_path_buf());
+            if !may_replace(picked.path(), &path, cx).await {
+                return;
+            }
+            let at = path.clone();
+            let written = cx
+                .background_spawn(async move {
+                    let text = match blobs {
+                        Some(dir) => pictures::with_files(text, &dir),
+                        None => text,
+                    };
+                    write_whole(&at, &text)
+                })
+                .await;
+            if let Err(e) = written {
+                let why = tr!("files.writeFailed", path = path.display().to_string(), error = e.to_string());
+                let _ = cx.update(|_, cx| overlay::toast(cx, Toast::error(why)));
+            }
+        })
+        .detach();
 }
 
 /// The panel's words for why a library file read short.
@@ -430,6 +478,9 @@ pub fn problem_text(p: &Problem) -> String {
         Problem::NoList => tr!("render.mat.import.problem.noList", shape = "{\"materials\": [...]}"),
         Problem::Skipped { dropped, total } => {
             tr!("render.mat.import.problem.skipped", dropped = *dropped, total = *total)
+        }
+        Problem::TooMany { total } => {
+            tr!("render.mat.import.problem.tooMany", total = *total, limit = material::MAX_IMPORT)
         }
     }
 }
@@ -448,55 +499,98 @@ pub fn import_said(added: usize, updated: usize, problem: Option<&Problem>) -> (
     (said, false)
 }
 
-/// io/files.ts importMaterialLibrary: merged by id into the document's library as one undo step.
+/// io/files.ts importMaterialLibrary.
 pub(super) fn import(vp: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     if vp.read(cx).doc().is_none() {
         return overlay::toast(cx, Toast::error(t_("files.openDocumentFirst")));
     }
-    let dialog =
-        file_dialog(window).set_title(t_("render.mat.importTitle")).add_filter(t_("files.filter.materials"), &["json"]);
+    let dialog = file_dialog(window)
+        .set_title(t_("render.mat.importTitle"))
+        // The last is what the files were called before.
+        .add_filter(t_("files.filter.materials"), &[material::LIBRARY_FILE_EXT, "json"]);
+    let (vp, opened) = (vp.clone(), vp.read(cx).opened());
+    cx.spawn(async move |cx| {
+        let Some(picked) = dialog.pick_file().await else { return };
+        let path = picked.path().to_path_buf();
+        let read = cx.update(|cx| (vp.read(cx).opened() == opened).then(|| import_file(&vp, path, cx)));
+        if let Some(task) = read {
+            task.await;
+        }
+    })
+    .detach();
+}
+
+/// Room for a library with a few dozen pictures in it.
+const MAX_FILE: u64 = 256 << 20;
+
+enum Read {
+    TooBig,
+    Rows(Vec<Value>, Option<Problem>),
+}
+
+fn read_file(path: &Path, blobs: Option<&Path>, library: &[Value]) -> std::io::Result<Read> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?.take(MAX_FILE + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_FILE {
+        return Ok(Read::TooBig);
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let (rows, problem) = material::parse_library(&text, library);
+    if let Some(dir) = blobs.filter(|_| !rows.is_empty()) {
+        pictures::take_files(&text, dir);
+    }
+    Ok(Read::Rows(rows, problem))
+}
+
+/// Merges the file's materials into the document's library as one undo step.
+pub(in crate::shell) fn import_file(vp: &Entity<Viewport>, path: PathBuf, cx: &mut App) -> Task<()> {
     let vp = vp.clone();
     let opened = vp.read(cx).opened();
     let blobs = vp.read(cx).blob_dir().map(Path::to_path_buf);
+    let library = material::library(vp.read(cx).doc());
     cx.spawn(async move |cx| {
-        let Some(picked) = dialog.pick_file().await else { return };
-        let path: PathBuf = picked.path().to_path_buf();
         let at = path.clone();
-        let read = cx
-            .background_spawn(async move {
-                let text = String::from_utf8_lossy(&std::fs::read(&at)?).into_owned();
-                if let Some(dir) = blobs {
-                    pictures::take_files(&text, &dir);
-                }
-                std::io::Result::Ok(text)
-            })
-            .await;
-        let _ = cx.update(|cx| {
+        let read = cx.background_spawn(async move { read_file(&at, blobs.as_deref(), &library) }).await;
+        cx.update(|cx| {
             if vp.read(cx).opened() != opened {
                 return;
             }
-            let text = match read {
-                Ok(text) => text,
+            let (rows, problem) = match read {
+                Ok(Read::Rows(rows, problem)) => (rows, problem),
+                Ok(Read::TooBig) => {
+                    let why = tr!("render.mat.import.tooBig", limit = MAX_FILE >> 20);
+                    return overlay::toast(cx, Toast::error(why));
+                }
                 Err(e) => {
                     let why = tr!("files.readFailed", path = path.display().to_string(), error = e.to_string());
                     return overlay::toast(cx, Toast::error(why));
                 }
             };
-            let library = material::library(vp.read(cx).doc());
-            let (materials, problem) = material::parse_library(&text, &library);
-            let (added, updated) = material::import_counts(&library, &materials);
-            let merge = move |d: &mut Doc| {
-                material::import(d, &materials);
-                Ok(())
-            };
-            if added + updated > 0 {
-                if let Err(why) = try_edit(&vp, "render.mat.import", merge, cx) {
-                    return overlay::toast(cx, Toast::error(why));
-                }
-            }
-            let (said, failed) = import_said(added, updated, problem.as_ref());
-            overlay::toast(cx, if failed { Toast::error(said) } else { Toast::info(said) });
-        });
+            take(&vp, &rows, problem, cx);
+        })
     })
-    .detach();
+}
+
+fn take(vp: &Entity<Viewport>, rows: &[Value], problem: Option<Problem>, cx: &mut App) {
+    let (materials, updated) = material::placed(&material::library(vp.read(cx).doc()), rows);
+    let added = materials.len() - updated;
+    if added + updated > 0 {
+        let ids: Vec<String> = materials.iter().filter_map(material::id_of).map(str::to_string).collect();
+        let first = materials.first().map(|m| material_groups::group_of(m).map(str::to_string));
+        let merge = move |d: &mut Doc| {
+            material::import(d, &materials);
+            Ok(())
+        };
+        if let Err(why) = try_edit(vp, None, "render.mat.import", merge, cx) {
+            return overlay::toast(cx, Toast::error(why));
+        }
+        // What came in is picked, so it is seen among the ones there were.
+        if let Some(group) = first {
+            mat_groups::reveal(vp, group.as_deref(), ids.first().map(String::as_str), cx);
+        }
+        set_picks(Rows { anchor: ids.first().cloned(), keys: ids }, cx);
+    }
+    let (said, failed) = import_said(added, updated, problem.as_ref());
+    overlay::toast(cx, if failed { Toast::error(said) } else { Toast::info(said) });
 }

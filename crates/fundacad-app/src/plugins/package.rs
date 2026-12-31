@@ -3,7 +3,7 @@
 
 #[cfg(test)]
 #[path = "package_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -19,7 +19,7 @@ use crate::i18n::{t, tr};
 pub const EXT: &str = "fplugin";
 pub const FORMAT: u64 = 1;
 /// The host API this build offers, `major.minor`. A package built against another major or a newer minor is refused.
-pub const HOST_API: (u64, u64) = (1, 5);
+pub const HOST_API: (u64, u64) = (1, 7);
 const MAX_FILE: u64 = 64 << 20;
 const MAX_UNPACKED: u64 = 256 << 20;
 const MAX_ENTRIES: usize = 4096;
@@ -60,6 +60,8 @@ pub struct Candidate {
     pub size: u64,
     /// The version installed now, when this replaces it.
     pub replaces: Option<String>,
+    /// The package's own icon, shown before it is agreed to.
+    pub mark: Option<String>,
 }
 
 fn hex(b: &[u8]) -> String {
@@ -332,6 +334,10 @@ pub fn inspect(file: &Path, root: &Path, natives: &[String]) -> Result<Candidate
         return Err(e);
     }
     Ok(Candidate {
+        mark: super::icons::Own::read(&staging).icon("icon").or_else(|| {
+            let vouched = matches!(trust, Trust::Official | Trust::Known { .. });
+            vouched.then(|| super::icons::bundled(&manifest.id)).flatten().map(str::to_owned)
+        }),
         replaces,
         manifest,
         root: root.to_owned(),

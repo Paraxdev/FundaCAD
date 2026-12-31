@@ -116,6 +116,26 @@ fn dead_previews_still_serve_disk_hits_but_never_render() {
 }
 
 #[test]
+fn three_too_slow_previews_in_a_row_are_enough() {
+    let mut q = Queue::default();
+    assert!(!q.too_slow("a"));
+    assert!(!q.too_slow("b"));
+    q.done("a disk hit in between");
+    assert!(q.too_slow("c"));
+}
+
+#[test]
+fn a_finished_preview_starts_the_count_of_slow_ones_again() {
+    let mut q = Queue::default();
+    q.too_slow("a");
+    q.too_slow("b");
+    q.rendered("c");
+    assert!(!q.too_slow("d"));
+    assert!(!q.too_slow("e"));
+    assert!(q.too_slow("f"));
+}
+
+#[test]
 fn a_slice_of_exactly_the_budget_sleeps_three_times_as_long() {
     assert_eq!(SLICE, Duration::from_millis(4));
     assert_eq!(pace(SLICE), Duration::from_millis(12));

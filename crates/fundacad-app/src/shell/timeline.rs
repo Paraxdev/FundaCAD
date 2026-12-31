@@ -6,11 +6,13 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use fundacad_client::Doc;
+use fundacad_core::step_uses::maker;
 use gpui::*;
 use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::Shell;
 use crate::i18n::{t, tr};
+use crate::inspector::{condition, parse_condition, set_condition};
 use crate::selection::Pick;
 use crate::timeline::rows::Rows;
 use crate::timeline::{self as steps, deps, labels, ops};
@@ -20,10 +22,13 @@ const RELATED_KEY: &str = "history.related";
 #[derive(Default)]
 pub(super) struct Timeline {
     pub rows: Rows,
+    pub tools: super::history_tools::Tools,
     pub menu: Option<Menu>,
     pub field: Option<RowField>,
     /// The related filter is on unless turned off, as in FundaCAD 1. It filters only while the viewport has a pick.
     pub related_off: bool,
+    /// An explicit jump may show one unrelated step while that step and the original selection are still picked.
+    jump: Option<(String, Vec<String>)>,
     /// Which failed step the error chip picks next.
     pub err_cycle: usize,
     pub list: ScrollHandle,
@@ -52,7 +57,46 @@ impl Timeline {
         Self { related_off: !crate::settings::read(RELATED_KEY).unwrap_or(true), ..Self::default() }
     }
 
+    fn show_step(&mut self, id: String, seeds: Vec<String>) {
+        self.rows = Rows { keys: vec![id.clone()], anchor: Some(id.clone()) };
+        self.jump = (!self.related_off && !seeds.is_empty()).then(|| (id.clone(), seeds));
+        if self.tools.picks().is_some() || !self.tools.query().is_empty() {
+            let layout = steps::groups::layout(&self.doc, None, self.tools.query(), &self.tools.folded, false);
+            if self.tools.picks().is_some() || !layout.shown.contains(&id) {
+                self.tools.close();
+            }
+        }
+        if !self.tools.folded.is_empty() {
+            let layout = steps::groups::layout(&self.doc, None, "", &self.tools.folded, false);
+            for header in layout.headers.values().filter(|h| h.members.contains(&id)) {
+                self.tools.folded.remove(&header.members[0]);
+            }
+        }
+        self.reveal.set(Some(id));
+    }
+
+    fn extra_step(&self, seeds: &[String]) -> Option<&str> {
+        let (id, original) = self.jump.as_ref()?;
+        (original == seeds && self.rows.sole() == Some(id.as_str())).then_some(id.as_str())
+    }
+
+    /// The drawn list and keyboard or menu actions share this filter. Keep the Related count and preference intact.
+    pub(super) fn layout(&self, seeds: &[String], related: Option<&[String]>) -> steps::groups::Layout {
+        let filter = related.filter(|_| !self.related_off);
+        let mut expanded;
+        let filter = match (filter, self.extra_step(seeds)) {
+            (Some(near), Some(id)) if !near.iter().any(|key| key == id) => {
+                expanded = near.to_vec();
+                expanded.push(id.to_owned());
+                Some(expanded.as_slice())
+            }
+            _ => filter,
+        };
+        steps::groups::layout(&self.doc, filter, self.tools.query(), &self.tools.folded, self.tools.picks().is_some())
+    }
+
     pub fn toggle_related(&mut self) {
+        self.jump = None;
         self.related_off = !self.related_off;
         crate::settings::write(RELATED_KEY, &!self.related_off);
     }
@@ -90,6 +134,7 @@ pub(super) struct Menu {
 pub(super) enum FieldKind {
     Rename,
     Note,
+    Condition,
 }
 
 pub(super) struct RowField {
@@ -101,10 +146,13 @@ pub(super) struct RowField {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Act {
+    Repick,
     Edit,
     Rename,
     ResetName,
     Suppress(bool),
+    Condition,
+    RemoveCondition,
     RollBefore,
     RollHere,
     Note,
@@ -133,8 +181,9 @@ fn off(label: &str) -> Entry {
 }
 
 /// The right click menu over `targets`, as openMenu and openMultiMenu in TimelineBar.vue. `edits` says
-/// whether a plugin's step type can be edited. Repick is still to come.
-pub(super) fn menu(doc: &Doc, targets: &[String], edits: impl Fn(&str) -> bool) -> Vec<Entry> {
+/// whether a plugin's step type can be edited, `lost` that the last build could not place a face of the step, or an
+/// edge when true.
+pub(super) fn menu(doc: &Doc, targets: &[String], edits: impl Fn(&str) -> bool, lost: Option<bool>) -> Vec<Entry> {
     let suppressed = |id: &String| {
         doc.get("suppressed").and_then(|s| s.as_array()).is_some_and(|s| s.iter().any(|v| v.as_str() == Some(id)))
     };
@@ -146,6 +195,9 @@ pub(super) fn menu(doc: &Doc, targets: &[String], edits: impl Fn(&str) -> bool) 
             let named = step.and_then(labels::own_name);
             let note = ops::note(doc, id);
             let mut out = Vec::new();
+            if let Some(edge) = lost {
+                out.push(item(Act::Repick, t(if edge { "history.menu.repickEdge" } else { "history.menu.repick" })));
+            }
             let editable = |f: &crate::timeline::Feature| {
                 crate::document::built_in(f).is_some() || f.get("type").and_then(|t| t.as_str()).is_some_and(&edits)
             };
@@ -163,6 +215,13 @@ pub(super) fn menu(doc: &Doc, targets: &[String], edits: impl Fn(&str) -> bool) 
             }
             let on = suppressed(id);
             out.push(item(Act::Suppress(!on), t(if on { "history.menu.unsuppress" } else { "history.menu.suppress" })));
+            // A sketch builds nothing to switch off, so it is not offered one.
+            if step.is_some_and(|f| f.contains_key(ops::CONDITION)) {
+                out.push(item(Act::Condition, t("history.menu.editCondition")));
+                out.push(item(Act::RemoveCondition, t("history.menu.removeCondition")));
+            } else if step.is_some_and(|f| f.get("type").and_then(|t| t.as_str()) != Some("sketch")) {
+                out.push(item(Act::Condition, t("history.menu.addCondition")));
+            }
             out.push(item(Act::RollBefore, t("history.menu.rollBefore")));
             out.push(item(Act::RollHere, t("history.menu.rollHere")));
             out.push(item(Act::Note, t(if note.is_some() { "history.menu.editNote" } else { "history.menu.addNote" })));
@@ -307,7 +366,7 @@ pub(super) fn seeds<'b>(
     let mut makers: HashMap<&str, Vec<usize>> = HashMap::new();
     if wants_bodies {
         for (key, body) in doc.get("bodyIds").and_then(|m| m.as_object()).into_iter().flatten() {
-            let (Some(body), Some((f, _))) = (body.as_str(), key.rsplit_once(':')) else { continue };
+            let (Some(body), Some(f)) = (body.as_str(), maker(key)) else { continue };
             if let Some(&i) = at.get(f) {
                 makers.entry(body).or_default().push(i);
             }
@@ -358,6 +417,7 @@ pub(super) fn field_text(doc: &Doc, kind: FieldKind, id: &str) -> String {
             .find(|f| steps::id_of(f) == id)
             .map_or_else(|| id.to_owned(), labels::row_name),
         FieldKind::Note => ops::note(doc, id).unwrap_or_default(),
+        FieldKind::Condition => condition(doc, id).unwrap_or_default(),
     }
 }
 
@@ -409,9 +469,17 @@ impl Shell {
         near
     }
 
-    /// The rows drawn, as `shown` does.
+    /// The rows available for selection, including any search or collapsed folders.
     pub(super) fn shown_rows(&self, seeds: &[String]) -> Vec<String> {
-        shown_from(&self.timeline.doc, self.related_rows(seeds), self.timeline.related_off)
+        let related = self.related_rows(seeds);
+        if self.timeline.tools.query().is_empty()
+            && self.timeline.tools.folded.is_empty()
+            && self.timeline.extra_step(seeds).is_none()
+        {
+            return shown_from(&self.timeline.doc, related, self.timeline.related_off);
+        }
+        let layout = self.timeline.layout(seeds, related.as_deref());
+        steps::ids(&self.timeline.doc).into_iter().filter(|id| layout.shown.contains(id)).collect()
     }
 
     /// `ids` without the steps the related filter hides, which no key or menu may change unseen.
@@ -425,6 +493,9 @@ impl Shell {
 
     /// The picked steps History draws.
     pub(super) fn picked_steps(&self, cx: &App) -> Vec<String> {
+        if self.timeline.tools.picks().is_some() {
+            return Vec::new();
+        }
         self.only_drawn(self.timeline.rows.keys.clone(), cx)
     }
 
@@ -439,6 +510,7 @@ impl Shell {
         }
         self.timeline.doc = Rc::new(doc.clone());
         self.timeline.rows.keep(&have);
+        self.timeline.tools.sync(&have);
         if self.timeline.menu.as_ref().is_some_and(|m| m.targets.iter().any(|id| !have.contains(id))) {
             self.timeline.menu = None;
         }
@@ -505,7 +577,7 @@ impl Shell {
 
     /// A left press on the History card: the second click of a pair opens the row the first one landed on.
     pub(super) fn history_press(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if ev.button != MouseButton::Left {
+        if ev.button != MouseButton::Left || self.timeline.tools.picks().is_some() {
             return;
         }
         let Some(id) = self.timeline.clicks.down(ev.click_count) else { return };
@@ -542,20 +614,30 @@ impl Shell {
             None => editing,
         };
         if let Some(id) = open {
-            self.pick_opened(id);
+            self.pick_opened(id, cx);
         }
         cx.notify();
     }
 
     /// Picks the History row of the step an edit opened. Esc puts back what its fields held through that row.
-    pub(super) fn pick_opened(&mut self, id: String) {
-        self.timeline.rows = Rows { keys: vec![id.clone()], anchor: Some(id.clone()) };
-        self.timeline.reveal.set(Some(id));
+    pub(super) fn pick_opened(&mut self, id: String, cx: &App) {
+        let seeds = self.selection_seeds(cx).all();
+        self.timeline.show_step(id, seeds);
     }
 
     pub(super) fn click_row(&mut self, id: &str, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = ev.modifiers();
         let (toggle, range) = (m.control || m.platform, m.shift);
+        if self.timeline.tools.picks().is_some() {
+            let order = self.shown_rows(&self.selection_seeds(cx).all());
+            self.timeline.tools.pick(&order, id, range);
+            cx.notify();
+            return;
+        }
+        let step = self.viewport.read(cx).step_pick(id);
+        if self.sketch_takes(step.as_ref(), ev.click_count(), cx) {
+            return cx.notify();
+        }
         let editing = self.viewport.read(cx).editing_step().map(str::to_owned);
         match self.timeline.clicks.up(ev.click_count(), toggle || range, id, editing.as_deref()) {
             RowClick::Ignore => return,
@@ -570,6 +652,9 @@ impl Shell {
                 let order = self.shown_rows(&self.selection_seeds(cx).all());
                 let order = if self.source.is_some() { order } else { self.row_ids() };
                 self.timeline.rows = pick(&self.timeline.rows, &order, id, toggle, range);
+                if self.timeline.jump.as_ref().is_some_and(|(key, _)| self.timeline.rows.sole() != Some(key.as_str())) {
+                    self.timeline.jump = None;
+                }
                 // Delete takes a selected light before the rows, so the light must be the later pick of the two.
                 self.viewport.update(cx, |v, cx| {
                     if v.selected_light().is_some() {
@@ -669,12 +754,23 @@ impl Shell {
         let Some(first) = targets.first().cloned() else { return };
         let at = steps::ids(&doc).iter().position(|id| *id == first).unwrap_or(0);
         match act {
+            Act::Repick => {
+                if self.end_edit_for(&targets, cx) {
+                    window.focus(&self.focus, cx);
+                    self.viewport.update(cx, |v, cx| v.repick(&first, cx));
+                }
+            }
+            Act::RemoveCondition => {
+                let id = first.clone();
+                self.timeline_edit_touching(&targets, None, move |d| set_condition(d, &id, None), cx);
+            }
             Act::Edit => {
                 window.focus(&self.focus, cx);
                 self.canvas_open(&first, window, cx);
             }
             Act::Rename => self.open_field(first, FieldKind::Rename, window, cx),
             Act::Note => self.open_field(first, FieldKind::Note, window, cx),
+            Act::Condition => self.open_field(first, FieldKind::Condition, window, cx),
             Act::ResetName => {
                 self.timeline_edit(None, move |d| ops::rename(d, &first, ""), cx);
             }
@@ -687,7 +783,7 @@ impl Shell {
             }
             Act::RollBefore => self.roll_to(at, cx),
             Act::RollHere => self.roll_to(at + 1, cx),
-            Act::Delete => self.delete_rows(targets, cx),
+            Act::Delete => self.ask_delete_rows(targets, window, cx),
         }
         cx.notify();
     }
@@ -716,7 +812,7 @@ impl Shell {
         );
     }
 
-    /// Deletes the steps as one undo step. Never refused, as in FundaCAD 1: the status names what used them instead.
+    /// Deletes the steps as one undo step, the status naming what used them.
     pub(super) fn delete_rows(&mut self, targets: Vec<String>, cx: &mut Context<Self>) {
         if !self.end_edit_for(&targets, cx) {
             return;
@@ -753,7 +849,11 @@ impl Shell {
 
     fn open_field(&mut self, id: String, kind: FieldKind, window: &mut Window, cx: &mut Context<Self>) {
         let text = field_text(&self.timeline.doc, kind, &id);
-        let placeholder = t(if kind == FieldKind::Note { "history.field.note" } else { "history.field.name" });
+        let placeholder = t(match kind {
+            FieldKind::Rename => "history.field.name",
+            FieldKind::Note => "history.field.note",
+            FieldKind::Condition => "history.field.condition",
+        });
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(text));
         let events = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| match event {
             InputEvent::PressEnter { .. } | InputEvent::Blur => this.close_field(true, window, cx),
@@ -779,6 +879,16 @@ impl Shell {
             let done = match field.kind {
                 FieldKind::Rename => self.timeline_edit(None, move |d| ops::rename(d, &id, &text), cx),
                 FieldKind::Note => self.timeline_edit(None, move |d| ops::set_note(d, &id, &text), cx),
+                FieldKind::Condition => match parse_condition(&text) {
+                    Ok(edit) => {
+                        let touched = [id.clone()];
+                        self.timeline_edit_touching(&touched, None, move |d| set_condition(d, &id, edit.as_ref()), cx)
+                    }
+                    Err(why) => {
+                        self.viewport.update(cx, |v, cx| v.say(why, cx));
+                        false
+                    }
+                },
             };
             // Refused, as while the running edit stays: the field keeps what was typed for another try.
             if !done {
@@ -804,7 +914,7 @@ impl Shell {
             return;
         }
         let ours = self.focus.is_focused(window) || super::regions::on(super::regions::Region::History, window, cx);
-        if !ours || self.source.is_none() || self.view_ctl.history_hidden {
+        if !ours || self.source.is_none() || !self.view_ctl.history_shown() {
             return;
         }
         // The sketch palette takes History's place.
@@ -821,6 +931,9 @@ impl Shell {
 #[cfg(test)]
 #[path = "history_click_tests.rs"]
 mod click_tests;
+#[cfg(test)]
+#[path = "sketch_row_tests.rs"]
+mod sketch_row_tests;
 #[cfg(test)]
 #[path = "timeline_state_tests.rs"]
 mod tests;

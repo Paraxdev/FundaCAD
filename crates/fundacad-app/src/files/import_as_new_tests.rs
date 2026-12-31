@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 use super::Files;
 use crate::overlay;
-use crate::shell::test_app::{open, wait};
+use crate::shell::test_app::{open, open_shell_on, wait};
 use crate::viewport::Viewport;
 
 const STL: &str = "solid t
@@ -169,4 +169,22 @@ fn a_mesh_or_cad_file_on_the_command_line_is_imported(app: &mut TestAppContext) 
     let said = cx.update(|_, cx| overlay::notice(cx).map(|n| n.0).or_else(|| overlay::toasts(cx).first().cloned()));
     assert!(said.as_ref().is_some_and(|s| s.starts_with("Couldn't import Part.STEP")), "{said:?}");
     assert_eq!(shown(&files, &v, cx), (json!({}), vec![], None, false));
+}
+
+#[gpui::test]
+fn several_files_on_the_command_line_open_the_document_and_import_the_rest(app: &mut TestAppContext) {
+    let mesh = file("start-many", "Lid.STL", STL);
+    let doc = json!({ "version": 10, "parameters": { "w": 17.5 }, "features": [] }).to_string();
+    let doc = file("start-many", "Plate.funda", &doc);
+    let Some((files, v, _, cx)) = open_shell_on(app, vec![mesh, doc.clone()]) else { return };
+    wait("the import", cx, |cx| v.read(cx).doc().is_some_and(|d| !d["features"].as_array().unwrap().is_empty()));
+    let (parameters, features, _, _) = shown(&files, &v, cx);
+    assert_eq!((parameters, features), (json!({ "w": 17.5 }), vec![json!("import")]));
+    cx.update(|_, cx| assert_eq!(files.read(cx).path(), Some(doc.as_path())));
+}
+
+#[test]
+fn a_launch_reads_every_file_it_was_given_and_no_switch() {
+    let args = ["fc2", "--safe-mode", "D:/a.funda", "D:/b c.step"].map(std::ffi::OsString::from).to_vec();
+    assert_eq!(super::startup_paths(args), [PathBuf::from("D:/a.funda"), PathBuf::from("D:/b c.step")]);
 }

@@ -1,8 +1,12 @@
 // Modified by FundaCAD: Window::paint_external_texture paints a texture the app renders itself.
 // Modified by FundaCAD: box shadows are clipped to outside the casting element, as in CSS.
 // Modified by FundaCAD: Window::set_ui_zoom scales the whole UI, as a browser's page zoom.
+// Modified by FundaCAD: Window::with_area_zoom scales one part of the UI, see `zoomed`.
+// Modified by FundaCAD: Window::set_press_reach lets small controls take a press beside them.
+// Modified by FundaCAD: Window::reveal_focus scrolls the focused field into view.
 // Modified by FundaCAD: keystroke interceptors are told when the key repeats.
 // Modified by FundaCAD: Window::paint_shaped_quad and the shadow painters take a CornerShape.
+// Modified by FundaCAD: a pointer that leaves the window hovers nothing in the next frame.
 // Modified by FundaCAD: Window::with_element_opacity and element_opacity are public, so an external texture can fade
 // and a glass surface can report how faded it is.
 #[cfg(feature = "profiler")]
@@ -860,6 +864,8 @@ pub struct Hitbox {
     pub content_mask: ContentMask<Pixels>,
     /// Flags that specify hitbox behavior.
     pub behavior: HitboxBehavior,
+    /// A control that acts on a press, which `Window::set_press_reach` enlarges.
+    pub press_target: bool,
 }
 
 impl Hitbox {
@@ -884,9 +890,11 @@ impl Hitbox {
     }
 
     /// Checks whether this hitbox would be hovered at `position`, regardless of the current input
-    /// modality or mouse position.
+    /// modality or mouse position. The position counts in the pixels of the present area.
     pub fn is_hovered_at(&self, position: Point<Pixels>, window: &Window) -> bool {
-        let hit_test = window.rendered_frame.hit_test(position);
+        let hit_test = window
+            .rendered_frame
+            .hit_test(window.from_area_at(position));
         hit_test
             .ids
             .iter()
@@ -976,7 +984,7 @@ impl TooltipId {
             .as_ref()
             .is_some_and(|tooltip_bounds| {
                 tooltip_bounds.id == *self
-                    && tooltip_bounds.bounds.contains(&window.mouse_position())
+                    && tooltip_bounds.bounds.contains(&window.mouse_position().map(|v| v * window.area_zoom))
             })
     }
 }
@@ -1050,6 +1058,7 @@ pub(crate) struct DeferredDraw {
     rem_size: Pixels,
     element: Option<AnyElement>,
     absolute_offset: Point<Pixels>,
+    area_zoom: f32,
     prepaint_range: Range<PrepaintStateIndex>,
     paint_range: Range<PaintIndex>,
     /// The entities the deferred element accessed while it was last drawn, in
@@ -1185,6 +1194,54 @@ impl Frame {
             .into_inner()
     }
 
+    /// Where a press at `position` lands when every control reaches at least `reach` by `reach`: on the nearest one,
+    /// a control inside another before the outer one. None when it lands where it is.
+    fn press_spot(&self, position: Point<Pixels>, reach: Pixels) -> Option<Point<Pixels>> {
+        let near: Vec<_> = self
+            .hitboxes
+            .iter()
+            .filter(|h| h.press_target)
+            .filter_map(|h| {
+                let seen = h.bounds.intersect(&h.content_mask.bounds);
+                if seen.size.width <= px(0.) || seen.size.height <= px(0.) {
+                    return None;
+                }
+                let grow = |side: Pixels| ((reach - side) / 2.).max(px(0.));
+                let (x, y) = (grow(seen.size.width), grow(seen.size.height));
+                let taken = Bounds::from_corners(
+                    seen.origin - point(x, y),
+                    seen.bottom_right() + point(x, y),
+                );
+                if !taken.contains(&position) {
+                    return None;
+                }
+                let inner = |v: Pixels, from: Pixels, to: Pixels| {
+                    if v < from { from } else { v.min((to - px(0.5)).max(from)) }
+                };
+                let spot = point(
+                    inner(position.x, seen.left(), seen.right()),
+                    inner(position.y, seen.top(), seen.bottom()),
+                );
+                let hit = self.hit_test(spot);
+                hit.ids[..hit.hover_hitbox_count]
+                    .contains(&h.id)
+                    .then_some((seen, spot))
+            })
+            .collect();
+        let holds = |outer: &Bounds<Pixels>, inner: &Bounds<Pixels>| {
+            outer.size != inner.size
+                && outer.contains(&inner.origin)
+                && inner.right() <= outer.right()
+                && inner.bottom() <= outer.bottom()
+        };
+        let away = |spot: &Point<Pixels>| (*spot - position).magnitude();
+        let (_, spot) = near
+            .iter()
+            .filter(|(seen, _)| !near.iter().any(|(other, _)| holds(seen, other)))
+            .min_by(|(_, a), (_, b)| away(a).total_cmp(&away(b)))?;
+        (*spot != position).then_some(*spot)
+    }
+
     pub(crate) fn hit_test(&self, position: Point<Pixels>) -> HitTest {
         let mut set_hover_hitbox_count = false;
         let mut hit_test = HitTest::default();
@@ -1290,6 +1347,13 @@ pub struct Window {
     capslock: Capslock,
     scale_factor: f32,
     ui_zoom: f32,
+    area_zoom: f32,
+    press_reach: Pixels,
+    /// Where the button went down and where that press landed instead.
+    pressed_beside: Option<(Point<Pixels>, Point<Pixels>)>,
+    /// The frames left that scroll the focused field into view, and where this frame drew it.
+    revealing: u8,
+    focus_drawn: Option<Bounds<Pixels>>,
     pub(crate) bounds_observers: SingleSubscriberSet<AnyObserver>,
     appearance: WindowAppearance,
     pub(crate) appearance_observers: SingleSubscriberSet<AnyObserver>,
@@ -1351,6 +1415,9 @@ pub(crate) struct InputRateTracker {
     sustain_until: Instant,
     sustain_duration: Duration,
 }
+
+/// Where the mouse position is while no pointer is over the window.
+const OUTSIDE: Point<Pixels> = Point { x: px(-1e4), y: px(-1e4) };
 
 const FRAME_INTERVAL_TOLERANCE: Duration = Duration::from_millis(1);
 
@@ -2482,6 +2549,11 @@ impl Window {
             capslock,
             scale_factor,
             ui_zoom: 1.,
+            area_zoom: 1.,
+            press_reach: px(0.),
+            pressed_beside: None,
+            revealing: 0,
+            focus_drawn: None,
             bounds_observers: SingleSubscriberSet::new(),
             appearance,
             appearance_observers: SingleSubscriberSet::new(),
@@ -3363,6 +3435,9 @@ impl Window {
     /// Call from a user gesture on platforms that require one. The platform may
     /// decline the request; this does not change focus or the layout viewport.
     pub fn request_virtual_keyboard(&self) {
+        if crate::virtual_keyboard_held() {
+            return;
+        }
         self.platform_window.show_soft_keyboard();
     }
 
@@ -3523,16 +3598,164 @@ impl Window {
         self.bounds_changed(cx);
     }
 
+    /// The least width and height in which a control takes a press, also where it is drawn smaller. Between two
+    /// controls the nearer one takes it. 0, the default, is off.
+    pub fn set_press_reach(&mut self, reach: Pixels) {
+        self.press_reach = reach;
+    }
+
+    /// See [`Window::set_press_reach`].
+    pub fn press_reach(&self) -> Pixels {
+        self.press_reach
+    }
+
+    /// Where a press at `position` lands with the present reach.
+    pub fn press_lands(&self, position: Point<Pixels>) -> Point<Pixels> {
+        if self.press_reach <= px(0.) {
+            return position;
+        }
+        self.rendered_frame.press_spot(position, self.press_reach).unwrap_or(position)
+    }
+
+    /// The controls a press can reach, each with what cuts it off, for tests.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn press_targets(&self) -> Vec<(Bounds<Pixels>, Bounds<Pixels>)> {
+        let targets = self.rendered_frame.hitboxes.iter().filter(|h| h.press_target);
+        let reached = targets.filter(|h| {
+            let seen = h.bounds.intersect(&h.content_mask.bounds);
+            let hit = self.rendered_frame.hit_test(seen.center());
+            seen.size.width > px(0.)
+                && seen.size.height > px(0.)
+                && hit.ids[..hit.hover_hitbox_count].contains(&h.id)
+        });
+        reached.map(|h| (h.bounds, h.content_mask.bounds)).collect()
+    }
+
+    /// Scrolls the containers around the focused field until it shows, over the next few frames as they settle.
+    pub fn reveal_focus(&mut self) {
+        self.revealing = 4;
+        self.on_next_frame(|window, _| window.refresh());
+    }
+
+    pub(crate) fn focus_drawn_at(&mut self, bounds: Bounds<Pixels>) {
+        if self.revealing > 0 {
+            self.focus_drawn = Some(self.from_area(bounds));
+        }
+    }
+
+    /// How far a container at `container` must scroll for the focused field in it to show.
+    pub(crate) fn reveal_delta(&mut self, container: Bounds<Pixels>) -> Option<Pixels> {
+        let container = self.from_area(container);
+        let field = self.focus_drawn.filter(|_| self.revealing > 0)?;
+        if field.size.height > container.size.height {
+            return None;
+        }
+        let room = ((container.size.height - field.size.height) / 2.).min(px(8.));
+        let delta = if field.top() < container.top() {
+            container.top() + room - field.top()
+        } else if field.bottom() > container.bottom() {
+            container.bottom() - room - field.bottom()
+        } else {
+            return None;
+        };
+        self.focus_drawn = Some(field + point(px(0.), delta));
+        Some(delta / self.area_zoom)
+    }
+
+    fn revealed_frame(&mut self) {
+        self.focus_drawn = None;
+        if self.revealing > 0 {
+            self.revealing -= 1;
+            self.on_next_frame(|window, _| window.refresh());
+        }
+    }
+
+    /// The release of a press that did not become a drag lands where the press did.
+    fn landed(&mut self, event: PlatformInput) -> PlatformInput {
+        match event {
+            PlatformInput::MouseDown(mut e) if e.button == MouseButton::Left => {
+                let at = e.position;
+                e.position = self.press_lands(at);
+                self.pressed_beside = (e.position != at).then_some((at, e.position));
+                PlatformInput::MouseDown(e)
+            }
+            PlatformInput::MouseUp(mut e) if e.button == MouseButton::Left => {
+                if let Some((at, spot)) = self.pressed_beside.take() {
+                    if (e.position - at).magnitude() < 10. {
+                        e.position = spot;
+                    }
+                }
+                PlatformInput::MouseUp(e)
+            }
+            event => event,
+        }
+    }
+
     /// The zoom `set_ui_zoom` set, 1 by default.
     pub fn ui_zoom(&self) -> f32 {
         self.ui_zoom
+    }
+
+    /// How much larger than the window's the pixels are in which the present element draws or gets its input, 1 outside
+    /// every [`zoomed`](crate::zoomed) element.
+    pub fn area_zoom(&self) -> f32 {
+        self.area_zoom
+    }
+
+    /// Bounds in the window's pixels, from those of the present area.
+    pub fn from_area(&self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+        let zoom = self.area_zoom;
+        if zoom == 1. { bounds } else { Bounds::new(bounds.origin.map(|v| v * zoom), bounds.size.map(|v| v * zoom)) }
+    }
+
+    /// A point in the window's pixels, from one in those of the present area.
+    pub fn from_area_at(&self, at: Point<Pixels>) -> Point<Pixels> {
+        at.map(|v| v * self.area_zoom)
+    }
+
+    /// Runs `f` in pixels `zoom` times as large.
+    pub(crate) fn with_area_zoom<R>(&mut self, zoom: f32, f: impl FnOnce(&mut Self) -> R) -> R {
+        if zoom == 1. {
+            return f(self);
+        }
+        let own = |v: Pixels| v / zoom;
+        let outer = (self.area_zoom, self.scale_factor, self.viewport_size, self.mouse_position);
+        self.area_zoom *= zoom;
+        self.scale_factor *= zoom;
+        self.viewport_size = outer.2.map(own);
+        self.mouse_position = outer.3.map(own);
+        let (scale, mouse) = (self.scale_factor, self.mouse_position);
+        let offset = self.element_offset_stack.last().map(|o| o.map(own));
+        let mask = self.content_mask_stack.last().map(|m| {
+            ContentMask { bounds: Bounds::new(m.bounds.origin.map(own), m.bounds.size.map(own)) }
+        });
+        self.element_offset_stack.extend(offset);
+        self.content_mask_stack.extend(mask);
+        let result = f(self);
+        if offset.is_some() {
+            self.element_offset_stack.pop();
+        }
+        if mask.is_some() {
+            self.content_mask_stack.pop();
+        }
+        self.area_zoom = outer.0;
+        // `f` may have changed the size of the window or of everything in it, which is set for the whole window.
+        if self.scale_factor == scale {
+            (self.scale_factor, self.viewport_size) = (outer.1, outer.2);
+            if self.mouse_position == mouse {
+                self.mouse_position = outer.3;
+            }
+        }
+        result
     }
 
     fn apply_ui_zoom(&mut self) {
         let zoom = self.ui_zoom;
         self.scale_factor = self.platform_window.scale_factor() * zoom;
         self.viewport_size = self.platform_window.content_size().map(|v| v / zoom);
-        self.mouse_position = self.platform_window.mouse_position().map(|v| v / zoom);
+        if self.mouse_position != OUTSIDE {
+            self.mouse_position = self.platform_window.mouse_position().map(|v| v / zoom);
+        }
     }
 
     /// The size of an em for the base font of the application. Adjusting this value allows the
@@ -3907,6 +4130,7 @@ impl Window {
         }
         if !cx.mode.skip_drawing() {
             self.draw_roots(cx);
+            self.revealed_frame();
             #[cfg(feature = "profiler")]
             {
                 let viewport_size = self.viewport_size;
@@ -4342,7 +4566,7 @@ impl Window {
             traversal_order.sort_by_key(|ix| self.next_frame.deferred_draws[*ix].priority);
 
             for deferred_draw_ix in traversal_order {
-                let (element, parent_node, current_view, rem_size, absolute_offset, prepaint_range) = {
+                let (element, parent_node, current_view, rem_size, absolute_offset, zoom, prepaint_range) = {
                     let deferred_draw = &mut self.next_frame.deferred_draws[deferred_draw_ix];
                     self.element_id_stack
                         .clone_from(&deferred_draw.element_id_stack);
@@ -4354,6 +4578,7 @@ impl Window {
                         deferred_draw.current_view,
                         deferred_draw.rem_size,
                         deferred_draw.absolute_offset,
+                        deferred_draw.area_zoom,
                         deferred_draw.prepaint_range.clone(),
                     )
                 };
@@ -4363,9 +4588,11 @@ impl Window {
                 if let Some(mut element) = element {
                     let ((), accessed_entities) = cx.detect_accessed_entities(|cx| {
                         self.with_rendered_view(current_view, |window| {
-                            window.with_rem_size(Some(rem_size), |window| {
-                                window.with_absolute_element_offset(absolute_offset, |window| {
-                                    element.prepaint(window, cx);
+                            window.with_area_zoom(zoom, |window| {
+                                window.with_rem_size(Some(rem_size), |window| {
+                                    window.with_absolute_element_offset(absolute_offset, |window| {
+                                        element.prepaint(window, cx);
+                                    });
                                 });
                             });
                         });
@@ -4417,10 +4644,12 @@ impl Window {
             if let Some(element) = deferred_draw.element.as_mut() {
                 let ((), accessed_entities) = cx.detect_accessed_entities(|cx| {
                     self.with_rendered_view(deferred_draw.current_view, |window| {
-                        window.with_content_mask(content_mask, |window| {
-                            window.with_rem_size(Some(deferred_draw.rem_size), |window| {
-                                element.paint(window, cx);
-                            });
+                        window.with_area_zoom(deferred_draw.area_zoom, |window| {
+                            window.with_content_mask(content_mask, |window| {
+                                window.with_rem_size(Some(deferred_draw.rem_size), |window| {
+                                    element.paint(window, cx);
+                                });
+                            })
                         })
                     })
                 });
@@ -4498,6 +4727,7 @@ impl Window {
                     priority: deferred_draw.priority,
                     element: None,
                     absolute_offset: deferred_draw.absolute_offset,
+                    area_zoom: deferred_draw.area_zoom,
                     prepaint_range: deferred_draw.prepaint_range.clone(),
                     paint_range: deferred_draw.paint_range.clone(),
                     accessed_entities: deferred_draw.accessed_entities.clone(),
@@ -4610,6 +4840,19 @@ impl Window {
     pub fn set_tooltip(&mut self, tooltip: AnyTooltip) -> TooltipId {
         self.invalidator.debug_assert_prepaint();
         let id = TooltipId(post_inc(&mut self.next_tooltip_id.0));
+        let zoom = self.area_zoom;
+        let tooltip = if zoom == 1. {
+            tooltip
+        } else {
+            let check = tooltip.check_visible_and_update;
+            AnyTooltip {
+                check_visible_and_update: Rc::new(move |bounds, window, cx| {
+                    let own = Bounds::new(bounds.origin.map(|v| v / zoom), bounds.size.map(|v| v / zoom));
+                    window.with_area_zoom(zoom, |window| check(own, window, cx))
+                }),
+                ..tooltip
+            }
+        };
         self.next_frame
             .tooltip_requests
             .push(Some(TooltipRequest { id, tooltip }));
@@ -4982,6 +5225,7 @@ impl Window {
             priority,
             element: Some(element),
             absolute_offset,
+            area_zoom: self.area_zoom,
             prepaint_range: PrepaintStateIndex::default()..PrepaintStateIndex::default(),
             paint_range: PaintIndex::default()..PaintIndex::default(),
             accessed_entities: FxHashSet::default(),
@@ -5841,10 +6085,23 @@ impl Window {
 
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
+        let zoom = self.area_zoom;
         self.layout_engine
             .as_mut()
             .unwrap()
-            .request_measured_layout(style, rem_size, scale_factor, measure)
+            .request_measured_layout(style, rem_size, scale_factor, move |known, available, window, cx| {
+                // Measured in the pixels of the layout's root, which may stand outside the area.
+                let own = zoom / window.area_zoom;
+                if own == 1. {
+                    return measure(known, available, window, cx);
+                }
+                let known = known.map(|v| v.map(|v| v / own));
+                let available = available.map(|v| match v {
+                    AvailableSpace::Definite(v) => AvailableSpace::Definite(v / own),
+                    other => other,
+                });
+                window.with_area_zoom(own, |window| measure(known, available, window, cx)).map(|v| v * own)
+            })
     }
 
     /// Compute the layout for the given id within the given available space.
@@ -5890,6 +6147,15 @@ impl Window {
     ///
     /// This method should only be called as part of the prepaint phase of element drawing.
     pub fn insert_hitbox(&mut self, bounds: Bounds<Pixels>, behavior: HitboxBehavior) -> Hitbox {
+        self.insert_hitbox_for(bounds, behavior, false)
+    }
+
+    pub(crate) fn insert_hitbox_for(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        behavior: HitboxBehavior,
+        press_target: bool,
+    ) -> Hitbox {
         self.invalidator.debug_assert_prepaint();
 
         let content_mask = self.content_mask();
@@ -5900,8 +6166,11 @@ impl Window {
             bounds,
             content_mask,
             behavior,
+            press_target,
         };
-        self.next_frame.hitboxes.push(hitbox.clone());
+        let mask = ContentMask { bounds: self.from_area(hitbox.content_mask.bounds) };
+        let drawn = Hitbox { bounds: self.from_area(bounds), content_mask: mask, ..hitbox.clone() };
+        self.next_frame.hitboxes.push(drawn);
         hitbox
     }
 
@@ -5910,6 +6179,7 @@ impl Window {
     /// This method should only be called as part of the paint phase of element drawing.
     pub fn insert_window_control_hitbox(&mut self, area: WindowControlArea, hitbox: Hitbox) {
         self.invalidator.debug_assert_paint();
+        let hitbox = Hitbox { bounds: self.from_area(hitbox.bounds), ..hitbox };
         self.next_frame.window_control_hitboxes.push((area, hitbox));
     }
 
@@ -5996,7 +6266,9 @@ impl Window {
         if focus_handle.is_focused(self) {
             let cx = self.to_async(cx);
             self.next_frame.input_handlers.push(Some(
-                PlatformInputHandler::new(cx, Box::new(input_handler)).with_focus(focus_handle.id),
+                PlatformInputHandler::new(cx, Box::new(input_handler))
+                    .with_focus(focus_handle.id)
+                    .with_area_zoom(self.area_zoom),
             ));
         }
     }
@@ -6054,11 +6326,15 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
 
+        let zoom = self.area_zoom;
         self.next_frame.mouse_listeners.push(Some(Box::new(
             move |event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App| {
-                if let Some(event) = event.downcast_ref() {
-                    listener(event, phase, window, cx)
+                let Some(event) = event.downcast_ref::<Event>() else { return };
+                if zoom == 1. {
+                    return listener(event, phase, window, cx);
                 }
+                let event = event.unzoomed(zoom);
+                window.with_area_zoom(zoom, |window| listener(&event, phase, window, cx))
             },
         )));
     }
@@ -6077,10 +6353,11 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
 
+        let zoom = self.area_zoom;
         self.next_frame.dispatch_tree.on_key_event(Rc::new(
             move |event: &dyn Any, phase, window: &mut Window, cx: &mut App| {
                 if let Some(event) = event.downcast_ref::<Event>() {
-                    listener(event, phase, window, cx)
+                    window.with_area_zoom(zoom, |window| listener(event, phase, window, cx))
                 }
             },
         ));
@@ -6234,6 +6511,7 @@ impl Window {
         self.default_prevented = false;
 
         let event = if self.ui_zoom == 1. { event } else { unzoomed(event, self.ui_zoom) };
+        let event = self.landed(event);
         let event = match event {
             // Track the mouse position with our own state, since accessing the platform
             // API for the mouse position can only occur on the main thread.
@@ -6256,7 +6534,10 @@ impl Window {
                 PlatformInput::MousePressure(mouse_pressure)
             }
             PlatformInput::MouseExited(mouse_exited) => {
+                // Some platforms report the exit with the last place inside the window.
+                self.mouse_position = OUTSIDE;
                 self.modifiers = mouse_exited.modifiers;
+                self.refresh();
                 PlatformInput::MouseExited(mouse_exited)
             }
             PlatformInput::ModifiersChanged(modifiers_changed) => {
@@ -6477,6 +6758,8 @@ impl Window {
                 self.mouse_position = scroll_wheel.position;
                 cx.propagate_event = true;
                 self.dispatch_mouse_event(&scroll_wheel, cx);
+                // The glide goes on after the finger left, what comes by under its place is not hovered.
+                self.mouse_position = OUTSIDE;
             }
             RecognizedTouchGesture::Tap { down, up } => {
                 self.mouse_position = up.position;
@@ -11298,60 +11581,23 @@ mod inspector_tests {
 
 /// An input event in the zoomed layout's pixels, from the platform's.
 fn unzoomed(event: PlatformInput, zoom: f32) -> PlatformInput {
-    let at = |p: Point<Pixels>| p.map(|v| v / zoom);
     match event {
-        PlatformInput::MouseDown(mut e) => {
-            e.position = at(e.position);
-            PlatformInput::MouseDown(e)
-        }
-        PlatformInput::MouseUp(mut e) => {
-            e.position = at(e.position);
-            PlatformInput::MouseUp(e)
-        }
-        PlatformInput::MouseMove(mut e) => {
-            e.position = at(e.position);
-            PlatformInput::MouseMove(e)
-        }
-        PlatformInput::MousePressure(mut e) => {
-            e.position = at(e.position);
-            PlatformInput::MousePressure(e)
-        }
-        PlatformInput::MouseExited(mut e) => {
-            e.position = at(e.position);
-            PlatformInput::MouseExited(e)
-        }
-        PlatformInput::Scroll(mut e) => {
-            e.position = at(e.position);
-            if let crate::ScrollDelta::Pixels(d) = e.delta {
-                e.delta = crate::ScrollDelta::Pixels(at(d));
-            }
-            PlatformInput::Scroll(e)
-        }
-        PlatformInput::Pinch(mut e) => {
-            e.position = at(e.position);
-            PlatformInput::Pinch(e)
-        }
+        PlatformInput::MouseDown(e) => PlatformInput::MouseDown(e.unzoomed(zoom)),
+        PlatformInput::MouseUp(e) => PlatformInput::MouseUp(e.unzoomed(zoom)),
+        PlatformInput::MouseMove(e) => PlatformInput::MouseMove(e.unzoomed(zoom)),
+        PlatformInput::MousePressure(e) => PlatformInput::MousePressure(e.unzoomed(zoom)),
+        PlatformInput::MouseExited(e) => PlatformInput::MouseExited(e.unzoomed(zoom)),
+        PlatformInput::Scroll(e) => PlatformInput::Scroll(e.unzoomed(zoom)),
+        PlatformInput::Pinch(e) => PlatformInput::Pinch(e.unzoomed(zoom)),
         PlatformInput::Touch(mut e) => {
+            let at = |p| crate::interactive::unzoom(p, zoom);
             e.position = at(e.position);
             e.predicted_position = e.predicted_position.map(at);
             PlatformInput::Touch(e)
         }
-        PlatformInput::LongPress(mut e) => {
-            e.start_position = at(e.start_position);
-            e.position = at(e.position);
-            PlatformInput::LongPress(e)
-        }
-        PlatformInput::TouchDrag(mut e) => {
-            e.start_position = at(e.start_position);
-            e.position = at(e.position);
-            PlatformInput::TouchDrag(e)
-        }
-        PlatformInput::FileDrop(e) => PlatformInput::FileDrop(match e {
-            FileDropEvent::Entered { position, paths } => FileDropEvent::Entered { position: at(position), paths },
-            FileDropEvent::Pending { position } => FileDropEvent::Pending { position: at(position) },
-            FileDropEvent::Submit { position } => FileDropEvent::Submit { position: at(position) },
-            other => other,
-        }),
+        PlatformInput::LongPress(e) => PlatformInput::LongPress(e.unzoomed(zoom)),
+        PlatformInput::TouchDrag(e) => PlatformInput::TouchDrag(e.unzoomed(zoom)),
+        PlatformInput::FileDrop(e) => PlatformInput::FileDrop(e.unzoomed(zoom)),
         other => other,
     }
 }

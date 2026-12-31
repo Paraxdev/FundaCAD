@@ -131,7 +131,7 @@ impl RenderOnce for Checkbox {
 
 pub fn seg_look(t: &Theme, s: Status) -> Look {
     let mut l = Look::new(t);
-    l.min_w = Some(SEG_MIN_W);
+    l.min_w = Some(super::compact::press(SEG_MIN_W));
     l.h = Some(t.hit(PREF_CONTROL) - 2. * (SEG_INSET + BORDER));
     l.radius = inner_radius(R_LG, SEG_INSET);
     l.squircle = true;
@@ -159,6 +159,7 @@ pub struct Segmented {
     id: ElementId,
     options: Vec<(SharedString, SharedString)>,
     icons: Vec<Option<SharedString>>,
+    tips: Vec<Option<SharedString>>,
     value: SharedString,
     forced: Vec<Option<Status>>,
     off: Vec<bool>,
@@ -174,6 +175,7 @@ impl Segmented {
             id: id.into(),
             options: vec![],
             icons: vec![],
+            tips: vec![],
             value: value.into(),
             forced: vec![],
             off: vec![],
@@ -186,6 +188,7 @@ impl Segmented {
     pub fn option(mut self, value: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
         self.options.push((value.into(), label.into()));
         self.icons.push(None);
+        self.tips.push(None);
         self.forced.push(None);
         self.off.push(false);
         self
@@ -204,6 +207,13 @@ impl Segmented {
     pub fn icon_last(mut self, name: impl Into<SharedString>) -> Self {
         if let Some(i) = self.icons.last_mut() {
             *i = Some(name.into());
+        }
+        self
+    }
+    /// What hovering the last added segment says.
+    pub fn tip_last(mut self, tip: impl Into<SharedString>) -> Self {
+        if let Some(t) = self.tips.last_mut() {
+            *t = Some(tip.into());
         }
         self
     }
@@ -240,7 +250,7 @@ impl Segmented {
 impl RenderOnce for Segmented {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let Segmented { id, options, icons, value, forced, off, manual, fill, claim, pick } = self;
+        let Segmented { id, options, icons, tips, value, forced, off, manual, fill, claim, pick } = self;
         let values: Vec<SharedString> = options.iter().map(|(v, _)| v.clone()).collect();
         let chosen = values.iter().position(|v| *v == value);
         let row = Row::new(&id, chosen, &off, manual, window, cx);
@@ -248,8 +258,8 @@ impl RenderOnce for Segmented {
             window.focus(&row.focus, cx);
         }
         let (keys, disabled) = (pick.clone(), off.clone());
-        let segs = options.into_iter().zip(icons).zip(forced).zip(off).enumerate().map(
-            |(i, ((((v, label), icon), f), off))| {
+        let segs = options.into_iter().zip(icons).zip(tips).zip(forced).zip(off).enumerate().map(
+            |(i, (((((v, label), icon), tip), f), off))| {
                 let mut ctl = Ctl::new(child_id(&id, i));
                 ctl.status = ctl.status.with_on(v == value);
                 ctl.status.disabled = off;
@@ -259,7 +269,7 @@ impl RenderOnce for Segmented {
                 }
                 ctl.stop = Row::part(row.as_ref(), i);
                 let el = ctl.stop(window, cx).flex().items_center().justify_center().gap(px(S_1_5));
-                let el = el.when(fill, |d| d.flex_1());
+                let el = el.when(fill, |d| d.flex_1()).when_some(tip, |d, tip| d.tooltip(super::tooltip::text(tip)));
                 let t = t.clone();
                 stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
                     let l = seg_look(&t, s);
@@ -275,7 +285,7 @@ impl RenderOnce for Segmented {
             .gap(px(SEG_INSET))
             .p(px(SEG_INSET))
             .border(px(BORDER))
-            .border_color(t.control_edge)
+            .border_color(t.field_edge)
             .rounded(px(R_LG))
             .squircle()
             .bg(t.field_bg)

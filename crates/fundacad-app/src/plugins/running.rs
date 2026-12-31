@@ -7,15 +7,20 @@ mod tests;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::{Map, Value};
 
 use std::sync::{Arc, Mutex};
 
-use super::logic::{Broker, Event, Insert, Logic, Outbox, Reply, Setup, UiEvent};
+use super::calls::{self, CANCELLED};
+use super::ledger::{self, lock};
+use super::logic::{Broker, Event, Insert, Logic, Outbox, Reply, Save, Setup, UiEvent};
+use super::sheet;
 use super::ui_tree::{self, draw, Strings};
 use super::{manifest, Found};
 use crate::commands::Group;
@@ -34,6 +39,16 @@ fn tool_of(v: &crate::viewport::Viewport) -> Option<String> {
     f.get("type")?.as_str().map(str::to_owned)
 }
 
+fn snapshot(v: &crate::viewport::Viewport, cx: &App) -> Snapshot {
+    Snapshot {
+        doc: v.doc().cloned(),
+        selection: v.selection().picks.iter().filter_map(crate::selection::Pick::selector).collect(),
+        placement: v.selected_placement().map(|p| p.json()),
+        tool: tool_of(v),
+        info: info(v, cx),
+    }
+}
+
 pub(super) fn viewport(cx: &App) -> Option<Entity<crate::viewport::Viewport>> {
     cx.try_global::<HostViewport>()?.0.upgrade()
 }
@@ -48,13 +63,42 @@ pub struct Snapshot {
     pub placement: Option<Value>,
     /// The feature type of the tool running in the view, picking nothing.
     pub tool: Option<String>,
+    pub info: Info,
+}
+
+/// What doc.info tells of the open document.
+#[derive(Clone, Default, serde::Serialize)]
+pub struct Info {
+    pub name: String,
+    /// Another number once another document is open.
+    pub open: u64,
+    pub bodies: Vec<Body>,
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct Body {
+    pub id: String,
+    pub hidden: bool,
+}
+
+fn info(v: &crate::viewport::Viewport, cx: &App) -> Info {
+    use crate::viewport::visible;
+    let body =
+        |b: &Arc<crate::viewport::scene::Body>| Body { id: b.id.clone(), hidden: visible::hidden(v.doc(), &b.id) };
+    Info {
+        name: calls::export::document_name(v.doc(), cx),
+        open: v.opened(),
+        bodies: v.bodies().iter().map(body).collect(),
+    }
 }
 
 pub struct OpenDocument(pub Arc<Mutex<Snapshot>>);
 
-const NO_DOCUMENT: &str = "no document is open";
-/// The reply body of a shape.insert the person cancelled, which the logic leaves unsaid.
-const CANCELLED: &str = "cancelled";
+pub(super) const NO_DOCUMENT: &str = "no document is open";
+/// Outlines kept for a plugin's sheet, the oldest dropped first.
+const OUTLINES: usize = 16;
+/// Where the document keeps what plugins store in it, by plugin id.
+const PLUGIN_DATA: &str = "pluginData";
 
 impl Broker for OpenDocument {
     fn doc_read(&mut self) -> Result<String, String> {
@@ -80,6 +124,30 @@ impl Broker for OpenDocument {
         let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
         Ok(s.placement.as_ref().map(Value::to_string))
     }
+    fn doc_info(&mut self) -> Result<String, String> {
+        let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        s.doc.as_ref().ok_or(NO_DOCUMENT)?;
+        serde_json::to_string(&s.info).map_err(|e| e.to_string())
+    }
+    fn doc_data(&mut self, id: &str) -> Result<Option<String>, String> {
+        let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let doc = s.doc.as_ref().ok_or(NO_DOCUMENT)?;
+        Ok(doc.get(PLUGIN_DATA).and_then(|d| d.get(id)).map(Value::to_string))
+    }
+}
+
+/// Puts what plugin `id` keeps into `doc`, None to drop it.
+pub fn set_doc_data(doc: &mut Map<String, Value>, id: &str, value: Option<Value>) -> Result<(), String> {
+    let all = doc.entry(PLUGIN_DATA).or_insert_with(|| Value::Object(Map::new()));
+    let all = all.as_object_mut().ok_or("the document's plugin data is not an object")?;
+    match value {
+        Some(v) => all.insert(id.to_owned(), v),
+        None => all.remove(id),
+    };
+    if all.is_empty() {
+        doc.remove(PLUGIN_DATA);
+    }
+    Ok(())
 }
 
 /// `param.set` as the person's own edit: the expression must read and the parameter must be there.
@@ -100,9 +168,16 @@ pub struct Running {
     doc: Arc<Mutex<Snapshot>>,
     /// None once the plugin is stopped, which frees its instance even while a command or timer still holds this.
     logic: RefCell<Option<Logic>>,
-    strings: Strings,
-    name: String,
+    dir: PathBuf,
+    strings: RefCell<Strings>,
+    name: RefCell<String>,
+    /// The commands it registered, with the key of each one's label.
+    labels: RefCell<Vec<(&'static str, String)>>,
     values: RefCell<BTreeMap<String, Map<String, Value>>>,
+    /// The generators its manifest names, the only ones a `shape` of its trees may show.
+    generators: BTreeSet<String>,
+    /// The shape its panel shows now, which a drag that began before a choice changed still finds.
+    shape: RefCell<Option<super::shapes::Ask>>,
     /// The tree of each surface last rendered, a surface missing has to be rendered again.
     trees: RefCell<BTreeMap<String, Tree>>,
     /// The body menu rows already offered, by id.
@@ -110,41 +185,75 @@ pub struct Running {
     mover: Cell<bool>,
     /// What the plugin last asked the view to draw while its tool runs.
     overlay: RefCell<Option<Rc<super::view_hook::Overlay>>>,
+    outlines: RefCell<sheet::Outlines>,
+    ledger: ledger::Shared,
+    pub(super) calls: calls::Calls,
 }
 
 impl Running {
-    fn new(id: String, logic: Logic, strings: Strings, doc: Arc<Mutex<Snapshot>>) -> Running {
+    #[cfg(test)]
+    pub(super) fn logic(&self) -> std::cell::RefMut<'_, Option<Logic>> {
+        self.logic.borrow_mut()
+    }
+
+    fn new(
+        id: String,
+        logic: Logic,
+        dir: PathBuf,
+        strings: Strings,
+        doc: Arc<Mutex<Snapshot>>,
+        ledger: ledger::Shared,
+    ) -> Running {
         Running {
-            name: id_name(&id),
+            name: RefCell::new(id_name(&id)),
+            labels: RefCell::default(),
+            dir,
             id,
             feature_types: Vec::new(),
             doc,
             logic: RefCell::new(Some(logic)),
-            strings,
+            strings: RefCell::new(strings),
             values: RefCell::default(),
+            generators: BTreeSet::new(),
+            shape: RefCell::default(),
             trees: RefCell::default(),
             menus: RefCell::default(),
             mover: Cell::new(false),
             overlay: RefCell::default(),
+            outlines: RefCell::default(),
+            ledger,
+            calls: calls::Calls::default(),
+        }
+    }
+
+    pub(super) fn ledger(&self) -> &ledger::Shared {
+        &self.ledger
+    }
+
+    pub(super) fn calls(&self) -> &calls::Calls {
+        &self.calls
+    }
+
+    pub(super) fn name(&self) -> String {
+        self.name.borrow().clone()
+    }
+
+    /// Keeps the bytes of a reply until the plugin takes them.
+    pub(super) fn keep_bytes(&self, request: u64, bytes: Vec<u8>) {
+        if let Some(l) = self.logic.borrow_mut().as_mut() {
+            l.keep_bytes(request, bytes);
         }
     }
 
     /// Takes the document as it stands, for the call about to run.
     fn see(&self, cx: &App) {
-        let (doc, selection, placement, tool) = viewport(cx).map_or((None, Vec::new(), None, None), |v| {
-            let v = v.read(cx);
-            let picks = v.selection().picks.iter().filter_map(crate::selection::Pick::selector).collect();
-            (v.doc().cloned(), picks, v.selected_placement().map(|p| p.json()), tool_of(v))
-        });
-        *self.doc.lock().unwrap_or_else(|e| e.into_inner()) = Snapshot { doc, selection, placement, tool };
+        let seen = viewport(cx).map(|v| snapshot(v.read(cx), cx)).unwrap_or_default();
+        *self.doc.lock().unwrap_or_else(|e| e.into_inner()) = seen;
     }
 
     /// `see` from inside the view, which cannot be read through the app while it is being updated.
-    pub(super) fn see_view(&self, v: &crate::viewport::Viewport) {
-        let picks = v.selection().picks.iter().filter_map(crate::selection::Pick::selector).collect();
-        let placement = v.selected_placement().map(|p| p.json());
-        *self.doc.lock().unwrap_or_else(|e| e.into_inner()) =
-            Snapshot { doc: v.doc().cloned(), selection: picks, placement, tool: tool_of(v) };
+    pub(super) fn see_view(&self, v: &crate::viewport::Viewport, cx: &App) {
+        *self.doc.lock().unwrap_or_else(|e| e.into_inner()) = snapshot(v, cx);
     }
 
     /// A view event, under the view's budget.
@@ -165,12 +274,16 @@ impl Running {
         *self.overlay.borrow_mut() = Some(Rc::new(o));
     }
 
+    pub(super) fn outlines(&self) -> sheet::Outlines {
+        self.outlines.borrow().clone()
+    }
+
     pub(super) fn text(&self, key: &str) -> String {
-        self.strings.t(key).to_owned()
+        self.strings.borrow().t(key).to_owned()
     }
 
     pub(super) fn filled(&self, key: &str, args: &[(String, String)]) -> String {
-        self.strings.fill(key, args)
+        self.strings.borrow().fill(key, args)
     }
 
     pub(super) fn stopped(&self) -> bool {
@@ -178,6 +291,7 @@ impl Running {
     }
 
     fn stop(&self) {
+        self.calls.stop();
         let logic = self.logic.borrow_mut().take();
         if let Some(mut l) = logic {
             l.deactivate();
@@ -190,7 +304,7 @@ impl Running {
     }
 
     /// Sends an event and takes what it asked of the app, None once the plugin is stopped.
-    fn event(&self, event: &Event) -> Option<(Result<(), String>, Outbox)> {
+    pub(super) fn event(&self, event: &Event) -> Option<(Result<(), String>, Outbox)> {
         let mut logic = self.logic.borrow_mut();
         let l = logic.as_mut()?;
         let result = l.on_event(event);
@@ -204,7 +318,7 @@ impl Running {
     }
 
     /// The tree the plugin renders for `surface`, None when it renders nothing or something the host refuses.
-    fn tree(&self, surface: &str) -> Tree {
+    pub(super) fn tree(&self, surface: &str) -> Tree {
         if let Some(tree) = self.trees.borrow().get(surface) {
             return tree.clone();
         }
@@ -247,32 +361,56 @@ fn logic_bytes(f: &Found) -> Result<Vec<u8>, String> {
     std::fs::read(dir.join(path)).map_err(|e| format!("{path}: {e}"))
 }
 
-fn start_one(f: &Found) -> Result<Running, String> {
+/// Where a package keeps its settings, outside its own folder, so they last through an update.
+fn settings_file(id: &str) -> Option<PathBuf> {
+    crate::settings::config_dir().map(|c| c.join("plugin-data").join(id).join("settings.json"))
+}
+
+pub fn keeps_settings(id: &str) -> bool {
+    settings_file(id).is_some_and(|f| f.is_file())
+}
+
+/// Deletes what package `id` keeps. It has to be stopped, a running one would write it again.
+pub fn forget_settings(id: &str) -> Result<(), String> {
+    let Some(file) = settings_file(id).filter(|_| manifest::id_ok(id)) else { return Ok(()) };
+    match std::fs::remove_file(&file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+        _ => {}
+    }
+    if let Some(dir) = file.parent() {
+        // Only when nothing else is in it.
+        let _ = std::fs::remove_dir(dir);
+    }
+    Ok(())
+}
+
+fn start_one(f: &Found, cx: &mut App) -> Result<Running, String> {
     let doc = Arc::new(Mutex::new(Snapshot::default()));
     let bytes = logic_bytes(f)?;
     let Some(dir) = &f.dir else { return Err("no logic.wasm".into()) };
     let id = f.manifest.id.clone();
+    let ledger = ledger::of(&id, cx);
     let setup = Setup {
         id: id.clone(),
+        hosts: f.manifest.hosts.clone(),
+        ledger: ledger.clone(),
         grants: f.manifest.grants.iter().cloned().collect(),
         assets: Some(dir.join("assets")).filter(|d| d.is_dir()),
-        settings: crate::settings::config_dir().map(|c| c.join("plugin-data").join(&id).join("settings.json")),
+        settings: settings_file(&id),
         broker: Box::new(OpenDocument(doc.clone())),
         generators: f.manifest.shape_generators.iter().cloned().collect(),
     };
     let mut logic = Logic::load(&bytes, setup)?;
     let lang = crate::i18n::language();
     logic.activate(&lang)?;
-    let mut r = Running::new(id, logic, Strings::read(dir, &lang), doc);
-    r.name = f.manifest.name_in(&lang).to_owned();
+    let mut r = Running::new(id, logic, dir.clone(), Strings::read(dir, &lang), doc, ledger);
+    r.generators = f.manifest.shape_generators.iter().cloned().collect();
+    r.name = RefCell::new(f.manifest.name_in(&lang).to_owned());
     r.feature_types = f.manifest.feature_types.clone();
     Ok(r)
 }
 
-/// Starts the packages that are on and not running, stops the ones switched off or gone. A package whose logic does
-/// not start says why on its row.
-pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
-    let safe = crate::safe_mode::active().is_some();
+fn read_forms(found: &[Found]) {
     let lang = crate::i18n::language();
     for f in found.iter().filter(|f| !f.native) {
         let Some(dir) = &f.dir else { continue };
@@ -283,15 +421,38 @@ pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
             }
         }
     }
+}
+
+/// Reads the packages' own texts in the language now in use, and tells each running one.
+pub fn language_changed(found: &[Found], cx: &mut App) {
+    read_forms(found);
+    let lang = crate::i18n::language();
+    let all = cx.try_global::<Packages>().map(|p| p.0.clone()).unwrap_or_default();
+    for r in all.iter().filter(|r| !r.stopped()) {
+        r.strings.replace(Strings::read(&r.dir, &lang));
+        if let Some(f) = found.iter().find(|f| manifest::same_id(&f.manifest.id, &r.id)) {
+            r.name.replace(f.manifest.name_in(&lang).to_owned());
+        }
+        for (id, key) in r.labels.borrow().iter() {
+            crate::commands::relabel(cx, id, Label::Text(r.text(key).into()));
+        }
+        send(r, Event::LocaleChanged(lang.clone()), cx);
+    }
+}
+
+/// Starts the packages that are on and not running, stops the ones switched off or gone. A package whose logic does
+/// not start says why on its row.
+pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
+    let safe = crate::safe_mode::active().is_some();
+    super::icons::mark_all(found);
+    read_forms(found);
     let wanted = |f: &Found| runs(f, off, safe);
     let mut keep = Vec::new();
     for r in std::mem::take(&mut cx.default_global::<Packages>().0) {
         if found.iter().any(|f| wanted(f) && manifest::same_id(&f.manifest.id, &r.id)) {
             keep.push(r);
         } else {
-            let open = &mut cx.default_global::<OpenPanel>().0;
-            *open = open.take().filter(|(id, _)| !manifest::same_id(id, &r.id));
-            r.stop();
+            end(&r, cx);
         }
     }
     let mut started = Vec::new();
@@ -299,7 +460,7 @@ pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
         if keep.iter().any(|r| manifest::same_id(&r.id, &f.manifest.id)) {
             continue;
         }
-        match start_one(f) {
+        match start_one(f, cx) {
             Ok(r) => started.push(Rc::new(r)),
             Err(why) => {
                 log::warn!("plugin {}: its logic did not start: {why}", f.manifest.id);
@@ -313,6 +474,21 @@ pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
         let out = r.take_outbox();
         apply(&r, out, cx);
     }
+}
+
+fn end(r: &Running, cx: &mut App) {
+    let_go_of(&r.id, cx);
+    let open = &mut cx.default_global::<OpenPanel>().0;
+    *open = open.take().filter(|(id, _)| !manifest::same_id(id, &r.id));
+    sheet::host::drop_of(&r.id, cx);
+    r.stop();
+}
+
+/// Ends one running package, the next `sync` starts it anew.
+pub fn stop(id: &str, cx: &mut App) {
+    let packages = &mut cx.default_global::<Packages>().0;
+    let ended: Vec<_> = packages.extract_if(.., |r| manifest::same_id(&r.id, id)).collect();
+    ended.iter().for_each(|r| end(r, cx));
 }
 
 /// Whether a found plugin's logic runs. A package whose id a native plugin carries lends that native its engine part
@@ -333,7 +509,7 @@ pub fn may_claim(registered: bool, owner: Option<&str>, plugin: &str) -> bool {
     !registered || owner.is_some_and(|o| manifest::same_id(o, plugin))
 }
 
-fn running(cx: &App, id: &str) -> Option<Rc<Running>> {
+pub(super) fn running(cx: &App, id: &str) -> Option<Rc<Running>> {
     cx.try_global::<Packages>()?.0.iter().find(|r| manifest::same_id(&r.id, id)).cloned()
 }
 
@@ -349,7 +525,14 @@ pub(super) fn applied(r: &Rc<Running>, result: Result<(), String>, out: Outbox, 
     if let Err(why) = result {
         crate::overlay::toast(cx, crate::overlay::Toast::info(crate::i18n::tr!("plugins.logicStopped", why = why)));
     }
+    if r.stopped() {
+        let_go_of(&r.id, cx);
+    }
     apply(r, out, cx);
+    if r.stopped() {
+        sheet::host::drop_of(&r.id, cx);
+        cx.refresh_windows();
+    }
 }
 
 fn apply(r: &Rc<Running>, mut out: Outbox, cx: &mut App) {
@@ -363,7 +546,8 @@ fn apply(r: &Rc<Running>, mut out: Outbox, cx: &mut App) {
             continue;
         }
         cx.default_global::<Claimed>().0.insert(full, r.id.clone());
-        let text: SharedString = r.strings.t(&label).to_owned().into();
+        let text: SharedString = r.text(&label).into();
+        r.labels.borrow_mut().push((full, label));
         let weak = Rc::downgrade(r);
         crate::commands::register(cx, full, Label::Text(text), Group::Tools, move |_, cx| {
             if let Some(r) = live(&weak).filter(|_| super::ready(cx, plugin)) {
@@ -374,7 +558,7 @@ fn apply(r: &Rc<Running>, mut out: Outbox, cx: &mut App) {
         crate::commands::set_enabled(cx, full, move |cx| super::ready(cx, plugin) && live(&weak).is_some());
     }
     for note in out.notes {
-        let text = r.strings.fill(&note.key, &note.args);
+        let text = r.filled(&note.key, &note.args);
         let toast = if note.error { crate::overlay::Toast::error(text) } else { crate::overlay::Toast::info(text) };
         crate::overlay::toast(cx, toast);
     }
@@ -422,17 +606,134 @@ fn apply(r: &Rc<Running>, mut out: Outbox, cx: &mut App) {
     for ins in out.inserts {
         insert_shape(r, ins, cx);
     }
+    if let Some((value, label)) = out.data {
+        keep_data(r, value, &label, cx);
+    }
+    for (request, fields) in out.outlines {
+        draw_outline(r, request, fields, cx);
+    }
+    for save in out.saves {
+        save_file(r, save, cx);
+    }
+    for call in out.calls {
+        calls::run(r, call, cx);
+    }
+    for request in out.cancels {
+        calls::cancel(r, request, cx);
+    }
+    if let Some(sheet) = out.sheet {
+        sheet::host::asked(&r.id, sheet, cx);
+    }
     for surface in &out.invalidated {
         r.trees.borrow_mut().remove(surface);
     }
     let panel_moved = out.panel.is_some();
     if let Some(panel) = out.panel {
+        let opens = panel.1;
         let open = &mut cx.default_global::<OpenPanel>().0;
-        *open = next_panel(open.take(), &r.id, panel);
+        let was = open.take();
+        *open = next_panel(was.clone(), &r.id, panel);
+        // Also when the same panel is asked for again, since it then shows another part than the one in the hand.
+        let changed = opens || was != *open;
+        if let Some((of, gone)) = displaced(was, open.as_ref()) {
+            cx.defer(move |cx| tell_closed(&of, gone, cx));
+        }
+        if changed {
+            let_go(cx);
+        }
     }
     if !out.invalidated.is_empty() || panel_moved {
         cx.refresh_windows();
     }
+}
+
+fn keep_data(r: &Running, value: Option<Value>, label: &str, cx: &mut App) {
+    let Some(v) = viewport(cx) else { return };
+    let (id, label) = (r.id.clone(), r.text(label));
+    let kept = v.update(cx, |v, cx| v.edit_step(None, Some(label), move |d| set_doc_data(d, &id, value.clone()), cx));
+    if let Err(why) = kept {
+        crate::overlay::toast(cx, crate::overlay::Toast::error(why));
+    }
+}
+
+pub(super) fn answer(weak: &Weak<Running>, request: u64, result: Result<String, String>, cx: &mut App) {
+    let Some(r) = live(weak) else { return };
+    let (ok, body) = match result {
+        Ok(body) => (true, body),
+        Err(why) => (false, why),
+    };
+    send(&r, Event::Reply(Reply { request, ok, body }), cx);
+    cx.refresh_windows();
+}
+
+/// Has the engine draw the bodies flat, keeps the curves for the sheet and hands the plugin the same answer.
+fn draw_outline(r: &Rc<Running>, request: u64, fields: Map<String, Value>, cx: &mut App) {
+    let weak = Rc::downgrade(r);
+    let link = viewport(cx).and_then(|v| Some((v.read(cx).session_link(None)?, v)));
+    let Some((link, v)) = link else {
+        return answer(&weak, request, Err(NO_DOCUMENT.into()), cx);
+    };
+    let opened = v.read(cx).opened();
+    cx.spawn(async move |cx| {
+        let drawn = cx.background_spawn(async move {
+            let reply = link.client.request_built("bodyOutline", fields).map_err(|e| match e.cancelled {
+                true => CANCELLED.into(),
+                false => e.message,
+            })?;
+            let body = serde_json::to_string(&reply).map_err(|e| e.to_string())?;
+            Ok((sheet::flats(&reply), body))
+        });
+        let drawn: Result<_, String> = drawn.await;
+        cx.update(|cx| {
+            if v.read(cx).opened() != opened {
+                return answer(&weak, request, Err(NO_DOCUMENT.into()), cx);
+            }
+            let body = drawn.map(|(flats, body)| {
+                if let Some(r) = live(&weak) {
+                    let mut kept = r.outlines.borrow_mut();
+                    kept.insert(request, Rc::new(flats));
+                    while kept.len() > OUTLINES {
+                        kept.pop_first();
+                    }
+                }
+                body
+            });
+            answer(&weak, request, body, cx);
+        });
+    })
+    .detach();
+}
+
+/// Asks where to save the file, writes it there and tells the plugin the name it got.
+fn save_file(r: &Rc<Running>, save: Save, cx: &mut App) {
+    let weak = Rc::downgrade(r);
+    let window = cx.active_window().or_else(|| cx.windows().first().copied());
+    let Save { request, name, bytes } = save;
+    let (ledger, size) = (r.ledger.clone(), bytes.len() as u64);
+    // The window is held by the click that led here, so the dialog waits for the next turn.
+    cx.spawn(async move |cx| {
+        let ext = name.rsplit('.').next().unwrap_or_default().to_owned();
+        let dialog = window.and_then(|w| w.update(cx, |_, window, _| crate::files::dialog::file_dialog(window)).ok());
+        let picked = match dialog {
+            Some(d) => d.set_file_name(&name).add_filter(ext.to_uppercase(), &[ext]).save_file().await,
+            None => None,
+        };
+        let result = match picked {
+            None => Err(CANCELLED.to_owned()),
+            Some(file) => {
+                let path = file.path().to_path_buf();
+                let saved = path.file_name().map_or(name, |n| n.to_string_lossy().into_owned());
+                let write = cx.background_spawn(async move { crate::files::dialog::write_whole(&path, bytes) });
+                let result = write.await.map(|()| saved.clone()).map_err(|e| e.to_string());
+                if result.is_ok() {
+                    lock(&ledger).did(ledger::DID_SAVE, &saved, true, 0, size);
+                }
+                result
+            }
+        };
+        cx.update(|cx| answer(&weak, request, result, cx));
+    })
+    .detach();
 }
 
 /// The panel open after plugin `id` asked to open or close `surface`: it closes only its own surface.
@@ -445,6 +746,19 @@ pub fn next_panel(
         return Some((id.to_owned(), surface));
     }
     open.filter(|(owner, s)| !(manifest::same_id(owner, id) && *s == surface))
+}
+
+/// The panel or sheet that gave its place to another plugin's, while its own still takes it for open.
+pub(super) fn displaced(was: Option<(String, String)>, now: Option<&(String, String)>) -> Option<(String, String)> {
+    was.filter(|was| now.is_some_and(|now| !manifest::same_id(&now.0, &was.0)))
+}
+
+/// Tells a plugin that its panel or sheet went off the screen without it asking.
+pub(super) fn tell_closed(id: &str, surface: String, cx: &mut App) {
+    let Some(r) = running(cx, id) else { return };
+    let e = UiEvent { surface, node: String::new(), action: "close".into(), value: "null".into() };
+    send(&r, Event::Ui(e), cx);
+    cx.refresh_windows();
 }
 
 /// The feature `plugin`'s shape inserts made that a body is, by the features that own its faces.
@@ -475,7 +789,7 @@ fn add_menu(r: &Rc<Running>, menu: String, label: String, cx: &mut App) {
             send(&r, Event::Ui(e), cx);
             cx.refresh_windows();
         };
-        vec![super::MenuRow { label: r.strings.t(&label).to_owned().into(), run: Rc::new(run) }]
+        vec![super::MenuRow { label: r.text(&label).into(), run: Rc::new(run) }]
     });
 }
 
@@ -607,7 +921,7 @@ fn insert_shape(r: &Rc<Running>, ins: Insert, cx: &mut App) {
         };
         send(&r, Event::Reply(Reply { request, ok, body }), cx);
     };
-    let name = if ins.label.is_empty() { ins.generator.clone() } else { r.strings.t(&ins.label).to_owned() };
+    let name = if ins.label.is_empty() { ins.generator.clone() } else { r.text(&ins.label) };
     let link = viewport(cx).and_then(|v| Some((v.read(cx).session_link(None)?, v)));
     let Some((link, v)) = link else {
         return reply(ins.request, Err(NO_DOCUMENT.into()), cx);
@@ -621,7 +935,7 @@ fn insert_shape(r: &Rc<Running>, ins: Insert, cx: &mut App) {
                 return reply(ins.request, Err(format!("{id} is not a shape this plugin made")), cx);
             }
             let fname = doc.and_then(|d| feature_name(d, id)).unwrap_or_else(|| id.clone());
-            Some(r.strings.fill(&ins.label, &[("name".to_owned(), fname)]))
+            Some(r.filled(&ins.label, &[("name".to_owned(), fname)]))
         }
     };
     let fields = generate_request(&ins);
@@ -675,45 +989,107 @@ pub struct OpenPanel(pub Option<(String, String)>);
 
 impl Global for OpenPanel {}
 
+pub(super) fn panel_shown(cx: &App) -> bool {
+    cx.try_global::<OpenPanel>().is_some_and(|o| o.0.is_some())
+}
+
+/// Whether the open panel's plugin still runs, so there is something to draw.
+pub(super) fn panel_drawn(cx: &App) -> bool {
+    let id = cx.try_global::<OpenPanel>().and_then(|o| Some(o.0.as_ref()?.0.clone()));
+    id.and_then(|id| running(cx, &id)).is_some_and(|r| !r.stopped() && super::ready(cx, interned(r.id.clone())))
+}
+
 /// Draws the open plugin panel over the workspace, beside the inspector.
 pub struct PanelHost;
 
 impl Render for PanelHost {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        panel(crate::shell::stage_w(window), cx).unwrap_or_else(|| div().into_any_element())
+        panel(crate::shell::stage_w(window), window.viewport_size().height / px(1.), cx)
+            .unwrap_or_else(|| div().into_any_element())
     }
 }
 
-/// The open panel's top, right and width in a stage `stage_w` wide: under the view cube and left of the History
-/// card, where the stress panel stands, nearer the edge when the window is too narrow for both.
-pub fn panel_place(stage_w: f32) -> (f32, f32, f32) {
-    use crate::shell::params::place::RIGHT_CLEAR;
+/// The open panel's top, right, width and most width in a stage `stage_w` wide: under the view cube and left of the History
+/// card, where the stress panel stands, nearer the edge when the window is too narrow for both. In the corner over a
+/// `sheet`, which covers those.
+pub fn panel_place(stage_w: f32, sheet: bool) -> (f32, f32, f32, f32) {
+    use crate::shell::layout::{beside, width, zoom, Area, Part::Plugins};
     use crate::shell::view_cube::{MARGIN, SIZE};
     use crate::theme::FLOAT_GAP;
-    let width = crate::ui::tokens::PLUGIN_PANEL_W.min(stage_w - 2. * FLOAT_GAP).max(200.);
-    let right = if stage_w - RIGHT_CLEAR - width >= FLOAT_GAP { RIGHT_CLEAR } else { FLOAT_GAP };
-    (MARGIN + SIZE + FLOAT_GAP, right, width)
+    if sheet {
+        let most = (stage_w - 2. * FLOAT_GAP).max(200.);
+        return (FLOAT_GAP, FLOAT_GAP, width(Plugins).min(most), most);
+    }
+    let (right, width, most) = beside(Plugins, stage_w);
+    ((MARGIN + SIZE + FLOAT_GAP) / zoom(Area::Panels), right, width, most)
+}
+
+/// A press of a button that places: on the picked face at once, or else in the hand until the next click in the view.
+/// Without a document it stays a `press`, which the plugin answers.
+pub(super) fn place(
+    carried: &crate::viewport::placing::Carried,
+    press: &dyn Fn(&mut Window, &mut App),
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(v) = viewport(cx).filter(|v| v.read(cx).doc().is_some()) else { return press(window, cx) };
+    if v.read(cx).armed() == Some(&carried.key) {
+        v.update(cx, |v, cx| v.disarm_part(cx));
+        return cx.refresh_windows();
+    }
+    if let Some(at) = v.read(cx).selected_placement() {
+        sheet::host::dismiss(cx);
+        return (carried.land)(Some(at), window, cx);
+    }
+    match v.update(cx, |v, cx| v.arm_part(carried.clone(), cx)) {
+        Ok(()) => sheet::host::dismiss(cx),
+        Err(why) => v.update(cx, |v, cx| v.say(why, cx)),
+    }
+    cx.refresh_windows();
+}
+
+/// Ends what a panel put in the hand, since its button to end it is gone.
+fn let_go(cx: &mut App) {
+    if let Some(v) = viewport(cx).filter(|v| v.read(cx).placing()) {
+        v.update(cx, |v, cx| v.disarm_part(cx));
+    }
+}
+
+fn let_go_of(id: &str, cx: &mut App) {
+    let open = cx.try_global::<OpenPanel>().and_then(|o| o.0.as_ref());
+    if open.is_some_and(|(of, _)| manifest::same_id(of, id)) {
+        let_go(cx);
+    }
 }
 
 /// The panel's X: takes it off the screen and tells its plugin.
 pub(super) fn dismiss_panel(cx: &mut App) {
     let Some((id, surface)) = cx.default_global::<OpenPanel>().0.take() else { return };
-    if let Some(r) = running(cx, &id) {
-        let e = UiEvent { surface, node: String::new(), action: "close".into(), value: "null".into() };
-        send(&r, Event::Ui(e), cx);
-    }
+    let_go(cx);
+    tell_closed(&id, surface, cx);
     cx.refresh_windows();
 }
 
-fn panel(stage_w: f32, cx: &mut App) -> Option<AnyElement> {
+/// A panel this tall keeps its head and scrolls only the part of its tree that says so.
+const PIN_H: f32 = 600.;
+
+fn panel(stage_w: f32, window_h: f32, cx: &mut App) -> Option<AnyElement> {
+    use crate::shell::layout::{self, Edge, Part};
     use crate::theme::{ActiveTheme as _, FLOAT_GAP, FS_BODY, S_2, S_4, W_SEMIBOLD};
     let (id, surface) = cx.try_global::<OpenPanel>()?.0.clone()?;
     let r = running(cx, &id).filter(|r| !r.stopped() && super::ready(cx, interned(r.id.clone())))?;
     let t = cx.theme().clone();
     let tree = r.tree(&surface)?;
-    let (top, right, width) = panel_place(stage_w);
-    let title = tree.label.as_deref().map_or_else(|| r.name.clone(), |k| r.strings.t(k).to_owned());
-    let body = surface_element(&r, &surface, &tree, &t);
+    let hosted = layout::hosted(Part::Plugins);
+    let (top, right, width, most) = match hosted {
+        true => (0., 0., layout::width(Part::Plugins), 0.),
+        false => panel_place(stage_w, sheet::host::is_open(cx)),
+    };
+    let title = tree.label.as_deref().map_or_else(|| r.name.borrow().clone(), |k| r.text(k));
+    let z = layout::zoom(layout::Area::Panels);
+    let foot = (crate::shell::status::reach().as_f32() + layout::bar()) / z;
+    let tall = !hosted && !crate::ui::compact::on() && window_h - top - foot >= PIN_H && scrolls(&tree);
+    let body = surface_element(&r, &surface, &tree, (tall, crate::ui::compact::card_w(width)), &t, cx);
     let close = crate::ui::icon_button(
         &t,
         ElementId::Name(format!("plugin-panel:{id}:close").into()),
@@ -734,20 +1110,33 @@ fn panel(stage_w: f32, cx: &mut App) -> Option<AnyElement> {
         .flex()
         .flex_col()
         .min_h_0()
-        .overflow_y_scroll()
+        .when(!tall, |d| d.overflow_y_scroll())
         .child(body);
-    Some(
-        div()
+    let place = match crate::ui::compact::on() {
+        true => crate::shell::sheets::stand(div()),
+        false => div()
             .absolute()
             .top(px(top))
             .right(px(right))
-            .bottom(crate::shell::status::reach() + px(FLOAT_GAP))
+            .bottom(crate::shell::status::reach() / z + px(FLOAT_GAP))
             .w(px(width))
             .flex()
-            .flex_col()
-            .child(crate::ui::solid_card(&t).max_h_full().min_h_0().p(px(S_4)).gap(px(S_2)).child(head).child(scroll))
-            .into_any_element(),
-    )
+            .flex_col(),
+    };
+    // The rail's labels on a phone and a white page would show through the wash other cards have.
+    let card = crate::ui::solid_card(&t).bg(t.float_bg_solid.opaque());
+    let jobs = calls::show::jobs(&r, "panel", &t);
+    let card = card.max_h_full().min_h_0().p(px(S_4)).gap(px(S_2));
+    let card = card.child(layout::handle(Part::Plugins, head)).child(scroll).children(jobs);
+    if hosted {
+        let card = layout::fitted(Part::Plugins, card.w(px(width)));
+        return Some(layout::frame(Part::Plugins, div().child(card)).into_any_element());
+    }
+    let card = match crate::ui::compact::on() {
+        true => card,
+        false => layout::wrap(card, layout::edge(Part::Plugins, Edge::Left, width, most, cx)),
+    };
+    Some(place.child(card).into_any_element())
 }
 
 /// The open panel's surface and tree, for tests.
@@ -771,6 +1160,14 @@ pub(super) fn change_setting(id: &str, node: &str, value: Value, cx: &mut App) {
 }
 
 fn start_tool(r: &Running, ty: &str, cx: &mut App) {
+    // Standard Thread uses the host's measured round face and writes the portable thread feature.
+    if super::manifest::same_id(&r.id, "FundaCAD.Screws") && ty == crate::tools::thread::standard::COMMAND {
+        let Some(v) = viewport(cx) else { return };
+        if v.read(cx).doc().is_some() && v.read(cx).body_count() == 0 {
+            return crate::overlay::toast(cx, crate::overlay::Toast::info(r.text("thread.needsBody")));
+        }
+        return crate::shell::start_tool(&v, &crate::tools::thread::standard::TOOL, cx);
+    }
     if !may_start(&r.feature_types, ty) {
         return log::warn!("plugin {}: tool.start({ty}) names a feature type it does not declare", r.id);
     }
@@ -791,7 +1188,7 @@ fn start_tool(r: &Running, ty: &str, cx: &mut App) {
     }
 }
 
-fn live(weak: &Weak<Running>) -> Option<Rc<Running>> {
+pub(super) fn live(weak: &Weak<Running>) -> Option<Rc<Running>> {
     weak.upgrade().filter(|r| !r.stopped())
 }
 
@@ -802,11 +1199,20 @@ pub fn has_settings(cx: &App, id: &str) -> bool {
 pub fn settings(cx: &mut App, id: &str, t: &crate::theme::Theme) -> Option<AnyElement> {
     let r = running(cx, id)?;
     let tree = r.settings_tree()?;
-    Some(surface_element(&r, SETTINGS_SURFACE, &tree, t))
+    let width = crate::ui::compact::card_w(crate::ui::tokens::PLUGIN_PANEL_W);
+    Some(surface_element(&r, SETTINGS_SURFACE, &tree, (false, width), t, cx))
 }
 
-/// A surface's tree drawn over the host's copy of its values, every change sent to the plugin.
-fn surface_element(r: &Rc<Running>, surface: &str, tree: &ui_tree::Node, t: &crate::theme::Theme) -> AnyElement {
+/// A surface's tree drawn over the host's copy of its values, every change sent to the plugin. `tall` as in
+/// `draw::Placing`, `width` as in `draw::Surface`.
+fn surface_element(
+    r: &Rc<Running>,
+    surface: &str,
+    tree: &ui_tree::Node,
+    (tall, width): (bool, f32),
+    t: &crate::theme::Theme,
+    cx: &App,
+) -> AnyElement {
     let mut values = r.values.borrow().get(surface).cloned().unwrap_or_default();
     tree.defaults(&mut values);
     tree.held(&mut values);
@@ -824,8 +1230,23 @@ fn surface_element(r: &Rc<Running>, surface: &str, tree: &ui_tree::Node, t: &cra
         cx.refresh_windows();
     });
     let key = format!("{}:{surface}", r.id);
-    let surface = draw::Surface { key: &key, strings: &r.strings, values: &values, emit };
+    let shown = tree.shape().filter(|a| r.generators.contains(&a.generator)).cloned();
+    let part = shown.is_some().then(|| {
+        let weak = Rc::downgrade(r);
+        Rc::new(move |cx: &App| super::shapes::made(live(&weak)?.shape.borrow().as_ref()?, cx)) as super::shapes::Part
+    });
+    if shown.is_some() {
+        *r.shape.borrow_mut() = shown;
+    }
+    let armed = viewport(cx).and_then(|v| v.read(cx).armed().cloned());
+    let placing = draw::Placing { part, armed, tall };
+    let strings = r.strings.borrow();
+    let surface = draw::Surface { key: &key, strings: &strings, values: &values, emit, placing, width };
     draw::draw(t, tree, &surface)
+}
+
+fn scrolls(tree: &ui_tree::Node) -> bool {
+    tree.children().iter().any(|c| matches!(c.kind, ui_tree::Kind::Scroll(_)))
 }
 
 fn collect_fields(n: &ui_tree::Node) -> Vec<(&str, &str)> {

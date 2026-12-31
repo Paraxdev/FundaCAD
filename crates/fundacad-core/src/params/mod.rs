@@ -12,7 +12,7 @@ use indexmap::IndexMap;
 
 pub use eval::{eval_expr, eval_node, nearly_equal, Scope};
 pub use parse::{
-    extract_refs, is_ident_name, is_numeric_literal, is_reserved_name, parse_expr, refs_of, rename_refs, Expr,
+    extract_refs, is_ident_name, is_numeric_literal, is_reserved_name, parse_expr, refs_of, rename_refs, BinOp, Expr,
     ExprError,
 };
 

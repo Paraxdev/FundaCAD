@@ -1086,19 +1086,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "fundacad-android-keys"
+version = "0.2.0"
+
+[[package]]
 name = "fundacad-cli"
 version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "flate2",
+ "fundacad-android-keys",
  "fundacad-core",
  "fundacad-engine",
  "fundacad-format",
  "fundacad-geom",
+ "fundacad-mcp",
  "fundacad-protocol",
+ "fundacad-sketch",
  "libc",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "zip",
 ]
 
@@ -1118,6 +1126,7 @@ dependencies = [
 name = "fundacad-core"
 version = "0.2.0"
 dependencies = [
+ "fundacad-freeform",
  "indexmap",
  "serde",
  "serde_json",
@@ -1155,6 +1164,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fundacad-freeform"
+version = "0.2.0"
+dependencies = [
+ "earcutr",
+]
+
+[[package]]
 name = "fundacad-geom"
 version = "0.2.0"
 dependencies = [
@@ -1169,6 +1185,7 @@ dependencies = [
  "fontdb",
  "fundacad-core",
  "fundacad-engine",
+ "fundacad-freeform",
  "fundacad-isolated-test",
  "fundacad-protocol",
  "glam 0.24.2",
@@ -1181,6 +1198,7 @@ dependencies = [
  "quick-xml",
  "rayon",
  "roxmltree 0.21.1",
+ "ruzstd",
  "serde",
  "serde_json",
  "svgtypes",
@@ -1210,7 +1228,9 @@ dependencies = [
  "blake2",
  "flate2",
  "fundacad-core",
+ "fundacad-osl",
  "fundacad-protocol",
+ "fundacad-sketch",
  "futures-util",
  "getrandom 0.3.4",
  "libc",
@@ -1225,6 +1245,10 @@ dependencies = [
  "windows-sys 0.59.0",
  "zip",
 ]
+
+[[package]]
+name = "fundacad-osl"
+version = "0.2.0"
 
 [[package]]
 name = "fundacad-protocol"

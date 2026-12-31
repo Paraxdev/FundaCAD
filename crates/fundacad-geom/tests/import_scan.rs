@@ -2,6 +2,7 @@
 //! holds the file's triangles, never sewn, never a boolean operand.
 
 use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -149,6 +150,123 @@ fn payloads(r: &Rebuild) -> Vec<fundacad_protocol::FullBody> {
         .collect()
 }
 
+// A slanted block with a separate grid of triangles on each face.
+fn gridded_block() -> (Vec<[f32; 3]>, Vec<[u32; 3]>) {
+    const N: u32 = 112;
+    let mut vertices = Vec::new();
+    let mut triangles = Vec::new();
+    for axis in 0..3 {
+        for high in [false, true] {
+            let start = vertices.len() as u32;
+            for j in 0..=N {
+                for i in 0..=N {
+                    let mut p = [0.0; 3];
+                    p[axis] = if high { N as f32 } else { 0.0 };
+                    p[(axis + 1) % 3] = i as f32;
+                    p[(axis + 2) % 3] = j as f32;
+                    let [x, y, z] = p;
+                    vertices.push([12.5 + x / 4.0 + y / 8.0, -23.25 + y / 8.0, 41.0 + z / 16.0]);
+                    if i < N && j < N {
+                        let a = start + j * (N + 1) + i;
+                        let b = a + 1;
+                        let c = a + N + 1;
+                        let d = c + 1;
+                        triangles.extend(if high { [[a, b, d], [a, d, c]] } else { [[a, d, b], [a, c, d]] });
+                    }
+                }
+            }
+        }
+    }
+    assert!(triangles.len() as u64 > MAX_IMPORT_TRIANGLES);
+    (vertices, triangles)
+}
+
+#[test]
+fn dense_stl_and_obj_blocks_have_six_editable_faces_and_take_a_fillet() {
+    let (vertices, triangles) = gridded_block();
+    for fmt in ["stl", "obj"] {
+        let path = scratch().join(format!("gridded.{fmt}"));
+        if fmt == "stl" {
+            write_stl(&path, &vertices, &triangles);
+            // Binary and ASCII headers can begin with the same word.
+            std::fs::OpenOptions::new().write(true).open(&path).unwrap().write_all(b"solid").unwrap();
+        } else {
+            write_text(&path, fmt, &vertices, &triangles);
+        }
+        let reply = import_file(&path, fmt).unwrap();
+        assert_eq!(reply["solid"], json!(true), "{fmt}");
+        assert_eq!(reply["faces"], json!(6), "{fmt}");
+        assert!(!reply.contains_key("scan"));
+        let part = json!({"id":"part", "type":"import", "format":fmt, "name":reply["name"], "geom":reply["geom"],
+                          "solid":true});
+        let plain = build(vec![part.clone()]);
+        assert!(plain.errors.is_empty(), "{:?}", plain.errors);
+        assert_eq!(plain.bodies.len(), 1);
+        assert!(!plain.bodies[0].scan);
+        let volume = fundacad_geom::kernel::volume(&plain.bodies[0].shape);
+        assert!((volume - 28.0 * 14.0 * 7.0).abs() < 1e-5, "{volume}");
+        let fillet = json!({"id":"round", "type":"fillet", "radius":0.4,
+                            "edges":{"kind":"edge","by":"all","body":"body1"}});
+        let rounded = build(vec![part, fillet]);
+        assert!(rounded.errors.is_empty(), "{:?}", rounded.errors);
+        assert_eq!(rounded.bodies.len(), 1);
+        let reduced = fundacad_geom::kernel::volume(&rounded.bodies[0].shape);
+        assert!((0.95 * volume..volume).contains(&reduced), "{reduced}");
+    }
+}
+
+#[test]
+fn mixed_obj_whitespace_counts_the_same_faces_before_import() {
+    let path = scratch().join("indented.obj");
+    let text = "v 0 0 0\nv\t1 0 0\n  v 1 1 0\n\tv 0 1 0\n  f 1 2 3\nf\t1 3 4\n";
+    std::fs::write(&path, text).unwrap();
+    assert_eq!(import::mesh::peek_triangle_count(&path, "obj").unwrap(), Some(2));
+    let (_, indices) = import::obj::obj_triangles(text).unwrap();
+    assert_eq!(indices, [0, 1, 2, 0, 2, 3]);
+}
+
+#[test]
+fn mixed_obj_whitespace_keeps_a_second_shell_beside_a_dense_block() {
+    // An indented or tab-separated second object must prevent the single-shell
+    // reconstruction, even when the first object would rebuild on its own.
+    let (vertices, triangles) = gridded_block();
+    let path = scratch().join("two-shells.obj");
+    write_text(&path, "obj", &vertices, &triangles);
+    let [a, b, c, d] = [1, 2, 3, 4].map(|i| vertices.len() + i);
+    let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+    writeln!(file, "o tetrahedron\nv\t0 0 0\n  v 1 0 0\n\tv 0 1 0\nv 0 0 1").unwrap();
+    writeln!(file, "f\t{a} {c} {b}\n  f {a} {b} {d}\n\tf {b} {c} {d}\nf\t{a} {d} {c}").unwrap();
+    drop(file);
+    let reply = import_file(&path, "obj").unwrap();
+    assert_eq!(reply["scan"], true);
+    assert_eq!(reply["triangles"], json!(triangles.len() + 4));
+    let mut feature = scan_feature(&reply);
+    feature["format"] = json!("obj");
+    let r = build(vec![feature]);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    assert_eq!(payloads(&r)[0].indices.len(), (triangles.len() + 4) * 3);
+}
+
+#[test]
+fn a_dense_part_with_an_open_edge_or_an_extra_face_keeps_the_original_scan() {
+    let (vertices, mut triangles) = gridded_block();
+    let original = triangles.pop().unwrap();
+    for name in ["open", "extra"] {
+        if name == "extra" {
+            triangles.extend([original, original]);
+        }
+        let path = scratch().join(format!("{name}.stl"));
+        write_stl(&path, &vertices, &triangles);
+        let reply = import_file(&path, "stl").unwrap();
+        assert_eq!(reply["scan"], json!(true), "{name}");
+        assert_eq!(reply["solid"], json!(false), "{name}");
+        assert_eq!(reply["triangles"], json!(triangles.len()));
+        let r = build(vec![scan_feature(&reply)]);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(payloads(&r)[0].indices.len(), triangles.len() * 3);
+    }
+}
+
 #[test]
 fn a_mesh_over_the_cap_imports_as_one_scan_body() {
     let (path, ntri) = dense_stl();
@@ -182,6 +300,30 @@ fn every_mesh_reader_routes_a_dense_file_to_a_scan() {
         assert_eq!(reply["scan"], json!(true), "{fmt}");
         assert_eq!(reply["triangles"], json!(t.len()), "{fmt}");
         assert_eq!(reply["faces"], json!(1), "{fmt}");
+    }
+}
+
+#[test]
+fn a_curved_mesh_under_the_editable_limit_comes_in_as_a_scan_that_says_so() {
+    let (v, t) = sphere(150, 300);
+    assert!((t.len() as u64) < MAX_IMPORT_TRIANGLES);
+    for fmt in ["stl", "obj", "off", "ply"] {
+        let path = scratch().join(format!("curved.{fmt}"));
+        if fmt == "stl" {
+            write_stl(&path, &v, &t);
+        } else {
+            write_text(&path, fmt, &v, &t);
+        }
+        let reply = import_file(&path, fmt).unwrap_or_else(|e| panic!("{fmt}: {e}"));
+        assert_eq!((&reply["scan"], &reply["solid"]), (&json!(true), &json!(false)), "{fmt}");
+        assert_eq!(reply["triangles"], json!(t.len()), "{fmt}");
+        assert_eq!(reply["notes"], json!([import::scan::REFERENCE_NOTE]), "{fmt}");
+        let mut feature = scan_feature(&reply);
+        feature["notes"] = reply["notes"].clone();
+        let r = build(vec![feature]);
+        assert!(r.errors.is_empty() && r.bodies[0].scan, "{fmt}: {:?}", r.errors);
+        assert_eq!(payloads(&r)[0].indices.len(), t.len() * 3, "{fmt}");
+        assert_eq!(r.diagnostics.len(), 1, "{fmt}");
     }
 }
 

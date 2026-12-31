@@ -1,3 +1,4 @@
+// Modified by FundaCAD: PlatformInputHandler also converts by the zoom of the `zoomed` element around its field.
 // Modified by FundaCAD: PlatformInputHandler converts its bounds and points by Window::set_ui_zoom.
 // Modified by FundaCAD: on_quit_request and cancel_quit let the app answer the system's request to quit.
 mod app_menu;
@@ -2127,6 +2128,7 @@ pub struct PlatformInputHandler {
     cx: AsyncWindowContext,
     handler: Box<dyn InputHandler>,
     focus_id: Option<crate::FocusId>,
+    area_zoom: f32,
 }
 
 /// Window pixels from the zoomed layout pixels an input handler measures in, see `Window::set_ui_zoom`.
@@ -2148,11 +2150,17 @@ impl PlatformInputHandler {
             cx,
             handler,
             focus_id: None,
+            area_zoom: 1.,
         }
     }
 
     pub(crate) fn with_focus(mut self, focus_id: crate::FocusId) -> Self {
         self.focus_id = Some(focus_id);
+        self
+    }
+
+    pub(crate) fn with_area_zoom(mut self, zoom: f32) -> Self {
+        self.area_zoom = zoom;
         self
     }
 
@@ -2244,7 +2252,7 @@ impl PlatformInputHandler {
     pub fn bounds_for_range(&mut self, range_utf16: Range<usize>) -> Option<Bounds<Pixels>> {
         self.cx
             .update(|window, cx| {
-                let zoom = window.ui_zoom();
+                let zoom = window.ui_zoom() * self.area_zoom;
                 self.handler
                     .bounds_for_range(range_utf16, window, cx)
                     .map(|b| zoomed(b, zoom))
@@ -2256,7 +2264,7 @@ impl PlatformInputHandler {
     pub fn selection_bounds_for_range(&mut self, range_utf16: Range<usize>) -> Vec<Bounds<Pixels>> {
         self.cx
             .update(|window, cx| {
-                let zoom = window.ui_zoom();
+                let zoom = window.ui_zoom() * self.area_zoom;
                 self.handler
                     .selection_bounds_for_range(range_utf16, window, cx)
                     .into_iter()
@@ -2319,7 +2327,7 @@ impl PlatformInputHandler {
     pub fn selected_bounds(&mut self, window: &mut Window, cx: &mut App) -> Option<Bounds<Pixels>> {
         let marked_range = self.handler.marked_text_range(window, cx);
         let selection = self.handler.selected_text_range(true, window, cx)?;
-        let zoom = window.ui_zoom();
+        let zoom = window.ui_zoom() * self.area_zoom;
         Self::compute_ime_candidate_bounds(marked_range, &selection, |range| {
             self.handler.bounds_for_range(range, window, cx)
         })
@@ -2338,7 +2346,7 @@ impl PlatformInputHandler {
     pub fn character_index_for_point(&mut self, point: Point<Pixels>) -> Option<usize> {
         self.cx
             .update(|window, cx| {
-                let point = point.map(|v| v / window.ui_zoom());
+                let point = point.map(|v| v / (window.ui_zoom() * self.area_zoom));
                 self.handler.character_index_for_point(point, window, cx)
             })
             .ok()

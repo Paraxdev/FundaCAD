@@ -233,6 +233,53 @@ fn next_and_previous_select_from_the_selection_and_browse_opens_the_geometry_lis
 }
 
 #[test]
+fn n_goes_round_the_neighbors_of_a_face_until_enter_takes_one() {
+    let mut app = TestAppContext::single();
+    let Some((v, shell, cx)) = open(&mut app) else { return };
+    keys(cx, "n");
+    assert_eq!(lit(&shell, cx), None);
+    assert!(cx.read(crate::overlay::toasts)[0].starts_with("Select a face first"));
+
+    keys(cx, "] ]");
+    let round = |face: u32, cx: &mut VisualTestContext| {
+        let faces = cx.read(|cx| v.read(cx).face_neighbors("a", face));
+        assert_eq!(faces.len(), 4, "{face}");
+        faces.iter().map(|f| Some(format!("f:a:{f}"))).collect::<Vec<_>>()
+    };
+    let home = round(1, cx);
+    for i in [0, 1, 2, 3, 0] {
+        keys(cx, "n");
+        assert_eq!(lit(&shell, cx), home[i], "{i}");
+    }
+    keys(cx, "shift-n");
+    assert_eq!(lit(&shell, cx), home[3]);
+    keys(cx, "space n");
+    assert_eq!(lit(&shell, cx), home[0], "Space adds and stays with the face");
+    assert_eq!(picks(&shell, cx), [home[3].clone().unwrap()]);
+    keys(cx, "enter n");
+    let taken: u32 = home[0].as_deref().unwrap()[4..].parse().unwrap();
+    assert_eq!(lit(&shell, cx), round(taken, cx)[0], "Enter goes on from the face it took");
+}
+
+#[test]
+fn a_step_to_a_face_out_of_sight_brings_the_camera_and_one_in_sight_does_not() {
+    let mut app = TestAppContext::single();
+    let Some((v, shell, cx)) = open(&mut app) else { return };
+    let heading = |cx: &mut VisualTestContext| cx.read(|cx| v.read(cx).heading_camera());
+    let start = heading(cx);
+    let mut turned = 0;
+    for _ in 0..6 {
+        let before = heading(cx);
+        keys(cx, "]");
+        let face = lit(&shell, cx).unwrap()[4..].parse().unwrap();
+        turned += usize::from(heading(cx) != before);
+        let shown = cx.read(|cx| v.read(cx).face_in_sight("a", face));
+        assert!(shown, "face {face}");
+    }
+    assert!((1..6).contains(&turned), "{turned} of the six from {start:?}");
+}
+
+#[test]
 fn with_no_body_the_commands_say_so() {
     let mut app = TestAppContext::single();
     let (_, shell, cx) = bare(&mut app);

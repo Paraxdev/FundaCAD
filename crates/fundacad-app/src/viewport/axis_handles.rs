@@ -199,12 +199,12 @@ impl Viewport {
         let Some((root, dir)) = arrow else { return };
         let Some((a, k)) = self.handle_px(root, dir) else { return };
         let o = flat(bounds.origin);
-        super::gizmo::drag_handle(window, a + o, k + o, self.handle_scale(root), ink.of(Part::Arrow), ink.bg);
+        let ink = [ink.of(Part::Arrow), ink.bg];
+        super::gizmo::drag_handle(window, super::gizmo::HandleKind::Pull, [a + o, k + o], self.handle_scale(root), ink);
     }
 
     /// Whether the build refuses the running tool's step.
     pub(super) fn tool_refused(&self) -> bool {
-        let id = self.tool.as_ref().map(|t| t.feature.as_str()).unwrap_or_default();
-        self.issues.iter().any(|i| i.feature_id == id && !i.warning)
+        self.tool.as_ref().is_some_and(|t| self.step_refusal(&t.feature).is_some())
     }
 }

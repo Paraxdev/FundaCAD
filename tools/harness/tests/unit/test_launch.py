@@ -58,10 +58,10 @@ def test_an_engine_string_that_is_a_file_with_a_space_in_its_path_is_taken_whole
 
 
 def test_engine_env_strips_inherited_keys_and_sets_its_own(tmp_path):
-    base = {"PATH": "p", "FUNDACAD_MCP_MODE": "attach", "SINDRI_X": "1", "sindricad_y": "2", "HOME": "h"}
+    base = {"PATH": "p", "FUNDACAD_MCP_MODE": "attach", "fundacad_y": "2", "HOME": "h"}
     env = launch.engine_env(base, 9001, "tok", 5999, tmp_path, tmp_path / "repo")
     assert env["PATH"] == "p" and env["HOME"] == "h"
-    assert "FUNDACAD_MCP_MODE" not in env and "SINDRI_X" not in env and "sindricad_y" not in env
+    assert "FUNDACAD_MCP_MODE" not in env and "fundacad_y" not in env
     assert env["FUNDACAD_ENGINE_PORT"] == "9001"
     assert env["FUNDACAD_ENGINE_TOKEN"] == "tok"
     assert env["FUNDACAD_EXTRA_ORIGINS"] == "http://127.0.0.1:5999,http://localhost:5999"

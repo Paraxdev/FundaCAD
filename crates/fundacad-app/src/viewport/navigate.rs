@@ -5,7 +5,6 @@ use glam::{Vec2, Vec3};
 use gpui::*;
 
 use super::anchor::Ctx;
-use super::scene::bodies_box;
 use super::{Nav, Viewport};
 use crate::selection::Pick;
 
@@ -122,7 +121,7 @@ impl Viewport {
         Some(held)
     }
 
-    pub(super) fn view_size(&self) -> Vec2 {
+    pub(crate) fn view_size(&self) -> Vec2 {
         let s = self.win.bounds.size;
         Vec2::new(s.width.as_f32().max(1.0), s.height.as_f32().max(1.0))
     }
@@ -133,7 +132,7 @@ impl Viewport {
 
     pub(super) fn nav_ctx_at<R>(&self, cam: &super::camera::Camera, f: impl FnOnce(&Ctx) -> R) -> R {
         let cast = |o: Vec3, d: Vec3| self.pick_ray(o, d).map(|h| h.point);
-        let aabb = self.scene.aabb();
+        let aabb = self.shown_box();
         let plane = match &self.sketch {
             Some(e) => Some((e.plane.origin.as_vec3(), e.plane.n.as_vec3())),
             None if self.win.display.shows(super::display::OverlayKind::Grid) => Some(super::anchor::ground(aabb)),
@@ -154,9 +153,9 @@ impl Viewport {
                 Pick::Face { point, .. } => points.push(Vec3::from(*point)),
                 Pick::Edge { mid, .. } => points.push(Vec3::from(*mid)),
                 Pick::Body { body } => {
-                    let found = self.scene.bodies.iter().find(|b| b.source.id == *body);
-                    if let Some((lo, hi)) = found.and_then(|b| bodies_box([&*b.source])) {
-                        points.extend([lo, hi]);
+                    let Some(i) = self.scene.body_index(body) else { continue };
+                    if let Some((lo, hi)) = self.scene.bodies[i].extent() {
+                        points.extend([lo, hi].map(|p| p + self.apart_of(i)));
                     }
                 }
                 _ => {}

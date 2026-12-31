@@ -8,7 +8,7 @@ use crate::i18n;
 use crate::motion::pop_in;
 use crate::theme::{Theme, FS_BODY, FS_SMALL, R_SM, S_1, S_2, S_3, S_4, S_5, W_SEMIBOLD};
 use crate::tools::mechanism::{JointLine, Step};
-use crate::ui::{chip, icon, remove_button, text, Button, Control as _, OptRow};
+use crate::ui::{chip, compact, icon, remove_button, text, Button, Control as _, OptRow};
 use crate::viewport::mechanism_pick::MechanismView;
 
 /// More joints than this scroll, so the choices under them stay in view.
@@ -20,7 +20,7 @@ fn line(t: &Theme, name: &'static str, main: String, rest: String) -> Div {
         .items_center()
         .gap(px(S_2))
         .min_w_0()
-        .min_h(px(S_5))
+        .min_h(px(compact::press(S_5)))
         .px(px(S_2))
         .rounded(px(R_SM))
         .squircle()
@@ -39,8 +39,9 @@ impl Shell {
             .flex()
             .items_center()
             .justify_between()
+            .gap(px(S_2))
             .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).child(i18n::t("tool.mechanism")))
-            .child(text(t, FS_SMALL).text_color(t.text_mute).child(i18n::t("mirror.escCancel")));
+            .children(super::tool_chrome::esc_note(t, cx));
         let ground = m.ground.map(|g| line(t, "fix", i18n::t("selectionTarget.ground"), g));
         let last = m.joints.len().checked_sub(1);
         let tip = i18n::t("ui.pickList.removeOne");
@@ -102,21 +103,32 @@ impl Shell {
                 })
             },
         ));
+        let some = ground.is_some() || list.is_some() || choices.is_some();
+        let rows = div()
+            .id("mechanism-rows")
+            .flex()
+            .flex_col()
+            .gap(px(S_2))
+            .min_h_0()
+            .mx(px(-S_2))
+            .px(px(S_2))
+            .overflow_y_scroll()
+            .children(ground)
+            .children(list)
+            .children(choices);
         let card = chip(t)
             .id("mechanism-card")
             .debug_selector(|| "mechanism-card".into())
-            .w(px(super::items::WIDTH))
-            .flex_none()
+            .w(px(crate::ui::compact::card_w(super::items::WIDTH)))
+            .map(super::sheets::squeezed)
             .p(px(S_3))
             .flex()
             .flex_col()
             .gap(px(S_2))
             .occlude()
-            .child(head)
-            .children(ground)
-            .children(list)
-            .children(choices)
-            .child(div().flex().justify_end().child(cancel));
+            .child(self.tool_header(t, head))
+            .when(some && !super::tool_float::folded(), |d| d.child(rows))
+            .when(!crate::ui::compact::on(), |d| d.child(div().flex().justify_end().child(cancel)));
         pop_in("mechanism-card-in", card).into_any_element()
     }
 }

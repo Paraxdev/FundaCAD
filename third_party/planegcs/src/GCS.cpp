@@ -4820,6 +4820,11 @@ void System::makeReducedJacobian(Eigen::MatrixXd& J,
     }
 
 
+    MAP_pD_I columns;
+    for (int j = 0; j < int(pdiagnoselist.size()); j++) {
+        columns[pdiagnoselist[j]] = j;
+    }
+
     J = Eigen::MatrixXd::Zero(clist.size(), pdiagnoselist.size());
 
     int jacobianconstraintcount = 0;
@@ -4830,8 +4835,12 @@ void System::makeReducedJacobian(Eigen::MatrixXd& J,
         ++allcount;
         if ((*constr)->getTag() >= 0 && (*constr)->isDriving()) {
             jacobianconstraintcount++;
-            for (int j = 0; j < int(pdiagnoselist.size()); j++) {
-                J(jacobianconstraintcount - 1, j) = (*constr)->grad(pdiagnoselist[j]);
+            // FundaCAD: only its own parameters, the gradient of any other is 0
+            for (double* param : c2p[*constr]) {
+                auto col = columns.find(param);
+                if (col != columns.end()) {
+                    J(jacobianconstraintcount - 1, col->second) = (*constr)->grad(param);
+                }
             }
 
             // parallel processing: create tag multiplicity map
@@ -5072,7 +5081,9 @@ int System::diagnose(Algorithm alg)
         // the launch policy is set to std::launch::deferred policy, as it is not thread-safe to
         // use them in both at the same time.
         //
-        identifyDependentParametersSparseQR(J, jacobianconstraintmap, pdiagnoselist, true);
+        if (diagnoseParameters) {
+            identifyDependentParametersSparseQR(J, jacobianconstraintmap, pdiagnoselist, true);
+        }
         //
         // Debug:
         // auto fut =
@@ -5485,16 +5496,30 @@ void System::identifyDependentGeometryParametersInTransposedJacobianDenseQRDecom
 
 void System::eliminateNonZerosOverPivotInUpperTriangularMatrix(Eigen::MatrixXd& R, int rank)
 {
+    // FundaCAD: column by column over the few non zeros above each pivot, the same eliminated matrix without the
+    // cubic cost of whole rows
+    std::vector<std::vector<int>> above(std::size_t(std::max(rank, 0)));
     for (int i = 1; i < rank; i++) {
-        // eliminate non zeros above pivot
         assert(R(i, i) != 0);
         for (int row = 0; row < i; row++) {
             if (R(row, i) != 0) {
-                double coef = R(row, i) / R(i, i);
-                R.block(row, i + 1, 1, R.cols() - i - 1) -=
-                    coef * R.block(i, i + 1, 1, R.cols() - i - 1);
-                R(row, i) = 0;
+                above[i].push_back(row);
             }
+        }
+    }
+    for (int j = rank; j < R.cols(); j++) {
+        for (int i = rank - 1; i > 0; i--) {
+            if (R(i, j) != 0) {
+                double coef = R(i, j) / R(i, i);
+                for (int row : above[i]) {
+                    R(row, j) -= coef * R(row, i);
+                }
+            }
+        }
+    }
+    for (int i = 1; i < rank; i++) {
+        for (int row : above[i]) {
+            R(row, i) = 0;
         }
     }
 }

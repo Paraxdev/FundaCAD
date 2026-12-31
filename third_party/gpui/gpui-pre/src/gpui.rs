@@ -1,3 +1,4 @@
+// Modified by FundaCAD: `queue` on Android too.
 #![doc = include_str!("../README.md")]
 #![warn(missing_docs)]
 #![allow(clippy::type_complexity)] // Not useful, GPUI makes heavy use of callbacks
@@ -47,6 +48,7 @@ mod path_builder;
 mod path_winding;
 mod platform;
 mod platform_scheduler;
+mod pointer;
 mod scene;
 mod shared_uri;
 mod spring;
@@ -72,6 +74,7 @@ mod hot_reload;
     test,
     target_os = "windows",
     target_os = "linux",
+    target_os = "android",
     target_family = "wasm",
     feature = "test-support",
     feature = "bench-support"
@@ -137,6 +140,7 @@ pub use keymap::*;
 pub use path_builder::*;
 pub(crate) use path_winding::*;
 pub use platform::*;
+pub use pointer::*;
 pub use profiler::*;
 pub use refineable::*;
 pub use scene::*;

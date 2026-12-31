@@ -6,6 +6,7 @@ use super::{deps, id_of, ids};
 
 /// Where the notes people write on steps live, beside the features so the worker never rebuilds for one.
 pub const NOTES: &str = "featureNotes";
+pub const CONDITION: &str = "activeWhen";
 
 fn feature_mut<'a>(doc: &'a mut Map<String, Value>, id: &str) -> Result<&'a mut Map<String, Value>, String> {
     doc.get_mut("features")
@@ -58,12 +59,18 @@ pub fn delete(doc: &mut Map<String, Value>, gone: &[String]) -> Result<(), Strin
     if let (Some(r), Some(n)) = (doc.get("rollback").and_then(Value::as_u64), before_marker) {
         set_rollback(doc, r as usize - n);
     }
-    let suppressed = listed(doc, "suppressed").into_iter().filter(|id| !gone.contains(id)).collect();
-    put_list(doc, "suppressed", suppressed);
-    if let Some(notes) = doc.get_mut(NOTES).and_then(Value::as_object_mut) {
-        notes.retain(|id, _| !gone.contains(id));
-        if notes.is_empty() {
-            doc.remove(NOTES);
+    let mut suppressed = listed(doc, "suppressed");
+    if suppressed.iter().any(|id| gone.contains(id)) {
+        suppressed.retain(|id| !gone.contains(id));
+        put_list(doc, "suppressed", suppressed);
+    }
+    let noted = |notes: &&mut Map<String, Value>| gone.iter().any(|id| notes.contains_key(id));
+    for key in [NOTES, super::groups::GROUPS] {
+        if let Some(notes) = doc.get_mut(key).and_then(Value::as_object_mut).filter(noted) {
+            notes.retain(|id, _| !gone.contains(id));
+            if notes.is_empty() {
+                doc.remove(key);
+            }
         }
     }
     Ok(())
@@ -96,7 +103,8 @@ pub fn set_rollback(doc: &mut Map<String, Value>, at: usize) {
     }
 }
 
-/// Moves a step to index `to`, refused where it would leave what it uses behind it.
+/// Moves a step to index `to`, refused where it would leave what it uses behind it. The rollback marker stays between
+/// the other steps it was between.
 pub fn move_to(doc: &mut Map<String, Value>, id: &str, to: usize) -> Result<(), String> {
     deps::can_move(doc, id, to)?;
     let fs = doc.get_mut("features").and_then(Value::as_array_mut).expect("can_move found the step");
@@ -104,7 +112,23 @@ pub fn move_to(doc: &mut Map<String, Value>, id: &str, to: usize) -> Result<(), 
     let f = fs.remove(from);
     let to = to.min(fs.len());
     fs.insert(to, f);
+    if let Some(at) = doc.get("rollback").and_then(Value::as_u64).map(|r| r as usize) {
+        match (from < at, to < at) {
+            (false, true) => set_rollback(doc, at + 1),
+            (true, false) => set_rollback(doc, at - 1),
+            _ => {}
+        }
+    }
     Ok(())
+}
+
+/// Whether the step's condition is 0 now, so the build leaves it out.
+pub fn switched_off(doc: &Map<String, Value>, f: &Map<String, Value>) -> bool {
+    let value = match f.get(CONDITION) {
+        Some(Value::String(name)) => doc.get("parameters").and_then(|p| p.get(name)),
+        value => value,
+    };
+    value.and_then(Value::as_f64) == Some(0.0)
 }
 
 /// A blank note removes it.

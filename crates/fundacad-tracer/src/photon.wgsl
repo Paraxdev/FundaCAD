@@ -107,17 +107,21 @@ fn emit_photon() -> Photon {
   let n = u.caustic_n.y;
   if (n == 0u) { return ph; }
   let r = rnd();
+  // Per pair: its running chance, the light (a disc below 4, else 4 plus the lamp) and the target as bits, and its
+  // luminance flux.
   var k = 0u;
-  loop {
-    if (k + 1u >= n || r < u.pairs[k].x) { break; }
-    k++;
+  var last = n - 1u;
+  while (k < last) {
+    let mid = (k + last) / 2u;
+    if (r < lights[u.lamp_at.w + mid].x) { last = mid; } else { k = mid + 1u; }
   }
-  let pr = u.pairs[k];
+  let pr = lights[u.lamp_at.w + k];
   let tg = u.targets[bitcast<u32>(pr.z)];
   let li = bitcast<u32>(pr.y);
   let c = tg.xyz;
   let rad = tg.w;
-  let lp = u.lamps[max(li, 4u) - 4u];
+  var lp: Lamp;
+  if (li >= 4u) { lp = lamp(li - 4u); }
   if (li < 4u || lamp_kind(lp) == 3u) {
     // Parallel light: through a disc square to it as wide as the sphere, from past the scene.
     var l: vec3f;
@@ -178,6 +182,8 @@ fn emit_photon() -> Photon {
 }
 
 const PHOTON_EVENTS = 32u;
+// Off while no glass has a node graph, whose code slows every photon.
+const PHOTON_GRAPHS = true;
 
 @compute @workgroup_size(64)
 fn photons(@builtin(global_invocation_id) id: vec3u) {
@@ -196,6 +202,7 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
   var touch_o = vec3f(0.0);
   var touch_inst = 0u;
   var touch_t = 0.0;
+  if (PHOTON_GRAPHS) { graph_start(); }
   for (var b = 0u; b < PHOTON_EVENTS; b++) {
     // Past the glass a photon lands as a bounce ray would, on bodies casting no shadow too.
     let mask = select(RAY_SHADOW | RAY_GLASS, RAY_BOUNCE, bent);
@@ -211,11 +218,23 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
     let it = insts[h.inst];
     let sf = surf(h, o, d);
     let ng = sf.ng;
-    let ns = sf.ns;
+    var ns = sf.ns;
     let p = sf.p;
     let eps = 1e-4 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z))));
-    let m = tri_mat(it, h.prim);
+    var m = tri_mat(it, h.prim);
     let flags = bitcast<u32>(m.emission.w);
+    var painted = vec4f(0.0);
+    if (PHOTON_GRAPHS) {
+      graph_went(h.t);
+      if (m.graph.y > 0.0 && (m.pbr.z > 0.0 || (flags & DRIVEN_GLASS) != 0u)) {
+        let go = graph_hit(m, it, sf, d, it.base.y + h.prim * 3u, h.bary);
+        painted = go.base;
+        m.pbr.x = mix(m.pbr.x, go.metal.x, go.metal.y);
+        m.pbr.y = mix(m.pbr.y, go.rough.x, go.rough.y);
+        ns = go.normal.xyz;
+        graph_mat(&m, painted.rgb);
+      }
+    }
     if (!sf.front && (flags & SOLID) != 0u) {
       thr *= pow(max(m.attenuation.rgb, vec3f(1e-4)), vec3f(h.t / m.attenuation.w));
     }
@@ -231,13 +250,7 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
       return;
     }
     if ((flags & SOLID) != 0u) { bent = true; }
-    var albedo = m.base.rgb;
-    if ((flags & VERTEX_COLORS) != 0u) {
-      let ib = it.base.y + h.prim * 3u;
-      let w0 = 1.0 - h.bary.x - h.bary.y;
-      albedo *= w0 * vcol(it.base.x + idx[ib]) + h.bary.x * vcol(it.base.x + idx[ib + 1u])
-        + h.bary.y * vcol(it.base.x + idx[ib + 2u]);
-    }
+    let albedo = mix(tri_albedo(m, it, it.base.y + h.prim * 3u, h.bary), painted.rgb, painted.w);
     let v = -d;
     let nv = max(dot(ns, v), 1e-4);
     let alpha = max(m.pbr.y * m.pbr.y, 1e-4);

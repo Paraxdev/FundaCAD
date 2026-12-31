@@ -88,7 +88,7 @@ fn a_stretch_widens_the_box_the_way_it_moves() {
 #[test]
 fn the_viewport_shader_validates() {
     use gpui_wgpu::wgpu::naga;
-    let module = naga::front::wgsl::parse_str(include_str!("shader.wgsl")).expect("shader.wgsl parses");
+    let module = naga::front::wgsl::parse_str(&super::viewport_source()).expect("shader.wgsl parses");
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
         .validate(&module)
         .expect("shader.wgsl validates");
@@ -98,7 +98,7 @@ fn the_viewport_shader_validates() {
 fn the_uniforms_match_the_shader_field_for_field() {
     use gpui_wgpu::wgpu::naga;
     use std::mem::offset_of;
-    let module = naga::front::wgsl::parse_str(include_str!("shader.wgsl")).expect("shader.wgsl parses");
+    let module = naga::front::wgsl::parse_str(&super::viewport_source()).expect("shader.wgsl parses");
     let (members, span) = module
         .types
         .iter()
@@ -178,9 +178,14 @@ fn the_body_uniforms_match_the_shader_field_for_field() {
         ("scatter", offset_of!(BodyUniforms, scatter)),
         ("absorb", offset_of!(BodyUniforms, absorb)),
         ("film", offset_of!(BodyUniforms, film)),
+        ("sheen", offset_of!(BodyUniforms, sheen)),
+        ("gloss", offset_of!(BodyUniforms, gloss)),
+        ("dye", offset_of!(BodyUniforms, dye)),
+        ("lobes", offset_of!(BodyUniforms, lobes)),
         ("place", offset_of!(BodyUniforms, place)),
         ("graph", offset_of!(BodyUniforms, graph)),
         ("wear", offset_of!(BodyUniforms, wear)),
+        ("draft", offset_of!(BodyUniforms, draft)),
     ];
     let wgsl: Vec<_> = members.iter().map(|m| (m.name.clone().unwrap_or_default(), m.offset as usize)).collect();
     assert_eq!(wgsl, rust.map(|(n, o)| (n.to_string(), o)).to_vec());
@@ -203,11 +208,13 @@ fn the_overlay_reads_unseen_bodies_from_the_flags() {
 
 #[test]
 fn the_shadow_bake_key_follows_each_face_and_every_body() {
-    let solid = [(0, 0, 30, false), (0, 30, 6, false)];
+    let at = [0; 3];
+    let solid = [(0, 0, 30, false, at), (0, 30, 6, false, at)];
     assert_eq!(caster_key(solid), caster_key(solid));
-    assert_ne!(caster_key(solid), caster_key([(0, 0, 30, false), (0, 30, 6, true)]));
-    assert_ne!(caster_key([(64, 0, 6, false)]), caster_key([(65, 0, 6, false)]));
-    assert_ne!(caster_key([(70, 0, 6, false)]), caster_key([(70, 0, 6, false), (71, 0, 6, false)]));
+    assert_ne!(caster_key(solid), caster_key([(0, 0, 30, false, at), (0, 30, 6, true, at)]));
+    assert_ne!(caster_key([(64, 0, 6, false, at)]), caster_key([(65, 0, 6, false, at)]));
+    assert_ne!(caster_key([(70, 0, 6, false, at)]), caster_key([(70, 0, 6, false, at), (71, 0, 6, false, at)]));
+    assert_ne!(caster_key([(70, 0, 6, false, at)]), caster_key([(70, 0, 6, false, [0, 0, 1])]), "shown apart");
 }
 
 #[test]
@@ -271,7 +278,13 @@ fn a_carried_box_holds_every_carried_corner() {
 }
 
 fn vertex(face: u32) -> crate::viewport::scene::Vertex {
-    crate::viewport::scene::Vertex { position: [4.5, -1.25, 7.0], normal: [0.0, 0.6, 0.8], face }
+    crate::viewport::scene::Vertex {
+        position: [4.5, -1.25, 7.0],
+        normal: [0.0, 0.6, 0.8],
+        face,
+        lift: 0.0,
+        uv: [1e30; 2],
+    }
 }
 
 #[test]
@@ -284,7 +297,7 @@ fn face_runs_follow_the_triangles_of_each_face_in_index_order() {
 
 #[test]
 fn dressed_faces_take_slots_after_the_bodies() {
-    let rows = [[0.25; 4]; 6];
+    let rows = [[0.25; 4]; 10];
     let worn = vec![vec![], vec![(5, rows), (9, rows)], vec![], vec![(2, rows)]];
     assert_eq!(face_slots(4, &worn), vec![vec![], vec![(5, 4), (9, 5)], vec![], vec![(2, 6)]]);
     assert_eq!(face_slots(3, &[]), vec![vec![], vec![], vec![]]);
@@ -308,7 +321,8 @@ fn an_orthographic_view_shades_every_pixel_along_its_axis() {
     assert_eq!(super::view_axis(&cam, glam::Mat4::perspective_rh(0.8, 1.5, 1.0, 1000.0))[3], 0.0);
     // Aiming at the eye point instead turns the chords near an orthographic silhouette into back faces.
     let lit = crate::viewport::renderer::studio_source();
-    assert_eq!(lit.matches("u.eye.xyz").count(), 1, "only to_eye aims at the eye point");
+    assert_eq!(lit.matches("normalize(u.eye.xyz").count(), 1, "only to_eye aims at the eye point");
+    assert_eq!(lit.matches("u.eye.xyz").count(), 2, "graph_camera hands the eye point and the axis on");
 }
 
 #[test]
@@ -334,7 +348,7 @@ fn a_rendered_picture_keeps_the_scene_and_its_analysis_and_drops_every_editing_o
     .expect("one triangle");
     let stress = super::super::stress_overlay::StressDraw { mesh: std::sync::Arc::new(mesh), scale: 1.0, paint: None };
     let image = super::super::refimages::gpu::RefQuad {
-        hash: "ref".into(),
+        picture: ("ref".into(), true, [2, 1]),
         corners: [Vec3::ZERO, Vec3::X, Vec3::ONE, Vec3::Y],
         opacity: 1.0,
         highlight: None,
@@ -353,7 +367,7 @@ fn a_rendered_picture_keeps_the_scene_and_its_analysis_and_drops_every_editing_o
         triad: [mark.clone(), mark.clone()],
         sketches: mark.clone(),
         clip: Some([0.0, 0.0, 1.0, 2.0]),
-        materials: vec![[[0.5; 4]; 6]],
+        materials: vec![[[0.5; 4]; 10]],
         accent: 7,
         stress: Some(stress.clone()),
         ref_images: vec![image.clone()],
@@ -393,7 +407,7 @@ fn the_occlusion_restarts_when_a_slot_turns_rougher_but_not_when_it_is_hovered()
     rougher.finish[1] = 0.6;
     assert_ne!(key(&rougher, &u), before);
     let mut graphed = body;
-    graphed.graph[0][0] = 1.0;
+    graphed.graph[0] = 1.0;
     assert_ne!(key(&graphed, &u), before);
     let mut worn = body;
     worn.wear = [0.0, 0.0, 0.0, 2.0];
@@ -486,7 +500,7 @@ fn only_the_camera_a_move_drag_and_the_overlays_over_the_history_count_as_motion
         ("grid in the scene", Camera::default(), overlay(&|o| o.grid = grid), true, false),
         ("camera with the grid in the scene", turned.clone(), base.clone(), true, true),
         ("clip", Camera::default(), overlay(&|o| o.clip = Some([0.0, 0.0, 1.0, 0.5])), false, false),
-        ("look", Camera::default(), overlay(&|o| o.look.zebra = true), false, false),
+        ("look", Camera::default(), overlay(&|o| o.look.zebra = Some(Default::default())), false, false),
         (
             "lights",
             Camera::default(),
@@ -496,7 +510,7 @@ fn only_the_camera_a_move_drag_and_the_overlays_over_the_history_count_as_motion
             false,
             false,
         ),
-        ("materials", Camera::default(), overlay(&|o| o.materials = vec![[[0.5; 4]; 6]]), false, false),
+        ("materials", Camera::default(), overlay(&|o| o.materials = vec![[[0.5; 4]; 10]]), false, false),
         ("hover", Camera::default(), overlay(&|o| o.hover[0] = Some((0, 1, false, 1.0))), false, false),
         ("stretch", Camera::default(), overlay(&|o| o.stretch = Some((0, Vec3::Z))), false, false),
         ("shade", Camera::default(), overlay(&|o| o.shade = Some([1.0; 4])), false, false),
@@ -510,4 +524,52 @@ fn only_the_camera_a_move_drag_and_the_overlays_over_the_history_count_as_motion
         assert_eq!(super::moved_only(&mut last, &mut next, grid_in_scene), want, "{name}");
         assert!(last.overlay == base && next.overlay == kept, "{name}: the swap is undone");
     }
+}
+
+/// A PC without Vulkan draws through OpenGL, which has no way to say some of WGSL.
+#[test]
+fn every_shader_translates_for_opengl() {
+    use gpui_wgpu::wgpu::naga::{back, back::glsl, front, proc::BoundsCheckPolicies, valid};
+    let (srgb, hdr) = (include_str!("srgb.wgsl"), include_str!("hdr.wgsl"));
+    let shaders = [
+        ("viewport", super::viewport_source()),
+        ("studio", super::studio_source_with(true)),
+        ("studio without area lights", super::studio_source_with(false)),
+        ("ao", include_str!("ao.wgsl").into()),
+        ("bloom", [include_str!("bloom.wgsl"), srgb].concat()),
+        ("blur", include_str!("blur.wgsl").into()),
+        ("bounce", [include_str!("bounce.wgsl"), srgb, hdr].concat()),
+        ("probes", [include_str!("probes.wgsl"), hdr].concat()),
+        ("env backdrop", crate::viewport::env_backdrop::source()),
+        ("jitter", include_str!("jitter.wgsl").into()),
+        ("over trace", include_str!("over_trace.wgsl").into()),
+        ("refimage", [include_str!("refimage.wgsl"), srgb].concat()),
+        ("reflect", [include_str!("reflect.wgsl"), srgb, hdr].concat()),
+        ("refract", [include_str!("refract.wgsl"), srgb].concat()),
+        ("shadow", include_str!("shadow.wgsl").into()),
+        ("stress", [include_str!("stress.wgsl"), srgb].concat()),
+        ("taa", [include_str!("taa.wgsl"), hdr].concat()),
+    ];
+    let mut wrong = vec![];
+    for (name, source) in shaders {
+        let module = front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let info = valid::Validator::new(valid::ValidationFlags::all(), valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        for entry in &module.entry_points {
+            let options = glsl::Options { version: glsl::Version::Desktop(430), ..Default::default() };
+            let mut out = String::new();
+            let at =
+                glsl::PipelineOptions { shader_stage: entry.stage, entry_point: entry.name.clone(), multiview: None };
+            let policies = BoundsCheckPolicies::default();
+            let picked = Some((entry.stage, entry.name.as_str()));
+            let (module, info) =
+                back::pipeline_constants::process_overrides(&module, &info, picked, &Default::default()).unwrap();
+            let done = glsl::Writer::new(&mut out, &module, &info, &options, &at, policies).and_then(|mut w| w.write());
+            if let Err(e) = done {
+                wrong.push(format!("{name} {}: {e}", entry.name));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

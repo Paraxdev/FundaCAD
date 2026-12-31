@@ -9,6 +9,8 @@ use super::{bytes, Estimator, FrameKey, GroundMode, Held, Tracer, CPU_WAIT_LIMIT
 /// What one dispatch aims for, short enough that the compositor and
 /// the WebGPU viewport keep their frames, long enough to amortise a submit.
 pub const BAND_TARGET: Duration = Duration::from_millis(10);
+/// A dispatch as long as this holds up the whole screen, and a driver resets the device after a few seconds of one.
+const BAND_LONGEST: Duration = Duration::from_millis(500);
 
 /// What a bounded poll means for the frame: a timeout names the limit, so the
 /// greyed Path traced says why.
@@ -23,12 +25,16 @@ pub(super) fn settle(polled: Result<wgpu::PollStatus, wgpu::PollError>, limit: D
 }
 
 /// Scaled towards `target`, at most doubling per step so one fast band over the sky cannot jump to a full frame over
-/// the model, in multiples of 8 rows. Never under `floor_paths`: on a shared GPU a band mostly waits its turn.
+/// the model, in multiples of 8 rows. Never under `floor_paths`, on a shared GPU a band mostly waits its turn, unless
+/// a band that small would go on past BAND_LONGEST.
 pub fn adapt_rows(rows: u32, width: u32, height: u32, took: Duration, target: Duration, floor_paths: u32) -> u32 {
     let ratio = (target.as_secs_f64() / took.as_secs_f64().max(1e-6)).clamp(0.25, 2.0);
     let want = (rows as f64 * ratio).round() as u32;
     let top = height.next_multiple_of(8).max(8);
-    let floor = (floor_paths / width.max(1)).clamp(8, top);
+    let rows_of = |paths: u32| (paths / width.max(1)).clamp(8, top);
+    let floor = rows_of(floor_paths);
+    let slow = took.mul_f64(floor as f64 / rows.max(1) as f64) > BAND_LONGEST;
+    let floor = if slow { rows_of(CPU_MIN_BAND_PATHS).min(floor) } else { floor };
     want.clamp(floor, top).next_multiple_of(8)
 }
 
@@ -58,16 +64,10 @@ fn coarse_block(rows: u32, height: u32, sample_cost: Option<Duration>) -> Option
 }
 
 /// U in trace.wgsl: 8 words, 7 vec4s, 4 lights of 2 vec4s, the light count,
-/// the background, the emitter table, the ground's two, the lamp counts, the bounce limits, the clamps, the lamps and
-/// the caustic pass.
-pub(super) const UNIFORM_SIZE: u64 = 32
-    + 7 * 16
-    + 8 * 16
-    + 5 * 16
-    + 16
-    + 2 * 16
-    + (crate::lamps::MAX_LAMPS * crate::lamps::LAMP_VEC4S) as u64 * 16
-    + crate::caustics::UNIFORM_VEC4S as u64 * 16;
+/// the background, the emitter table, the ground's two, the lamp counts, the bounce limits, the clamps, where the lamps
+/// are, the print's lines and the caustic pass.
+pub(super) const UNIFORM_SIZE: u64 =
+    32 + 7 * 16 + 8 * 16 + 5 * 16 + 16 + 2 * 16 + 16 + 16 + crate::caustics::UNIFORM_VEC4S as u64 * 16;
 
 /// What is left of `budget` after `spent`, None once it has run out.
 pub(super) fn time_left(budget: Duration, spent: Duration) -> Option<Duration> {
@@ -80,7 +80,8 @@ fn power(c: [f32; 3]) -> f32 {
 }
 
 impl Tracer {
-    fn write_uniform(&self, rows: u32, block: u32) -> photons::Pass {
+    fn write_uniform(&mut self, rows: u32, block: u32) -> photons::Pass {
+        self.write_lamps();
         let c = &self.camera;
         let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
         let norm = |a: [f32; 3]| {
@@ -139,7 +140,7 @@ impl Tracer {
         let v4 = |v: [f32; 3], w: f32| [v[0], v[1], v[2], w];
         for v in [
             v4(c.eye, aperture),
-            v4(fwd, focus),
+            v4(fwd, c.ortho.map_or(focus, |o| o.back)),
             v4(right.map(|x| x * th * aspect), 0.0),
             v4(up.map(|x| x * th), if ortho > 0.0 { (c.fov.to_radians() * 0.5).tan() / th.max(1e-9) } else { 0.0 }),
             v4(l.sky_top, l.env_intensity),
@@ -215,13 +216,9 @@ impl Tracer {
         );
         let (target, from, full) = self.adaptive_target(guides);
         data.extend([off(l.firefly_direct), target, from, full]);
-        let centre = self.bounds.map_or([0.0; 3], |[lo, hi]| [0, 1, 2].map(|k| (lo[k] + hi[k]) * 0.5));
-        let packed = crate::lamps::pack(lamps, centre);
-        for v in &packed {
-            data.extend(v);
-        }
-        let discs: Vec<[f32; 3]> = lights.iter().take(MAX_LIGHTS).map(|x| x.color).collect();
-        let pass = self.photon_pass(block, &discs, &packed[..lamps.len() * crate::lamps::LAMP_VEC4S]);
+        data.extend(self.lamp_table.at.map(f32::from_bits));
+        data.extend(v4(self.look.print, 0.0));
+        let pass = self.photon_pass(block);
         data.extend(&pass.words);
         debug_assert_eq!(data.len() * 4, UNIFORM_SIZE as usize);
         self.queue.write_buffer(&self.uniform, 0, bytes(&data));
@@ -232,7 +229,10 @@ impl Tracer {
         let photons = self.write_uniform(rows, block);
         let bind = self.bind_group();
         let mut enc = self.device.create_command_encoder(&Default::default());
-        if photons.live && self.row0 == 0 {
+        // A picture and the view take turns within a sample and share the grid.
+        let whose = Some((self.caustics.aside, self.sample));
+        if photons.live && (self.row0 == 0 || self.caustics.held != whose) {
+            self.caustics.held = whose;
             self.trace_photons(&mut enc, &bind, photons.photons);
         }
         {
@@ -260,8 +260,12 @@ impl Tracer {
 
     /// One dispatch over a band of rows. False once the sample cap is reached.
     pub fn step(&mut self) -> bool {
+        self.step_rows() != 0
+    }
+
+    fn step_rows(&mut self) -> u32 {
         if self.sample >= self.cap {
-            return false;
+            return 0;
         }
         // Bands start on a multiple of 8 rows, so a trace workgroup is one adaptive tile.
         let left = self.h - self.row0;
@@ -272,7 +276,7 @@ impl Tracer {
             self.row0 = 0;
             self.sample += 1;
         }
-        true
+        rows
     }
 
     /// Dispatches until `budget` has passed or the cap is reached; answers the
@@ -293,7 +297,8 @@ impl Tracer {
     fn trace_band(&mut self, left: Duration) -> bool {
         let t = Instant::now();
         let batch = self.batch(left);
-        if !self.step() {
+        let timed_rows = self.step_rows();
+        if timed_rows == 0 {
             return false;
         }
         for _ in 1..batch {
@@ -304,7 +309,7 @@ impl Tracer {
         }
         let took = t.elapsed() / batch;
         self.time_band(took);
-        self.rows = adapt_rows(self.rows, self.w, self.h, took, BAND_TARGET, self.min_band_paths());
+        self.rows = adapt_rows(timed_rows, self.w, self.h, took, BAND_TARGET, self.min_band_paths());
         true
     }
 
@@ -427,7 +432,7 @@ impl Tracer {
             pass.dispatch_workgroups(1, 1, 1);
             // No glass, so every photon returns at once.
             if !photons.live {
-                pass.set_pipeline(&self.pipes.photons);
+                pass.set_pipeline(self.pipes.photons());
                 pass.dispatch_workgroups(1, 1, 1);
             }
         }

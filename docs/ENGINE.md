@@ -236,7 +236,9 @@ use for them).
   sidecar's `fundacad-engine --ws` are now `crates/fundacad-engine`'s own
   tests. The engine answers a `testSleep` job under
   `FUNDACAD_ENGINE_TEST_OPS=1` and takes its clocks from
-  `FUNDACAD_STALL_TIMEOUT` and `FUNDACAD_JOB_TIMEOUT`, so a cancel test has
+  `FUNDACAD_STALL_TIMEOUT` and `FUNDACAD_JOB_TIMEOUT` (the import limits of
+  Preferences arrive the same way, as `FUNDACAD_IMPORT_TRIANGLES`,
+  `FUNDACAD_IMPORT_FACES` and `FUNDACAD_IMPORT_MB`), so a cancel test has
   something long to cancel and a reap can be watched without waiting a minute.
   Under the same switch `FUNDACAD_TEST_HOLD="import=20000,rebuild=6000"` holds
   every job of the named ops that long before it runs (a cancel ends the hold),
