@@ -9,6 +9,7 @@ use super::{Failed, News, Originals, Place};
 pub struct Cloud {
     pub holds: Mutex<HashMap<String, Vec<u8>>>,
     pub refuses: Mutex<Option<&'static str>>,
+    pub reads: Mutex<u32>,
     pub writes: Mutex<u32>,
     released: Mutex<Vec<String>>,
     nameless: Mutex<bool>,
@@ -16,6 +17,7 @@ pub struct Cloud {
 
 impl Place for Arc<Cloud> {
     fn read(&self, uri: &str, to: &Path) -> Result<(), String> {
+        *self.reads.lock().unwrap() += 1;
         let held = self.holds.lock().unwrap().get(uri).cloned().ok_or("it is gone")?;
         std::fs::write(to, held).map_err(|e| e.to_string())
     }

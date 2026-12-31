@@ -728,7 +728,8 @@ pub fn open_recent(files: Entity<Files>, path: PathBuf, window: &mut Window, cx:
     window.spawn(cx, async move |cx| open_guarded(&files, path, cx).await).detach();
 }
 
-/// Brings the app's copy at `path` up to its original, which may be in a cloud.
+/// Brings the app's copy at `path` up to its original, which may be in a cloud. The open document can still be
+/// changed meanwhile, so ask about unsaved changes after it.
 async fn refresh_copy(path: PathBuf, cx: &mut AsyncWindowContext) {
     cx.background_executor().spawn(async move { originals::refresh(&path) }).await;
 }
@@ -736,10 +737,10 @@ async fn refresh_copy(path: PathBuf, cx: &mut AsyncWindowContext) {
 /// Opens `path` once unsaved changes may go. True when it is on screen.
 pub async fn open_guarded(files: &Entity<Files>, path: PathBuf, cx: &mut AsyncWindowContext) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    refresh_copy(path.clone(), cx).await;
     if !may_discard(files, tr!("document.discard.open", name = &name), cx).await {
         return false;
     }
-    refresh_copy(path.clone(), cx).await;
     cx.update(|window, cx| {
         let ok = files.update(cx, |f, cx| f.open_now(&path, window, cx));
         crate::home::mark_unreadable(cx, &path, !ok);
@@ -772,10 +773,10 @@ async fn reach(files: &Entity<Files>, path: &Path, copy: bool, cx: &mut AsyncWin
         return !copy || may_discard(files, t("document.discard.openCopy"), cx).await;
     }
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    refresh_copy(path.to_path_buf(), cx).await;
     if !may_discard(files, tr!("document.discard.open", name = &name), cx).await {
         return false;
     }
-    refresh_copy(path.to_path_buf(), cx).await;
     cx.update(|window, cx| files.update(cx, |f, cx| f.open_now(path, window, cx))).unwrap_or(false)
 }
 

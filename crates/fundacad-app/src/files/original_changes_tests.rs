@@ -58,6 +58,21 @@ fn a_recent_document_opens_as_its_original_is_now(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn work_done_while_a_document_is_fetched_is_not_lost(app: &mut TestAppContext) {
+    let phone = on_phone("app-meanwhile");
+    let path = phone.pick();
+    let Some((files, _, cx)) = open(app, None) else { return };
+    let before = *phone.cloud.reads.lock().unwrap();
+    cx.update(|window, cx| open_recent(files.clone(), path.clone(), window, cx));
+    while *phone.cloud.reads.lock().unwrap() == before {
+        assert!(cx.executor().tick());
+    }
+    widen(&files, 40.0, cx);
+    assert!(cx.update(|_, cx| overlay::asking(cx)).is_some());
+    assert_eq!(width(&files, cx), json!(40.0));
+}
+
+#[gpui::test]
 fn a_save_the_original_refuses_leaves_the_document_unsaved(app: &mut TestAppContext) {
     let phone = on_phone("app-refused");
     let path = phone.pick();
