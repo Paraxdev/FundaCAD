@@ -6,6 +6,9 @@
 #[path = "face_prints_tests.rs"]
 mod tests;
 
+mod parts;
+pub use parts::{follow_parted, Parting};
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -610,6 +613,8 @@ pub struct Followed {
     pub track: FaceTrack,
     /// Every lost face's key where it was last seen and its material.
     pub lost: Vec<(String, Value)>,
+    /// Those of `lost` that another body of a split shows in the same material.
+    pub elsewhere: Vec<String>,
     /// The lost faces whose key a found face took, which the saved form cannot hold, for the next follow to place.
     pub held: Held,
 }
@@ -712,7 +717,7 @@ pub fn follow_held(
     for (key, (_, at, _)) in next.refs.iter_mut() {
         *at = out_prints.get(key).and_then(Print::from_value);
     }
-    Followed { materials: out_materials, prints: out_prints, track: next, lost, held: out_held }
+    Followed { materials: out_materials, prints: out_prints, track: next, lost, elsewhere: vec![], held: out_held }
 }
 
 /// `faceMaterials` and `facePrints` as the app saves them after a first build of `mesh`.

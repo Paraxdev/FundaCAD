@@ -33,6 +33,7 @@ fn events(v: &Value) -> Vec<Event> {
             key: e[0].as_str().expect("key").to_owned(),
             inherit: e[1].as_str().map(str::to_owned),
             id: e[2].as_str().expect("id").to_owned(),
+            part_of: None,
         })
         .collect()
 }

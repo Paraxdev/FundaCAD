@@ -1,7 +1,7 @@
 use super::*;
 
-struct Boxy {
-    id: String,
+pub(super) struct Boxy {
+    pub(super) id: String,
     etag: Option<String>,
     positions: Vec<f32>,
     indices: Vec<u32>,
@@ -31,7 +31,7 @@ impl FaceMesh for Boxy {
 }
 
 /// A box from `lo` sized `size`, its sides in `order`, each side (axis, +1 or -1).
-fn boxy(etag: &str, lo: [f32; 3], size: [f32; 3], order: &[(usize, i8)]) -> Boxy {
+pub(super) fn boxy(etag: &str, lo: [f32; 3], size: [f32; 3], order: &[(usize, i8)]) -> Boxy {
     let mut b = Boxy {
         id: "body1".into(),
         etag: Some(etag.into()),
@@ -57,10 +57,10 @@ fn boxy(etag: &str, lo: [f32; 3], size: [f32; 3], order: &[(usize, i8)]) -> Boxy
     b
 }
 
-const ORDER: [(usize, i8); 6] = [(0, -1), (0, 1), (1, -1), (1, 1), (2, -1), (2, 1)];
+pub(super) const ORDER: [(usize, i8); 6] = [(0, -1), (0, 1), (1, -1), (1, 1), (2, -1), (2, 1)];
 const SHUFFLED: [(usize, i8); 6] = [(2, 1), (1, -1), (0, 1), (2, -1), (0, -1), (1, 1)];
-const LO: [f32; 3] = [12.0, -7.0, 3.0];
-const SIZE: [f32; 3] = [30.0, 20.0, 10.0];
+pub(super) const LO: [f32; 3] = [12.0, -7.0, 3.0];
+pub(super) const SIZE: [f32; 3] = [30.0, 20.0, 10.0];
 
 fn side_of(order: &[(usize, i8)], face: u32) -> (usize, i8) {
     order[face as usize]

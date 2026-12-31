@@ -72,6 +72,7 @@ fn signature(r: &Rebuild, mesh: &MeshResult) -> Value {
         "errors": r.errors.iter().map(|e| e.wire()).collect::<Vec<_>>(),
         "diagnostics": r.diagnostics,
         "bodyIds": r.body_ids,
+        "splitFrom": r.split_from,
         "datums": serde_json::to_value(&r.datum_planes).unwrap(),
         "etags": etags,
         "bbox": mesh.fields["bbox"],
@@ -466,6 +467,33 @@ fn a_new_process_resumes_from_disk_with_identical_payloads() {
 }
 
 #[test]
+fn a_split_names_the_body_each_part_came_from_also_after_a_disk_resume() {
+    let root = scratch("parts");
+    let raw = json!({"features": [
+        {"id": "b", "type": "box", "length": 20, "width": 20, "height": 20},
+        {"id": "s", "type": "split", "plane": "YZ"},
+        {"id": "t", "type": "split", "plane": "XZ"},
+        {"id": "f", "type": "box", "length": 4, "width": 4, "height": 4, "operation": "new"},
+    ]});
+    let want = cold(&raw);
+    let ids: Vec<&str> = want["bodies"].as_array().unwrap().iter().map(|b| b[0].as_str().unwrap()).collect();
+    let from = want["splitFrom"].as_object().unwrap();
+    assert_eq!((ids.len(), from.len()), (4, 2), "{want}");
+    assert!(from.iter().all(|(part, whole)| part != whole && ids.contains(&whole.as_str().unwrap())), "{from:?}");
+    {
+        let mut cache = RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+        cache.budget_ms = 0.0;
+        cache.tip_after = Duration::ZERO;
+        assert_eq!(warm(&mut cache, &raw).0["splitFrom"], want["splitFrom"]);
+    }
+    let edited = edit(&raw, 3, "length", json!(5));
+    let mut cache = RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+    let (got, _) = warm(&mut cache, &edited);
+    assert_eq!(cache.stats.source, Source::Disk);
+    assert_eq!(got, cold(&edited));
+}
+
+#[test]
 fn only_a_build_this_process_made_is_held_and_a_disk_resume_stays_in_ram() {
     let root = scratch("held");
     let base = doc();
@@ -810,6 +838,7 @@ fn blob_at(keys: &[String], index: usize, body: &str) -> String {
             key: format!("{f}:0"),
             inherit: None,
             id: format!("body{}", n + 1),
+            part_of: None,
         })
         .collect();
     blob_key(&keys[index], &Numbering::of(&events), body)
