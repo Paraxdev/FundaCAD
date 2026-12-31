@@ -125,6 +125,9 @@ pub fn instructions_for(live: bool) -> String {
 /// whose dial would otherwise wait out its timeout on every tool call.
 pub const REPROBE: Duration = Duration::from_secs(3);
 
+/// How long the app may take to replace an engine that ended itself over a stalled job.
+const REJOIN: Duration = Duration::from_secs(10);
+
 pub fn log(line: &str) {
     eprintln!("{line}");
 }
@@ -346,6 +349,7 @@ struct State {
     /// The `build` FundaCAD's engine answered the last probe with, kept after
     /// the app goes so work moved to a private engine can be compared with it.
     app_build: Option<Value>,
+    app_pid: Option<i64>,
     /// Sections of the opened `.fundab` this build cannot read, which a JSON
     /// save leaves out.
     unread_sections: Vec<String>,
@@ -458,6 +462,7 @@ impl FundaCad {
                 built_for: None,
                 reported: None,
                 app_build: None,
+                app_pid: None,
                 unread_sections: Vec::new(),
             })),
             turn: Arc::new(Mutex::new(())),
@@ -560,6 +565,7 @@ impl FundaCad {
         if let Some(app) = app {
             let mut st = server.state.lock().await;
             st.app_build = app.build;
+            st.app_pid = app.pid;
             let mut live = LiveLink::new();
             match live.pull_now(&st.link).await {
                 Ok(_) => {
@@ -651,7 +657,11 @@ impl FundaCad {
             return None;
         }
         let app = crate::app_session::find_running_app(None, crate::app_session::PROBE_TIMEOUT).await?;
-        self.state.lock().await.app_build = app.build.clone();
+        {
+            let mut st = self.state.lock().await;
+            st.app_build = app.build.clone();
+            st.app_pid = app.pid;
+        }
         let link = Arc::new(EngineLink::attach(app.port, app.token.clone()).with_export_dir(app.export_dir.clone()));
         let mut live = LiveLink::new();
         let doc = match live.pull(&link).await {
@@ -742,6 +752,31 @@ impl FundaCad {
         lost.stop().await;
     }
 
+    /// As `drop_lost_app`, then waits for the engine an app that still runs starts in place of the lost one, which
+    /// takes it a second or two. Does nothing once the live link is gone.
+    async fn rejoin_app(&self, why: &str) {
+        let pid = {
+            let st = self.state.lock().await;
+            if st.live.is_none() {
+                return;
+            }
+            st.app_pid
+        };
+        self.drop_lost_app(why).await;
+        let until = Instant::now() + REJOIN;
+        loop {
+            self.adopt_running_app().await;
+            {
+                let mut st = self.state.lock().await;
+                if st.live.is_some() || Instant::now() >= until || !pid.is_some_and(crate::app_session::runs) {
+                    return;
+                }
+                st.probed_at = None;
+            }
+            tokio::time::sleep(crate::live::POLL_INTERVAL).await;
+        }
+    }
+
     /// Said while on a private engine that is not the build of the app it last reached,
     /// which is how a document comes to build differently here than in the app.
     async fn build_mismatch(&self) -> Option<String> {
@@ -757,6 +792,17 @@ impl FundaCad {
 
     async fn engine_link(&self) -> Arc<EngineLink> {
         self.state.lock().await.link.clone()
+    }
+
+    /// Offers `document`, made from `before`, to the app and waits for its answer.
+    async fn offer(&self, name: &str, args: &JsonObject, before: &Doc, document: &Doc) -> Result<i64, LiveError> {
+        let mut st = self.state.lock().await;
+        let link = st.link.clone();
+        let live = st.live.as_mut().expect("offered on a live link only");
+        let replaces = matches!(name, "doc_new" | "doc_open" | "doc_set");
+        let edit = matches!(name, "material_set" | "material_remove" | "material_assign")
+            .then(|| materials_doc::live_edit(before, document));
+        live.push(&link, document, &edit_note(name, args), replaces, edit).await
     }
 
     /// One tool against the app's open document: pulled before, so the tool sees what the user sees, and pushed
@@ -807,14 +853,29 @@ impl FundaCad {
         if !changed {
             return Ok(Ok(CallToolResponse::Complete(result))); // nothing to offer
         }
-        let pushed = {
+        let mut pushed = self.offer(name, args, &before.doc, &document).await;
+        if let Some(why) = pushed.as_ref().err().filter(|e| e.is_lost()).map(|e| e.message().to_string()) {
+            // The build after the change can take the engine down. The change itself is made, so it goes to the engine
+            // the app starts next instead of into another run of the tool.
+            let after = self.state.lock().await.before();
+            self.rejoin_app(&why).await;
             let mut st = self.state.lock().await;
-            let live = st.live.as_mut().expect("live checked above");
-            let replaces = matches!(name, "doc_new" | "doc_open" | "doc_set");
-            let edit = matches!(name, "material_set" | "material_remove" | "material_assign")
-                .then(|| materials_doc::live_edit(&before.doc, &document));
-            live.push(&link, &document, &edit_note(name, args), replaces, edit).await
-        };
+            let Some(rev) = st.live.as_ref().map(|l| l.base.unwrap_or(0)) else {
+                st.put_back(before);
+                st.session = None;
+                return Err(LiveError::Lost(why));
+            };
+            if st.session != before.session {
+                return Ok(Ok(CallToolResponse::Complete(failure(OTHER_DOCUMENT))));
+            }
+            let taken = st.doc == document;
+            if !taken && st.doc != before.doc {
+                return Ok(Ok(CallToolResponse::Complete(failure(MOVED_ON))));
+            }
+            st.put_back(after);
+            drop(st);
+            pushed = if taken { Ok(rev) } else { self.offer(name, args, &before.doc, &document).await };
+        }
         match pushed {
             Ok(rev) => {
                 Ok(Ok(CallToolResponse::Complete(append(result, &format!("\n(applied in FundaCAD, revision {rev})")))))
@@ -832,6 +893,13 @@ impl FundaCad {
         }
     }
 }
+
+const OTHER_DOCUMENT: &str = "FundaCAD was restarted and shows another document now, so this call was not made. \
+    Read it with doc_get and call again only if it is meant for that document.";
+
+const MOVED_ON: &str =
+    "FundaCAD's engine was restarted and the open document changed meanwhile, so this change was not \
+    sent again. Read it with doc_get, and call again if the change is missing.";
 
 /// Python's `bool(x)` for a JSON value.
 pub(crate) fn truthy(v: Option<&Value>) -> bool {
@@ -3725,16 +3793,11 @@ impl FundaCad {
                     Ok(out) => return out,
                     Err(e) if attempt == 0 && e.is_lost() => {
                         let was = self.state.lock().await.session.clone();
-                        self.drop_lost_app(e.message()).await;
+                        self.rejoin_app(e.message()).await;
                         lost = true;
-                        // The app starts another engine when its own ended itself over a stalled job.
-                        self.adopt_running_app().await;
                         let st = self.state.lock().await;
                         if st.live.is_some() && st.session != was && MUTATORS.contains(&name) {
-                            return Ok(CallToolResponse::Complete(failure(
-                                "FundaCAD was restarted and shows another document now, so this call was not made. \
-                                 Read it with doc_get and call again only if it is meant for that document.",
-                            )));
+                            return Ok(CallToolResponse::Complete(failure(OTHER_DOCUMENT)));
                         }
                         continue;
                     }

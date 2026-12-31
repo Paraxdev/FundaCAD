@@ -475,6 +475,48 @@ async fn an_edit_follows_the_app_to_the_engine_it_started_after_a_stall_but_not_
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_edit_whose_build_took_the_engine_down_reaches_the_app_on_its_next_engine() {
+    let dir = tempfile::Builder::new().prefix("live-build-lost-").tempdir().unwrap();
+    let start = |env: &'static [(&str, &str)]| {
+        let mut engine = RealEngine::start_with(env);
+        engine.session = dir.path().join("session.json");
+        engine
+    };
+    // The app outlives its engine, here this process.
+    let advertise = |e: &RealEngine| {
+        let app = json!({"port": e.port, "token": e.token, "pid": std::process::id()});
+        std::fs::write(&e.session, app.to_string()).unwrap();
+    };
+    let first = start(&[("FUNDACAD_ENGINE_TEST_OPS", "1"), ("FUNDACAD_TEST_HOLD", "rebuild=20000")]);
+    advertise(&first);
+    let mut host = Host::new(first.socket().await);
+    host.session = Some("doc-a".into());
+    host.tick().await;
+
+    let mut mcp = Mcp::start(&first.mcp_env("auto", true), dir.path());
+    let added = json!({"id": "s1", "type": "sphere", "radius": 4, "name": "from-the-agent"});
+    let call = tokio::task::spawn_blocking(move || {
+        mcp.call("edit", json!({"ops": [{"op": "add", "feature": added}], "build": true}))
+    });
+    host.pump(2.0).await;
+    first.hide();
+    drop(first);
+    // Windows alone takes about four seconds to refuse the dials to the old port.
+    tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+    let second = start(&[]);
+    let mut host = Host::new(second.socket().await);
+    host.session = Some("doc-a".into());
+    host.tick().await;
+    advertise(&second);
+    host.pump(6.0).await;
+    let out = call.await.expect("the tool call thread");
+
+    assert!(out.text.contains("applied in FundaCAD"), "{}", out.text);
+    assert_eq!(host.feature_names(), ["from-the-app", "from-the-agent"]);
+    assert_eq!(host.proposals.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_tie_reaches_the_app_although_another_feature_does_not_build() {
     let line = |id: &str, x1: f64, y1: f64, x2: f64, y2: f64| json!({"type": "line", "id": id, "x1": x1, "y1": y1, "x2": x2, "y2": y2});
     let engine = RealEngine::start();

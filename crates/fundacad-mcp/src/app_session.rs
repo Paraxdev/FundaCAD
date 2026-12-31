@@ -70,6 +70,31 @@ pub fn read_session_file(path: Option<&Path>) -> Option<AppSession> {
     })
 }
 
+/// Whether the process that wrote `pid` into the session file still runs. An app this process cannot see, as from
+/// inside a sandbox, counts as closed.
+#[cfg(windows)]
+pub fn runs(pid: i64) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+    let Ok(pid) = u32::try_from(pid) else { return false };
+    // SAFETY: plain handle calls, the handle is closed before returning.
+    unsafe {
+        let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if h.is_null() {
+            return false;
+        }
+        let running = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
+        CloseHandle(h);
+        running
+    }
+}
+
+#[cfg(unix)]
+pub fn runs(pid: i64) -> bool {
+    // SAFETY: signal 0 only asks whether the process exists.
+    libc::pid_t::try_from(pid).is_ok_and(|p| p > 0 && unsafe { libc::kill(p, 0) } == 0)
+}
+
 /// `ping` rather than a bare connect: a connect only proves SOMETHING accepted it, one round trip
 /// proves it speaks this protocol. The reply, when it is one.
 pub async fn probe(info: &AppSession, timeout: Duration) -> Option<Value> {
