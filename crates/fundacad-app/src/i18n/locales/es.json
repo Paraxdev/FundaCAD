@@ -4536,6 +4536,7 @@
   "tool.sizeEdit.retype": "{q, select, radius {Un radio} diameter {Un diámetro} offset {Un desfase} thickness {Un grosor} other {Una distancia}} no puede ser negativo · {q, select, radius {escriba otro radio} diameter {escriba otro diámetro} offset {escriba otro desfase} thickness {escriba otro grosor} other {escriba otra distancia}} · Esc",
   "tool.sizeEdit.unchanged": "{q, select, radius {El radio} diameter {El diámetro} other {El tamaño}} no ha cambiado",
   "tool.sizeEdit.unreadable": "No se puede leer ese número · Esc",
+  "tool.sketchMove.unlinked": "Las curvas proyectadas del croquis ya no siguen al modelo",
   "tool.sketch": "Boceto",
   "tool.sketchMove.detached": "Se movió fuera de la cara o del plano al que estaba unido, el boceto ya no lo sigue",
   "tool.sketchMove.prompt": "Las flechas desplazan, los cuadrados desplazan en un plano, los anillos giran, lo construido sobre el boceto lo acompaña{leaves, select, yes {, deja de seguir su cara o plano} other {}} · Enter · Esc",

@@ -6,9 +6,10 @@ use std::collections::HashMap;
 use glam::{DMat4, DVec3, Vec3};
 use serde_json::{json, Value};
 
+use super::sketch_walls::{Step, Trace, Walls};
 use super::{feature, Doc};
-use crate::sketch::{solve, Editor, Plane};
-use crate::viewport::placement;
+use crate::sketch::{links, solve, Editor, Plane};
+use crate::viewport::{move_bodies, placement};
 
 #[cfg(test)]
 #[path = "sketch_move_tests.rs"]
@@ -34,14 +35,21 @@ pub fn alone(f: &Value) -> bool {
 
 /// The bodies of `named` that no moved sketch builds, one that does moves with its sketch already.
 pub fn not_built_on(doc: &Doc, sketches: &[String], named: Vec<String>) -> Vec<String> {
-    let mut on: Vec<String> = sketches.to_vec();
+    let moving: Vec<&str> = sketches.iter().map(String::as_str).collect();
+    let on = built_on(doc, &moving);
+    let makers = crate::timeline::deps::body_makers(doc);
+    named.into_iter().filter(|b| makers.get(b.as_str()).is_none_or(|m| !on.iter().any(|o| o == m))).collect()
+}
+
+/// `sketches` and every step that uses them, at whatever remove.
+fn built_on(doc: &Doc, sketches: &[&str]) -> Vec<String> {
+    let mut on: Vec<String> = sketches.iter().map(|s| s.to_string()).collect();
     for (id, uses) in crate::timeline::ids(doc).into_iter().zip(crate::timeline::deps::uses(doc)) {
         if uses.iter().any(|u| on.contains(u)) {
             on.push(id);
         }
     }
-    let makers = crate::timeline::deps::body_makers(doc);
-    named.into_iter().filter(|b| makers.get(b.as_str()).is_none_or(|m| !on.iter().any(|o| o == m))).collect()
+    on
 }
 
 #[derive(Clone)]
@@ -54,6 +62,10 @@ pub struct Moved {
     pub centre: Vec3,
     /// The sketches that followed a face or a plane.
     pub detached: Vec<String>,
+    /// Whether a projected curve of theirs stops following its source, which stays behind.
+    pub unlinked: bool,
+    /// The steps that shape another body from a sketch, so what was picked there goes with that sketch.
+    walls: HashMap<String, Walls>,
     /// Every step a move of them can change, with the fields it writes. The rest stays free to be edited meanwhile.
     touched: Vec<(String, Vec<String>)>,
 }
@@ -76,15 +88,39 @@ impl Moved {
         }
         let lo = points.iter().copied().reduce(Vec3::min).unwrap_or_default();
         let hi = points.iter().copied().reduce(Vec3::max).unwrap_or_default();
-        let feature = f.get("id")?.as_str()?.to_string();
+        let step = f.get("id")?.as_str()?.to_string();
         if planes.is_empty() {
             return None;
         }
         let centre = (lo + hi) * 0.5;
-        let mut moved = Self { feature, before: before.clone(), planes, centre, detached, touched: Vec::new() };
+        let mut moved = Self {
+            feature: step,
+            before: before.clone(),
+            planes,
+            centre,
+            detached,
+            unlinked: false,
+            walls: HashMap::new(),
+            touched: Vec::new(),
+        };
+        moved.walls = moved.shaped();
         let any = DMat4::from_rotation_translation(glam::DQuat::from_rotation_y(1.0), DVec3::new(3.0, 5.0, 7.0));
-        moved.touched = moved.carried(any).iter().filter_map(|now| moved.written(now)).collect();
+        let there = moved.carried(any);
+        moved.touched = there.iter().filter_map(|now| moved.written(now)).collect();
+        moved.unlinked = there.iter().any(|now| {
+            let was = now["id"].as_str().and_then(|id| feature(before, id));
+            was.is_some_and(|was| linked(was) > linked(now))
+        });
         Some(moved)
+    }
+
+    /// The text key for what the sketches no longer follow.
+    pub fn left_behind(&self) -> Option<&'static str> {
+        match (self.detached.is_empty(), self.unlinked) {
+            (false, _) => Some("tool.sketchMove.detached"),
+            (true, true) => Some("tool.sketchMove.unlinked"),
+            (true, false) => None,
+        }
     }
 
     fn written(&self, now: &Value) -> Option<(String, Vec<String>)> {
@@ -97,13 +133,7 @@ impl Moved {
     /// Writes the planes and picks where the move as `doc` holds it puts them, counted from the document before it.
     pub fn apply(&self, doc: &mut Doc) {
         let Some(f) = feature(doc, &self.feature).filter(|f| carries(f)) else { return };
-        let params = solve::params(doc);
-        let mut f = f.clone();
-        for k in TURN {
-            if let Some(v) = f[k].as_str().and_then(|name| params.get(name)) {
-                f[k] = json!(v);
-            }
-        }
+        let f = numbers(doc, f);
         let still = TURN.iter().all(|k| f[*k].as_f64().unwrap_or(0.0).abs() <= 1e-9);
         let steps = if still { Vec::new() } else { self.carried(placement(&f)) };
         let mut at: HashMap<String, Value> =
@@ -122,35 +152,75 @@ impl Moved {
         }
     }
 
+    /// The walls of every step the move can part from the body they stand in.
+    fn shaped(&self) -> HashMap<String, Walls> {
+        let moving: Vec<&str> = self.planes.iter().map(|(id, _)| id.as_str()).collect();
+        let on = built_on(&self.before, &moving);
+        let makers = crate::timeline::deps::body_makers(&self.before);
+        let steps = self.before.get("features").and_then(Value::as_array).into_iter().flatten();
+        steps
+            .filter_map(|f| {
+                let targets = f.get("targets").and_then(Value::as_array);
+                let on_body =
+                    |b: &Value| b.as_str().and_then(|b| makers.get(b)).is_some_and(|m| on.iter().any(|o| o == m));
+                let parts = on.iter().any(|o| f["sketch"] == **o) || targets.is_none_or(|t| t.iter().any(on_body));
+                Some((f["id"].as_str()?.to_string(), Walls::of(&self.before, f).filter(|_| parts)?))
+            })
+            .collect()
+    }
+
     /// Every step the move changes, in its new place.
     fn carried(&self, m: DMat4) -> Vec<Value> {
         let makers = crate::timeline::deps::body_makers(&self.before);
         // How far each step's own geometry travels: all of `m`, except a sketch that follows a face, which the engine
         // keeps over the world origin.
         let mut by: HashMap<&str, DMat4> = HashMap::new();
+        let mut trace = Trace::default();
+        let mut last: Option<&str> = None;
+        let off: Vec<&str> = match self.before.get("suppressed").and_then(Value::as_array) {
+            Some(list) => list.iter().filter_map(Value::as_str).collect(),
+            None => Vec::new(),
+        };
         let mut out = Vec::new();
         for was in self.before.get("features").and_then(Value::as_array).into_iter().flatten() {
             let Some(id) = was["id"].as_str() else { continue };
             let mut f = was.clone();
-            let body = |b: &str| makers.get(b).and_then(|m| by.get(m)).copied();
+            let body =
+                |b: &str, spot: Option<DVec3>| trace.carry(b, spot, makers.get(b).and_then(|m| by.get(m)).copied());
             if let Some((_, p)) = self.planes.iter().find(|(s, _)| s == id) {
                 f["plane"] = spec(&frame(p, m));
                 let o = f.as_object_mut().expect("a feature is an object");
                 for k in ["planeId", "face", "at"] {
                     o.remove(k);
                 }
+                for e in f.get_mut("entities").and_then(Value::as_array_mut).into_iter().flatten() {
+                    let source = &e["source"];
+                    let goes = match (source["sketch"].as_str(), source["body"].as_str()) {
+                        (Some(s), _) => by.get(s).copied(),
+                        (_, Some(b)) => body(b, spot(source)),
+                        _ => continue,
+                    };
+                    if goes.is_some_and(|t| t.abs_diff_eq(m, 1e-9)) {
+                        selectors(&mut e["source"], &body);
+                    } else if let Some(own) = links::native(e) {
+                        *e = own;
+                    }
+                }
                 by.insert(id, m);
             } else if matches!(was["type"].as_str(), Some("sketch" | "datumPlane")) {
-                let on = was["face"]["body"].as_str().and_then(body);
+                if let Some(entities) = f.get_mut("entities") {
+                    selectors(entities, &body);
+                }
+                let on = was["face"]["body"].as_str().and_then(|b| body(b, spot(&was["face"])));
                 let datum = was["planeId"].as_str().and_then(|d| by.get(d)).copied();
-                let Some(t) = on.or(datum) else { continue };
-                if let Some(face) = f.get_mut("face") {
+                let t = on.or(datum);
+                if let (Some(face), Some(t)) = (f.get_mut("face"), t) {
                     carry(face, t);
                 }
-                if let Some(at) = f.get_mut("at") {
+                if let (Some(at), Some(t)) = (f.get_mut("at"), t) {
                     point(at, t);
                 }
-                if let Some(p) = Plane::from_spec(&was["plane"]) {
+                if let (Some(p), Some(t)) = (Plane::from_spec(&was["plane"]), t) {
                     let (from, to) = match on {
                         Some(_) => (p.following_face(), frame(&p, t).following_face()),
                         None => (p, frame(&p, t)),
@@ -161,7 +231,7 @@ impl Moved {
             } else {
                 let sketch = |k: &str| was[k].as_str().and_then(|s| by.get(s)).copied();
                 let profile = sketch("sketch").or_else(|| sketch("profile"));
-                let own = profile.or_else(|| first_body(was).and_then(body));
+                let own = profile.or_else(|| first_body(was).and_then(|b| body(b, None)));
                 if let Some(t) = own {
                     for (k, v) in f.as_object_mut().expect("a feature is an object") {
                         match k.as_str() {
@@ -178,8 +248,24 @@ impl Moved {
                     }
                 }
                 f.as_object_mut().expect("a feature is an object").values_mut().for_each(|v| selectors(v, &body));
+                let running = !off.contains(&id);
+                if let Some(b) = makers.iter().filter(|(_, m)| **m == id).map(|(b, _)| *b).max().filter(|_| running) {
+                    last = Some(b);
+                }
+                let placed = match was["type"].as_str() {
+                    Some("move" | "duplicate") => placement(&numbers(&self.before, was)),
+                    _ => DMat4::IDENTITY,
+                };
                 if let Some(t) = own {
-                    by.insert(id, t);
+                    by.insert(id, placed * t * placed.inverse());
+                }
+                if was["type"] == "move" && running {
+                    // A move that lists no body takes the one made last.
+                    let named = move_bodies(was);
+                    let taken = if named.is_empty() { last.iter().map(|b| b.to_string()).collect() } else { named };
+                    trace.push(Step::Placed(taken, placed));
+                } else if let Some(walls) = self.walls.get(id).filter(|_| running) {
+                    trace.push(Step::Shaped(walls, profile.unwrap_or(DMat4::IDENTITY)));
                 }
             }
             if f != *was {
@@ -188,6 +274,25 @@ impl Moved {
         }
         out
     }
+}
+
+/// The step with its parameters as their values.
+fn numbers(doc: &Doc, f: &Value) -> Value {
+    let mut f = f.clone();
+    if TURN.iter().any(|k| f[*k].is_string()) {
+        let params = solve::params(doc);
+        for k in TURN {
+            if let Some(v) = f[k].as_str().and_then(|name| params.get(name)) {
+                f[k] = json!(v);
+            }
+        }
+    }
+    f
+}
+
+fn linked(sketch: &Value) -> usize {
+    let list = sketch["entities"].as_array().into_iter().flatten();
+    list.filter(|e| e["type"] == "projected").count()
 }
 
 /// Takes the running move out of a document that is written or finished: a move of sketches alone leaves no step.
@@ -221,9 +326,16 @@ fn first_body(f: &Value) -> Option<&str> {
     }
 }
 
-fn selectors(v: &mut Value, by: &impl Fn(&str) -> Option<DMat4>) {
+/// The world point a selector was picked at.
+fn spot(v: &Value) -> Option<DVec3> {
+    let own = ["point", "mid", "center", "centroid"].iter().find_map(|k| vec3(v.get(*k)?));
+    own.or_else(|| spot(v.get("sel")?))
+}
+
+fn selectors(v: &mut Value, by: &impl Fn(&str, Option<DVec3>) -> Option<DMat4>) {
+    let at = spot(v);
     match v {
-        Value::Object(o) => match o.get("body").and_then(Value::as_str).map(by) {
+        Value::Object(o) => match o.get("body").and_then(Value::as_str).map(|b| by(b, at)) {
             Some(Some(t)) => carry(v, t),
             Some(None) => {}
             None => o.values_mut().for_each(|v| selectors(v, by)),

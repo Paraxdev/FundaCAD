@@ -4536,6 +4536,7 @@
   "tool.sizeEdit.retype": "{q, select, radius {A radius} diameter {A diameter} offset {An offset} thickness {A thickness} other {A distance}} can't be negative · type another {q, select, radius {radius} diameter {diameter} offset {offset} thickness {thickness} other {distance}} · Esc",
   "tool.sizeEdit.unchanged": "The {q, select, radius {radius} diameter {diameter} other {size}} is unchanged",
   "tool.sizeEdit.unreadable": "That number can't be read · Esc",
+  "tool.sketchMove.unlinked": "The projected curves in the sketch no longer follow the model",
   "tool.sketch": "Sketch",
   "tool.sketchMove.detached": "Moved off the face or plane it was attached to, the sketch no longer follows it",
   "tool.sketchMove.prompt": "Arrows slide, squares slide in a plane, rings turn, what is built on the sketch goes along{leaves, select, yes {, it leaves its face or plane} other {}} · Enter · Esc",

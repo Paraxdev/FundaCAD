@@ -4536,6 +4536,7 @@
   "tool.sizeEdit.retype": "{q, select, radius {半径} diameter {直径} offset {偏移} thickness {厚度} other {距离}}不能为负 · 请输入其他数值 · Esc",
   "tool.sizeEdit.unchanged": "{q, select, radius {半径} diameter {直径} other {大小}}没有变化",
   "tool.sizeEdit.unreadable": "无法读取该数字 · Esc",
+  "tool.sketchMove.unlinked": "草图中的投影曲线不再跟随模型",
   "tool.sketch": "草图",
   "tool.sketchMove.detached": "草图已移离其所附着的面或平面，不再跟随它",
   "tool.sketchMove.prompt": "箭头平移，方块在平面内平移，圆环旋转，基于草图创建的内容会一起移动{leaves, select, yes {，草图将不再跟随其面或平面} other {}} · Enter · Esc",

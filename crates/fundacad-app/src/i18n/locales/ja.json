@@ -4536,6 +4536,7 @@
   "tool.sizeEdit.retype": "{q, select, radius {半径} diameter {直径} offset {オフセット} thickness {厚み} other {距離}}は負の値にできません · 別の値を入力してください · Esc",
   "tool.sizeEdit.unchanged": "{q, select, radius {半径} diameter {直径} other {サイズ}}は変わっていません",
   "tool.sizeEdit.unreadable": "その数値は読み取れません · Esc",
+  "tool.sketchMove.unlinked": "スケッチの投影曲線はモデルに追従しなくなりました",
   "tool.sketch": "スケッチ",
   "tool.sketchMove.detached": "スケッチを取り付け先の面または平面から移動したため、スケッチはその面や平面に追従しなくなりました",
   "tool.sketchMove.prompt": "矢印で移動、四角で平面内を移動、リングで回転、スケッチから作られたものも一緒に動きます{leaves, select, yes {、元の面や平面には追従しなくなります} other {}} · Enter · Esc",

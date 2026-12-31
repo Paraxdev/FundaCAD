@@ -114,3 +114,97 @@ fn a_body_built_on_the_moved_sketch_is_not_moved_twice() {
     assert_eq!(not_built_on(&part(), &["s".into()], named.clone()), ["b2"]);
     assert_eq!(not_built_on(&part(), &["other".into()], named), ["b1"]);
 }
+
+const U: DVec3 = DVec3::new(0.8, 0.0, -0.6);
+const N: DVec3 = DVec3::new(0.6, 0.0, 0.8);
+
+fn on_plane(x: f64, y: f64, h: f64) -> DVec3 {
+    DVec3::new(20.0, 5.0, 8.0) + U * x + DVec3::Y * y + N * h
+}
+
+fn shift(v: DVec3) -> Value {
+    json!({"dx": v.x, "dy": v.y, "dz": v.z})
+}
+
+fn with(steps: Value) -> Doc {
+    let mut d = part();
+    let list = d.get_mut("features").unwrap().as_array_mut().unwrap();
+    list.extend(steps.as_array().unwrap().iter().cloned());
+    d
+}
+
+fn edge(p: DVec3) -> Value {
+    json!({"kind": "edge", "by": "nearest", "body": "b1", "point": p.to_array(), "dir": [0.0, 1.0, 0.0]})
+}
+
+#[test]
+fn picks_after_a_turned_move_of_the_body_go_the_turned_way() {
+    let turned = DVec3::new(-7.0, 34.0, 15.0);
+    let was = with(json!([
+        {"id": "turn", "type": "move", "bodies": ["b1"], "dx": 0.0, "dy": 4.0, "dz": 0.0, "rx": 0.0, "ry": 0.0, "rz": 90.0},
+        {"id": "late", "type": "chamfer", "distance": 1.0, "edges": [edge(turned)]},
+    ]));
+    let (_, now) = moving(&was, "s", json!({"dx": 3.0, "dz": 1.0}));
+    near(&feature(&now, "late").unwrap()["edges"][0]["point"], turned + DVec3::new(0.0, 3.0, 1.0));
+    near(&feature(&now, "round").unwrap()["edges"][0]["point"], DVec3::new(33.0, 6.0, 16.0));
+}
+
+/// A round hole of radius 1.5 through the slanted pad from its own sketch, with a pick on its far rim, one on its wall
+/// and one on the pad's own corner.
+fn holed() -> (Doc, [DVec3; 3]) {
+    let at = [on_plane(5.5, 2.0, 12.0), on_plane(4.0, 3.5, 6.0), on_plane(9.0, 2.0, 12.0)];
+    let d = with(json!([
+        {"id": "h", "type": "sketch", "plane": {"origin": [20.0, 5.0, 8.0], "normal": [0.6, 0.0, 0.8], "xdir": [0.8, 0.0, -0.6]},
+         "entities": [{"id": "c", "type": "circle", "x": 4.0, "y": 2.0, "radius": 1.5}], "constraints": []},
+        {"id": "cut", "type": "extrude", "sketch": "h", "distance": 40.0, "operation": "cut", "targets": ["b1"]},
+        {"id": "rim", "type": "chamfer", "distance": 0.2, "edges": [edge(at[0]), edge(at[1]), edge(at[2])]},
+    ]));
+    (d, at)
+}
+
+#[test]
+fn picks_on_a_hole_go_with_the_sketch_that_cut_it() {
+    let (was, at) = holed();
+    let rims = |now: &Doc| feature(now, "rim").unwrap()["edges"].clone();
+
+    let by = U * 1.0 + DVec3::Y * 0.5;
+    let now = rims(&moving(&was, "h", shift(by)).1);
+    near(&now[0]["point"], at[0] + by);
+    near(&now[1]["point"], at[1] + by);
+    near(&now[2]["point"], at[2]);
+
+    let now = rims(&moving(&was, "h", shift(U + N * 2.0)).1);
+    near(&now[0]["point"], at[0] + U);
+
+    let now = rims(&moving(&was, "s", shift(by)).1);
+    near(&now[0]["point"], at[0]);
+    near(&now[2]["point"], at[2] + by);
+}
+
+#[test]
+fn a_projected_curve_stays_linked_only_to_what_moves_along() {
+    let line = |x: f64| json!({"kind": "line", "x1": x, "y1": 0.0, "x2": x, "y2": 5.0});
+    let source =
+        |b: &str, p: [f64; 3]| json!({"kind": "edge", "body": b, "sel": {"kind": "edge", "by": "nearest", "point": p}});
+    let mut was = part();
+    let list = was.get_mut("features").unwrap().as_array_mut().unwrap();
+    list.push(json!({"id": "p", "type": "sketch", "plane": "XY", "constraints": [], "entities": [
+        {"id": "a", "type": "projected", "curve": line(3.0), "source": source("b1", [30.0, 6.0, 15.0])},
+        {"id": "b", "type": "projected", "curve": line(8.0), "source": source("b2", [2.5, 0.0, 2.5])},
+    ]}));
+    let shapes = |d: &Doc| feature(d, "p").unwrap()["entities"].clone();
+
+    let (moved, now) = moving(&was, "p", json!({"dx": 5.0}));
+    assert_eq!(moved.left_behind(), Some("tool.sketchMove.unlinked"));
+    assert_eq!(shapes(&now)[0], json!({"id": "a", "type": "line", "x1": 3.0, "y1": 0.0, "x2": 3.0, "y2": 5.0}));
+
+    let f = json!({"id": "mv", "type": "move", "sketches": ["s", "p"], "dx": 5.0, "dy": 0.0, "dz": 0.0});
+    let moved = Moved::of(&was, &f, None).unwrap();
+    let mut now = was.clone();
+    crate::tools::insert(&mut now, f).unwrap();
+    moved.apply(&mut now);
+    let both = shapes(&now);
+    assert_eq!(both[0]["type"], "projected", "its body goes along");
+    near(&both[0]["source"]["sel"]["point"], DVec3::new(35.0, 6.0, 15.0));
+    assert_eq!(both[1]["type"], "line");
+}

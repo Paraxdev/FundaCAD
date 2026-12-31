@@ -193,18 +193,20 @@ pub fn fill_points(outlines: &[Vec<DVec2>]) -> Vec<DVec2> {
     out
 }
 
+/// How far `p` lies from the closed line through `ring`.
+pub fn edge_gap(ring: &[DVec2], p: DVec2) -> f64 {
+    (0..ring.len())
+        .map(|i| {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-12)).clamp(0.0, 1.0);
+            (a + (b - a) * t - p).length()
+        })
+        .fold(f64::MAX, f64::min)
+}
+
 /// The point inside `outline` and outside every `holes` that sits farthest from all their edges.
 pub fn inside(outline: &[DVec2], holes: &[&Vec<DVec2>]) -> Option<DVec2> {
     let (lo, hi) = outline.iter().fold((DVec2::MAX, DVec2::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
-    let edge_gap = |ring: &[DVec2], p: DVec2| {
-        (0..ring.len())
-            .map(|i| {
-                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
-                let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-12)).clamp(0.0, 1.0);
-                (a + (b - a) * t - p).length()
-            })
-            .fold(f64::MAX, f64::min)
-    };
     let n = 40;
     let mut best: Option<(f64, DVec2)> = None;
     for i in 0..n {

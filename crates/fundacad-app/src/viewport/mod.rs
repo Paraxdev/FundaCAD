@@ -89,7 +89,7 @@ mod lit_whole_tests;
 mod mechanism_drive;
 pub mod mechanism_pick;
 mod move_preview;
-pub use move_preview::placement;
+pub use move_preview::{bodies as move_bodies, placement};
 mod next_pull;
 mod pin;
 mod push_drag;

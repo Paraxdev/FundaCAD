@@ -4536,6 +4536,7 @@
   "tool.sizeEdit.retype": "{q, select, radius {Un rayon} diameter {Un diamètre} offset {Un décalage} thickness {Une épaisseur} other {Une distance}} ne peut pas être négatif · {q, select, radius {saisissez un autre rayon} diameter {saisissez un autre diamètre} offset {saisissez un autre décalage} thickness {saisissez une autre épaisseur} other {saisissez une autre distance}} · Échap",
   "tool.sizeEdit.unchanged": "{q, select, radius {Le rayon est inchangé} diameter {Le diamètre est inchangé} other {La taille est inchangée}}",
   "tool.sizeEdit.unreadable": "Ce nombre est illisible · Échap",
+  "tool.sketchMove.unlinked": "Les courbes projetées de l'esquisse ne suivent plus le modèle",
   "tool.sketch": "Esquisse",
   "tool.sketchMove.detached": "Déplacée hors de la face ou du plan auquel elle était attachée, l'esquisse ne le suit plus",
   "tool.sketchMove.prompt": "Les flèches font glisser, les carrés dans un plan, les anneaux tournent, ce qui est construit sur l'esquisse la suit{leaves, select, yes {, elle ne suit plus sa face ou son plan} other {}} · Entrée · Échap",

@@ -552,13 +552,13 @@ impl Viewport {
         let (ambient, added, still, companion) = self.unmoved_facts();
         let ok = finish_ok(ok, ambient, added, still, companion) && self.drive_unedited().is_none();
         let mut unproved = None;
-        let mut detached = false;
+        let mut left = None;
         match self.run_edit(|r, d| r.finish(d, ok), cx) {
             None => return,
             Some(Err(why)) => return self.say(why, cx),
             Some(Ok(Some((before, label)))) => {
                 unproved = self.unproved_key();
-                detached = self.running().and_then(|t| t.moved.as_ref()).is_some_and(|m| !m.detached.is_empty());
+                left = self.running().and_then(|t| t.moved.as_ref()?.left_behind());
                 self.undo.record(before, unproved.clone(), Some(label));
             }
             Some(Ok(None)) => {}
@@ -572,8 +572,8 @@ impl Viewport {
         if let Some(s) = self.session.as_mut() {
             s.signed = None;
         }
-        if detached {
-            self.say(i18n::t("tool.sketchMove.detached"), cx);
+        if let Some(key) = left {
+            self.say(i18n::t(key), cx);
         }
         self.blend_handle_reset();
         self.move_forget_entered();
