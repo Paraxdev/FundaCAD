@@ -276,9 +276,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 pub use blur::Frost;
-#[cfg(test)]
-pub use camera::fov_y;
-pub use camera::{apply_stored_fov, store_fov, stored_fov, Camera, FOV_MAX, FOV_MIN};
+pub use camera::{apply_stored_fov, fov_y, store_fov, stored_fov, Camera, FOV_MAX, FOV_MIN};
 pub use canvas_open::CanvasOpen;
 pub use carry_on::CarryOn;
 pub use choice::PickChoice;
