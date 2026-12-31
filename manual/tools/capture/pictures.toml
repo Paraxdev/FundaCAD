@@ -28,6 +28,7 @@ uses = ["start/install"]
 [[picture]]
 file = "manual/docs/img/live-document-setting.png"
 steps = ["preferences", "key:tab", "key:tab", "key:tab", "key:tab", "key:tab", "key:tab", "key:enter"]
+settings = { mcpReach = true, mcpLive = "edit" }
 crop = [322, 160, 956, 466]
 alt = "The AI assistants page of Preferences with the Live document choices"
 uses = ["ai/sharing", "ai/connect"]
