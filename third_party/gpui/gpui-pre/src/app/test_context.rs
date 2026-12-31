@@ -1,4 +1,4 @@
-// Modified by FundaCAD: simulate_quit_request and quit_answer.
+// Modified by FundaCAD: simulate_quit_request, quit_answer and simulate_app_lifecycle.
 use crate::{
     Action, AnyView, AnyWindowHandle, App, AppCell, AppContext, AsyncApp, AvailableSpace,
     BackgroundExecutor, BorrowAppContext, Bounds, Capslock, ClipboardItem, Decorations, DisplayId,
@@ -268,6 +268,15 @@ impl TestAppContext {
     /// What the app said since the last quit request: `App::quit` gives true, `App::cancel_quit` false.
     pub fn quit_answer(&self) -> Option<bool> {
         self.test_platform.quit_answer.get()
+    }
+
+    /// Tells the app of a lifecycle change as a mobile system does.
+    pub fn simulate_app_lifecycle(&self, phase: crate::AppLifecyclePhase) {
+        let callback = self.test_platform.app_lifecycle_callback.borrow_mut().take();
+        if let Some(mut callback) = callback {
+            callback(phase);
+            *self.test_platform.app_lifecycle_callback.borrow_mut() = Some(callback);
+        }
     }
 
     /// Register cleanup to run when the test ends.
