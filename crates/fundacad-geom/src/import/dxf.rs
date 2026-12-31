@@ -2,7 +2,7 @@
 //! on XY, and 3DFACE, polyface and polygon mesh POLYLINEs and MESH one triangle object per layer.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::f64::consts::TAU;
+use std::f64::consts::{FRAC_PI_2, TAU};
 
 use indexmap::IndexMap;
 use serde_json::{json, Value};
@@ -383,6 +383,7 @@ enum E {
     Line(P2, P2),
     Arc(P2, P2, P2),
     Circle(P2, f64),
+    Ellipse { c: P2, rx: f64, ry: f64, angle: f64 },
     Bsp { poles: Vec<P2>, degree: usize, knots: Vec<f64>, closed: bool },
     Fit(Vec<P2>),
     Point(P2),
@@ -394,7 +395,7 @@ struct Out {
     meshes: IndexMap<String, (Vec<f64>, Vec<u32>)>,
     skipped: BTreeMap<String, usize>,
     acis: BTreeMap<String, usize>,
-    ellipses: usize,
+    ellipse_arcs: usize,
     rational: usize,
     tilted: usize,
     flattened: usize,
@@ -434,7 +435,7 @@ impl Out {
     }
 
     /// `c + u cos t + v sin t` for `t` from `t0` over `sweep`, mapped by `m`: a circle or arc when the image stays
-    /// round, else a B-spline ellipse or a fit spline. `ends` are the exact end points of a bulge.
+    /// round, else an ellipse or a fit spline. `ends` are the exact end points of a bulge.
     #[allow(clippy::too_many_arguments)]
     fn conic(
         &mut self,
@@ -470,27 +471,20 @@ impl Out {
             }
             return;
         }
-        self.ellipses += 1;
         if full {
-            let n = if size <= 100.0 {
-                32
-            } else if size <= 2000.0 {
-                64
-            } else {
-                128
-            };
-            #[allow(clippy::cast_precision_loss)]
-            let h = TAU / n as f64;
-            let k = 2.0 / ((4.0 + 2.0 * h.cos()) / 6.0 + (46.0 * (h / 2.0).cos() + 2.0 * (1.5 * h).cos()) / 48.0);
-            #[allow(clippy::cast_precision_loss)]
-            let poles = (0..n)
-                .map(|i| {
-                    let t = i as f64 * h;
-                    [cu[0] + k * (uu[0] * t.cos() + vv[0] * t.sin()), cu[1] + k * (uu[1] * t.cos() + vv[1] * t.sin())]
-                })
-                .collect();
-            self.push(layer, E::Bsp { poles, degree: 3, knots: Vec::new(), closed: true });
+            // A skewed block leaves `uu` and `vv` out of square, the axes are where the curve is farthest and nearest.
+            let t = (2.0 * (uu[0] * vv[0] + uu[1] * vv[1])).atan2(lu * lu - lv * lv) / 2.0;
+            let [a, b] = [t, t + FRAC_PI_2].map(|t| {
+                let p = pt(t);
+                [p[0] - cu[0], p[1] - cu[1]]
+            });
+            let (rx, ry) = (a[0].hypot(a[1]), b[0].hypot(b[1]));
+            if ry > 1e-9 * rx {
+                let angle = a[1].atan2(a[0]).to_degrees().rem_euclid(180.0);
+                self.push(layer, E::Ellipse { c: cu, rx, ry, angle });
+            }
         } else {
+            self.ellipse_arcs += 1;
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
             let n = ((sweep.abs() / 6f64.to_radians()).ceil() as usize).max(8);
             #[allow(clippy::cast_precision_loss)]
@@ -980,7 +974,7 @@ fn extent(ents: &[E]) -> f64 {
                 add(*b, 0.0);
             }
             E::Arc(a, b, c) => [a, b, c].into_iter().for_each(|p| add(*p, 0.0)),
-            E::Circle(c, r) => add(*c, *r),
+            E::Circle(c, r) | E::Ellipse { c, rx: r, .. } => add(*c, *r),
             E::Bsp { poles: pts, .. } | E::Fit(pts) => pts.iter().for_each(|p| add(*p, 0.0)),
             E::Point(p) => add(*p, 0.0),
         }
@@ -1059,6 +1053,7 @@ fn weld(ents: Vec<E>) -> Welded {
                 key(1, &[*lo, *hi, *m])
             }
             E::Circle(c, r) => key(2, &[*c, [*r, 0.0]]),
+            E::Ellipse { c, rx, ry, angle } => key(6, &[*c, [*rx, *ry], [*angle, 0.0]]),
             E::Bsp { poles, .. } => key(3, poles),
             E::Fit(pts) => key(4, pts),
             E::Point(p) => key(5, &[*p]),
@@ -1087,6 +1082,9 @@ fn entity_json(e: &E, id: usize) -> Value {
             json!({"id": id, "type": "arc", "x1": s[0], "y1": s[1], "x2": e[0], "y2": e[1], "mx": m[0], "my": m[1]})
         }
         E::Circle(c, r) => json!({"id": id, "type": "circle", "x": c[0], "y": c[1], "radius": r}),
+        E::Ellipse { c, rx, ry, angle } => {
+            json!({"id": id, "type": "ellipse", "x": c[0], "y": c[1], "rx": rx, "ry": ry, "angle": angle})
+        }
         E::Bsp { poles, degree, knots, closed } => {
             let mut v = json!({"id": id, "type": "bspline", "poles": poles.iter().map(|p| pt(*p)).collect::<Vec<_>>(), "degree": degree});
             if *closed {
@@ -1151,8 +1149,8 @@ pub fn read_dxf(data: &[u8]) -> Result<DxfRead, String> {
         let list: Vec<String> = o.skipped.iter().map(|(k, n)| format!("{n} {k}")).collect();
         notes.push(format!("skipped what is not geometry: {}", list.join(", ")));
     }
-    if o.ellipses > 0 {
-        notes.push(format!("{} became B-splines", plural(o.ellipses, "ellipse", "ellipses")));
+    if o.ellipse_arcs > 0 {
+        notes.push(format!("{} became fit splines", plural(o.ellipse_arcs, "elliptical arc", "elliptical arcs")));
     }
     if o.rational > 0 {
         notes.push(format!("{} became fit splines", plural(o.rational, "rational spline", "rational splines")));
