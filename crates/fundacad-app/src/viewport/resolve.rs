@@ -4,6 +4,8 @@
 #[path = "resolve_tests.rs"]
 mod tests;
 
+use std::collections::HashMap;
+
 use glam::Vec3;
 use serde_json::Value;
 
@@ -12,6 +14,49 @@ use super::scene::Scene;
 use crate::selection::Pick;
 
 pub fn resolve(scene: &Scene, lines: &[edges::Lines], entry: &Value) -> Option<Pick> {
+    resolve_with(scene, lines, entry, &mut Boxes::default())
+}
+
+const BLOCK: usize = 128;
+
+/// The boxes of each body asked for so far, its edges and its triangles in blocks of `BLOCK`, so many targets of one
+/// body do not each measure all of it.
+#[derive(Default)]
+pub struct Boxes {
+    edges: HashMap<usize, Vec<(Vec3, Vec3)>>,
+    faces: HashMap<usize, Vec<(Vec3, Vec3)>>,
+}
+
+fn around(points: impl Iterator<Item = Vec3>) -> (Vec3, Vec3) {
+    points.fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| (lo.min(p), hi.max(p)))
+}
+
+/// The first of the nearest items: `measure` gives the distance of one block's nearest item and that item, and blocks
+/// whose box lies further away than one already found are left out.
+fn nearest(
+    boxes: &[(Vec3, Vec3)],
+    at: Vec3,
+    mut measure: impl FnMut(usize) -> Option<(f32, usize)>,
+) -> Option<(f32, usize)> {
+    let away = |b: &(Vec3, Vec3)| at.clamp(b.0, b.1).distance(at);
+    let full = |b: &&(Vec3, Vec3)| b.0.cmple(b.1).all();
+    let (seed, _) = boxes.iter().enumerate().filter(|(_, b)| full(b)).min_by(|a, b| away(a.1).total_cmp(&away(b.1)))?;
+    let mut best = measure(seed)?;
+    for (i, _) in boxes.iter().enumerate().filter(|(i, b)| *i != seed && full(b)) {
+        // The box and the item inside it round apart by a hair.
+        if away(&boxes[i]) > best.0 * 1.0001 + at.length() * 1e-6 {
+            continue;
+        }
+        if let Some(found) = measure(i) {
+            if found.0 < best.0 || found.0 == best.0 && found.1 < best.1 {
+                best = found;
+            }
+        }
+    }
+    Some(best)
+}
+
+pub fn resolve_with(scene: &Scene, lines: &[edges::Lines], entry: &Value, boxes: &mut Boxes) -> Option<Pick> {
     if let Some(id) = entry.as_str() {
         return scene.body_index(id).map(|_| Pick::Body { body: id.into() });
     }
@@ -22,27 +67,31 @@ pub fn resolve(scene: &Scene, lines: &[edges::Lines], entry: &Value) -> Option<P
     let bi = scene.body_index(body)?;
     match entry.get("kind")?.as_str()? {
         "edge" => {
-            let (edge, _) = lines
-                .get(bi)?
-                .iter()
-                .enumerate()
-                .map(|(i, l)| (i, line_distance(l, at)))
-                .min_by(|a, b| a.1.total_cmp(&b.1))?;
-            let mid = edges::midpoint(&lines[bi][edge])?;
-            let dir = edges::straight(&lines[bi][edge]).map(|d| d.to_array());
+            let lines = lines.get(bi)?;
+            let made = || lines.iter().map(|l| around(l.iter().copied())).collect();
+            let known = boxes.edges.entry(bi).or_insert_with(made);
+            let (_, edge) = nearest(known, at, |i| Some((line_distance(&lines[i], at), i)))?;
+            let mid = edges::midpoint(&lines[edge])?;
+            let dir = edges::straight(&lines[edge]).map(|d| d.to_array());
             Some(Pick::Edge { body: body.into(), edge: edge as u32, mid: mid.to_array(), dir })
         }
         "face" => {
             let b = &scene.bodies[bi];
-            let mut best: Option<(f32, u32, Vec3)> = None;
-            for tri in b.indices.chunks_exact(3) {
-                let [p, q, r] = [0, 1, 2].map(|k| b.vertices[tri[k] as usize].position());
-                let d = closest_on_triangle(at, p, q, r).distance(at);
-                if best.is_none_or(|(bd, ..)| d < bd) {
-                    best = Some((d, b.vertices[tri[0] as usize].face, (q - p).cross(r - p)));
-                }
-            }
-            let (_, face, n) = best?;
+            let corner = |i: u32| b.vertices[i as usize].position();
+            let made = || b.indices.chunks(3 * BLOCK).map(|c| around(c.iter().map(|i| corner(*i)))).collect();
+            let known = boxes.faces.entry(bi).or_insert_with(made);
+            let (_, tri) = nearest(known, at, |block| {
+                let first = block * BLOCK;
+                let tris = b.indices[3 * first..].chunks_exact(3).take(BLOCK).enumerate();
+                let away = |(k, t): (usize, &[u32])| {
+                    let near = closest_on_triangle(at, corner(t[0]), corner(t[1]), corner(t[2]));
+                    (near.distance(at), first + k)
+                };
+                tris.map(away).min_by(|a, b| a.0.total_cmp(&b.0))
+            })?;
+            let tri = &b.indices[3 * tri..][..3];
+            let [p, q, r] = [0, 1, 2].map(|k| corner(tri[k]));
+            let (face, n) = (b.vertices[tri[0] as usize].face, (q - p).cross(r - p));
             Some(Pick::Face { body: body.into(), face, point: at.to_array(), normal: n.normalize_or_zero().to_array() })
         }
         _ => None,

@@ -59,3 +59,48 @@ fn closest_points_land_inside_on_an_edge_or_on_a_corner() {
     assert_eq!(closest_on_triangle(Vec3::new(3.0, -2.0, 2.0), a, b, c), Vec3::new(3.0, 1.0, 2.0));
     assert_eq!(closest_on_triangle(Vec3::new(-1.0, -1.0, 2.0), a, b, c), a);
 }
+
+/// A square plate of `n` by `n` faces, each split into `cut` by `cut` pieces.
+fn plate(n: usize, cut: usize) -> fundacad_client::Body {
+    let mut b = fundacad_client::Body { id: "body1".into(), ..Default::default() };
+    let step = 1.0 / cut as f32;
+    for f in 0..n * n {
+        for c in 0..cut * cut {
+            let (x, y) = ((f % n) as f32 + (c % cut) as f32 * step, (f / n) as f32 + (c / cut) as f32 * step);
+            let first = (b.positions.len() / 3) as u32;
+            for (dx, dy) in [(0.0, 0.0), (step, 0.0), (step, step), (0.0, step)] {
+                b.positions.extend([x + dx, y + dy, 0.2 * (x + dx)]);
+            }
+            b.indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
+            b.face_ids.extend([f as u32; 2]);
+        }
+    }
+    b
+}
+
+#[test]
+fn a_large_selection_is_found_again_without_a_scan_of_the_body_for_each_face() {
+    let mut scene = Scene::default();
+    let mut picking = crate::viewport::select::Picking::default();
+    scene.set(&[Arc::new(plate(24, 18))]);
+    picking.rescan(&scene);
+    let middle = |f: u32| [(f % 24) as f32 + 0.5, (f / 24) as f32 + 0.5, 0.2 * ((f % 24) as f32 + 0.5)];
+    picking.selection.picks = (0..24 * 24)
+        .map(|f| Pick::Face { body: "body1".into(), face: f, point: middle(f), normal: [0.0, 0.0, 1.0] })
+        .collect();
+    scene.set(&[Arc::new(plate(24, 18))]);
+    let began = std::time::Instant::now();
+    picking.rescan(&scene);
+    let took = began.elapsed();
+    let found: Vec<u32> = picking
+        .selection
+        .picks
+        .iter()
+        .map(|p| match p {
+            Pick::Face { face, .. } => *face,
+            _ => panic!("a face stays a face"),
+        })
+        .collect();
+    assert_eq!(found, (0..24 * 24).collect::<Vec<_>>());
+    assert!(took < std::time::Duration::from_millis(700), "{took:?}");
+}

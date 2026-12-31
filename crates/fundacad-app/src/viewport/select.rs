@@ -9,7 +9,7 @@ use gpui::*;
 use super::blend_tool::EdgeHit;
 use super::edges;
 use super::renderer::Selected;
-use super::resolve::resolve;
+use super::resolve::{resolve_with, Boxes};
 use super::scene::Scene;
 use super::Viewport;
 use crate::i18n::tr;
@@ -108,8 +108,9 @@ impl Picking {
         let before = self.selection.picks.clone();
         self.selection.retain_bodies(|id| scene.body_index(id).is_some());
         let lines = &self.lines;
+        let mut boxes = Boxes::default();
         self.selection.picks.retain_mut(|p| match p.selector() {
-            Some(s) => resolve(scene, lines, &s).map(|found| *p = found).is_some(),
+            Some(s) => resolve_with(scene, lines, &s, &mut boxes).map(|found| *p = found).is_some(),
             None => true,
         });
         if self.selection.picks != before {
