@@ -187,7 +187,7 @@ impl Shell {
         // The popup says why the step does not build.
         let refused = v.tool_refusal().is_some();
         rows.retain(|r| !(refused && matches!(r, Row::Note { .. })));
-        let edges = blend.is_some_and(|m| !m.resolved.is_empty());
+        let edges = blend.is_some_and(|m| !m.rows.is_empty());
         (edges || spec::changes(&rows)).then_some(rows)
     }
 

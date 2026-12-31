@@ -1,5 +1,5 @@
 //! FundaCAD 1's FilletMembers.vue, docked in place of the tool card while Fillet / Chamfer runs: the treatment and its
-//! edge count, an "Edge 1" row per saved edge with its remove button, Add edge, and the options the value popup leaves
+//! edge count, an "Edge 1" row per edge or tangent run with its remove button, Add edge, and the options the value popup leaves
 //! out. Hidden with no edges, as FC1's.
 
 use gpui::prelude::FluentBuilder as _;
@@ -72,8 +72,9 @@ impl Shell {
         let folded = super::tool_float::folded();
         let id = self.tool_feature(cx).unwrap_or_default();
         let options: Vec<AnyElement> = options.iter().map(|r| self.row(t, &id, r, window, cx)).collect();
-        let resolved = m.resolved.iter().filter(|r| **r).count();
-        let unresolved = m.resolved.len() - resolved;
+        let unresolved: usize = m.rows.iter().map(|r| r.lost).sum();
+        let resolved = m.rows.iter().map(|r| r.edges).sum::<usize>() - unresolved;
+        let found: Vec<bool> = m.rows.iter().map(|r| r.lost == 0).collect();
         let title = i18n::t(if m.kind == "chamfer" { "tool.chamfer" } else { "tool.fillet" });
         let head = div()
             .flex()
@@ -90,46 +91,54 @@ impl Shell {
                         .child(tr!("fillet.unresolved", n = unresolved)),
                 )
             });
-        let rows =
-            row_labels(&m.resolved).into_iter().zip(m.resolved.iter().copied()).enumerate().map(|(i, (label, ok))| {
-                let tip = SharedString::from(tr!("fillet.remove", label = label.clone()));
-                let remove = div().id(ElementId::Name(format!("blend-remove:{i}").into()));
-                let remove = hover_wash(
-                    ElementId::Name(format!("blend-remove-wash:{i}").into()),
-                    remove,
-                    Wash::bg(t.error_tint),
-                )
-                .size(px(compact::press(22.)))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(R_SM))
-                .squircle()
-                .cursor_pointer()
-                .text_color(t.text_mute)
-                .child(icon("close", 13., t.text_mute))
-                .tooltip(crate::ui::tooltip::text(tip))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.viewport.update(cx, |v, cx| v.drop_blend_edge(i, cx));
-                    }),
-                );
-                let mark = if ok { t.accent } else { t.warn };
-                let row = text(t, 12.).id(ElementId::Name(format!("blend-edge:{i}").into()));
-                hover_wash(ElementId::Name(format!("blend-edge-wash:{i}").into()), row, Wash::bg(t.raised))
+        let rows = row_labels(&found).into_iter().zip(m.rows).map(|(label, r)| {
+            let (i, ok) = (r.at, r.lost == 0);
+            let tip = SharedString::from(tr!("fillet.remove", label = label.clone()));
+            let remove = div().id(ElementId::Name(format!("blend-remove:{i}").into()));
+            let remove =
+                hover_wash(ElementId::Name(format!("blend-remove-wash:{i}").into()), remove, Wash::bg(t.error_tint))
+                    .size(px(compact::press(22.)))
+                    .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(S_2))
-                    .p(px(S_1))
-                    .rounded(px(FLOAT_CHIP_RADIUS))
+                    .justify_center()
+                    .rounded(px(R_SM))
                     .squircle()
-                    .child(icon(if ok { "edge" } else { "warning" }, 15., mark))
-                    .child(div().flex_1().min_w_0().truncate().when(!ok, |d| d.text_color(t.warn)).child(label))
-                    .child(remove)
-            });
+                    .cursor_pointer()
+                    .text_color(t.text_mute)
+                    .child(icon("close", 13., t.text_mute))
+                    .tooltip(crate::ui::tooltip::text(tip))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.viewport.update(cx, |v, cx| v.drop_blend_edge(i, cx));
+                        }),
+                    );
+            let mark = if ok { t.accent } else { t.warn };
+            let row = text(t, 12.)
+                .id(ElementId::Name(format!("blend-edge:{i}").into()))
+                .debug_selector(move || format!("blend-edge-{i}"))
+                .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                    this.viewport.update(cx, |v, cx| v.blend_row_hover(i, *on, cx));
+                }))
+                .when(r.lit, |d| d.bg(t.raised));
+            hover_wash(ElementId::Name(format!("blend-edge-wash:{i}").into()), row, Wash::bg(t.raised))
+                .flex()
+                .items_center()
+                .gap(px(S_2))
+                .p(px(S_1))
+                .rounded(px(FLOAT_CHIP_RADIUS))
+                .squircle()
+                .child(icon(if ok { "edge" } else { "warning" }, 15., mark))
+                .child(div().flex_1().min_w_0().truncate().when(!ok, |d| d.text_color(t.warn)).child(label))
+                .when(r.edges > 1, |d| {
+                    d.child(
+                        text(t, FS_MICRO).flex_none().text_color(t.text_dim).child(tr!("rail.count.edge", n = r.edges)),
+                    )
+                })
+                .child(remove)
+        });
         let phone = compact::on();
         let list = div()
             .id("blend-edges")

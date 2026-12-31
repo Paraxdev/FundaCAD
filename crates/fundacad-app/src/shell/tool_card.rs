@@ -545,7 +545,7 @@ impl Shell {
             return Some(self.freeform_panel(t, f, window, cx));
         }
         if let Some(m) = v.blend_members() {
-            let rows = self.beside_popup(cx).filter(|_| tool_float::shown() && !m.resolved.is_empty())?;
+            let rows = self.beside_popup(cx).filter(|_| tool_float::shown() && !m.rows.is_empty())?;
             return Some(self.blend_panel(t, m, &rows, window, cx));
         }
         let s = v.running()?;
