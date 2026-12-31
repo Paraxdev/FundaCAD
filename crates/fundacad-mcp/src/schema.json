@@ -1078,6 +1078,45 @@
    },
    "notes": "Edges the kernel refuses are skipped and reported rather than failing the feature; it only fails outright if none could be filleted. A reflex edge ADDS material."
   },
+  "lipGroove": {
+   "summary": "A lip along one part's rim and the groove it slides into on the other part, so a lid sits in line on a box (3D Printing Toolbox plugin).",
+   "fields": {
+    "faces": "exactly two face Selectors on two bodies, first the rim that gets the lip, then the rim that gets the groove; both flat, lying on each other and facing each other",
+    "width": "optional Num, mm, 0 or absent = half the wall less the clearance, at most 3",
+    "height": "optional Num, mm the lip stands up, default 2",
+    "clearance": "optional Num, mm between lip and groove on each side, default 0.2",
+    "endGap": "optional Num, mm the groove is deeper than the lip is high, default 0.2"
+   },
+   "example": {
+    "id": "lg1",
+    "type": "lipGroove",
+    "faces": [
+     {
+      "kind": "face",
+      "by": "nearest",
+      "point": [
+       31,
+       0,
+       20
+      ],
+      "body": "body1"
+     },
+     {
+      "kind": "face",
+      "by": "nearest",
+      "point": [
+       31,
+       0,
+       20
+      ],
+      "body": "body2"
+     }
+    ],
+    "height": 2,
+    "clearance": 0.2
+   },
+   "notes": "The lip follows the largest opening in the rim, along the inner wall, so at least one of the two rims must be a closed ring of straight lines and round arcs. Put it in before openings that cut the rim, and close the lid onto the box first. The groove needs its depth plus 0.8 mm of material. Both bodies keep their ids, a refusal changes neither."
+  },
   "move": {
    "summary": "Translate and rotate bodies.",
    "fields": {

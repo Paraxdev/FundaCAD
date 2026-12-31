@@ -137,6 +137,7 @@ pub const RAIL_ALIASES: &[(&str, &str, &str)] = &[
     ("FundaCAD.PrintToolbox", "print-zip-tie-channel", "print-zip-tie-channel"),
     ("FundaCAD.PrintToolbox", "print-elephant-foot-chamfer", "print-elephant-foot-chamfer"),
     ("FundaCAD.PrintToolbox", "print-vertical-fillet", "print-vertical-fillet"),
+    ("FundaCAD.PrintToolbox", "print-lip-groove", "print-lip-groove"),
 ];
 
 /// The palette id of a package's command, the rail tool's own id when it stands in for one.

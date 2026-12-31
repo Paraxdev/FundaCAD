@@ -14,6 +14,7 @@ const PLUGIN_TYPES: &[&str] = &[
     "counterboreBridge",
     "elephantFootChamfer",
     "gear",
+    "lipGroove",
     "organic",
     "printedBearing",
     "roofBridge",

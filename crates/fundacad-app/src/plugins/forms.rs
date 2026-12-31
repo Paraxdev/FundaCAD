@@ -64,6 +64,8 @@ struct Aim {
     many: bool,
     /// Its `max` is 1.
     one: bool,
+    /// How many picks it needs, its `min` where that is above 1.
+    least: usize,
     hint: Option<&'static str>,
 }
 
@@ -274,15 +276,24 @@ impl Form {
         }
     }
 
-    /// Short while every target that may not stay empty is empty, saying the first one's `hint`; then while the
-    /// `waitsFor` list is empty, when the form says what to tell; then while a repeated row that must be above zero
-    /// is not.
+    /// A picked target that still holds fewer picks than its `min`.
+    fn lacking(&self, f: &Map<String, Value>) -> Option<&Aim> {
+        let picks = |v: &Value| v.as_array().map_or(1, Vec::len);
+        self.targets.iter().find(|t| t.least > 1 && f.get(t.field).is_none_or(|v| blank(Some(v)) || picks(v) < t.least))
+    }
+
+    /// Short while every target that may not stay empty is empty, saying the first one's `hint`; then while a target
+    /// holds fewer picks than its `min`; then while the `waitsFor` list is empty, when the form says what to tell; then
+    /// while a repeated row that must be above zero is not.
     pub fn short(&self, f: &Map<String, Value>) -> Option<String> {
         let mut needed = self.targets.iter().filter(|t| !t.optional).peekable();
         if let Some(first) = needed.peek().map(|t| t.hint) {
             if needed.all(|t| blank(f.get(t.field))) {
                 return Some(first.unwrap_or(self.pick_target).to_owned());
             }
+        }
+        if let Some(t) = self.lacking(f) {
+            return Some(t.hint.unwrap_or(self.pick_target).to_owned());
         }
         if let (Some(w), Some(hint)) = (self.waits_for, self.waits_hint) {
             if blank(f.get(w)) {
@@ -305,9 +316,11 @@ impl Form {
         items.iter().find(|i| i.get(&r.key).and_then(Value::as_str) == Some(key))?.get(row)?.as_f64()
     }
 
-    /// A step of the form's type whose `waitsFor` list is still empty, which cannot build yet.
+    /// A step of the form's type that lacks picks its `min` asks for or whose `waitsFor` list is still empty, which
+    /// cannot build yet.
     pub fn waiting(&self, f: &Map<String, Value>) -> bool {
-        f.get("type").and_then(Value::as_str) == Some(self.ty) && self.waits_for.is_some_and(|w| blank(f.get(w)))
+        f.get("type").and_then(Value::as_str) == Some(self.ty)
+            && (self.lacking(f).is_some() || self.waits_for.is_some_and(|w| blank(f.get(w))))
     }
 
     /// The tool's start with the form's defaults: the faces picked on the first body they reach, else the first body
@@ -470,6 +483,7 @@ pub fn build(ty: &str, tree: ui_tree::Node, meta: Meta, strings: Strings) -> Res
                     optional: *min == Some(0.),
                     many: p == PickKind::Body && max.is_some_and(|m| m > 1.),
                     one: *max == Some(1.),
+                    least: min.map_or(1, |m| m.max(1.) as usize),
                     hint: hint.as_deref().map(t),
                 });
                 let when_empty = empty.as_deref().map(t);

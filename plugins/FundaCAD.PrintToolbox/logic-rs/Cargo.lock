@@ -295,7 +295,7 @@ dependencies = [
 
 [[package]]
 name = "printtoolbox-logic"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "wit-bindgen",
 ]

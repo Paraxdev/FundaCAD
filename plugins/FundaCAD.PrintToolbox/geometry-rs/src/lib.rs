@@ -7,9 +7,12 @@ wit_bindgen::generate!({
 });
 
 mod edges;
+mod fit;
 mod g;
 mod holes;
 mod layers;
+mod lip;
+mod outline;
 mod read;
 mod ribs;
 mod zip;
@@ -18,7 +21,7 @@ use serde_json::Value;
 
 pub use fundacad::plugin::{feature, kernel};
 
-const FEATURES: [&str; 8] = [
+const FEATURES: [&str; 9] = [
     "teardropHole",
     "roofBridge",
     "counterboreBridge",
@@ -27,6 +30,7 @@ const FEATURES: [&str; 8] = [
     "zipTieChannel",
     "elephantFootChamfer",
     "verticalFillet",
+    "lipGroove",
 ];
 
 /// The feature being built: its JSON and the numbers read from it.
@@ -89,6 +93,7 @@ impl Guest for Toolbox {
             "zipTieChannel" => zip::zip_tie_channel(&f),
             "elephantFootChamfer" => edges::elephant_foot_chamfer(&f),
             "verticalFillet" => edges::vertical_fillet(&f),
+            "lipGroove" => lip::lip_and_groove(&f),
             other => Err(format!("unknown feature type: {other}")),
         }
     }

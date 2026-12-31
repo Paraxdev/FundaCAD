@@ -15,16 +15,21 @@ it sees the reshaped hole and an export carries it.
 | Zip-Tie Channel | cuts a U-shaped channel under a flat face so a zip tie can loop through the part; refuses a channel that would break through the far side | the face to cut under |
 | Elephant-Foot Chamfer | chamfers the outer edges of the lowest face opposite the build direction, to cancel first-layer squish | the body, or its bottom face |
 | Vertical Edge Fillet | fillets every edge of a body that runs parallel to the build direction, optionally convex edges only | the body |
+| Lip and Groove | raises a lip along the inner wall of one part's rim and cuts the groove it slides into in the other part, so a lid sits in line | the rim that gets the lip, then the rim that gets the groove |
 | Bed Fit Check | a toast, not a feature: reports whether the model's bounding box fits a printer bed and, if not, the scale that would make it fit | (no pick, uses the built model) |
 | Printability | a panel, not a feature: runs the engine's printability check with the nozzle, layer, overhang angle, gap and bridge limits and which way is up set in the panel, lists overhangs, thin walls and floors, gaps that would fuse, long bridges and open shells by body, and tints their faces one color per kind; hovering a line picks out its face, clicking it turns the view to it | the selected bodies, or every body when none is selected |
 
-All ten live in the PRINT ribbon group. The first six are offered when faces
+All eleven live in the PRINT ribbon group. The first six are offered when faces
 are selected; the chamfer and fillet act on the selected bodies, or the active
 one when nothing is selected, and add their feature at once, no pick and wait.
 With faces already selected a face tool acts at once too; otherwise it waits
 for a pick and Enter. Every value is edited afterwards in the feature's rows.
 The build direction a feature records is the one Overhang was set to when it
 was made.
+
+Lip and Groove changes two bodies in one step, so it waits until a face of each
+is picked.
+A refused step leaves every body as it was.
 
 A chamfer or fillet edge the kernel refuses is skipped rather than failing the
 whole feature; the row's tooltip says how many. Elephant-Foot Chamfer only
@@ -66,6 +71,8 @@ again and the same file builds as it did.
 | `geometry-rs/src/ribs.rs` | thread-forming ribs |
 | `geometry-rs/src/zip.rs` | zip-tie channel |
 | `geometry-rs/src/edges.rs` | elephant-foot chamfer and vertical edge fillet |
+| `geometry-rs/src/lip.rs` | lip and groove |
+| `geometry-rs/src/outline.rs`, `fit.rs` | a rim's outline and its offsets, the checks between two parts |
 | `geometry-rs/src/read.rs`, `g.rs` | reading picked holes, floors and bodies, and the kernel helpers |
 
 Adding a tool is a `PrintTool` in `printForm.ts` listed in `PRINT_TOOLS`, an icon

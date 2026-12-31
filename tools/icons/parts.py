@@ -386,11 +386,29 @@ def zip_tie():
     return s
 
 
+def lip_groove():
+    """A wall cut across, its tongue in accent under the groove of the wall above."""
+    def part(*blocks):
+        return [oslab([(u0, z0), (u1, z0), (u1, z1), (u0, z1)], -7, 0) for u0, u1, z0, z1 in blocks]
+
+    low, tongue = part((-7.5, 7.5, 0, 4.6)), part((-2.6, 2.6, 4.6, 9.4))
+    top = part((-7.5, 7.5, 14.4, 18), (-7.5, -3.6, 9.6, 14.4), (3.6, 7.5, 9.6, 14.4))
+    return flush(Scene(), body_of(low + top),
+                 [f for b in tongue for f in frags_of(b, 9)])
+
+
+def body_of(blocks):
+    """Blocks standing against each other, without the faces between them."""
+    return [f for i, b in enumerate(blocks)
+            for f in frags_of(b, i, keep_out=[(o, 1e-4) for j, o in enumerate(blocks) if j != i])]
+
+
 def toolbox():
     return {"toolbox/teardrop": teardrop(), "toolbox/roofBridge": roof_bridge(),
             "toolbox/counterboreBridge": counterbore_bridge(), "toolbox/sacrificialLayer": sacrificial_layer(),
             "toolbox/threadRibs": thread_ribs(), "toolbox/elephantFootChamfer": elephant_foot(),
-            "toolbox/verticalFillet": vertical_fillet(), "toolbox/zipTieChannel": zip_tie()}
+            "toolbox/verticalFillet": vertical_fillet(), "toolbox/zipTieChannel": zip_tie(),
+            "toolbox/lipGroove": lip_groove()}
 
 
 def knurl():

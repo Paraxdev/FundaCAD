@@ -1,12 +1,13 @@
 //! The window side of the 3D Printing Toolbox. The host draws each feature's form from ui/<type>.json and the engine
-//! builds it with geometry.wasm, so this offers the eight commands, each starting its feature's tool.
+//! builds it with geometry.wasm, so this offers a command per type, each starting its feature's
+//! tool.
 
 wit_bindgen::generate!({ world: "app", path: "../../../crates/fundacad-app/wit" });
 
 use fundacad::app::host;
 
 /// (command, its label, the feature type its tool makes). The commands keep the rail's tool ids.
-pub const TOOLS: [(&str, &str, &str); 8] = [
+pub const TOOLS: [(&str, &str, &str); 9] = [
     ("print-teardrop", "tool.teardrop", "teardropHole"),
     ("print-roof-bridge", "tool.roofBridge", "roofBridge"),
     ("print-counterbore-bridge", "tool.counterboreBridge", "counterboreBridge"),
@@ -15,6 +16,7 @@ pub const TOOLS: [(&str, &str, &str); 8] = [
     ("print-zip-tie-channel", "tool.zipTieChannel", "zipTieChannel"),
     ("print-elephant-foot-chamfer", "tool.elephantFootChamfer", "elephantFootChamfer"),
     ("print-vertical-fillet", "tool.verticalFillet", "verticalFillet"),
+    ("print-lip-groove", "tool.lipGroove", "lipGroove"),
 ];
 
 struct Toolbox;
