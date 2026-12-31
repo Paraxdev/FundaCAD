@@ -89,3 +89,27 @@ fn a_meshs_new_facing_alone_is_no_change_of_the_setup() {
     b.loads[0].faces.facings = vec![Some(([0., 0., 1.01], 1.01))];
     assert!(same_setup(&a, &b));
 }
+
+#[test]
+fn what_the_engine_says_of_a_load_names_the_row_it_has_in_the_panel() {
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
+    let p = cx.update(|w, cx| cx.new(|cx| StressPanel::new(v, w, cx)));
+    let mut s = Setup::new(Some("body1".into()));
+    s.gravity.on = true;
+    s.add_load();
+    s.loads[1].force = 50.;
+    let ran = || Ran { setup: s.clone(), model: json!(null) };
+    let said = "load 1 (loads[0]) is only on fixed faces, it does nothing";
+    cx.update(|_, cx| {
+        p.update(cx, |p, cx| {
+            p.answered(Ok(json!({"warnings": [said]}).as_object().unwrap().clone()), ran(), &[], cx);
+            let shown = verdict::plain_warning(&p.result.as_ref().unwrap().warnings[0]);
+            assert!(shown.starts_with("Load 2 is only on fixed faces"), "{shown}");
+            let error = json!({"error": {"message": "spot 1 of load 1 (loads[0]) touches nothing"}});
+            p.answered(Ok(error.as_object().unwrap().clone()), ran(), &[], cx);
+            assert_eq!(p.error.as_deref(), Some("Spot 1 of Load 2 touches nothing."));
+        })
+    });
+}

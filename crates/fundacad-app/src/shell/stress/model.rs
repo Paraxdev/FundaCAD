@@ -502,6 +502,12 @@ impl Setup {
         })
     }
 
+    /// The load rows a request carries, in its order. Its own weight is a load, so a body under gravity alone is a
+    /// study, and the blank row a fresh panel starts with is no load at all then.
+    pub fn sent_loads(&self) -> Vec<usize> {
+        (0..self.loads.len()).filter(|i| !self.gravity.on || !untouched(&self.loads[*i])).collect()
+    }
+
     pub fn next_support_id(&self) -> u32 {
         self.supports.iter().map(|s| s.id).max().unwrap_or(0) + 1
     }
@@ -559,15 +565,13 @@ impl Setup {
             area.insert("type".into(), json!(x.kind.word()));
             supports.push(Value::Object(area));
         }
-        // Its own weight is a load, so a body under gravity alone is a study, and the blank row a fresh panel starts
-        // with is no load at all then.
-        let rows: Vec<(usize, &Load)> =
-            self.loads.iter().enumerate().filter(|(_, l)| !self.gravity.on || !untouched(l)).collect();
+        let rows = self.sent_loads();
         if rows.is_empty() && !self.gravity.on {
             return Err(t("stress.request.noLoad"));
         }
         let mut loads = Vec::new();
-        for (i, l) in rows {
+        for i in rows {
+            let l = &self.loads[i];
             let which = Owner("load", if self.loads.len() > 1 { i + 1 } else { 0 });
             let mut area = area_of(&l.faces, &l.spots, which)?;
             match l.kind {

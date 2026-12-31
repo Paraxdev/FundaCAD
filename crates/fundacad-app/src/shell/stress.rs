@@ -41,7 +41,7 @@ use crate::ui::field::{self, Check};
 use crate::ui::{compact, icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use model::{FaceSet, Setup};
-use verdict::{format_result, panel_message, sentence, ResultView};
+use verdict::{format_result, own_loads, panel_message, sentence, ResultView};
 
 /// _stress.scss `.stress-panel` width.
 const PANEL_W: f32 = 340.;
@@ -466,14 +466,19 @@ impl StressPanel {
     fn answered(&mut self, answer: Answer, ran: Ran, kinds: &[model::SupportKind], cx: &mut Context<Self>) {
         self.running = false;
         self.task = None;
+        let rows = ran.setup.sent_loads();
+        let refusal = |message: &str| Some(sentence(&panel_message(&own_loads(message, &rows))));
         match answer {
-            Ok(m) => match m.get("error") {
+            Ok(mut m) => match m.get("error") {
                 Some(e) => {
                     let msg = e.get("message").and_then(Value::as_str).map_or(e.to_string(), str::to_string);
-                    self.error = Some(sentence(&panel_message(&msg)));
+                    self.error = refusal(&msg);
                     self.show_step(Step::Setup, cx);
                 }
                 None => {
+                    for w in m.get_mut("warnings").and_then(Value::as_array_mut).into_iter().flatten() {
+                        *w = w.as_str().map(|w| own_loads(w, &rows).into()).unwrap_or_default();
+                    }
                     self.result = Some(format_result(&m, super::view_controls::units::unit(), kinds));
                     self.ran = Some(ran);
                     self.details_open = false;
@@ -485,7 +490,7 @@ impl StressPanel {
             },
             Err(r) if r.cancelled => {}
             Err(r) => {
-                self.error = Some(sentence(&panel_message(&r.message)));
+                self.error = refusal(&r.message);
                 self.show_step(Step::Setup, cx);
             }
         }

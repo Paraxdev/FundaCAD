@@ -313,6 +313,24 @@ fn digits(s: &str) -> &str {
     &s[..s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len())]
 }
 
+/// The engine numbers the loads it was sent, `rows` says which of the panel's each one is.
+pub fn own_loads(message: &str, rows: &[usize]) -> String {
+    let named = renumber(message, "load ", |n| Some(rows.get(n.checked_sub(1)?)? + 1));
+    renumber(&named, "loads[", |k| rows.get(k).copied())
+}
+
+fn renumber(text: &str, before: &str, to: impl Fn(usize) -> Option<usize>) -> String {
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some(i) = rest.find(before) {
+        let (head, tail) = rest.split_at(i + before.len());
+        let n = digits(tail);
+        out.push_str(head);
+        out.push_str(&n.parse().ok().and_then(&to).map_or(n.to_string(), |k| k.to_string()));
+        rest = &tail[n.len()..];
+    }
+    out + rest
+}
+
 /// "support 1 (supports[0].faces[1])" as the panel names the row, "Support 1".
 fn rename_rows(s: &str) -> String {
     let mut out = String::new();
