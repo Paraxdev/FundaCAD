@@ -38,6 +38,11 @@ const SUPERSEDE_COST: Duration = Duration::from_millis(4);
 const OVERRUN_FLOOR: Duration = Duration::from_millis(500);
 /// How long the document rests before a draft is meshed in full, past the steps of a drag.
 const REFINE_AFTER: Duration = Duration::from_millis(250);
+/// How long the worker may take to answer a stop the user asked for before it is killed and started again.
+const STOP_GRACE: Duration = Duration::from_secs(5);
+/// The same for a cancel that only makes room for newer work: a new worker starts with empty caches, so a call that
+/// ends soon is worth the wait.
+const YIELD_GRACE: Duration = Duration::from_secs(10);
 
 pub type Doc = Map<String, Value>;
 
@@ -218,6 +223,7 @@ impl Client {
             cache: BodyCache::default(),
             next_id: 0,
             requests: HashMap::new(),
+            cancelled: HashMap::new(),
             build_time: None,
             overran: Duration::ZERO,
             changed_at: Instant::now(),
@@ -424,6 +430,8 @@ struct Driver {
     cache: BodyCache,
     next_id: u64,
     requests: HashMap<String, Sender<Answer>>,
+    /// The jobs asked to stop that did not answer yet, each with when the worker is given up over it.
+    cancelled: HashMap<String, Instant>,
     /// How long a rebuild has taken lately, from send to the last frame.
     build_time: Option<Duration>,
     /// How long rebuilds ran that were stopped for running too long, since one last finished.
@@ -451,6 +459,7 @@ impl Driver {
                 .chain(self.refine_at)
                 .chain(self.fit_at)
                 .chain(self.overrun_at())
+                .chain(self.cancelled.values().copied().min())
                 .min()
             {
                 Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
@@ -460,6 +469,9 @@ impl Driver {
                         if self.restart_at.is_some_and(|t| t <= now) {
                             self.restart_at = None;
                             self.start_worker();
+                        }
+                        if self.cancelled.values().any(|t| *t <= now) {
+                            self.worker_ended("it did not answer a cancel".into(), Some("it did not stop when asked"));
                         }
                         self.pump();
                         if self.refine_at.is_some_and(|t| t <= now) {
@@ -501,7 +513,7 @@ impl Driver {
         match input {
             Input::Cmd(c) => self.command(c),
             Input::Worker(FromWorker::Frame(g, m, n)) if g == self.generation => self.frame(m, n),
-            Input::Worker(FromWorker::Ended(g, why)) if g == self.generation => self.worker_ended(why),
+            Input::Worker(FromWorker::Ended(g, why)) if g == self.generation => self.worker_ended(why, None),
             Input::Worker(_) => {}
         }
     }
@@ -637,13 +649,21 @@ impl Driver {
     }
 
     fn cancel_requests(&mut self) {
-        let Some(worker) = self.worker.as_mut() else { return };
         let targets: Vec<String> = self.requests.keys().cloned().collect();
         for target in targets {
-            self.next_id += 1;
-            let text = json!({"op": "cancel", "id": format!("cx{}", self.next_id), "target": target}).to_string();
-            let _ = worker.send(text);
+            self.send_cancel(target, STOP_GRACE);
         }
+    }
+
+    /// Asks the worker to stop `target`. The kernel cannot interrupt every call, so a worker that has not answered
+    /// after `grace` is killed and a new one started.
+    fn send_cancel(&mut self, target: String, grace: Duration) {
+        let Some(worker) = self.worker.as_mut() else { return };
+        self.next_id += 1;
+        let text = json!({"op": "cancel", "id": format!("cx{}", self.next_id), "target": target}).to_string();
+        let _ = worker.send(text);
+        let at = Instant::now() + grace;
+        self.cancelled.entry(target).and_modify(|t| *t = at.min(*t)).or_insert(at);
     }
 
     /// The edits waiting behind the rebuild are dropped with it, as FundaCAD 1's Cancel also stopped its queue; an
@@ -664,11 +684,10 @@ impl Driver {
             }
             return;
         };
-        let asked = f.stopped.replace(through).is_some();
-        let Some(worker) = self.worker.as_mut().filter(|_| !asked) else { return };
-        self.next_id += 1;
-        let text = json!({"op": "cancel", "id": format!("cx{}", self.next_id), "target": f.id}).to_string();
-        let _ = worker.send(text);
+        let id = f.id.clone();
+        if f.stopped.replace(through).is_none() {
+            self.send_cancel(id, STOP_GRACE);
+        }
     }
 
     /// A one-shot request's reply. Only `importing` progress is passed on, as [`Event::Stage`].
@@ -805,14 +824,13 @@ impl Driver {
 
     /// The worker does one job at a time, so a request would wait out the full mesh of a draft.
     fn pause_refine(&mut self) {
-        let (Some(worker), Some(f)) = (self.worker.as_mut(), self.flight.as_mut().filter(|f| f.refine)) else { return };
+        let Some(f) = self.flight.as_mut().filter(|f| f.refine) else { return };
         if f.stopped.is_some() || f.superseded || f.answering {
             return;
         }
         f.superseded = true;
-        self.next_id += 1;
-        let text = json!({"op": "cancel", "id": format!("cx{}", self.next_id), "target": f.id}).to_string();
-        let _ = worker.send(text);
+        let id = f.id.clone();
+        self.send_cancel(id, YIELD_GRACE);
     }
 
     /// Asks for the owed size search once nothing else waits for the engine, else looks again later.
@@ -836,10 +854,7 @@ impl Driver {
     fn pause_fit(&mut self) {
         let Some(target) = self.fitting.take() else { return };
         self.fit_at = Some(Instant::now() + REFINE_AFTER);
-        let Some(worker) = self.worker.as_mut() else { return };
-        self.next_id += 1;
-        let text = json!({"op": "cancel", "id": format!("cx{}", self.next_id), "target": target}).to_string();
-        let _ = worker.send(text);
+        self.send_cancel(target, YIELD_GRACE);
     }
 
     fn drop_fit(&mut self) {
@@ -878,7 +893,7 @@ impl Driver {
     /// whole, since the worker may or may not have taken the cancelled delta.
     fn supersede(&mut self) {
         let overrun = self.overrun_at().is_some_and(|t| t <= Instant::now());
-        let (Some(worker), Some(f)) = (self.worker.as_mut(), self.flight.as_mut()) else { return };
+        let Some(f) = self.flight.as_mut() else { return };
         if f.stopped.is_some() || f.superseded || f.answering {
             return;
         }
@@ -891,9 +906,8 @@ impl Driver {
             return;
         }
         f.superseded = true;
-        self.next_id += 1;
-        let text = json!({"op": "cancel", "id": format!("cx{}", self.next_id), "target": f.id}).to_string();
-        let _ = worker.send(text);
+        let id = f.id.clone();
+        self.send_cancel(id, YIELD_GRACE);
     }
 
     /// Ends the current rebuild without a mesh and has the document sent again, at the revision it is at.
@@ -923,6 +937,9 @@ impl Driver {
 
     fn frame(&mut self, m: Message, n: usize) {
         if let Some(id) = message_id(&m).as_ref().and_then(Value::as_str) {
+            if self.cancelled.contains_key(id) && answers(&m) {
+                self.cancelled.remove(id);
+            }
             if self.requests.contains_key(id) {
                 let id = id.to_owned();
                 return self.answer(&id, m);
@@ -1109,21 +1126,24 @@ impl Driver {
         }
     }
 
-    fn worker_ended(&mut self, why: String) {
+    /// `cause` is told in place of how the process ended, for one this ends itself.
+    fn worker_ended(&mut self, why: String, cause: Option<&str>) {
         let Some(w) = self.worker.take() else { return };
         let (how, tail) = w.reap();
+        let cancelled = std::mem::take(&mut self.cancelled);
         let _ = writeln!(io::stderr(), "[client] worker ended: {how} ({why})");
         self.held = None;
         self.superseding = false;
         // A search that took the engine down is not asked for again.
-        if self.fitting.take().is_some() {
+        if self.fitting.take().is_some() || cancelled.keys().any(|id| id.starts_with("ft")) {
             self.fit = None;
         }
-        for (_, r) in self.requests.drain() {
-            let _ = r.send(Err(refused("the geometry kernel stopped while working on this")));
+        for (id, r) in self.requests.drain() {
+            let message = "the geometry kernel stopped while working on this".to_owned();
+            let _ = r.send(Err(Refused { message, cancelled: cancelled.contains_key(&id) }));
         }
         if let Some(f) = self.flight.take().filter(|f| !f.refine || f.stopped.is_some()) {
-            if self.crashed_on == Some(f.revision) {
+            if self.crashed_on == Some(f.revision) && f.stopped.is_none() {
                 self.emit(Event::Failed {
                     revision: f.revision,
                     message: "the geometry kernel crashed on this operation".into(),
@@ -1135,7 +1155,7 @@ impl Driver {
                 self.retry(true);
             }
         }
-        self.emit(Event::WorkerRestarted { cause: how, stderr_tail: tail });
+        self.emit(Event::WorkerRestarted { cause: cause.map_or(how, str::to_owned), stderr_tail: tail });
         if self.worker_started.elapsed() > HEALTHY_AFTER {
             self.restart_delay = RESTART_FLOOR;
         }
@@ -1156,6 +1176,14 @@ impl Driver {
                 self.restart_delay = (self.restart_delay * 2).min(RESTART_CEILING);
             }
         }
+    }
+}
+
+/// Whether the message is a job's answer, and no progress frame.
+fn answers(m: &Message) -> bool {
+    match m {
+        Message::Binary(_) => true,
+        Message::Text(t) => serde_json::from_str::<Value>(t).map_or(true, |v| v.get("status").is_none()),
     }
 }
 

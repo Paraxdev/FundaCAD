@@ -41,6 +41,11 @@ fn main() {
         ("a_load_forgets_how_long_builds_took", a_load_forgets_how_long_builds_took),
         ("a_second_cancel_sends_nothing_more", a_second_cancel_sends_nothing_more),
         ("a_stopped_build_that_crashes_is_not_resent", a_stopped_build_that_crashes_is_not_resent),
+        ("a_kernel_call_that_ignores_a_stop_costs_the_worker", a_kernel_call_that_ignores_a_stop_costs_the_worker),
+        (
+            "an_edit_gets_past_a_kernel_call_that_ignores_its_cancel",
+            an_edit_gets_past_a_kernel_call_that_ignores_its_cancel,
+        ),
         ("a_draft_is_meshed_in_full_once_the_edits_rest", a_draft_is_meshed_in_full_once_the_edits_rest),
         ("a_drag_of_drafts_is_meshed_in_full_once_at_its_end", a_drag_of_drafts_is_meshed_in_full_once_at_its_end),
         ("an_edit_or_a_request_goes_before_the_full_mesh", an_edit_or_a_request_goes_before_the_full_mesh),
@@ -138,6 +143,9 @@ fn fake_worker(script: &str, log: &PathBuf) {
                 json!({"id": id, "ok": true, "result": {"bodies": [{"id": "body1", "etag": "gone", "unchanged": true}]}})
             }
             "cancel" => json!({"id": id, "ok": false, "cancelled": true, "error": {"message": "cancelled"}}),
+            "deaf" => loop {
+                std::thread::sleep(Duration::from_secs(1));
+            },
             "hold" => {
                 held = Some(id.clone());
                 continue;
@@ -708,6 +716,34 @@ fn a_stopped_build_that_crashes_is_not_resent() {
     // The stop may land before the send, before the crash or during the restart, none of them sends it again.
     assert!(f.sent().len() <= 2, "a stopped build is not sent again after the crash");
     let _ = std::fs::remove_file(f.log.with_extension("cx"));
+}
+
+fn a_kernel_call_that_ignores_a_stop_costs_the_worker() {
+    let f = fake("ok,deaf,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    f.wait_sent(2);
+    f.client.cancel_build();
+    match f.event() {
+        Event::Stopped { revision } => assert_eq!(revision, 2),
+        e => panic!("expected a stop, got {e:?}"),
+    }
+    assert!(matches!(f.event(), Event::WorkerRestarted { .. }));
+    assert_eq!(f.grow(), Some(3));
+    assert_eq!(f.mesh().revision, 3);
+    assert_eq!(f.sent().len(), 3, "the stopped build is not sent again");
+}
+
+fn an_edit_gets_past_a_kernel_call_that_ignores_its_cancel() {
+    let f = fake("ok,deaf,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    f.wait_sent(2);
+    f.grow();
+    assert_eq!(f.mesh().revision, 3);
+    assert_eq!(f.sent()[2..], [(3, None, true, true)]);
 }
 
 fn a_draft_is_meshed_in_full_once_the_edits_rest() {
