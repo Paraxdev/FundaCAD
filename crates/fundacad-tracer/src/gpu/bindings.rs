@@ -108,7 +108,7 @@ pub(super) fn trace_layout(device: &wgpu::Device, path: Path) -> wgpu::BindGroup
 
 impl Tracer {
     pub(super) fn bind_group(&mut self) -> wgpu::BindGroup {
-        if let Some(b) = &self.bind {
+        if let Some((_, b)) = self.bind.as_ref().filter(|(made, _)| *made == self.lights_made) {
             return b.clone();
         }
         let s = &self.shading;
@@ -145,7 +145,7 @@ impl Tracer {
             layout: &self.pipes.trace_bgl,
             entries: &e,
         });
-        self.bind = Some(b.clone());
+        self.bind = Some((self.lights_made, b.clone()));
         b
     }
 }

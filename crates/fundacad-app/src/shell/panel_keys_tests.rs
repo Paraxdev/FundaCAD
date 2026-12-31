@@ -348,6 +348,18 @@ fn escape_puts_back_text_rows_parameters_and_lights(app: &mut TestAppContext) {
     escapes(&mut r, "text:f2:text");
 }
 
+#[gpui::test]
+fn the_lights_card_takes_it_out_of_reflections_as_one_step(app: &mut TestAppContext) {
+    let Some(mut r) = built(app) else { return };
+    r.click("row-l:l1");
+    let before = r.doc();
+    r.click("light-reflections");
+    let shown = |r: &mut Rig| r.doc()["renderLights"][0]["reflections"].clone();
+    assert_eq!(shown(&mut r), json!(false));
+    r.undo();
+    assert_eq!(r.doc(), before);
+}
+
 fn escapes(r: &mut Rig, key: &str) {
     let (before, shown) = (r.doc(), r.text(key));
     r.enter(key);

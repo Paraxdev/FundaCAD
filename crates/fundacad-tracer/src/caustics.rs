@@ -8,7 +8,6 @@ use crate::lamps::LAMP_VEC4S;
 
 /// Bounding spheres the photons aim at, more solid glass bodies are merged into the last.
 pub const MAX_TARGETS: usize = 8;
-pub const MAX_PAIRS: usize = 32;
 /// Hash grid buckets, a power of two, and the photons each keeps.
 pub const BUCKETS: u32 = 1 << 17;
 pub const SLOTS: u32 = 8;
@@ -21,8 +20,8 @@ pub const GRID_BYTES: u64 = MAP_AT + MAP_BYTES;
 /// Photons in reach of a first gather where the light passes the glass unfocused. A cell two radii wide then holds
 /// 4 / pi as many, within SLOTS.
 const FIRST_GATHER: f32 = 6.0;
-/// Vec4s the pass adds to the trace uniform: its parameters, the targets and the pairs.
-pub const UNIFORM_VEC4S: usize = 2 + MAX_TARGETS + MAX_PAIRS;
+/// Vec4s the pass adds to the trace uniform: its parameters and the targets.
+pub const UNIFORM_VEC4S: usize = 2 + MAX_TARGETS;
 
 fn lum(c: [f32; 3]) -> f32 {
     crate::lamps::lum(c).max(0.0)
@@ -48,7 +47,6 @@ pub fn sphere_of(lo: [f32; 3], hi: [f32; 3]) -> [f32; 4] {
 
 /// At most `keep` spheres: the largest stay, the rest share one around them all.
 pub fn merge_targets(spheres: &[[f32; 4]], keep: usize) -> Vec<[f32; 4]> {
-    let keep = keep.max(1);
     let mut v: Vec<[f32; 4]> =
         spheres.iter().copied().filter(|s| s[3] > 0.0 && s.iter().all(|x| x.is_finite())).collect();
     if v.len() <= keep {
@@ -78,7 +76,7 @@ fn sphere_omc(dist: f32, r: f32) -> f32 {
 /// `lamp` is the lamp's packed vec4s, lamps::pack.
 pub fn lamp_flux(lamp: &[[f32; 4]], t: [f32; 4]) -> f32 {
     let (a, b, c, d) = (lamp[0], lamp[1], lamp[2], lamp[3]);
-    let kind = (a[3] + 0.5) as u32;
+    let kind = (a[3] + 0.5) as u32 & 3;
     let centre = [t[0], t[1], t[2]];
     let r = t[3];
     let rgb = [c[0], c[1], c[2]];
@@ -128,7 +126,6 @@ pub fn pairs(discs: &[[f32; 3]], lamps: &[[f32; 4]], targets: &[[f32; 4]]) -> (V
         }
     }
     v.retain(|p| p.2 > 0.0 && p.2.is_finite());
-    v.truncate(MAX_PAIRS);
     let total: f32 = v.iter().map(|p| p.2).sum();
     let mut run = 0.0;
     let out = v
@@ -139,11 +136,6 @@ pub fn pairs(discs: &[[f32; 3]], lamps: &[[f32; 4]], targets: &[[f32; 4]]) -> (V
         })
         .collect();
     (out, total)
-}
-
-/// The targets, merged so every light pairs with each within MAX_PAIRS.
-pub fn fit_targets(spheres: &[[f32; 4]], lights: usize) -> Vec<[f32; 4]> {
-    merge_targets(spheres, (MAX_PAIRS / lights.max(1)).clamp(1, MAX_TARGETS))
 }
 
 /// The first pass's gather radius: FIRST_GATHER photons in reach where the light passes the targets unfocused.
@@ -180,26 +172,15 @@ mod tests {
         let t = [[0.0, 0.0, 0.0, 10.0]];
         let sun = [2.0; 3];
         // A spot at 100 up aimed away, and one aimed down at the target.
-        let lamps = crate::lamps::pack(
-            &[
-                crate::lamps::Lamp {
-                    kind: crate::lamps::LampKind::Spot,
-                    position: [0.0, 0.0, 100.0],
-                    direction: [0.0, 0.0, 1.0],
-                    spot_angle: 30.0,
-                    ..Default::default()
-                },
-                crate::lamps::Lamp {
-                    kind: crate::lamps::LampKind::Spot,
-                    position: [0.0, 0.0, 100.0],
-                    direction: [0.0, 0.0, -1.0],
-                    spot_angle: 30.0,
-                    ..Default::default()
-                },
-            ],
-            [0.0; 3],
-        );
-        let (p, total) = pairs(&[sun], &lamps[..2 * LAMP_VEC4S], &t);
+        let spot = |up: f32| crate::lamps::Lamp {
+            kind: crate::lamps::LampKind::Spot,
+            position: [0.0, 0.0, 100.0],
+            direction: [0.0, 0.0, up],
+            spot_angle: 30.0,
+            ..Default::default()
+        };
+        let lamps: Vec<_> = [spot(1.0), spot(-1.0)].iter().flat_map(crate::lamps::pack).collect();
+        let (p, total) = pairs(&[sun], &lamps, &t);
         assert_eq!(p.len(), 2);
         assert_eq!((p[0][1].to_bits(), p[1][1].to_bits()), (0, 5));
         assert!((p[1][0] - 1.0).abs() < 1e-6);

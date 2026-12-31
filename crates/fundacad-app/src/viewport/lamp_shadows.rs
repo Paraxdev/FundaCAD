@@ -8,7 +8,6 @@ mod tests;
 use glam::{Mat4, Vec3};
 
 use super::lights::{Kind, Light};
-use super::look;
 use super::studio_lamps;
 use super::studio_look::{self, Floor};
 
@@ -47,8 +46,7 @@ pub struct Shadowed {
 
 /// A rough irradiance at `at` to rank the lamps by, 0 for one that misses the sphere of `radius` round it.
 pub fn weight(l: &Light, at: Vec3, radius: f32) -> f32 {
-    let [r, g, b, _] = look::linear(l.color, 1.0);
-    let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let lum = studio_lamps::luminance(l);
     let to = at - pos(l);
     let d = to.length().max(1e-3);
     let aim = dir(l);

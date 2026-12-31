@@ -14,6 +14,7 @@ mod gpu;
 mod graph_gpu;
 pub mod graph_heights;
 pub mod graph_preview;
+mod lamp_tree;
 pub mod lamps;
 pub mod lobes;
 pub mod material;

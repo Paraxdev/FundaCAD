@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use crate::caustics;
 use crate::material::{pack_material, tri_slots, GpuMaterial, PageMaterial, FLAG_DRIVEN_GLASS, FLAG_SOLID, LOBE_SLOT};
 use crate::scene::{pack_inst, BodyDesc, GpuInst, Mesh, INST_EMITTERS};
 use crate::wear;
@@ -16,6 +17,19 @@ pub(super) struct Emitters {
     pub(super) table: Vec<[f32; 4]>,
     pub(super) count: u32,
     pub(super) total: f32,
+}
+
+/// What `write_lamps` last put behind the emitters.
+#[derive(Default)]
+pub(super) struct LampTable {
+    /// The look's lights it was made from, None when it has to be written again.
+    of: Option<(crate::Lamps, super::Lights)>,
+    /// `lamp_at` in trace.wgsl.
+    pub(super) at: [u32; 4],
+    pub(super) pairs: u32,
+    /// All the pairs' flux.
+    pub(super) flux: f32,
+    pub(super) targets: Vec<[f32; 4]>,
 }
 
 /// A material's place, its program, the box its pictures are projected from, where its body's edges start, the body's
@@ -384,16 +398,49 @@ impl Tracer {
     /// The emitter table into the lights buffer after the environment's
     /// tables, a bigger buffer with both when it no longer fits.
     pub(super) fn write_emitters(&mut self) {
-        let base = self.env.tables.len() * 16;
-        let need = (base + self.emitters.table.len() * 16) as u64;
-        if self.env.lights.size() < need {
+        let base = self.env.tables.len();
+        self.fit_lights(base + self.emitters.table.len());
+        if !self.emitters.table.is_empty() {
+            self.queue.write_buffer(&self.env.lights, base as u64 * 16, bytes(&self.emitters.table));
+        }
+        self.lamp_table.of = None;
+    }
+
+    /// Room for `rows` in the lights buffer. True for a new one, which holds the environment's tables alone.
+    fn fit_lights(&mut self, rows: usize) -> bool {
+        let need = rows as u64 * 16;
+        let short = self.env.lights.size() < need;
+        if short {
             self.env.lights = storage(&self.device, need.next_power_of_two(), wgpu::BufferUsages::empty());
             self.queue.write_buffer(&self.env.lights, 0, bytes(&self.env.tables));
-            self.bind = None;
+            self.lights_made += 1;
         }
-        if !self.emitters.table.is_empty() {
-            self.queue.write_buffer(&self.env.lights, base as u64, bytes(&self.emitters.table));
+        short
+    }
+
+    /// The lamps, their tree and the photon pass's pairs into the lights buffer after the emitters, when the look's
+    /// lights or what lies before them changed.
+    pub(super) fn write_lamps(&mut self) {
+        let of = Some((self.look.lamps.clone(), self.look.light_list()));
+        if self.lamp_table.of == of {
+            return;
         }
+        let t = crate::lamp_tree::table(self.look.lamps.as_slice());
+        let discs: Vec<[f32; 3]> = self.look.light_list().as_slice().iter().map(|x| x.color).collect();
+        let targets = caustics::merge_targets(&self.caustics.spheres, caustics::MAX_TARGETS);
+        let (pairs, flux) = caustics::pairs(&discs, &t.lamps, &targets);
+        let first = self.env.tables.len() + self.emitters.table.len();
+        let nodes = first + t.lamps.len();
+        let at = [first, t.suns, nodes, nodes + t.nodes.len()].map(|v| v as u32);
+        let rows = [t.lamps, t.nodes, pairs].concat();
+        if self.fit_lights(first + rows.len()) {
+            self.write_emitters();
+        }
+        if !rows.is_empty() {
+            self.queue.write_buffer(&self.env.lights, first as u64 * 16, bytes(&rows));
+        }
+        let pairs = first + rows.len() - at[3] as usize;
+        self.lamp_table = LampTable { of, at, pairs: pairs as u32, flux, targets };
     }
 }
 

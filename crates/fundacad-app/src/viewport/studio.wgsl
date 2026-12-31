@@ -11,7 +11,7 @@ struct Studio {
   catcher: vec4<f32>,
   back: vec4<f32>,
   lamp_count: vec4<f32>,
-  lamps: array<vec4<f32>, 24>,
+  lamps: array<vec4<f32>, 192>,
 }
 
 @group(2) @binding(0) var<uniform> studio: Studio;
@@ -29,8 +29,8 @@ struct Studio {
 // lamp_shadows.rs LampShadowUniforms.
 struct LampShadows {
   view_proj: array<mat4x4<f32>, 12>,
-  slot: array<vec4<f32>, 8>,
-  fit: array<vec4<f32>, 8>,
+  slot: array<vec4<f32>, 64>,
+  fit: array<vec4<f32>, 64>,
   info: vec4<f32>,
 }
 
@@ -294,6 +294,11 @@ struct LampIn {
   e: vec3<f32>,
 }
 
+// studio_lamps.rs `pack` adds 4 to the kind of a lamp no reflection shows.
+fn lamp_kind(a: vec4<f32>) -> f32 {
+  return select(a.w, a.w - 4.0, a.w > 3.5);
+}
+
 // W/sr over mm squared turned to metres squared, a sun as its W/m².
 fn lamp_in(i: i32, world: vec3<f32>) -> LampIn {
   let a = studio.lamps[i * 3];
@@ -301,14 +306,15 @@ fn lamp_in(i: i32, world: vec3<f32>) -> LampIn {
   let aim = studio.lamps[i * 3 + 2];
   var l = a.xyz;
   var e = b.rgb;
-  if (a.w < 2.5) {
+  let kind = lamp_kind(a);
+  if (kind < 2.5) {
     let to = a.xyz - world;
     let d = max(length(to) * 0.001, 0.001);
     l = to / max(length(to), 1e-4);
     e = e / (d * d);
-    if (a.w > 0.5 && a.w < 1.5) {
+    if (kind > 0.5 && kind < 1.5) {
       e = e * smoothstep(b.w, max(aim.w, b.w + 1e-4), dot(-l, aim.xyz));
-    } else if (a.w > 1.5) {
+    } else if (kind > 1.5) {
       e = e * max(dot(-l, aim.xyz), 0.0);
     }
   }
@@ -450,9 +456,12 @@ fn lamp_light(
   let shaded = body.selected.z < 0.5;
   var lt = ltc_setup(n, v, rough, f0);
   lt.f *= lobes.gloss;
+  let f = lt.f;
   for (var i = 0; i < i32(studio.lamp_count.x); i++) {
     let li = lamp_in(i, world);
+    let mirrored = select(1.0, 0.0, studio.lamps[i * 3].w > 3.5);
     let under = soft(n, v, li.l, diffuse);
+    lt.f = f * mirrored;
     let sized = area_lamp(i, world, lt, under);
     if (sized.w > 0.5) {
       if (shaded && max(sized.r, max(sized.g, sized.b)) > 0.0) {
@@ -470,8 +479,9 @@ fn lamp_light(
     if (shaded) {
       lit = lamp_lit(i, world, geo, 1.5, spin);
     }
-    c += (highlight(n, v, li.l, f0, rough) + under / PI) * li.e * nl * lit;
+    c += (highlight(n, v, li.l, f0, rough) * mirrored + under / PI) * li.e * nl * lit;
   }
+  lt.f = f;
   return c + emitters_light(world, lt, soft(n, v, n, diffuse));
 }
 

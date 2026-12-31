@@ -581,7 +581,7 @@ impl Loop {
                 }
             }
             Cmd::Look(l) => {
-                self.wanted.look = Some(l);
+                self.wanted.look = Some(l.clone());
                 if let Some(t) = t {
                     t.set_look(l);
                 }
@@ -930,7 +930,7 @@ impl Loop {
             let l = r.limits;
             match t.begin_picture(r.width, r.height, l.sample_cap, l.denoise.quality()) {
                 Ok(mut p) => {
-                    let look = feed::traced_look(self.wanted.look.unwrap_or_default(), &l);
+                    let look = feed::traced_look(self.wanted.look.clone().unwrap_or_default(), &l);
                     p.configure(look, l.tuning(), l.sampling());
                     self.publish_picture(r.id, Phase::Tracing { samples: 0, total: p.total() });
                     self.picture = Some(Taking {
@@ -1043,8 +1043,8 @@ impl Loop {
         if let Some(c) = w.camera {
             t.set_camera(c);
         }
-        if let Some(l) = w.look {
-            t.set_look(l);
+        if let Some(l) = &w.look {
+            t.set_look(l.clone());
         }
         send_bodies(&mut t, &w.bodies);
         self.status(|s| {

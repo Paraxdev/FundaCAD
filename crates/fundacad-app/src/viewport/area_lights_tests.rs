@@ -160,7 +160,7 @@ fn lamp_rows_carry_the_tracers_sizes_and_radiance() {
     let mut dot = Light::new(Kind::Spot, "c", "c");
     dot.radius = 0.0;
     let rows = lamp_rows(&[area.clone(), ball.clone(), dot]);
-    let p = fundacad_tracer::lamps::pack(&[area.lamp()], [0.0; 3]);
+    let p = fundacad_tracer::lamps::pack(&area.lamp());
     assert_eq!(rows[0], [p[3][0], p[3][1], p[3][2], RECT]);
     assert_eq!(rows[1][..3], p[4][..3]);
     assert_eq!(rows[2][..3], p[2][..3]);

@@ -74,7 +74,8 @@ fn the_rig_is_key_and_fill_at_the_brightness() {
 fn the_key_light_shines_from_where_it_is_aimed() {
     let at = |azimuth, elevation| {
         let l = look_of(1.0, key_direction(azimuth, elevation), [0.1; 3], None, Default::default(), Env::default());
-        (l, l.lights.unwrap().as_slice().iter().map(|l| l.direction).collect::<Vec<_>>())
+        let lit = l.lights.unwrap().as_slice().iter().map(|l| l.direction).collect::<Vec<_>>();
+        (l, lit)
     };
     let ((a, lit_a), (b, lit_b)) = (at(-35.0, 25.0), at(110.0, 62.5));
     // The compiler works out some of these angles itself, which can round the last digit the other way.
@@ -108,14 +109,14 @@ fn brightness_zero_leaves_the_scene_lamps_alone_to_light_the_model() {
         },
     ]);
     let ground = [0.21, 0.23, 0.26];
-    let off = look_of(0.0, KEY, ground, None, lamps, Default::default());
+    let off = look_of(0.0, KEY, ground, None, lamps.clone(), Default::default());
     assert!(off.lights.unwrap().as_slice().is_empty());
     assert!(off.light_list().as_slice().is_empty());
     assert_eq!((off.env_intensity, off.sun_color), (0.0, [0.0; 3]));
     assert_eq!(off.lamps, lamps);
     assert_eq!(off.lamps.as_slice().len(), 2);
     assert_eq!((off.background, off.sky_top, off.sky_bottom), (Some(ground), ground, ground));
-    let on = look_of(1.25, KEY, ground, None, lamps, Default::default());
+    let on = look_of(1.25, KEY, ground, None, lamps.clone(), Default::default());
     let colours: Vec<[f32; 3]> = on.lights.unwrap().as_slice().iter().map(|l| l.color).collect();
     assert_eq!(colours, vec![[KEY_INTENSITY * 1.25; 3], [FILL_INTENSITY * 1.25; 3]]);
     assert_eq!((on.env_intensity, on.lamps, on.background), (1.25, lamps, Some(ground)));

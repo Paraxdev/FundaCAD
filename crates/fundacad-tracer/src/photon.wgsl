@@ -107,17 +107,21 @@ fn emit_photon() -> Photon {
   let n = u.caustic_n.y;
   if (n == 0u) { return ph; }
   let r = rnd();
+  // Per pair: its running chance, the light (a disc below 4, else 4 plus the lamp) and the target as bits, and its
+  // luminance flux.
   var k = 0u;
-  loop {
-    if (k + 1u >= n || r < u.pairs[k].x) { break; }
-    k++;
+  var last = n - 1u;
+  while (k < last) {
+    let mid = (k + last) / 2u;
+    if (r < lights[u.lamp_at.w + mid].x) { last = mid; } else { k = mid + 1u; }
   }
-  let pr = u.pairs[k];
+  let pr = lights[u.lamp_at.w + k];
   let tg = u.targets[bitcast<u32>(pr.z)];
   let li = bitcast<u32>(pr.y);
   let c = tg.xyz;
   let rad = tg.w;
-  let lp = u.lamps[max(li, 4u) - 4u];
+  var lp: Lamp;
+  if (li >= 4u) { lp = lamp(li - 4u); }
   if (li < 4u || lamp_kind(lp) == 3u) {
     // Parallel light: through a disc square to it as wide as the sphere, from past the scene.
     var l: vec3f;

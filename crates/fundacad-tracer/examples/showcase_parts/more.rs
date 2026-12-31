@@ -384,7 +384,6 @@ pub fn lights() -> Scene {
             mat(0xeeeeee, 0.0, 0.7)
         });
     }
-    s.lamps_asked = lamps.len();
     // Emissive meshes, sampled from the emitter table beside the lamps.
     s.add("neon_ring", torus(70.0, 4.0, 160, 16), at_r([0.0, 985.0, 170.0], [90.0, 0.0, 0.0]), glow(0xff2a8a, 3.0));
     s.add("neon_bar", cylinder(4.0, 600.0, 16), at_r([-690.0, 200.0, 120.0], [-90.0, 0.0, 0.0]), glow(0x28d8ff, 3.0));

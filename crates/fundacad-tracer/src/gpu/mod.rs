@@ -165,7 +165,7 @@ impl<'de> serde::Deserialize<'de> for Lights {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Look {
     pub sky_top: [f32; 3],
@@ -400,12 +400,15 @@ pub struct Tracer {
     sampling: Option<Sampling>,
     keep_guides: bool,
     emitters: upload::Emitters,
+    lamp_table: upload::LampTable,
+    /// Goes up with each new lights buffer, so a bind group of the old one is made again.
+    lights_made: u64,
     caustics: photons::Caustics,
     /// World box of the visible bodies, min and max.
     bounds: Option<[[f32; 3]; 2]>,
     instance_uploads: u64,
     n_inst: u32,
-    bind: Option<wgpu::BindGroup>,
+    bind: Option<(u64, wgpu::BindGroup)>,
     resolve_bind: Option<wgpu::BindGroup>,
     glow_uniform: wgpu::Buffer,
     chain: Option<Chain>,
@@ -716,6 +719,8 @@ impl Tracer {
             resolve_uniform,
             shading,
             emitters: Default::default(),
+            lamp_table: Default::default(),
+            lights_made: 0,
             caustics,
             bounds: None,
             instance_uploads: 0,

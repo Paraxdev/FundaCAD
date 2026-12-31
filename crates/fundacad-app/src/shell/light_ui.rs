@@ -16,7 +16,8 @@ use crate::theme::{
     Theme, FLOAT_CHIP_RADIUS, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_LG, S_1, S_2, S_3, W_SEMIBOLD,
 };
 use crate::ui::colour_picker::ColourPicker;
-use crate::ui::{chip, compact, icon, text};
+use crate::ui::toggle::{Switch, SwitchKind};
+use crate::ui::{chip, compact, icon, text, Control as _};
 use crate::viewport::lights::{Kind, Light};
 use crate::viewport::Viewport;
 
@@ -248,6 +249,21 @@ impl Shell {
         card_row(t, tx("light.color")).child(div().flex().items_center().gap(px(S_2)).child(picker).child(hex))
     }
 
+    fn reflections_row(&self, t: &Theme, l: &Light) -> Div {
+        let (vp, id, on) = (self.viewport.clone(), l.id.clone(), l.in_reflections);
+        let flip = Switch::new("light-reflections", on).kind(SwitchKind::Param).on_click(move |_, _, cx| {
+            vp.update(cx, |v, cx| v.edit_light(&id, None, t_edit(), move |l| l.in_reflections = !on, cx))
+        });
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(S_2))
+            .min_h(px(compact::press(26.)))
+            .child(text(t, FS_SMALL).min_w_0().text_color(t.text_dim).child(tx("light.reflections")))
+            .child(div().flex_none().debug_selector(|| "light-reflections".into()).child(flip))
+    }
+
     fn kind_chips(&self, t: &Theme, l: &Light, cx: &mut Context<Self>) -> Div {
         let chips = Kind::ALL.into_iter().map(|kind| {
             let on = kind == l.kind;
@@ -335,6 +351,7 @@ impl Shell {
                 unit_of(l.kind, what),
             ));
         }
+        card = card.child(self.reflections_row(t, &l));
         Some(crate::motion::glass_in("light-card-in", card).into_any_element())
     }
 }

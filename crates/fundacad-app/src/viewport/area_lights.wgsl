@@ -5,7 +5,7 @@
 // area_lights.rs AreaUniforms.
 struct AreaLights {
   info: vec4<f32>,
-  lamps: array<vec4<f32>, 24>,
+  lamps: array<vec4<f32>, 192>,
   emitters: array<vec4<f32>, 48>,
 }
 
@@ -101,7 +101,7 @@ fn area_lamp(i: i32, world: vec3<f32>, lt: Ltc, diffuse: vec3<f32>) -> vec4<f32>
   let w = to / d;
   let tan_r = min(t.w / sqrt(max(d * d - t.w * t.w, 1e-8)), 5.67);
   var k = 1.0;
-  if (a.w > 0.5) {
+  if (lamp_kind(a) > 0.5) {
     let b = studio.lamps[i * 3 + 1];
     let aim = studio.lamps[i * 3 + 2];
     k = smoothstep(b.w, max(aim.w, b.w + 1e-4), dot(-w, aim.xyz));

@@ -401,11 +401,11 @@ impl Host {
         let floor =
             v.reliefs.aabb(v.scene).filter(|_| v.floor).and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi));
         let look = feed::traced_look(
-            feed::look_of(v.brightness, v.key, background, floor, v.lamps, feed::Env::of(&v.prefs)),
+            feed::look_of(v.brightness, v.key, background, floor, v.lamps.clone(), feed::Env::of(&v.prefs)),
             &v.limits,
         );
-        if self.sent.look != Some(look) {
-            self.sent.look = Some(look);
+        if self.sent.look.as_ref() != Some(&look) {
+            self.sent.look = Some(look.clone());
             out.push(Cmd::Look(look));
             changed = true;
         }
