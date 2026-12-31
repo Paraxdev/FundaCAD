@@ -237,6 +237,15 @@ fn interference_reports_overlaps_and_gaps_and_sweeps_a_parameter() {
     assert!(r.text.contains("drop = 1: CLASH body1/body2 14.137 mm3"), "{}", r.text);
     assert_eq!(mcp.call("doc_get", json!({})).text, before);
 
+    let swept = json!({"param": "drop", "from": 0, "to": 1.5, "steps": 4, "refine": true});
+    let r = mcp.call("interference", json!({"bodies": ["Block", "Pin"], "sweep": swept}));
+    let first = r.text.lines().next().unwrap_or_default();
+    assert!(
+        first.starts_with("First contact: body1 \"Block\" / body2 \"Pin\", still clear at drop = 0.5 mm"),
+        "{first}"
+    );
+    assert!(r.text.contains("Overlaps at 2 of 4 steps"), "{}", r.text);
+
     // A body whose feature fails at one step is a note on that step, with the
     // reason it failed, and the rest of the sweep still counts.
     let r = mcp.call(
