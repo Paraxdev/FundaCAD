@@ -15,6 +15,7 @@ use serde_json::Value;
 use super::export_rows::{more_changed, number};
 use super::logic::{flat_sources, stamp_now, typed_number, with_ext, with_preset, written_summary};
 use super::{picker, prefs, Modal, Shell};
+use crate::files::dialog::may_replace;
 use crate::i18n::{self, tr};
 use crate::items;
 use crate::overlay::{self, Toast};
@@ -227,15 +228,15 @@ impl Shell {
         let stored = prefs().export_dir.clone();
         let folder = self.bench.files.read(cx).save_folder();
         let dir = start_dir(stored.as_deref(), link.path.as_deref(), folder, dirs::document_dir());
-        let pick = picker::pick_save_path(window, dir.as_deref(), &name);
+        let pick = picker::pick_save_path(window, dir.as_deref(), &name, settings.format);
         self.transfer.modal = None;
         window.focus(&self.focus, cx);
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let Some(path) = pick.await else { return };
-            let typed = path;
-            let path = with_ext(&typed.to_string_lossy(), settings.format);
-            if !crate::files::may_replace(&typed, Path::new(&path), cx).await {
+            let Some(picked) = pick.await else { return };
+            let path = with_ext(&picked.to_string_lossy(), settings.format);
+            let folder = matches!(scope, BodyScope::Separate | BodyScope::SelectedSeparate);
+            if !folder && !may_replace(&picked, Path::new(&path), cx).await {
                 return;
             }
             let colors = colors.as_ref().map(|(palette, body_colors)| Colors { palette, body_colors });

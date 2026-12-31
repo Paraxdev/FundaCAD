@@ -20,6 +20,7 @@ pub mod stage;
 pub mod step_refs;
 pub mod svg;
 pub mod threeds;
+mod threemf_place;
 pub mod x3d;
 pub mod xbf_header;
 
@@ -30,7 +31,7 @@ use fundacad_core::face_colors;
 use fundacad_engine::error_result;
 use fundacad_protocol::JobResult;
 use opencascade::primitives::Shape;
-use opencascade::xcaf::{self, StepAssembly, StepNote};
+use opencascade::xcaf::{self, StepAssembly, StepLeaf, StepNote};
 use serde_json::{json, Map, Value};
 
 use crate::kernel::{self, Kind};
@@ -134,12 +135,17 @@ fn reader_turned(shape: &Shape, node: usize, leaf: Option<usize>) -> Option<Step
 }
 
 /// The leaves in order as one flat compound, their products as `nodes`, one `parts` row per leaf.
+/// A one body file leaves its node unnamed, `store_imported` gives it the file's name.
 pub fn assembly_payload(asm: &StepAssembly) -> Imported {
+    let alone = !asm.is_assembly && asm.nodes.len() == 1;
     let names: Vec<String> = asm
         .nodes
         .iter()
         .enumerate()
         .map(|(i, n)| {
+            if alone {
+                return String::new();
+            }
             Some(clean(&n.name))
                 .filter(|s| !s.is_empty())
                 .or_else(|| Some(clean(&n.instance_name)).filter(|s| !s.is_empty()))
@@ -220,7 +226,7 @@ pub fn assembly_payload(asm: &StepAssembly) -> Imported {
     let mut fields = Map::new();
     fields.insert("nodes".into(), Value::Array(nodes));
     fields.insert("parts".into(), Value::Array(parts));
-    let notes = repair_notes(asm, &names, &turned);
+    let notes = repair_notes(asm, if alone { &[] } else { &names }, &turned);
     if !notes.is_empty() {
         fields.insert("notes".into(), Value::Array(notes));
     }
@@ -327,9 +333,29 @@ pub fn read_xbf(path: &Path) -> Result<Imported, String> {
     non_empty(from_assembly(asm))
 }
 
-fn from_assembly(asm: StepAssembly) -> Imported {
+/// The reader names only the solids of a part that has some, the surfaces and wires beside them join here.
+fn add_loose_geometry(asm: &mut StepAssembly) {
+    for (node, root) in asm.roots.iter().enumerate() {
+        let (solid, loose): (Vec<Shape>, Vec<Shape>) =
+            kernel::children(root).into_iter().partition(|c| kernel::count(c, Kind::Solid) > 0);
+        if !solid.is_empty() {
+            asm.leaves.extend(loose.into_iter().map(|shape| StepLeaf {
+                node,
+                shape,
+                face_colors: None,
+                solid_color: None,
+                product: None,
+            }));
+        }
+    }
+}
+
+fn from_assembly(mut asm: StepAssembly) -> Imported {
     stage::report(stage::BUILD, -1, -1);
-    if asm.is_assembly {
+    if asm.is_assembly || asm.roots.len() > 1 || asm.leaves.iter().any(|l| l.face_colors.is_some()) {
+        if !asm.is_assembly {
+            add_loose_geometry(&mut asm);
+        }
         return crate::bench::phase("assembly_payload", || assembly_payload(&asm));
     }
     let color = asm.leaves.first().and_then(|l| l.solid_color).or_else(|| asm.nodes.first().and_then(|n| n.color));
@@ -579,7 +605,7 @@ fn import_svg(p: &Path) -> Result<Map<String, Value>, String> {
     Ok(out)
 }
 
-fn store_imported(imported: Imported, p: &Path, store: &BlobStore) -> Result<Map<String, Value>, String> {
+fn store_imported(mut imported: Imported, p: &Path, store: &BlobStore) -> Result<Map<String, Value>, String> {
     stage::report(stage::STORE, -1, -1);
     let bytes = crate::bench::phase("to_bin", || xcaf::to_bin_v3(&imported.shape)).map_err(|e| {
         format!(
@@ -592,6 +618,13 @@ fn store_imported(imported: Imported, p: &Path, store: &BlobStore) -> Result<Map
         )
     })?;
     let name = body_name(p);
+    if let Some([Value::Object(node)]) =
+        imported.fields.get_mut("nodes").and_then(Value::as_array_mut).map(Vec::as_mut_slice)
+    {
+        if node.get("name") == Some(&json!("")) {
+            node.insert("name".into(), json!(name));
+        }
+    }
     let mut out = Map::new();
     out.insert("geom".into(), json!(geom));
     out.insert("solid".into(), json!(kernel::count(&imported.shape, Kind::Solid) > 0));

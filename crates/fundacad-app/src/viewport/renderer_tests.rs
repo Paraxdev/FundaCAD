@@ -344,7 +344,7 @@ fn a_rendered_picture_keeps_the_scene_and_its_analysis_and_drops_every_editing_o
     .expect("one triangle");
     let stress = super::super::stress_overlay::StressDraw { mesh: std::sync::Arc::new(mesh), scale: 1.0, paint: None };
     let image = super::super::refimages::gpu::RefQuad {
-        hash: "ref".into(),
+        picture: ("ref".into(), true, [2, 1]),
         corners: [Vec3::ZERO, Vec3::X, Vec3::ONE, Vec3::Y],
         opacity: 1.0,
         highlight: None,

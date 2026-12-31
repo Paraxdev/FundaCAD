@@ -16,7 +16,7 @@ use serde_json::json;
 
 use super::picture_node::FileRow;
 use super::shader_editor;
-use crate::files::dialog::file_dialog;
+use crate::files::dialog::{file_dialog, may_replace, write_whole};
 use crate::i18n::{t as t_, tr};
 use crate::overlay::{self, Choice, Toast};
 use crate::shell::modal::{action, button, modal_wide};
@@ -272,19 +272,20 @@ fn save(window: &mut Window, cx: &mut App) {
         .set_title(t_("shader.script.save"))
         .add_filter(t_("shader.script.filter"), &[EXT])
         .set_file_name(format!("{name}.{EXT}"));
-    let write = async move |cx: &mut AsyncWindowContext| {
-        let Some(picked) = dialog.save_file().await else { return };
-        let path = with_ext(picked.path().to_path_buf());
-        if !crate::files::may_replace(picked.path(), &path, cx).await {
-            return;
-        }
-        let at = path.clone();
-        let written = cx.background_spawn(async move { std::fs::write(&at, source) }).await;
-        if let Err(e) = written {
-            let _ = cx.update(|_, cx| failed("files.writeFailed", &path, &e, cx));
-        }
-    };
-    window.spawn(cx, write).detach();
+    window
+        .spawn(cx, async move |cx| {
+            let Some(picked) = dialog.save_file().await else { return };
+            let path = with_ext(picked.path().to_path_buf());
+            if !may_replace(picked.path(), &path, cx).await {
+                return;
+            }
+            let at = path.clone();
+            let written = cx.background_spawn(async move { write_whole(&at, &source) }).await;
+            if let Err(e) = written {
+                let _ = cx.update(|_, cx| failed("files.writeFailed", &path, &e, cx));
+            }
+        })
+        .detach();
 }
 
 /// Whether the node being written is still there in the document it was opened in.

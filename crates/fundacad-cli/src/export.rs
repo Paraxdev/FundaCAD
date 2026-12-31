@@ -173,23 +173,13 @@ fn export(args: &Args) -> Result<Vec<String>, String> {
         }
         req.insert("mesh".into(), json!({ "surfaceDeviation": t }));
     }
-    // Written beside --out under the same file name, since STEP names its root product after the file, then
-    // renamed over it, so a failure partway leaves no truncated file and an earlier one intact.
     let out = Path::new(&args.out);
-    let file_name = out.file_name().ok_or_else(|| format!("--out {} names no file", args.out))?;
     let parent = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent).map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
-    let stage = tempfile::Builder::new()
-        .prefix(".fundacad-export-")
-        .tempdir_in(parent)
-        .map_err(|e| format!("cannot stage the export in {}: {e}", parent.display()))?;
-    let staged = stage.path().join(file_name);
-    let staged_str = staged.to_string_lossy();
-    let reply = export::export_built(&req, &raw, &args.format, &staged_str, &built.bodies, &built.errors);
+    let reply = export::export_built(&req, &raw, &args.format, &args.out, &built.bodies, &built.errors);
     if let Some(e) = reply.get("error") {
-        return Err(e["message"].as_str().unwrap_or("the export failed").replace(&*staged_str, &args.out));
+        return Err(e["message"].as_str().unwrap_or("the export failed").into());
     }
-    std::fs::rename(&staged, out).map_err(|e| format!("cannot write {}: {e}", args.out))?;
     warnings.extend(
         reply
             .get("warnings")

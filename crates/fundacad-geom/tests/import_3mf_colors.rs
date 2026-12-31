@@ -1,6 +1,9 @@
-//! The colors a 3MF file gives its objects.
+//! The colors, places and sizes a 3MF file gives its objects.
 
+use fundacad_core::CadDocument;
+use fundacad_geom::builder::{self, NoWatch};
 use fundacad_geom::import::{blobstore::BlobStore, import_geometry};
+use fundacad_geom::kernel;
 use serde_json::{json, Map, Value};
 
 #[path = "support/threemf.rs"]
@@ -35,16 +38,28 @@ fn cube(id: u32, attrs: &str, at: f64, triangle: impl Fn(usize) -> &'static str)
 }
 
 fn import(name: &str, objects: &str) -> Map<String, Value> {
+    import_model(name, "", objects, "", |got| got.unwrap())
+}
+
+/// Hands the reply over while the blobs it names are still there.
+fn import_model<T>(
+    name: &str,
+    attrs: &str,
+    objects: &str,
+    build: &str,
+    then: impl FnOnce(Result<Map<String, Value>, String>) -> T,
+) -> T {
     let dir = std::env::temp_dir().join(format!("fundacad-3mf-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("part.3mf");
     let model = format!(
-        r##"<model xmlns:m="m"><resources>
+        r##"<model xmlns:m="m" {attrs}><resources>
         <basematerials id="1"><base name="r" displaycolor="#D23B30FF"/><base name="b" displaycolor="#3050c8"/></basematerials>
-        <m:colorgroup id="2"><m:color color="#3AA04A"/></m:colorgroup>{objects}</resources></model>"##
+        <m:colorgroup id="2"><m:color color="#3AA04A"/></m:colorgroup>{objects}</resources>{build}</model>"##
     );
     std::fs::write(&path, threemf::repeated_part(model.as_bytes(), 1)).unwrap();
-    let got = import_geometry(path.to_str().unwrap(), "3mf", &BlobStore::open(dir.join("blobs")).unwrap()).unwrap();
+    let store = BlobStore::open(dir.join("blobs")).unwrap();
+    let got = then(import_geometry(path.to_str().unwrap(), "3mf", &store));
     let _ = std::fs::remove_dir_all(&dir);
     got
 }
@@ -93,4 +108,79 @@ fn a_triangle_without_a_group_takes_the_objects_and_names_are_unescaped() {
     let got = import("inherited", &objects);
     assert_eq!(got["nodes"][0]["name"], json!("Nut & bolt"));
     assert_eq!((&got["parts"][0]["color"], &got["parts"][1]["color"]), (&json!("#3050c8"), &json!("#d23b30")));
+}
+
+/// Name, box and volume of every body the file builds.
+fn bodies(name: &str, attrs: &str, objects: &str, build: &str) -> Vec<(String, [f64; 6], f64)> {
+    let dir = std::env::temp_dir().join(format!("fundacad-3mf-{}-{name}", std::process::id()));
+    import_model(name, attrs, objects, build, |got| {
+        let mut f = got.unwrap();
+        f.remove("faces");
+        f.extend(
+            [("id", json!("f1")), ("type", json!("import")), ("format", json!("3mf"))].map(|(k, v)| (k.into(), v)),
+        );
+        let doc = json!({"version": 6, "parameters": {}, "features": [f]});
+        let typed: CadDocument = serde_json::from_value(doc.clone()).unwrap();
+        std::env::set_var("FUNDACAD_BLOB_DIR", dir.join("blobs"));
+        let r = builder::rebuild(&typed, &doc, &NoWatch).unwrap_or_else(|_| panic!("cancelled"));
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        let round = |v: f64| (v * 1e3).round() / 1e3;
+        let one = |b: &builder::BuiltBody| {
+            (b.name.clone(), kernel::bbox(&b.shape).unwrap().map(round), round(kernel::volume(&b.shape)))
+        };
+        r.bodies.iter().map(one).collect()
+    })
+}
+
+// One test, the blob folder is the whole process's.
+#[test]
+fn objects_are_built_where_and_as_large_as_the_file_says() {
+    let cube_at = |id, attrs: &str, at| cube(id, attrs, at, |_| "");
+    let sides = |b: &[(String, [f64; 6], f64)]| b.iter().map(|b| (b.1, b.2)).collect::<Vec<_>>();
+
+    let inches = bodies("inch", r#"unit="inch""#, &cube_at(3, "", 1.0), "");
+    assert_eq!(inches[0].1, [25.4, 0.0, 0.0, 254.0, 228.6, 228.6]);
+    assert!((inches[0].2 - 228.6_f64.powi(3)).abs() < 1.0, "{inches:?}");
+
+    let twice = r#"<build><item objectid="3"/><item objectid="3" transform="1 0 0 0 1 0 0 0 1 50 0 7"/></build>"#;
+    let two = bodies("twice", "", &[cube_at(3, r#"name="Peg""#, 0.0), cube_at(4, "", 500.0)].concat(), twice);
+    assert_eq!(
+        sides(&two),
+        [([0.0, 0.0, 0.0, 9.0, 9.0, 9.0], 729.0), ([50.0, 0.0, 7.0, 59.0, 9.0, 16.0], 729.0)],
+        "an object no item builds is left out"
+    );
+
+    // The turn is about Z, so x' = -y and y' = x, then the item mirrors X and moves in centimetres.
+    let group = [
+        cube_at(3, r#"name="Peg""#, 1.0),
+        cube_at(4, r#"pid="1" pindex="1""#, 0.0),
+        r#"<object id="5" name="Rack"><components><component objectid="3" transform="0 1 0 -1 0 0 0 0 1 0 0 2"/>
+        <component objectid="4" transform="1 0 0 0 1 0 0 0 1 0 20 0"/></components></object>"#
+            .to_owned(),
+    ]
+    .concat();
+    let build = r#"<build><item objectid="5" transform="-1 0 0 0 1 0 0 0 1 100 0 0"/></build>"#;
+    let rack = bodies("rack", r#"unit="centimeter""#, &group, build);
+    assert_eq!(
+        rack,
+        [
+            ("Peg".to_owned(), [1000.0, 10.0, 20.0, 1090.0, 100.0, 110.0], 729_000.0),
+            ("Rack".to_owned(), [910.0, 200.0, 0.0, 1000.0, 290.0, 90.0], 729_000.0)
+        ]
+    );
+}
+
+#[test]
+fn a_file_that_places_its_objects_wrong_says_so() {
+    let one = |build: &str, attrs: &str, extra: &str| {
+        let objects = cube(3, "", 0.0, |_| "") + extra;
+        import_model("wrong", attrs, &objects, build, |got| got.unwrap_err())
+    };
+    let ring = r#"<object id="7"><components><component objectid="7"/><component objectid="3"/></components></object>"#;
+    let e = one(r#"<build><item objectid="7"/></build>"#, "", ring);
+    assert!(e.contains("nested too deep"), "{e}");
+    let e = one(r#"<build><item objectid="3" transform="1 0 0"/></build>"#, "", "");
+    assert!(e.contains("transform"), "{e}");
+    let e = one("", r#"unit="furlong""#, "");
+    assert!(e.contains("furlong"), "{e}");
 }

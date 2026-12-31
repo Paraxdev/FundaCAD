@@ -12,7 +12,7 @@ use gpui::*;
 use serde_json::Value;
 
 use super::{apply_picks, mat_groups, targets, usage};
-use crate::files::dialog::file_dialog;
+use crate::files::dialog::{file_dialog, may_replace, write_whole};
 use crate::i18n::{t as t_, tr};
 use crate::overlay::{self, Choice, MenuItem, MenuRow, Toast};
 use crate::timeline::rows::Rows;
@@ -410,15 +410,6 @@ pub fn with_library_ext(path: PathBuf) -> PathBuf {
     path.with_file_name(format!("{}.{ext}", &name[..name.len() - old]))
 }
 
-/// Writes beside `path` first and moves it over, so a failed write leaves the file that was there whole.
-fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
-    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let temp = path.with_file_name(format!(".{name}.tmp"));
-    std::fs::write(&temp, text).and_then(|_| std::fs::rename(&temp, path)).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temp);
-    })
-}
-
 /// The name a material file is offered under, `name` without what a file name cannot hold.
 pub fn export_name(name: &str) -> String {
     let safe: String =
@@ -458,28 +449,29 @@ pub(super) fn export(vp: &Entity<Viewport>, only: Option<(Vec<String>, String)>,
         .set_title(t_("render.mat.exportTitle"))
         .add_filter(t_("files.filter.materials"), &[material::LIBRARY_FILE_EXT])
         .set_file_name(export_name(&name));
-    let write = async move |cx: &mut AsyncWindowContext| {
-        let Some(picked) = dialog.save_file().await else { return };
-        let path = with_library_ext(picked.path().to_path_buf());
-        if !crate::files::may_replace(picked.path(), &path, cx).await {
-            return;
-        }
-        let at = path.clone();
-        let written = cx
-            .background_spawn(async move {
-                let text = match blobs {
-                    Some(dir) => pictures::with_files(text, &dir),
-                    None => text,
-                };
-                write_whole(&at, &text)
-            })
-            .await;
-        if let Err(e) = written {
-            let why = tr!("files.writeFailed", path = path.display().to_string(), error = e.to_string());
-            let _ = cx.update(|_, cx| overlay::toast(cx, Toast::error(why)));
-        }
-    };
-    window.spawn(cx, write).detach();
+    window
+        .spawn(cx, async move |cx| {
+            let Some(picked) = dialog.save_file().await else { return };
+            let path = with_library_ext(picked.path().to_path_buf());
+            if !may_replace(picked.path(), &path, cx).await {
+                return;
+            }
+            let at = path.clone();
+            let written = cx
+                .background_spawn(async move {
+                    let text = match blobs {
+                        Some(dir) => pictures::with_files(text, &dir),
+                        None => text,
+                    };
+                    write_whole(&at, &text)
+                })
+                .await;
+            if let Err(e) = written {
+                let why = tr!("files.writeFailed", path = path.display().to_string(), error = e.to_string());
+                let _ = cx.update(|_, cx| overlay::toast(cx, Toast::error(why)));
+            }
+        })
+        .detach();
 }
 
 /// The panel's words for why a library file read short.

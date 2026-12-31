@@ -1,6 +1,13 @@
 //! Every file dialog is made here, so that it belongs to a window and cannot hide behind it. On Android it is the
 //! system's file picker behind the same calls.
 
+use std::path::Path;
+
+use gpui::AsyncWindowContext;
+
+use crate::i18n::{t, tr};
+use crate::overlay::{self, Choice};
+
 /// Windows disables the owner while the dialog is open, macOS shows it as a sheet on it, a Linux portal keeps it
 /// above it. Make it outside any await, the parent is a raw handle.
 #[cfg(not(target_os = "android"))]
@@ -28,6 +35,28 @@ pub fn script_saves() -> async_channel::Sender<std::path::PathBuf> {
 pub async fn scripted_save() -> Option<std::path::PathBuf> {
     let picks = SAVES.with_borrow(Clone::clone)?;
     picks.recv().await.ok()
+}
+
+/// Whether `path` may be written. The dialog asked about the name that was `picked`, so a file already there is asked
+/// about here when the extension was added after it.
+pub async fn may_replace(picked: &Path, path: &Path, cx: &mut AsyncWindowContext) -> bool {
+    if picked == path || !path.exists() {
+        return true;
+    }
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let choices = vec![Choice::danger(t("shortcuts.replace")).icon("save"), Choice::plain(t("common.cancel"))];
+    let question = tr!("files.replaceAsk", name = name);
+    let Ok(answer) = cx.update(|window, cx| overlay::confirm(window, cx, question, choices)) else { return false };
+    answer.recv().await.ok().flatten() == Some(0)
+}
+
+/// Writes beside `path` first and moves it over, so a failed write leaves the file that was there whole.
+pub fn write_whole(path: &Path, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let temp = path.with_file_name(format!(".{name}.tmp"));
+    std::fs::write(&temp, bytes).and_then(|_| std::fs::rename(&temp, path)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&temp);
+    })
 }
 
 /// Android's picker has no title, no start folder and no filter by extension. Callers check what was picked.
@@ -89,3 +118,7 @@ mod picker {
 #[cfg(test)]
 #[path = "dialog_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "may_replace_tests.rs"]
+mod may_replace_tests;

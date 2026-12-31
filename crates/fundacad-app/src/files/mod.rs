@@ -48,7 +48,7 @@ use fundacad_format::json_doc::{self, is_binary_doc_path, BINARY_DOC_EXT};
 use gpui::*;
 use serde_json::{json, Value};
 
-use crate::files::dialog::file_dialog;
+use crate::files::dialog::{file_dialog, may_replace};
 use crate::i18n::{t, tr, Label};
 use crate::overlay::{self, Choice, Toast};
 use crate::viewport::Viewport;
@@ -782,18 +782,6 @@ async fn ask_target(files: &Entity<Files>, binary: bool, cx: &mut AsyncWindowCon
             return Some(path);
         }
     }
-}
-
-/// Whether a save may go to `path`. The dialog asked about a file at `typed` itself, one that is only met once the
-/// extension left out was added is asked about here.
-pub(crate) async fn may_replace(typed: &Path, path: &Path, cx: &mut AsyncWindowContext) -> bool {
-    if typed == path || !path.exists() {
-        return true;
-    }
-    let question = tr!("files.replace.ask", name = drop::file_name(path));
-    let choices = vec![Choice::danger(t("prefs.language.replace")).icon("save"), Choice::plain(t("common.cancel"))];
-    let Ok(answer) = cx.update(|window, cx| overlay::confirm(window, cx, question, choices)) else { return false };
-    answer.recv().await.ok().flatten() == Some(0)
 }
 
 /// The name typed or picked in the save dialog, and the extension it offered first.

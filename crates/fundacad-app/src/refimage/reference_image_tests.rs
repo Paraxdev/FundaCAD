@@ -147,6 +147,40 @@ fn reading_fills_fc1_defaults_and_skips_entries_without_an_image() {
     assert!(!r.hidden && !r.locked && !r.flip_x && !r.flip_y);
 }
 
+/// 40 by 20, red left of the middle and blue right of it, marked as held the `held` way.
+fn photo(held: u8) -> Vec<u8> {
+    let half = |x| if x < 20 { image::Rgb([250, 0, 0]) } else { image::Rgb([0, 0, 250]) };
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_fn(40, 20, |x, _| half(x)).write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
+    let mut mark = b"\xff\xe1\x00\x22Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0".to_vec();
+    mark.extend([held, 0, 0, 0, 0, 0, 0, 0]);
+    let mut bytes = out.into_inner();
+    bytes.splice(2..2, mark);
+    bytes
+}
+
+#[test]
+fn a_photo_stands_the_way_its_camera_was_held() {
+    let red = |p: &decode::Rgba, x: u32, y: u32| p.data[((y * p.width + x) * 4) as usize] > 128;
+    let [plain, upside_down, on_its_side] = [1, 3, 6].map(photo);
+    assert_eq!(
+        [&plain, &upside_down, &on_its_side].map(|b| decode::photo_size(b)),
+        [Ok([40, 20]), Ok([40, 20]), Ok([20, 40])]
+    );
+    let p = decode::photo(&on_its_side, true, [20, 40]).unwrap();
+    assert_eq!((p.width, p.height, red(&p, 10, 5), red(&p, 10, 35)), (20, 40, true, false));
+    let p = decode::photo(&upside_down, true, [40, 20]).unwrap();
+    assert!(!red(&p, 5, 10) && red(&p, 35, 10));
+    let p = decode::photo(&plain, true, [40, 20]).unwrap();
+    assert!(red(&p, 5, 10) && !red(&p, 35, 10));
+
+    // Entries without the mark: this app's old ones hold the stored size, FundaCAD 1's the turned one.
+    let old = decode::photo(&on_its_side, false, [40, 20]).unwrap();
+    assert_eq!((old.width, old.height, red(&old, 5, 10)), (40, 20, true));
+    let one = decode::photo(&on_its_side, false, [20, 40]).unwrap();
+    assert_eq!((one.width, one.height, red(&one, 10, 5)), (20, 40, true));
+}
+
 #[test]
 fn a_patch_keeps_fields_this_build_does_not_know_and_a_removal_drops_the_empty_list() {
     let mut d = doc();

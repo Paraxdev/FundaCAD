@@ -211,6 +211,27 @@ fn a_dxf_with_nothing_to_import_says_so() {
     assert!(e.contains("no lines, curves or 3D faces"), "{e}");
 }
 
+#[test]
+fn a_mirrored_block_lands_where_its_flipped_axes_put_it() {
+    let p = blob_dir().join("mirrored.dxf");
+    let text = "0 SECTION 2 BLOCKS 0 BLOCK 8 0 2 B 70 0 10 0 20 0 30 0 0 CIRCLE 8 0 10 7 20 2 30 0 40 3 0 ENDBLK \
+                0 ENDSEC 0 SECTION 2 ENTITIES \
+                0 INSERT 8 Holes 2 B 10 100 20 40 30 0 230 -1 \
+                0 INSERT 8 Holes 2 B 10 100 20 40 30 0 50 90 41 2 42 2 230 -1 \
+                0 INSERT 8 Holes 2 B 10 100 20 40 30 0 \
+                0 ENDSEC 0 EOF ";
+    std::fs::write(&p, text.replace(' ', "\n")).unwrap();
+    let store = BlobStore::open(blob_dir()).unwrap();
+    let r = import::import_geometry(&p.to_string_lossy(), "dxf", &store).unwrap();
+    let circles: Vec<[f64; 3]> = sketch(&r, "Holes")["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| ["x", "y", "radius"].map(|k| (e[k].as_f64().unwrap() * 1e6).round() / 1e6))
+        .collect();
+    assert_eq!(circles, [[-107.0, 42.0, 3.0], [-96.0, 54.0, 6.0], [107.0, 42.0, 3.0]]);
+}
+
 fn de_boor(knots: &[f64], poles: &[[f64; 2]], p: usize, t: f64) -> [f64; 2] {
     let mut k = p;
     while k < poles.len() - 1 && knots[k + 1] <= t {

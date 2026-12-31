@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::*;
 
-use crate::files::dialog::file_dialog;
+use crate::files::dialog::{file_dialog, write_whole};
 use crate::i18n::tr;
 use crate::overlay::{self, Toast};
 use crate::theme::ActiveTheme as _;
@@ -126,7 +126,7 @@ pub fn write_png(
         let written = cx
             .background_spawn(async move {
                 let rgba = read()?;
-                std::fs::write(&path, encode_png(&rgba, w, h)?).map_err(|e| e.to_string())?;
+                write_whole(&path, encode_png(&rgba, w, h)?).map_err(|e| e.to_string())?;
                 Ok::<_, String>(path)
             })
             .await;

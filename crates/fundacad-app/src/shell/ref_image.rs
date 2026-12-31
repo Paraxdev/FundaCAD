@@ -50,8 +50,8 @@ fn load(path: &Path, blob_dir: &Path) -> Result<Loaded, Refusal> {
     let mut bytes = Vec::new();
     file.by_ref().take(refimage::MAX_BYTES + 1).read_to_end(&mut bytes).map_err(|_| Refusal::Unreadable)?;
     let mime = refimage::check(&bytes)?;
-    let px = decode::size(&bytes)?;
-    let pixels = decode::pixels(&bytes)?;
+    let px = decode::photo_size(&bytes)?;
+    let pixels = decode::photo(&bytes, true, px)?;
     let hash = refimage::store_blob(blob_dir, &bytes)?;
     Ok(Loaded { hash, mime, px, pixels })
 }
@@ -508,7 +508,7 @@ impl Shell {
         }
         let missing: Vec<bool> = {
             let v = self.viewport.read(cx);
-            list.iter().map(|r| v.ref_missing(&r.image)).collect()
+            list.iter().map(|r| v.ref_missing(r)).collect()
         };
         for (r, missing) in list.into_iter().zip(missing) {
             out.push(self.ref_image_row(t, r, missing, selected.as_deref(), cx));

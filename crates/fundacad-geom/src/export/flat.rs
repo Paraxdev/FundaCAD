@@ -529,9 +529,13 @@ pub fn export_flat(
         Ok(if format == "dxf" { write_dxf(&l) } else { write_svg(&l, fill).unwrap_or_default() })
     });
     let mut m = Map::new();
-    match text
-        .and_then(|t| write_atomic(Path::new(path), t.as_bytes()).map_err(|e| format!("could not write {path}: {e}")))
-    {
+    let write = |t: String| {
+        super::whole(Path::new(path), |p| {
+            std::fs::write(p, t).map_err(|e| format!("could not write {path}: {e}").into())
+        })
+        .map_err(|e| e.0)
+    };
+    match text.and_then(write) {
         Ok(()) => {
             m.insert("path".into(), json!(path));
         }
@@ -540,13 +544,4 @@ pub fn export_flat(
         }
     }
     m
-}
-
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".part");
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })
 }
