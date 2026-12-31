@@ -59,9 +59,9 @@ fn typed_key(n: &NumRow) -> Option<String> {
     n.target.as_ref().filter(|_| n.expr.is_none()).map(|t| t.key())
 }
 
-/// Whether a typed value reads back as the value there is, so committing it would add an empty undo step.
+/// Whether a typed value is the value there is, so committing it would add an empty undo step.
 pub(super) fn unchanged(current: Option<f64>, typed: f64) -> bool {
-    current.is_some_and(|c| format_value(c) == format_value(typed))
+    current.is_some_and(|c| (c - typed).abs() < 1e-9)
 }
 
 fn shown(n: &NumRow) -> String {
