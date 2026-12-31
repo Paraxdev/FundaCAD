@@ -1,16 +1,22 @@
 //! An ellipse's geometry: a shape the solver moves by its center only, sampled to draw and exact to cut against.
 
-use std::f64::consts::{FRAC_PI_2, TAU};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use fundacad_sketch::Entity;
 use glam::DVec2;
 use serde_json::{json, Value};
 
-use super::modify::Cutter;
+use super::modify::{self, Cutter};
 use super::snap::Snap;
 use super::{draw, r3, solve, Editor};
 
 const SEGS: usize = 96;
+
+/// Between the fit points of a piece, on average.
+const FIT_STEP: f64 = TAU / 90.0;
+
+/// What a break leaves open on each side, as on a circle.
+const BREAK_GAP: f64 = 1e-3;
 
 /// `rx` runs along the unit direction `u`, `ry` a quarter turn on from it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,25 +65,107 @@ impl Oval {
 
     pub fn seg_hits(&self, a: DVec2, b: DVec2) -> Vec<DVec2> {
         let (ua, ub) = (self.unit(a), self.unit(b));
-        super::modify::seg_circle_intersect(ua, ub, DVec2::ZERO, 1.0)
+        modify::seg_circle_intersect(ua, ub, DVec2::ZERO, 1.0)
             .into_iter()
             .map(|q| self.c + self.u * (q.x * self.rx) + self.u.perp() * (q.y * self.ry))
             .collect()
     }
 
-    pub fn crosses(&self, c: &Cutter) -> bool {
+    /// The angle of `at` in `p`'s direction, 0 to a turn.
+    fn turn_of(&self, p: DVec2) -> f64 {
+        self.unit(p).to_angle().rem_euclid(TAU)
+    }
+
+    fn hits(&self, c: &Cutter) -> Vec<DVec2> {
         match c {
-            Cutter::Circle(o, r) => !self.circle_hits(*o, *r).is_empty(),
-            Cutter::Poly(p) => p.windows(2).any(|w| !self.seg_hits(w[0], w[1]).is_empty()),
-            Cutter::Ellipse(o) => {
-                let inside = |t: usize| o.unit(self.at(t as f64 / SEGS as f64 * TAU)).length() < 1.0;
-                (0..SEGS).any(|t| inside(t) != inside(t + 1))
-            }
+            Cutter::Circle(o, r) => self.circle_hits(*o, *r),
+            Cutter::Poly(p) => p.windows(2).flat_map(|w| self.seg_hits(w[0], w[1])).collect(),
+            Cutter::Ellipse(o) => self.crossings(|p| o.unit(p).length() - 1.0),
         }
     }
 
+    /// Halfway between `t` and the direction the curve faces there, equal steps of which crowd where it bends most.
+    fn facing(&self, t: f64) -> f64 {
+        let normal = (self.rx * t.sin()).atan2(self.ry * t.cos());
+        t + ((normal - t + PI).rem_euclid(TAU) - PI) / 2.0
+    }
+
+    /// The angle whose `facing` is `f`.
+    fn faced(&self, f: f64) -> f64 {
+        let (mut lo, mut hi) = (f - PI / 4.0, f + PI / 4.0);
+        for _ in 0..50 {
+            let mid = (lo + hi) / 2.0;
+            if self.facing(mid) < f {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        (lo + hi) / 2.0
+    }
+
+    /// `sweep` of the curve from `t0` as a fit spline `out` mm outside it, closed over a whole turn. The points crowd
+    /// towards the ends too, a spline is loosest there.
+    fn piece(&self, t0: f64, sweep: f64, out: f64) -> Value {
+        let n = ((sweep / FIT_STEP).ceil() as usize).max(12);
+        let (from, to) = (self.facing(t0), self.facing(t0 + sweep));
+        let angle = |k: usize| match k as f64 / n as f64 {
+            0.0 => t0,
+            1.0 => t0 + sweep,
+            x => self.faced(from + (to - from) * (x - 0.8 * (TAU * x).sin() / TAU)),
+        };
+        let point = |t: f64| {
+            let away = self.u * (t.cos() / self.rx) + self.u.perp() * (t.sin() / self.ry);
+            self.at(t) + away.normalize_or_zero() * out
+        };
+        let mut points: Vec<DVec2> = (0..=n).map(|k| point(angle(k))).collect();
+        if sweep >= TAU {
+            points[n] = points[0];
+        }
+        modify::spline_json(&points)
+    }
+
+    /// The curve without the clicked span between its nearest crossings, nothing while fewer than two cross it.
+    pub fn trim(&self, cut: &[Cutter], click: DVec2) -> Vec<Value> {
+        let ts = cut.iter().flat_map(|c| self.hits(c)).map(|p| self.turn_of(p)).collect();
+        let kept = modify::keep_round(ts, self.turn_of(click));
+        kept.map(|(from, sweep)| self.piece(from, sweep, 0.0)).into_iter().collect()
+    }
+
+    pub fn break_at(&self, click: DVec2) -> Value {
+        self.piece(self.turn_of(click) + BREAK_GAP, TAU - 2.0 * BREAK_GAP, 0.0)
+    }
+
+    /// The curve `dist` outside, or inside where negative, none past where it would cross itself.
+    pub fn offset(&self, dist: f64) -> Option<Value> {
+        let (small, big) = (self.rx.min(self.ry), self.rx.max(self.ry));
+        (small > 0.0 && small * small / big + dist > 1e-3).then(|| self.piece(0.0, TAU, dist))
+    }
+
+    /// How far `p` lies from the curve, negative inside.
+    pub fn signed_gap(&self, p: DVec2) -> f64 {
+        let far = |t: f64| self.at(t).distance(p);
+        let step = TAU / SEGS as f64;
+        let near = (0..SEGS).map(|k| k as f64 * step).min_by(|a, b| far(*a).total_cmp(&far(*b))).unwrap_or(0.0);
+        let (mut lo, mut hi) = (near - step, near + step);
+        for _ in 0..50 {
+            let (a, b) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
+            if far(a) < far(b) {
+                hi = b;
+            } else {
+                lo = a;
+            }
+        }
+        far((lo + hi) / 2.0).copysign(self.unit(p).length() - 1.0)
+    }
+
     pub fn circle_hits(&self, o: DVec2, r: f64) -> Vec<DVec2> {
-        let f = |t: f64| self.at(t).distance(o) - r;
+        self.crossings(|p| p.distance(o) - r)
+    }
+
+    /// Where `side` of the point going round changes its sign.
+    fn crossings(&self, side: impl Fn(DVec2) -> f64) -> Vec<DVec2> {
+        let f = |t: f64| side(self.at(t));
         let n = 4 * SEGS;
         let step = TAU / n as f64;
         (0..n)

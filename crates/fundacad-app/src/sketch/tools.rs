@@ -326,11 +326,6 @@ impl Editor {
                 if self.guard(&id) {
                     return None;
                 }
-                let oval = self.solved_of(&id).and_then(super::oval::Oval::of);
-                if oval.is_some_and(|o| self.cutters(&id).iter().any(|c| o.crosses(c))) {
-                    self.notice = Some(t("sketch.trim.noEllipse"));
-                    return None;
-                }
                 let pieces = self.solved_of(&id).map(|e| modify::trim(e, &self.cutters(&id), at)).unwrap_or_default();
                 self.replace(&id, pieces);
                 self.done()
@@ -391,7 +386,6 @@ impl Editor {
                 match self.shape(&id).as_ref().and_then(|s| s.get("type")).and_then(Value::as_str) {
                     Some("point") => self.notice = Some(t("sketch.offset.noPoint")),
                     Some("text") => self.notice = Some(t("sketch.offset.noText")),
-                    Some("ellipse") => self.notice = Some(t("sketch.offset.noEllipse")),
                     Some(_) => {
                         self.offset = Some(OffsetPick { id, side: 1.0, mag: 0.0, added: Vec::new() });
                         self.entry = Some(String::new());
