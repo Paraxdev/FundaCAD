@@ -70,8 +70,10 @@ pub fn install(window: &mut Window, cx: &mut App) {
 pub fn for_shot(spec: &str, window: &mut Window, cx: &mut App) {
     let parts: Vec<&str> = spec.split(',').collect();
     let [id, surface, node] = parts[..] else {
-        cx.default_global::<Page>().showing = Some(spec.to_owned());
-        return crate::prefs::open_at(crate::prefs::Page::Plugins, window, cx);
+        cx.default_global::<Page>().showing = Some(parts[0].to_owned());
+        crate::prefs::open_at(crate::prefs::Page::Plugins, window, cx);
+        let down = parts.get(1).and_then(|d| d.parse().ok()).unwrap_or(0.);
+        return crate::prefs::scroll_for_shot(down, cx);
     };
     let Some(r) = super::running::running(cx, id) else { return log::error!("shot: {id} is not running") };
     let (surface, node) = (surface.to_owned(), node.to_owned());

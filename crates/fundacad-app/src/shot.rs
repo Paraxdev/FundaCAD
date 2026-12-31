@@ -128,7 +128,7 @@ pub fn arm(window: AnyWindowHandle, cx: &mut App) {
 /// `click:<x>,<y>` (`,ctrl` or `,shift` to add, `,double` for a double click), `move:<x>,<y>` or `hover:<x>,<y>` in window pixels, `down:`, `drag:`
 /// and `up:` for a held left button, `drag:<x>,<y>,<x2>,<y2>` to sweep with it held (`,hold` keeps it down),
 /// `orbit:<x>,<y>,<x2>,<y2>,<ms>` to sweep with the right button over `ms`, `rclick:<x>,<y>` for a right click, `radial:<x>,<y>[,<hot>]` opens the radial menu there without moving the pointer, `wheel:<x>,<y>,<pixels>`,
-/// `plugin:<id>` for what a package may use in Preferences, `plugin:<id>,<surface>,<node>` to press a button of its panel,
+/// `plugin:<id>[,<px down>]` for what a package may use in Preferences, `plugin:<id>,<surface>,<node>` to press a button of its panel,
 /// `refimage:<path>` to insert a reference image on the selected plane or face without the file dialog,
 /// `select:<picks>` or `light:<picks>` as viewport::shot_pick reads them, `shader:<material id>` to open the node
 /// editor on a material, `source:<material id>:<input>,<x>,<y>` for the source picker there, `focus-viewport`,
