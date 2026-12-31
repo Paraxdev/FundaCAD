@@ -391,28 +391,61 @@ add(G, "concrete-polished", "Concrete, polished", "#716f6b", graph([
     mix("rough", "clouds", 0.14, 0.3),
 ], baseColor="tone", roughness="rough"), metalness=0, roughness=0.22)
 add(G, "asphalt", "Asphalt", "#3a3a3b", graph([
-    node("stones", "voronoi", {"feature": "rounded", "scale": 1.3}),
-    stops("cover", "stones", (0.1, "#000000"), (0.24, "#ffffff")),
-    stops("stone", "stones.random", (0, "#2c2c2e"), (0.7, "#414143"), (1, "#6b6965")),
-    node("tar", "rgb", {"color": "#1d1d1f"}),
+    node("stones", "voronoi", {"scale": 1.3}),
+    noise("grit", 0.35, 3, 0.7),
+    noise("rough", 1.2, 3, 0.6),
+    mix("size", "stones.random", 0.32, 0.78),
+    node("chipped", "math", {"op": "multiply", "b": 0.5}, a="rough"),
+    node("reach", "math", {"op": "add"}, a="stones", b="chipped"),
+    node("rim", "math", {"op": "subtract"}, a="size", b="reach"),
+    stops("cover", "rim", (0, "#000000"), (0.05, "#ffffff")),
+    stops("stone", "stones.random", (0.1, "#6a6762"), (0.35, "#454442"), (0.6, "#565451"), (0.8, "#3e3f41"), (1, "#4d4b48")),
+    stops("tar", "grit", (0.35, "#161617"), (0.6, "#2c2c2d"), (0.75, "#4a4947")),
     node("tone", "blend", None, a="tar", b="stone", t="cover"),
-    bump("bump", "stones", 0.7, 0.4),
+    blend("skin", 0.45, "grit", "cover"),
+    bump("bump", "skin", 0.8, 0.45),
 ], baseColor="tone", normal="bump"), metalness=0, roughness=0.92)
 add(G, "plaster", "Plaster", "#dedad1", speckled(2.5, "#d5d1c7", "#e6e3db", 0.35, 0.08, 4), metalness=0, roughness=0.95)
-add(G, "brick", "Brick wall", "#96523d", tiled("brick", {"width": 21, "height": 6.5, "joint": 1, "colorA": "#7e3f2e", "colorB": "#ab644a", "jointColor": "#a9a49a"}, 0.5, 0.95, 0.85), metalness=0, roughness=0.88)
+add(G, "brick", "Brick wall", "#96523d", graph([
+    *bent(2.4, 0.35, 3, 0.6),
+    node("laid", "brick", {"width": 21, "height": 6.5, "joint": 1, "rounded": 0.3}, position="bent"),
+    stops("burnt", "laid.random", (0, "#5f3027"), (0.25, "#8a4433"), (0.55, "#9f5640"), (0.8, "#b36b4f"), (1, "#7a4a3c")),
+    noise("soot", 5, 4, 0.65),
+    stops("smoke", "soot", (0.3, "#8d8580"), (0.55, "#ffffff"), (0.75, "#e9ddd2")),
+    node("clay", "blend", {"mode": "multiply", "t": 1}, a="burnt", b="smoke"),
+    noise("sand", 0.5, 3, 0.7),
+    stops("mortar", "sand", (0.3, "#6e6a62"), (0.7, "#969187")),
+    node("tone", "blend", None, a="clay", b="mortar", t="laid.joint"),
+    blend("face", 0.3, "laid.value", "sand"),
+    bump("bump", "face", 0.7, 0.5),
+], baseColor="tone", normal="bump"), metalness=0, roughness=0.92)
 add(G, "sandstone", "Sandstone", "#c0a077", graph([
-    node("beds", "wave", {"scale": 14, "angle": 1.45, "distortion": 2}),
-    noise("sand", 0.6, 3, 0.7),
-    blend("stone", 0.4, "beds", "sand"),
-    stops("tone", "stone", (0.2, "#a98560"), (0.5, "#c2a27a"), (0.8, "#d6bd97")),
-    bump("bump", "sand", 0.5, 0.06),
+    *bent(25, 4, 2),
+    node("flat", "mapping", {"scaleX": 30, "scaleY": 30, "scaleZ": 1.5}, position="bent"),
+    noise("beds", 2, 4, 0.6, position="flat"),
+    noise("sand", 0.3, 2, 0.7),
+    blend("stone", 0.5, "beds", "sand"),
+    stops("tone", "stone", (0.3, "#a47a50"), (0.42, "#bd9669"), (0.52, "#c9a87d"), (0.62, "#d3b88e"), (0.72, "#c49a6a")),
+    blend("skin", 0.6, "beds", "sand"),
+    bump("bump", "skin", 0.6, 0.12),
 ], baseColor="tone", normal="bump"), metalness=0, roughness=0.94)
 add(G, "slate", "Slate", "#40464c", graph([
-    noise("cleft", 9, 6, 0.6, distortion=0.6),
-    stops("tone", "cleft", (0.3, "#333a41"), (0.6, "#464c52"), (0.75, "#575b5d")),
-    mix("rough", "cleft", 0.55, 0.75),
-    bump("bump", "cleft", 0.7, 0.5),
-], baseColor="tone", roughness="rough", normal="bump"), metalness=0, roughness=0.66)
+    noise("cleft", 13, 6, 0.55, distortion=0.8),
+    node("steps", "math", {"op": "multiply", "b": 9}, a="cleft"),
+    node("sheet", "math", {"op": "floor"}, a="steps"),
+    node("rest", "math", {"op": "fraction"}, a="steps"),
+    stops("lip", "rest", (0, "#000000"), (0.12, "#ffffff")),
+    node("split", "math", {"op": "add"}, a="sheet", b="lip"),
+    node("height", "math", {"op": "divide", "b": 9}, a="split"),
+    noise("grain", 0.8, 3, 0.65),
+    noise("stain", 24, 4),
+    blend("mixed", 0.35, "cleft", "grain"),
+    stops("tone", "mixed", (0.32, "#2b3137"), (0.5, "#434a51"), (0.66, "#5c6469")),
+    stops("rust", "stain", (0.56, "#ffffff"), (0.72, "#c9a98c")),
+    node("color", "blend", {"mode": "multiply", "t": 1}, a="tone", b="rust"),
+    mix("rough", "mixed", 0.42, 0.72),
+    bump("bump", "height", 0.8, 1.6),
+], baseColor="color", roughness="rough", normal="bump"), metalness=0, roughness=0.6)
 add(G, "granite", "Granite", "#8a837d", graph([
     noise("grains", 1.1, 2, 0.7),
     noise("clouds", 6, 2, 0.5),
@@ -429,10 +462,8 @@ add(G, "marble-white", "Marble, white", "#dcdad5", graph([
     node("veins", "wave", {"scale": 22, "angle": 0.6}, position="bent"),
     stops("tone", "veins", (0, "#6d7278"), (0.03, "#92959a"), (0.12, "#c3c3c1"), (0.35, "#dedcd7"), (1, "#eeece7")),
 ], baseColor="tone"), metalness=0, roughness=0.12)
-add(G, "marble-black", "Marble, black", "#17181b", graph([
-    node("marble", "marble", {"scale": 24, "vein": 0.05, "colorA": "#141518", "colorB": "#c9bfae"}),
-], baseColor="marble"), metalness=0, roughness=0.1)
-add(G, "marble-green", "Marble, green", "#1f4a39", marbled(20, 2.2, 0.12, "#1b4333", "#8fb3a0"), metalness=0, roughness=0.12)
+add(G, "marble-black", "Marble, black", "#17181b", veined("#121316", "#26272b", "#d8cdb9", 18, 0.02), metalness=0, roughness=0.1)
+add(G, "marble-green", "Marble, green", "#1f4a39", veined("#12352a", "#2b5f49", "#a9c7b5", 14, 0.016), metalness=0, roughness=0.12)
 add(G, "travertine", "Travertine", "#cdb795", graph([
     node("beds", "wave", {"scale": 9, "angle": 1.5, "distortion": 3}),
     noise("holes", 2, 3, 0.7),
@@ -468,39 +499,48 @@ add(G, "rubber-ribbed", "Rubber, ribbed mat", "#232426", graph([
     node("ribs", "wave", {"scale": 3}),
     bump("bump", "ribs", 0.9, 0.7),
 ], normal="bump"), metalness=0, roughness=0.84)
-add(G, "neoprene", "Neoprene, black", "#1f2023", woven(0.5, "#1a1b1d", "#292a2d", 0.02), metalness=0, roughness=0.9, sheen=0.25, sheenRoughness=0.5)
+add(G, "neoprene", "Neoprene, black", "#1f2023", threads({"width": 0.35, "gap": 0.02, "roundness": 0.5, "twist": 0.2, "uneven": 0.1, "warpColor": "#28292c", "weftColor": "#232427"}, 0.04, 0.95, 0.85), metalness=0, roughness=0.9, sheen=0.25, sheenRoughness=0.5)
 add(G, "silicone", "Silicone, translucent", "#dfe3e2", drift(14, 0.36, 0.44), metalness=0, roughness=0.4, subsurfaceWeight=0.8, subsurfaceRadius=[1, 1, 0.95], subsurfaceScale=2)
 add(G, "silicone-blue", "Silicone, blue", "#3f74b5", drift(14, 0.4, 0.48), metalness=0, roughness=0.44, subsurfaceWeight=0.6, subsurfaceRadius=[0.4, 0.7, 1], subsurfaceScale=1.2)
-for id, name, color, a, b in [("leather", "brown", "#64402a", "#4e2e1b", "#7a4b2e"), ("leather-black", "black", "#242322", "#191817", "#31302e"),
-                              ("leather-tan", "tan", "#a8713f", "#8f5a2e", "#bd8450")]:
+for id, name, color, grain, crease, wrinkle in [("leather", "brown", "#64402a", 0.7, 0.45, 0.35), ("leather-black", "black", "#242322", 0.8, 0.75, 0.2),
+                                                ("leather-tan", "tan", "#a8713f", 0.5, 0.3, 0.45)]:
     add(G, id, f"Leather, {name}", color, graph([
-        node("creases", "voronoi", {"feature": "edge", "scale": 1.2}),
-        noise("noise", 10),
-        blend("hide", 0.35, "noise", "creases"),
-        ramp("tone", "hide", a, b),
-        mix("rough", "creases", 0.72, 0.5),
-        bump("bump", "creases", 0.6, 0.06),
-    ], baseColor="tone", roughness="rough", normal="bump"), metalness=0, roughness=0.6)
+        script("hide", "leather", {"grain": grain, "crease": crease, "wrinkle": wrinkle, "baseColor": color}),
+        mix("rough", "hide.height", 0.75, 0.42),
+        bump("bump", "hide.height", 0.7, 0.16),
+    ], baseColor="hide.Color", roughness="rough", normal="bump"), metalness=0, roughness=0.5)
 add(G, "felt", "Felt, gray", "#6f7378", graph([
-    noise("fibres", 0.25, 4, 0.7),
-    noise("noise", 6),
-    blend("fuzz", 0.3, "noise", "fibres"),
-    ramp("tone", "fuzz", "#62666b", "#7c8085"),
-    bump("bump", "fibres", 0.5, 0.03),
+    *[n for k, turn in enumerate([(0, 0, 0.35), (1.2, 0, 1.7), (0.35, 1.4, 2.6)]) for n in (
+        node(f"lay{k}", "mapping", {"turnX": turn[0], "turnY": turn[1], "turnZ": turn[2], "scaleX": 9}),
+        noise(f"hair{k}", 0.3, 2, 0.6, distortion=0.3, position=f"lay{k}"))],
+    node("two", "math", {"op": "max"}, a="hair0", b="hair1"),
+    node("mat", "math", {"op": "max"}, a="two", b="hair2"),
+    noise("clouds", 5),
+    blend("fuzz", 0.25, "mat", "clouds"),
+    stops("tone", "fuzz", (0.42, "#4b4f54"), (0.56, "#6d7176"), (0.7, "#9a9ea3")),
+    bump("bump", "mat", 0.7, 0.12),
 ], baseColor="tone", normal="bump"), metalness=0, roughness=1, sheen=0.4, sheenRoughness=0.6)
-add(G, "velvet", "Velvet, red", "#6d1220", metalness=0, roughness=1, sheen=1, sheenRoughness=0.35, sheenColor="#d8576a")
-add(G, "canvas", "Canvas, natural", "#c5b797", woven(1.2, "#a99a78", "#d3c6a8", 0.12), metalness=0, roughness=0.92, diffuseRoughness=0.4)
+add(G, "velvet", "Velvet, red", "#6d1220", graph([
+    noise("nap", 9, 3, 0.5, distortion=1),
+    noise("pile", 0.25, 2, 0.7),
+    stops("lean", "nap", (0.38, "#000000"), (0.62, "#ffffff")),
+    mix("tone", "lean", 0.25, 1),
+    blend("cloth", 0.3, "lean", "pile"),
+    ramp("color", "cloth", "#4a0b15", "#86192a"),
+    node("skin", "math", {"op": "multiply", "b": 0.05}, a="pile"),
+    node("folds", "math", {"op": "add"}, a="nap", b="skin"),
+    bump("bump", "folds", 0.6, 1.2),
+], baseColor="color", sheen="tone", normal="bump"), metalness=0, roughness=1, sheen=1, sheenRoughness=0.35, sheenColor="#d8576a")
+add(G, "canvas", "Canvas, natural", "#c5b797", threads({"width": 0.8, "gap": 0.1, "roundness": 0.7, "uneven": 0.55, "warpColor": "#d2c4a2", "weftColor": "#c6b691"}, 0.16, 0.95, 0.85), metalness=0, roughness=0.92, diffuseRoughness=0.4)
 add(G, "denim", "Denim, blue", "#35507a", graph([
-    node("twill", "wave", {"scale": 0.6, "angle": 0.7854}),
+    script("jean", "weave", {"width": 0.42, "over": 3, "gap": 0.04, "roundness": 0.7, "uneven": 0.7, "warpColor": "#2f4a7c", "weftColor": "#8e9db3"}),
     noise("wear", 11, 4),
-    noise("yarn", 0.4, 3, 0.7),
-    blend("cloth", 0.55, "twill", "yarn"),
-    blend("dye", 0.35, "cloth", "wear"),
-    stops("tone", "dye", (0.25, "#22375c"), (0.55, "#3f5d8b"), (0.85, "#8ba3c4")),
-    bump("bump", "cloth", 0.5, 0.06),
+    stops("faded", "wear", (0.35, "#b9bdc6"), (0.65, "#ffffff")),
+    node("tone", "blend", {"mode": "multiply", "t": 1}, a="jean.Color", b="faded"),
+    bump("bump", "jean.height", 0.6, 0.1),
 ], baseColor="tone", normal="bump"), metalness=0, roughness=0.93, sheen=0.2, sheenRoughness=0.6)
-add(G, "ballistic-nylon", "Ballistic nylon", "#1c1d20", woven(1.6, "#121315", "#33353a", 0.14, 0.5, 0.74), metalness=0, roughness=0.62)
-add(G, "rattan", "Rattan", "#b98a4f", woven(5, "#6f4a22", "#cfa267", 0.9, 0.5, 0.7), metalness=0, roughness=0.6)
+add(G, "ballistic-nylon", "Ballistic nylon", "#1c1d20", threads({"width": 1.1, "gap": 0.05, "roundness": 0.85, "twist": 0.1, "uneven": 0.2, "warpColor": "#2a2b2f", "weftColor": "#232428"}, 0.25, 0.7, 0.42), metalness=0, roughness=0.55)
+add(G, "rattan", "Rattan", "#b98a4f", threads({"width": 2.6, "gap": 0.14, "roundness": 0.75, "twist": 0, "uneven": 0.5, "warpColor": "#cd9d5e", "weftColor": "#bd8a4b"}, 1, 0.75, 0.42), metalness=0, roughness=0.5)
 add(G, "cardboard", "Cardboard", "#b08a5b", graph([
     node("flutes", "wave", {"scale": 6}),
     noise("pulp", 0.7, 4, 0.7),
@@ -509,21 +549,14 @@ add(G, "cardboard", "Cardboard", "#b08a5b", graph([
     bump("bump", "flutes", 0.25, 0.08),
 ], baseColor="tone", normal="bump"), metalness=0, roughness=0.95)
 add(G, "paper", "Paper, white", "#ecebe5", speckled(0.6, "#e7e5de", "#f1f0eb", 0.2, 0.015), metalness=0, roughness=0.96, subsurfaceWeight=0.2, subsurfaceRadius=[1, 1, 0.95], subsurfaceScale=0.4)
-add(G, "foam", "Foam, dark gray", "#3a3c40", graph([
-    node("cells", "voronoi", {"feature": "smooth", "scale": 0.9}),
-    stops("tone", "cells", (0, "#1f2023"), (0.5, "#46494d")),
-    bump("bump", "cells", 0.8, 0.2),
-], baseColor="tone", normal="bump"), metalness=0, roughness=1)
-add(G, "foam-yellow", "Foam, yellow sponge", "#dcb447", graph([
-    node("cells", "voronoi", {"feature": "rounded", "scale": 1.4}),
-    stops("tone", "cells", (0, "#a37a1c"), (0.4, "#e0b94d")),
-    bump("bump", "cells", 0.8, 0.35),
-], baseColor="tone", normal="bump"), metalness=0, roughness=1)
+add(G, "foam", "Foam, dark gray", "#3a3c40", sponge(0.42, 0.2, 0.5, "#222326", "#46494d", 0.1), metalness=0, roughness=1)
+add(G, "foam-yellow", "Foam, yellow sponge", "#dcb447", sponge(1, 0.42, 0.5, "#a5812c", "#e0ba50", 0.22), metalness=0, roughness=1)
 add(G, "polystyrene-foam", "Polystyrene foam", "#eceeed", graph([
-    node("beads", "voronoi", {"feature": "rounded", "scale": 3}),
-    stops("tone", "beads", (0, "#cfd3d3"), (0.25, "#eef0ef")),
-    bump("bump", "beads", 0.5, 0.25),
-], baseColor="tone", normal="bump"), metalness=0, roughness=0.88, subsurfaceWeight=0.4, subsurfaceRadius=[1, 1, 1])
+    node("beads", "voronoi", {"feature": "rounded", "scale": 2.6}),
+    stops("tone", "beads", (0, "#cdd2d3"), (0.1, "#e4e7e7"), (0.35, "#f2f4f3")),
+    stops("puffed", "beads", (0, "#000000"), (0.12, "#8a8a8a"), (0.3, "#d8d8d8"), (0.7, "#ffffff")),
+    bump("bump", "puffed", 0.8, 0.3),
+], baseColor="tone", normal="bump"), metalness=0, roughness=0.8, subsurfaceWeight=0.4, subsurfaceRadius=[1, 1, 1])
 
 G = "effect"
 add(G, "light-white", "Light, white", "#fff4e2", metalness=0, roughness=0.4, emissive=0.9)

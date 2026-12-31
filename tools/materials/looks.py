@@ -281,8 +281,3 @@ def printed(tone, height, depth, lo, hi):
     g["nodes"] = tone + g["nodes"]
     next(n for n in g["nodes"] if n["type"] == "principled")["in"]["baseColor"] = "tone"
     return g
-
-
-def marbled(scale, wander, vein, a, b):
-    return graph([node("marble", "marble", {"scale": scale, "wander": wander, "vein": vein, "colorA": a, "colorB": b})],
-                 baseColor="marble")
