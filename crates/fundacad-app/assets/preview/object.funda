@@ -22,7 +22,7 @@
    "bodies": [
     "body2"
    ],
-   "dz": 21.8,
+   "dz": 21.4,
    "name": "Lower half"
   },
   {
@@ -44,8 +44,8 @@
      "by": "nearest",
      "point": [
       0,
-      9.836666101886351,
-      1.8
+      9.90151503558925,
+      1.4
      ],
      "body": "body1"
     }
@@ -60,7 +60,7 @@
     "origin": [
      0,
      0,
-     2.35
+     1.95
     ],
     "normal": [
      0,
@@ -79,7 +79,7 @@
      "type": "polygon",
      "x": 0,
      "y": 0,
-     "radius": 9.719953703593449,
+     "radius": 9.808032422458645,
      "sides": 14,
      "angle": 0
     }
@@ -93,7 +93,7 @@
     "origin": [
      0,
      0,
-     4.6
+     4.0
     ],
     "normal": [
      0,
@@ -112,7 +112,7 @@
      "type": "polygon",
      "x": 0,
      "y": 0,
-     "radius": 8.879189152169246,
+     "radius": 9.16515138991168,
      "sides": 14,
      "angle": 0
     }
@@ -161,7 +161,7 @@
    "bodies": [
     "body5"
    ],
-   "dz": 27.5,
+   "dz": 27.1,
    "name": "Upper half"
   },
   {
@@ -178,7 +178,7 @@
    "bodies": [
     "body6"
    ],
-   "dz": -14.850000000000001,
+   "dz": -15.45,
    "name": "Upper half"
   },
   {
@@ -210,8 +210,8 @@
      "by": "nearest",
      "point": [
       0,
-      8.571901772652321,
-      5.1499999999999995
+      8.904914373535547,
+      4.55
      ],
      "body": "body4"
     },
@@ -220,8 +220,8 @@
      "by": "nearest",
      "point": [
       0,
-      6.614378277661476,
-      7.5
+      7.042016756583302,
+      7.1
      ],
      "body": "body4"
     }
@@ -233,30 +233,103 @@
    "id": "f18",
    "type": "sphere",
    "operation": "new",
-   "radius": 10.60416666666667,
-   "name": "Dish"
+   "radius": 8.6,
+   "name": "Core"
   },
   {
    "id": "f19",
-   "type": "move",
-   "bodies": [
-    "body7"
-   ],
-   "dz": 16.90416666666667,
-   "name": "Dish"
+   "type": "cylinder",
+   "operation": "new",
+   "radius": 30,
+   "height": 40,
+   "name": "Core"
   },
   {
    "id": "f20",
+   "type": "move",
+   "bodies": [
+    "body8"
+   ],
+   "dz": 25.1,
+   "name": "Core"
+  },
+  {
+   "id": "f21",
+   "type": "cylinder",
+   "operation": "new",
+   "radius": 30,
+   "height": 40,
+   "name": "Core"
+  },
+  {
+   "id": "f22",
+   "type": "move",
+   "bodies": [
+    "body9"
+   ],
+   "dz": -23,
+   "name": "Core"
+  },
+  {
+   "id": "f23",
    "type": "boolean",
    "operation": "subtract",
-   "target": "body4",
+   "target": "body7",
    "tools": [
-    "body7"
+    "body8"
+   ],
+   "name": "Core"
+  },
+  {
+   "id": "f24",
+   "type": "boolean",
+   "operation": "subtract",
+   "target": "body7",
+   "tools": [
+    "body9"
+   ],
+   "name": "Core"
+  },
+  {
+   "id": "f25",
+   "type": "boolean",
+   "operation": "union",
+   "target": "body1",
+   "tools": [
+    "body7",
+    "body3",
+    "body4"
+   ],
+   "name": "Core"
+  },
+  {
+   "id": "f26",
+   "type": "sphere",
+   "operation": "new",
+   "radius": 7.733333333333333,
+   "name": "Dish"
+  },
+  {
+   "id": "f27",
+   "type": "move",
+   "bodies": [
+    "body10"
+   ],
+   "dz": 12.433333333333334,
+   "name": "Dish"
+  },
+  {
+   "id": "f28",
+   "type": "boolean",
+   "operation": "subtract",
+   "target": "body1",
+   "tools": [
+    "body10"
    ],
    "name": "Dish"
   },
   {
-   "id": "f21",
+   "id": "f29",
    "type": "fillet",
    "edges": [
     {
@@ -264,93 +337,20 @@
      "by": "nearest",
      "point": [
       0,
-      4.9,
-      7.5
+      5.6,
+      7.1
      ],
-     "body": "body4"
+     "body": "body1"
     }
    ],
    "radius": 0.16,
    "name": "Dish"
   },
   {
-   "id": "f22",
-   "type": "sphere",
-   "operation": "new",
-   "radius": 8.6,
-   "name": "Core"
-  },
-  {
-   "id": "f23",
-   "type": "cylinder",
-   "operation": "new",
-   "radius": 30,
-   "height": 40,
-   "name": "Core"
-  },
-  {
-   "id": "f24",
-   "type": "move",
-   "bodies": [
-    "body9"
-   ],
-   "dz": 25.5,
-   "name": "Core"
-  },
-  {
-   "id": "f25",
-   "type": "cylinder",
-   "operation": "new",
-   "radius": 30,
-   "height": 40,
-   "name": "Core"
-  },
-  {
-   "id": "f26",
-   "type": "move",
-   "bodies": [
-    "body10"
-   ],
-   "dz": -23,
-   "name": "Core"
-  },
-  {
-   "id": "f27",
-   "type": "boolean",
-   "operation": "subtract",
-   "target": "body8",
-   "tools": [
-    "body9"
-   ],
-   "name": "Core"
-  },
-  {
-   "id": "f28",
-   "type": "boolean",
-   "operation": "subtract",
-   "target": "body8",
-   "tools": [
-    "body10"
-   ],
-   "name": "Core"
-  },
-  {
-   "id": "f29",
-   "type": "boolean",
-   "operation": "union",
-   "target": "body1",
-   "tools": [
-    "body8",
-    "body3",
-    "body4"
-   ],
-   "name": "Core"
-  },
-  {
    "id": "f30",
    "type": "sphere",
    "operation": "new",
-   "radius": 1.7,
+   "radius": 2.0,
    "name": "Pearl"
   },
   {
@@ -359,7 +359,7 @@
    "bodies": [
     "body11"
    ],
-   "dz": 7.574999999999999,
+   "dz": 6.199999999999999,
    "name": "Pearl"
   },
   {
@@ -476,7 +476,7 @@
    "bodies": [
     "body12"
    ],
-   "ry": 118.00000000000001,
+   "ry": 116.00000000000001,
    "name": "Flat with rings"
   },
   {
@@ -485,8 +485,8 @@
    "bodies": [
     "body12"
    ],
-   "rz": -88.0,
-   "dx": 0.0,
+   "rz": -96.00000000000001,
+   "dx": -0.0,
    "dy": -0.0,
    "dz": -0.0,
    "name": "Flat with rings"
@@ -507,7 +507,7 @@
    "bodies": [
     "body1"
    ],
-   "ry": 61.42133633891774,
+   "ry": 65.48270483932313,
    "name": "Turn"
   },
   {
@@ -516,7 +516,7 @@
    "bodies": [
     "body1"
    ],
-   "rz": -29.35775354279127,
+   "rz": -34.38034472384487,
    "dx": 0.0,
    "dy": -0.0,
    "dz": 0.0,

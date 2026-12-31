@@ -98,7 +98,7 @@ fn the_object_is_closed_faces_out_and_keeps_its_smooth_normals() {
     let m = object();
     assert_eq!(m.faces.len() * 3, m.indices.len());
     assert!(m.indices.iter().all(|&i| (i as usize) < m.positions.len()));
-    assert_eq!(m.faces.iter().collect::<std::collections::HashSet<_>>().len(), 127);
+    assert_eq!(m.faces.iter().collect::<std::collections::HashSet<_>>().len(), 108);
     let place = |i: u32| m.positions[i as usize].map(f32::to_bits);
     let mut sides: HashMap<_, i32> = HashMap::new();
     let mut volume = 0.0;
@@ -174,8 +174,8 @@ fn the_material_reaches_the_ball_unchanged() {
 }
 
 #[test]
-fn the_render_is_version_six_at_160_px_and_256_samples() {
-    assert_eq!((RENDER_VERSION, SIDE, SAMPLES), (6, 160, 256));
+fn the_render_is_version_seven_at_160_px_and_256_samples() {
+    assert_eq!((RENDER_VERSION, SIDE, SAMPLES), (7, 160, 256));
 }
 
 #[test]
