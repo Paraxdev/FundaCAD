@@ -135,12 +135,17 @@ fn reader_turned(shape: &Shape, node: usize, leaf: Option<usize>) -> Option<Step
 }
 
 /// The leaves in order as one flat compound, their products as `nodes`, one `parts` row per leaf.
+/// A one body file leaves its node unnamed, `store_imported` gives it the file's name.
 pub fn assembly_payload(asm: &StepAssembly) -> Imported {
+    let alone = !asm.is_assembly && asm.nodes.len() == 1;
     let names: Vec<String> = asm
         .nodes
         .iter()
         .enumerate()
         .map(|(i, n)| {
+            if alone {
+                return String::new();
+            }
             Some(clean(&n.name))
                 .filter(|s| !s.is_empty())
                 .or_else(|| Some(clean(&n.instance_name)).filter(|s| !s.is_empty()))
@@ -221,7 +226,7 @@ pub fn assembly_payload(asm: &StepAssembly) -> Imported {
     let mut fields = Map::new();
     fields.insert("nodes".into(), Value::Array(nodes));
     fields.insert("parts".into(), Value::Array(parts));
-    let notes = repair_notes(asm, &names, &turned);
+    let notes = repair_notes(asm, if alone { &[] } else { &names }, &turned);
     if !notes.is_empty() {
         fields.insert("notes".into(), Value::Array(notes));
     }
@@ -330,7 +335,7 @@ pub fn read_xbf(path: &Path) -> Result<Imported, String> {
 
 fn from_assembly(asm: StepAssembly) -> Imported {
     stage::report(stage::BUILD, -1, -1);
-    if asm.is_assembly {
+    if asm.is_assembly || asm.roots.len() > 1 || asm.leaves.iter().any(|l| l.face_colors.is_some()) {
         return crate::bench::phase("assembly_payload", || assembly_payload(&asm));
     }
     let color = asm.leaves.first().and_then(|l| l.solid_color).or_else(|| asm.nodes.first().and_then(|n| n.color));
@@ -580,7 +585,7 @@ fn import_svg(p: &Path) -> Result<Map<String, Value>, String> {
     Ok(out)
 }
 
-fn store_imported(imported: Imported, p: &Path, store: &BlobStore) -> Result<Map<String, Value>, String> {
+fn store_imported(mut imported: Imported, p: &Path, store: &BlobStore) -> Result<Map<String, Value>, String> {
     stage::report(stage::STORE, -1, -1);
     let bytes = crate::bench::phase("to_bin", || xcaf::to_bin_v3(&imported.shape)).map_err(|e| {
         format!(
@@ -593,6 +598,13 @@ fn store_imported(imported: Imported, p: &Path, store: &BlobStore) -> Result<Map
         )
     })?;
     let name = body_name(p);
+    if let Some([Value::Object(node)]) =
+        imported.fields.get_mut("nodes").and_then(Value::as_array_mut).map(Vec::as_mut_slice)
+    {
+        if node.get("name") == Some(&json!("")) {
+            node.insert("name".into(), json!(name));
+        }
+    }
     let mut out = Map::new();
     out.insert("geom".into(), json!(geom));
     out.insert("solid".into(), json!(kernel::count(&imported.shape, Kind::Solid) > 0));
