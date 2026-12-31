@@ -1,0 +1,65 @@
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use gpui::TestAppContext;
+use serde_json::{json, Value};
+
+use super::{new_document, write};
+use crate::shell::test_app::{open, wait};
+
+fn picture(path: &Path) -> Option<Vec<u8>> {
+    fundacad_format::preview::read(&mut std::fs::File::open(path).unwrap())
+}
+
+fn block(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("fundacad-app-test-{}-picture", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    let mut doc = new_document();
+    let size = json!({"id": "f1", "type": "box", "length": 30.5, "width": 20, "height": 12, "name": "Block"});
+    doc.insert("features".into(), json!([size]));
+    write(&path, &doc, None).unwrap();
+    path
+}
+
+#[gpui::test]
+fn a_save_puts_the_picture_in_the_file_and_goes_on_without_one(app: &mut TestAppContext) {
+    let path = block("block.funda");
+    let Some((files, v, cx)) = open(app, Some(path.clone())) else { return };
+    wait("the box", cx, |cx| v.read(cx).shows_model() && !v.read(cx).building());
+    if cx.update(|_, cx| v.update(cx, |v, _| v.thumbnail())).is_none() {
+        eprintln!("skipped: no GPU");
+        return;
+    }
+    let save = |to: &Path, cx: &mut gpui::VisualTestContext| {
+        assert!(cx.update(|window, cx| files.update(cx, |f, cx| f.write_now(to.to_path_buf(), window, cx))));
+        cx.update(|_, cx| assert!(!files.read(cx).dirty()));
+    };
+    for name in ["saved.funda", "saved.fundab"] {
+        let to = path.with_file_name(name);
+        save(&to, cx);
+        let jpeg = picture(&to).unwrap_or_else(|| panic!("a picture in {name}"));
+        let img = image::load_from_memory(&jpeg).unwrap().to_rgb8();
+        assert_eq!((img.width(), img.height()), (480, 300));
+        assert_ne!(img.get_pixel(240, 150), img.get_pixel(2, 2), "the box stands in the middle");
+        let opened = fundacad_format::read_document(&to, &path.with_file_name("blobs")).unwrap();
+        let opened: Value = serde_json::from_str(&opened).unwrap();
+        cx.update(|_, cx| assert_eq!(opened.as_object().unwrap(), v.read(cx).doc_for_save().unwrap().as_ref()));
+
+        cx.update(|_, cx| v.update(cx, |v, _| v.set_building(true)));
+        save(&to, cx);
+        assert_eq!(picture(&to), None, "{name} while the model is still being built");
+        cx.update(|_, cx| v.update(cx, |v, _| v.set_building(false)));
+    }
+}
+
+#[gpui::test]
+fn a_picture_the_gpu_has_not_drawn_in_time_is_given_up(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, Some(block("late.funda"))) else { return };
+    wait("the box", cx, |cx| v.read(cx).shows_model());
+    let began = std::time::Instant::now();
+    let Some(late) = cx.update(|_, cx| v.update(cx, |v, _| v.thumbnail())) else { return };
+    let drawn = began.elapsed();
+    let _ = late.read_within(Duration::ZERO);
+    assert!(began.elapsed() < drawn + Duration::from_millis(250), "a zero wait held on for {:?}", began.elapsed());
+}

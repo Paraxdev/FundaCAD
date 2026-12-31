@@ -5,6 +5,8 @@
 #[path = "thumbnail_tests.rs"]
 mod tests;
 
+use std::time::Duration;
+
 use glam::Vec3;
 use gpui::{size, DevicePixels, Size};
 
@@ -117,6 +119,19 @@ impl Viewport {
         let overlay = Overlay { look, edges: true, ..Default::default() };
         let px: Size<DevicePixels> = size(DevicePixels(WIDTH as i32), DevicePixels(HEIGHT as i32));
         Some(renderer.picture(&self.scene, &cam, &overlay, px))
+    }
+
+    /// The picture that goes into the file of the open document, as a JPEG. None when it would show something else than
+    /// what is saved, or when the GPU has not drawn it within `limit`.
+    pub fn picture_for_file(&mut self, limit: Duration) -> Option<Vec<u8>> {
+        if self.building() {
+            return None;
+        }
+        let picture = self.thumbnail()?;
+        if self.win.renderer.as_ref()?.uploading() {
+            return None;
+        }
+        crate::home::thumbs::encode(&picture.read_within(limit)?, WIDTH, HEIGHT).ok()
     }
 
     /// The view as shown, at `scale` device pixels per pixel, with edges and no hover: FundaCAD 1's

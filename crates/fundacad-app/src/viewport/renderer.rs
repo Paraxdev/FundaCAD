@@ -1626,10 +1626,11 @@ impl Renderer {
             },
             extent,
         );
-        self.queue.submit(Some(encoder.finish()));
+        let submission = self.queue.submit(Some(encoder.finish()));
         Picture {
             device: self.device.clone(),
             buffer,
+            submission,
             width: extent.width,
             height: extent.height,
             row,
@@ -3230,6 +3231,7 @@ pub struct Picture {
     pub height: u32,
     row: u32,
     bgra: bool,
+    submission: wgpu::SubmissionIndex,
     /// The same picture over white where this one is over black, for one with nothing behind it.
     white: Option<Box<Picture>>,
 }
@@ -3242,18 +3244,28 @@ impl Picture {
 
     /// Waits for the GPU and returns the picture as RGBA rows, None when the device failed.
     pub fn read(self) -> Option<Vec<u8>> {
+        self.read_by(None)
+    }
+
+    /// `read`, None too when the GPU has not drawn it within `limit`.
+    pub fn read_within(self, limit: std::time::Duration) -> Option<Vec<u8>> {
+        self.read_by(Some(std::time::Instant::now() + limit))
+    }
+
+    fn read_by(self, end: Option<std::time::Instant>) -> Option<Vec<u8>> {
         let slice = self.buffer.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        self.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
-        rx.recv().ok()?.ok()?;
+        let timeout = end.map(|t| t.saturating_duration_since(std::time::Instant::now()));
+        self.device.poll(wgpu::PollType::Wait { submission_index: Some(self.submission), timeout }).ok()?;
+        rx.try_recv().ok()?.ok()?;
         let rgba =
             super::thumbnail::unpad(&slice.get_mapped_range().ok()?, self.row, self.width, self.height, self.bgra);
         self.buffer.unmap();
         match self.white {
-            Some(white) => Some(super::thumbnail::see_through(&rgba, &white.read()?)),
+            Some(white) => Some(super::thumbnail::see_through(&rgba, &white.read_by(end)?)),
             None => Some(rgba),
         }
     }

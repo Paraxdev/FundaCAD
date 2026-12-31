@@ -11,7 +11,7 @@ rust-version.workspace = true
 serde = { version = "1", features = ["derive"] }
 # The app has always read documents with preserve_order on, so a document's keys
 # come back in the order they were written.
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 base64 = "0.22"
 blake2 = "0.10"
 getrandom = "0.2"
