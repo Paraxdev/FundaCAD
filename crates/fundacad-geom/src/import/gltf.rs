@@ -89,20 +89,47 @@ impl Doc<'_> {
         }
         let count = count as usize;
         let kind = acc.get("componentType").and_then(Value::as_u64).ok_or_else(bad)?;
-        let size = match kind {
-            5120 | 5121 => 1,
-            5122 | 5123 => 2,
-            5125 | 5126 => 4,
-            _ => return Err(bad()),
-        };
-        let Some(view_index) = acc.get("bufferView").and_then(Value::as_u64) else {
+        let mut rows = if acc.get("bufferView").is_some() {
+            self.rows(acc, kind, width, count)?
+        } else {
             // Zero filled, so no larger than the buffers could have held it.
             let held: usize = self.buffers.iter().map(|b| b.len()).sum();
-            if count.checked_mul(size * width).is_none_or(|n| n > held) {
+            if count.checked_mul(component_size(kind).ok_or_else(bad)? * width).is_none_or(|n| n > held) {
                 return Err(bad());
             }
-            return Ok(vec![0.0; count * width]);
+            vec![0.0; count * width]
         };
+        if let Some(sparse) = acc.get("sparse") {
+            let part = |key: &str| sparse.get(key).ok_or_else(bad);
+            let changed = sparse.get("count").and_then(Value::as_u64).filter(|n| *n <= count as u64);
+            let changed = changed.ok_or_else(bad)? as usize;
+            let at = part("indices")?;
+            let index_kind = at.get("componentType").and_then(Value::as_u64).ok_or_else(bad)?;
+            let at = self.rows(at, index_kind, 1, changed)?;
+            let values = self.rows(part("values")?, kind, width, changed)?;
+            for (i, v) in at.into_iter().zip(values.chunks_exact(width)) {
+                let i = i as usize * width;
+                rows.get_mut(i..i + width).ok_or_else(bad)?.copy_from_slice(v);
+            }
+        }
+        if acc.get("normalized").and_then(Value::as_bool) == Some(true) {
+            let whole = match kind {
+                5120 => 127.0,
+                5121 => 255.0,
+                5122 => 32767.0,
+                5123 => 65535.0,
+                _ => 1.0,
+            };
+            rows.iter_mut().for_each(|v| *v = (*v / whole).max(-1.0));
+        }
+        Ok(rows)
+    }
+
+    /// `count` rows of `width` components from the buffer view `source` names.
+    fn rows(&self, source: &Value, kind: u64, width: usize, count: usize) -> Result<Vec<f64>, String> {
+        let bad = || "couldn't read this glTF file, it may be corrupt or not a .glb".to_string();
+        let size = component_size(kind).ok_or_else(bad)?;
+        let view_index = source.get("bufferView").and_then(Value::as_u64).ok_or_else(bad)?;
         let view = self.arr("bufferViews").get(view_index as usize).ok_or_else(bad)?;
         let buffer = view.get("buffer").and_then(Value::as_u64).unwrap_or(0) as usize;
         let bin = self
@@ -118,7 +145,7 @@ impl Doc<'_> {
             return Err(bad());
         }
         let offset = |v: &Value| usize::try_from(v.get("byteOffset").and_then(Value::as_u64).unwrap_or(0));
-        let start = offset(view).ok().zip(offset(acc).ok()).and_then(|(a, b)| a.checked_add(b)).ok_or_else(bad)?;
+        let start = offset(view).ok().zip(offset(source).ok()).and_then(|(a, b)| a.checked_add(b)).ok_or_else(bad)?;
         if count > 0 {
             let end =
                 (count - 1).checked_mul(stride).and_then(|e| e.checked_add(start)).and_then(|e| e.checked_add(element));
@@ -143,6 +170,33 @@ impl Doc<'_> {
         }
         Ok(out)
     }
+}
+
+fn component_size(kind: u64) -> Option<usize> {
+    match kind {
+        5120 | 5121 => Some(1),
+        5122 | 5123 => Some(2),
+        5125 | 5126 => Some(4),
+        _ => None,
+    }
+}
+
+/// Refuses a file whose shape is packed in a way this reader does not know, looks and lights may be missing.
+fn check_extensions(json: &Value) -> Result<(), String> {
+    const LOOKS: [&str; 6] =
+        ["KHR_materials_", "KHR_texture_", "KHR_lights_", "KHR_animation_", "EXT_texture_", "MSFT_texture_"];
+    let required = json.get("extensionsRequired").and_then(Value::as_array);
+    for name in required.into_iter().flatten().filter_map(Value::as_str) {
+        if name.contains("draco") || name.contains("meshopt") {
+            return Err(format!(
+                "this glTF file is compressed ({name}), save it again without mesh compression to import it"
+            ));
+        }
+        if name != "KHR_mesh_quantization" && !LOOKS.iter().any(|l| name.starts_with(l)) {
+            return Err(format!("this glTF file needs '{name}', which the import can't read"));
+        }
+    }
+    Ok(())
 }
 
 /// A GLB's JSON chunk and its BIN chunk, which stands for buffer 0.
@@ -258,6 +312,7 @@ pub fn load_gltf(path: &Path) -> Result<(Value, Vec<Cow<'static, [u8]>>), String
 /// then metres scaled by `mm_per_unit` and Y up turned Z up.
 pub fn read_gltf(json: &Value, buffers: &[Cow<'_, [u8]>], mm_per_unit: f64) -> Result<(Vec<f64>, Vec<u32>), String> {
     let bad = || "couldn't read this glTF file, it may be corrupt or not a .glb".to_string();
+    check_extensions(json)?;
     let doc = Doc { json, buffers };
 
     let nodes = doc.arr("nodes");

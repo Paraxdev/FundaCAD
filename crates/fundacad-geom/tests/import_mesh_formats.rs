@@ -309,6 +309,84 @@ fn gltf_buffers_outside_the_file_folder_are_refused() {
     assert!(e.contains("nope.bin"), "{e}");
 }
 
+/// The cube's triangles over `points`, with the accessor fields `extra` adds for them.
+fn gltf_of(points: &[u8], extra: Value, node: Value, tail: &[u8]) -> Vec<u8> {
+    use base64::Engine as _;
+    let triangles: Vec<u8> = T.iter().flatten().flat_map(|k| (*k as u16).to_le_bytes()).collect();
+    let bytes = [points, &triangles, tail].concat();
+    let uri =
+        format!("data:application/octet-stream;base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes));
+    let mut doc = gltf_json(&uri);
+    doc["buffers"][0]["byteLength"] = json!(bytes.len());
+    let ends = [0, points.len(), points.len() + triangles.len(), bytes.len()];
+    doc["bufferViews"] =
+        ends.windows(2).map(|e| json!({"buffer": 0, "byteOffset": e[0], "byteLength": e[1] - e[0]})).collect();
+    for (key, v) in extra.as_object().unwrap() {
+        doc["accessors"][0][key] = v.clone();
+    }
+    for (key, v) in node.as_object().unwrap() {
+        doc["nodes"][0][key] = v.clone();
+    }
+    serde_json::to_vec(&doc).unwrap()
+}
+
+fn only_box(reply: Map<String, Value>) -> [f64; 6] {
+    let b = build(reply, "gltf");
+    assert_eq!(b.bodies.len(), 1);
+    kernel::bbox(&b.bodies[0].shape).unwrap()
+}
+
+#[test]
+fn whole_number_gltf_points_read_as_the_fractions_they_stand_for() {
+    let cube = |high: i16, low: i16| -> Vec<u8> {
+        V.iter().flat_map(|v| v.map(|c| if c > 0.0 { high } else { low })).flat_map(i16::to_le_bytes).collect()
+    };
+    let node = json!({"scale": [0.02, 0.02, 0.02], "translation": [0.1, 0.0, 0.0]});
+    let points = |normalized: bool| json!({"componentType": 5122, "normalized": normalized});
+    let bytes = gltf_of(&cube(i16::MAX, i16::MIN), points(true), node, &[]);
+    let got = only_box(import_as(&write("normalized.gltf", &bytes), "gltf").unwrap());
+    assert_near(got, [80.0, -20.0, -20.0, 120.0, 20.0, 20.0], 1e-3, "normalized");
+    let node = json!({"scale": [0.001, 0.001, 0.001]});
+    let bytes = gltf_of(&cube(20, 5), points(false), node, &[]);
+    let got = only_box(import_as(&write("whole.gltf", &bytes), "gltf").unwrap());
+    assert_near(got, [5.0, -20.0, 5.0, 20.0, -5.0, 20.0], 1e-3, "plain whole numbers");
+}
+
+#[test]
+fn a_sparse_gltf_accessor_moves_the_points_it_lists() {
+    let floats = |v: &[[f32; 3]]| -> Vec<u8> { v.iter().flatten().flat_map(|c| c.to_le_bytes()).collect() };
+    let y_up = |v: [f32; 3], high: f32| [v[0] / 1000.0, if v[2] > 0.0 { high } else { 0.0 }, -v[1] / 1000.0];
+    let raised = floats(&V[4..].iter().map(|v| y_up(*v, 0.03)).collect::<Vec<_>>());
+    let tail = [vec![4u8, 5, 6, 7], raised].concat();
+    let sparse = json!({"count": 4, "indices": {"bufferView": 2, "componentType": 5121},
+        "values": {"bufferView": 2, "byteOffset": 4}});
+    let bytes = gltf_of(&floats(&V.map(|v| y_up(v, 0.01))), json!({"sparse": sparse}), json!({}), &tail);
+    let got = only_box(import_as(&write("sparse.gltf", &bytes), "gltf").unwrap());
+    assert_near(got, [0.0, 0.0, 0.0, 10.0, 10.0, 30.0], 1e-3, "sparse");
+}
+
+#[test]
+fn a_gltf_packed_beyond_reading_says_so() {
+    let with = |name: &str| {
+        let mut doc: Value = serde_json::from_slice(&gltf_of(
+            &gltf_buffer()[..96],
+            json!({}),
+            json!({"translation": [0.03, 0.0, 0.0]}),
+            &[],
+        ))
+        .unwrap();
+        doc["extensionsRequired"] = json!([name]);
+        import_as(&write("required.gltf", &serde_json::to_vec(&doc).unwrap()), "gltf")
+    };
+    for name in ["KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_meshopt_compression", "ACME_rocks"] {
+        let e = with(name).unwrap_err();
+        assert!(e.contains(name), "{e}");
+    }
+    for name in ["KHR_mesh_quantization", "KHR_materials_unlit", "KHR_texture_transform"] {
+        assert_near(only_box(with(name).unwrap()), [30.0, 0.0, 0.0, 40.0, 10.0, 10.0], 1e-3, name);
+    }
+}
+
 fn arrays(name: &str) -> (Vec<f64>, Vec<u32>) {
     let raw = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/export/{name}.mesh"))).unwrap();
     let nv = u32::from_le_bytes(raw[0..4].try_into().unwrap()) as usize;
