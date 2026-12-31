@@ -327,7 +327,7 @@ pub fn option_patch(doc: &Map<String, Value>, id: &str, field: &str, value: &Val
     if ty == "patternPath" && field == "spread" && s == "distance" && f.get("spacing").is_none_or(Value::is_null) {
         patch.push(("spacing".into(), Some(json!(10))));
     }
-    if ty == "mechanism" && field == "drive" {
+    if ty == "mechanism" && field == "drive" && f.get("drive") != Some(value) {
         patch = options::mechanism_drive_patch(s);
     }
     if ty == "hole" {

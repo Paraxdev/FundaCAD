@@ -183,6 +183,15 @@ fn the_limits_of_a_drive_hold_its_value_alone() {
 }
 
 #[test]
+fn only_another_drive_lets_go_of_the_limits() {
+    let mut d = limited();
+    set_option(&mut d, "mech", "drive", &json!("pin1")).unwrap();
+    assert_eq!(feature(&d, "mech")["max"], json!(40));
+    set_option(&mut d, "mech", "drive", &json!("slide1")).unwrap();
+    assert!(feature(&d, "mech").get("max").is_none());
+}
+
+#[test]
 fn a_mechanism_keeps_a_drive_it_cannot_move_and_none_removes_it() {
     let mut d = mechanism("gone");
     let c = choice(&rows(&d, "mech", &[]), "drive").clone();
