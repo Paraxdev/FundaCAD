@@ -13,9 +13,10 @@ const NAME: &str = "[NAME]";
 /// Shorter names are found in every other word.
 const SHORTEST: usize = 3;
 /// What the app opens, writes and takes in.
-const EXTENSIONS: [&str; 30] = [
+const EXTENSIONS: [&str; 31] = [
     "funda", "fundacad", "step", "stp", "stl", "3mf", "obj", "iges", "igs", "brep", "dxf", "dwg", "svg", "pdf", "glb",
-    "gltf", "ply", "f3d", "scad", "gcode", "png", "jpg", "jpeg", "webp", "hdr", "exr", "csv", "zip", "ttf", "otf",
+    "gltf", "ply", "blend", "f3d", "scad", "gcode", "png", "jpg", "jpeg", "webp", "hdr", "exr", "csv", "zip", "ttf",
+    "otf",
 ];
 
 /// `text` without its absolute paths, its file names and any of `names`.

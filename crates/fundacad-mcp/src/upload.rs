@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 /// The set the app's file pickers offer, under the names the engine's importer switches on.
 pub const IMPORT_FORMATS: &[&str] = &[
     "step", "stl", "3mf", "obj", "brep", "glb", "gltf", "iges", "fcstd", "ply", "off", "amf", "vrml", "x3d", "xbf",
-    "3dm", "ifc", "dxf", "fbx", "3ds", "svg",
+    "3dm", "ifc", "dxf", "fbx", "3ds", "svg", "blend",
 ];
 
 /// Summed over every piece of one upload. A TRANSPORT limit: the engine keeps its own per-format cap,

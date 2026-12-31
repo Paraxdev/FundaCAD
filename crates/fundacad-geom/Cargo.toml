@@ -28,6 +28,8 @@ thiserror = "1"
 # deflate-flate2 selects no backend, flate2 is named for its default rust_backend
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 flate2 = "1"
+# .blend files are zstd packed. Pure Rust.
+ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 quick-xml = "0.37"
 # SVG import: the XML tree and the path, transform and length grammars, all f64.
 roxmltree = "0.21"

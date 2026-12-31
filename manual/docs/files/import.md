@@ -26,6 +26,7 @@ From Home, the file starts a new document named after it. If the document behind
 | STL, 3MF, OBJ, PLY, OFF, AMF | Mesh | An AMF file keeps each object's name and color. |
 | glTF (.glb, .gltf), VRML (.wrl, .wrz), X3D (.x3d, .x3dz) | Mesh | None of them say their unit, so FundaCAD asks. |
 | FBX (.fbx), 3DS (.3ds) | Mesh | One body per mesh or object. A 3DS file is read as millimeters. |
+| .blend | Mesh | One body per mesh object, with its name, material and pictures. Curves and text are left out. |
 | A mesh over 150,000 triangles | Solid or reference scan | FundaCAD checks dense STL and OBJ parts for flat faces. Reference scans are read only, up to about 10 million triangles. |
 | A strongly curved mesh of any size | Reference scan | Its History step says so. |
 | DXF (.dxf), SVG (.svg) | Sketch | One sketch per layer or top level group, in millimeters. |

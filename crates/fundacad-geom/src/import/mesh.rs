@@ -572,29 +572,39 @@ pub fn finish_objects(objs: Vec<MeshObject>) -> Result<super::Imported, String> 
         let shape = shapes.pop().unwrap_or_else(Shape::empty);
         return Ok(super::Imported { shape, fields });
     }
-    let nodes: Vec<serde_json::Value> = objs
+    let rows: Vec<_> = objs.iter().map(|o| (o.name.as_deref(), o.color)).collect();
+    list_parts(&mut fields, &rows, &shapes);
+    Ok(super::Imported { shape: kernel::compound(shapes.iter()), fields })
+}
+
+/// The `nodes` and `parts` of named objects, one body each.
+pub(super) fn list_parts(
+    fields: &mut serde_json::Map<String, serde_json::Value>,
+    rows: &[(Option<&str>, Option<[u8; 3]>)],
+    shapes: &[Shape],
+) {
+    let nodes: Vec<serde_json::Value> = rows
         .iter()
         .enumerate()
-        .map(|(i, o)| {
-            let name = o.name.as_deref().map(super::clean).filter(|n| !n.is_empty());
+        .map(|(i, (name, _))| {
+            let name = name.map(super::clean).filter(|n| !n.is_empty());
             serde_json::json!({"name": name.unwrap_or_else(|| format!("Object {}", i + 1)), "parent": null})
         })
         .collect();
-    let parts: Vec<serde_json::Value> = objs
+    let parts: Vec<serde_json::Value> = rows
         .iter()
-        .zip(&shapes)
+        .zip(shapes)
         .enumerate()
-        .map(|(i, (o, s))| {
+        .map(|(i, ((_, color), s))| {
             let mut part = serde_json::json!({"node": i, "faces": kernel::count(s, Kind::Face)});
-            if let Some(c) = o.color {
-                part["color"] = hex(c);
+            if let Some(c) = color {
+                part["color"] = serde_json::json!(super::hex(*c));
             }
             part
         })
         .collect();
     fields.insert("nodes".into(), serde_json::Value::Array(nodes));
     fields.insert("parts".into(), serde_json::Value::Array(parts));
-    Ok(super::Imported { shape: kernel::compound(shapes.iter()), fields })
 }
 
 /// Each object on its own, behind the density gates, in the order given.

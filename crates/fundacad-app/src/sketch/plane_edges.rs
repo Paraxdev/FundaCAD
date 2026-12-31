@@ -22,7 +22,8 @@ pub type EdgesKey = (Vec<usize>, [f64; 6], u64);
 
 static EDGE_REQUESTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-const MESH_FORMATS: [&str; 12] = ["stl", "3mf", "obj", "glb", "gltf", "ply", "off", "amf", "vrml", "x3d", "fbx", "3ds"];
+const MESH_FORMATS: [&str; 13] =
+    ["stl", "3mf", "obj", "glb", "gltf", "ply", "off", "amf", "vrml", "x3d", "fbx", "3ds", "blend"];
 
 /// A model edge in the sketch plane: its body, the point that re-finds it in the engine and its plane polyline.
 #[derive(Clone, Debug, PartialEq)]

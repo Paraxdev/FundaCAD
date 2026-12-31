@@ -10,9 +10,9 @@ pub const DOC_EXTS: [&str; 6] = [DOC_EXT, "fundacad", BINARY_DOC_EXT, "neocad", 
 /// Materials to add to a document's library.
 pub const MATERIAL_EXT: &str = "fmat";
 
-pub const IMPORT_EXTS: [&str; 27] = [
+pub const IMPORT_EXTS: [&str; 28] = [
     "stl", "3mf", "step", "stp", "stpz", "gz", "xbf", "iges", "igs", "brep", "fcstd", "3dm", "ifc", "dxf", "obj",
-    "ply", "off", "amf", "glb", "gltf", "wrl", "wrz", "x3d", "x3dz", "fbx", "3ds", "svg",
+    "ply", "off", "amf", "glb", "gltf", "wrl", "wrz", "x3d", "x3dz", "fbx", "3ds", "svg", "blend",
 ];
 
 pub fn is_document_ext(ext: &str) -> bool {
@@ -52,6 +52,7 @@ pub fn import_format(path: &str) -> &'static str {
         "x3d" | "x3dz" => "x3d",
         "fbx" => "fbx",
         "3ds" => "3ds",
+        "blend" => "blend",
         _ => "step",
     }
 }

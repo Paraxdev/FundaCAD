@@ -1,6 +1,7 @@
 //! The `import` op, with the STEP product tree walk over `opencascade::xcaf`.
 
 pub mod amf;
+mod blend;
 pub mod blobstore;
 pub mod canonical;
 pub mod dxf;
@@ -288,7 +289,7 @@ pub fn too_large_message(fmt: &str, size: u64) -> String {
         "obj" | "off" | "vrml" | "x3d" | "amf" => {
             " Export the model as binary STL, often several times smaller, or decimate the mesh first."
         }
-        "stl" | "3mf" | "glb" | "gltf" | "ply" | "fbx" | "3ds" => {
+        "stl" | "3mf" | "glb" | "gltf" | "ply" | "fbx" | "3ds" | "blend" => {
             " Decimate the mesh in the app that made it and export it again."
         }
         "step" | "stp" | "stpz" | "iges" | "igs" | "brep" | "xbf" | "fcstd" => {
@@ -421,7 +422,7 @@ pub fn import_geometry_in(
     }
     fundacad_engine::sysmem::refuse_if_memory_is_short(size, None)?;
     stage::report(stage::READ, -1, -1);
-    if !matches!(fmt.as_str(), "step" | "stp" | "stpz" | "vrml" | "x3d") && is_gzip(p) {
+    if !matches!(fmt.as_str(), "step" | "stp" | "stpz" | "vrml" | "x3d" | "blend") && is_gzip(p) {
         return Err(format!(
             "this {} file is gzip compressed, only STEP, VRML and X3D import compressed. Unpack it and import the file inside.",
             fmt.to_uppercase()
@@ -467,6 +468,7 @@ pub fn import_geometry_in(
             let (json, buffers) = gltf::load_gltf(p)?;
             mesh::read_gltf(&json, &buffers, mm_per_unit, p, store)?
         }
+        "blend" => blend::read_blend(p, store)?,
         "ply" | "off" => {
             let data = std::fs::read(p).map_err(|e| e.to_string())?;
             let obj =

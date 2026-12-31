@@ -183,8 +183,8 @@ fn bind_assembly(ctx: &mut Ctx, f: &Import, shape: &Shape, nodes: &[ImportNode],
             node_ref: Some(format!("{}/{node}", f.id)),
             face_colors: part.face_colors.as_ref().and_then(|c| serde_json::to_value(c).ok()),
             part_color: part.color.clone(),
-            intact: false,
-            scan: false,
+            intact: f.scan == Some(true),
+            scan: f.scan == Some(true),
         };
         ctx.new_body_with(child, Some(label), None, meta);
     }
@@ -202,6 +202,13 @@ pub fn handle(ctx: &mut Ctx, f: &Import) -> FResult {
     }
     let base = base_name(f).to_owned();
     let nodes = non_empty(&f.nodes);
+    if let (true, Some(nodes), Some(parts)) =
+        (f.scan == Some(true) && f.explode != Some(false), nodes, non_empty(&f.parts))
+    {
+        if bind_assembly(ctx, f, &shape, nodes, parts) {
+            return Ok(());
+        }
+    }
     if f.scan == Some(true) {
         let meta = ImportedMeta { intact: true, scan: true, ..Default::default() };
         ctx.new_body_with(shape, Some(base), None, meta);

@@ -16,7 +16,7 @@ fn a_text_mesh_past_the_cap_is_pointed_at_binary_stl() {
 
 #[test]
 fn a_binary_or_compressed_mesh_past_the_cap_is_told_to_decimate() {
-    for fmt in ["stl", "3mf", "glb", "gltf", "ply", "fbx", "3ds"] {
+    for fmt in ["stl", "3mf", "glb", "gltf", "ply", "fbx", "3ds", "blend"] {
         assert_eq!(
             too_large_message(fmt, MAX_IMPORT_FILE_BYTES + MIB),
             "file is 257 MiB, too large to import (limit 256 MiB). Decimate the mesh in the app that made it and \

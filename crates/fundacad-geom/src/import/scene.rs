@@ -30,6 +30,7 @@ const MAX_PICTURE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_MATERIALS: usize = 4096;
 const PICTURES_NOTE: &str = "It wears pictures by its own texture coordinates, so it came in as a reference mesh. You \
     can place, measure, color and render it, joins, cuts and fillets leave it as it is";
+const MIXED_NOTE: &str = "Some flat faces held more than one material, each took the one that covers most of it";
 
 /// Triangles in millimetres, Z up. A corner's coordinates and normal are looked up by the index of its position when
 /// they have no index list of their own.
@@ -250,16 +251,23 @@ impl<'a> Pictures<'a> {
     }
 
     pub fn note(&self) -> Option<String> {
-        let shown = self.lost.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
-        let rest = match self.lost.len() {
-            0 => return None,
-            n if n > 5 => format!(" and {} more", n - 5),
-            _ => String::new(),
-        };
-        Some(format!(
-            "These pictures did not come along, only PNG, JPEG and WebP files up to 32 MB inside the file or in its own \
-             folder do: {shown}{rest}"
-        ))
+        (!self.lost.is_empty()).then(|| {
+            format!(
+                "These pictures did not come along, only PNG, JPEG and WebP files up to 32 MB inside the file or in \
+                 its own folder do: {}",
+                few(&self.lost)
+            )
+        })
+    }
+}
+
+/// The first of a list of names and how many follow.
+pub fn few(names: &[String]) -> String {
+    let shown = names.iter().take(5).map(|n| super::clean(n)).collect::<Vec<_>>().join(", ");
+    if names.len() > 5 {
+        format!("{shown} and {} more", names.len() - 5)
+    } else {
+        shown
     }
 }
 
@@ -487,6 +495,99 @@ fn bits(v: f64) -> u32 {
     }
 }
 
+/// Whether a material that the triangles wear has a picture that lies by their coordinates.
+fn pictured<'a>(meshes: impl IntoIterator<Item = &'a Mesh>, materials: &[Material]) -> bool {
+    meshes.into_iter().filter(|m| !m.uv.is_empty()).any(|mesh| {
+        let used: HashSet<u32> = mesh.worn.iter().copied().collect();
+        used.iter().any(|&i| materials.get(i as usize).is_some_and(|m| !m.pictures.is_empty()))
+    })
+}
+
+fn settle(mesh: &mut Mesh, materials: &[Material]) -> Result<(), String> {
+    if !mesh.whole() {
+        return Err("a triangle references a vertex that does not exist".into());
+    }
+    for m in &mut mesh.worn {
+        if *m as usize >= materials.len() {
+            *m = BARE;
+        }
+    }
+    Ok(())
+}
+
+/// The named objects of a scene, each a body of its own.
+pub fn imported_objects(
+    mut objects: Vec<(String, Mesh)>,
+    mut materials: Vec<Material>,
+    notes: Vec<String>,
+) -> Result<Imported, String> {
+    if objects.len() < 2 {
+        let mesh = objects.pop().map(|o| o.1).unwrap_or_default();
+        return imported(Scene { mesh, materials, notes }, super::mesh::editable);
+    }
+    materials.truncate(MAX_MATERIALS);
+    for (_, m) in &mut objects {
+        settle(m, &materials)?;
+    }
+    let ntri: usize = objects.iter().map(|(_, m)| m.idx.len() / 3).sum();
+    super::scan::admit(ntri as u64)?;
+    super::stage::report(super::stage::BUILD, -1, -1);
+    let pictured = pictured(objects.iter().map(|o| &o.1), &materials);
+    let mut solids = None;
+    if !pictured && super::scan::route(ntri as u64) == super::scan::Route::Editable {
+        let soups: Vec<super::mesh::MeshObject> = objects
+            .iter()
+            .map(|(_, m)| super::mesh::MeshObject { pos: m.pos.clone(), idx: m.idx.clone(), ..Default::default() })
+            .collect();
+        solids = match super::mesh::object_shapes(&soups) {
+            Err(super::mesh::Unfit::Dense(_)) => None,
+            shapes => Some(shapes?),
+        };
+    }
+    let (mut out, worn) = match solids {
+        Some(shapes) => {
+            let whole = Imported { shape: kernel::compound(shapes.iter()), fields: Map::new() };
+            let mut out = super::outward(whole);
+            let bodies = kernel::children(&out.shape);
+            let (mut worn, mut any_mixed) = (Vec::new(), false);
+            for ((_, m), body) in objects.iter().zip(&bodies) {
+                let first = m.worn[0];
+                if m.worn.iter().all(|&w| w == first) {
+                    worn.push(vec![first; kernel::count(body, kernel::Kind::Face)]);
+                    continue;
+                }
+                let (mut faces, mixed) = m.vote(std::slice::from_ref(body));
+                worn.push(faces.pop().unwrap_or_default());
+                any_mixed |= mixed;
+            }
+            if any_mixed {
+                super::push_note(&mut out.fields, MIXED_NOTE.into());
+            }
+            (out, worn)
+        }
+        None => {
+            let made: Vec<(Shape, Vec<u32>)> = objects.iter().map(|(_, m)| m.grouped()).collect::<Result<_, _>>()?;
+            let (shapes, worn): (Vec<Shape>, Vec<Vec<u32>>) = made.into_iter().unzip();
+            let note = if pictured { PICTURES_NOTE } else { super::scan::REFERENCE_NOTE };
+            (super::scan::reference(kernel::compound(shapes.iter()), ntri, note), worn)
+        }
+    };
+    let rows: Vec<(Option<&str>, Option<[u8; 3]>)> = objects.iter().map(|(n, _)| (Some(n.as_str()), None)).collect();
+    let bodies = kernel::children(&out.shape);
+    super::mesh::list_parts(&mut out.fields, &rows, &bodies);
+    dressed(&mut out.fields, &materials, worn, notes);
+    Ok(out)
+}
+
+fn dressed(fields: &mut Map<String, Value>, materials: &[Material], worn: Vec<Vec<u32>>, notes: Vec<String>) {
+    if worn.iter().flatten().any(|&m| m != BARE) {
+        dress(fields, materials, worn);
+    }
+    for n in notes {
+        super::push_note(fields, n);
+    }
+}
+
 /// The scene as one import, `editable` making a solid of its triangles where they allow one.
 pub fn imported(
     scene: Scene,
@@ -496,18 +597,10 @@ pub fn imported(
     if mesh.idx.is_empty() {
         return Err("no geometry found in the mesh file".into());
     }
-    if !mesh.whole() {
-        return Err("a triangle references a vertex that does not exist".into());
-    }
     materials.truncate(MAX_MATERIALS);
-    for m in &mut mesh.worn {
-        if *m as usize >= materials.len() {
-            *m = BARE;
-        }
-    }
+    settle(&mut mesh, &materials)?;
     let used: HashSet<u32> = mesh.worn.iter().copied().collect();
-    let pictured = !mesh.uv.is_empty()
-        && materials.iter().enumerate().any(|(i, m)| !m.pictures.is_empty() && used.contains(&(i as u32)));
+    let pictured = pictured([&mesh], &materials);
     let solid = if pictured { None } else { editable(&mesh.pos, &mesh.idx)?.map(super::outward) };
     let (mut out, worn) = match solid {
         Some(solid) => {
@@ -521,10 +614,7 @@ pub fn imported(
             };
             let mut solid = solid;
             if mixed {
-                super::push_note(
-                    &mut solid.fields,
-                    "Some flat faces held more than one material, each took the one that covers most of it".into(),
-                );
+                super::push_note(&mut solid.fields, MIXED_NOTE.into());
             }
             (solid, worn)
         }
@@ -536,12 +626,7 @@ pub fn imported(
             (super::scan::reference(shape, ntri, note), vec![worn])
         }
     };
-    if used.iter().any(|&m| m != BARE) {
-        dress(&mut out.fields, &materials, worn);
-    }
-    for n in notes {
-        super::push_note(&mut out.fields, n);
-    }
+    dressed(&mut out.fields, &materials, worn, notes);
     Ok(out)
 }
 

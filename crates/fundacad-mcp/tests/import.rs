@@ -87,6 +87,7 @@ fn the_extension_decides_the_format() {
         (".dxf", "dxf"),
         (".FBX", "fbx"),
         (".3DS", "3ds"),
+        (".blend", "blend"),
         (".DXF", "dxf"),
         (".svg", "svg"),
         (".stpz", "step"),
