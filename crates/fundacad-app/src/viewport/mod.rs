@@ -502,6 +502,7 @@ pub struct Viewport {
     edge_len: edge_len::EdgeLen,
     ambient: ambient::Ambient,
     issues: Vec<FeatureIssue>,
+    reported: issues::Reported,
     lost: Vec<repick::Lost>,
     undo: UndoStack,
     message: Option<String>,
@@ -641,6 +642,7 @@ impl Viewport {
             edge_len: Default::default(),
             ambient: Default::default(),
             issues: Vec::new(),
+            reported: Default::default(),
             lost: Vec::new(),
             undo: UndoStack::default(),
             message: None,
@@ -1250,15 +1252,12 @@ impl Viewport {
                 Event::Mesh(mesh) => {
                     self.build_seen.built = self.build_seen.built.max(Some(mesh.revision));
                     self.build_settled(mesh.revision, mesh.computed_all);
-                    self.issues = issues::of_result(&mesh.result);
                     self.lost = repick::lost(&mesh.result);
-                    self.name_missing_plugins(cx);
-                    if let Some(id) = self.depth_pending(mesh.revision) {
-                        if let Some(i) = self.issues.iter().find(|i| i.feature_id == id && !i.warning) {
-                            self.depth_hush(mesh.revision, i.message.clone());
-                        }
-                        self.issues.retain(|i| i.feature_id != id);
+                    let quiet = self.depth_pending(mesh.revision);
+                    if let Some(why) = quiet.as_ref().and_then(|id| issues::error_of(&mesh.result, id)) {
+                        self.depth_hush(mesh.revision, why);
                     }
+                    self.issues_built(&mesh.result, quiet, cx);
                     latest = Some(mesh);
                 }
                 Event::Failed { message, feature_id, revision } => {
@@ -1274,9 +1273,9 @@ impl Viewport {
                     if feature_id.is_none() || feature_id != self.depth_pending(revision) {
                         log::warn!("{message}");
                         if let Some(id) = &feature_id {
-                            issues::failed(&mut self.issues, id, &message);
+                            self.issue_failed(id, &message);
                         }
-                        self.message = Some(refusal::plain(&message));
+                        self.show_failure(&message);
                     } else {
                         self.depth_hush(revision, message.clone());
                     }

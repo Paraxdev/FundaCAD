@@ -1,4 +1,4 @@
-use gpui::App;
+use gpui::{App, Context};
 use serde_json::{Map, Value};
 
 use super::refusal::plain;
@@ -34,6 +34,13 @@ pub fn of_result(result: &Map<String, Value>) -> Vec<FeatureIssue> {
     let mut out: Vec<FeatureIssue> = errors.chain(skipped).collect();
     out.extend(advisories(result, &out));
     out
+}
+
+/// The engine's message for the step `id` when a rebuild refused it.
+pub(super) fn error_of(result: &Map<String, Value>, id: &str) -> Option<String> {
+    let errors = result.get("featureErrors")?.as_array()?;
+    let own = errors.iter().find(|e| e["feature_id"] == id && e["code"] != "mesh-pass")?;
+    own["message"].as_str().map(str::to_owned)
 }
 
 /// One note per feature, none for a failed one: the first reason, then every other coded advisory on a line of its own.
@@ -96,8 +103,58 @@ pub fn name_missing(issues: &mut [FeatureIssue], type_of: impl Fn(&str) -> Optio
     }
 }
 
+/// What the engine said in its own words, so the issues can be worded again in another language.
+#[derive(Default)]
+pub(super) struct Reported {
+    result: Map<String, Value>,
+    /// Failures after that result, a step and the engine's message.
+    pub failed: Vec<(String, String)>,
+    /// The step whose missing depth is not an error yet.
+    quiet: Option<String>,
+    /// The engine's message behind the one in the view, and that one.
+    shown: Option<(String, String)>,
+}
+
 impl super::Viewport {
-    pub(super) fn name_missing_plugins(&mut self, cx: &App) {
+    /// Takes the issues of a rebuild, except of the step `quiet`.
+    pub(super) fn issues_built(&mut self, result: &Map<String, Value>, quiet: Option<String>, cx: &App) {
+        let kept = ["featureErrors", "skippedFeatures", "diagnostics"];
+        let result = kept.iter().filter_map(|k| Some((k.to_string(), result.get(*k)?.clone()))).collect();
+        self.reported = Reported { result, quiet, shown: self.reported.shown.take(), ..Default::default() };
+        self.word_issues(cx);
+    }
+
+    pub(super) fn issue_failed(&mut self, id: &str, message: &str) {
+        failed(&mut self.issues, id, message);
+        self.reported.failed.push((id.to_owned(), message.to_owned()));
+    }
+
+    /// Shows the engine's message over the view.
+    pub(super) fn show_failure(&mut self, message: &str) {
+        let worded = plain(message);
+        self.reported.shown = Some((message.to_owned(), worded.clone()));
+        self.message = Some(worded);
+    }
+
+    fn word_issues(&mut self, cx: &App) {
+        self.issues = of_result(&self.reported.result);
+        self.issues.retain(|i| Some(&i.feature_id) != self.reported.quiet.as_ref());
+        for (id, message) in &self.reported.failed {
+            failed(&mut self.issues, id, message);
+        }
+        self.name_missing_plugins(cx);
+    }
+
+    /// The language changed.
+    pub fn reword_issues(&mut self, cx: &mut Context<Self>) {
+        self.word_issues(cx);
+        if let Some((raw, _)) = self.reported.shown.take().filter(|(_, w)| self.message.as_ref() == Some(w)) {
+            self.show_failure(&raw);
+        }
+        cx.notify();
+    }
+
+    fn name_missing_plugins(&mut self, cx: &App) {
         let Some(session) = &self.session else { return };
         let type_of = |id: &str| crate::tools::feature(&session.doc, id)?.get("type")?.as_str().map(str::to_owned);
         name_missing(&mut self.issues, type_of, &crate::plugins::found(cx), cx);

@@ -294,9 +294,10 @@ impl Viewport {
         }
         let (Some(tool), Some(session)) = (self.tool.as_mut(), self.session.as_ref()) else { return };
         tool.let_go = true;
-        if let Some((_, message)) = tool.hushed.take().filter(|(revision, _)| *revision >= session.sent) {
-            super::issues::failed(&mut self.issues, &tool.feature, &message);
-            self.message = Some(message);
+        let hushed = tool.hushed.take().filter(|(revision, _)| *revision >= session.sent);
+        if let Some(((_, message), id)) = hushed.zip(Some(tool.feature.clone())) {
+            self.issue_failed(&id, &message);
+            self.show_failure(&message);
         }
         cx.notify();
     }

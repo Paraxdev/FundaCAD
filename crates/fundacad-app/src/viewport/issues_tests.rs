@@ -111,3 +111,33 @@ fn a_blend_that_runs_past_a_face_is_said_with_the_size_that_fits() {
          fits."
     );
 }
+
+#[gpui::test]
+fn notes_are_worded_again_when_the_language_changes(app: &mut gpui::TestAppContext) {
+    use gpui::AppContext as _;
+    let result = json!({
+        "skippedFeatures": [{"feature_id": "w1", "type": "futureWidget", "message": "unknown feature type"}],
+        "diagnostics": [{"feature_id": "tx", "code": "fontMissing", "reason": "the font \"Nope\" is not here"}],
+    });
+    let v = app.new(|_| crate::viewport::Viewport::new());
+    app.update(|cx| {
+        v.update(cx, |v, cx| {
+            v.issues_built(result.as_object().unwrap(), None, cx);
+            v.issue_failed("s1", "Shell: thickness must not be 0 (got 0)");
+            v.show_failure("Shell: thickness must not be 0 (got 0)");
+            let said = |v: &crate::viewport::Viewport| {
+                let mut all: Vec<String> = v.issues.iter().map(|i| i.message.clone()).collect();
+                all.extend(v.message.clone());
+                all
+            };
+            let english = said(v);
+            crate::i18n::speak("de");
+            v.reword_issues(cx);
+            let german = said(v);
+            assert_eq!(german.len(), 4);
+            assert!(german.iter().zip(&english).all(|(a, b)| a != b), "{german:?}");
+            assert_eq!(german[2], t("tool.refused.wallZero"));
+            assert_eq!(german[3], german[2]);
+        })
+    });
+}

@@ -155,6 +155,8 @@ pub fn forget_document(cx: &mut App) {
 
 impl Shell {
     pub fn new(viewport: Entity<Viewport>, doc: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.observe_global::<crate::i18n::Switched>(|this, cx| this.viewport.update(cx, |v, cx| v.reword_issues(cx)))
+            .detach();
         cx.observe_in(&viewport, window, |this, _, window, cx| {
             this.sync(window, cx);
             this.watch_build(cx);
