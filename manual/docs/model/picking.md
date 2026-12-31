@@ -44,7 +44,7 @@ Click empty space or press F6 until focus is on the view, then use these keys. T
 | Shift+`]`, Shift+`[` | Switch between Faces, Edges and Planes |
 | Enter | Select the lit row, or start a sketch on a lit plane |
 | Space | Add the lit row or take it out again |
-|| Esc | Put the light out and clear the selection ||
+| Esc | Put the light out and clear the selection |
 
 A tool that waits for a pick takes the lit row with Enter too. To fillet two edges:
 
