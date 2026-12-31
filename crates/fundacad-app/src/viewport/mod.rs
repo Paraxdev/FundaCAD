@@ -161,6 +161,7 @@ pub mod pictures;
 #[cfg(test)]
 #[path = "pipe_tool_tests.rs"]
 mod pipe_tool_tests;
+pub mod placement;
 pub mod placing;
 pub mod plugin_view;
 pub mod point_pick;

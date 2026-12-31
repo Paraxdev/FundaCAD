@@ -2965,6 +2965,8 @@
   "shader.op.inner": "Innenecken",
   "render.wear.title": "Abnutzung",
   "render.wear.width": "Breite",
+  "render.texture.byNodes": "Andere Nodes platzieren diese Textur. Drücken Sie Nodes, um das zu ändern.",
+  "render.texture.roll": "Rollen",
   "render.wear.breakup": "Aufbruch",
   "render.wear.under": "Darunter",
   "render.wear.dirt": "Schmutz in Ecken",

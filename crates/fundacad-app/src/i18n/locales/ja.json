@@ -2965,6 +2965,8 @@
   "shader.op.inner": "内側の角",
   "render.wear.title": "摩耗",
   "render.wear.width": "幅",
+  "render.texture.byNodes": "このテクスチャは別のノードで配置されています。変更するには「ノード」を押してください。",
+  "render.texture.roll": "ロール",
   "render.wear.breakup": "むら",
   "render.wear.under": "下地",
   "render.wear.dirt": "角の汚れ",

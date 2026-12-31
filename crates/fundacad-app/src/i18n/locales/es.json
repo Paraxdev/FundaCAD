@@ -2965,6 +2965,8 @@
   "shader.op.inner": "Esquinas interiores",
   "render.wear.title": "Desgaste",
   "render.wear.width": "Ancho",
+  "render.texture.byNodes": "Otros nodos colocan esta textura. Pulse Nodos para cambiarla.",
+  "render.texture.roll": "Alabeo",
   "render.wear.breakup": "Irregular",
   "render.wear.under": "Debajo",
   "render.wear.dirt": "Suciedad en esquinas",

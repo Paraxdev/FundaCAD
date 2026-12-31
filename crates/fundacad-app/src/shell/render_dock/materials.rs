@@ -24,6 +24,8 @@ mod mat_source;
 pub(super) mod mat_state;
 #[path = "mat_target.rs"]
 mod mat_target;
+#[path = "mat_texture.rs"]
+mod mat_texture;
 #[path = "mat_tiles.rs"]
 pub(super) mod mat_tiles;
 #[path = "mat_wear.rs"]

@@ -2965,6 +2965,8 @@
   "shader.op.inner": "Inner corners",
   "render.wear.title": "Wear",
   "render.wear.width": "Width",
+  "render.texture.byNodes": "Other nodes place this texture. Press Nodes to change it.",
+  "render.texture.roll": "Roll",
   "render.wear.breakup": "Break up",
   "render.wear.under": "Underneath",
   "render.wear.dirt": "Dirt in corners",

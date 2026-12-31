@@ -7,7 +7,7 @@ use gpui::*;
 use serde_json::Value;
 
 use super::material::{self, Colour, Field, Finish, TINT_DEPTH_RANGE};
-use super::{mat_library, mat_state, mat_wear, set_colour};
+use super::{mat_library, mat_state, mat_texture, mat_wear, set_colour};
 use crate::i18n::t as t_;
 use crate::motion::{self, Paint, Transition};
 use crate::shell::render_dock::custom_env::own_step;
@@ -260,6 +260,7 @@ impl Shell {
             .children(amount)
             .children(kind)
             .children(sections)
+            .children(mat_texture::section(t, &self.viewport, m, &e.graph, cx))
             .children(mat_wear::section(t, &self.viewport, m, cx))
             .children(shader_editor::not_drawn(&e.id, &e.graph, f, library).map(|line| hint(t, line).mt(px(S_2))))
     }

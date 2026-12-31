@@ -2965,6 +2965,8 @@
   "shader.op.inner": "Coins intérieurs",
   "render.wear.title": "Usure",
   "render.wear.width": "Largeur",
+  "render.texture.byNodes": "D’autres nœuds placent cette texture. Appuyez sur Nœuds pour la modifier.",
+  "render.texture.roll": "Roulis",
   "render.wear.breakup": "Irrégulier",
   "render.wear.under": "Dessous",
   "render.wear.dirt": "Saleté des coins",
