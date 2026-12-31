@@ -87,6 +87,11 @@ pub(super) fn face(kind: &str) -> (&'static str, &'static str, &'static [&'stati
     }
 }
 
+/// The icon of a constraint's .funda type.
+pub fn icon(kind: &str) -> &'static str {
+    face(kind).0
+}
+
 fn and(labels: Vec<String>) -> String {
     labels.join(&format!(" {} ", t("sketch.relations.and")))
 }

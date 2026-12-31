@@ -3641,7 +3641,7 @@
   "sketch.offset.typeDistance": "Desfasar: escriba una distancia, o Esc para cancelar",
   "sketch.offset.typeDistance.touch": "Desfasar: escriba una distancia",
   "sketch.offset.unlinked": "Copia desfasada creada, sin vínculo con el origen (este tipo de forma es rígido)",
-  "sketch.offsetSplineOpen": "Desfasar: un borde de spline no puede seguir esa distancia, el perfil quedaría abierto. Prueba con una menor",
+  "sketch.offsetSplineOpen": "Desfasar: un borde de spline no puede seguir esa distancia, el perfil quedaría abierto. Pruebe con una menor",
   "sketch.openEnds.needSketch": "Entre en un boceto para ver sus extremos sueltos",
   "sketch.openEnds.next": "Mostrar el siguiente extremo suelto",
   "sketch.openEnds.none": "Este boceto no tiene extremos sueltos",

@@ -3641,7 +3641,7 @@
   "sketch.offset.typeDistance": "Versetzen: Geben Sie einen Abstand ein, oder Esc zum Abbrechen",
   "sketch.offset.typeDistance.touch": "Versetzen: Geben Sie einen Abstand ein",
   "sketch.offset.unlinked": "Versetzte Kopie erstellt, nicht mit der Quelle verknüpft (dieser Formtyp ist starr)",
-  "sketch.offsetSplineOpen": "Versetzen: Eine Spline-Kante kann dieser Entfernung nicht folgen, das Profil bliebe offen. Versuche einen kleineren Wert",
+  "sketch.offsetSplineOpen": "Versetzen: Eine Spline-Kante kann dieser Entfernung nicht folgen, das Profil bliebe offen. Versuchen Sie einen kleineren Wert",
   "sketch.openEnds.needSketch": "Öffnen Sie eine Skizze, um ihre offenen Enden zu sehen",
   "sketch.openEnds.next": "Nächstes offenes Ende zeigen",
   "sketch.openEnds.none": "Diese Skizze hat keine offenen Enden",

@@ -903,7 +903,8 @@ impl Editor {
         (!self.exact || b == end.p).then_some(k)
     }
 
-    /// Moves the end of the line being drawn onto the parallel or perpendicular of a line near it. A real point or
+    /// Moves the end of the line being drawn onto the way out of the curve it starts on, else onto the parallel or
+    /// perpendicular of a line near it. A real point or
     /// curve under the pointer is kept, and only named when it lies on that direction already.
     fn follow_along(&mut self, raw: DVec2) {
         self.along = None;
@@ -923,7 +924,9 @@ impl Editor {
             };
             lines.into_iter().filter_map(|l| dims::span_of(std::slice::from_ref(e), &l).map(|(p, q)| (l, p, q)))
         });
-        let Some((along, end)) = infer_along::infer_along(a, raw, self.pick_tol, spans) else { return };
+        let on = self.goes_on().filter(|_| a.distance(raw) > self.pick_tol);
+        let on = on.and_then(|(dir, prev)| infer_along::infer_on(a, raw, dir, prev));
+        let Some((along, end)) = on.or_else(|| infer_along::infer_along(a, raw, self.pick_tol, spans)) else { return };
         if !along.holds(a, at.p) {
             let loose = match at.kind {
                 snap::Kind::Free => true,
@@ -954,7 +957,14 @@ impl Editor {
         };
         match &mut self.dims_in {
             Some(d) if d.pts == pts => d.track(self.tool, c),
-            _ => self.dims_in = dim_fields::DimFields::new(self.tool, &pts, c),
+            before => {
+                let width = before
+                    .as_ref()
+                    .filter(|d| self.tool == Tool::Rectangle3 && pts.len() == 2 && d.pts[..] == pts[..1])
+                    .and_then(|d| d.held(dim_fields::Name::Width));
+                *before =
+                    dim_fields::DimFields::new(self.tool, &pts, c).map(|d| dim_fields::DimFields { edge: width, ..d });
+            }
         }
         self.show_sides();
     }
@@ -1036,6 +1046,9 @@ impl Editor {
     pub fn preview(&self) -> Option<Value> {
         let a = self.clicks.first()?.p;
         if let Some(b) = self.dims_end() {
+            if let Some(pv) = self.draw_preview(a, b) {
+                return pv;
+            }
             return Some(match self.tool {
                 Tool::Line => json!({"type": "line", "x1": a.x, "y1": a.y, "x2": b.x, "y2": b.y}),
                 Tool::Rectangle => {
@@ -1047,8 +1060,6 @@ impl Editor {
                     json!({"type": "arc", "x1": a.x, "y1": a.y, "x2": e.x, "y2": e.y, "mx": b.x, "my": b.y})
                 }
                 Tool::Polygon => self.polygon_to(a, b),
-                Tool::Slot => self.slot_to(a, b),
-                Tool::Ellipse => self.ellipse_to(a, b),
                 _ => json!({"type": "circle", "x": a.x, "y": a.y, "radius": a.distance(b)}),
             });
         }
@@ -1166,7 +1177,7 @@ impl Editor {
                     self.push_soft(json!({"type": k, "line": id}));
                 }
                 if let Some(w) = along {
-                    self.push_soft(json!({"type": w.kind, "l1": id, "l2": w.line}));
+                    self.push_soft(w.constraint(&id));
                 }
                 let closes = self.closes_chain(b);
                 self.clicks = if closes {
@@ -1267,9 +1278,10 @@ impl Editor {
     }
 
     /// FC1 lockTypedDims: a size typed or Tab locked while drawing `id` from `from` stays on it as a dimension.
-    fn keep_typed(&mut self, id: &str, from: DVec2) {
+    pub(super) fn keep_typed(&mut self, id: &str, from: DVec2) {
         let Some(d) = self.dims_in.as_ref().filter(|d| d.pts.first() == Some(&from)) else { return };
-        let locked: Vec<_> = d.fields.iter().filter(|f| f.locked).map(|f| f.name).collect();
+        let edge = d.edge.map(|_| dim_fields::Name::Width);
+        let locked: Vec<_> = edge.into_iter().chain(d.fields.iter().filter(|f| f.locked).map(|f| f.name)).collect();
         let radius = d.held(dim_fields::Name::Radius);
         let Some(e) = self.entities.iter().find(|e| e["id"] == id).cloned() else { return };
         let size = |k: &str| e[k].as_f64().unwrap_or_default();

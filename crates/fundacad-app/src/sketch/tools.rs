@@ -647,26 +647,29 @@ impl Editor {
     }
 
     /// The offset copies of `id` with each one's source and flip, and whether the offset constraint can link them:
-    /// the whole chain under Chain Selection, falling back to the one curve for a lone curve or a junction.
-    pub(super) fn offset_copies(&self, id: &str, dist: f64) -> Option<(Vec<OffsetCopy>, bool)> {
+    /// the whole chain under Chain Selection, falling back to the one curve for a lone curve or a junction. Refused with
+    /// the key of what to say.
+    pub(super) fn offset_copies(&self, id: &str, dist: f64) -> Result<(Vec<OffsetCopy>, bool), &'static str> {
+        const COLLAPSE: &str = "sketch.offset.collapse";
         if dist.abs() < 1e-6 {
-            return None;
+            return Err(COLLAPSE);
         }
         if self.offset_chain {
             let (ids, shapes) = self.all_shapes();
-            let k = ids.iter().position(|i| i == id)?;
+            let k = ids.iter().position(|i| i == id).ok_or(COLLAPSE)?;
             if let Some(pieces) = modify::offset_chain(&shapes, k, dist) {
                 let linked = pieces.iter().all(|p| p.shape["type"] != "spline");
-                return Some((pieces.into_iter().map(|p| (ids[p.src].clone(), p.shape, p.flip)).collect(), linked));
+                return Ok((pieces.into_iter().map(|p| (ids[p.src].clone(), p.shape, p.flip)).collect(), linked));
             }
             // Never replace a failed spline chain with just the picked edge.
             let members = modify::chain_members(&shapes, k);
             if members.len() > 1 && members.iter().any(|&i| shapes[i]["type"] == "spline") {
-                return None;
+                return Err("sketch.offsetSplineOpen");
             }
         }
-        let (copy, linked) = modify::offset(&self.offset_shape(id)?, dist)?;
-        Some((vec![(id.to_string(), copy, false)], linked))
+        let one = self.offset_shape(id).and_then(|s| modify::offset(&s, dist));
+        let (copy, linked) = one.ok_or(COLLAPSE)?;
+        Ok((vec![(id.to_string(), copy, false)], linked))
     }
 
     /// The curves an offset of `id` takes, the chain through it under Chain Selection.
@@ -708,10 +711,13 @@ impl Editor {
             return None;
         }
         let dist = o.side * o.mag;
-        let Some((copies, linked)) = self.offset_copies(&o.id, dist) else {
-            self.notice = Some(t("sketch.offset.collapse"));
-            self.cancel_modify();
-            return None;
+        let (copies, linked) = match self.offset_copies(&o.id, dist) {
+            Ok(made) => made,
+            Err(why) => {
+                self.notice = Some(t(why));
+                self.cancel_modify();
+                return None;
+            }
         };
         // The projected sources stay with their copies, the offset pairs name them, the rest go with the gesture.
         if let Some(o) = self.offset.as_mut() {
@@ -990,7 +996,7 @@ impl Editor {
         if let Some(o) = &self.offset {
             return self
                 .offset_copies(&o.id, o.side * o.mag)
-                .map_or_else(Vec::new, |(c, _)| c.into_iter().map(|c| (o.id.clone(), c.1)).collect());
+                .map_or_else(|_| Vec::new(), |(c, _)| c.into_iter().map(|c| (o.id.clone(), c.1)).collect());
         }
         if let Some(m) = &self.mirror {
             let Some((line_id, a, b)) = &m.line else { return Vec::new() };

@@ -74,6 +74,7 @@ fn sizes(e: &Editor, unit: Unit, mark: char) -> Option<Heads> {
     Some(Heads {
         id: match (e.tool, e.clicks.len()) {
             (super::Tool::Slot, 2) => "sketch:size:slot-width".into(),
+            (super::Tool::Rectangle3, 2) => "sketch:size:rectangle-height".into(),
             (super::Tool::Ellipse, 2) => "sketch:size:ellipse-second".into(),
             _ => format!("sketch:size:{}", e.tool.action().unwrap_or("select")),
         },

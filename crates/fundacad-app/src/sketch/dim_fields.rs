@@ -60,8 +60,10 @@ pub fn names(tool: Tool, pts: &[DVec2]) -> &'static [Name] {
     match (tool, pts.len()) {
         (_, 0) => &[],
         (Tool::Line, _) => &[Name::Length, Name::Angle],
-        (Tool::Rectangle, _) => &[Name::Width, Name::Height],
-        (Tool::Circle, _) => &[Name::Diameter],
+        (Tool::Rectangle | Tool::CenterRectangle, _) => &[Name::Width, Name::Height],
+        (Tool::Rectangle3, 1) => &[Name::Width, Name::Angle],
+        (Tool::Rectangle3, _) => &[Name::Height],
+        (Tool::Circle | Tool::Circle2, _) => &[Name::Diameter],
         (Tool::Arc, 2) => &[Name::Radius],
         (Tool::Polygon, _) => &[Name::Radius, Name::Sides],
         (Tool::Slot, 1) => &[Name::Length, Name::Width],
@@ -89,7 +91,11 @@ pub fn live(tool: Tool, pts: &[DVec2], cursor: DVec2) -> Vec<f64> {
     match (tool, pts) {
         (Tool::Line, _) => vec![d.length(), d.y.atan2(d.x).to_degrees()],
         (Tool::Rectangle, _) => vec![d.x.abs(), d.y.abs()],
+        (Tool::CenterRectangle, _) => vec![2. * d.x.abs(), 2. * d.y.abs()],
+        (Tool::Rectangle3, [a, b]) => vec![d.dot((b - a).normalize_or(DVec2::X).perp()).abs()],
+        (Tool::Rectangle3, _) => vec![d.length(), d.y.atan2(d.x).to_degrees()],
         (Tool::Circle, _) => vec![2. * d.length()],
+        (Tool::Circle2, _) => vec![d.length()],
         (Tool::Polygon, _) => vec![d.length(), 0.],
         (Tool::Slot, [a, b]) => vec![2. * super::draw::slot_half(*a, *b, cursor)],
         (Tool::Slot, _) => vec![d.length(), f64::NAN],
@@ -123,6 +129,12 @@ fn aimed(a: DVec2, cursor: DVec2, length: Option<f64>, angle: Option<f64>) -> DV
     a + DVec2::new(ang.cos(), ang.sin()) * length.unwrap_or(d.length())
 }
 
+/// `far` mm from `a` square to the edge `a` to `b`, on the side `d` points to.
+fn beside(a: DVec2, b: DVec2, d: DVec2, far: f64) -> DVec2 {
+    let side = (b - a).normalize_or(DVec2::X).perp();
+    a + side * far * if d.dot(side) < 0. { -1. } else { 1. }
+}
+
 /// The point that ends the shape from the placed `pts`, each field `held` taken over what the cursor says.
 pub fn end(tool: Tool, pts: &[DVec2], cursor: DVec2, held: impl Fn(Name) -> Option<f64>) -> DVec2 {
     let Some(&a) = pts.first() else { return cursor };
@@ -130,27 +142,28 @@ pub fn end(tool: Tool, pts: &[DVec2], cursor: DVec2, held: impl Fn(Name) -> Opti
     let dir = if d.length_squared() < 1e-16 { DVec2::X } else { d.normalize() };
     match tool {
         Tool::Line => aimed(a, cursor, held(Name::Length), held(Name::Angle)),
-        Tool::Rectangle => {
-            let sign = |v: f64| if v < 0. { -1. } else { 1. };
+        Tool::Rectangle | Tool::CenterRectangle => {
+            let part = if tool == Tool::Rectangle { 1. } else { 0.5 };
+            let sign = |v: f64| if v < 0. { -part } else { part };
             let x = held(Name::Width).map_or(cursor.x, |w| a.x + sign(d.x) * w);
             let y = held(Name::Height).map_or(cursor.y, |h| a.y + sign(d.y) * h);
             DVec2::new(x, y)
         }
+        Tool::Rectangle3 => match (pts, held(Name::Height)) {
+            (&[a, b], Some(h)) => beside(a, b, d, h),
+            (&[_, _], None) => cursor,
+            _ => aimed(a, cursor, held(Name::Width), held(Name::Angle)),
+        },
+        Tool::Circle2 => held(Name::Diameter).map_or(cursor, |dia| a + dir * dia),
         Tool::Circle => held(Name::Diameter).map_or(cursor, |dia| a + dir * dia / 2.),
         Tool::Polygon => held(Name::Radius).map_or(cursor, |r| a + dir * r),
         Tool::Slot => match (pts, held(Name::Length), held(Name::Width)) {
             (&[_], Some(len), _) => a + dir * len,
-            (&[a, b], _, Some(w)) => {
-                let side = (b - a).normalize_or(DVec2::X).perp();
-                a + side * w / 2. * if d.dot(side) < 0. { -1. } else { 1. }
-            }
+            (&[a, b], _, Some(w)) => beside(a, b, d, w / 2.),
             _ => cursor,
         },
         Tool::Ellipse => match (pts, held(Name::SecondRadius)) {
-            (&[a, b], Some(r)) => {
-                let side = (b - a).normalize_or(DVec2::X).perp();
-                a + side * r * if d.dot(side) < 0. { -1. } else { 1. }
-            }
+            (&[a, b], Some(r)) => beside(a, b, d, r),
             (&[_, _], None) => cursor,
             _ => aimed(a, cursor, held(Name::FirstRadius), held(Name::Angle)),
         },
@@ -178,6 +191,8 @@ pub struct DimField {
 pub struct DimFields {
     /// The points placed so far, other ones start the fields afresh.
     pub pts: Vec<DVec2>,
+    /// The width a 3 point rectangle's first edge was locked at.
+    pub edge: Option<f64>,
     /// The least a typed length may be, half the chord for an arc radius.
     pub floor: f64,
     pub fields: Vec<DimField>,
@@ -207,7 +222,7 @@ impl DimFields {
             .zip(live(tool, pts, cursor))
             .map(|(&name, live)| DimField { name, live, text: None, locked: false, value: None })
             .collect();
-        Some(Self { pts: pts.to_vec(), floor: radius_floor(tool, pts), fields, focus: 0, problem: None })
+        Some(Self { pts: pts.to_vec(), edge: None, floor: radius_floor(tool, pts), fields, focus: 0, problem: None })
     }
 
     pub fn track(&mut self, tool: Tool, cursor: DVec2) {

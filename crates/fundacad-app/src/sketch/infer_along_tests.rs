@@ -66,6 +66,37 @@ fn a_line_drawn_along_a_slanted_one_keeps_to_it() {
 }
 
 #[test]
+fn a_line_that_goes_on_from_an_arc_or_a_line_is_tied_to_it_before_any_other_line() {
+    // A quarter turn about (5, 20), it ends at (13, 14) and runs on toward (3, 4).
+    let arc = json!({"id": "a1", "type": "arc", "x1": -3.0, "y1": 14.0, "x2": 13.0, "y2": 14.0, "mx": 5.0, "my": 10.0});
+    let beside = json!({"id": "l1", "type": "line", "x1": 20.0, "y1": 14.0, "x2": 44.0, "y2": 46.5});
+    let mut e = editor(json!([arc, beside]));
+    let from = p(13.0, 14.0);
+    e.click(from, 10.0);
+    let on = p(0.6, 0.8);
+    let to = from + on * 30.0 + on.perp() * 0.9;
+    e.hover(to, 10.0);
+    let (along, _, end) = e.along_hint().expect("runs on from the arc");
+    assert_eq!((along.kind, along.line.as_str(), along.path.len() > 2), ("tangent2", "a1", true));
+    assert!(end.distance(from + on * 30.0) < 1e-3, "{end}");
+    e.click(to, 10.0).unwrap();
+    let tie = e.constraints.last().unwrap().clone();
+    assert_eq!((&tie["type"], &tie["b"], &tie["soft"]), (&json!("tangent2"), &json!("a1"), &json!(true)));
+    assert!(e.solved.conflicts.is_empty() && e.solved.ok, "{:?}", e.solved.conflicts);
+
+    // On again from the end of that line, and back along it, which goes on from nothing.
+    let end = p(e.entities[2]["x2"].as_f64().unwrap(), e.entities[2]["y2"].as_f64().unwrap());
+    e.hover(end - on * 12.0 + on.perp() * 0.2, 10.0);
+    assert_ne!(e.along_hint().map(|(w, ..)| w.kind), Some("collinear"));
+    e.click(end + on * 15.0 - on.perp() * 0.4, 10.0).unwrap();
+    let tie = e.constraints.last().unwrap();
+    assert_eq!(
+        (&tie["type"], &tie["l1"], &tie["l2"]),
+        (&json!("collinear"), &e.entities[3]["id"], &e.entities[2]["id"])
+    );
+}
+
+#[test]
 fn horizontal_wins_and_ctrl_or_a_real_point_keeps_the_end() {
     let slight = json!([
         {"id": "l1", "type": "line", "x1": 7.0, "y1": 30.0, "x2": 47.0, "y2": 32.0},

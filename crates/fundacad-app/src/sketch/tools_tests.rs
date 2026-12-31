@@ -911,7 +911,7 @@ fn a_collapsed_spline_chain_does_not_fall_back_to_the_picked_line() {
         {"id":"s1","type":"spline","points":[{"x":13,"y":7},{"x":13,"y":12},{"x":13,"y":17}]},
         {"id":"l2","type":"line","x1":13,"y1":17,"x2":3,"y2":17}
     ]));
-    assert!(e.offset_copies("l1", 6.).is_none());
+    assert_eq!(e.offset_copies("l1", 6.), Err("sketch.offsetSplineOpen"));
     e.toggle_offset_chain();
     assert_eq!(e.offset_copies("l1", 6.).unwrap().0.len(), 1);
 }

@@ -177,12 +177,17 @@ impl Editor {
         if !self.tangent_arc || self.tool != Tool::Arc {
             return None;
         }
+        self.goes_on().map(|(dir, prev)| (dir, prev.id().into()))
+    }
+
+    /// The way out of the line or arc whose end the first click took, and that curve.
+    pub(super) fn goes_on(&self) -> Option<(DVec2, &Entity)> {
         let Some(Ref::Point { entity, at }) = &self.clicks.first()?.r else { return None };
         if *at > 1 {
             return None;
         }
         let prev = self.solved.entities.iter().find(|e| e.id() == entity)?;
-        Some((-leave_direction(prev, *at)?, entity.clone()))
+        Some((-leave_direction(prev, *at)?, prev))
     }
 
     /// A again while the Arc tool is armed.
@@ -300,6 +305,7 @@ impl Editor {
                 self.clicks.clear();
                 let e = json!({"type": "rectangle", "x": r3(c.x), "y": r3(c.y), "width": r3(s.x), "height": r3(s.y)});
                 let id = self.add_entity("rect", e);
+                self.keep_typed(&id, c);
                 self.finish(&id)
             }
             Tool::Rectangle3 | Tool::Circle3 | Tool::Slot
@@ -324,6 +330,7 @@ impl Editor {
                     e["angle"] = json!(r3(ang));
                 }
                 let id = self.add_entity("rect", e);
+                self.keep_typed(&id, a);
                 self.finish(&id)
             }
             Tool::Circle2 => {
@@ -333,7 +340,7 @@ impl Editor {
                     return Some(None);
                 }
                 self.clicks.clear();
-                self.add_circle(circle2(a, p))
+                self.add_circle(circle2(a, p), a)
             }
             Tool::Circle3 => {
                 let (a, b) = (self.clicks[0].p, self.clicks[1].p);
@@ -342,7 +349,7 @@ impl Editor {
                     return Some(None);
                 };
                 self.clicks.clear();
-                self.add_circle(c)
+                self.add_circle(c, a)
             }
             Tool::Slot => {
                 let (a, b) = (self.clicks[0].p, self.clicks.get(1).map_or(p, |c| c.p));
@@ -376,11 +383,12 @@ impl Editor {
         e
     }
 
-    fn add_circle(&mut self, (c, r): (DVec2, f64)) -> Option<String> {
+    fn add_circle(&mut self, (c, r): (DVec2, f64), from: DVec2) -> Option<String> {
         if r < SMALLEST {
             return None;
         }
         let id = self.add_entity("circle", json!({"type": "circle", "x": r3(c.x), "y": r3(c.y), "radius": r3(r)}));
+        self.keep_typed(&id, from);
         self.finish(&id)
     }
 
