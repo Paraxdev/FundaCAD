@@ -2269,6 +2269,9 @@ impl Render for Viewport {
                     {
                         return;
                     }
+                    let mods = select::mods(&e.modifiers);
+                    let double =
+                        canvas_open::pair_opens(first, e.position, e.click_count, mods) && this.canvas_open_free();
                     if !this.arrow_press(e.position, cx)
                         && !this.rim_press(e.position, cx)
                         && !this.light_press(e.position, cx)
@@ -2278,14 +2281,12 @@ impl Render for Viewport {
                         && !this.joint_press(e.position, cx)
                         && !this.radial_press(e.position, cx)
                         && !this.gizmo_press(e.position, &e.modifiers, cx)
-                        && !this.area_knob_press(e, cx)
+                        && (double || !this.area_knob_press(e, cx))
                         && !this.ref_drag_press(e.position, e.modifiers.shift)
                     {
                         this.hole_press(e.position);
-                        let mods = select::mods(&e.modifiers);
                         this.picking.pressed = Some((e.position, mods));
-                        this.picking.double =
-                            canvas_open::pair_opens(first, e.position, e.click_count, mods) && this.canvas_open_free();
+                        this.picking.double = double;
                         if this.light.take().is_some() {
                             cx.notify();
                         }
