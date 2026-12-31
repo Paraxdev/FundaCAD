@@ -8,7 +8,7 @@ use std::cell::Cell;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::layout::{left_clear, right_clear};
+use super::layout::{left_clear, right_clear, right_rail};
 use super::value_popup::room;
 use crate::theme::{line_normal, Theme, FLOAT_GAP, MONO_FONT, R_PILL, S_0, S_2, S_3, S_4, S_5};
 use crate::ui::{chip, frost, text};
@@ -93,7 +93,13 @@ pub fn readouts(t: &Theme, r: Readouts, window: &Window) -> Div {
         .absolute()
         .inset_0()
         .child(div().absolute().left(px(left)).right(px(right)).bottom(px(S_4)).flex().justify_center().child(render))
-        .child(div().absolute().right(px(S_4)).bottom(px(S_4 + REBUILD_LIFT)).child(pill(t, dim, r.rebuild)))
+        .child(
+            div()
+                .absolute()
+                .right(px(S_4 + right_rail()))
+                .bottom(px(S_4 + REBUILD_LIFT))
+                .child(pill(t, dim, r.rebuild)),
+        )
         .when_some(r.selection, |d, s| {
             d.child(div().absolute().left(px(middle + SEL_OFFSET)).bottom(px(S_4)).child(pill(t, t.text.into(), s)))
         })
