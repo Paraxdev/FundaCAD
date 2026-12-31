@@ -558,6 +558,7 @@ fn full_screen(
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
+    super::turns::next();
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(&pipeline_layout),
@@ -617,6 +618,7 @@ impl BounceGpu {
             bind_group_layouts: &[Some(shared.main), Some(shared.body), Some(shared.studio)],
             immediate_size: 0,
         });
+        super::turns::next();
         let capture = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("realtime probe capture"),
             layout: Some(&capture_layout),

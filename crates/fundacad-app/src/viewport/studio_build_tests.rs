@@ -31,11 +31,16 @@ fn now<F: std::future::Future>(f: F) -> F::Output {
 }
 
 pub(super) fn renderer() -> Renderer {
+    renderer_of(wgpu::Backends::VULKAN | wgpu::Backends::METAL)
+}
+
+fn renderer_of(backends: wgpu::Backends) -> Renderer {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-    desc.backends = wgpu::Backends::VULKAN | wgpu::Backends::METAL;
+    desc.backends = backends;
     let instance = wgpu::Instance::new(desc);
     let adapter = now(instance.request_adapter(&Default::default())).expect("an adapter");
-    let (device, queue) = now(adapter.request_device(&Default::default())).expect("a device");
+    let limits = wgpu::DeviceDescriptor { required_limits: adapter.limits(), ..Default::default() };
+    let (device, queue) = now(adapter.request_device(&limits)).expect("a device");
     let float = super::shadow::float_targets(&adapter);
     let mut r = Renderer::on((Arc::new(device), Arc::new(queue)), float, wgpu::TextureFormat::Bgra8Unorm, 0, 0);
     r.set_background([0xb0, 0xb4, 0xba]);
@@ -156,6 +161,20 @@ fn a_picture_waits_for_the_studio_built_aside() {
     r.build_aside(|| false);
     let (mean, most) = apart(&pictured(&mut r, &v, &real), &want);
     assert!(mean < 0.05 && most < 6, "{mean} {most}");
+}
+
+#[test]
+#[cfg(windows)]
+#[ignore = "needs a GPU"]
+fn opengl_on_windows_stays_with_the_plain_look() {
+    let v = view(&[body("a", Vec3::ZERO, Vec3::new(30.0, 20.0, 15.0))]);
+    let mut r = renderer_of(wgpu::Backends::GL);
+    let want = pictured(&mut r, &v, &overlay(&[0x2f66d0], false));
+    r.build_aside(|| false);
+    let began = Instant::now();
+    let got = pictured(&mut r, &v, &overlay(&[0x2f66d0], true));
+    assert_eq!(apart(&got, &want), (0.0, 0));
+    assert!(!r.studio_built() && began.elapsed() < Duration::from_secs(1), "nothing was compiled");
 }
 
 #[test]

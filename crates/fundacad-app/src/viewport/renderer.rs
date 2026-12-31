@@ -277,6 +277,12 @@ pub(crate) fn draw_list(
 /// How long the studio's pipelines wait for the tracer to have its device.
 const HOLD_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// Whether the plain look is all there is on `device`. Note: OpenGL drivers on Windows take up to 40 s for a single
+/// studio pipeline on each start, and the window stands still meanwhile.
+pub fn studio_off(device: &wgpu::Device) -> bool {
+    cfg!(windows) && device.adapter_info().backend == wgpu::Backend::Gl
+}
+
 /// Turns the solid bodies round. The studio's test lets an equal depth through, so of two faces in one place the body
 /// drawn last shows, which stays the one that comes first in the order.
 fn last_wins(list: &mut [(usize, Draw)]) {
@@ -1083,9 +1089,11 @@ pub struct Renderer {
     bounce_epoch: u64,
     bounce_settle: super::bounce::Settle,
     taa: super::taa::State,
-    building: Option<std::sync::mpsc::Receiver<(super::shadow::StudioGpu, super::taa::State)>>,
+    building:
+        Option<(std::sync::mpsc::Receiver<(super::shadow::StudioGpu, super::taa::State)>, Option<super::turns::Turns>)>,
     /// The frame drawn last is a stand-in until the studio is built.
     waiting: bool,
+    studio_off: bool,
 }
 
 /// The bindings of one body, group 1 of the plain and the studio pipelines.
@@ -1133,6 +1141,7 @@ impl Renderer {
         context_generation: u64,
         texture_index: u32,
     ) -> Self {
+        let studio_off = studio_off(&device);
         let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("viewport uniforms"),
             size: std::mem::size_of::<Uniforms>() as u64,
@@ -1225,41 +1234,54 @@ impl Renderer {
             taa: Default::default(),
             building: None,
             waiting: false,
+            studio_off,
         }
     }
 
     /// Builds the studio's pipelines on a thread of their own, which takes many seconds the first time a driver sees
     /// them, once `hold` says no more. A frame that needs them before draws the plain look.
     pub fn build_aside(&mut self, hold: impl Fn() -> bool + Send + 'static) {
-        if self.studio.is_some() || self.building.is_some() {
+        if self.studio_off || self.studio.is_some() || self.building.is_some() {
             return;
         }
         let (device, queue) = (self.device.clone(), self.queue.clone());
         let (layout, body) = (self.layout.clone(), self.body_layout.clone());
         let targets = self.studio_targets();
         let (tx, rx) = std::sync::mpsc::channel();
+        let (turns, gate) = (self.device.adapter_info().backend == wgpu::Backend::Gl).then(super::turns::pair).unzip();
         let made = std::thread::Builder::new().name("studio pipelines".into()).spawn(move || {
             let asked = std::time::Instant::now();
             while hold() && asked.elapsed() < HOLD_LIMIT {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
             let began = std::time::Instant::now();
-            let mut taa = super::taa::State::default();
-            if targets.float {
-                taa.ready(&device);
-            }
-            let studio = super::shadow::StudioGpu::new(&device, &queue, &layout, &body, targets);
+            let built = super::turns::build(gate, || {
+                let mut taa = super::taa::State::default();
+                if targets.float {
+                    taa.ready(&device);
+                }
+                (super::shadow::StudioGpu::new(&device, &queue, &layout, &body, targets), taa)
+            });
             log::info!("realtime pipelines built in {:.0} ms", began.elapsed().as_secs_f64() * 1e3);
-            let _ = tx.send((studio, taa));
+            let _ = tx.send(built);
         });
-        self.building = made.is_ok().then_some(rx);
+        self.building = made.is_ok().then_some((rx, turns));
     }
 
     /// Takes over what `build_aside` made, false while it still builds. A picture waits for it.
     pub fn studio_built(&mut self) -> bool {
         use std::sync::mpsc::TryRecvError;
-        let Some(rx) = &self.building else { return true };
-        let made = if self.still { rx.recv().map_err(|_| TryRecvError::Disconnected) } else { rx.try_recv() };
+        let still = self.still;
+        let Some((rx, turns)) = &mut self.building else { return !self.studio_off };
+        if let Some(turns) = turns {
+            while turns.give(still) {
+                if !still {
+                    return false;
+                }
+            }
+        }
+        let made =
+            if still || turns.is_some() { rx.recv().map_err(|_| TryRecvError::Disconnected) } else { rx.try_recv() };
         match made {
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => {}
@@ -1693,12 +1715,12 @@ impl Renderer {
         selected: &[Selected],
         size: Size<DevicePixels>,
     ) -> u32 {
-        let waiting = overlay.look.studio.is_some() && !self.studio_built();
+        let unlit = overlay.look.studio.is_some() && !self.studio_built();
         // A picture made in between leaves the live view waiting.
         if !self.still {
-            self.waiting = waiting;
+            self.waiting = unlit && !self.studio_off;
         }
-        let plain = waiting.then(|| Overlay { look: look::Look { studio: None, ..overlay.look }, ..overlay.clone() });
+        let plain = unlit.then(|| Overlay { look: look::Look { studio: None, ..overlay.look }, ..overlay.clone() });
         let overlay = plain.as_ref().unwrap_or(overlay);
         self.set_samples(overlay.aliased && !self.traced);
         self.ensure_targets(size);

@@ -252,6 +252,7 @@ mod tinted_tests;
 mod tool_focus;
 mod touch;
 pub mod trace;
+mod turns;
 mod undo;
 mod view_override;
 mod view_step;

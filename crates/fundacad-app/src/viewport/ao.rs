@@ -309,6 +309,7 @@ impl AoGpu {
             immediate_size: 0,
         });
         let target = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
+        super::turns::next();
         let prepass = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("studio ao prepass"),
             layout: Some(&prepass_layout),
@@ -376,6 +377,7 @@ impl AoGpu {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
+        super::turns::next();
         let search = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("studio ao"),
             layout: Some(&search_layout),

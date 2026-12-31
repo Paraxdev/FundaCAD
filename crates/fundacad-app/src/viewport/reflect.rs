@@ -372,6 +372,7 @@ impl ReflectGpu {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
+        super::turns::next();
         let trace = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("realtime reflections"),
             layout: Some(&trace_layout),
@@ -402,6 +403,7 @@ impl ReflectGpu {
             bind_group_layouts: &[Some(shared.main), Some(shared.body), Some(shared.studio)],
             immediate_size: 0,
         });
+        super::turns::next();
         let mirror = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("realtime floor mirror"),
             layout: Some(&mirror_layout),
