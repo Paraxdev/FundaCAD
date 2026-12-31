@@ -178,6 +178,9 @@ fn sweep_deletes_what_gone_apps_left_half_and_keeps_whole_or_running_slots() {
     std::fs::write(dir.join("6-6.funda"), "{}").unwrap();
     std::fs::write(dir.join("7-7.tmp.funda"), "{").unwrap();
     std::fs::write(dir.join("8-8.json.tmp"), "{").unwrap();
+    std::fs::write(dir.join("3-3.tmp.funda.tmp-31-7"), "{").unwrap();
+    std::fs::write(dir.join("9-9.lock"), "").unwrap();
+    std::fs::write(dir.join("9-9.tmp.funda.tmp-9f04"), "{").unwrap();
     std::fs::write(dir.join("notes.txt"), "kept").unwrap();
     sweep(&dir, Some("1-1"));
     assert_eq!(listing(&dir), ["1-1.lock", "2-2.lock", "2-2.tmp.funda", "3-3.funda", "3-3.json", "notes.txt"]);
