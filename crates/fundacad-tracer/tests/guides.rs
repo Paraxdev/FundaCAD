@@ -2,15 +2,19 @@
 
 mod common;
 
-use common::{cuboid, frosted, matte, place};
-use fundacad_tracer::{Camera, Look, PageMaterial, TracerOptions};
+use common::{cuboid, frosted, matte, place, sphere};
+use fundacad_tracer::{Camera, Look, Mesh, PageMaterial, TracerOptions};
 
 const W: u32 = 48;
 const H: u32 = 48;
 const COLOR: [f32; 3] = [0.6, 0.3, 0.1];
 
 /// The three guides of the pixel at `x`, `y`: the wall is left of the middle, the open sky right of it.
-fn guides(pane: Option<f32>, (x, y): (u32, u32)) -> Option<[[f32; 4]; 3]> {
+fn guides(pane: Option<f32>, at: (u32, u32)) -> Option<[[f32; 4]; 3]> {
+    guides_of(pane, cuboid(4.0, 0.05, 4.0), [1.0; 3], at)
+}
+
+fn guides_of(pane: Option<f32>, shape: Mesh, tint: [f32; 3], (x, y): (u32, u32)) -> Option<[[f32; 4]; 3]> {
     let mut t = match common::tracer(TracerOptions::default()) {
         Ok(t) => t,
         Err(e) => {
@@ -27,7 +31,7 @@ fn guides(pane: Option<f32>, (x, y): (u32, u32)) -> Option<[[f32; 4]; 3]> {
         place("back", "back.1", 1.0, [0.0, -20.0, 0.0], matte([0.0, 0.2, 1.0])),
     ];
     if let Some(rough) = pane {
-        let glass = PageMaterial { color: Some([1.0; 3]), ..frosted(rough, 0.0) };
+        let glass = PageMaterial { color: Some(tint), ..frosted(rough, 0.0) };
         bodies.push(place("pane", "pane.1", 1.0, [0.0, -2.0, 0.0], glass));
     }
     for key in t.set_bodies(bodies) {
@@ -36,7 +40,7 @@ fn guides(pane: Option<f32>, (x, y): (u32, u32)) -> Option<[[f32; 4]; 3]> {
             match key.as_str() {
                 "wall.1" => cuboid(2.0, 0.5, 4.0),
                 "back.1" => cuboid(20.0, 0.5, 20.0),
-                _ => cuboid(4.0, 0.05, 4.0),
+                _ => shape.clone(),
             },
         );
     }
@@ -62,6 +66,14 @@ fn a_wall_behind_clear_glass_guides_as_the_wall_itself() {
     assert!((behind[0][3] - bare[0][3]).abs() < 0.1, "depth {behind:?} for {bare:?}");
     assert!(behind[2][2] > 0.9999, "one surface, {behind:?}");
     assert!(frost[0][3] < bare[0][3] - 3.0, "frosted glass guides as itself, {frost:?}");
+}
+
+#[test]
+fn curved_solid_glass_guides_as_itself() {
+    let Some(ball) = guides_of(Some(0.0), sphere(1.5, 48, 24), COLOR, (22, 27)) else { return };
+    assert!((ball[0][3] - 6.6).abs() < 0.3, "the depth of its front, {ball:?}");
+    assert!(ball[2][2] > 0.9999, "one surface, {ball:?}");
+    assert!(ball[0][..3].iter().all(|c| *c > 0.99), "its color would tint what it reflects, {ball:?}");
 }
 
 #[test]

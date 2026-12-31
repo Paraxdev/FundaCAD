@@ -321,8 +321,8 @@ fn tri_albedo(m: Mat, it: Inst, ib: u32, bary: vec2f) -> vec3f {
     + bary.y * vcol(it.base.x + idx[ib + 2u]);
   return m.base.rgb * paint;
 }
-// low: from the point to where it lay before a relief moved it.
-struct Surf { p: vec3f, ng: vec3f, ns: vec3f, front: bool, low: vec3f }
+// low: from the point to where it lay before a relief moved it. bent: the triangle stands for part of a curved face.
+struct Surf { p: vec3f, ng: vec3f, ns: vec3f, front: bool, low: vec3f, bent: bool }
 // The hit's point and its geometric and shading normals, both turned to face against d.
 fn surf(h: Hit, o: vec3f, d: vec3f) -> Surf {
   let it = insts[h.inst];
@@ -336,6 +336,8 @@ fn surf(h: Hit, o: vec3f, d: vec3f) -> Surf {
   var s: Surf;
   s.p = o + d * h.t;
   s.low = select(vec3f(0.0), normalize(sl) * -nl.w, nl.w != 0.0);
+  // Not normalized, else the middle of a triangle reads as flat.
+  s.bent = abs(dot(sl, gl)) < 0.99999 * length(gl);
   s.ng = normalize(gl.x * it.w2o0.xyz + gl.y * it.w2o1.xyz + gl.z * it.w2o2.xyz);
   var ns = sl.x * it.w2o0.xyz + sl.y * it.w2o1.xyz + sl.z * it.w2o2.xyz;
   s.ns = select(s.ng, normalize(ns), dot(ns, ns) > 1e-12);
@@ -1306,9 +1308,11 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
       thr *= pow(max(m.attenuation.rgb, vec3f(1e-4)), vec3f(h.t / m.attenuation.w));
     }
     if (guide) {
-      let clear = m.pbr.z * (1.0 - metal) > 0.95 && roughness * roughness < 1e-3 && m.base.a >= 1.0;
+      // Solid glass whose shape curves bends each ray its own way, and guides better than what lies behind it.
+      let polished = m.pbr.z * (1.0 - metal) > 0.95 && roughness * roughness < 1e-3 && m.base.a >= 1.0;
+      let clear = polished && ((flags & THIN) != 0u || !sf.bent);
       if (b == 0u || !clear) {
-        g_a = vec4f(saturate(thr) * albedo, dot(p - plane, u.fwd.xyz));
+        g_a = vec4f(saturate(thr) * select(albedo, vec3f(1.0), polished), dot(p - plane, u.fwd.xyz));
         g_n = vec4f(ns, 1.0);
         g_id = f32(u32(surface_id(h.inst, tri, m)) ^ (u32(abs(g_id)) & 0x7ffffcu));
         if (clear) { g_id = -g_id; }
