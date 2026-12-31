@@ -709,6 +709,7 @@
   "files.leaveOut.ask": "此版本的 FundaCAD 无法读取的 {n, plural, other {# 个区段}}（{names}）无法存入 .funda 文件。.{ext} 文件会保留{n, plural, other {它们}}。",
   "files.leaveOut.keep": "另存为 .{ext}",
   "files.leaveOut.drop": "不含这些区段保存",
+  "files.replaceAsk": "{name} 已存在。要替换它吗？",
   "files.newFailed": "无法新建文档：{error}",
   "files.newerFormat": "{name} 由新版 FundaCAD 保存，此版本无法读取。请更新 FundaCAD 后打开。",
   "files.noBlobStore": "此引擎没有 blob 存储",

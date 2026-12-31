@@ -709,6 +709,7 @@
   "files.leaveOut.ask": "Eine .funda-Datei kann {n, plural, one {einen Abschnitt} other {# Abschnitte}} ({names}) nicht aufnehmen, {n, plural, one {den} other {die}} diese Version von FundaCAD nicht liest. Eine .{ext}-Datei behält {n, plural, one {ihn} other {sie}}.",
   "files.leaveOut.keep": "Als .{ext} speichern",
   "files.leaveOut.drop": "Ohne {n, plural, one {ihn} other {sie}} speichern",
+  "files.replaceAsk": "{name} ist bereits vorhanden. Möchten Sie die Datei ersetzen?",
   "files.newFailed": "Ein neues Dokument konnte nicht begonnen werden: {error}",
   "files.newerFormat": "{name} wurde mit einer neueren FundaCAD-Version gespeichert, die diese nicht lesen kann. Aktualisieren Sie FundaCAD, um sie zu öffnen.",
   "files.noBlobStore": "diese Engine hat keinen Blob-Speicher",

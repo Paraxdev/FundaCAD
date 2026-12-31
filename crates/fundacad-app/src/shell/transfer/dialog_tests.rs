@@ -5,7 +5,7 @@ use gpui::{px, AppContext as _, Entity, TestAppContext, VisualTestContext};
 use serde_json::json;
 
 use super::export::start_dir;
-use super::picker::SAVE_ASKS;
+use super::picker::{SAVE_ANSWER, SAVE_ASKS};
 use super::Modal;
 use crate::selection::Pick;
 use crate::shell::Shell;
@@ -141,6 +141,36 @@ fn enter_runs_export_once_it_can() {
     cx.run_until_parked();
     enter(cx);
     assert_eq!((up(cx), asked()), (false, 2), "Enter in a number field exports too");
+}
+
+#[test]
+fn an_export_asks_before_the_extension_it_adds_hits_a_file() {
+    if no_engine() {
+        return;
+    }
+    let mut app = TestAppContext::single();
+    let (vp, shell, cx) = shell(&mut app);
+    open(&vp, cx);
+    let dir = std::env::temp_dir().join(format!("funda-export-over-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let taken = dir.join("bracket.step");
+    std::fs::write(&taken, "somebody else's part").unwrap();
+    SAVE_ANSWER.set(Some(dir.join("bracket")));
+    export_scope(&shell, cx);
+    cx.update(|window, cx| {
+        shell.update(cx, |s, cx| {
+            let Some(Modal::Export(d)) = &mut s.transfer.modal else { panic!("Export is open") };
+            d.pick_format(ExportFormat::Step);
+            s.run_export(window, cx);
+        })
+    });
+    cx.run_until_parked();
+    let (question, _) = cx.read(crate::overlay::asking).expect("a question");
+    assert!(question.contains("bracket.step"), "{question}");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&taken).unwrap(), "somebody else's part");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

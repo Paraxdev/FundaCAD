@@ -709,6 +709,7 @@
   "files.leaveOut.ask": "このバージョンの FundaCAD が読み取れない {n, plural, other {# 個のセクション}}（{names}）は、.funda ファイルには保存できません。.{ext} ファイルなら保持されます。",
   "files.leaveOut.keep": ".{ext} で保存",
   "files.leaveOut.drop": "含めずに保存",
+  "files.replaceAsk": "{name} は既に存在します。置き換えますか?",
   "files.newFailed": "新しいドキュメントを開始できませんでした: {error}",
   "files.newerFormat": "{name} は新しい FundaCAD で保存されており、このバージョンでは読めません。開くには FundaCAD を更新してください。",
   "files.noBlobStore": "このエンジンには blob ストアがありません",

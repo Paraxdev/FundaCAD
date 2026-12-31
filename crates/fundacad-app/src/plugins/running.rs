@@ -647,7 +647,7 @@ fn save_file(r: &Rc<Running>, save: Save, cx: &mut App) {
             Some(file) => {
                 let path = file.path().to_path_buf();
                 let saved = path.file_name().map_or(name, |n| n.to_string_lossy().into_owned());
-                let write = cx.background_spawn(async move { std::fs::write(&path, bytes) });
+                let write = cx.background_spawn(async move { crate::files::dialog::write_whole(&path, bytes) });
                 write.await.map(|()| saved).map_err(|e| e.to_string())
             }
         };

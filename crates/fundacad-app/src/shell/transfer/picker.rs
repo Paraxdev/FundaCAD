@@ -3,6 +3,7 @@
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
+use fundacad_client::transfer::export::ExportFormat;
 use gpui::Window;
 
 use crate::files::dialog::file_dialog;
@@ -14,27 +15,34 @@ pub fn pick_save_path(
     window: &Window,
     dir: Option<&Path>,
     suggested: &str,
+    format: ExportFormat,
 ) -> impl Future<Output = Option<PathBuf>> + 'static {
-    let mut dialog = file_dialog(window).set_title(t("export.title")).set_file_name(suggested);
+    let info = format.info();
+    let mut dialog =
+        file_dialog(window).set_title(t("export.title")).set_file_name(suggested).add_filter(info.label, info.exts);
     if let Some(dir) = dir {
         dialog = dialog.set_directory(dir);
     }
     async move { dialog.save_file().await.map(|f| f.path().to_path_buf()) }
 }
 
-/// Tests never open the system's dialog, they count the asks and back out.
+/// Tests never open the system's dialog, they count the asks and get `SAVE_ANSWER` once.
 #[cfg(test)]
 pub fn pick_save_path(
     _window: &Window,
     _dir: Option<&Path>,
     _suggested: &str,
+    _format: ExportFormat,
 ) -> impl Future<Output = Option<PathBuf>> + 'static {
     SAVE_ASKS.set(SAVE_ASKS.get() + 1);
-    std::future::ready(None)
+    std::future::ready(SAVE_ANSWER.take())
 }
 
 #[cfg(test)]
-thread_local!(pub static SAVE_ASKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+thread_local! {
+    pub static SAVE_ASKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static SAVE_ANSWER: std::cell::Cell<Option<PathBuf>> = const { std::cell::Cell::new(None) };
+}
 
 /// Files to open with one of `exts`, empty when the user backed out.
 pub fn pick_open_paths(

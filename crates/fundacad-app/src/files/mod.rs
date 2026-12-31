@@ -40,7 +40,7 @@ use fundacad_format::json_doc::{self, is_binary_doc_path, BINARY_DOC_EXT};
 use gpui::*;
 use serde_json::{json, Value};
 
-use crate::files::dialog::file_dialog;
+use crate::files::dialog::{file_dialog, may_replace};
 use crate::i18n::{t, tr, Label};
 use crate::overlay::{self, Choice, Toast};
 use crate::viewport::Viewport;
@@ -781,7 +781,9 @@ async fn ask_target(files: &Entity<Files>, binary: bool, cx: &mut AsyncWindowCon
         dialog = dialog.set_directory(dir);
     }
     // A Linux dialog hands a typed name back as it is.
-    Some(with_doc_ext(dialog.save_file().await?.path().to_path_buf(), formats[0].1))
+    let picked = dialog.save_file().await?.path().to_path_buf();
+    let path = with_doc_ext(picked.clone(), formats[0].1);
+    may_replace(&picked, &path, cx).await.then_some(path)
 }
 
 /// What to do about a save at `path` that would leave sections out.
