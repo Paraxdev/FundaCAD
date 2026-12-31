@@ -351,7 +351,7 @@ impl WindowShared {
     }
 
     fn press_key(&self, name: &str) {
-        for event in text::key(name, None, false) {
+        for event in text::key(name, None, Modifiers::default()) {
             self.dispatch(event);
         }
     }
@@ -380,6 +380,11 @@ impl WindowShared {
             Edit::Delete { before, after } => {
                 (0..before).for_each(|_| self.press_key("backspace"));
                 (0..after).for_each(|_| self.press_key("delete"));
+            }
+            Edit::Key { name, modifiers } => {
+                for event in text::key(name, None, modifiers) {
+                    self.dispatch(event);
+                }
             }
         }
         self.want_frame();
@@ -442,7 +447,7 @@ impl WindowShared {
             return true;
         }
         let mut taken = false;
-        for event in text::key("escape", None, false) {
+        for event in text::key("escape", None, Modifiers::default()) {
             taken |= self.dispatch(event).is_some_and(|result| !result.propagate);
         }
         taken

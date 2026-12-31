@@ -37,7 +37,7 @@ public class GpuiActivity extends NativeActivity {
     /** As `Rotation` in java.rs. */
     private static final int AUTOMATIC = 0, LANDSCAPE = 1, PORTRAIT = 2;
     private static final String ROTATION = "rotation";
-    private static final int COMMIT = 0, COMPOSE = 1, SETTLE = 2, DELETE = 3;
+    private static final int COMMIT = 0, COMPOSE = 1, SETTLE = 2, DELETE = 3, KEY = 4;
 
     static native void onText(int kind, String text, int before, int after);
 
@@ -378,6 +378,18 @@ public class GpuiActivity extends NativeActivity {
                     return true;
                 case KeyEvent.KEYCODE_ENTER:
                     onText(COMMIT, "\n", 0, 0);
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_UP:
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                case KeyEvent.KEYCODE_MOVE_HOME:
+                case KeyEvent.KEYCODE_MOVE_END:
+                case KeyEvent.KEYCODE_PAGE_UP:
+                case KeyEvent.KEYCODE_PAGE_DOWN:
+                case KeyEvent.KEYCODE_TAB:
+                case KeyEvent.KEYCODE_ESCAPE:
+                    onText(KEY, null, event.getKeyCode(), event.getMetaState());
                     return true;
                 default:
                     int typed = event.getUnicodeChar();

@@ -60,13 +60,9 @@ extern "system" fn Java_dev_fundacad_gpui_GpuiActivity_onText<'a>(
     after: jint,
 ) {
     let text = string(&mut env, text).unwrap_or_default();
-    let count = |n: jint| n.clamp(0, 1000) as usize;
-    tell(News::Text(match kind {
-        0 => Edit::Commit(text),
-        1 => Edit::Compose(text),
-        2 => Edit::Settle,
-        _ => Edit::Delete { before: count(before), after: count(after) },
-    }));
+    if let Some(edit) = crate::text::edit(kind, text, before, after) {
+        tell(News::Text(edit));
+    }
 }
 
 #[unsafe(no_mangle)]
