@@ -616,7 +616,15 @@ fn for_each_record(path: &Path, mut f: impl FnMut(&[u8], Option<Cut>) -> Result<
     let (mut quoted, mut at, mut len) = (false, 0u64, 0u64);
     // Set once the record is cut: whether the next piece opens inside a name already too long to be watched.
     let mut spill: Option<bool> = None;
+    let mut polled = 0u64;
     loop {
+        if at >= polled {
+            if crate::cancel::requested() {
+                return Err("cancelled".into());
+            }
+            crate::heartbeat::beat();
+            polled = at + (1 << 20);
+        }
         let buf = if spill.is_some() { &mut piece } else { &mut rec };
         let from = buf.len();
         let room = if spill.is_some() { PIECE } else { (MAX_RECORD + 1 - from) as u64 };

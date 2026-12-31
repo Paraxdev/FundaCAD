@@ -411,6 +411,7 @@
   "feature.note.blendOverrun": "{kind, select, chamfer {El chaflán} other {El redondeo}} pasa de una cara vecina y corta esa esquina{fits, select, yes {. Hasta {size} cabe} pair {. Hasta {size}, distancia 2 {size2}, cabe} other {}}.",
   "feature.note.fontMissing": "La fuente «{font}» no está instalada en este equipo, así que otra la sustituye. El archivo conserva «{font}».",
   "feature.note.needsPlugin": "No incluido: necesita el complemento «{plugin}», que no se está ejecutando aquí. Se conserva y se guarda con el archivo.",
+  "feature.note.unknownOption": "Esta versión de FundaCAD no conoce la opción «{value}» y usa el valor predeterminado. El archivo la conserva para una versión más reciente.",
   "feature.note.unknownType": "Esta versión de FundaCAD no conoce este tipo de operación y no la construye. Se queda en el archivo, una versión nueva o un plugin puede construirla.",
   "feature.numbered": "{name} {n, number}",
   "feature.removeBody": "Quitar cuerpo",

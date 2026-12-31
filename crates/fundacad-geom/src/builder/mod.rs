@@ -691,6 +691,20 @@ fn note_unread(ctx: &mut Ctx, f: &Feature, fid: &str, kind: &str) {
     ctx.advise(fid, "unreadFields", format!("{article} {kind} has no {what} {names}, the build ignores {it}"));
 }
 
+/// Says which options hold a value only a newer build knows, since the feature then builds with another one.
+fn note_unknown_options(ctx: &mut Ctx, f: &Feature, fid: &str) {
+    for (field, value, instead) in f.unread_options() {
+        ctx.advise(
+            fid,
+            "unknownOption",
+            format!(
+                "this FundaCAD does not know the value \"{value}\" of \"{field}\" and builds with {instead} instead, \
+                 a newer one may build it differently"
+            ),
+        );
+    }
+}
+
 /// A body as the build leaves it, debris dropped.
 pub struct BuiltBody {
     pub id: String,
@@ -1314,6 +1328,7 @@ pub fn rebuild_from(
         }
         if ran {
             note_unread(&mut ctx, f, fid.unwrap_or(""), type_name.unwrap_or(""));
+            note_unknown_options(&mut ctx, f, fid.unwrap_or(""));
         }
         // What came after the feature may have been cut short as well.
         if watch.cancelled() {

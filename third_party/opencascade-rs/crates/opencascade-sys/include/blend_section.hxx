@@ -975,7 +975,7 @@ inline bool has_strip(const TopoDS_Shape &shape, const TopoDS_Shape &base) {
 }
 
 inline bool sound(const TopoDS_Shape &shape, const TopoDS_Shape *base = nullptr) {
-  return solid_count(shape) > 0 && BRepCheck_Analyzer(shape).IsValid() && bounded(shape) && sane_volume(shape) &&
+  return solid_count(shape) > 0 && valid_shape(shape) && bounded(shape) && sane_volume(shape) &&
          (base == nullptr || !has_strip(shape, *base));
 }
 
@@ -2266,7 +2266,7 @@ inline TopoDS_Shape combine(const TopoDS_Shape &shape, const std::vector<TopoDS_
     up.Build();
     TopoDS_Shape tidy = up.Shape();
     if (solid_count(tidy) == solid_count(out) &&
-        (BRepCheck_Analyzer(tidy).IsValid() || !BRepCheck_Analyzer(out).IsValid()))
+        (valid_shape(tidy) || !valid_shape(out)))
       out = tidy;
   } catch (...) {
   }

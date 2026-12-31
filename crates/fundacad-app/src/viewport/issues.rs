@@ -69,6 +69,10 @@ fn advisories(result: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<Featu
                 Some(font) => tr!("feature.note.fontMissing", font = font),
                 None => plain(reason),
             },
+            "unknownOption" => match reason.split('"').nth(1) {
+                Some(value) => tr!("feature.note.unknownOption", value = value),
+                None => plain(reason),
+            },
             _ => plain(reason),
         };
         let issue = FeatureIssue { feature_id: id.to_owned(), message, warning: true, note: true };

@@ -50,6 +50,9 @@ is 0.1 to 0.4 s on all four. No run hit the 15 min cap.
 In the app (shot build, after engine), A took 35.8 s to import and 8.4 s to rebuild, then 0.9 s to
 build the scene and 0.18 s to upload its 1097 bodies to the GPU. App side work is about 2% of the wait.
 
+The validity check of D (89,776 faces) run on its own takes 15 to 19 s on all cores and 62 to 71 s on one, with the
+same answer in all 12 runs (dev engine).
+
 ReadFile and Transfer did not change, they swing by up to 20% between runs on this machine.
 
 ## What changed
@@ -62,6 +65,8 @@ ReadFile and Transfer did not change, they swing by up to 20% between runs on th
 | Face owners computed at import travel with the built body when its shape is unchanged | `builder`, `mesh`, `reply` | rebuild no longer recomputes `owner_keys`, which took 20 to 165 s of CPU |
 | Checkpoint save writes and fingerprints bodies in parallel | `cache/checkpoint.rs` | `after_feature` 4 to 15 s down to 1 to 2 s on the assemblies |
 | The largest share group starts first | `par.rs` | the 87 placed copies of one part of A no longer start last |
+| The parsed file is freed after the transfer, before the walk copies and sews | `xcaf.hxx` | import peak, dev engine, three runs each: A 794 to 811 MiB to 746 to 749, D 2443 to 2479 MiB to 2403 to 2409 |
+| Cancel works while the file is read: the text comes in pieces and each batch of loaded records polls | `xcaf.hxx`, `step_refs.rs` | A, dev engine: answered at once in the text, within 5 s while its records load, where it was up to 11 s |
 
 ## The Items card
 
@@ -80,13 +85,14 @@ reuses it. A folded folder builds none of its rows, and a folded Bodies folder s
 | `face_bands` | B 34 s CPU | |
 | `note_unsound` | C 13 s, serial | |
 | D checkpoint | `after_feature` 6.9 s for one body | one big blob, one thread |
-| Engine peak | 2.3 to 3.3 GB | the XCAF document and the shapes stay alive through the walk |
+| Engine peak | 2.3 to 3.3 GB | the XCAF document and the shapes stay alive through the walk, the parsed file no longer does |
 
 ## Plan
 
 1. Transfer: transfer the root's products in parallel (one `STEPCAFControl_Reader` pass per subtree, or
    `XSControl_TransferReader` per entity range), and try turning off reader modes we never use (layers, props, GD&T,
-   materials, views). Biggest win left, every model spends half its import here.
+   materials, views). Biggest win left, every model spends half its import here. Only once a race checker has passed
+   the reader on several threads, a wrong model is worse than a slow one.
 2. Placed copies: mesh one product once and send its placements, instead of a full payload per copy. Cuts rebuild CPU,
    reply size and client memory on the assemblies.
 3. Edges and face bands: profile `edges` on the C and `face_bands` on the B, both scale with face count.
@@ -94,4 +100,5 @@ reuses it. A folded folder builds none of its rows, and a folded Bodies folder s
 5. Canonicalize products in parallel during import (C 4.6 s, serial).
 6. Single big body: split the D's checkpoint blob and `body_payload` by face ranges so one body uses more than one
    core.
-7. Free the XCAF document as soon as the walk is done to lower the import peak.
+7. Free the XCAF document as soon as the walk is done, as the parsed file is now freed after the transfer. The
+   transfer holds both, so measure first whether it still sets the peak.

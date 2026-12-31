@@ -127,6 +127,36 @@ fn only_a_cut_a_second_slicing_agreed_with_is_confirmed() {
     assert_eq!(confirmed(vec![taking(30.0), taking(45.0)]), Some((true, false)));
 }
 
+/// `body()` with one of its faces in it twice more, once facing each way: closed, and of the same volume.
+fn skinned() -> Shape {
+    let path = std::env::temp_dir().join(format!("fundacad-seam-skin-{}.brep", std::process::id()));
+    body().write_brep_text(&path).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let mut lines: Vec<&str> = text.lines().collect();
+    let shell = lines.iter().position(|l| *l == "Sh").unwrap();
+    let faces = shell + lines[shell..].iter().position(|l| l.ends_with('*')).unwrap();
+    let first = &lines[faces][1..lines[faces].find(' ').unwrap()];
+    let doubled = format!("+{first} 0 -{first} 0 {}", lines[faces]);
+    lines[faces] = &doubled;
+    std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+    let out = Shape::read_brep_text(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+    out
+}
+
+#[test]
+fn a_cut_that_leaves_a_skin_of_no_volume_on_its_seam_is_not_confirmed() {
+    let skin = skinned();
+    assert!((vol(&skin) - 693.0).abs() < 1e-6, "{}", vol(&skin));
+    let agreeing = |kept: &Shape| {
+        let slicing = || Some(Slicing { pieces: 2, cut: Ok((kept.clone(), 693.0)) });
+        let c = sliced_cut(700.0, [slicing(), slicing()]).unwrap().unwrap();
+        (c.doubtful, c.confirmed)
+    };
+    assert_eq!(agreeing(&body()), (false, true));
+    assert_eq!(agreeing(&skin), (false, false));
+}
+
 #[test]
 fn a_tool_is_sliced_across_the_axis_asked_for() {
     let tool = kernel::make_box(5.0, 3.0, 9.0).unwrap();

@@ -187,15 +187,20 @@ pub fn step_codepage(bytes: &[u8]) -> i32 {
 }
 
 pub fn read_step_assembly(path: &Path) -> Result<StepAssembly, Error> {
-    read_step_assembly_with(path, &ProgressRange::detached())
+    read_step_assembly_with(path, &ProgressRange::detached(), &ProgressRange::detached())
 }
 
 /// [`read_step_assembly`] reporting its transfer into `progress`, which OCCT
-/// polls between entities and faces, so a cancel stops it there.
-pub fn read_step_assembly_with(path: &Path, progress: &ProgressRange) -> Result<StepAssembly, Error> {
+/// polls between entities and faces, so a cancel stops it there. `reading` is
+/// polled while the text is parsed and never moves.
+pub fn read_step_assembly_with(
+    path: &Path,
+    reading: &ProgressRange,
+    progress: &ProgressRange,
+) -> Result<StepAssembly, Error> {
     let codepage = std::fs::read(path).map_or(CODEPAGE_UTF8, |b| step_codepage(&b));
     let lock = step_lock();
-    let raw = ffi::step_assembly_read(path_str(path)?, codepage, progress.raw())?;
+    let raw = ffi::step_assembly_read(path_str(path)?, codepage, reading.raw(), progress.raw())?;
     drop(lock);
     assembly_from(raw)
 }

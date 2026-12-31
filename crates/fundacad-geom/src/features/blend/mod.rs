@@ -643,17 +643,17 @@ fn canonical_key(fp: &Map<String, Value>) -> [f64; 7] {
 }
 
 /// `_rematch_edge`: the cheapest edge within the drift gate, the first on a tie.
-fn rematch_edge(shape: &Shape, fp: &Map<String, Value>, max_mid_dist: f64, tol_pos: f64) -> Option<Shape> {
+fn rematch_edge(edges: &[EdgeEnt], fp: &Map<String, Value>, max_mid_dist: f64, tol_pos: f64) -> Option<Shape> {
     let mid = DVec3::from_array(fp_vec(fp, "mid"));
     let tuning = Tuning::shipped();
     let mut best: Option<(f64, Shape)> = None;
-    for e in edges_of(shape).ok()? {
+    for e in edges {
         if (e.mid - mid).length() > max_mid_dist {
             continue;
         }
-        let cost = edge_cost(tuning, &e, fp, tol_pos, None).ok()?;
+        let cost = edge_cost(tuning, e, fp, tol_pos, None).ok()?;
         if best.as_ref().map_or(true, |(b, _)| cost < *b) {
-            best = Some((cost, e.shape));
+            best = Some((cost, e.shape.clone()));
         }
     }
     best.map(|b| b.1)
@@ -710,6 +710,8 @@ pub(crate) fn sequential_blend(
     let on_curve = 0.01_f64.max(0.01 * blend_size);
 
     let mut current = shape.clone();
+    // The edges of `current`, read again only once a blend has changed it.
+    let mut here: Option<Vec<EdgeEnt>> = None;
     let mut progressed = true;
     while !pending.is_empty() && progressed {
         progressed = false;
@@ -721,7 +723,8 @@ pub(crate) fn sequential_blend(
             }
             crate::heartbeat::beat();
             let Some(target) = crate::bench::phase("blend_rematch", || {
-                rematch_edge(&current, &fp, max_mid_dist, tol_pos).filter(|t| still_on(&orig, t, on_curve))
+                let edges = here.get_or_insert_with(|| edges_of(&current).unwrap_or_default());
+                rematch_edge(edges, &fp, max_mid_dist, tol_pos).filter(|t| still_on(&orig, t, on_curve))
             }) else {
                 still.push((orig, fp, failed_on));
                 continue;
@@ -729,6 +732,7 @@ pub(crate) fn sequential_blend(
             match apply_one(&current, &target) {
                 Ok(next) => {
                     current = next;
+                    here = None;
                     progressed = true;
                 }
                 Err(_) => still.push((orig, fp, Some(current.clone()))),

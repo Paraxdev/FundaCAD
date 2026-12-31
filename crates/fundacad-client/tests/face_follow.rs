@@ -1,6 +1,8 @@
 //! Face materials follow their faces through a real rebuild that renumbers them, as FundaCAD 1's faceRefs.ts does.
 
-use fundacad_client::{Client, Event, Mesh, Options, WorkerCommand};
+mod support;
+
+use fundacad_client::{Client, Event, Mesh, Options};
 use fundacad_core::face_prints::{body_prints, follow};
 use serde_json::{json, Map, Value};
 use std::sync::mpsc::Receiver;
@@ -24,10 +26,7 @@ fn normal_of(print: &Value) -> [i64; 3] {
 
 #[test]
 fn a_fillet_that_renumbers_faces_keeps_each_material_on_its_face_and_undo_brings_them_back() {
-    let Ok(cmd) = WorkerCommand::locate() else {
-        eprintln!("skipped: no fundacad-engine binary");
-        return;
-    };
+    let Some(cmd) = support::engine("face_follow") else { return };
     let boxed = json!({"features": [
         {"id": "bx", "type": "box", "length": 30, "width": 20, "height": 10},
         {"id": "mv", "type": "move", "dx": 7, "dy": -4, "dz": 3, "bodies": ["body1"]},

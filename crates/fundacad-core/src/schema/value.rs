@@ -172,6 +172,13 @@ macro_rules! open_enum {
                     $name::Other(s) => s,
                 }
             }
+
+            pub fn unlisted(&self) -> Option<&str> {
+                match self {
+                    $name::Other(s) if !s.is_empty() => Some(s),
+                    _ => None,
+                }
+            }
         }
 
         impl From<&str> for $name {
