@@ -62,6 +62,16 @@ fn overlap(a: Option<[f64; 6]>, b: Option<[f64; 6]>) -> bool {
         && a[5] >= b[2] - tol
 }
 
+/// How far apart two solids may lie and still touch, in mm.
+const TOUCH: f64 = 1e-4;
+
+/// Whether the solids of two shapes really meet. Their boxes do not say so: a ring's holds everything inside the ring.
+/// A distance the kernel cannot find counts as a meeting.
+fn solids_meet(a: &Shape, b: &Shape) -> bool {
+    let (a, b) = (kernel::subshapes(a, Kind::Solid), kernel::subshapes(b, Kind::Solid));
+    a.iter().any(|a| b.iter().any(|b| a.distance(b, 0.0).map_or(true, |d| d.inner_solution || d.value <= TOUCH)))
+}
+
 /// `_in_slices`: `solid` chopped into `n` slabs across its `rank`th longest axis (0 is the longest), so the kernel
 /// meets short intersection curves instead of one long one. Fewer pieces come back when a plane misses, the caller
 /// only needs two.
@@ -351,7 +361,7 @@ pub fn combine(
     });
     let (skipped, candidates): (Vec<usize>, Vec<usize>) =
         candidates.into_iter().partition(|&i| hidden.contains(&ctx.bodies[i].id));
-    let hits: Vec<usize> = crate::bench::phase("combine_bbox", || {
+    let mut hits: Vec<usize> = crate::bench::phase("combine_bbox", || {
         let solid_box = kernel::bbox(&solid);
         candidates.into_iter().filter(|&i| overlap(kernel::bbox(ctx.bodies[i].shape()), solid_box)).collect()
     });
@@ -369,6 +379,12 @@ pub fn combine(
                 }
                 ctx.new_body(solid, name, None);
                 return Ok(());
+            }
+            // A lone hit stays one even when the shape floats beside it, documents were built on that.
+            if targets.is_none() && hits.len() > 1 {
+                let met: Vec<usize> =
+                    hits.iter().copied().filter(|&i| solids_meet(ctx.bodies[i].shape(), &solid)).collect();
+                hits = if met.is_empty() { vec![hits[0]] } else { met };
             }
             let hit_signed: Vec<f64> = hits.iter().map(|&i| body_vol(ctx, i)).collect();
             let mut merged = solid.clone();

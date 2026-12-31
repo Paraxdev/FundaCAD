@@ -14,6 +14,7 @@ mod face_owner_after_move;
 mod fill_surface;
 mod freeform;
 mod hidden_targets;
+mod join_reach;
 mod lenient_document;
 mod mirror_targets;
 mod pattern_features;
