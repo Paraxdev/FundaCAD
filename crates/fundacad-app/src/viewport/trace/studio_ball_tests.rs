@@ -174,8 +174,23 @@ fn the_material_reaches_the_ball_unchanged() {
 }
 
 #[test]
+fn woven_cloth_is_shown_on_a_larger_part() {
+    let shipped = |id: &str| {
+        let row = fundacad_core::material_library::shipped().iter().find(|m| m["id"] == id).unwrap();
+        super::feed::page_material(Some(&crate::viewport::material::finish_of(row).unwrap()))
+    };
+    assert_eq!(stands_for(&shipped("oak")), 1.0);
+    let cloth = shipped("carbon");
+    let s = stands_for(&cloth);
+    assert!((2.0..4.0).contains(&s), "{s}");
+    let b = bodies(cloth);
+    assert_eq!((b[0].matrix[14], b[1].matrix[5]), (CENTRE[2] * s, s));
+    assert_ne!(b[0].key, bodies(shipped("oak"))[0].key, "its mesh is a larger one");
+}
+
+#[test]
 fn the_render_is_version_seven_at_160_px_and_256_samples() {
-    assert_eq!((RENDER_VERSION, SIDE, SAMPLES), (7, 160, 256));
+    assert_eq!((RENDER_VERSION, SIDE, SAMPLES), (9, 160, 256));
 }
 
 #[test]
@@ -265,17 +280,18 @@ fn a_sheet_of_materials_on_the_object() {
         std::path::PathBuf::from(var("SHEET_DIR", &std::env::temp_dir().join("fundacad-object").to_string_lossy()));
     std::fs::create_dir_all(&dir).unwrap();
     let shipped = fundacad_core::material_library::shipped();
+    let side: u32 = var("SHEET_SIDE", &SIDE.to_string()).parse().unwrap();
     let mut t = Tracer::new(Default::default()).unwrap();
     for id in var("SHEET", "chrome").split(',') {
         let row = shipped.iter().find(|m| m["id"] == id).expect(id);
         let m = super::feed::page_material(Some(&crate::viewport::material::finish_of(row).unwrap()));
-        stage(&mut t, m, (SIDE, SIDE));
-        let mut p = t.begin_picture(SIDE, SIDE, SAMPLES, Quality::Standard).unwrap();
+        stage(&mut t, m, (side, side));
+        let mut p = t.begin_picture(side, side, SAMPLES, Quality::Standard).unwrap();
         while !t.trace_picture(&mut p, std::time::Duration::from_millis(200)) {}
         p.denoise();
         let px = t.finish_picture(p);
         let shades: std::collections::HashSet<&[u8]> = px.chunks(4).collect();
         assert!(shades.len() > 200, "{id} is flat");
-        image::RgbaImage::from_raw(SIDE, SIDE, px).unwrap().save(dir.join(format!("{id}.png"))).unwrap();
+        image::RgbaImage::from_raw(side, side, px).unwrap().save(dir.join(format!("{id}.png"))).unwrap();
     }
 }

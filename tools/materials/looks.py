@@ -116,12 +116,72 @@ def fine_wood(ring, wander, a, b, lo, hi):
     ], baseColor="wood", roughness="rough")
 
 
-def metallic(size, a, b):
-    """Flakes under the lacquer that face their own way."""
+def metallic(size, a, b, edge, rough=0.26, far=0.36, tilt=0.12):
+    """Flakes that face their own way, each from `a` to `b`, darker toward `edge` where the surface turns away."""
     return graph([
-        node("flakes", "flakes", {"scale": size, "cover": 0.9, "tilt": 0.16}),
-        ramp("tone", "flakes", a, b),
-    ], baseColor="tone", normal="flakes.normal")
+        node("flakes", "flakes", {"scale": size, "cover": 0.95, "tilt": tilt}),
+        ramp("flake", "flakes", a, b),
+        node("away", "fresnel", {"power": 1.6}),
+        node("tone", "blend", {"bColor": edge}, a="flake", t="away"),
+        faded("rough", "flakes", rough, far),
+    ], baseColor="tone", normal="flakes.normal", roughness="rough")
+
+
+def muted(color, by):
+    """`color` taken `by` of the way to its own gray."""
+    rgb = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
+    gray = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+    return "#" + "".join(f"{round(c + (gray - c) * by):02x}" for c in rgb)
+
+
+def glitter(id, size, share, tilt):
+    """Single flakes over `share` of the surface, and `id`-there, 1 on them."""
+    return [
+        node(id, "flakes", {"scale": size, "cover": share, "tilt": tilt}),
+        node(f"{id}-on", "math", {"op": "greater", "b": 0.02}, a=id),
+        node(f"{id}-there", "mix", {"b": share}, a=f"{id}-on", t=f"{id}.unseen"),
+    ]
+
+
+def under(id, top, base, there, depth):
+    return node(id, "layer", {"depth": depth}, top=top, base=base, cover=there)
+
+
+def layered(nodes, top, base, there, depth):
+    """The Material node with the links `top` over the plain surface `base`, which lies `depth` mm deeper."""
+    return {"nodes": nodes + [
+        node("bsdf", "principled", None, **top),
+        base,
+        under("layers", "bsdf", base["id"], there, depth),
+        node("out", "output", None, surface="layers"),
+    ], "output": "out"}
+
+
+def shifting(*colors):
+    """Flakes whose color goes with the angle they are seen at, from facing the eye to edge on, and a few brighter ones
+    closer to the top."""
+    at = [1 - 0.72 * i / (len(colors) - 1) for i in range(len(colors))]
+    return layered(glitter("spark", 0.09, 0.08, 0.14) + [
+        node("eye", "direction"),
+        node("flakes", "flakes", {"scale": 0.07, "cover": 0.95, "tilt": 0.1}),
+        node("facing", "vectormath", {"op": "dot"}, a="flakes.normal", b="eye.view"),
+        stops("hue", "facing.value", *reversed(list(zip(at, colors)))),
+        ramp("shade", "flakes", "#cfcfcf", "#ffffff"),
+        node("tone", "blend", {"mode": "multiply", "t": 1}, a="hue", b="shade"),
+        node("bright", "blend", {"bColor": "#ffffff", "t": 0.12}, a="hue"),
+        faded("rough", "flakes", 0.26, 0.34),
+    ], {"baseColor": "bright", "normal": "spark.normal", "roughness": "rough"},
+        node("paint", "surface", {"metallic": 1}, baseColor="tone", normal="flakes.normal", roughness="rough"), "spark-there", 0.05)
+
+
+def pearl(ground, near, far, share):
+    """Fine flakes in a clear layer over a plain color, their own going from `near` to `far` as the surface turns."""
+    return layered(glitter("flakes", 0.05, share, 0.12) + [
+        node("away", "fresnel", {"power": 1.2}),
+        ramp("tone", "away", near, far),
+        faded("rough", "flakes", 0.28, 0.36),
+    ], {"baseColor": "tone", "normal": "flakes.normal", "roughness": "rough"},
+        node("ground", "surface", {"baseColorColor": ground, "roughness": 0.5}), "flakes-there", 0.04)
 
 
 def pick(id, t, a, b):
@@ -174,12 +234,34 @@ def woven(width, a, b, depth, lo=0.8, hi=0.95):
     ], baseColor="tone", roughness="rough", normal="bump")
 
 
-def twill(width, a, b, lo, hi):
-    """Bundles of fiber laid crosswise, one facing the light while the other does not."""
-    return graph([
-        node("weave", "checker", {"width": width, "turn": 0.7854, "colorA": a, "colorB": b}),
-        mix("rough", "weave.value", lo, hi),
-    ], baseColor="weave", roughness="rough")
+def faded(id, by, near, far):
+    """`near` close by, `far` from where the pattern `by` is too small to see."""
+    return node(id, "remap", {"toMin": near, "toMax": far}, value=f"{by}.unseen")
+
+
+def cloth(weave, width, a, b, rough, far, stretch, strands=26, gap=0.04, bulge=0.5, turn=0, **surface):
+    """Threads whose highlight runs across them, `a` up and `b` across. From afar both ways share one round one."""
+    look = {"weave": weave, "width": width, "strands": strands, "gap": gap, "bulge": bulge, "turn": turn, "colorA": a, "colorB": b}
+    return graph([node("weave", "weave", look), faded("rough", "weave", rough, far), faded("stretch", "weave", stretch, 0)],
+                 baseColor="weave", roughness="rough", anisotropy="stretch", anisotropyRotation="weave.turn",
+                 normal="weave.normal", **surface)
+
+
+def hybrid(width, a, b, rough, dull, **surface):
+    """A twill of the shiny fiber `a` one way and the plain thread `b` across."""
+    return graph([node("weave", "weave", {"width": width, "colorA": a, "colorB": b}), mix("own", "weave.warp", dull, rough),
+                  faded("shiny", "weave", 0.75, 0), node("stretch", "math", {"op": "multiply"}, a="shiny", b="weave.warp")],
+                 baseColor="weave", roughness="own", metallic="weave.warp", anisotropy="stretch", anisotropyRotation="weave.turn",
+                 normal="weave.normal", **surface)
+
+
+def pressed(length, width, a, b, rough, far, stretch, strands=60, layers=0.4, tilt=0.1, uneven=0.8, **surface):
+    """Chopped threads `b` pressed flat in the resin `a`."""
+    look = {"length": length, "width": width, "strands": strands, "layers": layers, "tilt": tilt, "uneven": uneven,
+            "colorA": a, "colorB": b}
+    return graph([node("chips", "chips", look), faded("rough", "chips", rough, far), faded("stretch", "chips", stretch, 0)],
+                 baseColor="chips", roughness="rough", anisotropy="stretch", anisotropyRotation="chips.turn",
+                 normal="chips.normal", **surface)
 
 
 def chopped(scale, tones, lo, hi, strength=0.0, depth=0.05, long=(1, 1, 1)):

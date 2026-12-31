@@ -7,7 +7,7 @@ use fundacad_tracer::{BodyDesc, Camera, Environment, Lamp, LampKind, Lamps, Ligh
 use std::f32::consts::FRAC_PI_2;
 
 /// Bump on any change here or in the tracer that alters the pixels, so cached previews are rendered again.
-pub const RENDER_VERSION: u32 = 7;
+pub const RENDER_VERSION: u32 = 9;
 pub const SIDE: u32 = 160;
 /// The wide picture at the head of the material's fields, the same object with more floor beside it.
 pub const WIDE: (u32, u32) = (384, 168);
@@ -166,8 +166,14 @@ pub fn environment() -> Environment {
     rooms::environment(Room::Studio)
 }
 
-fn at(t: [f32; 3]) -> [f32; 16] {
-    [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, t[0], t[1], t[2], 1.0]
+fn at(t: [f32; 3], s: f32) -> [f32; 16] {
+    [s, 0.0, 0.0, 0.0, 0.0, s, 0.0, 0.0, 0.0, 0.0, s, 0.0, t[0], t[1], t[2], 1.0]
+}
+
+/// How many times its size the object stands for. Cloth and chips have a size of their own, and on 20 mm a few
+/// threads would look like armor.
+pub fn stands_for(m: &PageMaterial) -> f32 {
+    (fundacad_tracer::graph_preview::cloth(&m.graph) / (2.0 * RADIUS)).max(1.0)
 }
 
 pub fn floor_material() -> PageMaterial {
@@ -181,18 +187,19 @@ pub fn floor_material() -> PageMaterial {
 }
 
 pub fn bodies(m: PageMaterial) -> Vec<BodyDesc> {
+    let s = stands_for(&m);
     vec![
         BodyDesc {
             id: OBJECT_KEY.into(),
-            key: OBJECT_KEY.into(),
-            matrix: at(CENTRE),
+            key: if s > 1.0 { format!("{OBJECT_KEY}-{s}") } else { OBJECT_KEY.into() },
+            matrix: at(CENTRE.map(|x| x * s), 1.0),
             materials: vec![m],
             ..Default::default()
         },
         BodyDesc {
             id: SWEEP_KEY.into(),
             key: SWEEP_KEY.into(),
-            matrix: at([0.0; 3]),
+            matrix: at([0.0; 3], s),
             materials: vec![floor_material()],
             ..Default::default()
         },
@@ -202,12 +209,25 @@ pub fn bodies(m: PageMaterial) -> Vec<BodyDesc> {
 /// Sets up `t` to trace `m` on the object; the meshes are only sent the first time.
 pub fn stage(t: &mut Tracer, m: PageMaterial, (w, h): (u32, u32)) {
     t.set_environment(Some(environment()));
-    t.set_look(look());
-    t.set_camera(camera());
+    let (s, view) = (stands_for(&m), camera());
+    let mut look = look();
+    look.lamps = Lamps::new(&lamps().map(|l| Lamp {
+        position: l.position.map(|x| x * s),
+        size: l.size.map(|x| x * s),
+        power: l.power * s * s,
+        ..l
+    }));
+    t.set_look(look);
+    t.set_camera(Camera { eye: view.eye.map(|x| x * s), target: view.target.map(|x| x * s), ..view });
     t.resize(w, h);
     t.set_pictures(&crate::viewport::pictures::atlas(std::iter::once(m.graph.as_slice())));
     for key in t.set_bodies(bodies(m)) {
-        t.add_mesh(&key, if key == OBJECT_KEY { studio_object::mesh() } else { sweep() });
+        let mut mesh = if key == SWEEP_KEY { sweep() } else { studio_object::mesh() };
+        if key != SWEEP_KEY {
+            // Its own points grow, as a pattern goes by them and not by the matrix.
+            mesh.positions.iter_mut().for_each(|p| *p = p.map(|x| x * s));
+        }
+        t.add_mesh(&key, mesh);
     }
     t.apply();
 }

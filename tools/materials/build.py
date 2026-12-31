@@ -121,8 +121,8 @@ add(G, "abs-white", "ABS print, white", "#dedacd", layers(0.4, 0.05, 0.56, 0.66)
 add(G, "abs-black", "ABS print, black", "#1d1e20", layers(0.4, 0.05, 0.56, 0.66), metalness=0, roughness=0.6)
 add(G, "asa-gray", "ASA, gray", "#6c7075", layers(0.4, 0.05, 0.68, 0.8), metalness=0, roughness=0.74)
 add(G, "nylon-carbon", "Nylon, carbon filled", "#2b2c2f", printed([
-    noise("fibers", 0.5, 4, 0.75),
-    ramp("tone", "fibers", "#1f2022", "#3f4145"),
+    node("fibers", "flakes", {"scale": 0.25, "cover": 0.35, "tilt": 0}),
+    ramp("tone", "fibers", "#232427", "#5a5d62"),
 ], 0.4, 0.06, 0.76, 0.9), metalness=0.05, roughness=0.84)
 add(G, "tpu-black", "TPU, black", "#222326", layers(0.4, 0.05, 0.66, 0.78), metalness=0, roughness=0.72, sheen=0.2)
 add(G, "tpu-white", "TPU, white", "#dcdcd7", layers(0.4, 0.05, 0.5, 0.62), metalness=0, subsurfaceWeight=0.3, subsurfaceRadius=[1, 1, 0.95])
@@ -180,16 +180,16 @@ add(G, "phenolic", "Phenolic, brown", "#43241a", graph([
 ], baseColor="tone"), metalness=0, roughness=0.24)
 
 G = "composite"
-add(G, "carbon", "Carbon fiber, gloss", "#1c1d20", twill(2, "#0e0f11", "#33363b", 0.32, 0.5), metalness=0.35, roughness=0.4, clearcoat=1)
-add(G, "carbon-satin", "Carbon fiber, satin", "#232427", twill(2, "#131416", "#3b3e43", 0.42, 0.6), metalness=0.3, roughness=0.5)
-add(G, "carbon-forged", "Carbon fiber, forged", "#26272a", chopped(1.7, [(0.2, "#0e0f11"), (0.5, "#222427"), (0.8, "#44474c")], 0.3, 0.55, long=(2.6, 1, 1)), metalness=0.4, roughness=0.42, clearcoat=1)
-add(G, "aramid", "Aramid fiber", "#a88a2c", twill(2, "#7d6216", "#c9a93c", 0.4, 0.6), metalness=0.1, roughness=0.5, clearcoat=0.7)
-add(G, "fiberglass", "Fiberglass", "#c4cdb6", graph([
-    noise("strands", 5, 4, 0.7, kind="ridged", distortion=1.5),
-    ramp("tone", "strands", "#b3bfa3", "#dbe0ce"),
-    bump("bump", "strands", 0.3, 0.05),
-], baseColor="tone", normal="bump"), metalness=0, roughness=0.36, subsurfaceWeight=0.4, subsurfaceRadius=[0.9, 1, 0.8])
-add(G, "glass-laminate", "Glass laminate", "#b9b571", woven(0.8, "#a9a55f", "#c6c283", 0.03, 0.34, 0.5), metalness=0, roughness=0.42, subsurfaceWeight=0.3, subsurfaceRadius=[0.9, 1, 0.5])
+FIBER = ("#3e3f43", "#3e3f43")
+RESIN = {"clearcoat": 1, "clearcoatRoughness": 0.02, "clearcoatThickness": 0.3}
+add(G, "carbon", "Carbon fiber, gloss", "#1c1d20", cloth("twill", 2, *FIBER, 0.46, 0.58, 0.75), metalness=1, roughness=0.46, **RESIN)
+add(G, "carbon-satin", "Carbon fiber, satin", "#232427", cloth("twill", 2, *FIBER, 0.46, 0.58, 0.75), metalness=1, roughness=0.46, **{**RESIN, "clearcoatRoughness": 0.32})
+add(G, "carbon-plain", "Carbon fiber, plain weave", "#1c1d20", cloth("plain", 2.5, *FIBER, 0.46, 0.58, 0.75), metalness=1, roughness=0.46, **RESIN)
+add(G, "carbon-red", "Carbon fiber, red thread", "#5a1a1e", hybrid(2, "#3e3f43", "#a31119", 0.46, 0.45), metalness=1, roughness=0.46, **RESIN)
+add(G, "carbon-forged", "Carbon fiber, forged", "#26272a", pressed(12, 4.6, "#0b0c0d", "#424348", 0.44, 0.58, 0.75), metalness=1, roughness=0.44, **RESIN)
+add(G, "aramid", "Aramid fiber", "#a88a2c", cloth("twill", 2, "#b5861c", "#b5861c", 0.45, 0.55, 0.6), metalness=0.35, roughness=0.45, **RESIN)
+add(G, "fiberglass", "Fiberglass", "#c4cdb6", pressed(12, 1.6, "#a9b79a", "#d3dbc6", 0.4, 0.5, 0.4, strands=12, layers=1, tilt=0.12), metalness=0, roughness=0.4, **RESIN, subsurfaceWeight=0.4, subsurfaceRadius=[0.9, 1, 0.8])
+add(G, "glass-laminate", "Glass laminate", "#b9b571", cloth("plain", 0.8, "#a9a55f", "#c6c283", 0.4, 0.5, 0.4, strands=12, bulge=0.6), metalness=0, roughness=0.42, **{**RESIN, "clearcoatRoughness": 0.28}, subsurfaceWeight=0.3, subsurfaceRadius=[0.9, 1, 0.5])
 add(G, "circuit-board", "Circuit board", "#17593a", woven(0.7, "#134d32", "#1d6845", 0.015, 0.24, 0.34), metalness=0, roughness=0.3, clearcoat=0.5)
 
 G = "paint"
@@ -215,11 +215,18 @@ add(G, "paint-hammered", "Hammered paint", "#3d6152", graph([
     node("dents", "voronoi", {"feature": "smooth", "scale": 2.2}),
     bump("bump", "dents", 0.7, 0.35),
 ], normal="bump"), metalness=0.45, roughness=0.32, clearcoat=0.6)
-add(G, "carpaint-blue", "Car paint, blue", "#1c3f7c", metallic(0.16, "#17356b", "#3566b4"), metalness=0.7, roughness=0.32, clearcoat=1)
-add(G, "carpaint-red", "Car paint, red", "#8e1420", metallic(0.16, "#7a0f1a", "#c02a38"), metalness=0.65, roughness=0.32, clearcoat=1)
-add(G, "carpaint-black", "Car paint, black", "#15161a", metallic(0.14, "#0d0e11", "#2a2d35"), metalness=0.6, roughness=0.32, clearcoat=1)
-add(G, "carpaint-silver", "Car paint, silver", "#a9adb2", metallic(0.14, "#8f9398", "#c9ccd0"), metalness=0.8, roughness=0.34, clearcoat=1)
-add(G, "carpaint-matte", "Car paint, matte", "#4d5156", metallic(0.14, "#43474c", "#62676d"), metalness=0.6, roughness=0.52)
+LACQUER = {"clearcoat": 1, "clearcoatRoughness": 0.02, "clearcoatThickness": 0.05}
+for id, name, color, dark, light, edge in [("carpaint-blue", "blue", "#1c3f7c", "#244f93", "#3f79cf", "#0c1c44"), ("carpaint-red", "red", "#8e1420", "#8f1521", "#d32f3c", "#3a060d"),
+                                           ("carpaint-black", "black", "#15161a", "#2b2d32", "#54575e", "#0b0b0d"), ("carpaint-silver", "silver", "#a9adb2", "#adb1b6", "#e2e4e7", "#6d7278")]:
+    add(G, id, f"Car paint, {name}", color, metallic(0.08, dark, light, edge), metalness=1, roughness=0.3, **LACQUER)
+add(G, "carpaint-matte", "Car paint, matte", "#4d5156", metallic(0.08, "#6d7278", "#a0a5ab", "#3c4046", 0.34, 0.42), metalness=1, roughness=0.38, **{**LACQUER, "clearcoatRoughness": 0.42})
+add(G, "carpaint-flake", "Car paint, coarse flake", "#7a1d68", metallic(0.32, "#7f1c6b", "#e455c4", "#33082c", 0.18, 0.36, 0.18), metalness=1, roughness=0.25, **{**LACQUER, "clearcoatThickness": 0.2})
+for id, name, color, dye in [("carpaint-candy-red", "candy red", "#9c1015", "#e0302a"), ("carpaint-candy-green", "candy green", "#0f7a3c", "#30c46a")]:
+    add(G, id, f"Car paint, {name}", color, metallic(0.14, "#c2c4c6", "#eeefef", "#a9abad", 0.22), metalness=1, roughness=0.26, clearcoatColor=dye, **{**LACQUER, "clearcoatThickness": 0.15})
+add(G, "carpaint-pearl", "Car paint, pearl white", "#e6e3dc", pearl("#e9e7e1", "#fff6ea", "#c9d8f4", 0.4), metalness=1, roughness=0.3, **LACQUER)
+for id, name, color, colors in [("carpaint-green-purple", "green to purple", "#1a4f8f", "#00cd85 #00b6a7 #0072d8 #3a10b8 #5c1f8a"), ("carpaint-magenta-gold", "magenta to gold", "#c0567a", "#c800a8 #d8306f #e27a3c #e6b030"),
+                                ("carpaint-gold-blue", "gold to blue", "#8fa53a", "#e8a42c #b9b52a #2f9f7c #1259c4 #1c2fa8"), ("carpaint-blue-copper", "blue to copper", "#33309c", "#0a4fd0 #2f2fc0 #6a2c94 #a04a4a #c8702c")]:
+    add(G, id, f"Car paint, {name}", color, shifting(*(muted(c, 0.2) for c in colors.split())), metalness=1, roughness=0.15, **LACQUER)
 
 G = "glass"
 add(G, "glass", "Glass, clear", "#ffffff", metalness=0, roughness=0, transmissionWeight=1)

@@ -155,7 +155,7 @@ fn a_material_reaches_the_tracer_as_three_would_copy_it() {
     assert!(!m.no_light);
     let paint = finish("carpaint-blue");
     let m = page_material(Some(&paint));
-    assert_eq!((m.metalness, m.roughness, m.clearcoat), (Some(0.7), Some(0.32), Some(1.0)));
+    assert_eq!((m.metalness, m.roughness, m.clearcoat), (Some(1.0), Some(0.3), Some(1.0)));
     assert_eq!((m.emissive, m.opacity), (None, None));
     let glass = page_material(Some(&finish("glass-green")));
     assert_eq!((glass.opacity, glass.transmission, glass.attenuation_distance), (None, Some(1.0), Some(30.0)));
