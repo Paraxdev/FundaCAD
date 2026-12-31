@@ -163,7 +163,7 @@ impl Oval {
         self.crossings(|p| p.distance(o) - r)
     }
 
-    /// Where `side` of the point going round changes its sign.
+    /// Where `side` of the point going round changes its sign, never along a curve that lies on this one.
     fn crossings(&self, side: impl Fn(DVec2) -> f64) -> Vec<DVec2> {
         let f = |t: f64| side(self.at(t));
         let n = 4 * SEGS;
@@ -171,8 +171,9 @@ impl Oval {
         (0..n)
             .filter_map(|k| {
                 let (mut lo, mut hi) = (k as f64 * step, (k + 1) as f64 * step);
-                let below = f(lo) < 0.0;
-                if below == (f(hi) < 0.0) {
+                let (a, b) = (f(lo), f(hi));
+                let below = a < 0.0;
+                if below == (b < 0.0) || a.abs().max(b.abs()) < 1e-9 {
                     return None;
                 }
                 for _ in 0..50 {

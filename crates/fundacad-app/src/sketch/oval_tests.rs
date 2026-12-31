@@ -224,6 +224,23 @@ fn an_ellipse_nothing_crosses_twice_goes_whole() {
 }
 
 #[test]
+fn an_ellipse_lying_on_its_copy_goes_whole() {
+    for angle in [0, 17, 30, 45, 123] {
+        let mut e = editor(json!([
+            {"type": "ellipse", "id": "e", "x": 5.3, "y": 2.7, "rx": 10.1, "ry": 4.3, "angle": angle},
+            {"type": "ellipse", "id": "copy", "x": 5.3, "y": 2.7, "rx": 4.3, "ry": 10.1, "angle": angle + 90}
+        ]));
+        let ovals: Vec<Oval> = e.solved.entities.iter().filter_map(Oval::of).collect();
+        assert_eq!(ovals[0].hits(&Cutter::Ellipse(ovals[1])), Vec::<DVec2>::new(), "at {angle}");
+        let on = ovals[0].at(1.0);
+        e.set_tool(Tool::Trim);
+        e.click(on, PPM);
+        assert_eq!(e.entities.len(), 1);
+        assert_eq!(e.entities[0]["type"], "ellipse");
+    }
+}
+
+#[test]
 fn breaking_an_ellipse_opens_it_at_the_click() {
     let mut e = editor(tilted());
     let was = Oval::of(&e.solved.entities[0]).unwrap();
