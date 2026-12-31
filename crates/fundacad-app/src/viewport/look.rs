@@ -87,10 +87,9 @@ impl Look {
         let studio =
             (shading == Shading::Lit && faces == Faces::Solid && !d.zebra).then(|| super::studio_look::StudioLook {
                 room: d.trace.room,
-                // A panorama can be a night sky, which would leave a part too dark to work on.
-                pano: d.trace.pano.filter(|_| rich),
+                pano: d.trace.pano,
                 turn: d.trace.turn,
-                behind: d.trace.behind && rich,
+                behind: d.trace.behind,
                 key: d.studio.key(),
                 shadows: d.studio.shadows,
                 floor: rich && d.studio.ground == super::studio::Ground::Shadow,
@@ -146,16 +145,28 @@ impl Look {
     }
 
     /// The shader's `light`: x the gain on the shading, lit or matcap, as matcap.ts scales its tint by brightness too,
-    /// y `Stripes::uniform` for zebra stripes, z 1 to colour each body. Outside the Render workspace's look the gain stops at MODEL_FLOOR,
-    /// as a black modelling view would read as a fault.
+    /// y `Stripes::uniform` for zebra stripes, z 1 to colour each body.
     pub fn light(self) -> [f32; 4] {
-        let gain = if self.rich() { self.brightness } else { self.brightness.max(MODEL_FLOOR) };
-        [gain, self.zebra.map_or(0.0, Stripes::uniform), f32::from(u8::from(self.body_colors)), 0.0]
+        [self.gain(), self.zebra.map_or(0.0, Stripes::uniform), f32::from(u8::from(self.body_colors)), 0.0]
+    }
+
+    /// The brightness everything is lit at. Outside the Render workspace's look it stops at a floor, as a black
+    /// modelling view would read as a fault: MODEL_FLOOR, or for a panorama, which can be a night sky, what brings
+    /// its mean light to PANO_FLOOR.
+    pub fn gain(self) -> f32 {
+        if self.rich() {
+            return self.brightness;
+        }
+        let pano = self.studio.and_then(|s| s.pano).and_then(super::panorama::mean_light);
+        self.brightness.max(pano.map_or(MODEL_FLOOR, |mean| PANO_FLOOR / mean.max(1e-4)))
     }
 }
 
 /// FundaCAD 1's lowest brightness, the least the Model workspace shading is lit at.
 pub const MODEL_FLOOR: f32 = 0.4;
+
+/// The least mean light of a panorama in the Model workspace.
+pub const PANO_FLOOR: f32 = 0.2;
 
 /// The width of one extruded line, which the top infill and bridged strands are drawn at.
 pub const PRINT_LINE_WIDTH: f32 = 0.42;

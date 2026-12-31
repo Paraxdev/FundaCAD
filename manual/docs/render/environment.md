@@ -4,7 +4,7 @@ The Environment tab of the Render workspace sets the room and the light around t
 
 ## Pick a room
 
-The Studio section of the Environment tab has six built in rooms. A metal is almost all reflection, so the room changes it the most.
+The Studio section of the Environment tab has six built in rooms. Each tile shows a mirror ball, a matte ball and a glossy ball in the light of that room. A metal is almost all reflection, so the room changes it the most. The room lights the part in the Model workspace too, with the same rotation and brightness.
 
 | Room        | Look                                  |
 | ----------- | ------------------------------------- |
@@ -21,14 +21,14 @@ The Studio section of the Environment tab has six built in rooms. A metal is alm
 2. Turn Rotation to swing the panorama round the part.
 3. Use Exposure to even out how bright the file itself is, in stops.
 4. Press Backdrop color behind to show the panorama behind the model instead.
-5. Press Save as... and type a name to keep the whole look. Saved rooms have Rename and Delete.
+5. Press Save as... and type a name to keep the whole look. Saved rooms have Rename and Delete, and a tile with the same three balls.
 
 A document lit by an HDR carries it, so it opens with the same light on another computer. An HDR lights the scene alone, with no key light.
 
 ## Brightness, backdrop and floor
 
-1. Environment brightness: Amount sets how strongly the room, the key light and the fill light the model and show in its reflections, from 0.00x to 2.00x. At 0.00x only your scene lights and glowing faces light the model, so with no scene lights it renders black. Scene lights keep their own strength at any brightness. The Model workspace never goes darker than 0.40x.
-2. Backdrop: the color behind the model, Theme, Dark, Mid gray or Light.
+1. Environment brightness: Amount sets how strongly the room, the key light and the fill light the model and show in its reflections, from 0.00x to 2.00x. At 0.00x only your scene lights and glowing faces light the model, so with no scene lights it renders black. Scene lights keep their own strength at any brightness. The Model workspace never goes darker than 0.40x, and lifts a dark panorama until the part can be seen, with its colors and directions kept.
+2. Backdrop: the color behind the model, Theme, Dark, Mid gray or Light, or the environment itself. It is the same in Model and Render.
 3. Floor: None, or Shadow catcher for an invisible floor that shows only the model's shadow. The Model and Render workspaces each keep their own floor, None by default. Performance mode has no floor.
 
 ## Key light, bloom and shadows

@@ -165,7 +165,10 @@ pub fn brightness_text(b: f32) -> String {
     format!("{b:.2}x")
 }
 
-pub fn brightness_hint() -> String {
+pub fn brightness_hint(panorama: bool) -> String {
+    if panorama {
+        return t_("render.brightness.hint.panorama");
+    }
     let floor = brightness_text(crate::viewport::look::MODEL_FLOOR);
     crate::i18n::t_with("render.brightness.hint", &[("floor", crate::i18n::Arg::Text(floor))])
 }
@@ -1093,7 +1096,7 @@ impl Shell {
                     hint(t, t_("render.brightness.sceneLightsOnly"))
                         .when(!scene_lights_only(studio.brightness), |d| d.hidden())
                         .into_any_element(),
-                    hint(t, brightness_hint()).into_any_element(),
+                    hint(t, brightness_hint(self.viewport.read(cx).lit_by_panorama())).into_any_element(),
                 ],
             ),
             section(

@@ -201,13 +201,14 @@ pub fn halves(level: &[[f32; 4]]) -> Vec<u16> {
 
 type Levels = Arc<Vec<Vec<u16>>>;
 
-static PANO: Mutex<Option<(PanoLook, Levels)>> = Mutex::new(None);
+/// The newest first, two so an environment's tile and the view do not bake over each other.
+static PANO: Mutex<Vec<(PanoLook, Levels)>> = Mutex::new(Vec::new());
 static PANO_BAKING: Mutex<Option<PanoLook>> = Mutex::new(None);
 
 /// The imported panorama's mips for `look` once [`request_pano`] has baked them, never blocks.
 pub fn pano_ready(look: PanoLook) -> Option<Levels> {
     let held = PANO.lock().unwrap_or_else(|e| e.into_inner());
-    held.as_ref().filter(|(l, _)| *l == look).map(|(_, m)| m.clone())
+    held.iter().find(|(l, _)| *l == look).map(|(_, m)| m.clone())
 }
 
 pub fn bake_pano(p: &panorama::Pano, look: PanoLook) -> Vec<Vec<u16>> {
@@ -239,7 +240,9 @@ pub fn request_pano(look: PanoLook) {
         let Some(look) = *PANO_BAKING.lock().unwrap_or_else(|e| e.into_inner()) else { return };
         if let Some(held) = panorama::held(look.id) {
             let levels = Arc::new(bake_pano(&held.light, look));
-            *PANO.lock().unwrap_or_else(|e| e.into_inner()) = Some((look, levels));
+            let mut baked = PANO.lock().unwrap_or_else(|e| e.into_inner());
+            baked.truncate(1);
+            baked.insert(0, (look, levels));
         }
         let mut baking = PANO_BAKING.lock().unwrap_or_else(|e| e.into_inner());
         if *baking == Some(look) {

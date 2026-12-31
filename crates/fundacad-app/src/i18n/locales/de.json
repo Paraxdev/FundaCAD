@@ -2354,6 +2354,7 @@
   "render.behind.shown": "Hinter dem Modell sichtbar",
   "render.brightness": "Helligkeit",
   "render.brightness.hint": "Wie stark das Modell in den schattierten Ansichten beleuchtet wird. Der Arbeitsbereich Modell behält mindestens {floor}.",
+  "render.brightness.hint.panorama": "Wie stark das Modell in den schattierten Ansichten beleuchtet wird. Der Arbeitsbereich Modell hellt ein dunkles Panorama auf, damit das Modell sichtbar bleibt.",
   "render.brightness.sceneLightsOnly": "Jetzt beleuchten nur die Szenenlichter das Modell.",
   "render.bloom.hint": "Licht, das von Flächen mit aufgedrehter Emission überstrahlt. In der pfadverfolgten Ansicht strahlen auch helle Glanzlichter über.",
   "render.camera.aperture": "Blende",

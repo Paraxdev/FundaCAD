@@ -2354,6 +2354,7 @@
   "render.behind.shown": "モデルの背後に表示中",
   "render.brightness": "明るさ",
   "render.brightness.hint": "シェーディング表示でモデルを照らす強さです。モデル作業スペースでは最低 {floor} を保ちます。",
+  "render.brightness.hint.panorama": "シェーディング表示でモデルを照らす強さです。モデル作業スペースでは、暗いパノラマを明るくしてモデルが見えるようにします。",
   "render.brightness.sceneLightsOnly": "現在はシーンのライトだけがモデルを照らします。",
   "render.bloom.hint": "発光を上げた面から光がにじみ出ます。パストレース表示では明るいハイライトもにじみます。",
   "render.camera.aperture": "絞り",

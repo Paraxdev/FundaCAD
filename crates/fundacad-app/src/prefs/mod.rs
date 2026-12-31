@@ -84,16 +84,13 @@ pub enum Background {
     Dark,
     Grey,
     Light,
-    /// The room or panorama that lights the model, before the colour chosen last outside the Render workspace.
+    /// The room or panorama that lights the model, before the colour chosen last.
     Environment,
 }
 
 impl Background {
     pub const ALL: [Background; 5] =
         [Background::Theme, Background::Dark, Background::Grey, Background::Light, Background::Environment];
-
-    /// What Preferences offers, the environment shows in the Render workspace alone.
-    pub const COLOURS: [Background; 4] = [Background::Theme, Background::Dark, Background::Grey, Background::Light];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -130,7 +127,7 @@ pub fn background() -> Background {
     backdrop_colour()
 }
 
-/// The colour chosen last, which still stands behind the model outside the Render workspace.
+/// The colour chosen last, which stands behind the model while the environment does not.
 pub fn backdrop_colour() -> Background {
     Background::parse(settings::read::<String>(BACKGROUND_KEY).as_deref())
 }
@@ -144,7 +141,7 @@ pub fn set_background(b: Background, cx: &mut App) {
     }
 }
 
-/// Sets the colour alone, the environment stays in front of it in the Render workspace while it is shown.
+/// Sets the colour alone, the environment stays in front of it while it is shown.
 pub fn set_backdrop_colour(b: Background, cx: &mut App) {
     settings::write(BACKGROUND_KEY, &b.id());
     cx.refresh_windows();
