@@ -39,6 +39,8 @@ fn several_packages_are_asked_about_one_after_the_other() {
         open_packages(files[2..].to_vec(), window, cx);
     });
     assert_eq!(shown(cx), (Some("one.fplugin".into()), 3));
+    cx.update(|window, cx| open_packages(files[..1].to_vec(), window, cx));
+    assert_eq!(shown(cx), (Some("one.fplugin".into()), 3), "the one asked about is not asked about again");
     cx.update(|_, cx| cancel(cx));
     assert_eq!(shown(cx), (Some("two.fplugin".into()), 1));
     let (said, _) = cx.update(|_, cx| overlay::notice(cx)).expect("the torn one is told of");
