@@ -607,7 +607,7 @@ impl StudioGpu {
         let studio_module = |area| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("studio"),
-                source: wgpu::ShaderSource::Wgsl(super::renderer::studio_source_with(area).into()),
+                source: wgpu::ShaderSource::Wgsl(super::renderer::studio_source_on(device, area).into()),
             })
         };
         let mut module = studio_module(area_on);
