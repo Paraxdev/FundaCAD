@@ -81,10 +81,11 @@ and the file managers:
 ```
 
 - `jpeg` is a JPEG of 480 by 300 pixels, at most 512 KiB.
-- `of` is the hash of every byte of the file before the comma that starts the key.
-  A reader shows the picture only when that hash matches and nothing but `geometry`
-  or the end of the document follows, so a file changed by hand or by a version
-  that does not know the key shows no picture instead of a wrong one.
+- `of` is the hash of every byte of the file before the comma that starts the key,
+  followed by the bytes of the JPEG itself. A reader shows the picture only when
+  that hash matches and nothing but `geometry` or the end of the document follows,
+  so a file changed by hand or by a version that does not know the key shows no
+  picture instead of a wrong one.
 - Opening removes the key from the document wherever it stands, as it does with
   `geometry`. The name is reserved, never a document key.
 - It is optional. A writer that has no picture leaves it out, and must not keep the

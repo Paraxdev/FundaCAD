@@ -47,8 +47,13 @@ pub(crate) fn section(document: &[u8], jpeg: &[u8]) -> Vec<u8> {
 
 /// The value of the readable document's key, `body` being all the text before it.
 pub(crate) fn value(body: &str, jpeg: &[u8]) -> String {
-    let of = fnda::hex(&Blake2b128::digest(body.as_bytes()));
+    let of = sum(Blake2b128::new_with_prefix(body), jpeg);
     format!("{{ \"of\": \"{of}\", \"jpeg\": \"{}\" }}", base64::engine::general_purpose::STANDARD.encode(jpeg))
+}
+
+/// The hash in the readable document, of the text before the picture and then of the picture itself.
+fn sum(text: Blake2b128, jpeg: &[u8]) -> String {
+    fnda::hex(&text.chain_update(jpeg).finalize())
 }
 
 fn read_binary<R: Read + Seek>(file: &mut R) -> Option<Vec<u8>> {
@@ -113,7 +118,7 @@ fn read_json<R: Read + Seek>(file: &mut R) -> Option<Vec<u8>> {
                 let cap = MAX_BYTES as u64 * 4 / 3 + 256;
                 file.by_ref().take(cap.saturating_sub(rest.len() as u64)).read_to_end(&mut rest).ok()?;
                 let (of, jpeg) = split(&rest)?.0;
-                return (of == fnda::hex(&search.hasher.finalize())).then_some(jpeg);
+                return (of == sum(search.hasher, &jpeg)).then_some(jpeg);
             }
         }
     }
@@ -191,7 +196,7 @@ fn split(text: &[u8]) -> Option<((String, Vec<u8>), &[u8])> {
 pub(crate) fn cut(text: &str) -> Option<String> {
     let at = text.find(&format!(",{}", preview_start()))?;
     let value = &text.as_bytes()[at + 1 + preview_start().len()..];
-    let ((of, _), behind) = split(value)?;
-    let end = behind.trim_ascii() == b"}" && of == fnda::hex(&Blake2b128::digest(&text.as_bytes()[..at]));
+    let ((of, jpeg), behind) = split(value)?;
+    let end = behind.trim_ascii() == b"}" && of == sum(Blake2b128::new_with_prefix(&text[..at]), &jpeg);
     end.then(|| format!("{}\n}}\n", &text[..at]))
 }
