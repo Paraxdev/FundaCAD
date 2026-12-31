@@ -218,6 +218,8 @@ pub struct Exporter<'a> {
     pub settings: Map<String, Value>,
     pub warnings: Vec<Value>,
     pub document: &'a Value,
+    /// Where a file written to a folder of its own first ends up.
+    home: Option<PathBuf>,
 }
 
 impl Exporter<'_> {
@@ -360,7 +362,8 @@ impl Exporter<'_> {
 
     fn obj(&mut self, bodies: &[ExportBody<'_>], path: &Path) -> Result<(), Failure> {
         let (parts, materials) = self.worn(bodies)?;
-        obj::write_file(&parts, &materials, self.opts.mm_per_unit, &worn::stored, path)?;
+        let home = self.home.as_deref().unwrap_or(path);
+        obj::write_file(&parts, &materials, self.opts.mm_per_unit, &worn::stored, path, home)?;
         Ok(())
     }
 
@@ -462,7 +465,7 @@ pub fn export_bodies(
 }
 
 /// `write` gets a path in a fresh folder beside `path`, and what it wrote there replaces the old file only once it is
-/// whole. The file name stays the same, a format may write it into the file.
+/// whole, the files a format puts beside it after it. The file name stays the same, a format may write it into the file.
 fn whole(path: &Path, write: impl FnOnce(&Path) -> Result<(), Failure>) -> Result<(), Failure> {
     let failed = |e: &dyn std::fmt::Display| Failure(format!("could not write {}: {e}", path.display()));
     let name = path.file_name().ok_or_else(|| failed(&"the path names no file"))?;
@@ -470,7 +473,13 @@ fn whole(path: &Path, write: impl FnOnce(&Path) -> Result<(), Failure>) -> Resul
     let stage = tempfile::Builder::new().prefix(".fundacad-export-").tempdir_in(parent).map_err(|e| failed(&e))?;
     let staged = stage.path().join(name);
     write(&staged).map_err(|Failure(m)| Failure(m.replace(&*staged.to_string_lossy(), &path.to_string_lossy())))?;
-    std::fs::rename(&staged, path).map_err(|e| failed(&e))
+    let beside: Vec<_> = std::fs::read_dir(stage.path()).and_then(Iterator::collect).map_err(|e| failed(&e))?;
+    std::fs::rename(&staged, path).map_err(|e| failed(&e))?;
+    for file in beside.iter().filter(|f| f.file_name() != name) {
+        let to = parent.join(file.file_name());
+        std::fs::rename(file.path(), &to).map_err(|e| Failure(format!("could not write {}: {e}", to.display())))?;
+    }
+    Ok(())
 }
 
 fn export_inner(
@@ -526,8 +535,10 @@ fn export_inner(
         let Some(tgt) = bodies.iter().find(|b| b.id == id) else {
             return Err(Failure(format!("body '{id}' not found to export")));
         };
+        ex.home = Some(path.into());
         whole(Path::new(path), |path| ex.one_body(tgt, path))?;
     } else {
+        ex.home = Some(path.into());
         whole(Path::new(path), |path| ex.all(bodies, path))?;
     }
     out.insert("path".into(), Value::String(path.to_string()));
@@ -590,6 +601,7 @@ pub fn export_built(
         settings: req.get("settings").and_then(Value::as_object).cloned().unwrap_or_default(),
         warnings: errors.iter().map(builder::FeatureError::wire).collect(),
         document: doc,
+        home: None,
     };
     let names = doc.get("bodyNames").and_then(Value::as_object);
     let given = |id: &str| names.and_then(|n| n.get(id)).and_then(Value::as_str).filter(|s| !s.is_empty());
