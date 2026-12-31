@@ -5,8 +5,8 @@ use gpui::{TestAppContext, VisualTestContext};
 use super::*;
 use crate::prefs::{open_at, view, Page};
 
-fn card(cx: &mut VisualTestContext) -> Entity<LimitCard> {
-    crate::settings::use_dir(&crate::settings::tests::temp_dir("limit-card"));
+fn card(name: &str, cx: &mut VisualTestContext) -> Entity<LimitCard> {
+    crate::settings::use_dir(&crate::settings::tests::temp_dir(name));
     cx.update(|window, cx| {
         crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
         open_at(Page::Experimental, window, cx);
@@ -35,7 +35,7 @@ fn shown(cx: &mut VisualTestContext, card: &Entity<LimitCard>, limit: Limit) -> 
 fn a_wrong_limit_says_why_and_changes_nothing_and_reset_puts_all_back() {
     let mut app = TestAppContext::single();
     let (cx, _overlay) = crate::overlay::test_window(&mut app);
-    let card = card(cx);
+    let card = card("limit-card-wrong", cx);
     type_in(cx, &card, Limit::UndoSteps, "5");
     let (text, why) = shown(cx, &card, Limit::UndoSteps);
     assert_eq!((text.as_str(), why), ("5", Some(tr!("prefs.limits.invalid", min = "10", max = "2000"))));
@@ -56,7 +56,7 @@ fn a_wrong_limit_says_why_and_changes_nothing_and_reset_puts_all_back() {
 fn a_typed_limit_is_stored_when_the_page_is_left() {
     let mut app = TestAppContext::single();
     let (cx, _overlay) = crate::overlay::test_window(&mut app);
-    let card = card(cx);
+    let card = card("limit-card-left", cx);
     cx.update(|window, cx| {
         let input = card.read(cx).rows[0].input.clone();
         input.update(cx, |s, cx| s.set_value("300000", window, cx));
