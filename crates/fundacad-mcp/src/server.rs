@@ -319,6 +319,8 @@ fn doc_file(st: &State) -> Option<PathBuf> {
 struct State {
     doc: Doc,
     path: Option<PathBuf>,
+    /// The app's document `path` and `unread_sections` are of, None while they are the private copy's.
+    session: Option<Value>,
     link: Arc<EngineLink>,
     /// Set while working on the document a running app has open; None means the document here is private.
     live: Option<LiveLink>,
@@ -347,6 +349,16 @@ impl State {
     fn invalidate(&mut self) {
         self.mesh = Arc::default();
         self.built_for = None;
+    }
+
+    /// A bare doc_save would write another document over the file the last one was saved to.
+    fn belongs_to(&mut self, session: Option<Value>) {
+        if self.session != session {
+            self.session = session;
+            self.path = None;
+            self.unread_sections.clear();
+            self.reported = None;
+        }
     }
 
     /// Not the timeline itself, which at two hundred features was most of every reply; `doc_get` has it.
@@ -396,6 +408,7 @@ impl FundaCad {
             state: Arc::new(Mutex::new(State {
                 doc: model::new_document(),
                 path: None,
+                session: None,
                 link: Arc::new(link),
                 live: None,
                 private_edits: false,
@@ -629,6 +642,7 @@ impl FundaCad {
         let old = {
             let mut st = self.state.lock().await;
             let old = std::mem::replace(&mut st.link, link);
+            st.belongs_to(live.identity());
             st.live = Some(live);
             st.doc = doc.unwrap_or_else(model::new_document);
             model::fill_defaults(&mut st.doc);
@@ -648,6 +662,7 @@ impl FundaCad {
             let mut st = self.state.lock().await;
             let lost = std::mem::replace(&mut st.link, Arc::new(EngineLink::private()));
             st.live = None;
+            st.session = None;
             st.probed_at = None;
             st.invalidate();
             lost
@@ -693,6 +708,8 @@ impl FundaCad {
                 Err(e) if e.is_lost() => return Err(e),
                 Err(e) => return Ok(Ok(CallToolResponse::Complete(failure(e.message())))),
             };
+            let session = live.identity();
+            st.belongs_to(session);
             st.doc = pulled.unwrap_or_else(model::new_document);
             model::fill_defaults(&mut st.doc);
             // No invalidate: `view` checks the cached mesh against the document in hand anyway,

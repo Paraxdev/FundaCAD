@@ -414,3 +414,32 @@ async fn only_a_material_tool_sends_an_edit() {
     assert_eq!(host.proposals.len(), 1);
     assert_eq!(host.proposals[0].get("edit"), None);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bare_save_after_the_app_opened_another_document_leaves_the_first_file_alone() {
+    let engine = RealEngine::start();
+    let mut host = Host::new(engine.socket().await);
+    host.session = Some("doc-a".into());
+    host.tick().await;
+    let dir = tempfile::Builder::new().prefix("live-other-doc-").tempdir().unwrap();
+    let mine = dir.path().join("mine.funda");
+
+    let mcp = Mcp::start(&engine.mcp_env("auto", true), dir.path());
+    let (mcp, first) = while_pumping(mcp, &mut host, "doc_save", json!({"path": mine.to_string_lossy()}), 3.0).await;
+    assert!(!first.is_error, "{}", first.text);
+
+    // The control: the same document, moved on by the user, still saves to its file.
+    host.doc = a_document(2, "edited-in-the-app");
+    host.rev += 1;
+    let (mcp, again) = while_pumping(mcp, &mut host, "doc_save", json!({}), 3.0).await;
+    assert!(!again.is_error && again.text.contains("mine.funda"), "{}", again.text);
+    let saved = std::fs::read(&mine).unwrap();
+    assert!(String::from_utf8_lossy(&saved).contains("edited-in-the-app"));
+
+    host.session = Some("doc-b".into());
+    host.doc = a_document(3, "another-document");
+    host.rev += 1;
+    let (_mcp, bare) = while_pumping(mcp, &mut host, "doc_save", json!({}), 3.0).await;
+    assert!(bare.is_error && bare.text.contains("No path given"), "{}", bare.text);
+    assert_eq!(std::fs::read(&mine).unwrap(), saved, "another document was written over the saved file");
+}
