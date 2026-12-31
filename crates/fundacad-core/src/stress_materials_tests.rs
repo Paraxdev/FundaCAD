@@ -19,3 +19,10 @@ fn every_name_finds_one_material_with_figures_that_can_be() {
         assert!(made_as(made).count() >= 4);
     }
 }
+
+#[test]
+fn pla_is_printed_first_and_molded_too() {
+    let pla = find("PLA").unwrap();
+    assert_eq!(pla.made, [Made::Printed, Made::Molded]);
+    assert_eq!(made_as(Made::Molded).next().map(|m| m.name), Some("PLA"));
+}

@@ -70,7 +70,7 @@ pub const MATERIALS: [StressMaterial; 17] = [
     StressMaterial {
         name: "PLA",
         also: &[],
-        made: &[Made::Printed],
+        made: BOTH,
         e: 3500.0,
         nu: 0.36,
         strength: Some(50.0),

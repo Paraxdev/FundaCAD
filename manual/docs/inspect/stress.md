@@ -52,7 +52,7 @@ How it is made comes first, and Material then lists what is made that way.
 | --- | --- |
 | Printed in layers | PLA, PETG, ABS, ASA, PA12 nylon, PC, PP and TPU 95A |
 | Printed in resin | standard, tough, ABS-like and flexible resin |
-| Molded or machined plastic | PETG, ABS, ASA, PA12 nylon, PC, PP, POM and TPU 95A |
+| Molded or machined plastic | PLA, PETG, ABS, ASA, PA12 nylon, PC, PP, POM and TPU 95A |
 | Metal | steel S235, stainless steel 304, aluminum 6061-T6 and brass CW614N |
 
 The line under Material shows its figures. They are typical values from data sheets and handbooks. Your filament or resin can differ, and a resin part only reaches them after curing. For a part that matters, pick Custom and type the values from the data sheet: Stiffness E, Poisson's ratio, Strength, Elongation and Density. Leave Elongation blank when you do not know it.
