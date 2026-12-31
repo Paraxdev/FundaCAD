@@ -4905,6 +4905,7 @@
   "viewMode.blocked.again": "Haga clic de nuevo para usar el trazado de trayectorias de todos modos hasta que FundaCAD se reinicie.",
   "viewMode.blocked.auto": "Este equipo se ha detectado como de baja potencia, así que desactivar el modo de rendimiento puede no levantar el bloqueo.",
   "viewMode.blocked.cpu": "Este equipo solo ofrece gráficos por software, elige CPU como trazador en Preferencias para trazar con él",
+  "viewMode.blocked.cpuCheck": "El renderizador por software de este equipo dibujó mal la escena de prueba del trazado de trayectorias, así que aquí el trazado de trayectorias necesita una tarjeta gráfica",
   "viewMode.blocked.fault": "El trazado de trayectorias se detuvo tras un error de GPU. Elige Trazado de trayectorias para volver a intentarlo",
   "viewMode.blocked.late": "El controlador gráfico aún no ha respondido. El trazado de trayectorias empieza en cuanto responda, o elige CPU como trazador en Preferencias",
   "viewMode.blocked.limits": "Esta tarjeta gráfica enlaza {n, number} búferes de almacenamiento y el trazado de trayectorias necesita 13",

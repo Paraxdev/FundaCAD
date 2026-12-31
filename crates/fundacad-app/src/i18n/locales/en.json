@@ -4905,6 +4905,7 @@
   "viewMode.blocked.again": "Click again to path trace anyway until FundaCAD restarts.",
   "viewMode.blocked.auto": "This computer was detected as low powered, so turning off performance mode may not lift it.",
   "viewMode.blocked.cpu": "This computer only offers software graphics, choose CPU as the Path tracer in Preferences to trace on it",
+  "viewMode.blocked.cpuCheck": "The software renderer of this computer drew the path tracer's test scene wrong, so path tracing needs a graphics card here",
   "viewMode.blocked.fault": "Path tracing stopped after a GPU error. Choose Path traced to try again",
   "viewMode.blocked.late": "The graphics driver has not answered yet. Path tracing starts once it does, or choose CPU as the Path tracer in Preferences",
   "viewMode.blocked.limits": "This graphics card binds {n, number} storage buffers and path tracing needs 13",

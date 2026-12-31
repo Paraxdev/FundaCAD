@@ -13,6 +13,7 @@ pub mod rooms;
 pub mod start;
 pub mod state;
 pub mod studio_ball;
+pub mod trial;
 pub mod ways;
 pub mod worker;
 

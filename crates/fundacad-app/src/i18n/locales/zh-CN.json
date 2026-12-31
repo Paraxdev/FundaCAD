@@ -4905,6 +4905,7 @@
   "viewMode.blocked.again": "再次点击可强制使用路径追踪，直到 FundaCAD 重新启动。",
   "viewMode.blocked.auto": "此计算机被检测为低性能设备，因此关闭性能模式可能也无法解除。",
   "viewMode.blocked.cpu": "此计算机仅提供软件图形渲染，在偏好设置中将路径追踪器设为 CPU 即可在其上追踪",
+  "viewMode.blocked.cpuCheck": "此计算机的软件渲染器未能正确绘制路径追踪的测试场景，因此在此计算机上路径追踪需要显卡",
   "viewMode.blocked.fault": "路径追踪因 GPU 错误而停止。选择路径追踪可重试",
   "viewMode.blocked.late": "显卡驱动尚未响应。驱动响应后路径追踪就会启动，也可以在偏好设置中将路径追踪器设为 CPU",
   "viewMode.blocked.limits": "此显卡可绑定 {n, number} 个存储缓冲区，而路径追踪需要 13 个",

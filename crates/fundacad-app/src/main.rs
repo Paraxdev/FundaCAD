@@ -62,6 +62,9 @@ fn main() -> std::process::ExitCode {
     if let Some(code) = files::thumbnail::dispatch() {
         return code;
     }
+    if let Some(code) = viewport::trace::trial::dispatch() {
+        return code;
+    }
     #[cfg(not(feature = "shot"))]
     if std::env::var_os("FUNDA_SHOT").is_some() {
         eprintln!("FUNDA_SHOT needs a build with --features shot");

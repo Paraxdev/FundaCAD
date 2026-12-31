@@ -4905,6 +4905,7 @@
   "viewMode.blocked.again": "Klicken Sie erneut, um bis zum Neustart von FundaCAD trotzdem die Pfadverfolgung zu nutzen.",
   "viewMode.blocked.auto": "Dieser Computer wurde als leistungsschwach erkannt, daher hebt das Ausschalten des Leistungsmodus die Sperre womöglich nicht auf.",
   "viewMode.blocked.cpu": "Dieser Computer bietet nur Softwaregrafik, wähle in den Einstellungen CPU als Pfadverfolgung, um darauf zu rechnen",
+  "viewMode.blocked.cpuCheck": "Die Softwaregrafik dieses Computers hat die Testszene der Pfadverfolgung falsch gezeichnet, daher braucht die Pfadverfolgung hier eine Grafikkarte",
   "viewMode.blocked.fault": "Die Pfadverfolgung wurde nach einem GPU-Fehler beendet. Wähle Pfadverfolgung, um es erneut zu versuchen",
   "viewMode.blocked.late": "Der Grafiktreiber hat noch nicht geantwortet. Die Pfadverfolgung startet, sobald er antwortet, oder wähle in den Einstellungen CPU als Pfadverfolgung",
   "viewMode.blocked.limits": "Diese Grafikkarte bindet {n, number} Speicherpuffer, die Pfadverfolgung braucht 13",
