@@ -100,7 +100,7 @@
   "slicer.nothing": "Rien à trancher pour l'instant, construisez d'abord un corps.",
   "slicer.allHidden": "Tous les corps sont masqués.",
   "slicer.exporting": "Exportation pour {program}…",
-  "slicer.exportFailed": "Impossible d'exporter pour le slicer : {reason}",
+  "slicer.exportFailed": "Impossible d'exporter pour le trancheur : {reason}",
   "slicer.launchFailed": "Impossible de lancer {program} : {reason}",
   "slicer.opened": "Ouvert dans {program}.",
   "slicer.openedPreset": "Ouvert dans {program} avec votre imprimante.",
