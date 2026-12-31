@@ -1,5 +1,5 @@
 // Modified by FundaCAD: windows draw through WinRenderer, without WS_EX_NOREDIRECTIONBITMAP under wgpu, and hold
-// their fingers.
+// their fingers and pen.
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use std::{

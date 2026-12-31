@@ -1,6 +1,6 @@
-// Modified by FundaCAD: new, fingers from the WM_POINTER messages of a window.
-//! Windows makes mouse messages of a finger for a window that lets its pointer messages pass, so they are kept from it
-//! and go through GPUI's recognizer.
+// Modified by FundaCAD: new, fingers and pens from the WM_POINTER messages of a window.
+//! Windows makes mouse messages of a finger or a pen for a window that lets their pointer messages pass. The fingers
+//! are kept from it and go through GPUI's recognizer, a pen stays with it and only tells what it is.
 
 #[cfg(test)]
 #[path = "pointer_tests.rs"]
@@ -15,7 +15,7 @@ use std::{
 use gpui::{
     Pixels, PlatformInput, Point, PointerKind,
     fingers::{Answer, Fingers},
-    note_pointer,
+    note_pointer, recent_pen,
 };
 use windows::Win32::{
     Foundation::{HWND, POINT, WPARAM},
@@ -25,6 +25,8 @@ use windows::Win32::{
 
 use crate::logical_point;
 
+/// A contact this long in logical pixels is a hand and not a finger while a pen is in use.
+const PALM: f32 = 80.;
 /// How long after a finger Windows may still send a mouse message it made of it.
 const ECHO: Duration = Duration::from_secs(1);
 
@@ -36,6 +38,8 @@ pub trait Screen {
     fn touch(&self, id: u32) -> Option<POINTER_TOUCH_INFO>;
     /// Every contact of the report the message belongs to.
     fn frame(&self, id: u32) -> Option<Vec<POINTER_TOUCH_INFO>>;
+    /// The state of a pen.
+    fn pen(&self, id: u32) -> Option<POINTER_PEN_INFO>;
     /// A place on the screen in the window's own pixels.
     fn to_client(&self, at: POINT) -> POINT;
     /// Device pixels in a logical one.
@@ -68,6 +72,11 @@ impl Screen for WindowScreen {
         Some(infos)
     }
 
+    fn pen(&self, id: u32) -> Option<POINTER_PEN_INFO> {
+        let mut info = POINTER_PEN_INFO::default();
+        unsafe { GetPointerPenInfo(id, &mut info) }.ok().map(|_| info)
+    }
+
     fn to_client(&self, mut at: POINT) -> POINT {
         let _ = unsafe { ScreenToClient(self.hwnd, &mut at) };
         at
@@ -90,7 +99,7 @@ enum Act {
     Tick,
 }
 
-/// The fingers on one window. Its messages may come nested in what an event of theirs does, so
+/// The fingers and the pen on one window. Its messages may come nested in what an event of theirs does, so
 /// `message` only notes them and `run` hands them on in order.
 #[derive(Default)]
 pub struct Pointers {
@@ -104,6 +113,8 @@ pub struct Pointers {
     last_frame: Cell<u32>,
     /// The screen tells fingers from palms, many never do.
     tells_palms: Cell<bool>,
+    pen_down: Cell<bool>,
+    eraser: Cell<bool>,
 }
 
 impl Pointers {
@@ -123,6 +134,10 @@ impl Pointers {
         if msg == WM_POINTERDOWN || !known {
             return match screen.kind(id)? {
                 PT_TOUCH if msg == WM_POINTERDOWN && !self.off => self.land(screen.touch(id)?, now, screen),
+                PT_PEN => {
+                    self.pen(msg, screen.pen(id), now);
+                    None
+                }
                 _ => None,
             };
         }
@@ -142,6 +157,7 @@ impl Pointers {
     /// The window went or was blocked. What still touches it does nothing more until it lifts.
     pub fn cancel(&self, time: u32) {
         let now = self.now(time);
+        self.pen_down.set(false);
         self.spend(now);
     }
 
@@ -179,6 +195,11 @@ impl Pointers {
         kind == PointerKind::Touch && self.last_touch.get().is_some_and(|t| now.saturating_sub(t) < ECHO)
     }
 
+    /// Which end of the pen a mouse message signed as `kind` came from.
+    pub fn end_of(&self, kind: PointerKind) -> PointerKind {
+        if kind == PointerKind::Pen && self.eraser.get() { PointerKind::Eraser } else { kind }
+    }
+
     /// The system's milliseconds wrap every 49 days and a message may be older than the one before.
     fn now(&self, time: u32) -> Duration {
         let (last, sum) = self.clock.get().unwrap_or((time, Duration::ZERO));
@@ -208,7 +229,7 @@ impl Pointers {
             self.spend(now);
             self.contacts.borrow_mut().clear();
         }
-        let finger = !self.palm(&info);
+        let finger = !self.palm(&info, screen.scale());
         self.contacts.borrow_mut().push((id, finger));
         if finger {
             self.push(Act::Down(id as u64, place(&info, screen)), now);
@@ -230,7 +251,7 @@ impl Pointers {
             if !self.contacts.borrow().contains(&(id, true)) {
                 continue;
             }
-            if self.palm(info) {
+            if self.palm(info, screen.scale()) {
                 self.spend(now);
                 return;
             }
@@ -251,12 +272,27 @@ impl Pointers {
         self.contacts.borrow_mut().retain(|(i, _)| *i != id);
     }
 
-    fn palm(&self, info: &POINTER_TOUCH_INFO) -> bool {
+    fn palm(&self, info: &POINTER_TOUCH_INFO, scale: f32) -> bool {
         let sure = has(info, POINTER_FLAG_CONFIDENCE);
         if sure {
             self.tells_palms.set(true);
         }
-        !sure && self.tells_palms.get()
+        let c = &info.rcContact;
+        let long = (c.right - c.left).max(c.bottom - c.top) as f32 / scale;
+        self.pen_down.get() || (!sure && self.tells_palms.get()) || (long > PALM && recent_pen())
+    }
+
+    fn pen(&self, msg: u32, info: Option<POINTER_PEN_INFO>, now: Duration) {
+        let down = msg != WM_POINTERCAPTURECHANGED
+            && info.is_some_and(|i| i.pointerInfo.pointerFlags.0 & POINTER_FLAG_INCONTACT.0 != 0);
+        if let Some(info) = info.filter(|_| matches!(msg, WM_POINTERDOWN | WM_POINTERUPDATE)) {
+            self.eraser.set(info.penFlags & (PEN_FLAG_ERASER | PEN_FLAG_INVERTED) != 0);
+        }
+        note_pointer(if self.eraser.get() { PointerKind::Eraser } else { PointerKind::Pen });
+        if down && !self.pen_down.get() {
+            self.spend(now);
+        }
+        self.pen_down.set(down);
     }
 }
 

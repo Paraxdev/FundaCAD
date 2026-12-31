@@ -1,4 +1,4 @@
-// Modified by FundaCAD: fingers, see pointer.rs.
+// Modified by FundaCAD: fingers and pens, see pointer.rs.
 use std::{cell::Cell, rc::Rc, sync::atomic::Ordering};
 
 use anyhow::Context as _;
@@ -390,6 +390,10 @@ impl WindowsWindowInner {
         }
     }
 
+    fn pressed_by(&self) -> PointerKind {
+        self.state.pointers.end_of(pressed_by(unsafe { GetMessageExtraInfo() }.0))
+    }
+
     fn echoes_finger(&self) -> bool {
         self.state.pointers.echoes(pressed_by(unsafe { GetMessageExtraInfo() }.0), message_time())
     }
@@ -459,7 +463,7 @@ impl WindowsWindowInner {
         if pressed_button.is_none() && new_position == self.state.mouse_position.get() {
             return Some(1);
         }
-        note_pointer(pressed_by(unsafe { GetMessageExtraInfo() }.0));
+        note_pointer(self.pressed_by());
         self.state.mouse_position.set(new_position);
 
         let Some(mut func) = self.state.callbacks.input.take() else {
@@ -567,7 +571,7 @@ impl WindowsWindowInner {
         lparam: LPARAM,
     ) -> Option<isize> {
         unsafe { SetCapture(handle) };
-        note_pointer(pressed_by(unsafe { GetMessageExtraInfo() }.0));
+        note_pointer(self.pressed_by());
 
         let Some(mut func) = self.state.callbacks.input.take() else {
             return Some(1);

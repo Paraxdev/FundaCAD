@@ -9,7 +9,8 @@ use gpui::{
 };
 use gpui_windows::pointer::{Pointers, Screen};
 
-use super::{beside, boxing, camera, orbiting, show_box};
+use super::{beside, boxing, camera, on_top, orbiting, pushing, show_box};
+use crate::prefs::direct_edit::DirectEdit;
 use crate::shell::test_app::open;
 use recorded::{Glass, Send};
 
@@ -73,6 +74,33 @@ fn fingers_on_a_scaled_screen_turn_pan_zoom_and_ask_for_the_menu(app: &mut TestA
         glass.up(30, on(at, 0., 0.), s);
     });
     assert!(cx.read(crate::overlay::menu_open));
+}
+
+#[gpui::test]
+fn a_hand_beside_the_pen_does_nothing_and_a_finger_after_it_turns_the_view(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    cx.update(|window, cx| window.set_ui_zoom(ZOOM, cx));
+    cx.run_until_parked();
+    show_box(&v, cx);
+    cx.update(|_, _| DirectEdit { face_drag: true, edge_drag: true }.put());
+    let (at, mut glass) = (on_top(&v, cx), glass());
+    let before = camera(&v, cx);
+    play(cx, |s| {
+        glass.pen_hovers(on(at, 0., 0.), s);
+        glass.palm(40, on(at, 90., 60.), s);
+        glass.moved(&[(40, on(at, 90., 90.))], s);
+        glass.up(40, on(at, 90., 90.), s);
+    });
+    assert_eq!(camera(&v, cx), before);
+    assert!(!orbiting(&v, cx) && !pushing(&v, cx));
+
+    play(cx, |s| {
+        glass.down(41, on(at, 0., 0.), s);
+        glass.moved(&[(41, on(at, 0., -40.))], s);
+    });
+    assert!(orbiting(&v, cx) && !pushing(&v, cx));
+    play(cx, |s| glass.up(41, on(at, 0., -40.), s));
+    gpui::note_pointer(gpui::PointerKind::Mouse);
 }
 
 struct Rows(ScrollHandle);

@@ -17,6 +17,7 @@ pub(crate) struct Glass {
     time: u32,
     frame: u32,
     fingers: Vec<POINTER_TOUCH_INFO>,
+    pen: Option<POINTER_PEN_INFO>,
 }
 
 impl Screen for Glass {
@@ -24,6 +25,7 @@ impl Screen for Glass {
         match id {
             1 => Some(PT_MOUSE),
             2 => Some(PT_TOUCHPAD),
+            _ if self.pen.is_some_and(|p| p.pointerInfo.pointerId == id) => Some(PT_PEN),
             _ => self.touch(id).map(|_| PT_TOUCH),
         }
     }
@@ -34,6 +36,10 @@ impl Screen for Glass {
 
     fn frame(&self, _: u32) -> Option<Vec<POINTER_TOUCH_INFO>> {
         Some(self.fingers.clone())
+    }
+
+    fn pen(&self, _: u32) -> Option<POINTER_PEN_INFO> {
+        self.pen
     }
 
     fn to_client(&self, at: POINT) -> POINT {
@@ -59,6 +65,7 @@ impl Glass {
             time: u32::MAX - 100,
             frame: 7,
             fingers: Vec::new(),
+            pen: None,
         }
     }
 
@@ -97,11 +104,15 @@ impl Glass {
     }
 
     pub fn down(&mut self, id: u32, at: (f32, f32), send: Send) -> Option<isize> {
+        self.lands(id, at, 40., send)
+    }
+
+    fn lands(&mut self, id: u32, at: (f32, f32), wide: f32, send: Send) -> Option<isize> {
         self.frame += 1;
         self.wait(16);
         let first = if self.fingers.is_empty() { POINTER_FLAG_PRIMARY.0 } else { 0 };
         self.fingers.iter_mut().for_each(|f| f.pointerInfo.pointerFlags = POINTER_FLAG_INCONTACT);
-        self.put(id, at, POINTER_FLAG_DOWN.0 | POINTER_FLAG_INCONTACT.0 | first, 40.);
+        self.put(id, at, POINTER_FLAG_DOWN.0 | POINTER_FLAG_INCONTACT.0 | first, wide);
         self.play(WM_POINTERDOWN, id, send)
     }
 
@@ -132,7 +143,35 @@ impl Glass {
         self.pointers.tick(self.time);
         self.pointers.run(&mut |e| Answer { claimed: send(e) });
     }
+
+    /// A hand that lies on the screen, wider than any finger.
+    pub fn palm(&mut self, id: u32, at: (f32, f32), send: Send) -> Option<isize> {
+        self.lands(id, at, 150., send)
+    }
+
+    pub fn pen_hovers(&mut self, at: (f32, f32), send: Send) -> Option<isize> {
+        self.nib(WM_POINTERUPDATE, HOVER, at, 0, send)
+    }
+
+    fn nib(&mut self, msg: u32, flags: u32, at: (f32, f32), pen: u32, send: Send) -> Option<isize> {
+        self.wait(16);
+        self.pen = Some(POINTER_PEN_INFO {
+            pointerInfo: POINTER_INFO {
+                pointerType: PT_PEN,
+                pointerId: 90,
+                pointerFlags: POINTER_FLAGS(flags),
+                ptPixelLocation: self.at(at),
+                ..Default::default()
+            },
+            penFlags: pen,
+            ..Default::default()
+        });
+        self.play(msg, 90, send)
+    }
 }
+
+const HOVER: u32 = POINTER_FLAG_INRANGE.0 | POINTER_FLAG_UPDATE.0;
+const TIP: u32 = POINTER_FLAG_INRANGE.0 | POINTER_FLAG_INCONTACT.0;
 
 fn told(e: &PlatformInput) -> Option<String> {
     let xy = |p: gpui::Point<gpui::Pixels>| format!("{:.0},{:.0}", p.x.as_f32(), p.y.as_f32());
@@ -328,6 +367,31 @@ fn a_mouse_message_made_of_a_handled_finger_is_an_echo() {
 }
 
 #[test]
+fn a_palm_beside_the_pen_is_held_back() {
+    let mut glass = Glass::new((0, 0), 1.5);
+    let log = seen(true, |send| {
+        assert_eq!(glass.pen_hovers((200., 200.), send), None, "the pen stays with Windows");
+        assert_eq!(glass.palm(10, (300., 300.), send), Some(0));
+        glass.moved(&[(10, (330., 330.))], send);
+        glass.up(10, (330., 330.), send);
+
+        // The hand comes first and the pen lands beside it.
+        glass.down(11, (300., 300.), send);
+        glass.moved(&[(11, (300., 340.))], send);
+        glass.nib(WM_POINTERDOWN, TIP, (200., 200.), 0, send);
+        glass.moved(&[(11, (300., 380.))], send);
+        glass.down(12, (350., 300.), send);
+        glass.up(12, (350., 300.), send);
+        glass.up(11, (300., 380.), send);
+
+        glass.nib(WM_POINTERUP, POINTER_FLAG_INRANGE.0, (200., 200.), 0, send);
+        glass.down(13, (60., 60.), send);
+        glass.up(13, (60., 60.), send);
+    });
+    assert_eq!(log, ["left down 300,300 x1", "drag 300,340", "left up 300,340", "left down 60,60 x1", "left up 60,60"]);
+}
+
+#[test]
 fn a_screen_that_tells_palms_is_believed() {
     let mut glass = Glass::new((0, 0), 1.);
     let sure = POINTER_FLAG_CONFIDENCE.0;
@@ -338,4 +402,20 @@ fn a_screen_that_tells_palms_is_believed() {
         glass.up(10, (90., 50.), send);
     });
     assert!(log.is_empty(), "it was no finger after all, {log:?}");
+}
+
+#[test]
+fn the_pen_says_which_end_it_shows() {
+    let mut glass = Glass::new((0, 0), 1.);
+    let ends = [(0, PointerKind::Pen), (PEN_FLAG_INVERTED, PointerKind::Eraser), (PEN_FLAG_BARREL, PointerKind::Pen)];
+    for (flags, end) in ends {
+        for (msg, state) in [(WM_POINTERUPDATE, HOVER), (WM_POINTERDOWN, TIP), (WM_POINTERUPDATE, TIP)] {
+            assert_eq!(glass.nib(msg, state, (10., 10.), flags, &mut |_| panic!("sent")), None);
+            assert_eq!((last_pointer(), glass.pointers.end_of(PointerKind::Pen)), (end, end));
+        }
+        // Windows makes the press of a quick tap after the pen is up.
+        glass.nib(WM_POINTERUP, 0, (10., 10.), 0, &mut |_| false);
+        assert_eq!(glass.pointers.end_of(PointerKind::Pen), end);
+    }
+    assert_eq!(glass.pointers.end_of(PointerKind::Mouse), PointerKind::Mouse);
 }

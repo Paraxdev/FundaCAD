@@ -138,7 +138,7 @@ The wheel zooms toward what is under the pointer and stops just short of it. Ove
 
 The Mouse and keys plugin can move orbit and pan to other buttons, see [Plugins](../plugins/index.md).
 
-## Fingers
+## Fingers and pen
 
 On a touchscreen, in Windows and on Android:
 
@@ -150,3 +150,7 @@ On a touchscreen, in Windows and on Android:
 | Two fingers | Pan, and pinch to zoom |
 | Three fingers | Orbit from anywhere |
 | Hold still | Context menu |
+
+A pen works as the mouse does, and its eraser end removes the sketch line it touches. Touch the screen with the side button held for the context menu, or drag that way to box select. A hand resting beside the pen is ignored.
+
+Use fingers only to navigate while using a pen, in Preferences, lets a finger that follows the pen orbit instead of dragging.
