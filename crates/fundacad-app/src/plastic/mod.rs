@@ -265,9 +265,17 @@ impl Grip {
 pub struct Faces<'a> {
     pub id: &'a str,
     pub owners: &'a [Option<String>],
+    /// A point of each face as built, empty where that is not known.
+    pub spots: &'a [Option<Vec3>],
 }
 
 impl Faces<'_> {
+    /// How far along `dir` the faces `owner` made lie.
+    fn reach(&self, owner: &str, dir: Vec3) -> Option<f32> {
+        let faces = self.owners.iter().zip(self.spots).filter(|(o, _)| o.as_deref() == Some(owner));
+        faces.filter_map(|(_, at)| at.map(|at| at.dot(dir))).reduce(f32::max)
+    }
+
     /// Whether feature `f` built into this body: the body or targets it names, else a face of the body it owns.
     fn made_by(&self, f: &Value) -> bool {
         let named = match (f.get("body"), f.get("targets")) {
@@ -306,6 +314,7 @@ pub fn press_pull(doc: &Doc, body: &str, normal: Vec3, at: Vec3) -> Result<Grip,
     if let Some(pp) = g.press_pull.as_mut() {
         // An offset of a curved face has no use for it, the engine carries blends around a flat one.
         pp.feature["keepBlends"] = json!(true);
+        pp.feature["liftBlends"] = json!(true);
     }
     Ok(g)
 }
@@ -314,7 +323,6 @@ pub fn press_pull(doc: &Doc, body: &str, normal: Vec3, at: Vec3) -> Result<Grip,
 fn press_pull_curved(doc: &Doc, body: &str, at: Vec3, shape: Shape) -> Result<Grip, String> {
     let face = json!({"kind": "face", "by": "nearest", "point": rounded(at, 1e4), "body": body});
     let mut g = added(doc, body, face)?;
-        pp.feature["liftBlends"] = json!(true);
     g.motion = Motion::Radial;
     if let (Some(pp), Shape::Round { radius, convex, .. }) = (g.press_pull.as_mut(), shape) {
         pp.stop = Some(collapse(radius, convex));
@@ -380,7 +388,7 @@ pub fn grip_shaped(doc: &Doc, owner: &str, body: Faces, normal: Vec3, at: Vec3, 
             return Ok(g);
         }
     }
-    let refused = match made(doc, features, index, body.id, normal, at, shape) {
+    let refused = match made(doc, features, index, body, normal, at, shape) {
         Ok(g) => return Ok(g),
         Err(why) => why,
     };
@@ -438,7 +446,7 @@ fn earlier(doc: &Doc, features: &[Value], index: usize, body: Faces, normal: Vec
     let fits = |i: usize| {
         let f = &features[i];
         (live(f) && body.made_by(f))
-            .then(|| made(doc, features, i, body.id, normal, at, Shape::Flat).ok())
+            .then(|| made(doc, features, i, body, normal, at, Shape::Flat).ok())
             .flatten()
             .filter(|g| lies_on(features, i, g, normal, at))
     };
@@ -506,7 +514,7 @@ fn made(
     doc: &Doc,
     features: &[Value],
     index: usize,
-    body: &str,
+    body: Faces,
     normal: Vec3,
     at: Vec3,
     shape: Shape,
@@ -516,7 +524,7 @@ fn made(
     match f.get("type").and_then(Value::as_str).unwrap_or("?") {
         "extrude" => extrude(doc, features, f, owner, body, normal, at),
         "box" | "cylinder" | "cone" | "sphere" | "torus" => {
-            primitive(doc, &features[index..], owner, body, normal, at, shape)
+            primitive(doc, &features[index..], owner, body.id, normal, at, shape)
         }
         "press-pull" => pressed(doc, f, index, owner, normal, at, shape),
         "revolve" => revolve(doc, f, owner, normal, at, shape),
@@ -611,7 +619,7 @@ fn extrude(
     features: &[Value],
     f: &Value,
     owner: &str,
-    body: &str,
+    body: Faces,
     normal: Vec3,
     at: Vec3,
 ) -> Result<Grip, String> {
@@ -645,8 +653,11 @@ fn extrude(
     let on_sketch = match plane {
         Some(p) => near(p),
         None => {
-            axis.is_some_and(|axis| (normal.dot(axis) as f64) * start < 0.0)
-                || sketch.and_then(plane_def).is_some_and(near)
+            let out = axis.map(|axis| if start < 0.0 { -axis } else { axis });
+            // The plane kept in the sketch is where the face was drawn on, the far end is where the faces are now.
+            let far = out.and_then(|out| Some(at.dot(out) < body.reach(owner, out)? - 0.01));
+            out.is_some_and(|out| normal.dot(out) < 0.0)
+                || far.unwrap_or_else(|| sketch.and_then(plane_def).is_some_and(near))
         }
     };
     if !symmetric && on_sketch {
@@ -661,7 +672,7 @@ fn extrude(
     // FundaCAD 1 cuts a face pushed in past where its extrude starts, a join extrude has a body below to pocket.
     let through = match (operation, symmetric) {
         ("join", false) => {
-            let mut pp = press_pull(doc, body, normal, at)?;
+            let mut pp = press_pull(doc, body.id, normal, at)?;
             // An offset of the cap moves it no further than the boss is tall, a cut prism goes on into the body.
             if let Some(p) = pp.press_pull.as_mut() {
                 p.feature["mode"] = json!("cut");

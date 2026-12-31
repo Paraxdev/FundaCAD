@@ -6,19 +6,14 @@ use gpui::*;
 use super::Viewport;
 use crate::i18n::{self, tr};
 use crate::inspect::measure;
-use crate::plastic::{pin, Faces};
+use crate::plastic::pin;
 
 impl Viewport {
     fn probe_face(&self, i: usize) -> Option<pin::Face<'_>> {
         let (body, face) = self.inspect.probe_faces.get(i)?.as_ref()?;
         let p = self.inspect.probes.get(i)?;
         let b = &self.scene.bodies[self.scene.body_index(body)?];
-        Some(pin::Face {
-            body: Faces { id: &b.source.id, owners: &b.source.face_owners },
-            owner: b.owner(*face),
-            normal: p.dir(),
-            at: p.point(),
-        })
+        Some(pin::Face { body: b.faces(), owner: b.owner(*face), normal: p.dir(), at: p.point() })
     }
 
     /// What Measure's picks can pin, or why they cannot. None while there is nothing to say yet.

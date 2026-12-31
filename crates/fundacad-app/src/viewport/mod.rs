@@ -1877,7 +1877,7 @@ impl Viewport {
         let Some(s) = &self.session else { return Err(i18n::t("viewport.pushNeedsDocument")) };
         let body = &self.scene.bodies[hit.body];
         let shape = drag::shape(body, hit.face, hit.normal, hit.point);
-        let faces = plastic::Faces { id: &body.source.id, owners: &body.source.face_owners };
+        let faces = body.faces();
         let mut grip = plastic::pick(&s.doc, body.owner(hit.face), faces, hit.normal, hit.point, shape)?;
         let chosen = grip.ask().and_then(|(target, _)| self.free_picks.get(target)).cloned();
         if let Some(name) = chosen {

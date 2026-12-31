@@ -106,7 +106,7 @@ impl Ask<'_> {
                 return done;
             }
         }
-        let faces = plastic::Faces { id: &self.body.source.id, owners: &self.body.source.face_owners };
+        let faces = self.body.faces();
         let owner = self.body.owner(wall.face);
         let offset = delta * wall.cos as f64;
         let press = || plastic::press_pull(self.doc, faces.id, wall.normal, wall.at);
@@ -144,7 +144,7 @@ impl Ask<'_> {
                 return done;
             }
         }
-        let faces = plastic::Faces { id: &self.body.source.id, owners: &self.body.source.face_owners };
+        let faces = self.body.faces();
         let shape = drag::shape(self.body, c.face, c.normal, c.at);
         let mut grip = plastic::pick(self.doc, self.body.owner(c.face), faces, c.normal, c.at, shape)?;
         let kind = crate::tools::feature(self.doc, &grip.feature).and_then(|f| f.get("type")?.as_str());
