@@ -78,6 +78,18 @@ fn no_answer_is_safe_after_failed_starts_and_a_question_that_ended_the_app_is_no
 }
 
 #[test]
+fn two_bad_starts_after_a_change_take_the_limits_back_once() {
+    let dir = temp_dir("safe-limits");
+    crate::settings::use_dir(&dir);
+    limits::set(Limit::RebuildTime, 900);
+    assert_eq!(take_limits_back(&dir, 1), []);
+    assert_eq!(take_limits_back(&dir, 2), [Limit::RebuildTime]);
+    assert_eq!(take_limits_back(&dir, 3), [], "the next bad start asks as before");
+    crate::settings::use_dir(&dir);
+    assert_eq!(limits::changed(), []);
+}
+
+#[test]
 fn the_variable_reads_like_a_switch() {
     for on in ["1", "true", " YES ", "On"] {
         assert!(env_on(Some(on)), "{on}");

@@ -53,6 +53,10 @@ fn main() {
         ),
         ("a_build_that_runs_too_long_gives_way_to_a_newer_edit", a_build_that_runs_too_long_gives_way_to_a_newer_edit),
         ("a_drag_does_not_stop_the_build_sent_in_place", a_drag_does_not_stop_the_build_sent_in_place),
+        (
+            "a_new_environment_waits_for_the_build_and_says_nothing",
+            a_new_environment_waits_for_the_build_and_says_nothing,
+        ),
     ];
     let only = std::env::args().skip(1).find(|a| !a.starts_with('-'));
     let mut ran = 0;
@@ -438,6 +442,19 @@ fn a_crash_resends_once_and_keeps_the_last_stderr() {
     let m = f.mesh();
     assert_eq!((m.revision, m.timing.full_send), (2, true));
     assert_eq!(f.sent()[2], (2, None, true, true));
+}
+
+fn a_new_environment_waits_for_the_build_and_says_nothing() {
+    let f = fake("ok,slow,crash");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    f.wait_sent(2);
+    f.client.set_env(vec![("FC_FAKE_SCRIPT", Some("ok,slow,ok".into()))]);
+    assert!(matches!(f.event(), Event::Mesh(m) if m.revision == 2));
+    f.grow();
+    assert!(matches!(f.event(), Event::Mesh(m) if m.revision == 3), "the new worker read the new script");
+    assert_eq!(f.sent()[1..], [(2, Some(1), false, false), (3, None, true, true)]);
 }
 
 fn a_second_crash_fails_that_revision_only() {

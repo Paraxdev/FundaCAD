@@ -9,6 +9,7 @@ pub mod fcstd;
 pub mod gltf;
 pub mod heal2d;
 pub mod ifc;
+pub mod limits;
 pub mod mesh;
 pub mod off;
 pub mod packed;
@@ -42,9 +43,9 @@ pub const MAX_IMPORT_BREP_FILE_BYTES: u64 = 1024 * 1024 * 1024;
 
 pub fn import_size_cap(fmt: &str) -> u64 {
     if matches!(fmt, "step" | "stp" | "stpz" | "xbf" | "brep" | "iges" | "igs" | "fcstd") {
-        MAX_IMPORT_BREP_FILE_BYTES
+        limits::current().brep_bytes()
     } else {
-        MAX_IMPORT_FILE_BYTES
+        limits::current().file_bytes
     }
 }
 
@@ -365,16 +366,14 @@ fn text_maybe_gzipped(data: Vec<u8>) -> Result<String, String> {
     if !data.starts_with(&[0x1f, 0x8b]) {
         return Ok(String::from_utf8_lossy(&data).into_owned());
     }
+    let cap = limits::current().file_bytes;
     let mut out = Vec::new();
     flate2::read::GzDecoder::new(data.as_slice())
-        .take(MAX_IMPORT_FILE_BYTES + 1)
+        .take(cap + 1)
         .read_to_end(&mut out)
         .map_err(|e| format!("couldn't unpack this gzip file ({e})"))?;
-    if out.len() as u64 > MAX_IMPORT_FILE_BYTES {
-        return Err(format!(
-            "the file unpacks past {} MiB, too large to import",
-            MAX_IMPORT_FILE_BYTES / (1024 * 1024)
-        ));
+    if out.len() as u64 > cap {
+        return Err(format!("the file unpacks past {} MiB, too large to import", cap / (1024 * 1024)));
     }
     Ok(String::from_utf8_lossy(&out).into_owned())
 }
@@ -416,7 +415,7 @@ pub fn import_geometry_in(
         ));
     }
     let imported = match fmt.as_str() {
-        "step" | "stp" | "stpz" => match unpack_step(p, MAX_IMPORT_BREP_FILE_BYTES)? {
+        "step" | "stp" | "stpz" => match unpack_step(p, limits::current().brep_bytes())? {
             Some(unpacked) => {
                 let size = std::fs::metadata(unpacked.path()).map_or(0, |m| m.len());
                 fundacad_engine::sysmem::refuse_if_memory_is_short(size, None)?;
@@ -431,7 +430,7 @@ pub fn import_geometry_in(
         "ifc" => outward(ifc::import_ifc(&std::fs::read(p).map_err(|e| e.to_string())?)?),
         "brep" => outward(Imported { shape: Shape::read_brep_text(p).map_err(|e| e.to_string())?, fields: Map::new() }),
         "stl" | "3mf" | "obj" => {
-            let peek = mesh::peek_triangle_count(p, &fmt)?.filter(|&n| n > mesh::MAX_IMPORT_TRIANGLES);
+            let peek = mesh::peek_triangle_count(p, &fmt)?.filter(|&n| n > limits::current().triangles);
             if let Some(ntri) = peek {
                 scan::admit(ntri)?;
             }

@@ -10,7 +10,7 @@ use opencascade::progress::ProgressRange;
 use quick_xml::events::{BytesStart, Event};
 use serde_json::{json, Map, Value};
 
-use super::{Imported, MAX_IMPORT_BREP_FILE_BYTES};
+use super::{limits, Imported};
 use crate::kernel::{self, Kind};
 
 #[derive(Default)]
@@ -197,7 +197,7 @@ fn then(outer: &Rigid, inner: &Rigid) -> Rigid {
 }
 
 pub fn read_fcstd(path: &Path) -> Result<Imported, String> {
-    read_fcstd_within(path, MAX_IMPORT_BREP_FILE_BYTES)
+    read_fcstd_within(path, limits::current().brep_bytes())
 }
 
 /// `read_fcstd` with `cap` on the bytes all the members it reads unpack to together.

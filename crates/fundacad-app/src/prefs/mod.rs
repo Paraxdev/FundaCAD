@@ -5,6 +5,7 @@ pub mod direct_edit;
 pub mod label_size;
 mod language;
 pub mod lighter;
+mod limit_card;
 pub mod mcp;
 pub mod navigation;
 pub mod own_color;
@@ -326,6 +327,7 @@ pub fn reset_all(window: &mut Window, cx: &mut App) -> Result<std::path::PathBuf
     crate::viewport::trace::worker::set_pref(crate::viewport::trace::prefs::TracePrefs::load().tracer);
     commands::bind(cx);
     crate::diag::updater::forget(cx);
+    crate::engine::limits::pass_on();
     *crate::shell::transfer::prefs() = crate::shell::transfer::TransferPrefs::load();
     if let Some(viewport) = crate::files::current(cx).map(|f| f.read(cx).viewport().clone()) {
         viewport.update(cx, |v, cx| v.reload_display(cx));

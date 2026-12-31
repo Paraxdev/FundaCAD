@@ -7,14 +7,17 @@ use std::f64::consts::TAU;
 use indexmap::IndexMap;
 use serde_json::{json, Value};
 
-use super::mesh::{MeshObject, MAX_IMPORT_TRIANGLES};
+use super::limits;
+use super::mesh::MeshObject;
 
 pub const MAX_SKETCH_ENTITIES: usize = 20_000;
 const BINARY_SENTINEL: &[u8] = b"AutoCAD Binary DXF\r\n\x1a\0";
 const MAX_INSERT_DEPTH: usize = 16;
 /// Group codes walked plus INSERT array cells, so nested arrays of skipped, empty or heavy blocks still cost.
 /// A drawing walked once costs about its own group codes, which a text DXF under the import cap holds fewer of.
-const MAX_DXF_WORK: u64 = super::MAX_IMPORT_FILE_BYTES / 4;
+fn max_work() -> u64 {
+    limits::current().file_bytes / 4
+}
 
 pub struct DxfRead {
     pub sketches: Vec<(String, Vec<Value>)>,
@@ -413,7 +416,7 @@ fn xy(p: [f64; 3]) -> P2 {
 
 impl Out {
     fn full(&self) -> bool {
-        self.count > MAX_SKETCH_ENTITIES || self.tris as u64 > MAX_IMPORT_TRIANGLES || self.work > MAX_DXF_WORK
+        self.count > MAX_SKETCH_ENTITIES || self.tris as u64 > limits::current().triangles || self.work > max_work()
     }
 
     fn push(&mut self, layer: &str, e: E) {
@@ -723,8 +726,8 @@ impl Walker<'_> {
         let tail = mul(&scale(s), &translate(block.base.map(|x| -x)));
         let (cols, rows) = (count(e.i(70, 1)).max(1), count(e.i(71, 1)).max(1));
         let cells = rows.checked_mul(cols).map_or(u64::MAX, |n| u64::try_from(n).unwrap_or(u64::MAX));
-        if cells > MAX_DXF_WORK - self.out.work.min(MAX_DXF_WORK) {
-            self.out.work = MAX_DXF_WORK + 1;
+        if cells > max_work() - self.out.work.min(max_work()) {
+            self.out.work = max_work() + 1;
             return;
         }
         self.stack.push(name);
@@ -1113,9 +1116,10 @@ pub fn read_dxf(data: &[u8]) -> Result<DxfRead, String> {
     let mut walker = Walker { blocks: &d.blocks, out: Out::default(), stack: Vec::new(), layer_names: HashMap::new() };
     walker.walk(&d.entities, &scale([mm; 3]), None);
     let o = walker.out;
-    if o.work > MAX_DXF_WORK {
+    if o.work > max_work() {
         return Err(format!(
-            "this DXF repeats its blocks into more than {MAX_DXF_WORK} values and array cells, too much to import. Explode or split the drawing in the source app and import the part you need"
+            "this DXF repeats its blocks into more than {} values and array cells, too much to import. Explode or split the drawing in the source app and import the part you need",
+            max_work()
         ));
     }
     if o.count > MAX_SKETCH_ENTITIES {
@@ -1123,9 +1127,10 @@ pub fn read_dxf(data: &[u8]) -> Result<DxfRead, String> {
             "this DXF has more than {MAX_SKETCH_ENTITIES} lines and curves, too many for a usable sketch. Split the drawing in the source app and import the part you need"
         ));
     }
-    if o.tris as u64 > MAX_IMPORT_TRIANGLES {
+    let triangles = limits::current().triangles;
+    if o.tris as u64 > triangles {
         return Err(format!(
-            "this DXF has more than {MAX_IMPORT_TRIANGLES} 3D face triangles, too many to import as editable bodies. Split the drawing in the source app and import the part you need"
+            "this DXF has more than {triangles} 3D face triangles, too many to import as editable bodies. Split the drawing in the source app and import the part you need"
         ));
     }
     let mut notes = Vec::new();

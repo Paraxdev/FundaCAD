@@ -4,6 +4,8 @@
 #[path = "document_open_tests.rs"]
 mod tests;
 
+pub mod limits;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
@@ -182,9 +184,11 @@ fn worker_command() -> Result<WorkerCommand, String> {
 }
 
 fn start_in(doc: Doc, blob_dir: PathBuf, wake: impl Fn() + Send + Sync + 'static) -> Result<Session, String> {
-    let command = crate::plugins::worker(worker_command()?);
+    let command = limits::worker(crate::plugins::worker(worker_command()?));
     let options = Options { blob_dir: Some(blob_dir.clone()), notify: Some(Arc::new(wake)), ..Default::default() };
     let (client, events) = Client::spawn(command, options).map_err(|e| format!("the engine did not start: {e}"))?;
     let sent = client.load(doc.clone())?;
-    Ok(Session { client: Arc::new(client), events, doc, blob_dir, read: Read::default(), sent, signed: None })
+    let client = Arc::new(client);
+    limits::follow(&client);
+    Ok(Session { client, events, doc, blob_dir, read: Read::default(), sent, signed: None })
 }

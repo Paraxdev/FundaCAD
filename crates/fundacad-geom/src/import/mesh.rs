@@ -9,6 +9,7 @@ use opencascade::mesh_access::MeshAccess;
 use opencascade::mesh_import::{self as occ, FaceFacts, PlanarRebuild};
 use opencascade::primitives::Shape;
 
+use super::limits;
 use crate::export::pyfmt::thousands;
 use crate::kernel::{self, Kind};
 use crate::mesh::{self, MeshParams};
@@ -16,7 +17,6 @@ use crate::mesh::{self, MeshParams};
 pub const MAX_IMPORT_TRIANGLES: u64 = 150_000;
 pub const MAX_IMPORT_TOTAL_FACES: usize = 60_000;
 pub const MAX_IMPORT_SCAN_BYTES: u64 = 64 * 1024 * 1024;
-pub const MAX_IMPORT_FACET_DIRECTIONS: usize = 20_000;
 pub const GLB_MM_AS_UNITS_ABOVE: f64 = 10_000.0;
 
 pub fn mm_per_unit_name(unit: &str) -> Result<f64, String> {
@@ -88,7 +88,7 @@ pub fn peek_triangle_count(path: &Path, fmt: &str) -> Result<Option<u64>, String
 }
 
 fn declared_triangles(path: &Path, fmt: &str) -> Option<u64> {
-    let cap = MAX_IMPORT_TRIANGLES;
+    let cap = limits::current().triangles;
     match fmt {
         "stl" => {
             let mut head = [0u8; 84];
@@ -140,7 +140,7 @@ pub fn too_dense_error(ntri: u64) -> String {
         "This mesh has ~{} triangles, too dense to import as an editable model (limit ~{}). \
          It's almost certainly an organic/scanned model; reduce it first, or import a STEP / clean CAD mesh.",
         thousands(ntri as usize),
-        thousands(MAX_IMPORT_TRIANGLES as usize)
+        thousands(limits::current().triangles as usize)
     )
 }
 
@@ -473,7 +473,7 @@ fn occt(e: opencascade::Error) -> String {
 
 fn facet_gate(directions: Option<usize>) -> Result<(), String> {
     match directions {
-        Some(nn) if nn > MAX_IMPORT_FACET_DIRECTIONS => Err(format!(
+        Some(nn) if nn > limits::current().directions() => Err(format!(
             "This mesh is curved/organic ({} distinct facet directions, a clean CAD part has a few hundred at most), \
              so it cannot reduce to an editable model. FundaCAD edits prismatic CAD models; import a STEP or a flat-faced part.",
             thousands(nn)
@@ -501,14 +501,14 @@ fn finish_mesh(shapes: Vec<Shape>) -> Result<Shape, String> {
 fn face_budget(bodies: &[Shape]) -> Result<(), String> {
     let per_body: Vec<usize> = bodies.iter().map(|b| kernel::count(b, Kind::Face)).collect();
     let total: usize = per_body.iter().sum();
-    if total > MAX_IMPORT_TOTAL_FACES {
+    if total > limits::current().faces {
         return Err(format!(
             "This mesh is too dense to import ({} faces across {} {}, the limit is {}). \
              Decimate or retopologize it first (fewer triangles), then import.",
             thousands(total),
             thousands(per_body.len()),
             if per_body.len() == 1 { "body" } else { "bodies" },
-            thousands(MAX_IMPORT_TOTAL_FACES)
+            thousands(limits::current().faces)
         ));
     }
     Ok(())
@@ -618,7 +618,7 @@ pub fn finish_objects(objs: Vec<MeshObject>) -> Result<super::Imported, String> 
 /// Each object on its own, behind the density gates, in the order given.
 pub fn object_shapes(objs: &[MeshObject]) -> Result<Vec<Shape>, String> {
     let ntri: u64 = objs.iter().map(|o| (o.idx.len() / 3) as u64).sum();
-    if ntri > MAX_IMPORT_TRIANGLES {
+    if ntri > limits::current().triangles {
         return Err(too_dense_error(ntri));
     }
     let mut soups = Vec::with_capacity(objs.len());
@@ -646,13 +646,13 @@ pub fn object_shapes(objs: &[MeshObject]) -> Result<Vec<Shape>, String> {
     }
     let faces: Vec<usize> = shapes.iter().map(|s| kernel::count(s, Kind::Face)).collect();
     let total: usize = faces.iter().sum();
-    if total > MAX_IMPORT_TOTAL_FACES {
+    if total > limits::current().faces {
         return Err(format!(
             "This mesh is too dense to import ({} faces across {} {}, the limit is {}).              Decimate or retopologize it first (fewer triangles), then import.",
             thousands(total),
             thousands(shapes.len()),
             if shapes.len() == 1 { "object" } else { "objects" },
-            thousands(MAX_IMPORT_TOTAL_FACES)
+            thousands(limits::current().faces)
         ));
     }
     Ok(shapes)
@@ -673,7 +673,7 @@ pub fn read_stl(path: &Path) -> Result<Shape, String> {
 pub(super) fn import_stl(path: &Path) -> Result<super::Imported, String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
     let (pos, idx) = stl_triangles(&data)?;
-    if (idx.len() / 3) as u64 > MAX_IMPORT_TRIANGLES {
+    if (idx.len() / 3) as u64 > limits::current().triangles {
         drop(data);
         return dense_part(&pos, &idx);
     }
@@ -730,7 +730,7 @@ pub fn read_3mf(path: &Path) -> Result<super::Imported, String> {
 /// An editable OBJ when possible, otherwise a reference scan for dense meshes.
 pub fn read_obj(path: &Path) -> Result<super::Imported, String> {
     let (pos, idx) = read_triangles(path, "obj")?;
-    if (idx.len() / 3) as u64 > MAX_IMPORT_TRIANGLES {
+    if (idx.len() / 3) as u64 > limits::current().triangles {
         return dense_part(&pos, &idx);
     }
     sew_or_scan(&pos, &idx)

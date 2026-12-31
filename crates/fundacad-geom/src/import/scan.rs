@@ -7,7 +7,8 @@ use opencascade::mesh_import as occ;
 use opencascade::primitives::Shape;
 use serde_json::{json, Map};
 
-use super::mesh::{MeshObject, MAX_IMPORT_TRIANGLES};
+use super::limits;
+use super::mesh::MeshObject;
 use crate::export::pyfmt::thousands;
 
 pub const MAX_SCAN_TRIANGLES: u64 = 10_000_000;
@@ -24,7 +25,7 @@ pub enum Route {
 }
 
 pub fn route(ntri: u64) -> Route {
-    if ntri <= MAX_IMPORT_TRIANGLES {
+    if ntri <= limits::current().triangles {
         Route::Editable
     } else if ntri <= MAX_SCAN_TRIANGLES {
         Route::Scan

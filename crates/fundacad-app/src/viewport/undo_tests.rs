@@ -144,7 +144,7 @@ fn a_session_does_not_merge_into_a_step_from_before_it() {
 #[test]
 fn the_mark_moves_down_as_the_limit_drops_old_steps() {
     let mut u = UndoStack::default();
-    for v in 0..LIMIT as i64 {
+    for v in 0..200 {
         u.record(doc(v), None, None);
     }
     u.hold();

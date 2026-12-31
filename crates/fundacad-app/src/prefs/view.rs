@@ -8,6 +8,7 @@ use gpui::*;
 
 use super::direct_edit;
 use super::label_size::{self, LabelSize};
+use super::limit_card::LimitCard;
 use super::mcp::{self, Host};
 use super::navigation::{self, PivotPref, Smoothing, TwoFinger, Wheel};
 use super::own_color::{self, Own};
@@ -17,6 +18,7 @@ use super::units::{self, Unit};
 use super::{Background, SIZES};
 use crate::commands::{self, MODAL};
 use crate::diag::logfile::{self, Level as LogLevel};
+use crate::engine::limits;
 use crate::files::dialog::file_dialog;
 use crate::home::background::{self as home_bg, Background as HomeBg};
 use crate::i18n::{t, tr};
@@ -114,6 +116,7 @@ pub struct PrefsWindow {
     home_image_error: Option<String>,
     /// Why the last language file was refused.
     pub(super) language_error: Option<String>,
+    limits: Option<Entity<LimitCard>>,
     host: Host,
     scroll: ScrollHandle,
     nav_scroll: ScrollHandle,
@@ -142,7 +145,7 @@ pub fn open(window: &mut Window, cx: &mut App) {
 pub fn open_at(page: Page, window: &mut Window, cx: &mut App) {
     if let Some(open) = view(cx) {
         open.update(cx, |p, cx| {
-            p.page = page;
+            p.turn_to(page, window, cx);
             p.scroll.set_offset(Point::default());
             cx.notify();
         });
@@ -158,6 +161,7 @@ pub fn open_at(page: Page, window: &mut Window, cx: &mut App) {
         theme_error: None,
         home_image_error: None,
         language_error: None,
+        limits: None,
         host: Host::ClaudeCode,
         scroll: ScrollHandle::new(),
         nav_scroll: ScrollHandle::new(),
@@ -176,6 +180,7 @@ pub fn open_at(page: Page, window: &mut Window, cx: &mut App) {
 
 fn close(window: &mut Window, cx: &mut App) {
     let Some(open) = cx.default_global::<Open>().0.take() else { return };
+    open.update(cx, |p, cx| p.leave_limits(window, cx));
     match open.read(cx).restore.clone() {
         Some(f) => window.focus(&f, cx),
         None => window.blur(cx),
@@ -184,13 +189,31 @@ fn close(window: &mut Window, cx: &mut App) {
 }
 
 impl PrefsWindow {
+    fn turn_to(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_limits(window, cx);
+        self.page = page;
+        cx.notify();
+    }
+
+    /// The card of the limits, made with the window its fields need and kept while its page is open.
+    pub(super) fn limit_card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<LimitCard> {
+        self.limits.get_or_insert_with(|| cx.new(|cx| LimitCard::new(window, cx))).clone()
+    }
+
+    fn leave_limits(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(card) = self.limits.take() {
+            card.update(cx, |c, cx| c.leave(window, cx));
+        }
+    }
+
     fn on_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
         let m = k.modifiers;
         if k.key == "escape" && !(m.control || m.platform || m.shift || m.alt) {
             cx.stop_propagation();
             // close reads this window, which is being updated while its key handler runs.
-            if !crate::ui::select::close_open(cx) && !crate::ui::colour_picker::close_open(cx) {
+            let typed = self.limits.clone().is_some_and(|l| l.update(cx, |l, cx| l.escape(window, cx)));
+            if !typed && !crate::ui::select::close_open(cx) && !crate::ui::colour_picker::close_open(cx) {
                 window.defer(cx, close);
             }
         } else if let Some(back) = reach::tab(e) {
@@ -304,10 +327,13 @@ impl PrefsWindow {
     }
 
     fn ask_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut body = tr!("prefs.resetAll.body", n = crate::settings::KEEP as i64);
+        let changed = limits::changed();
+        if !changed.is_empty() {
+            body = format!("{body} {}", tr!("prefs.resetAll.limits", limits = limits::names(&changed)));
+        }
         let choices = vec![
-            Choice::danger(t("prefs.resetAll.confirm"))
-                .icon("history")
-                .hint(tr!("prefs.resetAll.body", n = crate::settings::KEEP as i64)),
+            Choice::danger(t("prefs.resetAll.confirm")).icon("history").hint(body),
             Choice::plain(t("common.cancel")),
         ];
         let answer = overlay::confirm(window, cx, t("prefs.resetAll.ask"), choices);
@@ -848,7 +874,7 @@ impl PrefsWindow {
         cards
     }
 
-    fn experimental(&self, t_: &Theme, cx: &App) -> Vec<AnyElement> {
+    fn experimental(&mut self, t_: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut cards = vec![wide(prefs_card::warning(t_, t("prefs.experimental.warning")))];
         let levels = LogLevel::ALL.map(|l| (l, t(&format!("prefs.experimental.logLevel.{}", l.id()))));
         let level = seg("prefs-log-level", levels, logfile::level(), |l, _, cx| {
@@ -876,6 +902,7 @@ impl PrefsWindow {
         cards.push(wide(
             PrefsCard::new("pc-tracer", t("render.tracer.heading")).control(open).hint(t("render.tracer.moved")),
         ));
+        cards.push(wide(self.limit_card(window, cx)));
         cards
     }
 }
@@ -895,7 +922,7 @@ impl Render for PrefsWindow {
             Page::Mcp => self.mcp(t_, cx),
             Page::Plugins => self.plugins(t_, window, cx),
             Page::Updates => self.updates(t_, cx),
-            Page::Experimental => self.experimental(t_, cx),
+            Page::Experimental => self.experimental(t_, window, cx),
             Page::Shortcuts => Vec::new(),
         };
         let nav = Page::ALL.into_iter().enumerate().map(|(i, page)| {
@@ -905,8 +932,7 @@ impl Render for PrefsWindow {
                         super::shortcuts::toggle(w, cx);
                         return;
                     }
-                    this.page = page;
-                    cx.notify();
+                    this.turn_to(page, w, cx);
                 },
             ))
         });

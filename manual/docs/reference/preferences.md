@@ -146,6 +146,19 @@ When a newer build is found, Restart & update installs it. An install that does 
 
 ## Experimental
 
-Experimental raises the limits FundaCAD keeps for stability, mostly those of Path traced: samples per pixel, bounces of each kind, firefly clamps, trace resolution and the denoiser. Log level sets how much goes into the [log](../start/install.md#where-fundacad-keeps-its-files).
+Experimental raises the limits FundaCAD keeps for stability. The limits of Path traced, such as samples per pixel, bounces of each kind and firefly clamps, are in the path tracer's own panel, and a button opens it.
 
-These can make FundaCAD unstable or crash it. Reset to defaults asks first, then puts every one back.
+| Limit | Default | From | To |
+| --- | --- | --- | --- |
+| Triangles in an editable import | 150000 | 1000 | 5000000 |
+| Faces in a mesh import | 60000 | 1000 | 1000000 |
+| Import file size in MB, four times as much for STEP, IGES, BREP and FreeCAD files | 256 | 1 | 4096 |
+| Rebuild time limit in seconds | 60 | 10 | 3600 |
+| Undo steps | 200 | 10 | 2000 |
+| Rebuild cache in GB | Auto | 1 | 500 |
+
+A limit is stored when you press Enter or leave its field. A value outside the range is not taken, and the card says which numbers are. The engine of each open document takes a new limit as soon as it is idle, and the document is then built once in full with the next change. When FundaCAD ends unexpectedly twice in a row after a limit was changed, the next start puts these limits back at their defaults and names them.
+
+Log level sets how much goes into the [log](../start/install.md#where-fundacad-keeps-its-files).
+
+These can make FundaCAD unstable or crash it. Reset on the Limits card puts all six back, and so does Reset settings on the Appearance page, which names the changed ones before it does.
