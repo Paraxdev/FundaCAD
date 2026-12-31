@@ -20,6 +20,7 @@ pub mod stage;
 pub mod step_refs;
 pub mod svg;
 pub mod threeds;
+mod threemf_place;
 pub mod x3d;
 pub mod xbf_header;
 

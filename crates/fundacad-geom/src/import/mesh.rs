@@ -9,6 +9,7 @@ use opencascade::mesh_access::MeshAccess;
 use opencascade::mesh_import::{self as occ, FaceFacts, PlanarRebuild};
 use opencascade::primitives::Shape;
 
+use super::threemf_place as place;
 use crate::export::pyfmt::thousands;
 use crate::kernel::{self, Kind};
 use crate::mesh::{self, MeshParams};
@@ -291,23 +292,28 @@ impl ThreemfColors {
     }
 }
 
-/// Every mesh object of every model part, root part first, in the color most of its triangles have.
+/// The meshes of every model part where the file builds them, in the color most of their triangles have.
 fn threemf_meshes(path: &Path) -> Result<Vec<MeshObject>, String> {
     use quick_xml::events::Event;
     let bad = |e: &dyn std::fmt::Display| format!("could not read the 3MF file: {e}");
     let mut z = zip::ZipArchive::new(std::fs::File::open(path).map_err(|e| bad(&e))?).map_err(|e| bad(&e))?;
     let mut parts = model_parts(&z).map_err(|e| bad(&e))?;
-    parts.sort_by_key(|n| n != "3D/3dmodel.model");
-    let mut out = Vec::new();
+    parts.sort_by_key(|n| !n.eq_ignore_ascii_case("3D/3dmodel.model"));
+    let mut objects: IndexMap<place::Key, place::Object> = IndexMap::new();
+    let mut items = Vec::new();
     let mut budget = MAX_3MF_UNPACKED_BYTES;
     for name in parts {
+        let part_name = place::part_key(&name);
+        // Only the root part builds.
+        let builds = items.is_empty();
+        let mut mm = 1.0;
         let part = z.by_name(&name).map_err(|e| bad(&e))?;
         let part = ModelPart { inner: part.take(budget + 1), read: 0, run: 0 };
         let mut reader = quick_xml::Reader::from_reader(std::io::BufReader::new(part));
         let mut buf = Vec::new();
         let mut current: Option<MeshObject> = None;
         let mut colors = ThreemfColors::default();
-        let mut object = None;
+        let mut open: place::Key = (part_name.clone(), String::new());
         loop {
             buf.clear();
             let event = reader.read_event_into(&mut buf);
@@ -327,21 +333,37 @@ fn threemf_meshes(path: &Path) -> Result<Vec<MeshObject>, String> {
                             .find(|a| a.key.local_name().as_ref() == key)
                             .and_then(|a| a.unescape_value().ok().map(|v| v.into_owned()))
                     };
+                    let used = |mm: f64| -> Result<place::Use, String> {
+                        let part = attr(b"path").map_or_else(|| part_name.clone(), |p| place::part_key(&p));
+                        let of = (part, attr(b"objectid").unwrap_or_default().trim().to_owned());
+                        let at = place::place(attr(b"transform").as_deref(), mm);
+                        Ok(place::Use { of, at: at.ok_or_else(|| bad(&"a transform that is not 12 numbers"))? })
+                    };
                     match local.as_ref() {
+                        b"model" => mm = place::mm_per_unit(attr(b"unit").as_deref()).map_err(|e| bad(&e))?,
+                        b"item" if builds => items.push(used(mm)?),
+                        b"component" => {
+                            let part = used(mm)?;
+                            objects.entry(open.clone()).or_default().components.push(part);
+                        }
                         b"basematerials" | b"colorgroup" => colors.open(attr(b"id")),
                         b"base" => colors.add(attr(b"displaycolor")),
                         b"color" => colors.add(attr(b"color")),
                         b"object" => {
-                            object = attr(b"name");
+                            open.1 = attr(b"id").unwrap_or_default().trim().to_owned();
+                            if open.1.is_empty() || objects.contains_key(&open) {
+                                open.1 = format!("#{}", objects.len());
+                            }
+                            objects.insert(open.clone(), place::Object { name: attr(b"name"), ..Default::default() });
                             colors.object_group = attr(b"pid");
                             colors.object = colors.at(colors.object_group.clone(), attr(b"pindex"));
                         }
-                        b"mesh" => current = Some(MeshObject { name: object.take(), ..Default::default() }),
+                        b"mesh" => current = Some(MeshObject::default()),
                         b"vertex" => {
                             if let Some(MeshObject { pos, .. }) = current.as_mut() {
                                 for k in [b"x", b"y", b"z"] {
                                     let v = attr(k).and_then(|s| s.trim().parse::<f64>().ok());
-                                    pos.push(v.ok_or_else(|| bad(&"a vertex without coordinates"))?);
+                                    pos.push(mm * v.ok_or_else(|| bad(&"a vertex without coordinates"))?);
                                 }
                             }
                         }
@@ -365,7 +387,8 @@ fn threemf_meshes(path: &Path) -> Result<Vec<MeshObject>, String> {
                 }
                 Event::End(e) if e.local_name().as_ref() == b"mesh" => {
                     if let Some(m) = current.take() {
-                        out.push(MeshObject { color: colors.dominant(), ..m });
+                        let mesh = MeshObject { color: colors.dominant(), ..m };
+                        objects.entry(open.clone()).or_default().mesh = Some(mesh);
                     }
                 }
                 Event::Eof => break,
@@ -374,7 +397,7 @@ fn threemf_meshes(path: &Path) -> Result<Vec<MeshObject>, String> {
         }
         budget -= reader.get_ref().get_ref().read;
     }
-    Ok(out)
+    place::placed(objects, &items)
 }
 
 pub fn obj_triangles(text: &str) -> Result<Triangles, String> {
@@ -533,7 +556,7 @@ pub fn sew_triangles(pos: &[f64], idx: &[u32]) -> Result<Shape, String> {
 }
 
 /// One named, coloured triangle soup of a scene file, millimetres, Z up.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct MeshObject {
     pub name: Option<String>,
     pub color: Option<[u8; 3]>,
@@ -691,6 +714,11 @@ fn dense_part(pos: &[f64], idx: &[u32]) -> Result<super::Imported, String> {
 /// Objects of several colors answer with `nodes` and `parts`, one color or none leaves the file one shape.
 pub fn read_3mf(path: &Path) -> Result<super::Imported, String> {
     let objs = threemf_meshes(path)?;
+    let ntri = objs.iter().map(|o| (o.idx.len() / 3) as u64).sum();
+    if ntri > MAX_IMPORT_TRIANGLES {
+        super::scan::admit(ntri)?;
+        return super::scan::scan_objects(objs);
+    }
     let mut shapes = Vec::new();
     for o in &objs {
         shapes.push(occ::sew_triangles(&o.pos, &o.idx).map_err(occt)?);
