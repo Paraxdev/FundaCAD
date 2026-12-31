@@ -130,6 +130,33 @@ fn a_typed_value_after_a_drag_is_an_undo_step_of_its_own(app: &mut TestAppContex
 }
 
 #[gpui::test]
+fn a_reach_past_the_slider_s_end_stays_when_its_knob_is_clicked(app: &mut TestAppContext) {
+    let Some((_files, vp, cx)) = test_app::open(app, None) else { return };
+    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(3000.)));
+    let start = json!({"id": "m-a", "name": "A", "color": "#336699", "subsurfaceWeight": 0.5,
+        "subsurfaceRadius": [2.5, 0.4, 0.2]});
+    let mut doc = crate::files::new_document();
+    doc.insert("materials".into(), json!([start.clone()]));
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    cx.update(|window, cx| crate::commands::run("materials", window, cx));
+    cx.run_until_parked();
+    click("rd-mat-m-a", cx);
+    if cx.debug_bounds("rd-mat-reach").is_none() {
+        click("rd-sec-subsurface", cx);
+    }
+    click("rd-mat-reach", cx);
+    let track = cx.debug_bounds("rd-mat-subsurfaceRadiusR").expect("the red reach is drawn");
+    let press = |x, cx: &mut VisualTestContext| {
+        cx.simulate_click(gpui::point(x, track.center().y), Modifiers::none());
+        cx.run_until_parked();
+    };
+    press(track.right() - gpui::px(0.5), cx);
+    assert_eq!(entry(&vp, cx), start);
+    press(track.center().x, cx);
+    assert_ne!(entry(&vp, cx)["subsurfaceRadius"], start["subsurfaceRadius"]);
+}
+
+#[gpui::test]
 fn the_finer_settings_write_the_material_each_as_one_undo_step(app: &mut TestAppContext) {
     let Some((_files, vp, cx)) = test_app::open(app, None) else { return };
     cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(3000.)));

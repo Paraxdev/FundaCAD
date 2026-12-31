@@ -77,6 +77,7 @@ const ROW_GAP: f32 = S_2;
 /// The height of a chip, and so of the first line of every row.
 const LINE_H: f32 = 22.;
 const TAB_H: f32 = 28.;
+const KNOB: f32 = 12.;
 /// A panorama is twice as wide as tall, and the rooms beside it are as high.
 const LIGHT_PICTURE: f32 = 72.;
 const FADE_H: f32 = S_5;
@@ -159,6 +160,12 @@ pub fn slider_frac(min: f32, max: f32, v: f32) -> f32 {
     } else {
         0.
     }
+}
+
+/// Whether a press that reads `to` moves the knob off where `now` shows it. A value past the track's end shows at that
+/// end, so a press there keeps it.
+pub fn knob_moves(min: f32, max: f32, now: f32, to: f32) -> bool {
+    (to - now.clamp(min, max)).abs() > 1e-4
 }
 
 pub fn brightness_text(b: f32) -> String {
@@ -727,6 +734,12 @@ fn frac_at(b: Bounds<Pixels>, x: Pixels) -> Option<f32> {
     (b.size.width > px(0.)).then(|| ((x - b.origin.x) / b.size.width).clamp(0., 1.))
 }
 
+/// `frac_at` for a knob at `frac`. One at the track's end may stand for a value past it, so all of it reads as that end.
+fn knob_frac_at(b: Bounds<Pixels>, x: Pixels, frac: f32) -> Option<f32> {
+    let on_knob = (x - b.origin.x - b.size.width * frac).abs() <= px(KNOB / 2.);
+    frac_at(b, x).map(|f| if on_knob && (frac <= 0. || frac >= 1.) { frac } else { f })
+}
+
 /// `.sm-slider`: a track filled to the value, set by a press on it and a drag that started there.
 pub(crate) fn slider(t: &Theme, id: &'static str, frac: f32, set: Option<Rc<dyn Fn(f32, &mut App)>>) -> Stateful<Div> {
     let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
@@ -747,7 +760,7 @@ pub(crate) fn slider(t: &Theme, id: &'static str, frac: f32, set: Option<Rc<dyn 
                     DRAG.set(None);
                     return;
                 }
-                if let Some(f) = frac_at(b, e.position.x) {
+                if let Some(f) = knob_frac_at(b, e.position.x, frac) {
                     set(f, cx);
                 }
             });
@@ -781,8 +794,8 @@ pub(crate) fn slider(t: &Theme, id: &'static str, frac: f32, set: Option<Rc<dyn 
                 .absolute()
                 .top(px(2.))
                 .left(relative(frac))
-                .ml(px(-6.))
-                .size(px(12.))
+                .ml(px(-KNOB / 2.))
+                .size(px(KNOB))
                 .rounded(px(R_PILL))
                 .bg(accent)
                 .border_2()
@@ -792,7 +805,7 @@ pub(crate) fn slider(t: &Theme, id: &'static str, frac: f32, set: Option<Rc<dyn 
     match set {
         None => el.opacity(DISABLED),
         Some(set) => el.cursor_pointer().on_mouse_down(MouseButton::Left, move |e, _, cx| {
-            if let Some(f) = frac_at(bounds.get(), e.position.x) {
+            if let Some(f) = knob_frac_at(bounds.get(), e.position.x, frac) {
                 DRAG.set(Some(id));
                 set(f, cx);
             }

@@ -656,6 +656,18 @@ fn write_soon(vp: &Entity<Viewport>, material: &str, n: &Node, key: &str, v: f32
     coalesce(window, cx, move |cx| write_value(&vp, &material, &n, &key, v, cx));
 }
 
+fn slide_to(vp: &Entity<Viewport>, material: &str, node: &str, key: &str, (lo, hi): (f32, f32), to: f32, cx: &mut App) {
+    let Some((g, f)) = graph_of(vp, material, cx) else { return };
+    let Some(n) = g.node(node) else { return };
+    let now = n.value(key, &f);
+    let shown = now.clamp(lo, hi);
+    // A knob at the track's end may stand for a value past it, so a press anywhere on it is no move.
+    let on_knob = now != shown && (to - shown).abs() <= (hi - lo) * KNOB / 2.0 / TRACK_W;
+    if !on_knob && super::knob_moves(lo, hi, now, to) {
+        write_value(vp, material, n, key, to, cx);
+    }
+}
+
 /// Picks the nodes and gives the editor the keys, as the pointer over it would.
 #[cfg(feature = "shot")]
 pub fn pick_for_shot(ids: &str, cx: &mut App) {
@@ -724,7 +736,7 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
                     };
                     match row_press(n, p.0, lo, hi) {
                         RowPress::Track => {
-                            write_value(vp, &material, n, &key, slider_value(n, p.0, lo, hi), cx);
+                            slide_to(vp, &material, &id, &key, (lo, hi), slider_value(n, p.0, lo, hi), cx);
                             next.drag = Drag::Value { node: id, key, lo, hi };
                         }
                         RowPress::Field if !value_field::is_active(cx, &field_id(&id, &key)) => {
@@ -869,7 +881,9 @@ fn on_move(ev: &MouseMoveEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
         Drag::Value { node, key, lo, hi } => {
             if let Some((g, _)) = graph_of(vp, &material, cx) {
                 if let Some(n) = g.node(node) {
-                    write_soon(vp, &material, n, key, slider_value(n, p.0, *lo, *hi), window, cx);
+                    let (to, range) = (slider_value(n, p.0, *lo, *hi), (*lo, *hi));
+                    let (vp, material, node, key) = (vp.clone(), material.clone(), node.clone(), key.clone());
+                    coalesce(window, cx, move |cx| slide_to(&vp, &material, &node, &key, range, to, cx));
                 }
             }
         }

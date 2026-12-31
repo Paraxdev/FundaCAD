@@ -10,7 +10,7 @@ use crate::i18n::{self, tr};
 use crate::inspect::explode::Way;
 use crate::inspect::{bedfit, clash, draft, filament, measure, overhang, printcheck, props, spell};
 use crate::selection::Pick;
-use crate::shell::render_dock::{slider, slider_frac, slider_value};
+use crate::shell::render_dock::{knob_moves, slider, slider_frac, slider_value};
 use crate::shell::Shell;
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_SMALL, S_1, S_2, W_SEMIBOLD};
 use crate::ui::text;
@@ -273,9 +273,12 @@ impl Shell {
             })
         }));
         let wrapped = || div().flex().flex_wrap().gap(px(S_1));
-        let vp = self.viewport.clone();
+        let (vp, now_at) = (self.viewport.clone(), now.distance);
         let set = Rc::new(move |f: f32, cx: &mut App| {
             let distance = slider_value(0., room, room / 200., f);
+            if !knob_moves(0., room, now_at, distance) {
+                return;
+            }
             vp.update(cx, |v, cx| {
                 if let Some(now) = v.exploded().cloned() {
                     v.set_explode(Some(Explode { distance, ..now }), cx);
