@@ -105,6 +105,24 @@ fn a_move_reorders_or_is_refused_untouched() {
 }
 
 #[test]
+fn a_new_step_never_takes_the_id_a_deleted_one_left_in_a_table() {
+    let shown = |d: &fundacad_client::Doc, id: &str| crate::items::sketch_visible(d, id);
+    let mut d = json!({"features": [{"id": "sketch1", "type": "sketch"}], "sketchVisibility": {"sketch1": false}})
+        .as_object()
+        .unwrap()
+        .clone();
+    delete(&mut d, &strings(&["sketch1"])).unwrap();
+    let id = crate::sketch::add_sketch(&mut d, json!("XY")).unwrap();
+    assert!(shown(&d, &id), "{id} was born hidden");
+
+    let mut d = json!({"features": [{"id": "f1", "type": "box"}, {"id": "f2", "type": "box"}],
+        "bodyIds": {"f1:0": "body1", "f2:0": "body2"}, "bodyNames": {"body2": "Lid"}});
+    let d = d.as_object_mut().unwrap();
+    delete(d, &strings(&["f2"])).unwrap();
+    assert_eq!(crate::tools::next_id(d), "f3", "f2 would make body2 again, which is still named Lid");
+}
+
+#[test]
 fn a_note_is_written_beside_the_features_and_a_blank_one_removes_it() {
     let mut d = doc();
     assert_eq!(note(&d, "pad"), None);
