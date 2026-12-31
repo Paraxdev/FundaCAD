@@ -113,7 +113,8 @@ pub fn distance(doc: &Doc, a: &Face, b: &Face, d: f64) -> Option<Target> {
         return None;
     }
     [(a, b), (b, a)].into_iter().find_map(|(fixed, moving)| {
-        let g = grip(doc, moving.owner?, moving.body, moving.normal, moving.at).ok()?;
+        let g =
+            grip(doc, moving.owner?, moving.body, moving.normal, moving.at).ok()?.from_middle(moving.normal, moving.at);
         if g.press_pull.is_some() {
             return None;
         }

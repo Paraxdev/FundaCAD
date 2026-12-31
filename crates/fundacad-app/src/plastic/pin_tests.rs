@@ -108,6 +108,19 @@ fn a_placed_box_keeps_the_face_measured_from() {
 }
 
 #[test]
+fn a_box_without_a_move_pins_its_size_alone() {
+    let mut d = doc(json!([{"id": "b", "type": "box", "length": 10, "width": 6, "height": 2}]));
+    let right = face("b", Vec3::X, Vec3::new(5.0, 0.0, 0.0));
+    let left = face("b", -Vec3::X, Vec3::new(-5.0, 0.0, 0.0));
+    let t = distance(&d, &right, &left, 10.0).unwrap();
+    assert_eq!((t.scale, t.shift.clone()), (1.0, None));
+    assert_eq!(pin(&mut d, &t).unwrap(), "length1");
+    assert_eq!(d["features"].as_array().unwrap().len(), 1);
+    set_param_expr(&mut d, "length1", "14").unwrap();
+    assert_eq!(feature(&d, "b")["length"], json!(14));
+}
+
+#[test]
 fn faces_no_one_field_sets_apart_do_not_pin() {
     let d = extrude(json!(12));
     let top = face("ex1", Vec3::Z, Vec3::new(1.0, 1.0, 12.0));
