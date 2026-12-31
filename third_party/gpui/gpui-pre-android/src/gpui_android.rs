@@ -18,6 +18,8 @@ mod keys;
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 mod keyboard;
 mod mouse;
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+mod names;
 #[cfg(target_os = "android")]
 mod platform;
 #[cfg(target_os = "android")]
