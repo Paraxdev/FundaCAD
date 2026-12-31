@@ -129,6 +129,8 @@ impl Overlay {
             .squircle()
             .bg(t.panel)
             .shadow(t.float_shadow.clone())
+            .relative()
+            .children(crate::guide::spots::here(crate::guide::spots::DIALOG, None))
             .child(text(t, FS_TITLE).font_weight(W_MEDIUM).child(c.question.clone()))
             .child(row);
         #[cfg(test)]

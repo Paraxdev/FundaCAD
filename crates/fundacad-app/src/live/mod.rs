@@ -255,6 +255,7 @@ fn tick(cx: &mut App) {
         live.failed = false;
         if live.host.is_some() || live.starting.is_some() {
             live.stop();
+            crate::guide::forget_agent(cx);
             cx.refresh_windows();
         }
         return;
@@ -289,6 +290,7 @@ fn tick(cx: &mut App) {
         log::warn!("the live engine exited, the open document is no longer shared with assistants");
         live.stop();
         live.failed = true;
+        crate::guide::forget_agent(cx);
         cx.refresh_windows();
         return;
     }
@@ -310,6 +312,7 @@ fn tick(cx: &mut App) {
         return;
     };
     let viewport = files.read(cx).viewport().clone();
+    guide(&viewport, cx);
     let doc_id = |cx: &App| {
         let dir = viewport.read(cx).blob_dir()?;
         Some(dir.file_name()?.to_string_lossy().into_owned())
@@ -337,6 +340,17 @@ fn tick(cx: &mut App) {
         }
     }
     live.publish();
+}
+
+/// Shows the steps assistants sent and hands back what became of them.
+fn guide(viewport: &Entity<crate::viewport::Viewport>, cx: &mut App) {
+    let shared = cx.global::<Live>().shared.clone();
+    let slot = || shared.guide.lock().unwrap_or_else(|p| p.into_inner());
+    let sent = std::mem::take(&mut slot().commands);
+    crate::guide::apply(&sent, viewport, cx);
+    if let Some(state) = crate::guide::state(cx) {
+        slot().state = state;
+    }
 }
 
 /// One assistant edit, applied as an undo step of its own, or refused by name.

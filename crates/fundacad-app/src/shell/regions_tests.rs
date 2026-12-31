@@ -14,10 +14,10 @@ use crate::viewport::inspecting::Card;
 use crate::viewport::scene::tests::block;
 use crate::viewport::Viewport;
 
-pub(in crate::shell) type Opened<'a> = (Entity<Viewport>, Entity<Shell>, &'a mut VisualTestContext);
+pub(crate) type Opened<'a> = (Entity<Viewport>, Entity<Shell>, &'a mut VisualTestContext);
 
 /// The shell with every command of the app and no document, none of which needs an engine.
-pub(in crate::shell) fn bare(app: &mut TestAppContext) -> Opened<'_> {
+pub(crate) fn bare(app: &mut TestAppContext) -> Opened<'_> {
     app.executor().allow_parking();
     crate::ui::compact::INSETS.set(None);
     app.update(|cx| {

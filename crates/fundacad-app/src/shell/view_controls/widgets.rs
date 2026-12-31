@@ -31,7 +31,9 @@ pub fn popover(
         .flex()
         .flex_col()
         .text_color(t.text)
-        .on_mouse_down_out(close)
+        .relative()
+        .children(crate::guide::spots::here(crate::guide::spots::MENU, None))
+        .on_mouse_down_out(crate::guide::outside(close))
         .occlude()
         .map(crate::ui::compact::fit)
         .child(div().flex_none().flex().flex_col().gap(px(2.)).children(rows));

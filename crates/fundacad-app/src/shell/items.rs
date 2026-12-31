@@ -338,10 +338,19 @@ pub(crate) fn popup(
     close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     rows: Vec<AnyElement>,
 ) -> impl IntoElement {
-    deferred(anchored().position(pos).snap_to_window_with_margin(px(8.)).child(pop_in(
-        SharedString::from(format!("popup:{}:{}", f32::from(pos.x) as i32, f32::from(pos.y) as i32)),
-        solid_card(t).bg(t.float_bg_solid).min_w(px(180.)).p(px(S_1)).on_mouse_down_out(close).children(rows),
-    )))
+    deferred(
+        anchored().position(pos).snap_to_window_with_margin(px(8.)).child(pop_in(
+            SharedString::from(format!("popup:{}:{}", f32::from(pos.x) as i32, f32::from(pos.y) as i32)),
+            solid_card(t)
+                .bg(t.float_bg_solid)
+                .min_w(px(180.))
+                .p(px(S_1))
+                .relative()
+                .children(crate::guide::spots::here(crate::guide::spots::MENU, None))
+                .on_mouse_down_out(crate::guide::outside(close))
+                .children(rows),
+        )),
+    )
     .with_priority(1)
 }
 
@@ -1275,6 +1284,8 @@ impl Shell {
         };
         let tabs = div().flex().pl(px(5.)).child(tab(0, "items.tab.items", cx)).child(tab(1, "items.tab.geometry", cx));
         let card = float_card(t)
+            .relative()
+            .children(crate::guide::spots::here(crate::guide::spots::BROWSER, None))
             .w(px(crate::ui::compact::card_w(layout::width(Part::Items))))
             .flex_1()
             .min_h_0()

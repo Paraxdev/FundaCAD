@@ -124,6 +124,34 @@ pub fn menus(cx: &App) -> [Vec<MenuRow>; 4] {
     ]
 }
 
+/// A title as shown and in English.
+pub type Title = (SharedString, SharedString);
+
+/// Each menu's place in the bar, its title and its rows with the command each runs, those of its submenus among them.
+pub fn rows_of(cx: &App) -> Vec<(usize, Title, Vec<(SharedString, Option<SharedString>)>)> {
+    fn flat(rows: Vec<MenuRow>, out: &mut Vec<(SharedString, Option<SharedString>)>) {
+        for row in rows {
+            match row {
+                MenuRow::Item(i) => out.push(match i.run {
+                    super::menu::Run::Command(id) => (i.label, Some(id)),
+                    super::menu::Run::Call(_) => (i.label, None),
+                }),
+                MenuRow::Submenu { label, rows } => {
+                    out.push((label, None));
+                    flat(rows, out);
+                }
+                MenuRow::Separator | MenuRow::Back => {}
+            }
+        }
+    }
+    let read = |(i, (key, rows)): (usize, (&str, Vec<MenuRow>))| {
+        let mut out = Vec::new();
+        flat(rows, &mut out);
+        (i, (t(key).into(), crate::i18n::english(key, &[]).into()), out)
+    };
+    TITLES.into_iter().zip(menus(cx)).enumerate().map(read).collect()
+}
+
 /// The four menus as one, each a submenu.
 pub fn menus_in_one(cx: &App) -> Vec<MenuRow> {
     TITLES.into_iter().zip(menus(cx)).map(|(title, rows)| MenuRow::Submenu { label: t(title).into(), rows }).collect()

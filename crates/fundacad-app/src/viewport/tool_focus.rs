@@ -39,7 +39,7 @@ fn corners((lo, hi): Span) -> impl Iterator<Item = Vec3> {
 }
 
 /// The box around `points`, cut to `view`. None when nothing of it is in view.
-fn around(points: impl Iterator<Item = Point<Pixels>>, view: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
+pub(super) fn around(points: impl Iterator<Item = Point<Pixels>>, view: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
     let (lo, hi) = points.fold(None, |span: Option<(Point<Pixels>, Point<Pixels>)>, p| {
         Some(span.map_or((p, p), |(lo, hi)| (point(lo.x.min(p.x), lo.y.min(p.y)), point(hi.x.max(p.x), hi.y.max(p.y)))))
     })?;

@@ -96,6 +96,8 @@ pub struct Field {
     /// What a press on a field its owner types does.
     tap: Option<Handler>,
     numeric: bool,
+    /// The feature field, which a guide points at it with.
+    name: Option<&'static str>,
 }
 
 impl Field {
@@ -111,7 +113,13 @@ impl Field {
             held: true,
             tap: None,
             numeric: true,
+            name: None,
         }
+    }
+
+    pub fn named(mut self, name: &'static str) -> Self {
+        self.name = Some(name);
+        self
     }
 
     fn free_text(mut self) -> Self {
@@ -344,7 +352,8 @@ impl ValuePopup {
         let (chip_icon, end_icon) = if fingers { (22., 22.) } else { (18., 16.) };
         let fields = self.fields.iter().enumerate().map(|(i, f)| {
             let name = format!("{}:field:{i}", self.id);
-            field(t, f, window, cx).debug_selector(|| name)
+            let spot = f.name.and_then(|n| crate::guide::spots::here(format!("field:{n}"), None));
+            field(t, f, window, cx).debug_selector(|| name).when_some(spot, |d, spot| d.relative().child(spot))
         });
         let fields: Vec<Div> = fields.collect();
         let chips = self.chips.iter().enumerate().map(|(n, c)| {

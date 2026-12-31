@@ -161,6 +161,7 @@ pub mod pictures;
 mod pipe_tool_tests;
 pub mod placing;
 pub mod plugin_view;
+pub mod point_at;
 pub mod point_pick;
 mod popup_spot;
 pub mod power;

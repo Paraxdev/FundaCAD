@@ -213,7 +213,12 @@ impl Shell {
             let stack = window.context_stack();
             let typing = tool_card::typing(&stack);
             let kept = me.update(cx, |s, cx| {
-                s.escape_menu(&stack, typing, cx) || s.rail_escape(typing, cx) || s.sheet_escape(typing, cx)
+                s.escape_menu(&stack, typing, cx)
+                    || s.rail_escape(typing, cx)
+                    || s.sheet_escape(typing, cx)
+                    || !crate::overlay::menu_open(cx)
+                        && !stack.iter().any(|c| c.contains(crate::commands::MODAL))
+                        && crate::guide::escape(typing, &s.viewport, cx)
             });
             if kept.unwrap_or(false) {
                 panel_keys::keep_key(cx);
@@ -469,6 +474,10 @@ impl Shell {
                 this.form_entered(&owner, window, cx);
             }
             if matches!(event, InputEvent::Change) {
+                if let Some(f) = this.fields.get(&owner) {
+                    let text = f.input.read(cx).value();
+                    crate::guide::typed(&owner, &text, cx);
+                }
                 this.viewport.update(cx, |v, _| v.field_typed(&owner));
                 this.typed_live(&owner, cx);
             }
@@ -548,6 +557,9 @@ impl Render for Shell {
         render_dock::value_field::sweep(cx);
         render_dock::ramp_editor::sweep(cx);
         regions::begin_frame(cx);
+        let exporting = self.exporting();
+        crate::guide::look(&self.viewport, exporting, cx);
+        crate::guide::spots::begin(crate::guide::on(cx));
         render_dock::curve_editor::sweep(cx);
         self.ensure_fields(window, cx);
         self.step_follow(window, cx);
@@ -989,6 +1001,7 @@ impl Render for Shell {
             .children(render_dock::material_picker::view(t, &self.viewport, window, cx))
             .child(self.bench.overlay.clone())
             .children(pad)
+            .children(crate::guide::layer(t, &self.viewport, cx))
     }
 }
 

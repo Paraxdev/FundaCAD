@@ -683,6 +683,38 @@ pub fn new_from(files: Entity<Files>, doc: Doc, window: &mut Window, cx: &mut Ap
         .detach();
 }
 
+/// New, called `name` until it is saved, then `then` with the view that shows it.
+pub fn new_named(
+    files: Entity<Files>,
+    name: String,
+    window: &mut Window,
+    cx: &mut App,
+    then: fn(&Entity<Viewport>, &mut App),
+) {
+    window
+        .spawn(cx, async move |cx| {
+            if !may_discard(&files, t("document.discard.newDocument"), cx).await {
+                return;
+            }
+            let _ = cx.update(|window, cx| {
+                let done = files.update(cx, |f, cx| {
+                    let done = f.new_now(None, window, cx);
+                    if done {
+                        f.copy_name = Some(name.into());
+                        f.refresh(window, cx);
+                    }
+                    done
+                });
+                opened(done, cx);
+                if done {
+                    let viewport = files.read(cx).viewport().clone();
+                    then(&viewport, cx);
+                }
+            });
+        })
+        .detach();
+}
+
 pub fn open(files: Entity<Files>, window: &mut Window, cx: &mut App) {
     let dir = files.read(cx).path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
     window

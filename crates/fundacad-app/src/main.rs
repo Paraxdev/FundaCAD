@@ -15,6 +15,7 @@ mod edgedrag;
 mod engine;
 mod files;
 mod freeform;
+mod guide;
 mod home;
 mod i18n;
 mod inspect;

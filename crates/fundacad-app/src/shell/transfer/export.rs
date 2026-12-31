@@ -183,6 +183,10 @@ impl Shell {
         (scope_from_selection(&selected, &named, &folders, &self.doc.name), bodies.len())
     }
 
+    pub(in crate::shell) fn exporting(&mut self) -> bool {
+        self.export_dialog().is_some()
+    }
+
     pub(super) fn export_dialog(&mut self) -> Option<&mut ExportDialog> {
         match &mut self.transfer.modal {
             Some(Modal::Export(d)) => Some(d),
