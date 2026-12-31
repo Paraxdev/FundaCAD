@@ -4,17 +4,21 @@ FundaCAD is made to be used with a keyboard alone, with a screen reader, with la
 
 ## What every build checks
 
-Each change to FundaCAD runs these checks:
+Each change to FundaCAD's code runs the app's own tests on Windows and Linux, and one that fails turns the build red. These are the ones for accessibility:
 
-1. Home, the workspace, an open example, Sketch, Extrude, Preferences, Render, Stress, the command palette and a confirm dialog are scanned automatically against the WCAG 2.2 A and AA rules such a scan can test. A new problem on any of them turns the build red. A scan finds only part of what WCAG asks, so it is no claim that FundaCAD meets it.
-2. The names and roles a screen reader hears on the main screens are compared with saved copies, so a renamed landmark or a lost name turns the build red.
-3. The Items tree, History, the Geometry tab and the sketch lists are driven by keys alone, and a plate with a hole is drawn with no pointer at all.
-4. On those screens every button, box and handle reacts over at least 24 by 24 pixels, and about 32 with Larger click targets.
-5. At Interface size 150 and 200 percent, in the window sizes the checks use, no control is cut off or out of reach of Tab, and no text is smaller than 11 pixels.
-6. Every button that shows only an icon has a name, and every number box a unit.
-7. On Linux the AppImage's accessibility tree is read the way Orca reads it, and on Windows the window's tree the way NVDA and Narrator read it. A button with no name shows on the run. These two do not turn the build red yet.
+1. F6 walks the parts of the window both ways, F10 goes to the menu bar and back, and Tab stays inside an open dialog, menu or question.
+2. With keys alone, a tile on Home is opened, faces and edges are stepped through and picked, and a shortcut is changed.
+3. In every theme that ships with FundaCAD, text has a contrast of at least 4.5:1 on panels and floating cards, the label of an accent button 4.5:1 and the focus ring 3:1. High Contrast Dark and High Contrast Light are held to 7:1 for text on floating cards and those labels, and 4.5:1 for the ring. An accent of your own is held to the same.
+4. Larger click targets makes the controls in Preferences at least 32 pixels high.
+5. With Animations off, menus and camera moves land at once.
 
-macOS is not checked by a build: the Mac machines the builds run on cannot read another app's tree.
+The pages of this manual are scanned against the WCAG rules a scan can test when they change, once light and once dark.
+
+No build checks these yet:
+
+1. What a screen reader gets from the app, on Windows, Linux or macOS.
+2. The app's own screens against the WCAG rules, the size of every button, and the layout at Interface size 150 and 200 percent.
+3. The keys on macOS, the tests run on Windows and Linux only.
 
 ## What is still checked by hand
 
