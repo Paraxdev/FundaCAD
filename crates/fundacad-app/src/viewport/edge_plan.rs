@@ -114,6 +114,7 @@ impl Ask<'_> {
         if grip.motion != Motion::Slide {
             grip = press()?;
         }
+        let mut grip = grip.from_middle(wall.normal, wall.at);
         let other = ends[1 - end].wall;
         let both = grip.mirror.zip(other).is_some_and(|(m, o)| {
             let far = |at: Vec3| (at - m).dot(wall.normal) as f64;

@@ -502,3 +502,32 @@ fn a_drag_past_what_builds_goes_back_to_the_last_size_that_did(app: &mut TestApp
     assert_eq!(b.doc(), before);
     assert!(!b.act(|v, _| v.can_undo()));
 }
+
+#[gpui::test]
+fn the_face_opposite_a_pulled_one_stays_on_a_fresh_box(app: &mut TestAppContext) {
+    let fresh = json!([{"id": "bx", "type": "box", "length": 30, "width": 24, "height": 14}]);
+    let Some(mut b) = bench(app, fresh) else { return };
+    let before = b.doc();
+    let ends = |b: &mut Bench, n: Vec3| {
+        b.act(|v, _| {
+            let on = v.scene.bodies[0].vertices.iter().map(|p| p.position().dot(n));
+            on.fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)))
+        })
+    };
+    for (n, field, size) in [(Vec3::Z, "height", 14.0), (Vec3::X, "length", 30.0), (Vec3::NEG_Y, "width", 24.0)] {
+        for by in [5.0, -4.0] {
+            let was = ends(&mut b, n);
+            let face = b.find(facing(n));
+            b.drag(&face, by);
+            assert_eq!(b.errors(), Vec::<String>::new());
+            let now = ends(&mut b, n);
+            let grown = b.feature("bx")[field].as_f64().unwrap() as f32 - size;
+            assert!(grown * by > 0.0, "{field} by {by}: {grown}");
+            assert!((now.0 - was.0).abs() < 1e-3, "{field} by {by}: the opposite face went {was:?} to {now:?}");
+            assert!((now.1 - was.1 - grown).abs() < 1e-3, "{field} by {by}: {was:?} to {now:?}");
+            b.act(|v, cx| v.undo(cx));
+            b.built();
+            assert_eq!(b.doc(), before, "one undo takes it all back");
+        }
+    }
+}

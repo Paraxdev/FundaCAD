@@ -99,6 +99,8 @@ pub struct Shift {
     pub start: f64,
     /// Offset change per unit of the grip's value.
     pub per_value: f64,
+    /// The move itself and its place, when the primitive had none. It is there only while the value is off its start.
+    pub new: Option<(usize, Value)>,
 }
 
 /// The press-pull a grip makes or edits. Its distance crosses zero, the sign picks join or cut.
@@ -210,6 +212,16 @@ impl Grip {
         }
     }
 
+    /// The grip growing its primitive both ways from the middle, as typing the size does, when no move places it yet.
+    /// `normal` and `at` are the face's.
+    pub fn from_middle(mut self, normal: Vec3, at: Vec3) -> Self {
+        if self.shift.take_if(|s| s.new.is_some()).is_some() {
+            self.rate *= 2.0;
+            self.mirror = Some(at - normal * (self.start as f32 * 0.5));
+        }
+        self
+    }
+
     /// Whether dragging adds a press-pull rather than editing a feature already there.
     pub fn adds(&self) -> bool {
         self.press_pull.as_ref().is_some_and(|p| p.new)
@@ -254,6 +266,24 @@ impl Grip {
         }
         self.driver.set(doc, value)?;
         if let Some(s) = &self.shift {
+            if let Some((index, feature)) = &s.new {
+                let fs = features_mut(doc).ok_or("the document has no features")?;
+                let at = fs.iter().position(|f| id(f) == id(feature));
+                match at {
+                    Some(i) if value == self.start => {
+                        fs.remove(i);
+                        shift_rollback(doc, i, false);
+                        return Ok(());
+                    }
+                    None if value == self.start => return Ok(()),
+                    None => {
+                        let i = (*index).min(fs.len());
+                        fs.insert(i, feature.clone());
+                        shift_rollback(doc, i, true);
+                    }
+                    Some(_) => {}
+                }
+            }
             s.driver.set(doc, s.start + s.per_value * (value - self.start))?;
         }
         Ok(())
@@ -674,8 +704,8 @@ fn extrude(
 }
 
 /// A primitive centred on the origin. A flat face grows the size along its axis, and the move right after the
-/// primitive shifts by half of it so the opposite face stays. With no move the primitive grows from its centre. A
-/// round face grows its radius.
+/// primitive shifts by half of it so the opposite face stays. A primitive with no move gets one for that, unless it
+/// joins or cuts a body the move would take along. A round face grows its radius.
 fn primitive(
     doc: &Doc,
     from: &[Value],
@@ -720,7 +750,20 @@ fn primitive(
     if start <= 0.0 {
         return Err(format!("{owner} has no {field}"));
     }
+    let per_value = 0.5 * normal.dot(axis).signum() as f64;
+    let offset = ["dx", "dy", "dz"][k];
     let shift = match placing {
+        None if f.get("operation").and_then(Value::as_str).unwrap_or("new") == "new" => {
+            let features = doc.get("features").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+            let index = features.iter().position(|f| id(f) == Some(owner)).map_or(features.len(), |i| i + 1);
+            let move_id = crate::tools::next_id(doc);
+            let feature = json!({
+                "id": move_id, "type": "move", "bodies": [body],
+                "dx": 0.0, "dy": 0.0, "dz": 0.0, "rx": 0.0, "ry": 0.0, "rz": 0.0,
+            });
+            let driver = Driver::Field { feature: move_id, field: offset.into() };
+            Some(Shift { driver, start: 0.0, per_value, new: Some((index, feature)) })
+        }
         None => None,
         Some(m) => {
             let only_this =
@@ -729,8 +772,6 @@ fn primitive(
                 return Err(format!("the move after {owner} places other bodies too"));
             }
             let move_id = id(m).unwrap_or("?");
-            let offset = ["dx", "dy", "dz"][k];
-            let per_value = 0.5 * normal.dot(axis).signum() as f64;
             let follows = driver.param().zip(bound(doc, move_id, offset)).and_then(|(name, (_, def))| {
                 let expr = def.get("expr").and_then(Value::as_str)?;
                 let at = |v: f64| fundacad_core::params::eval_expr(expr, &[(name, v)][..]).ok();
@@ -759,7 +800,7 @@ fn primitive(
                             return Err(format!("{name} places {owner} and other features too"));
                         }
                     }
-                    Some(Shift { driver, start, per_value })
+                    Some(Shift { driver, start, per_value, new: None })
                 }
             }
         }
