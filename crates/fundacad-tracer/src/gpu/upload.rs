@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::caustics;
-use crate::material::{pack_material, tri_slots, GpuMaterial, PageMaterial, FLAG_DRIVEN_GLASS, FLAG_SOLID, LOBE_SLOT};
+use crate::material::{
+    pack_material, tri_slots, Fed, GpuMaterial, PageMaterial, FLAG_DRIVEN_GLASS, FLAG_SOLID, LOBE_SLOT,
+};
 use crate::scene::{pack_inst, BodyDesc, GpuInst, Mesh, INST_EMITTERS};
 use crate::wear;
 
@@ -74,7 +76,8 @@ fn append_graphs(mats: &mut Vec<GpuMaterial>, graphs: &[Graph]) {
         if driven(&program).any(|slot| slot == 7 || slot == 9) {
             m.film[3] = 1.0;
         }
-        if driven(&program).any(|slot| slot <= 4) {
+        let fed = fed(&program);
+        if fed.metal || fed.rough || driven(&program).any(|slot| slot <= 4) {
             m.emission[3] = f32::from_bits(m.flags() | FLAG_DRIVEN_GLASS);
         }
     }
@@ -85,6 +88,15 @@ fn driven(program: &[[f32; 4]]) -> impl Iterator<Item = u32> + '_ {
     let ops = program.first().map_or(0, |h| h[0] as usize);
     let rows = program.get(1..1 + 2 * ops).unwrap_or(&[]);
     rows.chunks_exact(2).filter(|r| r[0][0] == crate::GRAPH_PARAM_OP).map(|r| r[1][0] as u32)
+}
+
+/// What a program feeds of the inputs that make or roughen glass, by graph.wgsl's sinks and layers.
+fn fed(program: &[[f32; 4]]) -> Fed {
+    let ops = program.first().map_or(0, |h| h[0] as usize);
+    let rows = program.get(1..1 + 2 * ops).unwrap_or(&[]);
+    let sinks = |op: f32| rows.chunks_exact(2).any(|r| r[0][0] == op && r[1][0] > 0.0 || r[0][0] == 43.0);
+    let slot = |s: u32| driven(program).any(|x| x == s);
+    Fed { glass: slot(0), metal: sinks(22.0), rough: sinks(21.0), coat: slot(8) }
 }
 
 /// graph.wgsl's Edge, Occlusion and what follows them, which every kernel draws once it wears.
@@ -111,11 +123,8 @@ fn wears(m: &PageMaterial) -> bool {
 fn extras_of<'a>(materials: impl Iterator<Item = &'a PageMaterial>) -> Extras {
     let mut e = Extras::default();
     for m in materials {
-        let mut packed = pack_material(m);
-        // The row append_graphs fills in, which `rich` reads.
-        packed.graph[1] = if m.graph.is_empty() { 0.0 } else { 1.0 };
-        // Slot 0 is the transmission, which may make glass of a material that has none.
-        e.rich |= packed.rich() || driven(&m.graph).any(|slot| slot == 0);
+        let packed = pack_material(m);
+        e.rich |= packed.rich_with(fed(&m.graph));
         e.lobes |= packed.lobed() || driven(&m.graph).any(|slot| slot >= LOBE_SLOT);
         e.draws = e.draws.max(draws(&m.graph));
         e.wear |= wears(m);
@@ -331,8 +340,11 @@ impl Tracer {
             if body.is_empty() {
                 body.push(pack_material(&Default::default()));
             }
-            let solid_glass = |m: &GpuMaterial| m.flags() & FLAG_SOLID != 0 && m.pbr[2] * (1.0 - m.pbr[0]) > 0.0;
-            if let Some([lo, hi]) = own.filter(|_| inst.body.cast_shadow && body.iter().any(solid_glass)) {
+            let solid_glass = |(k, m): (usize, &GpuMaterial)| {
+                let fed = inst.body.materials.get(k).map_or(Fed::default(), |m| fed(&m.graph));
+                m.flags() & FLAG_SOLID != 0 && (fed.glass || m.pbr[2] > 0.0) && (fed.metal || m.pbr[0] < 1.0)
+            };
+            if let Some([lo, hi]) = own.filter(|_| inst.body.cast_shadow && body.iter().enumerate().any(solid_glass)) {
                 glass.push(crate::caustics::sphere_of(lo, hi));
             }
             let mut row = pack_inst(&inst.xf, off, base, body.len() as u32);
@@ -373,7 +385,11 @@ impl Tracer {
             mats.extend(body);
         }
         append_graphs(&mut mats, &graphs);
-        self.pipes.set_extras(&self.device, extras_of(insts.iter().flat_map(|i| &i.body.materials)));
+        let worn = || insts.iter().flat_map(|i| &i.body.materials);
+        self.pipes.set_extras(&self.device, extras_of(worn()));
+        let clear = |m: &&PageMaterial| !m.graph.is_empty() && (pack_material(m).pbr[2] > 0.0 || fed(&m.graph).glass);
+        let clear = worn().any(|m| clear(&m)).then(|| extras_of(worn().filter(clear)));
+        self.pipes.set_photon_graphs(&self.device, clear);
         self.bounds = bounds;
         self.emitters = alias_table(&emitting);
         let any_glass = insts.iter().any(|i| i.body.ray_mask() & crate::scene::RAY_GLASS != 0);
@@ -492,6 +508,25 @@ mod tests {
         assert_eq!(of(vec![]), Extras::default());
         assert!(!of(op(crate::GRAPH_PICTURE_OP, 3.7)).wear);
         assert_eq!(of(near(2.3)), Extras { wear: true, ..Extras::default() });
+    }
+
+    #[test]
+    fn a_graph_needs_the_rich_kernel_only_where_it_makes_or_roughens_glass() {
+        let rich = |material: &str, ops: &[[[f32; 4]; 2]]| {
+            let mut m: PageMaterial = serde_json::from_str(material).unwrap();
+            m.graph = [vec![[ops.len() as f32, 0.0, 0.0, 0.0]], ops.concat()].concat();
+            extras_of([m].iter()).rich
+        };
+        let sink = |op: f32| [[op, 11.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]];
+        let input = |slot: f32| [[25.0, 11.0, 0.0, 0.0], [slot, 0.0, 1.0, 1.0]];
+        let (clear, opaque) = (r#"{"roughness":0,"transmission":1}"#, r#"{"roughness":0.4}"#);
+        assert!(!rich(clear, &[sink(20.0), sink(24.0), input(7.0)]));
+        assert!(rich(clear, &[sink(21.0)]));
+        assert!(!rich(opaque, &[sink(21.0)]) && rich(opaque, &[input(0.0)]));
+        let metal = r#"{"roughness":0.4,"transmission":1,"metalness":1}"#;
+        assert!(!rich(metal, &[sink(21.0)]) && rich(metal, &[sink(22.0)]));
+        let coated = r#"{"roughness":0,"transmission":1,"clearcoatRoughness":0.5}"#;
+        assert!(!rich(coated, &[]) && rich(coated, &[input(8.0)]));
     }
 
     #[test]

@@ -428,7 +428,7 @@ impl Tracer {
             pass.dispatch_workgroups(1, 1, 1);
             // No glass, so every photon returns at once.
             if !photons.live {
-                pass.set_pipeline(&self.pipes.photons);
+                pass.set_pipeline(self.pipes.photons());
                 pass.dispatch_workgroups(1, 1, 1);
             }
         }

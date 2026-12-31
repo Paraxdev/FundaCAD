@@ -146,3 +146,29 @@ fn photons_focus_the_sun_under_a_clear_ball_and_keep_its_power() {
     let ratio = wide_on[1] / wide_off[1];
     assert!((0.7..1.4).contains(&ratio), "the photons change the power through the ball by {ratio:.3}");
 }
+
+#[test]
+fn glass_a_graph_roughens_casts_the_light_of_glass_that_rough() {
+    let Some(mut t) = tracer() else { return };
+    let rough = |r: f32| PageMaterial { roughness: Some(r), ..glass([1.0; 3]) };
+    let by_graph = PageMaterial {
+        graph: vec![
+            [2.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.4; 4],
+            [21.0, 11.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [1.0; 4],
+        ],
+        ..glass([1.0; 3])
+    };
+    for caustics in [false, true] {
+        let clear = render(&mut t, rough(0.0), caustics);
+        let number = render(&mut t, rough(0.4), caustics);
+        let graph = render(&mut t, by_graph.clone(), caustics);
+        let [clear, number, graph] = [&clear, &number, &graph].map(|img| around(img, SPOT, 6).0[1]);
+        println!("caustics {caustics}: clear {clear:.4}, number {number:.4}, graph {graph:.4}");
+        assert!((graph / number - 1.0).abs() < 0.05, "{graph:.4} by the graph, {number:.4} by the number");
+        assert!((clear / number - 1.0).abs() > 0.1, "the roughness shows: {clear:.4} clear, {number:.4} rough");
+    }
+}

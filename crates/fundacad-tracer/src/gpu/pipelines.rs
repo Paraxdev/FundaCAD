@@ -50,7 +50,10 @@ pub(super) struct Pipelines {
     pub built: Duration,
     path: Path,
     cpu: bool,
-    pub photons: wgpu::ComputePipeline,
+    photons: wgpu::ComputePipeline,
+    /// The photon passes that run the graphs of the glass, by what those need, and the one the scene uses.
+    photon_graphs: Vec<(Extras, wgpu::ComputePipeline)>,
+    photon_extras: Option<Extras>,
     pub trace_bgl: wgpu::BindGroupLayout,
     pub resolve: wgpu::ComputePipeline,
     pub resolve_bgl: wgpu::BindGroupLayout,
@@ -112,6 +115,7 @@ const EDGES_ON: &str = "const G_EDGES: bool = true;";
 const EDGES_OFF: &str = "const G_EDGES: bool = false;";
 const RICH: &str = "const RICH = true;";
 const LOBES: &str = "const LOBES = true;";
+const PHOTON_GRAPHS: &str = "const PHOTON_GRAPHS = true;";
 
 impl Pipelines {
     pub(super) fn new(device: &wgpu::Device, path: Path, cpu: bool) -> Pipelines {
@@ -122,7 +126,8 @@ impl Pipelines {
         let extras = Extras { rich: cpu, ..Extras::default() };
         let src = trace_source(path, cpu, extras);
         let trace = pipeline(device, &trace_bgl, &src, "tracer-trace");
-        let photons = pipeline_at(device, &trace_bgl, &src, "tracer-photons", "photons");
+        let plain = src.replace(PHOTON_GRAPHS, "const PHOTON_GRAPHS = false;");
+        let photons = pipeline_at(device, &trace_bgl, &plain, "tracer-photons", "photons");
         let resolve_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[e(0, uni), e(1, ro), e(2, rw)],
@@ -135,11 +140,31 @@ impl Pipelines {
         let glow_src = format!("{}\n{}", include_str!("../resolve.wgsl"), include_str!("../resolve_bloom.wgsl"));
         let glow = pipeline_at(device, &glow_bgl, &glow_src, "tracer-resolve-bloom", "main_bloom");
         let (fuller, built) = (vec![], Duration::ZERO);
-        Pipelines { trace, fuller, extras, built, path, cpu, photons, trace_bgl, resolve, resolve_bgl, glow, glow_bgl }
+        Pipelines {
+            trace,
+            fuller,
+            extras,
+            built,
+            path,
+            cpu,
+            photons,
+            photon_graphs: vec![],
+            photon_extras: None,
+            trace_bgl,
+            resolve,
+            resolve_bgl,
+            glow,
+            glow_bgl,
+        }
     }
 
     pub(super) fn trace(&self) -> &wgpu::ComputePipeline {
         self.fuller.iter().find(|(e, _)| *e == self.extras).map_or(&self.trace, |(_, p)| p)
+    }
+
+    pub(super) fn photons(&self) -> &wgpu::ComputePipeline {
+        let own = self.photon_graphs.iter().find(|(e, _)| Some(*e) == self.photon_extras);
+        own.map_or(&self.photons, |(_, p)| p)
     }
 
     #[cfg(test)]
@@ -169,6 +194,19 @@ impl Pipelines {
             self.fuller.push((self.extras, pipeline(device, &self.trace_bgl, &src, "tracer-trace-fuller")));
             self.built += started.elapsed();
         }
+    }
+
+    /// Picks the photon pass, `glass` being what the glass with a graph needs, none without such glass.
+    pub(super) fn set_photon_graphs(&mut self, device: &wgpu::Device, glass: Option<Extras>) {
+        self.photon_extras = glass.map(|e| Extras { rich: self.cpu, lobes: false, ..e });
+        let Some(extras) = self.photon_extras.filter(|e| !self.photon_graphs.iter().any(|(b, _)| b == e)) else {
+            return;
+        };
+        let started = Instant::now();
+        let src = trace_source(self.path, self.cpu, extras);
+        let built = pipeline_at(device, &self.trace_bgl, &src, "tracer-photon-graphs", "photons");
+        self.photon_graphs.push((extras, built));
+        self.built += started.elapsed();
     }
 }
 

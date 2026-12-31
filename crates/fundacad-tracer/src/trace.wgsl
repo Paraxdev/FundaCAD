@@ -799,7 +799,8 @@ fn lamps_along(o: vec3f, d: vec3f, tmax: f32, last_pdf: f32, est: u32, all: bool
   return c;
 }
 
-// Glass a node graph varies counts as rough too: a shadow ray would need the graph at every surface it crosses.
+// Glass whose clearness a node graph varies counts as rough too: a shadow ray would need the graph at every surface it
+// crosses.
 fn rough_glass(m: Mat) -> bool {
   return m.pbr.y * m.pbr.y >= 1e-3 || (bitcast<u32>(m.emission.w) & DRIVEN_GLASS) != 0u;
 }
@@ -988,6 +989,20 @@ fn graph_op(i: u32) -> vec4f {
   }
 }
 fn graph_edge(i: u32) -> vec4f { return pos[i]; }
+// The graph of the material a ray along `d` met, its normal in the world.
+fn graph_hit(m: Mat, it: Inst, sf: Surf, d: vec3f) -> GraphOut {
+  g_base = bitcast<u32>(m.graph.x);
+  g_it = it;
+  let q = w2o(it, sf.p) + sf.low;
+  let ns = sf.ns;
+  let qn = normalize(ns.x * it.o2w0.xyz + ns.y * it.o2w1.xyz + ns.z * it.o2w2.xyz);
+  let qv = -normalize(vec3f(dot(it.w2o0.xyz, d), dot(it.w2o1.xyz, d), dot(it.w2o2.xyz, d)));
+  if (G_EDGES && m.graph.z + m.graph.w > 0.0) { graph_wear(q, qn, u32(m.graph.y) - 1u, m.graph.zw); }
+  var go = graph_surface(q, qn, qv);
+  let gn = normalize(go.normal.x * it.w2o0.xyz + go.normal.y * it.w2o1.xyz + go.normal.z * it.w2o2.xyz);
+  go.normal = vec4f(select(ns, gn, dot(gn, sf.ng) > 0.0), 1.0);
+  return go;
+}
 fn tri_mat(it: Inst, tri: u32) -> Mat {
   var slot = slots[it.base.w + tri] & 0xffffu;
   if (slot >= it.extra.y) { slot = 0u; }
@@ -1414,18 +1429,11 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
     var roughness = m.pbr.y;
     graph_went(h.t);
     if (m.graph.y > 0.0) {
-      g_base = bitcast<u32>(m.graph.x);
-      g_it = it;
-      let q = w2o(it, p) + sf.low;
-      let qn = normalize(ns.x * it.o2w0.xyz + ns.y * it.o2w1.xyz + ns.z * it.o2w2.xyz);
-      let qv = -normalize(vec3f(dot(it.w2o0.xyz, d), dot(it.w2o1.xyz, d), dot(it.w2o2.xyz, d)));
-      if (G_EDGES && m.graph.z + m.graph.w > 0.0) { graph_wear(q, qn, u32(m.graph.y) - 1u, m.graph.zw); }
-      let go = graph_surface(q, qn, qv);
+      let go = graph_hit(m, it, sf, d);
       albedo = mix(albedo, go.base.rgb, go.base.w);
       roughness = mix(roughness, go.rough.x, go.rough.y);
       metal = mix(metal, go.metal.x, go.metal.y);
-      let gn = normalize(go.normal.x * it.w2o0.xyz + go.normal.y * it.w2o1.xyz + go.normal.z * it.w2o2.xyz);
-      ns = select(ns, gn, dot(gn, ng) > 0.0);
+      ns = go.normal.xyz;
       graph_mat(&m, albedo);
     }
     if (b == 0u) {

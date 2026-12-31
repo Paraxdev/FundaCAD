@@ -95,7 +95,7 @@ impl Tracer {
         enc.clear_buffer(&self.caustics.grid, 0, Some(BUCKETS as u64 * 4));
         enc.clear_buffer(&self.caustics.grid, MAP_AT, Some(MAP_BYTES));
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
-        pass.set_pipeline(&self.pipes.photons);
+        pass.set_pipeline(self.pipes.photons());
         pass.set_bind_group(0, bind, &[]);
         pass.dispatch_workgroups(photons.div_ceil(64), 1, 1);
     }
