@@ -121,7 +121,7 @@ fn now<F: std::future::Future>(f: F) -> F::Output {
 }
 
 /// Builds the studio on a real device and draws a frame lit by lamps that cast, the cube faces of a point inside
-/// the model, a sun and a spot, on each backend found.
+/// the model, a sun and a spot, on each backend the app asks for.
 #[test]
 #[ignore = "needs a GPU"]
 fn lamp_shadows_bake_and_draw_on_a_real_device() {
@@ -133,7 +133,7 @@ fn lamp_shadows_bake_and_draw_on_a_real_device() {
     use gpui_wgpu::wgpu;
     use gpui_wgpu::wgpu::util::DeviceExt;
     let mut ran = 0;
-    for backends in [wgpu::Backends::VULKAN, wgpu::Backends::DX12] {
+    for backends in [wgpu::Backends::VULKAN, wgpu::Backends::GL] {
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = backends;
         let instance = wgpu::Instance::new(desc);
