@@ -111,8 +111,8 @@ impl Render for LimitCard {
                 .flex_col()
                 .gap(px(S_1))
                 .child(prefs_card::head(t_, r.limit.title(), true).child(field))
-                .child(prefs_card::hint(t_, hint))
                 .children(r.error.clone().map(|e| prefs_card::error(t_, e)))
+                .child(prefs_card::hint(t_, hint))
         });
         PrefsCard::new("pc-limits", t("prefs.limits.title")).control(reset).hint(t("prefs.limits.hint")).children(rows)
     }
