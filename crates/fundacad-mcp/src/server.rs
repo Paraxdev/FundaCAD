@@ -1135,7 +1135,7 @@ note: left out of the file, because this build cannot read them and a .funda has
             Ok(e) => e.clone(),
             Err(e) => return Ok(e),
         };
-        let unit = args.get("unit").and_then(Value::as_str).unwrap_or("mm");
+        let unit = args.get("unit").and_then(Value::as_str);
         let comment = args.get("comment").and_then(Value::as_str);
         let mut st = self.state.lock().await;
         let d = match model::set_parameter(&mut st.doc, &name, &expr, unit, comment) {
@@ -2739,7 +2739,7 @@ impl FundaCad {
         let mut steps: Vec<crate::clash::Step> = Vec::new();
         for value in &sweep.values {
             let mut d = doc.clone();
-            let reply = match model::set_parameter(&mut d, &sweep.param, &json!(value), &unit, None) {
+            let reply = match model::set_parameter(&mut d, &sweep.param, &json!(value), unit.as_str(), None) {
                 Err(e) => Err(e.to_string()),
                 Ok(_) => ask(d).await,
             };

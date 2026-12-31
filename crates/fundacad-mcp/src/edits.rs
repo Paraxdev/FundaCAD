@@ -113,23 +113,11 @@ pub fn apply(doc: &mut Doc, entry: &Value, notes: &mut Vec<String>) -> Result<Do
         "param" => {
             let name = need_str(entry, "name")?;
             let expr = need(entry, "expr")?;
-            // A redefinition keeps the unit it had unless it says otherwise:
-            // re-stating an angle's value must not quietly make it mm.
-            let unit = entry
-                .get("unit")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .or_else(|| {
-                    model::param_defs(doc)
-                        .get(&name)
-                        .and_then(|d| d.get("unit"))
-                        .and_then(Value::as_str)
-                        .map(str::to_string)
-                })
-                .unwrap_or_else(|| "mm".into());
+            let unit = entry.get("unit").and_then(Value::as_str);
             let comment = entry.get("comment").and_then(Value::as_str);
-            let d = model::set_parameter(doc, &name, expr, &unit, comment).map_err(doc_err)?;
+            let d = model::set_parameter(doc, &name, expr, unit, comment).map_err(doc_err)?;
             let value = crate::describe::g_format(d.get("value").and_then(Value::as_f64).unwrap_or(0.0));
+            let unit = d.get("unit").and_then(Value::as_str).unwrap_or("mm");
             Ok(Done::Param(name, format!("{value} {unit}")))
         }
         "param_remove" => {

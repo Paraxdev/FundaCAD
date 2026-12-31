@@ -684,11 +684,12 @@ pub fn param_defs(doc: &Doc) -> Map<String, Value> {
 
 /// Recomputes the whole table. `expr` is stored as written, since storing 12.5 where `hub_d/2` was meant
 /// severs the link the moment hub_d changes.
-pub fn set_parameter(
+/// A unit or comment left out keeps the one the parameter had, a new parameter is in mm.
+pub fn set_parameter<'a>(
     doc: &mut Doc,
     name: &str,
     expr: &Value,
-    unit: &str,
+    unit: impl Into<Option<&'a str>>,
     comment: Option<&str>,
 ) -> Result<Value, DocumentError> {
     if !is_id(name) {
@@ -700,11 +701,12 @@ pub fn set_parameter(
     let text = expr_text(expr);
     let was = doc.clone();
     let before = param_defs(doc).get(name).cloned();
+    let kept = |key: &str| before.as_ref().and_then(|b| b.get(key)).and_then(Value::as_str);
     let mut def = Map::new();
     def.insert("expr".into(), json!(text));
     def.insert("value".into(), json!(0.0));
-    def.insert("unit".into(), json!(unit));
-    if let Some(c) = comment.filter(|c| !c.is_empty()) {
+    def.insert("unit".into(), json!(unit.into().or_else(|| kept("unit")).unwrap_or("mm")));
+    if let Some(c) = comment.or_else(|| kept("comment")).filter(|c| !c.is_empty()) {
         def.insert("comment".into(), json!(c));
     }
     // How the app's parameters panel edits and files this parameter, not the agent's to lose by redefining it.

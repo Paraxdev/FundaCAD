@@ -6,3 +6,5 @@ mod doc_get_long;
 mod doc_set_keeps;
 #[path = "document_replies/doc_shape.rs"]
 mod doc_shape;
+#[path = "document_replies/edit_arguments.rs"]
+mod edit_arguments;
