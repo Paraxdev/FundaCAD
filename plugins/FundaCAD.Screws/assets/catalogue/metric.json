@@ -611,10 +611,10 @@
       { "size": "M2", "od": 3.6, "hole": 3.2, "lengths": [3, 4] },
       { "size": "M2.5", "od": 4, "hole": 3.6, "lengths": [4, 5.7] },
       { "size": "M3", "od": 4.6, "hole": 4, "lengths": [3, 4, 5.7] },
-      { "size": "M4", "od": 5.6, "hole": 5, "lengths": [4, 6, 8.1] },
-      { "size": "M5", "od": 6.4, "hole": 5.8, "lengths": [5, 7, 9.5] },
-      { "size": "M6", "od": 8, "hole": 7.2, "lengths": [6, 9, 12.7] },
-      { "size": "M8", "od": 10, "hole": 9.5, "lengths": [8, 12.7] }
+      { "size": "M4", "od": 6.3, "hole": 5.6, "lengths": [4, 6, 8.1] },
+      { "size": "M5", "od": 7.1, "hole": 6.4, "lengths": [5, 7, 9.5] },
+      { "size": "M6", "od": 8.7, "hole": 8, "lengths": [6, 9, 12.7] },
+      { "size": "M8", "od": 10.1, "hole": 9.6, "lengths": [8, 12.7] }
     ]
   }
 ]
