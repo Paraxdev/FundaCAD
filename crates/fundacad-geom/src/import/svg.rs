@@ -12,6 +12,9 @@ use super::dxf::MAX_SKETCH_ENTITIES;
 use super::heal2d::{self, Filled, Seg, Sub, P};
 
 const MAX_USE_DEPTH: usize = 16;
+// The XML parser and the walk both call themselves for every level, `STACK` holds them in a debug build too.
+const MAX_NESTING: usize = 256;
+const STACK: usize = 16 << 20;
 const MAX_ELEMENTS: usize = 200_000;
 // Path data parsed beyond what the file itself holds, which only <use> reuse can add.
 const MAX_REUSED_PATH_BYTES: usize = 64 << 20;
@@ -202,6 +205,7 @@ struct Ctx<'a> {
     elements: usize,
     path_bytes: usize,
     path_cap: usize,
+    nesting: usize,
     /// Width and height of the innermost viewport in user units, where the file tells them.
     view: [Option<f64>; 2],
 }
@@ -258,9 +262,14 @@ impl<'a> Ctx<'a> {
         depth: usize,
         out: &mut Group,
     ) -> Result<(), String> {
+        self.nesting += 1;
+        if self.nesting > MAX_NESTING {
+            return Err(too_nested());
+        }
         for c in n.children() {
             self.walk(c, m, style, depth, out)?;
         }
+        self.nesting -= 1;
         Ok(())
     }
 
@@ -741,8 +750,43 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+fn too_nested() -> String {
+    format!("this SVG nests its elements deeper than {MAX_NESTING} levels, too deep to import")
+}
+
+/// Refuses nesting the XML parser would run out of stack on. Elements a DTD entity holds count ten times, that is
+/// how often the parser lets entities refer to each other.
+fn check_nesting(text: &str) -> Result<(), String> {
+    use quick_xml::events::Event;
+    let mut reader = quick_xml::Reader::from_str(text);
+    reader.config_mut().check_end_names = false;
+    let (mut level, mut entities) = (0usize, 0usize);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(_)) => level += 1,
+            Ok(Event::End(_)) => level = level.saturating_sub(1),
+            Ok(Event::DocType(d)) => {
+                entities = 10 * d.windows(2).filter(|w| w[0] == b'<' && !matches!(w[1], b'!' | b'?' | b'/')).count();
+            }
+            Ok(Event::Eof) | Err(_) => return Ok(()),
+            Ok(_) => {}
+        }
+        if level + entities > MAX_NESTING {
+            return Err(too_nested());
+        }
+    }
+}
+
 pub fn read_svg(data: &[u8]) -> Result<SvgRead, String> {
+    std::thread::scope(|s| {
+        let reader = std::thread::Builder::new().name("svg".into()).stack_size(STACK).spawn_scoped(s, || read(data));
+        reader.map_err(|e| e.to_string())?.join().unwrap_or_else(|e| std::panic::resume_unwind(e))
+    })
+}
+
+fn read(data: &[u8]) -> Result<SvgRead, String> {
     let text = String::from_utf8_lossy(data);
+    check_nesting(&text)?;
     let opts = roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
     let doc = Document::parse_with_options(&text, opts).map_err(|e| format!("this SVG is not valid XML: {e}"))?;
     let root = doc.root_element();
@@ -760,6 +804,7 @@ pub fn read_svg(data: &[u8]) -> Result<SvgRead, String> {
         elements: 0,
         path_bytes: 0,
         path_cap: text.len().saturating_add(MAX_REUSED_PATH_BYTES),
+        nesting: 0,
         view: match view_box(root) {
             Some(vb) => [Some(vb.w), Some(vb.h)],
             None => ["width", "height"].map(|a| length_mm(root.attribute(a)).map(|v| v / PX)),

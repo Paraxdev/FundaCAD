@@ -284,3 +284,23 @@ fn a_view_box_inside_the_drawing_fills_the_size_it_is_given() {
         assert_eq!(drawn(name, &body), want, "{name}");
     }
 }
+
+#[test]
+fn a_drawing_nested_too_deep_is_refused_and_a_deep_one_reads() {
+    let nested = |levels: usize| {
+        let (open, close) = ("<g transform=\"translate(1 0)\">".repeat(levels), "</g>".repeat(levels));
+        format!(r#"{open}<rect x="3" y="5" width="20" height="10"/>{close}"#)
+    };
+    assert_eq!(drawn("deep", &nested(250)), [253.0, 5.0, 273.0, 15.0]);
+    let entities: String = (0..9).map(|k| format!("<!ENTITY e{k} '{}&e{};'>", "<g>".repeat(90), k + 1)).collect();
+    let too_deep = [
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg">{}</svg>"#, nested(100_000)),
+        format!(r#"<!DOCTYPE svg [{entities}]><svg xmlns="http://www.w3.org/2000/svg">&e0;</svg>"#),
+    ];
+    for svg in too_deep {
+        // The engine's own threads have this much stack.
+        let read = move || import::svg::read_svg(svg.as_bytes()).map(|_| ());
+        let e = std::thread::Builder::new().stack_size(2 << 20).spawn(read).unwrap().join().unwrap().unwrap_err();
+        assert!(e.contains("levels"), "{e}");
+    }
+}
