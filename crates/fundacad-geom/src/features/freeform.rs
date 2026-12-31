@@ -47,6 +47,9 @@ pub fn handle(ctx: &mut Ctx, f: &Freeform) -> FResult {
     combine(ctx, &f.id, solid, f.operation.as_ref(), f.targets.as_deref(), None, Some("Freeform"))
 }
 
+/// Sewing thousands of faces says nothing, and the engine ends a job that is silent for a minute.
+const SLOW: std::time::Duration = std::time::Duration::from_secs(300);
+
 /// How far its faces may lie off the smooth surface, more on a body so large that nobody could tell.
 fn tolerance(cage: &Cage) -> f64 {
     let ends = |i: usize| {
@@ -69,10 +72,12 @@ fn solid(cage: &Cage, off: &mut f64) -> FResult<Shape> {
     pieces.sort_by(|a, b| b.volume().abs().total_cmp(&a.volume().abs()));
     let outward = pieces[0].volume() >= 0.0;
     let token = crate::cancel::token();
-    let closings = crate::par::map_indexed(pieces.len(), |i| {
-        let _cancel = crate::cancel::install(token.clone());
-        let mut off = 0.0;
-        crate::par::Shared(closed(&pieces[i], &mut off).map(|s| (s, off)))
+    let closings = crate::heartbeat::while_running(SLOW, || {
+        crate::par::map_indexed(pieces.len(), |i| {
+            let _cancel = crate::cancel::install(token.clone());
+            let mut off = 0.0;
+            crate::par::Shared(closed(&pieces[i], &mut off).map(|s| (s, off)))
+        })
     });
     let mut made = Vec::with_capacity(pieces.len());
     for (closing, piece) in closings.into_iter().zip(&pieces) {
