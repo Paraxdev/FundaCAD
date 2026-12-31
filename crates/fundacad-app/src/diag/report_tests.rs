@@ -43,9 +43,10 @@ fn the_facts_come_first_and_what_went_wrong_before_the_log() {
     let mut i = input(Some("the log"));
     i.facts = vec![("scene", "3 bodies, 40 triangles".into()), ("plugins", "none".into())];
     i.recent = vec!["   1.000 [ERROR] boom".into()];
+    i.actions = vec!["   0.900 command fillet".into()];
     let text = build(&i, REPORT_CAP).text;
     assert!(text.contains("safe mode: off\nscene: 3 bodies, 40 triangles\nplugins: none\n\nThe fillet failed\n"));
-    assert!(text.contains("\n\nrecent errors and warnings:\n   1.000 [ERROR] boom\n\napp log"), "{text}");
+    assert!(text.contains("\n\nrecent errors and warnings:\n   1.000 [ERROR] boom\n\nlast actions:\n   0.900 command fillet\n\napp log"), "{text}");
 }
 
 #[test]

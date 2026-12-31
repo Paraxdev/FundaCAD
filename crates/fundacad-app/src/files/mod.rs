@@ -369,6 +369,7 @@ impl Files {
         match self.viewport.update(cx, |v, cx| v.open(path, cx)) {
             Ok(()) => {
                 recent::note(cx, path);
+                crate::diag::trail::file("opened", path);
                 self.mark_saved(Some(path.to_path_buf()), window, cx);
                 self.unpictured = Some((path.to_path_buf(), crate::home::thumbs::stamp(path)));
                 self.say_missing(cx);
@@ -585,6 +586,7 @@ impl Files {
         match write_as(&path, binary, &doc, viewport.blob_dir(), carried) {
             Ok(()) => {
                 recent::note(cx, &path);
+                crate::diag::trail::file("saved", &path);
                 self.take_picture(path.clone(), crate::home::thumbs::stamp(&path), cx);
                 self.mark_saved(Some(path), window, cx);
                 self.left_out = left_out;

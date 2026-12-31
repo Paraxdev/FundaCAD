@@ -225,7 +225,7 @@
   "describeModel.label": "Beschreibung",
   "diag.crashKept": "FundaCAD wurde beim letzten Mal unerwartet beendet, ein Absturzbericht wurde aufbewahrt",
   "diag.includeCrash": "Absturzbericht vom letzten Lauf beifügen",
-  "diag.includeLog": "App-Protokoll und letzte Fehler beifügen, Namen und Dateipfade ausgeblendet",
+  "diag.includeLog": "App-Protokoll, letzte Aktionen und Fehler beifügen, ohne Namen und Pfade",
   "diag.logCut": "Das Protokoll wurde am Anfang gekürzt, damit es in das Limit von GitHub passt.",
   "diag.nothingSent": "Aus der App wird nichts gesendet, der Browser öffnet das Formular und Sie senden es selbst ab.",
   "diag.openIssue": "GitHub-Issue öffnen",

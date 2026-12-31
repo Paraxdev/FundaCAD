@@ -216,6 +216,8 @@ impl Viewport {
         self.undo.close();
         self.before_model = tools::feature(&before, &feature).is_none().then(|| self.built.clone());
         let broken = self.step_refusal(&feature).is_some();
+        let kind = tools::feature(&opened, &feature).and_then(|f| f["type"].as_str()).unwrap_or("step");
+        crate::diag::trail::tool(kind, if self.before_model.is_some() { "started" } else { "reopened" });
         let mut run = ToolRun::new(before, title, label, feature, need);
         run.broken = broken;
         run.moved = tools::feature(&opened, &run.feature).filter(|f| tools::sketch_move::carries(f)).and_then(|f| {
@@ -570,6 +572,7 @@ impl Viewport {
             Some(Ok(None)) => {}
         }
         let run = self.tool.take();
+        crate::diag::trail::tool("run", if ok { "kept" } else { "canceled" });
         let lent = run.as_ref().filter(|_| !ok).map(|t| t.lent.clone()).unwrap_or_default();
         let revision = self.session.as_ref().map_or(0, |s| s.sent);
         self.unproved = run.zip(unproved).map(|(run, key)| super::refusal::Unproved { run, revision, key });

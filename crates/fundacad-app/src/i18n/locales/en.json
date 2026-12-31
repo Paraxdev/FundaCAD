@@ -225,7 +225,7 @@
   "describeModel.label": "Description",
   "diag.crashKept": "FundaCAD closed unexpectedly last time, a crash report was kept",
   "diag.includeCrash": "Include the crash report from the last run",
-  "diag.includeLog": "Include the app log and recent errors, names and file paths hidden",
+  "diag.includeLog": "Include the app log, last actions and errors, without names or file paths",
   "diag.logCut": "The log was cut from its start to fit GitHub's limit.",
   "diag.nothingSent": "Nothing is sent from the app, the browser opens the form and you submit it.",
   "diag.openIssue": "Open GitHub issue",

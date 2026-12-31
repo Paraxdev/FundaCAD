@@ -225,7 +225,7 @@
   "describeModel.label": "説明",
   "diag.crashKept": "FundaCAD が前回、予期せず終了したため、クラッシュレポートを保存しました",
   "diag.includeCrash": "前回の実行のクラッシュレポートを含める",
-  "diag.includeLog": "アプリのログと最近のエラーを含める（名前とファイルパスは伏せます）",
+  "diag.includeLog": "アプリのログ、直前の操作、エラーを含める（名前とファイルパスは伏せます）",
   "diag.logCut": "GitHub の上限に収めるため、ログの先頭部分を省略しました。",
   "diag.nothingSent": "アプリからは何も送信されません。ブラウザーでフォームが開くので、ご自身で送信してください。",
   "diag.openIssue": "GitHub の課題を開く",

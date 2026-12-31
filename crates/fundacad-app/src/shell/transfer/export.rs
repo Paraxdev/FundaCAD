@@ -234,6 +234,7 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let Some(path) = pick.await else { return };
             let path = with_ext(&path.to_string_lossy(), settings.format);
+            crate::diag::trail::file("exported", Path::new(&path));
             let colors = colors.as_ref().map(|(palette, body_colors)| Colors { palette, body_colors });
             let fields = export_fields(&settings, &scope, &start, flat.as_ref(), &path, colors);
             let client = link.client.clone();

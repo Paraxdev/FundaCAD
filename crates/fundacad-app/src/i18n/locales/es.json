@@ -225,7 +225,7 @@
   "describeModel.label": "Descripción",
   "diag.crashKept": "FundaCAD se cerró de forma inesperada la última vez, se guardó un informe del fallo",
   "diag.includeCrash": "Incluir el informe del fallo de la última ejecución",
-  "diag.includeLog": "Incluir el registro y los errores recientes, con nombres y rutas ocultos",
+  "diag.includeLog": "Incluir el registro, las últimas acciones y los errores, sin nombres ni rutas",
   "diag.logCut": "Se recortó el registro desde su inicio para ajustarse al límite de GitHub.",
   "diag.nothingSent": "La aplicación no envía nada, el navegador abre el formulario y usted lo envía.",
   "diag.openIssue": "Abrir incidencia en GitHub",

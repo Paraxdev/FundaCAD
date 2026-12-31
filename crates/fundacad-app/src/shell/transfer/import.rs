@@ -223,6 +223,7 @@ impl Shell {
                 if stop.is_set() {
                     break;
                 }
+                crate::diag::trail::file("imported", std::path::Path::new(&path));
                 let format = import_format(&path);
                 let fields = import_fields(&path, format, unit);
                 let client = link.client.clone();

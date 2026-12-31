@@ -94,6 +94,8 @@ pub struct Input {
     pub facts: Vec<(&'static str, String)>,
     /// The newest errors and warnings, oldest first.
     pub recent: Vec<String>,
+    /// The last things the person did, oldest first.
+    pub actions: Vec<String>,
     pub crash: Option<String>,
     pub log: Option<String>,
 }
@@ -117,6 +119,10 @@ fn assemble(r: &Input, log: Option<(&str, &str)>) -> String {
     if !r.recent.is_empty() {
         lines.extend([String::new(), "recent errors and warnings:".into()]);
         lines.extend(r.recent.iter().cloned());
+    }
+    if !r.actions.is_empty() {
+        lines.extend([String::new(), "last actions:".into()]);
+        lines.extend(r.actions.iter().cloned());
     }
     if let Some(crash) = &r.crash {
         lines.extend([String::new(), "crash on the last run:".into(), crash.trim_end().to_string()]);

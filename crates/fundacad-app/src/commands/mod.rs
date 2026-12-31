@@ -178,6 +178,7 @@ pub fn run(id: &str, window: &mut Window, cx: &mut App) {
             if repeated(&c) {
                 registry(cx).last = Some(c.id);
             }
+            crate::diag::trail::command(c.id);
             (c.run)(window, cx)
         }
         Some(_) => {}

@@ -5,6 +5,7 @@
 mod decimal;
 mod format;
 mod languages;
+mod lookup;
 mod overrides;
 mod own_files;
 mod pseudo;
@@ -33,6 +34,7 @@ use gpui::{App, SharedString};
 pub use decimal::{read_typed, show_stored};
 pub use format::Arg;
 pub use languages::{MAX_BYTES, PSEUDO, SHIPPED};
+pub use lookup::template_of;
 pub use overrides::{FileError, SkipReason, MAX_LINE_CHARS};
 pub use own_files::{load, open_languages_dir, read_picked, reload, remove, PickError, Picked};
 
