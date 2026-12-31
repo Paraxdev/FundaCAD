@@ -1312,6 +1312,7 @@ struct Cache {
     slots: Option<Value>,
     palette: Option<Value>,
     ids: Vec<String>,
+    pictures: u64,
     out: Vec<Option<Finish>>,
 }
 
@@ -1320,17 +1321,19 @@ thread_local! {
 }
 
 /// The finish of each body in `ids` in its [`paint`](super::paint), read again only when the library, the
-/// assignments, the slots or the bodies change.
+/// assignments, the slots or the bodies change, or a picture lands.
 pub fn per_body<'a>(doc: Option<&Doc>, ids: impl Iterator<Item = &'a str>) -> Vec<Option<Finish>> {
     let ids: Vec<&str> = ids.collect();
     let key = |k: &str| doc.and_then(|d| d.get(k));
     let (library, assigned) = (key(LIBRARY_KEY), key(ASSIGN_KEY));
     let (slots, palette) = (key(super::paint::COLORS_KEY), key(super::paint::PALETTE_KEY));
+    let pictures = super::pictures::revision();
     CACHE.with_borrow_mut(|c| {
         let same = c.library.as_ref() == library
             && c.assigned.as_ref() == assigned
             && c.slots.as_ref() == slots
             && c.palette.as_ref() == palette
+            && c.pictures == pictures
             && c.ids.iter().eq(ids.iter());
         if !same {
             let worn = doc.map(finishes).unwrap_or_default();
@@ -1339,6 +1342,7 @@ pub fn per_body<'a>(doc: Option<&Doc>, ids: impl Iterator<Item = &'a str>) -> Ve
             c.assigned = assigned.cloned();
             c.slots = slots.cloned();
             c.palette = palette.cloned();
+            c.pictures = pictures;
             c.ids = ids.iter().map(|s| s.to_string()).collect();
         }
         c.out.clone()
