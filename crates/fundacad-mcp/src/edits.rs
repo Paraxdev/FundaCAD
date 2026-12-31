@@ -82,7 +82,7 @@ pub fn apply(doc: &mut Doc, entry: &Value, notes: &mut Vec<String>) -> Result<Do
     match op {
         "add" => {
             let feature = need(entry, "feature")?;
-            let at = entry.get("at").and_then(Value::as_i64);
+            let at = model::position_in(entry, "at").map_err(doc_err)?;
             let (fid, said) = model::add_feature_noted(doc, feature, at).map_err(doc_err)?;
             notes.extend(said.into_iter().map(|n| format!("in {fid}, {n}")));
             Ok(Done::Added(fid, kind_of(feature).to_string()))
@@ -106,7 +106,7 @@ pub fn apply(doc: &mut Doc, entry: &Value, notes: &mut Vec<String>) -> Result<Do
         }
         "move" => {
             let id = need_str(entry, "id")?;
-            let to = need(entry, "to")?.as_i64().ok_or("`to` is a timeline position")?;
+            let to = model::position("to", need(entry, "to")?).map_err(doc_err)?;
             model::move_feature(doc, &id, to).map_err(doc_err)?;
             Ok(Done::Moved(id, to))
         }

@@ -1211,7 +1211,10 @@ note: left out of the file, because this build cannot read them and a .funda has
             Ok(f) => f.clone(),
             Err(e) => return Ok(e),
         };
-        let at = args.get("at").and_then(Value::as_i64);
+        let at = match model::position_in(&args, "at") {
+            Ok(at) => at,
+            Err(e) => return Ok(doc_error(e)),
+        };
         let mut st = self.state.lock().await;
         let (fid, notes) = match model::add_feature_noted(&mut st.doc, &feature, at) {
             Ok(r) => r,
@@ -1279,8 +1282,8 @@ note: left out of the file, because this build cannot read them and a .funda has
             Ok(i) => i,
             Err(e) => return Ok(e),
         };
-        let to = match require(&args, "to") {
-            Ok(t) => t.as_i64().unwrap_or(0),
+        let to = match require(&args, "to").and_then(|t| model::position("to", t).map_err(doc_error)) {
+            Ok(t) => t,
             Err(e) => return Ok(e),
         };
         let mut st = self.state.lock().await;

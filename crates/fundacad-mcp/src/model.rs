@@ -634,6 +634,21 @@ pub fn remove_feature(doc: &mut Doc, fid: &str) -> Result<Value, DocumentError> 
     Ok(f)
 }
 
+/// A timeline position as an assistant may write it: 3, 3.0 or "3".
+pub fn position(key: &str, given: &Value) -> Result<i64, DocumentError> {
+    let whole = match given {
+        Value::String(s) => s.trim().parse().ok(),
+        v => v.as_i64().or_else(|| v.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64)),
+    };
+    whole
+        .ok_or_else(|| DocumentError(format!("`{key}` is a timeline position, a whole number, and {given} is not one")))
+}
+
+/// [`position`] where leaving it out is fine too.
+pub fn position_in(entry: &Map<String, Value>, key: &str) -> Result<Option<i64>, DocumentError> {
+    entry.get(key).filter(|v| !v.is_null()).map(|v| position(key, v)).transpose()
+}
+
 pub fn move_feature(doc: &mut Doc, fid: &str, to: i64) -> Result<Value, DocumentError> {
     let Some((i, _)) = find_feature(doc, fid) else {
         return err(missing_feature(doc, fid));

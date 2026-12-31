@@ -51,3 +51,40 @@ async fn five() -> FundaCad {
     }
     srv
 }
+
+#[tokio::test]
+async fn a_position_given_as_text_or_a_whole_decimal_is_that_position() {
+    for at in [json!(3), json!("3"), json!(3.0)] {
+        let srv = five().await;
+        let r = srv.t_feature_move(obj(json!({"id": "a", "to": at}))).await.unwrap();
+        assert_eq!(order(&srv).await, ["b", "c", "d", "a", "e"], "to {at}: {}", text_of(&r));
+        let r = srv.t_edit(obj(json!({"ops": [{"op": "move", "id": "a", "to": at}]}))).await.unwrap();
+        assert!(!is_error(&r), "to {at}: {}", text_of(&r));
+
+        let new = json!({"id": "n", "type": "sphere", "radius": 3});
+        srv.t_feature_add(obj(json!({"feature": new, "at": at}))).await.unwrap();
+        assert_eq!(order(&srv).await, ["b", "c", "d", "n", "a", "e"], "at {at}");
+        let new = json!({"id": "m", "type": "sphere", "radius": 3});
+        srv.t_edit(obj(json!({"ops": [{"op": "add", "feature": new, "at": at}]}))).await.unwrap();
+        assert_eq!(order(&srv).await, ["b", "c", "d", "m", "n", "a", "e"], "at {at}");
+    }
+}
+
+#[tokio::test]
+async fn a_position_that_is_no_whole_number_is_refused_and_moves_nothing() {
+    let srv = five().await;
+    let before = srv.document().await;
+    let new = json!({"id": "n", "type": "sphere", "radius": 3});
+    for at in [json!("top"), json!(2.5), json!(true)] {
+        let calls = [
+            srv.t_feature_move(obj(json!({"id": "a", "to": at}))).await.unwrap(),
+            srv.t_feature_add(obj(json!({"feature": new, "at": at}))).await.unwrap(),
+            srv.t_edit(obj(json!({"ops": [{"op": "move", "id": "a", "to": at}]}))).await.unwrap(),
+            srv.t_edit(obj(json!({"ops": [{"op": "add", "feature": new, "at": at}]}))).await.unwrap(),
+        ];
+        for r in calls {
+            assert!(is_error(&r) && text_of(&r).contains("whole number"), "{at}: {}", text_of(&r));
+        }
+        assert_eq!(srv.document().await, before, "{at}");
+    }
+}
