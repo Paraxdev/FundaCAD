@@ -173,61 +173,142 @@ fn g_wood_shade(a: vec4f, k: vec4f) -> vec4f {
   c = mix(c, g_unpacked(k.w), 0.7 * a.z);
   return vec4f(mix(c, g_unpacked(k.z), 0.7 * a.y), 1.0);
 }
+// How far inside a strand of half size `h` the point `m` is. It gets narrower toward its split, slanted ends.
+fn g_strand_edge(m: vec2f, h: vec2f, r: vec3f) -> f32 {
+  let along = abs(m.x) / h.x;
+  let y = m.y - 0.25 * h.y * (r.x - 0.5) * (4.0 * along * along - 1.0);
+  let side = h.y * (1.0 - (0.2 + 0.6 * r.y) * along * along + 0.06 * sin(m.x * 1.7 / h.y + 40.0 * r.z) + 0.03 * sin(m.x * 5.3 / h.y + 90.0 * r.x));
+  let v = m.y / h.y;
+  let split = 0.16 * sin(v * 5.0 + 50.0 * r.x) + 0.1 * sin(v * 13.0 + 70.0 * r.y) + 0.06 * sin(v * 29.0 + 30.0 * r.z);
+  return min(side - abs(y), h.x + h.y * (split - 0.3 + (r.z - 0.5) * 1.4 * v) - abs(m.x));
+}
 // Strands of wood pressed flat over each other. `k` is (length, width, thickness, axis they are stacked along) and `a`
-// (how far they turn, fibers, how uneven they are, the grain's turn). Gives the strand's own number, its height, its
-// fibers and how open the board is there.
-fn g_strands(p: vec3f, c: vec3f, k: vec4f, a: vec4f) -> vec4f {
+// (how far they turn, fibers, how uneven they are, the grain's turn). Stacked by the part's own shape they lie through
+// a board, so its edges show the layers, and on the surface of any other shape. Gives the strand's own number, its
+// height, its fibers and how open the board is there.
+fn g_strands(p: vec3f, way: vec3f, c: vec3f, k: vec4f, a: vec4f) -> vec4f {
   let body = g_body();
   let given = u32(k.w) % 4u;
-  let axis = select(given, g_side_of(body.xyz, true), given == 3u);
-  let q = g_upright(p - c, axis);
-  let long = max(k.x, 0.05);
-  let wide = max(k.y, 0.05);
-  let thick = max(k.z, 0.02);
+  let thin = g_side_of(body.xyz, true);
+  let sides = g_upright(body.xyz, thin);
+  let around = given == 3u && sides.z > 0.4 * min(sides.x, sides.y);
+  let axis = select(given, thin, given == 3u);
+  // A part smaller than a few strands gets smaller ones.
+  let fit = min(1.0, 0.55 * max(body.x, max(body.y, body.z)) / max(k.x, 0.05));
+  let long = max(k.x * fit, 0.05);
+  let wide = max(k.y * fit, 0.02);
+  let thick = max(k.z * fit, 0.01);
   let foot = max(g_foot, 1e-4);
-  let wave = g_noise(vec3f(q.xy / max(0.7 * long, 9.0 * thick), q.z / (6.0 * thick)) + 3.3 + 50.0 * body.w);
-  let t = q.z / thick + 1.3 * wave;
-  let first = floor(t);
+  let o = p - c;
+  let flat_at = g_upright(o, axis);
+  let wave = g_noise(vec3f(flat_at.xy / max(0.7 * long, 9.0 * thick), flat_at.z / (6.0 * thick)) + 3.3 + 50.0 * body.w);
+  let depth = flat_at.z / thick + 1.3 * wave;
+  // A sawn edge cuts the strands across: thin lenses that taper out over each other.
+  let cut = !around && abs(g_upright(way, axis).z) < 0.7;
+  let first = floor(depth) + select(0.0, 4.0, cut);
+  let s = vec2f(1.06 * long, 1.35 * wide);
+  let lip = min(0.14 * wide, thick) * select(1.0, 0.4, cut);
+  let most = atan(0.35 * wide / long);
   var open = 1.0;
   var number = 0.0;
   var height = 0.0;
+  var above = 1e4;
   var grain = vec3f(0.0);
-  for (var i = 0u; i < 9u && open > 0.02; i++) {
-    let layer = first - f32(i);
+  var sawn = 0.0;
+  let layers = select(9u, 24u, around);
+  for (var i = 0u; i < layers && open > 0.02; i++) {
+    var q = flat_at;
+    var layer = first - f32(i);
+    var level = f32(i);
+    var facing = 1.0;
+    if (around) {
+      let side = i % 3u;
+      let n = g_upright(way, side).z;
+      facing = abs(n);
+      if (facing < 0.42) {
+        continue;
+      }
+      q = g_upright(o, side);
+      layer = f32(i) + select(0.0, 64.0, n < 0.0);
+      level = f32(i / 3u);
+    }
     let l = g_rand(vec3f(layer, 17.0, floor(body.w * 977.0)));
-    let d = g_dir(a.w + (l.x - 0.5) * a.x);
-    let s = vec2f(long, 2.0 * wide);
+    // Most layers lie near the grain's turn, a few cross it.
+    let t = 2.0 * l.x - 1.0;
+    let d = g_dir(a.w + 0.5 * a.x * t * mix(1.0, abs(t), 0.7));
     var at = vec2f(dot(q.xy, d), q.y * d.x - q.x * d.y) / s + 37.0 * l.yz;
     at.x += fract(floor(at.y) * 0.618);
     let cell = floor(at);
     let r = g_rand(vec3f(cell, layer * 3.0));
-    let o = g_rand(vec3f(cell, layer * 3.0 + 1.0));
-    let e = (at - cell - 0.5 - vec2f(0.1, 0.3) * (r.xy - 0.5)) * s;
-    let u = g_dir((r.z - 0.5) * a.x);
+    let o2 = g_rand(vec3f(cell, layer * 3.0 + 1.0));
+    let left_out = !cut && fract(7.31 * r.y + 3.7 * r.x) < select(0.25, 0.12, around);
+    if (left_out || facing < 0.42 + 0.3 * r.y) {
+      continue;
+    }
+    let size = 0.5 * vec2f(long, wide) * mix(vec2f(1.0), vec2f(0.45 + 0.55 * o2.x, 0.22 + 0.78 * o2.y), a.z);
+    let spare = max(0.5 * s - size, vec2f(0.0));
+    let e = (at - cell - 0.5) * s - spare * (2.0 * r.xz - 1.0) * vec2f(1.0, 0.6);
+    let u = g_dir((r.y - 0.5) * 2.0 * min(most, a.x));
     let m = vec2f(dot(e, u), e.y * u.x - e.x * u.y);
-    let size = 0.5 * vec2f(long, wide) * mix(vec2f(1.0), vec2f(0.55 + 0.45 * o.x, 0.45 + 0.55 * o.y), a.z);
-    let ragged = 0.35 * wide * (g_rand(vec3f(floor(m.y / (0.12 * wide)), cell)).x - 0.5);
-    let inside = min(size.y - abs(m.y), size.x + ragged - abs(m.x));
-    let on = clamp(0.5 + inside / foot, 0.0, 1.0);
+    var inside = g_strand_edge(m, size, o2);
+    if (cut) {
+      let swell = 1.8 * sqrt(clamp(inside / (0.6 * wide), 0.0, 1.0));
+      inside = min(inside, thick * (swell - abs(depth - layer - 0.2 - 0.6 * r.z)));
+    }
+    // Pressed so flat that the strand below shows through a little.
+    let on = 0.9 * clamp(0.5 + inside / foot, 0.0, 1.0);
     if (on > 0.0) {
-      number += open * on * (0.04 + 0.96 * o.z);
-      let bend = clamp(inside / (0.12 * wide), 0.0, 1.0);
-      height += open * on * (1.0 - 0.1 * f32(i)) * mix(0.55, 1.0, bend);
-      grain += open * on * vec3f(m.y, m.x, layer);
+      number += open * on * (0.04 + 0.96 * o2.z);
+      // The seam opens only here and there along a strand.
+      let seam = smoothstep(0.25, 0.95, sin(m.x * 1.1 / size.y + 40.0 * o2.x) * sin(m.x * 0.43 / size.y + 60.0 * r.z + 2.0 * sign(m.y)));
+      let bend = mix(mix(0.93, 0.5, seam), 1.0, smoothstep(0.0, lip, inside)) * mix(0.86, 1.0, smoothstep(0.0, lip, above));
+      height += open * on * (1.0 - select(0.05, 0.0, cut) * level) * bend;
+      if (open > 0.5) {
+        grain = vec3f(m.y, m.x, layer + 7.3 * o2.z);
+      }
       open *= 1.0 - on;
     }
+    above = min(above, max(-inside, 0.0));
+  }
+  if (cut) {
+    // Thin strands seen end on, dull and frayed by the saw, with small pits between them.
+    let at = vec3f(flat_at.xy, 0.0) / wide;
+    let streak = g_noise(at * 1.7 + vec3f(7.7, 1.3, 1.5 * depth));
+    let fray = g_noise(at * 6.0 + vec3f(2.9, 5.1, 3.4 * depth));
+    let pit = g_noise(at * 2.8 + vec3f(9.1, 3.3, 1.9 * depth));
+    number = mix(number + open * 0.5, clamp(0.5 + 0.7 * streak, 0.0, 1.0), 0.45);
+    sawn = 0.8 * fray;
+    height = 0.36 + 0.16 * (height + open * 0.6 - 0.6) + 0.17 * streak + 0.2 * fray;
+    open = 0.9 * smoothstep(0.34, 0.5, pit);
+  } else {
+    // More strands lie below, only thin slits stay open.
+    let w = vec3f(abs(g_upright(way, 0u).z), abs(g_upright(way, 1u).z), abs(g_upright(way, 2u).z));
+    let side = select(select(select(2u, 1u, w.y >= w.z), 0u, w.x >= max(w.y, w.z)), axis, !around);
+    let q = g_upright(o, side).xy;
+    let d = g_dir(a.w + 0.35);
+    let at = vec2f(dot(q, d), q.y * d.x - q.x * d.y);
+    let tone = g_noise(vec3f(at.x / (0.9 * long), at.y / (0.45 * wide), 4.7 + 9.0 * f32(side)));
+    let slit = g_noise(vec3f(at.x / (0.6 * wide), at.y / (0.09 * wide), 8.3 + 9.0 * f32(side)));
+    number += open * clamp(0.42 + 0.7 * tone, 0.0, 1.0);
+    // Heights below this belong to a sawn edge, materials color those by it.
+    height = max(height + open * (0.78 + 0.1 * tone), 0.66);
+    if (open > 0.5) {
+      grain = vec3f(at.y, at.x, 90.0);
+    }
+    open *= 0.9 * smoothstep(0.2, 0.42, slit);
   }
   let size = 0.35;
   let v = g_noise(vec3f(grain.x / size, grain.y / 22.0, grain.z * 5.1)) * g_shown(size);
+  let band = g_noise(vec3f(grain.x / 1.3, grain.y / 30.0, grain.z * 3.7 + 11.0)) * g_shown(1.3);
   let shown = g_shown(0.6 * wide);
-  let fibers = clamp(0.5 + a.y * 0.6 * v, 0.0, 1.0);
-  return vec4f(mix(0.5, number, shown), mix(0.75, height, shown), fibers, open * shown);
+  let fibers = clamp(0.5 + a.y * select(0.55 * v + 0.4 * band, sawn, cut), 0.0, 1.0);
+  return vec4f(mix(0.5, number, shown), mix(select(0.75, 0.42, cut), height, shown), fibers, open * shown);
 }
 fn g_grain(op: u32, p: vec3f, n: vec3f, c: vec3f, k: vec4f, a: vec4f, b: vec4f) -> vec4f {
   switch op {
     case 80u: { return g_timber(g_at, n, g_turned(n), g_middle(c), k, a, b); }
     case 81u: { return g_wood_shade(a, k); }
-    case 82u: { return g_strands(g_at, g_middle(c), k, a); }
+    case 82u: { return g_strands(g_at, g_turned(n), g_middle(c), k, a); }
     case 83u: { return vec4f(g_foot * k.x); }
     default: { return a; }
   }
