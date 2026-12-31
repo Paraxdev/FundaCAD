@@ -13,10 +13,10 @@ Split Body (K) cuts one body into pieces with a plane. It is under Modify on the
 
 Click Also cut with on the tool card to add cutters, any number of them:
 
-- A face cuts along its whole surface, flat or round, past its own edges.
-- A plane from Items.
-- A line of a sketch. The whole sketch cuts, straight through the body along the sketch's normal. Select the sketch first and press K to cut with it alone.
-- A body. Set the selection to Bodies, then click it. Its outside is the cut, and the body stays as it is.
+1. A face cuts along its whole surface, flat or round, past its own edges.
+2. A plane from Items.
+3. A line of a sketch. The whole sketch cuts, straight through the body along the sketch's normal. Select the sketch first and press K to cut with it alone.
+4. A body. Set the selection to Bodies, then click it. Its outside is the cut, and the body stays as it is.
 
 All cutters work together, so one may end on another. A new split starts on the XY plane, which leaves when you add the first cutter. Choose None or a plane under Plane at any time. Top keeps the pieces in front of every cutter, Bottom the rest, Both all of them. In front of a body, a closed sketch or a round face is its outside.
 
