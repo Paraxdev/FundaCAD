@@ -118,7 +118,7 @@ impl Shell {
             id: r.id.clone(),
             message: told(&r.message),
             time: r.time.max(0.) as u64,
-            diff: short(&versions::changes_in(doc, &r.id, r.parent.as_deref()).0),
+            diff: short(&versions::counts_in(doc, &r.id, r.parent.as_deref())),
         };
         let rows: Vec<Row> = log.iter().take(ui.shown).map(row).collect();
         if ui.open.as_ref().is_some_and(|(id, _)| !rows.iter().any(|r| r.id == *id)) {

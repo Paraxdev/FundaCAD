@@ -184,6 +184,30 @@ fn a_saved_version_comes_back_whole_and_a_second_save_without_a_change_adds_none
 }
 
 #[test]
+fn the_list_counts_changes_without_reading_the_steps_both_versions_share() {
+    let steps = |ids: &[(&str, i64)]| json!(ids.iter().map(|(id, w)| json!({"id": id, "w": w})).collect::<Vec<_>>());
+    let mut d = part();
+    let states: [&[(&str, i64)]; 4] = [
+        &[("f1", 1), ("f2", 1), ("f3", 1)],
+        &[("f1", 1), ("f3", 2), ("f2", 1), ("f4", 1)],
+        &[("f4", 1), ("f3", 2)],
+        &[("f4", 1), ("f3", 2)],
+    ];
+    for (n, ids) in states.into_iter().enumerate() {
+        d.insert("features".into(), steps(ids));
+        d.insert("materials".into(), json!({ "m": n / 3 }));
+        assert_eq!(commit(&mut d, "", n as u64), Ok(true));
+    }
+    let count = |d: &Diff| (d.added.len(), d.changed.len(), d.removed.len(), d.order, d.settings);
+    let s = live_summary(&d);
+    let told: Vec<_> = s.versions.iter().map(|v| count(&counts_in(&d, &v.id, v.parent.as_deref()))).collect();
+    let whole: Vec<_> = s.versions.iter().map(|v| count(&changes_in(&d, &v.id, v.parent.as_deref()).0)).collect();
+    assert_eq!(told, whole);
+    let want = [(3, 0, 0, false, false), (1, 1, 0, true, false), (0, 0, 2, true, false), (0, 0, 0, false, true)];
+    assert_eq!(told, want);
+}
+
+#[test]
 fn a_branch_starts_at_the_version_it_is_named_from_and_keeps_its_own_versions() {
     let mut d = part();
     commit(&mut d, "First", 100).unwrap();

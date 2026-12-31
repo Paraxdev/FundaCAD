@@ -2,7 +2,7 @@
 //! Home's drawer and the Versions popover list, the document a version or a branch brings back, and the version a save
 //! adds.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use fundacad_client::Doc;
@@ -70,15 +70,32 @@ pub fn message_of(doc: &Doc, id: &str) -> String {
 
 /// The document as version `id` saved it, without the history: its `rest` object with the features put back in order.
 pub fn snapshot_of(repo: &Value, id: &str) -> Result<Doc, String> {
+    read_tree(repo, id, &HashSet::new())
+}
+
+/// The hashes version `id` keeps its features and its rest under.
+fn hashes<'a>(repo: &'a Value, id: &str) -> HashSet<&'a str> {
+    let tree = version(repo, id).ok().and_then(|v| v.get("tree"));
+    let features = tree.and_then(|t| t.get("features")).and_then(Value::as_array).into_iter().flatten();
+    features.chain(tree.and_then(|t| t.get("rest"))).filter_map(Value::as_str).collect()
+}
+
+/// `snapshot_of`, where an object in `skip` is not read. A feature then stands there with its hash for an id.
+fn read_tree(repo: &Value, id: &str, skip: &HashSet<&str>) -> Result<Doc, String> {
     let v = version(repo, id)?;
     let objects = repo.get("objects").and_then(Value::as_object);
     let object = |hash: &str| objects.and_then(|o| o.get(hash)).and_then(Value::as_str);
     let tree = v.get("tree");
-    let rest = tree.and_then(|t| t.get("rest")).and_then(Value::as_str).and_then(object).unwrap_or("{}");
+    let rest = tree.and_then(|t| t.get("rest")).and_then(Value::as_str).filter(|h| !skip.contains(h));
+    let rest = rest.and_then(object).unwrap_or("{}");
     let mut doc: Doc = serde_json::from_str(rest).map_err(|e| format!("version {id} is damaged: {e}"))?;
     let hashes = tree.and_then(|t| t.get("features")).and_then(Value::as_array).cloned().unwrap_or_default();
     let mut features = Vec::with_capacity(hashes.len());
     for h in &hashes {
+        if h.as_str().is_some_and(|h| skip.contains(h)) {
+            features.push(json!({ "id": h }));
+            continue;
+        }
         let text = h.as_str().and_then(object).ok_or_else(|| format!("version {id} is missing a feature"))?;
         features.push(serde_json::from_str(text).map_err(|e| format!("version {id} is damaged: {e}"))?);
     }
@@ -285,6 +302,17 @@ pub fn changes_in(doc: &Doc, id: &str, parent: Option<&str>) -> (Diff, Doc, Doc)
     let mut d = diff(&was, &now);
     d.settings &= parent.is_some();
     (d, was, now)
+}
+
+/// How much changed in version `id` as `changes_in` counts it, without reading the steps both versions share.
+pub fn counts_in(doc: &Doc, id: &str, parent: Option<&str>) -> Diff {
+    let Some(repo) = doc.get(REPO) else { return Diff::default() };
+    let own = hashes(repo, id);
+    let shared = parent.map(|p| hashes(repo, p).intersection(&own).copied().collect()).unwrap_or_default();
+    let read = |id: &str| read_tree(repo, id, &shared).unwrap_or_default();
+    let mut d = diff(&parent.map(read).unwrap_or_default(), &read(id));
+    d.settings &= parent.is_some();
+    d
 }
 
 /// What changed since the branch's newest version, None before the first one.
