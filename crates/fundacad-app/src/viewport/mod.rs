@@ -260,6 +260,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use fundacad_client::{Doc, Event, Mesh as EngineMesh};
+use fundacad_core::body_ids::same_but_map;
 use glam::{Vec2, Vec3};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
@@ -1245,9 +1246,11 @@ impl Viewport {
         let Some(session) = &self.session else { return };
         let events: Vec<Event> = session.events.try_iter().collect();
         let mut latest: Option<Arc<EngineMesh>> = None;
+        let mut ids_moved = false;
         for event in events {
             match event {
                 Event::Mesh(mesh) => {
+                    ids_moved |= mesh.result.contains_key("bodyIds");
                     self.build_seen.built = self.build_seen.built.max(Some(mesh.revision));
                     self.build_settled(mesh.revision, mesh.computed_all);
                     self.issues = issues::of_result(&mesh.result);
@@ -1306,6 +1309,9 @@ impl Viewport {
                     self.stream_drop(Some(revision));
                 }
             }
+        }
+        if let Some(session) = self.session.as_mut().filter(|_| ids_moved) {
+            session.learn_ids();
         }
         if let Some(mesh) = latest.filter(|m| !self.stream_hold(m, cx)) {
             self.apply_mesh(mesh, cx);
@@ -2043,7 +2049,7 @@ impl Viewport {
                 at: p.anchor + p.axis * p.grip.travel(p.value),
             };
             let settled = p.settled();
-            let dragged = self.session.as_ref().is_some_and(|s| s.doc != p.before);
+            let dragged = self.session.as_ref().is_some_and(|s| !same_but_map(&s.doc, &p.before));
             if dragged {
                 self.undo.record(p.before.clone(), Some(p.key.clone()), None);
             }

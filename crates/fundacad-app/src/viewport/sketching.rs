@@ -1,6 +1,7 @@
 //! The sketch editor in the view: picking a plane or a flat face, the camera turned to it, the cursor through the
 //! tools, the shapes, dimensions and regions drawn over the model, and each finished shape one undo step.
 
+use fundacad_core::body_ids::same_but_map;
 use glam::{DVec2, Vec2, Vec3};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
@@ -387,7 +388,7 @@ impl Viewport {
     /// Undo's first step after a shape was dropped half drawn, unless something else was done since.
     pub(super) fn undo_drop(&mut self, cx: &mut Context<Self>) -> bool {
         let Some((half, doc)) = self.dropped.take() else { return false };
-        if self.session.as_ref().is_none_or(|s| s.doc != doc) {
+        if self.session.as_ref().is_none_or(|s| !same_but_map(&s.doc, &doc)) {
             return false;
         }
         match &self.sketch {

@@ -143,7 +143,9 @@ impl Viewport {
     /// added step that has no depth yet.
     pub fn doc_for_save(&self) -> Option<std::borrow::Cow<'_, Map<String, Value>>> {
         if let Some(d) = self.blend_unedited().or_else(|| self.drive_unedited()) {
-            return Some(section::for_save(d, self.inspect.section.as_ref()));
+            let mut d = d.clone();
+            fundacad_core::body_ids::settle_edit(self.doc()?, &mut d);
+            return Some(std::borrow::Cow::Owned(section::for_save(&d, self.inspect.section.as_ref()).into_owned()));
         }
         if let Some(d) = self.without_empty_depth() {
             return Some(std::borrow::Cow::Owned(section::for_save(&d, self.inspect.section.as_ref()).into_owned()));

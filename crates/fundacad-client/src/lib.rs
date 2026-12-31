@@ -137,6 +137,7 @@ enum Cmd {
     Fit(FitAsk),
     Hurry,
     KillWorker,
+    BodyIds(Sender<Option<Value>>),
     Shutdown,
 }
 
@@ -278,6 +279,13 @@ impl Client {
         let (tx, rx) = mpsc::channel();
         self.send(Cmd::Edit(Box::new(f), true, tx));
         rx.recv().unwrap_or_else(|_| Err(STOPPED.to_owned()))
+    }
+
+    /// The document's `bodyIds` with what the builds so far recorded, for a caller that keeps a copy to save.
+    pub fn body_ids(&self) -> Option<Value> {
+        let (tx, rx) = mpsc::channel();
+        self.send(Cmd::BodyIds(tx));
+        rx.recv().ok().flatten()
     }
 
     /// Builds the document again at the revision it is at, sent whole.
@@ -574,6 +582,9 @@ impl Driver {
                 if let Some(w) = self.worker.as_mut() {
                     w.kill();
                 }
+            }
+            Cmd::BodyIds(reply) => {
+                let _ = reply.send(self.doc.as_ref().and_then(|d| d.get("bodyIds").cloned()));
             }
             Cmd::Shutdown => {}
         }
@@ -1053,8 +1064,9 @@ impl Driver {
         }
         let opened = std::mem::take(&mut self.opening);
         let a = f.assembly;
-        if let (Some(ids), Some(doc)) = (a.result.get("bodyIds"), self.doc.as_mut()) {
-            doc.insert("bodyIds".into(), ids.clone());
+        let ids = a.result.get("bodyIds").and_then(Value::as_object);
+        if let (Some(ids), Some(doc), Some(sent)) = (ids, self.doc.as_mut(), self.held.as_ref()) {
+            fundacad_core::body_ids::learn(doc, ids, sent.features());
         }
         self.cache.replace(&a.bodies);
         self.crashed_on = None;

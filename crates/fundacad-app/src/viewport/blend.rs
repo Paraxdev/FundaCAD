@@ -6,6 +6,7 @@
 #[path = "edge_blend_tests.rs"]
 mod tests;
 
+use fundacad_core::body_ids::same_but_map;
 use glam::{Vec2, Vec3};
 use gpui::*;
 use serde_json::{json, Map, Value};
@@ -964,7 +965,7 @@ impl Viewport {
 
     fn blend_record(&mut self) {
         let (Some(b), Some(session)) = (self.blend.as_ref(), self.session.as_ref()) else { return };
-        if session.doc != b.before {
+        if !same_but_map(&session.doc, &b.before) {
             self.undo.record(b.before.clone(), None, b.edit.as_ref().map(|e| e.label.clone()));
         }
     }

@@ -1,6 +1,7 @@
 //! Why the build refuses a running tool's step: the engine's reason in the reader's words, shown at the tool while it
 //! previews, and a refused step kept out of the document.
 
+use fundacad_core::body_ids::same_but_map;
 use gpui::Context;
 
 use super::session::ToolRun;
@@ -92,7 +93,7 @@ impl Viewport {
     /// Whether OK has to keep the tool open: the build on screen refuses what it would write. A step that was broken
     /// before the tool opened may still be changed.
     pub(super) fn holds_refused(&mut self, cx: &mut Context<Self>) -> bool {
-        let changed = self.tool.as_ref().zip(self.doc()).is_some_and(|(t, d)| !t.broken && *d != t.before);
+        let changed = self.tool.as_ref().zip(self.doc()).is_some_and(|(t, d)| !t.broken && !same_but_map(d, &t.before));
         let Some(why) = self.tool_refusal().filter(|_| changed && !self.engine_behind()) else { return false };
         self.say(why, cx);
         true

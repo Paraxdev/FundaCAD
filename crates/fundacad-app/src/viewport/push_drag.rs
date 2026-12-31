@@ -2,6 +2,7 @@
 #[path = "push_drag_tests.rs"]
 mod tests;
 
+use fundacad_core::body_ids::same_but_map;
 use gpui::*;
 
 use super::gizmo::follow::{axis_drag_distance, DOWN_AXIS};
@@ -190,7 +191,7 @@ impl Viewport {
         }
         let Some(p) = self.push.take_if(|p| !p.released) else { return false };
         let mut failed = None;
-        if let Some(session) = self.session.as_mut().filter(|s| s.doc != p.before) {
+        if let Some(session) = self.session.as_mut().filter(|s| !same_but_map(&s.doc, &p.before)) {
             let before = p.before;
             if let Err(why) = session.edit(move |d| {
                 d.clone_from(&before);

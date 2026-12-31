@@ -3,6 +3,9 @@
 #[cfg(test)]
 #[path = "binary_document_tests.rs"]
 mod binary_document_tests;
+#[cfg(test)]
+#[path = "body_ids_tests.rs"]
+mod body_ids_tests;
 pub mod dialog;
 pub mod drop;
 #[cfg(test)]
@@ -208,7 +211,7 @@ pub fn open_recent_path(path: PathBuf, window: &mut Window, cx: &mut App) {
 /// Whether what is shown differs from what was last read or written. An STL is never dirty, it cannot be saved.
 pub fn is_dirty(doc: Option<&Doc>, saved: Option<&Doc>) -> bool {
     match (doc, saved) {
-        (Some(doc), Some(saved)) => doc != saved,
+        (Some(doc), Some(saved)) => !fundacad_core::body_ids::same_but_map(doc, saved),
         (Some(_), None) => true,
         (None, _) => false,
     }

@@ -8,6 +8,7 @@ mod tests;
 
 use std::sync::Arc;
 
+use fundacad_core::body_ids::same_but_map;
 use serde_json::{json, Value};
 
 use super::sketch_move::{self, Moved};
@@ -305,9 +306,9 @@ impl Run {
             return Ok(None);
         }
         sketch_move::strip(doc, &self.before, &self.feature);
-        if *doc != self.before {
+        if !same_but_map(doc, &self.before) {
             super::joint::drop_zeros(doc, &self.feature);
         }
-        Ok((*doc != self.before).then(|| (self.before.clone(), self.label.clone())))
+        Ok((!same_but_map(doc, &self.before)).then(|| (self.before.clone(), self.label.clone())))
     }
 }

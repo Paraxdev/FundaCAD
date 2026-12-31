@@ -180,7 +180,7 @@ impl super::Viewport {
     /// the saved form moves with every rebuild that renumbers faces (FundaCAD 1's gotcha with its undo fingerprints).
     pub fn faces_moved_only(&self, doc: &Doc, saved: &Doc) -> bool {
         fn rest(d: &Doc) -> BTreeMap<&String, &Value> {
-            d.iter().filter(|(k, _)| *k != FACE_KEY && *k != PRINTS_KEY).collect()
+            d.iter().filter(|(k, _)| *k != FACE_KEY && *k != PRINTS_KEY && *k != "bodyIds").collect()
         }
         if rest(doc) != rest(saved) {
             return false;
