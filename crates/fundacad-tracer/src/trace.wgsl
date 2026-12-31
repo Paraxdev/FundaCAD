@@ -882,17 +882,22 @@ fn surface_id(inst: u32, tri: u32, m: Mat) -> f32 {
 }
 // The denoise guides as means over the pixel's samples, so they blur across an edge as the colour does: albedo and
 // depth (0 for a miss), normal and the share that hit, then the first sample's id, the first other id, the share on
-// the first id and the mean squared luminance. `taken` is the samples before this one.
+// the first id and the mean squared luminance. `taken` is the samples before this one. A negative id says the sample
+// was reflected off clear glass, whose own guides only stand in until a sample got through, share -1 as long.
 fn write_guides(pix: u32, a: vec4f, n: vec4f, id: f32, l: f32, taken: f32) {
   let i = pix * 3u;
   let l2 = min(l * l, 1e30);
-  if (taken < 0.5) {
+  let k = 1.0 / (taken + 1.0);
+  if (taken < 0.5 || (id >= 0.0 && aov[i + 2u].z < 0.0)) {
     aov[i] = a;
     aov[i + 1u] = n;
-    aov[i + 2u] = vec4f(id, id, 1.0, l2);
+    aov[i + 2u] = vec4f(abs(id), abs(id), select(1.0, -1.0, id < 0.0), mix(aov[i + 2u].w, l2, k));
     return;
   }
-  let k = 1.0 / (taken + 1.0);
+  if (id < 0.0) {
+    aov[i + 2u].w += (l2 - aov[i + 2u].w) * k;
+    return;
+  }
   aov[i] += (a - aov[i]) * k;
   aov[i + 1u] += (n - aov[i + 1u]) * k;
   var g = aov[i + 2u];
@@ -1163,6 +1168,8 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
   var g_a = vec4f(0.0);
   var g_n = vec4f(0.0);
   var g_id = 0.0;
+  // The denoise guides are of the first hit that is not clear glass, else what is behind a pane reads as noise.
+  var guide = true;
   // Where a ray leaving glass started on the glass's side, the glass, and how far past its face to look: a body
   // touching the glass there is met first, else the ray, offset past the face, would start behind that body.
   var touch_o = vec3f(0.0);
@@ -1227,16 +1234,18 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
           // 1 - f (1 - lit) keeps an open plane exactly the background.
           let gc = thr * bg * (1.0 - (1.0 - smoothstep(GROUND_FADE, 1.0, edge)) * (1.0 - ground_lit(crossed.xyz)));
           col += select(add(gc, b >= 2u || lone, clamp_on, tone), gc, raw);
-          if (raw && b == 0u) {
-            g_a = vec4f(bg, dot(crossed.xyz - plane, u.fwd.xyz));
-            g_n = vec4f(0.0, 0.0, 1.0, 1.0);
-            g_id = 1.0;
+          if (guide) {
+            g_a = vec4f(saturate(thr) * saturate(bg), dot(crossed.xyz - plane, u.fwd.xyz));
+            if (b == 0u) { g_n = vec4f(0.0, 0.0, 1.0, 1.0); }
+            g_id = select(abs(g_id), 1.0, b == 0u);
           }
           break;
         }
         col += select(add(thr * bg * select(1.0, w, map_seen()), b >= 2u || lone, clamp_on, tone), thr * bg, raw);
-        if (raw && b == 0u) {
-          g_a = vec4f(bg, 0.0);
+        // A sky brighter than white would outweigh the thin dark body that shares its pixel.
+        if (guide) {
+          g_a = vec4f(saturate(thr) * saturate(bg), g_a.w);
+          g_id = abs(g_id);
         }
         break;
       }
@@ -1258,7 +1267,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
     if (b == 0u && (it.extra.z & INST_HOLDOUT) != 0u) {
       let bg = backdrop(normalize(d + fan));
       col += bg;
-      g_a = vec4f(bg, 0.0);
+      g_a = vec4f(saturate(bg), 0.0);
       break;
     }
     let tri = h.prim;
@@ -1292,14 +1301,19 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
       ns = select(ns, gn, dot(gn, ng) > 0.0);
       graph_mat(&m, albedo);
     }
-    if (b == 0u) {
-      g_a = vec4f(albedo, dot(p - plane, u.fwd.xyz));
-      g_n = vec4f(ns, 1.0);
-      g_id = surface_id(h.inst, tri, m);
-    }
     // Light absorbed on the way through a solid, Beer's law from its colour at its distance.
     if (!front && (flags & SOLID) != 0u) {
       thr *= pow(max(m.attenuation.rgb, vec3f(1e-4)), vec3f(h.t / m.attenuation.w));
+    }
+    if (guide) {
+      let clear = m.pbr.z * (1.0 - metal) > 0.95 && roughness * roughness < 1e-3 && m.base.a >= 1.0;
+      if (b == 0u || !clear) {
+        g_a = vec4f(saturate(thr) * albedo, dot(p - plane, u.fwd.xyz));
+        g_n = vec4f(ns, 1.0);
+        g_id = f32(u32(surface_id(h.inst, tri, m)) ^ (u32(abs(g_id)) & 0x7ffffcu));
+        if (clear) { g_id = -g_id; }
+      }
+      guide = clear;
     }
     if ((flags & NO_LIGHT) != 0u) {
       if (seen) { col += thr * tone * m.emission.rgb; }
@@ -1516,12 +1530,14 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
         col += add(thr * f.rgb * e * (w / n), b >= 1u || (frost && lone), clamp_on, lit);
       }
     }
+    guide = guide && glass;
     if (glass) {
       let rough = RICH && gl.a >= 1e-3;
       let hm = select(vndf(ns, v, gl.a), ns, !rough && !gl.coated);
       var across = false;
       if (gl.coated || rnd() < glass_chance(dot(v, hm), gl.eta.x, gl.gain)) {
         chain |= CH_R;
+        guide = false;
         d = reflect(d, hm);
         if (gl.coated && dot(d, ng) <= 0.0) { break; }
         o = p + ng * eps;
@@ -1536,6 +1552,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
           if (dot(d, d) < 1e-8) { d = reflect(-v, hm); across = false; }
         }
         chain |= select(CH_R, CH_T, across);
+        guide = guide && across;
         o = p + ng * select(eps, -eps, across);
         if (across && (gl.thin || !front)) {
           touch_o = p + ng * eps;

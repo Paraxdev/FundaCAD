@@ -1119,7 +1119,7 @@ impl Tracer {
         let e2 = self.look.exposure * self.look.exposure;
         let color: Vec<f32> = self.read_hdr().into_iter().flatten().collect();
         let mut surface: Vec<[f32; 4]> =
-            aov.chunks_exact(3).map(|p| [p[2][0], p[2][1], p[2][2], p[2][3] * e2]).collect();
+            aov.chunks_exact(3).map(|p| [p[2][0], p[2][1], p[2][2].abs(), p[2][3] * e2]).collect();
         let lums: Vec<f32> = color.chunks_exact(3).map(|c| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).collect();
         let noise: Vec<f32> =
             surface.iter().zip(&lums).map(|(s, l)| (s[3] - l * l).abs().sqrt() / (l.max(0.0) + 0.02)).collect();
