@@ -142,3 +142,15 @@ fn an_opened_pattern_stays_in_the_document_when_something_else_is_saved(app: &mu
     run(cx, "finish-sketch");
     assert_eq!(features(&v, cx), after);
 }
+
+#[gpui::test]
+fn digits_for_an_open_length_stay_out_of_an_opened_pattern(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    let (kept, label) = edited_beside_a_length(&v, cx);
+    click(cx, label);
+    keys(cx, "2 5");
+    assert_eq!(read(&v, cx, |v| v.sketch_ui.typing.as_ref().map(|t| t.1.clone())), Some("25".into()));
+    assert_eq!(editor(&v, cx, |e| e.pattern.as_ref().unwrap().pat["count"].clone()), kept[0]["count"]);
+    keys(cx, "enter");
+    assert_eq!(editor(&v, cx, |e| e.constraints.last().unwrap()["value"].as_f64()), Some(25.0));
+}

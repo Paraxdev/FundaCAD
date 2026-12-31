@@ -99,7 +99,7 @@ pub(super) struct Ui {
     pub(super) datum_hover: Option<String>,
     pub(super) tile_ink: Option<u32>,
     /// The dimension being typed, its key and the text so far.
-    typing: Option<(String, String)>,
+    pub(super) typing: Option<(String, String)>,
     /// The text is still the number the field opened with, the first key replaces it.
     typing_all: bool,
     /// The tool to arm once the plane pick has opened a sketch.

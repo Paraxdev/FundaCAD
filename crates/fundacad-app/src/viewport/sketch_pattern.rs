@@ -109,7 +109,10 @@ impl Viewport {
     /// Tab and Shift-Tab between the pending pattern's fields, a digit into the first while
     /// none has the focus, and Esc from inside one. True when it took the key.
     pub(super) fn pattern_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some((_, inputs)) = self.sketch_ui.pattern_fields.clone() else { return false };
+        let Some((_, inputs)) = self.sketch_ui.pattern_fields.clone().filter(|_| self.sketch_ui.typing.is_none())
+        else {
+            return false;
+        };
         if self.sketch.as_ref().is_none_or(|e| e.pattern.is_none()) {
             return false;
         }
