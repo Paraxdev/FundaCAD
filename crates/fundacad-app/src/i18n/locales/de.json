@@ -1833,7 +1833,7 @@
   "prefs.experimental.transmissionBounces.title": "Transmissions-Abpraller",
   "prefs.experimental.warning": "Diese Einstellungen können FundaCAD instabil machen oder zum Absturz bringen. Verwenden Sie sie auf eigene Gefahr.",
   "prefs.limits.title": "Grenzwerte",
-  "prefs.limits.hint": "Offene Dokumente übernehmen einen neuen Grenzwert, sobald ihr Rechenkern nichts zu tun hat.",
+  "prefs.limits.hint": "Offene Dokumente übernehmen einen neuen Grenzwert, sobald ihre Geometrie-Engine nichts zu tun hat.",
   "prefs.limits.invalid": "Geben Sie eine ganze Zahl von {min} bis {max} ein.",
   "prefs.limits.invalidAuto": "Geben Sie eine ganze Zahl von {min} bis {max} oder {auto} ein.",
   "prefs.limits.importTriangles.title": "Dreiecke in einem bearbeitbaren Import",
