@@ -209,6 +209,8 @@ fn a_join_copy_that_floats_is_left_out() {
     let v = kernel::volume(&b.shape);
     let want = BOX * 0.75 + 3.0 * boss;
     assert!((v - want).abs() < 1e-3 * boss, "volume {v}, want {want}");
+    let said = notes(&r);
+    assert!(said.iter().any(|m| m.contains("1 of 4 copies miss body2")), "{said:?}");
 }
 
 /// The hole sits at x 25 of the box it was drilled in, so its copies are measured from there after the box went
