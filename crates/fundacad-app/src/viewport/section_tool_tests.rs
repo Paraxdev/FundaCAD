@@ -38,11 +38,15 @@ pub(crate) fn mounted(app: &mut TestAppContext) -> (Entity<Viewport>, &mut Visua
     (v, cx)
 }
 
-fn on<R>(v: &Entity<Viewport>, cx: &mut VisualTestContext, f: impl FnOnce(&mut Viewport) -> R) -> R {
+pub(in crate::viewport) fn on<R>(
+    v: &Entity<Viewport>,
+    cx: &mut VisualTestContext,
+    f: impl FnOnce(&mut Viewport) -> R,
+) -> R {
     cx.update(|_, cx| v.update(cx, |v, _| f(v)))
 }
 
-fn act<R>(
+pub(in crate::viewport) fn act<R>(
     v: &Entity<Viewport>,
     cx: &mut VisualTestContext,
     f: impl FnOnce(&mut Viewport, &mut gpui::Context<Viewport>) -> R,
@@ -56,7 +60,7 @@ fn hover(cx: &mut VisualTestContext, at: Point<Pixels>) {
     cx.simulate_mouse_move(at, None, Modifiers::none());
 }
 
-fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
+pub(in crate::viewport) fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
     hover(cx, at);
     cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
@@ -64,7 +68,11 @@ fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
 }
 
 /// A place on the box's face across `axis` turned to the eye that `take` agrees with, and the face's outward normal.
-fn spot(v: &Viewport, axis: usize, take: impl Fn(&Viewport, Point<Pixels>) -> bool) -> (Point<Pixels>, Vec3) {
+pub(in crate::viewport) fn spot(
+    v: &Viewport,
+    axis: usize,
+    take: impl Fn(&Viewport, Point<Pixels>) -> bool,
+) -> (Point<Pixels>, Vec3) {
     let seen = |out: Vec3| {
         let middle = place(out * HALF);
         v.ray_at(v.to_screen(middle).unwrap()).1.dot(turn() * out) < 0.0
@@ -82,7 +90,7 @@ fn spot(v: &Viewport, axis: usize, take: impl Fn(&Viewport, Point<Pixels>) -> bo
     panic!("no such place on the face");
 }
 
-fn is_face(v: &Viewport, at: Point<Pixels>) -> bool {
+pub(in crate::viewport) fn is_face(v: &Viewport, at: Point<Pixels>) -> bool {
     matches!(v.sketch_target(at), Some(Target::Face(..)))
 }
 

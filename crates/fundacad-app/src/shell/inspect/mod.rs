@@ -1,5 +1,5 @@
 //! The Inspect family's cards, FundaCAD 1's overlays/*Panel.vue in the tool card's style: Measure, Section View,
-//! Properties, Overhang, Interference, Printability and Bed Fit, plus the Isolate and Section chips.
+//! Properties, Overhang, Draft analysis, Interference, Printability and Bed Fit, plus the Isolate and Section chips.
 
 mod cards;
 mod edge_len;
@@ -55,6 +55,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         ("measure", "tool.measure", Card::Measure),
         ("properties", "tool.properties", Card::Properties),
         ("draft-analysis", "tool.overhang", Card::Overhang),
+        ("draft-check", "tool.draftCheck", Card::Draft),
         ("interference", "tool.interference", Card::Interference),
         ("printability", "inspect.printability", Card::Printability),
         ("bed-fit", "inspect.bedFit", Card::BedFit),
@@ -218,6 +219,10 @@ pub(super) fn rows(t: &Theme, rows: &[Row]) -> Div {
 
 pub(super) fn swatch(rgb: u32) -> Div {
     div().flex_none().size(px(10.)).rounded(px(R_PILL)).bg(Rgb::hex(rgb))
+}
+
+pub(super) fn striped_swatch(rgb: u32) -> Div {
+    swatch(rgb).overflow_hidden().child(div().size_full().bg(pattern_slash(gpui::black().opacity(0.6), 1.5, 2.5)))
 }
 
 /// A number with a minus and a plus, `on` gets -1 or 1.

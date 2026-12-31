@@ -1171,6 +1171,9 @@ impl Viewport {
         if let Some(section) = self.section_prompt() {
             return Some(section);
         }
+        if self.draft_aiming() {
+            return Some(i18n::t("tool.place.flatFace"));
+        }
         let mut parts = Vec::new();
         match (&self.push, &self.hover) {
             (Some(p), _) => parts.push(push_drag::readout(p, self.doc())),
@@ -1495,6 +1498,7 @@ impl Viewport {
             caps_only: self.inspect.section.is_some_and(|s| s.caps_only),
             cut_outlines: self.inspect.section.is_some_and(|s| s.outlines),
             shade: self.shade_uniform(),
+            draft_lows: self.draft_lows(),
             datums,
             datum_planes,
             datums_on_top,
@@ -1589,7 +1593,7 @@ impl Viewport {
         let whole_body = (hit.body, renderer::WHOLE, false);
         // The face, unless the click would take the edge in reach instead.
         let bare = self.picking.hover_edge.is_none().then_some(face);
-        if self.section_aiming() || self.sketch_ui.picking {
+        if self.section_aiming() || self.draft_aiming() || self.sketch_ui.picking {
             return Some(face);
         }
         if self.inspect_takes_click() {

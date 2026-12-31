@@ -124,6 +124,7 @@ impl Viewport {
         self.end_plane_pick();
         self.end_pick_run();
         self.inspect.cutting.edit = None;
+        self.inspect.draft_aim = false;
         self.inspect.cutting.aim = true;
         cx.notify();
     }

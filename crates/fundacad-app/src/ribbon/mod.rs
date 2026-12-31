@@ -200,6 +200,7 @@ pub const MODEL: &[Group] = &[
                 children: &[
                     tool("stress", "tool.stress", "stress"),
                     tool("draft-analysis", "tool.overhang", "draftAnalysis"),
+                    tool("draft-check", "tool.draftCheck", "draft"),
                     tool("printability", "inspect.printability", "check"),
                     tool("bed-fit", "inspect.bedFit", "printing/print"),
                 ],

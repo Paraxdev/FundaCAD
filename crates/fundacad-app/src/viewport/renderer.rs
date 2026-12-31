@@ -31,7 +31,8 @@ struct Uniforms {
     encode_srgb: [f32; 4],
     /// xyz and w: the points p with xyz.p <= w are drawn. Off when xyz is zero.
     clip: [f32; 4],
-    /// xyz: the build direction, w: the overhang threshold in degrees. Off when xyz is zero.
+    /// xyz: the build direction, w: the overhang threshold in degrees. Off when xyz is zero. Below zero w is the draft
+    /// analysis: xyz its pull and -1 - w its smallest angle.
     shade: [f32; 4],
     /// x: the hatch pitch, y: the stripe width, both in device pixels.
     hatch: [f32; 4],
@@ -357,6 +358,8 @@ struct BodyUniforms {
     /// x: where the body's edges start in [`super::edge_rows`], y and z: how far the program looks for outer and inner
     /// ones, 0 without them, w: [`super::wear_map::number`].
     wear: [f32; 4],
+    /// x: the body's lowest point along the draft pull.
+    draft: [f32; 4],
 }
 
 fn pack_body_uniform(bytes: &mut [u8], stride: usize, index: usize, uniform: &BodyUniforms) {
@@ -391,6 +394,8 @@ pub struct Overlay {
     /// Lines around each body's cut face.
     pub cut_outlines: bool,
     pub shade: Option<[f32; 4]>,
+    /// The lowest point of each body along the draft pull, by scene index.
+    pub draft_lows: std::sync::Arc<Vec<f32>>,
     pub datums: Vec<DatumVertex>,
     /// How many of the first datum vertices are plane squares.
     pub datum_planes: usize,
@@ -1948,6 +1953,8 @@ impl Renderer {
                 let graph = overlay.graphs.get(i);
                 let worn_edges = graph.map_or([0.0; 4], |g| wear(g, i));
                 let number = overlay.body_numbers.get(i).copied().unwrap_or(0.0);
+                let pull = Vec3::from_slice(&uniforms.shade[..3]);
+                let lifted = carry.map_or(0.0, |m| m.w_axis.truncate().dot(pull));
                 let u = BodyUniforms {
                     offset,
                     hover,
@@ -1969,6 +1976,7 @@ impl Renderer {
                     graph: graph
                         .map_or([0.0; 4], |g| g.place(picture_box(worn_edges), number, near(worn_edges), &mut rows)),
                     wear: worn_edges,
+                    draft: [overlay.draft_lows.get(i).map_or(0.0, |low| low + lifted), 0.0, 0.0, 0.0],
                 };
                 pack_body_uniform(&mut self.body_uniform_bytes, stride, i, &u);
                 let worn = overlay.face_materials.get(i).into_iter().flatten();

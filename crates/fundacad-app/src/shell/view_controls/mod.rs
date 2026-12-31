@@ -179,7 +179,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
             v.update(cx, |v, cx| {
                 edit_display(v, edit, cx);
                 // FundaCAD 1's face colour analyses take turns: body colours leave the overhang one.
-                if v.display().body_colors && v.inspecting().card == Some(Card::Overhang) {
+                if v.display().body_colors && matches!(v.inspecting().card, Some(Card::Overhang | Card::Draft)) {
                     v.open_card(None, cx);
                 }
             })
@@ -586,7 +586,7 @@ impl Shell {
         );
         rows.push(rule(t));
         rows.push(section(t, &tr!("viewControls.analysis")));
-        let overhang = self.viewport.read(cx).inspecting().card == Some(Card::Overhang);
+        let card = self.viewport.read(cx).inspecting().card;
         let analysis = |id: &'static str, on: bool, command: &'static str| {
             toggle(t, id, tr!(&format!("viewControls.analysis.{id}")), on, true)
                 .on_click(move |_, window, cx| commands::run(command, window, cx))
@@ -597,7 +597,8 @@ impl Shell {
             rows.push(self.stripe_options(t, d.stripes));
         }
         rows.push(analysis("curvature", d.combs, "curvature"));
-        rows.push(analysis("overhang", overhang, "draft-analysis"));
+        rows.push(analysis("overhang", card == Some(Card::Overhang), "draft-analysis"));
+        rows.push(analysis("draft", card == Some(Card::Draft), "draft-check"));
         rows.push(analysis("colors", d.body_colors, "component-colors"));
         rows
     }

@@ -1,9 +1,9 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::{action, choice, frame, line, remembered, rows, stepper, swatch, wrapping_action, Prefs};
+use super::{action, choice, frame, line, remembered, rows, stepper, striped_swatch, swatch, wrapping_action, Prefs};
 use crate::i18n::{self, tr};
-use crate::inspect::{bedfit, clash, filament, measure, overhang, printcheck, props, spell};
+use crate::inspect::{bedfit, clash, draft, filament, measure, overhang, printcheck, props, spell};
 use crate::selection::Pick;
 use crate::shell::Shell;
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_SMALL, S_1, S_2, W_SEMIBOLD};
@@ -53,6 +53,7 @@ impl Shell {
             Card::Measure => self.measure_card(t, cx),
             Card::Properties => self.properties_card(t, cx),
             Card::Overhang => self.overhang_card(t, cx),
+            Card::Draft => self.draft_card(t, cx),
             Card::Interference => self.interference_card(t, cx),
             Card::Printability => self.printability_card(t, cx),
             Card::BedFit => self.bed_card(t, cx),
@@ -188,6 +189,52 @@ impl Shell {
                 div().flex().items_center().gap(px(S_2)).child(swatch(tint.rgb())).child(line(t, k, val).flex_1())
             }))
             .child(text(t, FS_SMALL).text_color(t.text_mute).child(i18n::t("inspect.overhang.hint")))
+    }
+
+    fn draft_card(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+        let v = self.viewport.read(cx);
+        let check = v.inspecting().draft;
+        let (aiming, areas) = (v.draft_aiming(), v.draft_areas());
+        let mut pulls = div().flex().flex_wrap().gap(px(S_1));
+        for (i, name) in overhang::DIRECTIONS.into_iter().enumerate() {
+            let on = !aiming && check.pull == draft::Pull::Axis(i);
+            pulls = pulls.child(choice(t, format!("pull:{name}"), name, on).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    let pull = draft::Pull::Axis(i);
+                    this.viewport.update(cx, |v, cx| v.set_draft(draft::Check { pull, ..check }, cx))
+                },
+            )));
+        }
+        let on_face = aiming || matches!(check.pull, draft::Pull::Face(_));
+        pulls = pulls.child(
+            choice(t, "pull:face", i18n::t("tool.target.face"), on_face)
+                .on_click(cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.aim_draft(cx)))),
+        );
+        let vp = self.viewport.clone();
+        frame(t, &i18n::t("tool.draftCheck"), "inspect-draft", cx)
+            .child(line(t, i18n::t("inspect.draft.pull"), ""))
+            .child(pulls)
+            .child(stepper(
+                t,
+                "least",
+                i18n::t("inspect.draft.least"),
+                format!("{}°", spell(check.least as f64)),
+                move |dir, cx| {
+                    vp.update(cx, |v, cx| {
+                        let least = (check.least + 0.5 * dir as f32).clamp(0.0, 45.0);
+                        v.set_draft(draft::Check { least, ..check }, cx)
+                    })
+                },
+            ))
+            .children(draft::Draft::ALL.into_iter().zip(areas).map(|(d, area)| {
+                let swatch = match d {
+                    draft::Draft::Undercut => striped_swatch(d.rgb()),
+                    _ => swatch(d.rgb()),
+                };
+                let area = crate::prefs::units::current().spell_area(area);
+                div().flex().items_center().gap(px(S_2)).child(swatch).child(line(t, i18n::t(d.label()), area).flex_1())
+            }))
+            .child(text(t, FS_SMALL).text_color(t.text_mute).child(i18n::t("inspect.draft.hint")))
     }
 
     fn interference_card(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {

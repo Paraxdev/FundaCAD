@@ -40,7 +40,7 @@ nav = [
   ] },
   { "Inspect" = [
     { "Look" = ["inspect/measure.md", "inspect/section.md", "inspect/properties.md", "inspect/interference.md"] },
-    { "Print checks" = ["inspect/overhang.md", "inspect/printability.md", "inspect/bed-fit.md"] },
+    { "Print checks" = ["inspect/overhang.md", "inspect/draft-analysis.md", "inspect/printability.md", "inspect/bed-fit.md"] },
     { "Stress" = ["inspect/stress.md", "inspect/stress-results.md"] },
   ] },
   { "Render" = ["render/materials.md", "render/editing.md", "render/graph.md", "render/environment.md", "render/lights.md", "render/view-modes.md"] },

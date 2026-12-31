@@ -1299,6 +1299,7 @@ impl Viewport {
             || self.push_escape(cx)
             || self.hole_escape(cx)
             || self.section_escape(cx)
+            || self.draft_escape(cx)
             || self.ref_escape(cx)
             || self.stop_pick_escape(cx)
             || self.carry_cancel(cx)
@@ -1310,6 +1311,7 @@ impl Viewport {
     pub fn pick_waits(&self) -> bool {
         self.sketch_ui.picking
             || self.section_aiming()
+            || self.draft_aiming()
             || self.key_aiming()
             || self.cube_pick.is_some()
             || self.point_picking()

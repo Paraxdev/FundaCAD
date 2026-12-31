@@ -57,6 +57,8 @@ struct Body {
   // x: where the body's edges start in edge_map, y and z: how far the program looks for outer and inner ones, w: a
   // number no other draw has, which changes with the map
   wear: vec4<f32>,
+  // x: the body's lowest point along the draft pull
+  draft: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -166,7 +168,25 @@ fn cap_tone() -> vec3<f32> {
   return vec3<f32>(0.62, 0.66, 0.72);
 }
 
-fn tone(raw: vec3<f32>) -> vec3<f32> {
+// draft::classify and Draft::rgb, an undercut in the cap's stripes.
+fn draft_tone(raw: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+  let c = clamp(dot(raw, u.shade.xyz), -1.0, 1.0);
+  let angle = degrees(asin(c));
+  if (angle >= -1.05 - u.shade.w || (c < -0.9999 && dot(world, u.shade.xyz) - body.draft.x < 0.01)) {
+    return from_srgb(vec3<f32>(0.239, 0.561, 0.82));
+  }
+  if (angle > -0.05) {
+    return from_srgb(vec3<f32>(0.941, 0.788, 0.161));
+  }
+  let clip = u.view_proj * vec4<f32>(world, 1.0);
+  let at = clip.xy / clip.w * 0.5 * u.line.zw;
+  let pitch = u.hatch.x * 1.3;
+  let t = abs(fract((at.x - at.y) / pitch) * pitch - pitch * 0.5);
+  let stripe = 1.0 - smoothstep(u.hatch.y * 0.5, u.hatch.y * 0.5 + 1.0, t);
+  return from_srgb(mix(vec3<f32>(0.835, 0.369, 0.0), vec3<f32>(0.33, 0.12, 0.0), stripe));
+}
+
+fn tone(raw: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
   var base = vec3<f32>(0.62, 0.66, 0.72);
   if (body.paint.a > 0.5) {
     base = body.paint.rgb;
@@ -174,7 +194,9 @@ fn tone(raw: vec3<f32>) -> vec3<f32> {
   if (u.light.z > 0.5) {
     base = body_hue();
   }
-  if (dot(u.shade.xyz, u.shade.xyz) > 0.0) {
+  if (dot(u.shade.xyz, u.shade.xyz) > 0.0 && u.shade.w < 0.0) {
+    base = draft_tone(raw, world);
+  } else if (dot(u.shade.xyz, u.shade.xyz) > 0.0) {
     // overhang::classify, the same rule the card's areas use.
     let c = dot(raw, u.shade.xyz);
     if (c > 0.02) {
@@ -451,7 +473,7 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     let zebra = mix(vec3<f32>(0.06), vec3<f32>(0.93), band);
     return vec4<f32>(encode(mix(from_srgb(zebra), paint.rgb, paint.a)), alpha);
   }
-  let base = mix(tone(raw), paint.rgb, paint.a);
+  let base = mix(tone(raw, in.world), paint.rgb, paint.a);
   if (u.look.x > 0.5) {
     // The lit look's colours carried over relative to its grey, onto matcap.ts's tint: render.ts BASE_COLOR 0x9aa7b4
     // when tinting with body colours, white when not, times its MATCAP_GAIN.
@@ -460,7 +482,7 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
       neutral_base = vec3<f32>(0.3239, 0.3864, 0.4564);
     }
     let gain = 1.7 * u.light.x;
-    var tint = tone(raw) / vec3<f32>(0.62, 0.66, 0.72) * neutral_base;
+    var tint = tone(raw, in.world) / vec3<f32>(0.62, 0.66, 0.72) * neutral_base;
     if (worn()) {
       tint = vec3<f32>(1.0);
       if (u.look.z > 0.5) {
