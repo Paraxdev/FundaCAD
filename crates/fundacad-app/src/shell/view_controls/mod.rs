@@ -66,6 +66,9 @@ pub(super) struct State {
     closed: Option<(Pop, Instant)>,
     pub(super) history_hidden: bool,
     pub(super) items_hidden: bool,
+    /// In a stage too narrow for both cards, the one open there and whether that was in a sketch. What was left open
+    /// in a wide one stays as it is.
+    drawer: Option<(Option<Sheet>, bool)>,
     saving: std::rc::Rc<std::cell::Cell<bool>>,
     pub(super) sheets: Sheets,
 }
@@ -84,6 +87,9 @@ impl State {
         if compact::on() {
             return self.sheets.open == Some(Sheet::Items);
         }
+        if let Some((open, _)) = self.drawer {
+            return open == Some(Sheet::Items);
+        }
         !self.items_hidden
     }
 
@@ -91,32 +97,54 @@ impl State {
         if compact::on() {
             return self.sheets.open == Some(Sheet::Side);
         }
+        if let Some((open, _)) = self.drawer {
+            return open == Some(Sheet::Side);
+        }
         !self.history_hidden
     }
 
     pub(super) fn show_items(&mut self) {
         if compact::on() {
             self.sheets.open = Some(Sheet::Items);
+        } else if let Some((open, _)) = &mut self.drawer {
+            *open = Some(Sheet::Items);
         } else {
             self.items_hidden = false;
         }
     }
 
-    fn flip(&mut self, sheet: Sheet) {
-        self.sheets.open = (self.sheets.open != Some(sheet)).then_some(sheet);
+    /// True where one card at a time is open and the choice is not kept.
+    fn flip(&mut self, sheet: Sheet) -> bool {
+        let open = match &mut self.drawer {
+            _ if compact::on() => &mut self.sheets.open,
+            Some((open, _)) => open,
+            None => return false,
+        };
+        *open = (*open != Some(sheet)).then_some(sheet);
+        true
+    }
+
+    /// Items and History open one at a time while `narrow`. Both start closed there, and again as a sketch begins or
+    /// ends, as an open card would hide what it brings.
+    pub(super) fn fold(&mut self, narrow: bool, sketch: bool) {
+        if !narrow {
+            self.drawer = None;
+        } else if self.drawer.is_none_or(|(_, was)| was != sketch) {
+            self.drawer = Some((None, sketch));
+        }
     }
 
     pub(super) fn toggle_items(&mut self) {
-        if compact::on() {
-            return self.flip(Sheet::Items);
+        if self.flip(Sheet::Items) {
+            return;
         }
         self.items_hidden = !self.items_hidden;
         crate::settings::write(ITEMS_KEY, &!self.items_hidden);
     }
 
     pub(super) fn toggle_history(&mut self) {
-        if compact::on() {
-            return self.flip(Sheet::Side);
+        if self.flip(Sheet::Side) {
+            return;
         }
         self.history_hidden = !self.history_hidden;
         crate::settings::write(HISTORY_KEY, &!self.history_hidden);
@@ -359,16 +387,31 @@ impl Shell {
                 .on_click(cx.listener(move |this, _, _, cx| this.choose_mode(m, cx))),
         });
         let sketching = self.viewport.read(cx).sketching();
-        let history_on = !self.view_ctl.history_hidden;
+        let narrow = self.view_ctl.drawer.is_some();
+        let history_on = self.view_ctl.history_shown();
         let history_tip = tr!(if sketching { "viewControls.sketchOptions" } else { "viewControls.history" });
         // The compact shell scrolls them all in one card.
         let phone = compact::on();
         let group = || if phone { div().flex().flex_col().gap(px(2.)) } else { float_group(t) };
         let line = || phone.then(|| div().flex_none().mx(px(S_2)).h(px(1.)).bg(t.line));
+        let history = (!phone).then(|| {
+            column_button(t, "history", history_tip, history_on).on_click(cx.listener(|this, _, _, cx| {
+                this.view_ctl.toggle_history();
+                cx.notify();
+            }))
+        });
+        let items = column_button(t, "items", tr!("viewControls.items"), self.view_ctl.items_shown())
+            .debug_selector(|| "switch-items".into())
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.view_ctl.toggle_items();
+                cx.notify();
+            }));
+        let (switches, history) = if narrow { (history, None) } else { (None, history) };
         div()
             .flex()
             .flex_col()
             .gap(px(if phone { S_1 } else { FLOAT_GAP }))
+            .children(switches.map(|h| group().child(items).child(h)))
             .child(group().child(snap).child(grid).child(views).child(reset))
             .children(line())
             .child(group().children(modes))
@@ -386,14 +429,7 @@ impl Shell {
                         column_button(t, "versions", tr!("viewControls.versions"), false)
                             .on_click(|_, _, cx| capture::versions(cx)),
                     )
-                    .when(!phone, |d| {
-                        d.child(column_button(t, "history", history_tip, history_on).on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.view_ctl.toggle_history();
-                                cx.notify();
-                            },
-                        )))
-                    }),
+                    .children(history),
             )
             .children(line())
             .child(

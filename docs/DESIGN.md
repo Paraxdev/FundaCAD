@@ -713,6 +713,8 @@ document. It holds only what differs from the default, and a field that does not
   saved place stays. A value box and the running tool's card draw above it.
 - The tool rail stands left with its labels, right without them, or on top as a bar of its own height
   (`tokens::RAIL_BAR`), which every panel starts below.
+- A stage with less than 360 between Items and History opens them one at a time, both closed at first and again as a
+  sketch begins or ends. What was open in a wide one is kept and comes back with it.
 - `layout::saved`: Reset layout puts the default back, Save layout keeps the present one under a name. Both, and the
   saved ones, are in the View menu and the command search.
 

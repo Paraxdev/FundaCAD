@@ -531,7 +531,9 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let compact = crate::ui::compact::begin(window, cx).on;
-        layout::begin(window, self.parts_shown(cx), cx);
+        let sketching = self.viewport.read(cx).sketch_rail().is_some();
+        self.view_ctl.fold(layout::narrow(window), sketching);
+        layout::begin(self.parts_shown(cx), cx);
         crate::inspector::expr::know(self.viewport.read(cx).doc());
         let t = cx.theme().clone();
         let t = &t;

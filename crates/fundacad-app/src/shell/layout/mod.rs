@@ -29,6 +29,8 @@ use crate::ui::tokens::RAIL_BAR;
 const KEY: &str = "shell.layout";
 /// What stays free between the panels at both sides, the tool rail and the view controls counted in.
 const MIDDLE: f32 = 640.;
+/// With less than this between them, Items and History open one at a time.
+const LEAST_VIEW: f32 = 360.;
 /// The lowest a floating panel gets.
 const LEAST_H: f32 = 160.;
 /// Further out than any screen reaches.
@@ -300,15 +302,26 @@ thread_local! {
     static LIVE: Cell<Option<Layout>> = const { Cell::new(None) };
     static SAVED: RefCell<Option<(u64, Layout)>> = const { RefCell::new(None) };
     static WINDOW_W: Cell<f32> = const { Cell::new(0.) };
+    static NARROW: Cell<bool> = const { Cell::new(false) };
     static SHOWN: Cell<Shown> = const { Cell::new(Shown::REST) };
     /// Something covers the whole stage, a plugin's page or Home.
     static COVERED: Cell<(bool, bool)> = const { Cell::new((false, false)) };
 }
 
-/// Before the panels of a frame draw.
-pub(super) fn begin(window: &Window, shown: Shown, cx: &App) {
+/// Whether the stage is too narrow for the Items and History cards at both its sides. Read before `begin`.
+pub(super) fn narrow(window: &Window) -> bool {
     let safe = crate::ui::compact::now().safe;
     WINDOW_W.set(window.viewport_size().width.as_f32() - safe.left - safe.right);
+    let cards = |side| now().at_side(side, |p| matches!(p, Part::Items | Part::History));
+    let sides = [Place::Left, Place::Right].map(|s| cards(s).into_iter().map(alone).fold(0., f32::max) + FLOAT_GAP);
+    let stage = WINDOW_W.get() - super::render_dock::reserved();
+    let free = stage - sides[0] - sides[1] - BARE_RAIL_ROOM - CONTROLS_ROOM;
+    NARROW.set(!crate::ui::compact::on() && free < LEAST_VIEW);
+    NARROW.get()
+}
+
+/// Before the panels of a frame draw.
+pub(super) fn begin(shown: Shown, cx: &App) {
     SHOWN.set(shown);
     COVERED.set((crate::plugins::sheet::host::is_open(cx), crate::home::is_shown(cx)));
 }
@@ -438,9 +451,9 @@ pub(crate) fn width(part: Part) -> f32 {
 }
 
 /// What the panels at `side` take with the gap after them. Items and History count while they are hidden too, so
-/// nothing in the view moves as they come and go.
+/// nothing in the view moves as they come and go, but not in a narrow stage, where they are closed most of the time.
 fn side(side: Place) -> f32 {
-    let counts = |p: Part| shown(p) || matches!(p, Part::Items | Part::History);
+    let counts = |p: Part| shown(p) || !NARROW.get() && matches!(p, Part::Items | Part::History);
     let widest = now().at_side(side, counts).into_iter().map(alone).fold(0., f32::max);
     if widest > 0. {
         widest + FLOAT_GAP

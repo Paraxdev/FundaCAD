@@ -155,3 +155,38 @@ fn a_wide_panel_gives_way_in_a_narrow_window_and_comes_back() {
     assert_eq!(card(cx), (460., 1600. - FLOAT_GAP - 470.));
     assert_eq!((super::left_clear(), super::right_clear()), (468. + 196., 372. + 182.));
 }
+
+#[test]
+fn a_narrow_window_opens_items_and_history_one_at_a_time_and_keeps_the_wide_choice() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    settle(cx);
+    let run = |cx: &mut VisualTestContext, id: &'static str| {
+        cx.update(|w, cx| crate::commands::run(id, w, cx));
+        settle(cx);
+    };
+    let shown = |cx: &mut VisualTestContext| ["docked-items", "docked-history"].map(|id| cx.debug_bounds(id).is_some());
+    let kept = || ["shell.items", "shell.history"].map(crate::settings::read::<bool>);
+    run(cx, "toggle-history");
+    assert_eq!((shown(cx), kept()), ([true, false], [None, Some(false)]));
+    cx.simulate_resize(size(px(1040.), px(760.)));
+    settle(cx);
+    assert_eq!(shown(cx), [false, false]);
+    run(cx, "toggle-history");
+    assert_eq!(shown(cx), [false, true]);
+    run(cx, "toggle-items");
+    assert_eq!(shown(cx), [true, false], "one at a time");
+    run(cx, "toggle-items");
+    assert_eq!(shown(cx), [false, false]);
+    run(cx, "toggle-items");
+    cx.simulate_resize(size(px(1600.), px(1100.)));
+    settle(cx);
+    assert_eq!((shown(cx), kept()), ([true, false], [None, Some(false)]), "as it was left");
+
+    // Side by side in one column they leave the view its room.
+    cx.update(|_, _| super::change(|l| l.dock(Part::History, super::Place::Left, 1)));
+    run(cx, "toggle-history");
+    cx.simulate_resize(size(px(1040.), px(760.)));
+    settle(cx);
+    assert_eq!(shown(cx), [true, true]);
+}
