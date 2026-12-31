@@ -469,6 +469,22 @@ async fn a_bare_save_after_the_user_undid_a_doc_open_leaves_the_opened_file_alon
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_refused_private_edit_does_not_keep_the_assistant_from_the_app_that_opens_next() {
+    let engine = RealEngine::start();
+    let mut host = Host::new(engine.socket().await);
+    host.tick().await;
+    engine.hide();
+    let mut mcp = Mcp::start(&engine.mcp_env("auto", true), &std::env::temp_dir());
+    let refused = mcp.call("feature_remove", json!({"id": "no-such-feature"}));
+    assert!(refused.is_error, "{}", refused.text);
+
+    engine.advertise();
+    tokio::time::sleep(fundacad_mcp::server::REPROBE).await;
+    let read = mcp.call("doc_get", json!({}));
+    assert!(read.text.contains("from-the-app"), "{}", read.text);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_edit_follows_the_app_to_the_engine_it_started_after_a_stall_but_not_to_another_document() {
     let dir = tempfile::Builder::new().prefix("live-restart-").tempdir().unwrap();
     let start = |session: &'static str| async {

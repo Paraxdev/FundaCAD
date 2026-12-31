@@ -3827,11 +3827,21 @@ impl FundaCad {
                 )));
             }
             let mutates = MUTATORS.contains(&name);
-            if mutates {
-                self.state.lock().await.private_edits = true;
-            }
+            let before = if mutates {
+                let mut st = self.state.lock().await;
+                Some((std::mem::replace(&mut st.private_edits, true), st.doc.clone()))
+            } else {
+                None
+            };
             let tcc = ToolCallContext::new(self, request, context);
             let out = self.router.call(tcc).await;
+            if let Some((edited, doc)) = before {
+                let mut st = self.state.lock().await;
+                // A refused call is no private work to keep the app's document waiting for.
+                if matches!(&out, Ok(CallToolResponse::Complete(r)) if is_error(r)) && st.doc == doc {
+                    st.private_edits = edited;
+                }
+            }
             if name == "doc_save" && matches!(&out, Ok(CallToolResponse::Complete(r)) if !is_error(r)) {
                 let mut st = self.state.lock().await;
                 if st.live.is_none() && std::mem::take(&mut st.private_edits) {
