@@ -150,8 +150,12 @@ pub fn split(ctx: &mut Ctx, f: &Split) -> FResult {
     let normal = v(plane.z).normalize_or_zero();
     let (origin, xdir) = (v(plane.origin) + normal * ctx.val_or(f.offset.as_ref(), 0.0)?, v(plane.x));
     let single = targets.len() == 1;
+    let mut missed: Vec<String> = Vec::new();
     for target in targets {
         let (tops, bottoms) = split_by_plane(ctx.bodies[target].shape(), origin, normal, xdir)?;
+        if tops.is_empty() || bottoms.is_empty() {
+            missed.push(ctx.bodies[target].id.clone());
+        }
         let kept: Vec<Shape> = match keep.as_str() {
             "top" => tops,
             "bottom" => bottoms,
@@ -190,6 +194,10 @@ pub fn split(ctx: &mut Ctx, f: &Split) -> FResult {
         } else {
             ctx.set_shape(target, res);
         }
+    }
+    if !missed.is_empty() {
+        let bodies = missed.join(", ");
+        ctx.advise(&f.id, "splitMissed", format!("the plane does not reach {bodies}, move the plane to split there"));
     }
     Ok(())
 }

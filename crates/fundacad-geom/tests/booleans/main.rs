@@ -10,5 +10,6 @@ mod patched_bore;
 mod separate_colours;
 mod small_change;
 mod split_offset;
+mod split_reach;
 mod tangent_union;
 mod unify_body;
