@@ -131,6 +131,7 @@ uses = ["files/export", "start/first-part"]
 file = "manual/docs/img/fasteners-list.png"
 document = "examples/templates/plate.funda"
 steps = ["toggle-history", "toggle-items", "fit", "fasteners", "wait:4500"]
+settings = { plugins = [] }
 crop = [820, 174, 406, 768]
 alt = "The Fasteners window with a preview of a socket screw above the list of sizes"
 uses = ["plugins/screws"]
@@ -285,6 +286,7 @@ uses = ["inspect/stress-results"]
 file = "manual/docs/img/texture-grip.png"
 document = "manual/tools/capture/documents/Grip.funda"
 steps = ["toggle-history", "toggle-items", "fit", "select:f0.0", "wait:300", "texture", "wait:4500"]
+settings = { plugins = [] }
 crop = [170, 205, 900, 630]
 alt = "A cylinder with a knurled side and the Texture card beside it"
 uses = ["plugins/texture"]
@@ -293,6 +295,7 @@ uses = ["plugins/texture"]
 file = "manual/docs/img/gear-card.png"
 document = "examples/templates/plate.funda"
 steps = ["toggle-history", "toggle-items", "fit", "select:b0", "delete", "wait:500", "gear", "wait:3500"]
+settings = { plugins = [] }
 crop = [160, 42, 1130, 845]
 alt = "A gear with its card and the Gear sizes window with the pitch and outside diameter"
 uses = ["plugins/gears"]

@@ -61,6 +61,6 @@ uses = ["model/hole"]
 
 Steps that send the pointer (`click:`, `drag:` and alike) are not allowed: they depend on where a button stands in that build. A crop leaves out the timing chips at the bottom, which change with every run.
 
-Plugin windows need the plugin packages in the folder that `FUNDACAD_PLUGIN_DIR` names.
+Plugins are off, as after a fresh install. A picture of a plugin needs `settings = { plugins = [] }`, and the plugin packages in the folder that `FUNDACAD_PLUGIN_DIR` names.
 
 `python tests/manual/test_capture.py` checks the entries, their documents and the pages that show them.
