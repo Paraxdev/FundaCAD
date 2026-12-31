@@ -753,7 +753,9 @@ fn primitive(
     let per_value = 0.5 * normal.dot(axis).signum() as f64;
     let offset = ["dx", "dy", "dz"][k];
     let shift = match placing {
-        None if f.get("operation").and_then(Value::as_str).unwrap_or("new") == "new" => {
+        None if f.get("operation").and_then(Value::as_str).unwrap_or("new") == "new"
+            && still_named(doc, owner, body) =>
+        {
             let features = doc.get("features").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
             let index = features.iter().position(|f| id(f) == Some(owner)).map_or(features.len(), |i| i + 1);
             let move_id = crate::tools::next_id(doc);
@@ -811,6 +813,14 @@ fn primitive(
     };
     let (rate, motion) = (rate * turn, Motion::Slide);
     Ok(Grip { feature: owner.into(), driver, start, rate, shift, mirror, press_pull: None, through: None, motion })
+}
+
+/// Whether `body` is what the step `owner` itself made. A face can sit on a copy or on a body its own was joined to,
+/// and a move right after `owner` cannot name that one.
+fn still_named(doc: &Doc, owner: &str, body: &str) -> bool {
+    let ids = doc.get("bodyIds").and_then(Value::as_object).into_iter().flatten();
+    let mut made = ids.filter(|(k, _)| fundacad_core::step_uses::maker(k) == Some(owner)).peekable();
+    made.peek().is_none() || made.any(|(_, b)| b.as_str() == Some(body))
 }
 
 /// A cone's side grows the radius of the end nearer the pick, at the rate that keeps the picked point under the cursor.

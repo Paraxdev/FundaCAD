@@ -26,6 +26,22 @@ fn boxed(features: Value) -> Doc {
 }
 
 #[test]
+fn a_box_joined_to_another_body_gets_no_move_of_that_body() {
+    let mut d = boxed(json!([
+        {"id": "a", "type": "box", "length": 10, "width": 6, "height": 2},
+        {"id": "b", "type": "box", "length": 4, "width": 6, "height": 20},
+        {"id": "u", "type": "boolean", "operation": "union", "targets": ["body1"], "tools": ["body2"]}
+    ]));
+    d.insert("bodyIds".into(), json!({"a:0": "body1", "b:0": "body2", "u:0": "body1"}));
+    let top = |d: &Doc, owner: &str, z: f32| grip(d, owner, B1, Vec3::Z, Vec3::new(0.0, 0.0, z)).unwrap();
+    let joined = top(&d, "b", 10.0);
+    assert_eq!((joined.shift.clone(), joined.rate), (None, 2.0));
+    joined.apply(&mut d, 24.0).unwrap();
+    assert_eq!(d["features"].as_array().unwrap().len(), 3);
+    assert!(top(&d, "a", 1.0).shift.is_some_and(|s| s.new.is_some()));
+}
+
+#[test]
 fn the_far_cap_grips_the_distance() {
     let d = doc(json!(12));
     let g = grip(&d, "ex1", B1, Vec3::Z, Vec3::new(1.0, 1.0, 12.0)).unwrap();
