@@ -168,11 +168,16 @@ pub fn start_waiting(doc: Doc) -> Result<Waiting, String> {
     Ok(Waiting { session, woken })
 }
 
+/// Names the folder the sessions' own go into, for a system that clears the temp folder under a running app.
+pub const SESSIONS_ENV: &str = "FUNDACAD_SESSIONS_DIR";
+
 /// Each session has its own folder: the one it replaces removes its folder as it drops.
 fn session_blob_dir() -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join("fundacad-app-blobs").join(format!("{}-{n}", std::process::id()))
+    let all =
+        std::env::var_os(SESSIONS_ENV).map_or_else(|| std::env::temp_dir().join("fundacad-app-blobs"), PathBuf::from);
+    all.join(format!("{}-{n}", std::process::id()))
 }
 
 /// A `portable` build is its own engine, any other finds `fundacad-engine` beside it. FUNDACAD_ENGINE_EXE beats both.

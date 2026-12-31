@@ -12,8 +12,9 @@ use gpui::*;
 use gpui_kit::component::input::{InputEvent, InputState};
 use serde_json::Value;
 
-use super::export_rows::{more_changed, number};
+use super::export_rows::{in_files, more_changed, number};
 use super::logic::{flat_sources, stamp_now, typed_number, with_ext, with_preset, written_summary};
+use super::zipped::Zipped;
 use super::{picker, prefs, Modal, Shell};
 use crate::files::dialog::may_replace;
 use crate::i18n::{self, tr};
@@ -223,7 +224,8 @@ impl Shell {
             shown_colors(settings.format, v.doc(), &scope, &start, &every)
         });
         let base = flat.as_ref().map_or(start.base.as_str(), FlatSource::label);
-        let name = export_file_name(base, settings.format.ext(), stamp_now());
+        let zips = cfg!(target_os = "android") && flat.is_none() && in_files(&scope);
+        let name = export_file_name(base, if zips { "zip" } else { settings.format.ext() }, stamp_now());
         let base_name = name.clone();
         let stored = prefs().export_dir.clone();
         let folder = self.bench.files.read(cx).save_folder();
@@ -234,9 +236,17 @@ impl Shell {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let Some(picked) = pick.await else { return };
-            let path = with_ext(&picked.to_string_lossy(), settings.format);
+            let zipped = match zips.then(|| Zipped::new(&picked)).transpose() {
+                Ok(zipped) => zipped,
+                Err(e) => {
+                    let _ = cx.update(|_, cx| overlay::toast(cx, Toast::error(tr!("export.failed", error = e))));
+                    return;
+                }
+            };
+            let to = zipped.as_ref().map_or_else(|| picked.clone(), Zipped::path);
+            let path = with_ext(&to.to_string_lossy(), settings.format);
             let folder = matches!(scope, BodyScope::Separate | BodyScope::SelectedSeparate);
-            if !folder && !may_replace(&picked, Path::new(&path), cx).await {
+            if !folder && zipped.is_none() && !may_replace(&picked, Path::new(&path), cx).await {
                 return;
             }
             let colors = colors.as_ref().map(|(palette, body_colors)| Colors { palette, body_colors });
@@ -254,18 +264,26 @@ impl Shell {
                     if task.is_set() {
                         return Err(Refused { message: "cancelled".into(), cancelled: true });
                     }
-                    client.export(fields)
+                    let result = client.export(fields)?;
+                    let written = written_paths(&result);
+                    let written = match zipped {
+                        Some(zipped) => {
+                            vec![zipped.pack(&written).map_err(|message| Refused { message, cancelled: false })?]
+                        }
+                        None => written,
+                    };
+                    Ok((result, written))
                 })
                 .await;
             let _ = this.update_in(cx, |s, w, cx| {
                 s.end_busy(token, w, cx);
                 match answer {
-                    Ok(result) => {
+                    Ok((result, written)) => {
                         let mut p = prefs();
                         p.export = settings.remembered(&before);
-                        p.export_dir = export_dir_of(&path).map(str::to_owned);
+                        p.export_dir = export_dir_of(&picked.to_string_lossy()).map(str::to_owned);
                         drop(p);
-                        overlay::toast(cx, Toast::info(written_summary(&written_paths(&result))));
+                        overlay::toast(cx, Toast::info(written_summary(&written)));
                         let warnings = export_warnings(&result);
                         if let Some((_, first)) = warnings.first() {
                             let n = warnings.len();

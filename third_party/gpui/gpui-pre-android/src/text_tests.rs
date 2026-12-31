@@ -1,6 +1,6 @@
-use gpui::PlatformInput;
+use gpui::{Modifiers, PlatformInput};
 
-use super::typed;
+use super::{Edit, edit, typed};
 
 fn downs(text: &str) -> Vec<(String, Option<String>, bool)> {
     typed(text)
@@ -20,6 +20,15 @@ fn text_without_a_field_becomes_keys() {
         [own("1", "1", false), own(".", ".", false), own("5", "5", false), own("enter", "\n", false)]
     );
     assert_eq!(downs("L "), [own("l", "L", true), own("space", " ", false)]);
+}
+
+#[test]
+fn an_arrow_of_the_on_screen_keyboard_arrives_as_that_key() {
+    let left = |modifiers| Some(Edit::Key { name: "left", modifiers });
+    assert_eq!(edit(4, String::new(), 21, 0), left(Modifiers::default()));
+    assert_eq!(edit(4, String::new(), 21, 1), left(Modifiers::shift()));
+    assert_eq!(edit(4, String::new(), 24, 0), None, "the volume is the system's");
+    assert_eq!(edit(3, String::new(), 1, 0), Some(Edit::Delete { before: 1, after: 0 }));
 }
 
 #[test]

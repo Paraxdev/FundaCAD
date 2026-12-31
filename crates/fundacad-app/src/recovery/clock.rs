@@ -38,7 +38,8 @@ pub struct Clock {
     pub seen: Option<u64>,
     pub last_edit: Option<Instant>,
     pub oldest_unwritten: Option<Instant>,
-    pub writing: bool,
+    /// The change count of the snapshot being written.
+    pub writing: Option<u64>,
     pub failures: u32,
     /// A crashed app's snapshot that was recovered, kept until this one writes its own or the work is saved.
     pub adopted: Option<String>,
@@ -46,7 +47,7 @@ pub struct Clock {
 
 impl Clock {
     pub fn next(&mut self, dirty: bool, changes: u64, now: Instant) -> Next {
-        if self.writing {
+        if self.writing.is_some() {
             return Next::Wait;
         }
         if !dirty {
@@ -68,7 +69,16 @@ impl Clock {
         if !due(now, last, oldest) {
             return Next::Wait;
         }
-        self.writing = true;
+        self.writing = Some(changes);
+        Next::Write(changes)
+    }
+
+    /// As `next`, for an app the system may end without a word from here on, so no edit rests first.
+    pub fn leaving(&mut self, dirty: bool, changes: u64, now: Instant) -> Next {
+        if !dirty || self.written == Some(changes) || self.writing == Some(changes) {
+            return self.next(dirty, changes, now);
+        }
+        self.writing = Some(changes);
         Next::Write(changes)
     }
 
@@ -81,7 +91,9 @@ impl Clock {
     }
 
     pub fn wrote(&mut self, changes: u64, ok: bool) -> Wrote {
-        self.writing = false;
+        if self.writing == Some(changes) {
+            self.writing = None;
+        }
         if ok {
             self.written = Some(changes);
             self.oldest_unwritten = None;

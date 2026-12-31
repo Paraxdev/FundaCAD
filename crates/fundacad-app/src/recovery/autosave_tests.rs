@@ -192,13 +192,15 @@ fn sweep_deletes_what_gone_apps_left_half_and_keeps_whole_or_running_slots() {
 mod app {
     use std::path::Path;
 
-    use gpui::{AppContext as _, SharedString, TestAppContext, VisualTestContext};
+    use gpui::{AppContext as _, AppLifecyclePhase, SharedString, TestAppContext, VisualTestContext};
+
     use serde_json::json;
 
     use super::super::{adopt, give_up, install_in, store, Current};
     use super::{doc, envelope, temp};
     use crate::files::Files;
     use crate::overlay::{asking, notice, press, test_window, toasts};
+    use crate::shell::test_app::open;
     use crate::viewport::Viewport;
 
     fn start(cx: &mut VisualTestContext, dir: &Path) {
@@ -330,12 +332,12 @@ mod app {
         assert_eq!(cx.update(|_, cx| toasts(cx)), ["Recovered unsaved work, use Save As to keep it"]);
         assert_eq!(cx.update(|_, cx| a.read(cx).clock.adopted.clone()).as_deref(), Some("63-1"));
         a.update(cx, |a, cx| {
-            a.clock.writing = true;
+            a.clock.writing = Some(3);
             a.wrote(3, Err("disk full".into()), cx);
         });
         assert!(names(&dir).iter().any(|n| n == "63-1.funda"), "a failed write keeps it");
         a.update(cx, |a, cx| {
-            a.clock.writing = true;
+            a.clock.writing = Some(4);
             a.wrote(4, Ok(()), cx);
         });
         assert!(names(&dir).iter().all(|n| !n.starts_with("63-1")), "{:?}", names(&dir));
@@ -405,6 +407,46 @@ mod app {
         assert_eq!((kept.get("rollback"), &kept["features"][2]["length"]), (None, &json!(21.5)));
         cx.update(|_, cx| give_up(cx));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The snapshot files after one edit and `phases`, None when no engine is built.
+    fn left_after(name: &str, phases: &[AppLifecyclePhase]) -> Option<usize> {
+        let dir = temp(name);
+        let mut app = TestAppContext::single();
+        let (files, v, cx) = open(&mut app, None)?;
+        cx.update(|window, cx| install_in(dir.clone(), &v, &files, window, cx));
+        cx.run_until_parked();
+        let edit = |d: &mut fundacad_client::Doc| {
+            d.insert("parameters".into(), json!({"width": 40.0}));
+            Ok(())
+        };
+        cx.update(|_, cx| v.update(cx, |v, cx| v.edit(edit, cx))).unwrap();
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| files.read(cx).dirty()));
+        for phase in phases {
+            cx.simulate_app_lifecycle(*phase);
+            if *phase != AppLifecyclePhase::Disconnected {
+                cx.run_until_parked();
+            }
+        }
+        let left = names(&dir).iter().filter(|n| !n.ends_with(".lock")).count();
+        cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+        cx.run_until_parked();
+        cx.simulate_app_lifecycle(AppLifecyclePhase::Background);
+        cx.run_until_parked();
+        assert_eq!(names(&dir).len(), 1, "nothing is unsaved, so only the lock stays");
+        cx.update(|_, cx| give_up(cx));
+        let _ = std::fs::remove_dir_all(&dir);
+        Some(left)
+    }
+
+    #[test]
+    fn an_app_that_leaves_the_screen_writes_a_snapshot_at_once() {
+        use AppLifecyclePhase::*;
+        let Some(left) = left_after("away", &[Inactive, Background]) else { return };
+        assert_eq!(left, 2);
+        assert_eq!(left_after("ended", &[Disconnected]), Some(2), "the process ends right after");
+        assert_eq!(left_after("back", &[Foreground, Active]), Some(0));
     }
 
     #[test]

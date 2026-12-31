@@ -11,7 +11,7 @@ use gpui::{
     ScrollDelta, ScrollEvent, point,
 };
 
-use crate::touch::Clicks;
+use crate::{touch::Clicks, touchpad::Gesture};
 
 /// Android's button bits, in the order they are pressed and released here.
 const BUTTONS: [(u32, MouseButton); 3] = [(1, MouseButton::Left), (2, MouseButton::Right), (4, MouseButton::Middle)];
@@ -25,9 +25,20 @@ pub(crate) enum TipMotion {
     Cancel,
 }
 
+/// What the fingers of a touchpad do that press no button.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) enum PadMotion {
+    Down,
+    Move,
+    Up,
+    Cancel,
+}
+
 #[derive(Default)]
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub(crate) struct Mouse {
+    pad: Option<Gesture>,
     held: u32,
     clicks: Clicks,
     count: usize,
@@ -91,6 +102,37 @@ impl Mouse {
             TipMotion::Move => self.held,
         };
         self.at(at, buttons, modifiers, now)
+    }
+
+    pub(crate) fn on_pad(&self) -> bool {
+        self.pad.is_some()
+    }
+
+    /// `fingers` are all that are down, none of which pressed a button.
+    pub(crate) fn pad(
+        &mut self,
+        motion: PadMotion,
+        fingers: &[Point<Pixels>],
+        modifiers: Modifiers,
+        now: Duration,
+    ) -> Vec<PlatformInput> {
+        match motion {
+            PadMotion::Down => {
+                let Some(at) = fingers.first() else { return Vec::new() };
+                self.pad = Some(Gesture::new(*at));
+                self.at(*at, 0, modifiers, now)
+            }
+            PadMotion::Move => self.pad.as_mut().map(|pad| pad.moved(fingers, modifiers)).unwrap_or_default(),
+            PadMotion::Up | PadMotion::Cancel => {
+                let Some(pad) = self.pad.take() else { return Vec::new() };
+                if matches!(motion, PadMotion::Up) && pad.tapped() {
+                    let mut click = self.at(pad.at(), 1, modifiers, now);
+                    click.extend(self.at(pad.at(), 0, modifiers, now));
+                    return click;
+                }
+                pad.end(modifiers)
+            }
+        }
     }
 
     pub(crate) fn wheel(&self, at: Point<Pixels>, x: f32, y: f32, modifiers: Modifiers) -> PlatformInput {

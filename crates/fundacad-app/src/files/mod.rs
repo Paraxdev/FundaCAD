@@ -21,6 +21,11 @@ mod kept_geometry;
 mod open_again_tests;
 pub(crate) mod open_notice;
 #[cfg(test)]
+#[path = "original_changes_tests.rs"]
+mod original_changes_tests;
+#[cfg_attr(not(any(test, target_os = "android")), allow(dead_code))]
+pub mod originals;
+#[cfg(test)]
 #[path = "save_target_tests.rs"]
 mod save_target_tests;
 pub use kept_geometry::{bring_back, take_in};
@@ -49,6 +54,7 @@ use gpui::*;
 use serde_json::{json, Value};
 
 use crate::files::dialog::{file_dialog, may_replace};
+use crate::files::originals::News;
 use crate::i18n::{t, tr, Label};
 use crate::overlay::{self, Choice, Toast};
 use crate::viewport::Viewport;
@@ -233,6 +239,8 @@ pub enum Close {
 pub struct Files {
     viewport: Entity<Viewport>,
     path: Option<PathBuf>,
+    /// What the original behind `path` had when this was read from it or last written to it.
+    base: Option<String>,
     /// The document as last read or written, None while what is shown is not a FundaCAD document.
     saved: Option<Doc>,
     dirty: bool,
@@ -267,6 +275,7 @@ impl Files {
         Self {
             viewport,
             path: None,
+            base: None,
             saved: None,
             dirty: false,
             closing: false,
@@ -364,6 +373,7 @@ impl Files {
     fn mark_saved(&mut self, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         self.viewport.update(cx, |v, _| v.faces_saved());
         self.saved = self.viewport.read(cx).doc_for_save().map(|d| d.into_owned());
+        self.base = path.as_deref().and_then(originals::base);
         self.path = path;
         self.checked = None;
         self.unpictured = None;
@@ -378,6 +388,11 @@ impl Files {
             Ok(()) => {
                 recent::note(cx, path);
                 self.mark_saved(Some(path.to_path_buf()), window, cx);
+                if originals::unsent(path) {
+                    self.saved = None;
+                    self.checked = None;
+                    self.refresh(window, cx);
+                }
                 self.unpictured = Some((path.to_path_buf(), crate::home::thumbs::stamp(path)));
                 self.say_missing(cx);
                 self.say_damage(path, cx);
@@ -538,7 +553,7 @@ impl Files {
         let carried = viewport.read_beside().map_or(&[][..], |r| &r.carried);
         let left_out = !binary && !carried.is_empty();
         let lost = bring_back(&doc, viewport.blob_dir(), carried, self.path.as_deref());
-        match write_as(&path, binary, &doc, viewport.blob_dir(), carried) {
+        match originals::save(&path, || write_as(&path, binary, &doc, viewport.blob_dir(), carried)) {
             Ok(()) => {
                 if !lost.is_empty() {
                     let line = tr!("files.savedWithoutGeometry", names = lost.join(", "));
@@ -550,12 +565,34 @@ impl Files {
                 self.left_out = left_out;
                 true
             }
-            Err(e) => {
+            Err(originals::Failed::Deliver(error)) => {
+                recent::note(cx, &path);
+                hear(News::NotWritten { name: drop::file_name(&path), error }, cx);
+                false
+            }
+            Err(originals::Failed::Write(e)) => {
                 overlay::toast(cx, Toast::error(tr!("files.saveFailed", path = path.display().to_string(), error = e)));
                 false
             }
         }
     }
+}
+
+/// Tells the person what became of an original and the copy the app works on.
+pub fn hear(news: News, cx: &mut App) {
+    let toast = match news {
+        News::NotWritten { name, error } => Toast::error(tr!("files.original.notWritten", name = name, error = error)),
+        News::Kept { name, path } => {
+            recent::note(cx, &path);
+            let copy = drop::file_name(&path);
+            Toast::warning(tr!("files.original.kept", name = name, copy = copy)).lasting(Duration::from_secs(60))
+        }
+        News::Unreadable { name, error } => {
+            Toast::warning(tr!("files.original.unreadable", name = name, error = error))
+        }
+        News::NotRead { name, error } => Toast::error(tr!("files.openFailed", name = name, error = error)),
+    };
+    overlay::toast(cx, toast);
 }
 
 fn imports(path: &Path) -> bool {
@@ -704,9 +741,16 @@ pub fn open_recent(files: Entity<Files>, path: PathBuf, window: &mut Window, cx:
     window.spawn(cx, async move |cx| open_guarded(&files, path, cx).await).detach();
 }
 
+/// Brings the app's copy at `path` up to its original, which may be in a cloud. The open document can still be
+/// changed meanwhile, so ask about unsaved changes after it.
+async fn refresh_copy(path: PathBuf, cx: &mut AsyncWindowContext) {
+    cx.background_executor().spawn(async move { originals::refresh(&path) }).await;
+}
+
 /// Opens `path` once unsaved changes may go. True when it is on screen.
 pub async fn open_guarded(files: &Entity<Files>, path: PathBuf, cx: &mut AsyncWindowContext) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    refresh_copy(path.clone(), cx).await;
     if !may_discard(files, tr!("document.discard.open", name = &name), cx).await {
         return false;
     }
@@ -742,6 +786,7 @@ async fn reach(files: &Entity<Files>, path: &Path, copy: bool, cx: &mut AsyncWin
         return !copy || may_discard(files, t("document.discard.openCopy"), cx).await;
     }
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    refresh_copy(path.to_path_buf(), cx).await;
     if !may_discard(files, tr!("document.discard.open", name = &name), cx).await {
         return false;
     }
@@ -850,6 +895,36 @@ async fn ask_leaving(files: &Entity<Files>, path: &Path, cx: &mut AsyncWindowCon
     }
 }
 
+/// What to do about a save over an original that changed since it was opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Over {
+    Write,
+    Elsewhere,
+    Stay,
+}
+
+async fn ask_over(files: &Entity<Files>, path: &Path, cx: &mut AsyncWindowContext) -> Over {
+    let Ok(base) = cx.update(|_, cx| files.read(cx).base.clone()) else { return Over::Stay };
+    let at = path.to_path_buf();
+    if !cx.background_executor().spawn(async move { originals::changed(&at, base.as_deref()) }).await {
+        return Over::Write;
+    }
+    let question = tr!("files.original.changed", name = drop::file_name(path));
+    let choices = vec![
+        Choice::primary(t("files.original.saveCopy")).icon("save"),
+        Choice::danger(t("files.original.replace")).icon("trash"),
+        Choice::plain(t("common.cancel")),
+    ];
+    let Ok(answer) = cx.update(|window, cx| overlay::confirm(window, cx, question, choices)) else {
+        return Over::Stay;
+    };
+    match answer.recv().await.ok().flatten() {
+        Some(0) => Over::Elsewhere,
+        Some(1) => Over::Write,
+        _ => Over::Stay,
+    }
+}
+
 /// Saves, through Save As when the document has no file of its own yet that a save writes. True once it is written.
 pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut AsyncWindowContext) -> bool {
     let opened = |cx: &mut AsyncWindowContext| {
@@ -875,7 +950,11 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
     let mut target = path.filter(|p| !force_ask && saves_in_place(Some(p)));
     let target = loop {
         let picked = match target.take() {
-            Some(own) => own,
+            Some(own) => match ask_over(files, &own, cx).await {
+                Over::Write => own,
+                Over::Elsewhere => continue,
+                Over::Stay => return false,
+            },
             None => match ask_target(files, binary, cx).await {
                 Some(picked) => picked,
                 None => return false,

@@ -5,9 +5,7 @@ use android_activity::AndroidApp;
 use android_activity::input::{KeyAction, KeyEvent, KeyMapChar, Keycode, MetaState};
 use gpui::{KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, PlatformInput};
 
-const KEYCODE_0: u32 = 7;
-const KEYCODE_A: u32 = 29;
-const KEYCODE_F1: u32 = 131;
+use crate::names;
 
 /// The system's back key or gesture.
 pub(crate) fn is_back(event: &KeyEvent<'_>) -> bool {
@@ -22,7 +20,8 @@ pub(crate) fn translate(app: &AndroidApp, event: &KeyEvent<'_>) -> Option<Platfo
         modifiers.alt = false;
         modifiers.control = false;
     }
-    let (key, key_char) = key_name(app, event, modifiers.shift)?;
+    let layout = |meta| layout_char(app, event, MetaState(meta));
+    let (key, key_char) = names::key(u32::from(event.key_code()), event.meta_state().0, layout)?;
     let keystroke = Keystroke {
         modifiers,
         key,
@@ -56,47 +55,5 @@ fn layout_char(app: &AndroidApp, event: &KeyEvent<'_>, meta: MetaState) -> Optio
     match map.get(event.key_code(), meta).ok()? {
         KeyMapChar::Unicode(c) if !c.is_control() => Some(c),
         _ => None,
-    }
-}
-
-fn key_name(app: &AndroidApp, event: &KeyEvent<'_>, shift: bool) -> Option<(String, Option<String>)> {
-    let named = |name: &str| Some((name.to_string(), None));
-    let typed = |name: &str, text: &str| Some((name.to_string(), Some(text.to_string())));
-    match event.key_code() {
-        Keycode::Enter | Keycode::NumpadEnter => typed("enter", "\n"),
-        Keycode::Tab => typed("tab", "\t"),
-        Keycode::Space => typed("space", " "),
-        Keycode::Del => named("backspace"),
-        Keycode::ForwardDel => named("delete"),
-        Keycode::Escape => named("escape"),
-        Keycode::DpadUp => named("up"),
-        Keycode::DpadDown => named("down"),
-        Keycode::DpadLeft => named("left"),
-        Keycode::DpadRight => named("right"),
-        Keycode::MoveHome => named("home"),
-        Keycode::MoveEnd => named("end"),
-        Keycode::PageUp => named("pageup"),
-        Keycode::PageDown => named("pagedown"),
-        Keycode::Insert => named("insert"),
-        other => {
-            let raw = u32::from(other);
-            if (KEYCODE_F1..KEYCODE_F1 + 12).contains(&raw) {
-                return named(&format!("f{}", raw - KEYCODE_F1 + 1));
-            }
-            if let Some(plain) = layout_char(app, event, MetaState(0)) {
-                let text = layout_char(app, event, event.meta_state()).unwrap_or(plain);
-                return Some((plain.to_lowercase().collect(), Some(text.to_string())));
-            }
-            if (KEYCODE_A..KEYCODE_A + 26).contains(&raw) {
-                let letter = char::from(b'a' + (raw - KEYCODE_A) as u8);
-                let text = if shift { letter.to_ascii_uppercase() } else { letter };
-                Some((letter.to_string(), Some(text.to_string())))
-            } else if (KEYCODE_0..KEYCODE_0 + 10).contains(&raw) {
-                let digit = char::from(b'0' + (raw - KEYCODE_0) as u8).to_string();
-                Some((digit.clone(), Some(digit)))
-            } else {
-                None
-            }
-        }
     }
 }

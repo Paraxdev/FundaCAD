@@ -20,6 +20,7 @@ pulls them in through `[patch.crates-io]`. The `examples` folder and its `[[exam
 | gpui-pre | src/debug_overlay.rs | its quads carry `CornerShape::Auto` |
 | gpui-pre | src/app.rs, src/platform.rs | `App::on_quit_request` and `App::cancel_quit`: the app is asked before macOS ends it and may answer later |
 | gpui-pre | src/app/test_context.rs, src/platform/test/platform.rs | `simulate_quit_request` and `quit_answer` test the same |
+| gpui-pre | src/app/test_context.rs | `simulate_app_lifecycle` tells the app that a phone shows or hides it |
 | gpui-pre-wgpu | Cargo.toml | the wgpu backends (Vulkan, GL, Metal) are enabled on Windows too |
 | gpui-pre-wgpu | src/gpui_wgpu.rs | `register_external_texture`, `shared_context` and `shared_context_generation`: the app draws on GPUI's device into textures GPUI composites |
 | gpui-pre-wgpu | src/wgpu_context.rs | each native context is published for `shared_context`; OpenGL 3.3 and GLES 3.0 adapters without storage buffers take the WebGL2 limits and the texture based instance data |
@@ -61,11 +62,17 @@ GPUI's window, input and life cycle on Android, written for FundaCAD and pulled 
 dependency. GPUI itself has no Android part. `callback_slot`, `clipboard`, `dispatcher`, `display`, `keys`, `platform`,
 `raw_window` and `window` are adapted from `gpui_platform_android` of [pgpui](https://github.com/tridtsatx/pgpui)
 (crate pgpui-platform-android 0.3.0-pled.2, commit d7d2171815432f78a69e7899ccc296265662659c), Apache-2.0, which is in
-`gpui-pre-android/LICENSE-APACHE`. Its touch, text, mouse and file parts and the Java half are FundaCAD's own, under the
-same license. Three others were looked at and not used: gpui-pre-mobile (its source is AGPL now), parallax-android (a
-large Java embedding of its own) and gpui-android (Android views behind GPUI's names, not GPUI).
+`gpui-pre-android/LICENSE-APACHE`. Its touch, touchpad, text, key name, mouse and file parts and the Java half are
+FundaCAD's own, under the same license. Three others were looked at and not used: gpui-pre-mobile (its source is AGPL
+now), parallax-android (a large Java embedding of its own) and gpui-android (Android views behind GPUI's names, not
+GPUI).
 
 - `java/dev/fundacad/gpui` holds the activity (a `NativeActivity`), the file picker and the provider that lends a file to
   another app. `packaging/fc2/android/build-apk.sh` compiles them with the app.
 - A finger is a mouse: a tap clicks, holding still is the right button, moving drags or scrolls, two fingers pan and
   pinch as a touchpad does.
+- A touchpad's two finger swipe and pinch come as fingers of a mouse without a button, `touchpad` makes scroll and pinch
+  events of them.
+- `names` holds the names of Android's key codes, for a keyboard with keys and for the arrows of the one on the screen.
+- The input method starts over when another field gets the focus, or it would type its unfinished text there again.
+- `files` keeps a document that came from the system's picker tied to its original through the app's `Keeper`.

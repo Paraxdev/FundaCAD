@@ -20,8 +20,8 @@ use android_activity::{
 use anyhow::{Context as _, Result};
 use futures::channel::oneshot;
 use gpui::{
-    Bounds, Capslock, DevicePixels, DispatchEventResult, Edges, FrameRequestSource, GpuSpecs, Modifiers, Pixels,
-    PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton,
+    Bounds, Capslock, DevicePixels, DispatchEventResult, Edges, FocusId, FrameRequestSource, GpuSpecs, Modifiers,
+    Pixels, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton,
     PromptLevel, RequestFrameOptions, Scene, Size, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
     WindowInsets, WindowVisibility, point, px,
 };
@@ -31,9 +31,9 @@ use raw_window_handle as rwh;
 use crate::{
     callback_slot::CallbackSlot,
     display, java,
-    keyboard::Keyboard,
+    keyboard::{Composing, Keyboard},
     keys,
-    mouse::{Mouse, TipMotion},
+    mouse::{Mouse, PadMotion, TipMotion},
     platform::{EDGES, FONT, appearance_of},
     raw_window::RawWindow,
     text::{self, Edit},
@@ -63,6 +63,7 @@ pub(crate) struct WindowShared {
     started: Instant,
     input_handler: CallbackSlot<PlatformInputHandler>,
     keyboard: RefCell<Keyboard>,
+    composing: RefCell<Composing<FocusId>>,
     frame_wanted: Cell<bool>,
     force_next_frame: Cell<bool>,
     request_frame: CallbackSlot<Box<dyn FnMut(RequestFrameOptions)>>,
@@ -113,6 +114,7 @@ impl WindowShared {
             mouse: RefCell::default(),
             started: Instant::now(),
             keyboard: RefCell::default(),
+            composing: RefCell::default(),
             input_handler: CallbackSlot::default(),
             frame_wanted: Cell::new(true),
             force_next_frame: Cell::new(false),
@@ -243,6 +245,28 @@ impl WindowShared {
     fn handle_mouse(&self, event: &MotionEvent<'_>, modifiers: Modifiers) {
         let Some(pointer) = event.pointers().next() else { return };
         let at = self.place(pointer.x(), pointer.y());
+        let buttons = event.button_state().0;
+        let on_pad = self.mouse.borrow().on_pad();
+        let pad = match event.action() {
+            MotionAction::Down if buttons == 0 && pointer.tool_type() == ToolType::Finger => Some(PadMotion::Down),
+            MotionAction::Move | MotionAction::PointerDown | MotionAction::PointerUp if on_pad => Some(PadMotion::Move),
+            MotionAction::Up if on_pad => Some(PadMotion::Up),
+            _ if on_pad => Some(PadMotion::Cancel),
+            _ => None,
+        };
+        if let Some(motion) = pad {
+            if matches!(motion, PadMotion::Down) {
+                self.pointer.set(at);
+            }
+            let fingers: Vec<_> = event.pointers().map(|p| self.place(p.x(), p.y())).collect();
+            let events = self.mouse.borrow_mut().pad(motion, &fingers, modifiers, self.now());
+            for event in events {
+                self.dispatch(event);
+            }
+            if !matches!(motion, PadMotion::Cancel) || event.action() == MotionAction::Cancel {
+                return;
+            }
+        }
         self.pointer.set(at);
         let events = {
             let mut mouse = self.mouse.borrow_mut();
@@ -255,7 +279,6 @@ impl WindowShared {
                 MotionAction::HoverExit if event.button_state().0 != 0 => return,
                 MotionAction::HoverExit => vec![mouse.left(modifiers)],
                 MotionAction::Up | MotionAction::Cancel => mouse.at(at, 0, modifiers, self.now()),
-                // Some touchpads report a tap as a press with no button.
                 MotionAction::Down => mouse.at(at, event.button_state().0.max(1), modifiers, self.now()),
                 _ => mouse.at(at, event.button_state().0, modifiers, self.now()),
             }
@@ -328,7 +351,7 @@ impl WindowShared {
     }
 
     fn press_key(&self, name: &str) {
-        for event in text::key(name, None, false) {
+        for event in text::key(name, None, Modifiers::default()) {
             self.dispatch(event);
         }
     }
@@ -358,12 +381,21 @@ impl WindowShared {
                 (0..before).for_each(|_| self.press_key("backspace"));
                 (0..after).for_each(|_| self.press_key("delete"));
             }
+            Edit::Key { name, modifiers } => {
+                for event in text::key(name, None, modifiers) {
+                    self.dispatch(event);
+                }
+            }
         }
         self.want_frame();
     }
 
     pub(crate) fn sync_keyboard(&self) {
-        let field = self.input_handler.with(|_| ()).is_some() && !gpui::virtual_keyboard_held();
+        let handler = self.input_handler.with(|handler| handler.focus_id()).filter(|_| !gpui::virtual_keyboard_held());
+        if self.composing.borrow_mut().moves_to(handler.flatten()) {
+            java::restart_keyboard(&self.app);
+        }
+        let field = handler.is_some();
         if let Some(shown) = self.keyboard.borrow_mut().sync(field, self.covered.get() != 0) {
             java::show_keyboard(&self.app, shown);
         }
@@ -415,7 +447,7 @@ impl WindowShared {
             return true;
         }
         let mut taken = false;
-        for event in text::key("escape", None, false) {
+        for event in text::key("escape", None, Modifiers::default()) {
             taken |= self.dispatch(event).is_some_and(|result| !result.propagate);
         }
         taken

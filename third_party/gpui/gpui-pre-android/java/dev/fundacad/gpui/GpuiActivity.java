@@ -37,7 +37,7 @@ public class GpuiActivity extends NativeActivity {
     /** As `Rotation` in java.rs. */
     private static final int AUTOMATIC = 0, LANDSCAPE = 1, PORTRAIT = 2;
     private static final String ROTATION = "rotation";
-    private static final int COMMIT = 0, COMPOSE = 1, SETTLE = 2, DELETE = 3;
+    private static final int COMMIT = 0, COMPOSE = 1, SETTLE = 2, DELETE = 3, KEY = 4;
 
     static native void onText(int kind, String text, int before, int after);
 
@@ -48,6 +48,11 @@ public class GpuiActivity extends NativeActivity {
     static native void onFont(float scale);
 
     static native void onFiles(int request, String paths);
+
+    /** Returns the path of the app's copy, null when the document cannot be read. */
+    static native String onPicked(String folder, String uri);
+
+    static native void onWritten(String path);
 
     private Keyboard keyboard;
     private Documents documents;
@@ -221,6 +226,10 @@ public class GpuiActivity extends NativeActivity {
         runOnUiThread(() -> manager().hideSoftInputFromWindow(keyboard.getWindowToken(), 0));
     }
 
+    public void restartKeyboard() {
+        runOnUiThread(() -> manager().restartInput(keyboard));
+    }
+
     private InputMethodManager manager() {
         return (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
     }
@@ -252,6 +261,30 @@ public class GpuiActivity extends NativeActivity {
 
     public void createFile(int request, String name) {
         runOnUiThread(() -> documents.create(request, name));
+    }
+
+    public String copyDocument(String uri, String path, boolean back) {
+        return documents.copy(Uri.parse(uri), new File(path), back);
+    }
+
+    public String documentName(String uri) {
+        return documents.name(Uri.parse(uri));
+    }
+
+    public void watchFolder(String path) {
+        documents.watch(new File(path));
+    }
+
+    public void releaseDocument(String uri) {
+        documents.release(Uri.parse(uri));
+    }
+
+    public String oldLinks() {
+        return documents.oldLinks();
+    }
+
+    public void forgetOldLinks() {
+        documents.forgetOldLinks();
     }
 
     public void shareFile(String path) {
@@ -345,6 +378,18 @@ public class GpuiActivity extends NativeActivity {
                     return true;
                 case KeyEvent.KEYCODE_ENTER:
                     onText(COMMIT, "\n", 0, 0);
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_UP:
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                case KeyEvent.KEYCODE_MOVE_HOME:
+                case KeyEvent.KEYCODE_MOVE_END:
+                case KeyEvent.KEYCODE_PAGE_UP:
+                case KeyEvent.KEYCODE_PAGE_DOWN:
+                case KeyEvent.KEYCODE_TAB:
+                case KeyEvent.KEYCODE_ESCAPE:
+                    onText(KEY, null, event.getKeyCode(), event.getMetaState());
                     return true;
                 default:
                     int typed = event.getUnicodeChar();

@@ -60,13 +60,9 @@ extern "system" fn Java_dev_fundacad_gpui_GpuiActivity_onText<'a>(
     after: jint,
 ) {
     let text = string(&mut env, text).unwrap_or_default();
-    let count = |n: jint| n.clamp(0, 1000) as usize;
-    tell(News::Text(match kind {
-        0 => Edit::Commit(text),
-        1 => Edit::Compose(text),
-        2 => Edit::Settle,
-        _ => Edit::Delete { before: count(before), after: count(after) },
-    }));
+    if let Some(edit) = crate::text::edit(kind, text, before, after) {
+        tell(News::Text(edit));
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -110,6 +106,35 @@ extern "system" fn Java_dev_fundacad_gpui_GpuiActivity_onFiles<'a>(
     tell(News::Files(request, paths.lines().map(PathBuf::from).collect()));
 }
 
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_fundacad_gpui_GpuiActivity_onPicked<'a>(
+    mut env: EnvUnowned<'a>,
+    _class: JClass<'a>,
+    folder: JString<'a>,
+    uri: JString<'a>,
+) -> JString<'a> {
+    let (folder, uri) = (string(&mut env, folder), string(&mut env, uri));
+    let path = folder.zip(uri).and_then(|(folder, uri)| crate::files::keeper()?.take(&folder, &uri));
+    env.with_env(|env| -> Result<_, Error> {
+        match path {
+            Some(path) => env.new_string(path.to_string_lossy()),
+            None => Ok(JString::null()),
+        }
+    })
+    .resolve::<LogErrorAndDefault>()
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_fundacad_gpui_GpuiActivity_onWritten<'a>(
+    mut env: EnvUnowned<'a>,
+    _class: JClass<'a>,
+    path: JString<'a>,
+) {
+    if let Some((path, keeper)) = string(&mut env, path).zip(crate::files::keeper()) {
+        keeper.written(PathBuf::from(path).as_path());
+    }
+}
+
 /// Runs `body` with the activity. A failure is logged as `what`, a Java exception with it.
 pub(crate) fn with_activity<T>(
     app: &AndroidApp,
@@ -137,7 +162,15 @@ pub(crate) fn call_with_text(app: &AndroidApp, method: &'static jni::strings::JN
 }
 
 pub(crate) fn show_keyboard(app: &AndroidApp, shown: bool) {
-    let method = if shown { jni_str!("showKeyboard") } else { jni_str!("hideKeyboard") };
+    ask_keyboard(app, if shown { jni_str!("showKeyboard") } else { jni_str!("hideKeyboard") });
+}
+
+/// Drops what the input method is composing.
+pub(crate) fn restart_keyboard(app: &AndroidApp) {
+    ask_keyboard(app, jni_str!("restartKeyboard"));
+}
+
+fn ask_keyboard(app: &AndroidApp, method: &'static jni::strings::JNIStr) {
     with_activity(app, "asking for the keyboard", |env, activity| {
         env.call_method(activity, method, jni_sig!(() -> void), &[])?;
         Ok(())

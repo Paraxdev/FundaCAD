@@ -18,6 +18,21 @@ pub(crate) struct Keyboard {
     late: Option<i32>,
 }
 
+/// The field the input method composes for. It keeps its unfinished text until it is told that another one has the focus.
+#[derive(Default)]
+pub(crate) struct Composing<F> {
+    field: Option<F>,
+}
+
+impl<F: PartialEq> Composing<F> {
+    /// Whether the input method has to start over.
+    pub(crate) fn moves_to(&mut self, field: Option<F>) -> bool {
+        let moved = field.is_some() && field != self.field;
+        self.field = field;
+        moved
+    }
+}
+
 impl Keyboard {
     pub(crate) fn ask(&mut self) {
         (self.asked, self.again, self.quiet) = (true, true, false);
