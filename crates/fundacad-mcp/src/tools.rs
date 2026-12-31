@@ -295,7 +295,7 @@ fn interference_fields() -> JsonObject {
                                           than this many mm (default 1). 0 reports overlaps only"},
             "sweep": {"type": "object",
                       "description": "check at each value of a parameter: {param, from, to, \
-                                      steps} (steps counts the values, ends included) or \
+                                      steps} (steps counts both ends) or \
                                       {param, values:[...]}. refine:true halves on to the \
                                       first contact"}
         }),
