@@ -726,10 +726,12 @@ pub fn do_boolean(ctx: &mut Ctx, f: &BooleanFeature) -> FResult {
     let eps = noop_eps(before);
     let small = || {
         let body = ctx.bodies[target].shape();
-        tools.iter().any(|&t| {
-            let piece = kernel::serial_bool(body, &[ctx.bodies[t].shape()], BoolKind::Common);
-            confirmed_by(before - after, piece, tool_vol.min(before))
-        })
+        let pieces = tools
+            .iter()
+            .map(|&t| kernel::serial_bool(body, &[ctx.bodies[t].shape()], BoolKind::Common))
+            .filter(|p| p.as_ref().is_ok_and(|p| kernel::count(p, Kind::Solid) > 0));
+        let taken = pieces.reduce(|all, p| kernel::serial_bool(&all?, &[&p?], BoolKind::Fuse));
+        taken.is_some_and(|p| confirmed_by(before - after, p, tool_vol.min(before)))
     };
     if kind == BoolKind::Cut && after >= before - noop_eps(tool_vol.min(before)) && !small() {
         return Err(Fail::msg(format!("{label} removed nothing, no tool body overlaps the one being kept.")));

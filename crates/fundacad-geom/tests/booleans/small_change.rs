@@ -59,6 +59,24 @@ fn a_large_body_that_clips_a_corner_is_subtracted() {
     refused(&subtract(10.0), "removed nothing");
 }
 
+/// What the tools take counts together, no single one takes all of it.
+#[test]
+fn large_bodies_that_clip_a_corner_each_are_subtracted_at_once() {
+    let block = |id: &str, x: i32, y: i32| {
+        [
+            json!({"id": format!("{id}s"), "type": "sketch",
+                   "plane": {"origin": [0, 0, 1], "normal": [0, 0, 1], "xdir": [1, 0, 0]},
+                   "entities": [{"type": "rectangle", "width": 1000, "height": 500, "x": x, "y": y, "angle": 0}]}),
+            json!({"id": id, "type": "extrude", "sketch": format!("{id}s"), "distance": 20, "operation": "new"}),
+        ]
+    };
+    let mut tail = [block("a", 990, 490), block("b", -990, 490), block("c", 990, -490)].concat();
+    tail.push(json!({"id": "sub", "type": "boolean", "operation": "subtract", "target": "body1",
+                     "tools": ["body2", "body3", "body4"]}));
+    let got = changed(&plate_then(json!(tail)));
+    assert!((got + 2700.0).abs() < 1.0, "{got}");
+}
+
 #[test]
 fn a_large_tool_that_adds_a_thin_strip_is_joined() {
     let join = |x: f64| {
