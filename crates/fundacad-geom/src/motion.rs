@@ -248,14 +248,15 @@ impl Search<'_> {
         })
     }
 
-    /// Walks one side on until it ends or `late`.
-    fn walk(&mut self, side: &mut Side, way: f64, bound: f64, late: &dyn Fn(usize) -> bool) -> Result<(), JobResult> {
+    /// Walks one side on from where the motion starts until it ends or `late`.
+    fn walk(&mut self, side: &mut Side, way: f64, from: f64, late: &dyn Fn(usize) -> bool) -> Result<(), JobResult> {
+        let bound = from + way * if self.turns { TURN } else { self.size * 2.0 };
         let mut slow = 1.0;
         let mut here: Option<Vec<BuiltBody>> = None;
         while !side.done && !late(self.checks) {
             if let Some(past) = side.past {
                 if (past - side.at).abs() <= FINE {
-                    side.at = rounded(side.at, way);
+                    side.at = if way > 0.0 { rounded(side.at, way).max(from) } else { rounded(side.at, way).min(from) };
                     side.done = true;
                     break;
                 }
@@ -413,7 +414,7 @@ fn range(req: &Map<String, Value>, watch: &dyn Watch) -> Result<Map<String, Valu
     }
     let (mut low, mut high) = (Side::read(&before["low"], value), Side::read(&before["high"], value));
     let budget = req.get("budget").and_then(Value::as_f64).map(|ms| Duration::from_secs_f64(ms.max(0.0) / 1000.0));
-    let (reach, turns) = (if field == "angle" { TURN } else { s.size * 2.0 }, field == "angle");
+    let turns = s.turns;
     // At least one look a call, or a slow document would never get anywhere.
     let due = |part: u32| {
         let by = budget.map(|b| b * part / 2);
@@ -430,13 +431,13 @@ fn range(req: &Map<String, Value>, watch: &dyn Watch) -> Result<Map<String, Valu
             }
         }
     }
-    s.walk(&mut high, 1.0, value + reach, &due(1))?;
+    s.walk(&mut high, 1.0, value, &due(1))?;
     if turns && high.end == "free" && high.done {
         (low.end, low.done) = ("free", true);
-        low.at = value - reach;
+        low.at = value - TURN;
     }
     let looked = std::mem::take(&mut s.checks);
-    s.walk(&mut low, -1.0, value - reach, &due(2))?;
+    s.walk(&mut low, -1.0, value, &due(2))?;
     let mut out = Map::new();
     out.insert("done".into(), json!(low.done && high.done));
     out.insert("value".into(), json!(value));

@@ -72,6 +72,12 @@ fn a_slide_ends_at_the_first_part_each_way_and_not_at_the_rail_it_rests_on() {
     let r = ask(&slide(), "offset", json!({"value": 90}));
     side(&r, "high", "contact", 90.0);
     side(&r, "low", "contact", -40.0);
+
+    // Rested on a thousandth, the stop is no hundredth behind the start.
+    let mut f = slide();
+    f[5]["dx"] = json!(100.255);
+    let r = ask(&f, "offset", json!({"value": 90.005}));
+    assert_eq!((&r["high"]["at"], &r["high"]["end"]), (&json!(90.005), &json!("contact")), "{r}");
 }
 
 /// An arm about a pin modelled into it, and a post its long side meets at 81.83 degrees.
