@@ -59,7 +59,7 @@ Interface size, 80 to 200 percent, is under Appearance, also with Ctrl+Plus, Ctr
 2. Ctrl+K opens the command palette, which runs any command by its name.
 3. ? lists every key, and any of them [can be changed](shortcuts.md#change-a-key).
 4. Esc ends a tool, and Shift+F10 opens the menu of a row.
-5. On a Mac, use Cmd for Ctrl.
+5. On a Mac, use Cmd for Ctrl. File, Edit, View, Tools and Help are in the menu bar of the system too, not tried with VoiceOver yet.
 
 These pages show the keys for each part of the work:
 

@@ -774,6 +774,7 @@ impl Render for Shell {
         };
 
         let actions = self.action_row(t, pad.is_some(), cx);
+        mac_menu::soon(cx);
 
         // Actions go only to the window root while nothing has focus, so the shell takes it.
         if window.focused(cx).is_none() || render_dock::focus_lost(&self.viewport, window, cx) {
@@ -801,6 +802,8 @@ impl Render for Shell {
             .track_focus(&self.focus)
             .key_context(crate::commands::key_context(cx))
             .on_action(crate::commands::on_run)
+            .on_action(mac_menu::on_pick)
+            .on_action(mac_menu::on_pick_row)
             .on_action(|_: &mac_menu::Minimize, window, _| window.minimize_window())
             .on_action(|_: &mac_menu::Zoom, window, _| window.zoom_window())
             .on_action(move |_: &OpenParameters, _, cx| params.update(cx, |p, cx| p.toggle(cx)))

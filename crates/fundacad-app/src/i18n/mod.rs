@@ -434,9 +434,7 @@ pub fn choose(cx: &mut App, setting: &str) -> Option<DropInStatus> {
 /// What keeps words of its own takes them again, and every window redraws.
 fn changed(cx: &mut App) {
     crate::plugins::language_changed(cx);
-    if cfg!(target_os = "macos") {
-        crate::shell::mac_menu::relabel(cx);
-    }
+    crate::shell::mac_menu::soon(cx);
     cx.refresh_windows();
 }
 

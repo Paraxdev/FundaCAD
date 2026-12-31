@@ -39,7 +39,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 pub use confirm::Choice;
-pub use menu::{MenuItem, MenuRow};
+pub use menu::{MenuItem, MenuRow, Run as RowRun};
 pub use menubar::{menubar, menus_in_one};
 pub use notice::{notice_slot, say_whole};
 pub use toast::{NoticeTime, Toast, ToastAction, NOTICE_TIME_KEY};

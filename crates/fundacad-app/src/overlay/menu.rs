@@ -49,17 +49,16 @@ impl MenuItem {
     }
 
     pub fn call(label: impl Into<SharedString>, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        let run = Run::Call(Rc::new(run));
-        Self {
-            label: label.into(),
-            hint: None,
-            disabled: false,
-            checked: None,
-            icon: None,
-            swatch: None,
-            danger: false,
-            run,
-        }
+        Self::plain(label.into(), None, Run::Call(Rc::new(run)))
+    }
+
+    /// A row for a tool under the name and key the rail shows it with.
+    pub fn tool(id: SharedString, label: SharedString, hint: Option<SharedString>) -> Self {
+        Self::plain(label, hint, Run::Command(id))
+    }
+
+    fn plain(label: SharedString, hint: Option<SharedString>, run: Run) -> Self {
+        Self { label, hint, disabled: false, checked: None, icon: None, swatch: None, danger: false, run }
     }
 
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
