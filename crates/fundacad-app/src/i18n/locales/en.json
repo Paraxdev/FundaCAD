@@ -536,7 +536,7 @@
   "field.optionTip.web": "Runs a wall from the line down to the part",
   "field.optionTip.rightHand": "Tightens clockwise, as most screws do",
   "field.optionTip.leftHand": "Tightens counterclockwise",
-  "field.optionTip.keepBoth": "Gives two bodies",
+  "field.optionTip.keepBoth": "Keeps every piece",
   "field.optionTip.keepTop": "Keeps the side the plane faces",
   "field.optionTip.keepBottom": "Keeps the side behind the plane",
   "field.optionTip.evenly": "Fits all copies into the length of the path",

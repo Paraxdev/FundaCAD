@@ -536,7 +536,7 @@
   "field.optionTip.web": "Zieht eine Wand von der Linie hinab bis zum Teil",
   "field.optionTip.rightHand": "Zieht im Uhrzeigersinn an, wie die meisten Schrauben",
   "field.optionTip.leftHand": "Zieht gegen den Uhrzeigersinn an",
-  "field.optionTip.keepBoth": "Ergibt zwei Körper",
+  "field.optionTip.keepBoth": "Behält alle Teile",
   "field.optionTip.keepTop": "Behält die Seite, zu der die Ebene zeigt",
   "field.optionTip.keepBottom": "Behält die Seite hinter der Ebene",
   "field.optionTip.evenly": "Verteilt alle Kopien auf die Länge des Pfads",

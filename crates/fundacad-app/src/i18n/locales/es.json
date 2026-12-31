@@ -536,7 +536,7 @@
   "field.optionTip.web": "Lleva una pared desde la línea hasta la pieza",
   "field.optionTip.rightHand": "Aprieta en sentido horario, como casi todos los tornillos",
   "field.optionTip.leftHand": "Aprieta en sentido antihorario",
-  "field.optionTip.keepBoth": "Da dos cuerpos",
+  "field.optionTip.keepBoth": "Conserva todas las piezas",
   "field.optionTip.keepTop": "Conserva el lado hacia el que mira el plano",
   "field.optionTip.keepBottom": "Conserva el lado de detrás del plano",
   "field.optionTip.evenly": "Reparte todas las copias en la longitud del trayecto",

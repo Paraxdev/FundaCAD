@@ -536,7 +536,7 @@
   "field.optionTip.web": "Fait descendre une paroi de la ligne jusqu'à la pièce",
   "field.optionTip.rightHand": "Se serre dans le sens horaire, comme la plupart des vis",
   "field.optionTip.leftHand": "Se serre dans le sens antihoraire",
-  "field.optionTip.keepBoth": "Donne deux corps",
+  "field.optionTip.keepBoth": "Garde tous les morceaux",
   "field.optionTip.keepTop": "Garde le côté vers lequel le plan est orienté",
   "field.optionTip.keepBottom": "Garde le côté derrière le plan",
   "field.optionTip.evenly": "Répartit toutes les copies sur la longueur du chemin",

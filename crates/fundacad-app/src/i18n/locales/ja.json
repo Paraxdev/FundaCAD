@@ -536,7 +536,7 @@
   "field.optionTip.web": "線から部品まで壁を下ろします",
   "field.optionTip.rightHand": "ほとんどのねじと同じく、時計回りで締まります",
   "field.optionTip.leftHand": "反時計回りで締まります",
-  "field.optionTip.keepBoth": "2つのボディになります",
+  "field.optionTip.keepBoth": "すべての部分を残します",
   "field.optionTip.keepTop": "平面が向いている側を残します",
   "field.optionTip.keepBottom": "平面の裏側を残します",
   "field.optionTip.evenly": "すべてのコピーをパスの長さに収めます",

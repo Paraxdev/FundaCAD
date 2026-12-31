@@ -536,7 +536,7 @@
   "field.optionTip.web": "从线向下延伸壁直到零件",
   "field.optionTip.rightHand": "顺时针拧紧，与大多数螺丝相同",
   "field.optionTip.leftHand": "逆时针拧紧",
-  "field.optionTip.keepBoth": "得到两个实体",
+  "field.optionTip.keepBoth": "保留所有部分",
   "field.optionTip.keepTop": "保留平面朝向的一侧",
   "field.optionTip.keepBottom": "保留平面背后的一侧",
   "field.optionTip.evenly": "将所有副本均匀分布在路径长度内",
