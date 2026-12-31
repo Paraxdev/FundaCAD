@@ -58,7 +58,7 @@ nav = [
     "plugins/spacemouse.md",
   ] },
   { "AI assistants" = ["ai/connect.md", "ai/sharing.md", "ai/without-sight.md"] },
-  { "Reference" = ["reference/shortcuts.md", "reference/console.md", "reference/preferences.md", "reference/accessibility.md", "reference/glossary.md"] },
+  { "Reference" = ["reference/shortcuts.md", "reference/console.md", "reference/preferences.md", "reference/language.md", "reference/accessibility.md", "reference/glossary.md"] },
 ]
 
 [project.theme]
