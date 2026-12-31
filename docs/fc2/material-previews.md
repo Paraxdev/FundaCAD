@@ -1,6 +1,6 @@
 # Material previews: rig, format and cache
 
-The Render dock Material library shows each material on the FundaCAD object, a turned ball with flats, grooves and a dish, rendered by `fundacad-tracer` in one fixed studio
+The Render dock Material library shows each material on the FundaCAD object, a turned ball with flats, slots, rings and a dish, rendered by `fundacad-tracer` in one fixed studio
 scene, so finishes compare across documents and sessions. The scene never follows the theme, the viewport background
 or the document's environment.
 

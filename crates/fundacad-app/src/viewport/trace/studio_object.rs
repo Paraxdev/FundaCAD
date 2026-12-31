@@ -1,5 +1,6 @@
-//! The shape every material and environment preview shows: a turned ball with a smooth cap, a band of flat faces,
-//! grooves, a dish with a pearl and a foot. Drawn in FundaCAD, `assets/preview/object.funda`, and turned into
+//! The shape every material and environment preview shows: a turned ball cut in two by slots, a band of flat faces
+//! between them, a wide dish with a pearl, a flat with rings and a foot. Drawn in FundaCAD,
+//! `assets/preview/object.funda`, and turned into
 //! `object.mesh` by `tools/preview-object/build.py`.
 
 use fundacad_tracer::Mesh;
