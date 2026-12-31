@@ -104,12 +104,12 @@ pub fn solve(
     let Some(pass) = pass else {
         return (entities.to_vec(), Solved { entities: resolved, ..Default::default() });
     };
+    let solved: HashMap<&str, &Entity> = pass.entities.iter().map(|s| (s.id(), s)).collect();
     let out = entities
         .iter()
         .map(|e| {
             let Ok(doc) = serde_json::from_value::<SketchEntity>(e.clone()) else { return e.clone() };
-            let id = doc.id().unwrap_or_default().to_string();
-            let Some(s) = pass.entities.iter().find(|s| s.id() == id) else { return e.clone() };
+            let Some(s) = doc.id().and_then(|id| solved.get(id)) else { return e.clone() };
             let mut written = serde_json::to_value(write_back(&doc, s)).unwrap_or_else(|_| e.clone());
             if let (Some(w), Some(o)) = (written.as_object_mut(), e.as_object()) {
                 for (k, val) in

@@ -1,11 +1,10 @@
-//! FundaCAD 1's freedom.test.ts: shape freedom from probe solves, on the native planegcs solver.
+//! FundaCAD 1's freedom.test.ts: shape freedom, on the native planegcs solver.
 
 use std::collections::HashMap;
 
 use serde_json::json;
 
-use crate::compile::{compile_and_solve, constraint_index_of, Probe, ProbeAxis, SolveOpts};
-use crate::freedom::{shape_freedom, Freedom, MAX_PROBED};
+use crate::freedom::{shape_freedom, Freedom};
 use crate::geom::v;
 use crate::model::{Constraint, Entity};
 use crate::test_fixtures::*;
@@ -37,9 +36,35 @@ fn held_rules() -> Vec<Constraint> {
     ]))
 }
 
-fn probed_dof(ents: &[Entity], cs: &[Constraint], entity: &str, axis: ProbeAxis) -> i32 {
-    let opts = SolveOpts { probe: Some(Probe { entity: entity.into(), axis }), ..Default::default() };
-    compile_and_solve(ents, cs, None, &opts).unwrap().dof
+/// The same answer the slow way: a shape is free in a direction when holding it there takes a degree of freedom.
+fn probed(ents: &[Entity], cs: &[Constraint]) -> HashMap<String, Freedom> {
+    let base = solve(ents, cs).dof;
+    let held = |e: &Entity, hold: &dyn Fn(i64) -> serde_json::Value| {
+        let (mut ents, mut rules) = (ents.to_vec(), Vec::new());
+        for (k, q) in e.dim_ref_points() {
+            let post = format!("post{k}");
+            ents.push(pt(&post, q.x + 1000.0, q.y + 1000.0));
+            rules.push(json!({ "type": "fix", "e": post, "p": 0 }));
+            rules.push(hold(k));
+        }
+        let mut all = cs.to_vec();
+        all.extend(cons(serde_json::Value::Array(rules)));
+        solve(&ents, &all).dof < base
+    };
+    let along = |e: &Entity, t: &str| {
+        let id = e.id().to_string();
+        held(e, &|k| json!({ "type": t, "e1": id, "p1": k, "e2": format!("post{k}"), "p2": 0, "value": 1000.0 }))
+    };
+    let mut out = HashMap::new();
+    for e in ents.iter().filter(|e| !matches!(e, Entity::Other { .. })) {
+        let size = e.as_round().is_some_and(|(_, r)| {
+            let mut all = cs.to_vec();
+            all.extend(cons(json!([{ "type": "radius", "e": e.id(), "value": r }])));
+            solve(ents, &all).dof < base
+        });
+        out.insert(e.id().to_string(), f(along(e, "hDistance"), along(e, "vDistance"), size));
+    }
+    out
 }
 
 #[test]
@@ -151,51 +176,39 @@ fn conflicting_constraints_give_no_result() {
 }
 
 #[test]
-fn shapes_past_the_probe_cap_get_no_row_and_the_rest_still_do() {
-    let ents: Vec<Entity> = (0..MAX_PROBED + 3).map(|i| pt(&format!("p{i}"), i as f64 * 3.0 - 40.0, 7.5)).collect();
-    let r = shape_freedom(&ents, &[]).unwrap();
-    assert_eq!(r.len(), MAX_PROBED);
-    assert_eq!(r["p0"], f(true, true, false));
-    assert!(!r.contains_key(&format!("p{}", MAX_PROBED)));
-}
-
-// Probe solves.
-
-#[test]
-fn holding_a_free_direction_lowers_dof_and_holding_a_set_one_leaves_it() {
-    let (ents, cs) = (held_line(), held_rules());
-    assert_eq!(solve(&ents, &cs).dof, 2);
-    let dofs: Vec<i32> =
-        [ProbeAxis::X, ProbeAxis::Y, ProbeAxis::Size].iter().map(|&a| probed_dof(&ents, &cs, "h", a)).collect();
-    assert_eq!(dofs, [0, 2, 2]);
-}
-
-#[test]
-fn holding_a_free_radius_lowers_dof_by_one_and_a_held_centre_is_redundant() {
-    let ents = [circle("c", 27.3, -14.6, 8.4)];
-    let cs = cons(json!([{ "type": "fix", "e": "c", "p": 0 }]));
-    assert_eq!(solve(&ents, &cs).dof, 1);
-    let dofs: Vec<i32> =
-        [ProbeAxis::X, ProbeAxis::Y, ProbeAxis::Size].iter().map(|&a| probed_dof(&ents, &cs, "c", a)).collect();
-    assert_eq!(dofs, [1, 1, 0]);
-}
-
-#[test]
-fn a_probe_that_holds_nothing_leaves_the_pass_exactly_as_the_plain_one() {
-    let mut ents = held_line();
-    ents.push(polygon());
-    let cs = held_rules();
-    let plain = solve(&ents, &cs);
-    for (entity, axis) in [("g", ProbeAxis::X), ("h", ProbeAxis::Size)] {
-        let opts = SolveOpts { probe: Some(Probe { entity: entity.into(), axis }), ..Default::default() };
-        assert_eq!(compile_and_solve(&ents, &cs, None, &opts).unwrap(), plain);
+fn slanted_and_curved_shapes_tied_together_read_as_holding_each_of_them_does() {
+    let ents = [
+        pt("o", -31.0, 12.5),
+        line("a", -31.0, 12.5, 8.2, 27.9),
+        line("b", 8.2, 27.9, 21.4, -3.3),
+        circle("c", 40.7, 18.1, 6.3),
+        arc_at("d", 62.0, -21.0, 14.0, 0.4, 2.1, false),
+        line("e", 5.0, -40.0, 33.0, -52.0),
+        rect("r", -60.0, -30.0, 18.0, 7.5, 0.0),
+    ];
+    let sets = [
+        json!([]),
+        json!([{ "type": "fix", "e": "o", "p": 0 }, { "type": "distance", "line": "a", "value": 42.1 }]),
+        json!([
+            { "type": "fix", "e": "a", "p": 0 },
+            { "type": "angle", "l1": "a", "l2": "b", "value": 91.0 },
+            { "type": "tangent", "line": "b", "circle": "c" },
+            { "type": "radius", "e": "c", "value": 6.0 },
+            { "type": "perpendicular", "l1": "b", "l2": "e" },
+        ]),
+        json!([
+            { "type": "horizontal", "line": "e" },
+            { "type": "tangent2", "a": "e", "b": "d" },
+            { "type": "equalRadius", "a": "c", "b": "d" },
+            { "type": "fix", "e": "r", "p": 1 },
+            { "type": "distance", "line": "r~1", "value": 7.5 },
+            { "type": "p2lDistance", "e": "c", "p": 0, "line": "r~0", "value": 50.0 },
+        ]),
+    ];
+    for set in sets {
+        let cs = cons(set.clone());
+        let solved = solve(&ents, &cs);
+        assert!(solved.ok, "{set}");
+        assert_eq!(shape_freedom(&solved.entities, &cs).unwrap(), probed(&solved.entities, &cs), "{set}");
     }
-}
-
-#[test]
-fn probe_ids_never_reach_the_users_diagnostics() {
-    let opts = SolveOpts { probe: Some(Probe { entity: "o".into(), axis: ProbeAxis::Y }), ..Default::default() };
-    let r = compile_and_solve(&held_line(), &held_rules(), None, &opts).unwrap();
-    assert_pass(&r, 2, true, &[], &["o~probe0"]);
-    assert_eq!(constraint_index_of("o~probe0"), None);
 }

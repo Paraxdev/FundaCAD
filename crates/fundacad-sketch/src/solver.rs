@@ -1,6 +1,6 @@
 //! The solver model and one planegcs solve, FundaCAD 1's `src/sketch/solver.ts` with the wasm GcsWrapper folded in.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::ffi;
 
@@ -203,6 +203,8 @@ pub struct SolveInput {
     pub arcs: Vec<SArc>,
     pub constraints: Vec<Constraint>,
     pub drag: Option<Drag>,
+    /// Also find what can still move, `free_points` and `free_radii` of the result.
+    pub freedom: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -219,6 +221,9 @@ pub struct SolveResult {
     /// Constraints removable without changing the DOF, the sketch is over defined.
     pub redundant: Vec<String>,
     pub partially_redundant: Vec<String>,
+    /// Points that can still move in x, in y.
+    pub free_points: HashMap<String, (bool, bool)>,
+    pub free_radii: HashSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -302,6 +307,7 @@ struct Builder {
     geo: HashMap<String, Geo>,
     /// Primitive ids in push order, a constraint's tag is its 1-based position here.
     ids: Vec<String>,
+    seen: HashSet<String>,
     pending: Vec<PendingConstraint>,
 }
 
@@ -313,7 +319,7 @@ impl Builder {
     }
 
     fn register(&mut self, id: &str, g: Option<Geo>) -> Result<(), SolveError> {
-        if self.ids.iter().any(|i| i == id) {
+        if !self.seen.insert(id.to_string()) {
             return Err(SolveError::Duplicate(id.to_string()));
         }
         if let Some(g) = g {
@@ -587,6 +593,120 @@ impl Builder {
         });
         self.register(id, None)
     }
+
+    /// The constraints split into groups that share no free parameter, with the parameters of each in rising order.
+    /// The solver's cost grows with the cube of a group, not of the sketch.
+    fn parts(&self) -> Vec<Part> {
+        fn root(up: &mut [usize], mut i: usize) -> usize {
+            while up[i] != i {
+                up[i] = up[up[i]];
+                i = up[i];
+            }
+            i
+        }
+        let mut up: Vec<usize> = (0..self.values.len()).collect();
+        let free = |c: &PendingConstraint| {
+            c.idx.iter().map(|&i| i as usize).filter(|&i| self.fixed[i] == 0).collect::<Vec<_>>()
+        };
+        for c in &self.pending {
+            let own = free(c);
+            for w in own.windows(2) {
+                let (a, b) = (root(&mut up, w[0]), root(&mut up, w[1]));
+                up[a.max(b)] = a.min(b);
+            }
+        }
+        // planegcs judges a constraint on fixed parameters alone only beside a free one.
+        let Some(first) = self.fixed.iter().position(|&f| f == 0) else { return Vec::new() };
+        let first = self.pending.iter().find_map(|c| free(c).first().copied()).unwrap_or(first);
+        let mut parts: BTreeMap<usize, Part> = BTreeMap::new();
+        for (k, c) in self.pending.iter().enumerate() {
+            let own = free(c).first().copied().unwrap_or(first);
+            let part = parts.entry(root(&mut up, own)).or_default();
+            part.pending.push(k);
+            part.params.push(own);
+            part.params.extend(c.idx.iter().map(|&i| i as usize));
+        }
+        let mut parts: Vec<Part> = parts.into_values().collect();
+        for p in &mut parts {
+            p.params.sort_unstable();
+            p.params.dedup();
+        }
+        parts
+    }
+
+    /// Everything in one group.
+    #[cfg(test)]
+    fn whole(&self) -> Vec<Part> {
+        vec![Part { params: (0..self.values.len()).collect(), pending: (0..self.pending.len()).collect() }]
+    }
+}
+
+#[derive(Default)]
+struct Part {
+    params: Vec<usize>,
+    pending: Vec<usize>,
+}
+
+struct PartSolve {
+    status: i32,
+    dof: i32,
+    /// Conflicting, redundant and partially redundant.
+    tags: [Vec<i32>; 3],
+}
+
+impl Part {
+    /// Solves this part and writes its parameters into `values`, and into `free` which of them can still move.
+    fn solve(&self, b: &Builder, values: &mut [f64], free: Option<&mut [bool]>) -> Result<PartSolve, SolveError> {
+        let start: Vec<f64> = self.params.iter().map(|&i| b.values[i]).collect();
+        let fixed: Vec<u8> = self.params.iter().map(|&i| b.fixed[i]).collect();
+        let n = self.params.len();
+        // SAFETY: start and fixed both hold n entries, and fc_gcs_new copies them.
+        let h = Native(unsafe { ffi::fc_gcs_new(start.as_ptr(), fixed.as_ptr(), n as i32) });
+        if h.0.is_null() {
+            return Err(SolveError::Native);
+        }
+        for &k in &self.pending {
+            let c = &b.pending[k];
+            let idx: Vec<i32> =
+                c.idx.iter().map(|&i| self.params.binary_search(&(i as usize)).map_or(-1, |at| at as i32)).collect();
+            // SAFETY: idx holds idx.len() entries, the shim checks every index against the parameter count.
+            let r = unsafe { ffi::fc_gcs_add(h.0, c.op, idx.as_ptr(), idx.len() as i32, c.flags, c.tag) };
+            if r < 0 {
+                let id = if c.tag > 0 { b.ids[c.tag as usize - 1].clone() } else { format!("#{k}") };
+                return Err(SolveError::Rejected(id));
+            }
+        }
+        // SAFETY: h is a live handle.
+        let status = unsafe { ffi::fc_gcs_solve(h.0, DOG_LEG, i32::from(free.is_some())) };
+        // GCS threw, FundaCAD 1's wasm call threw there too and the caller kept the old geometry.
+        if status < 0 {
+            return Err(SolveError::Native);
+        }
+        let mut out = vec![0.0; n];
+        let mut loose = vec![0u8; n];
+        let mut tags = [Vec::new(), Vec::new(), Vec::new()];
+        // SAFETY: h is a live handle for the calls below, `out` and `loose` hold n params.
+        let dof = unsafe {
+            ffi::fc_gcs_apply(h.0);
+            ffi::fc_gcs_params(h.0, out.as_mut_ptr());
+            ffi::fc_gcs_free_params(h.0, loose.as_mut_ptr());
+            for (which, list) in tags.iter_mut().enumerate() {
+                let count = ffi::fc_gcs_tags(h.0, which as i32, std::ptr::null_mut(), 0);
+                *list = vec![0i32; count.max(0) as usize];
+                ffi::fc_gcs_tags(h.0, which as i32, list.as_mut_ptr(), count);
+            }
+            ffi::fc_gcs_dof(h.0)
+        };
+        for (&i, v) in self.params.iter().zip(out) {
+            values[i] = v;
+        }
+        if let Some(free) = free {
+            for (&i, l) in self.params.iter().zip(loose) {
+                free[i] = l != 0;
+            }
+        }
+        Ok(PartSolve { status, dof, tags })
+    }
 }
 
 struct Native(*mut std::ffi::c_void);
@@ -598,7 +718,7 @@ impl Drop for Native {
     }
 }
 
-pub fn solve_sketch(input: &SolveInput) -> Result<SolveResult, SolveError> {
+fn build(input: &SolveInput) -> Result<Builder, SolveError> {
     let mut b = Builder::default();
     for p in &input.points {
         b.point(p)?;
@@ -612,8 +732,7 @@ pub fn solve_sketch(input: &SolveInput) -> Result<SolveResult, SolveError> {
         let r = b.push_param(c.radius, false);
         b.register(&c.id, Some(Geo::Circle(center, r)))?;
     }
-    let fixed: std::collections::HashSet<&str> =
-        input.points.iter().filter(|p| p.fixed).map(|p| p.id.as_str()).collect();
+    let fixed: HashSet<&str> = input.points.iter().filter(|p| p.fixed).map(|p| p.id.as_str()).collect();
     for a in &input.arcs {
         let (center, start, end) = (b.point_at(&a.center)?, b.point_at(&a.start)?, b.point_at(&a.end)?);
         let params = b.push_param(a.start_angle, false);
@@ -643,46 +762,48 @@ pub fn solve_sketch(input: &SolveInput) -> Result<SolveResult, SolveError> {
         b.constraint("__dragc", &SConstraint::Coincident { a: d.point.clone(), b: "__drag".into() }, true)?;
     }
 
-    let n = b.values.len() as i32;
-    // SAFETY: values and fixed both hold n entries, and fc_gcs_new copies them.
-    let h = Native(unsafe { ffi::fc_gcs_new(b.values.as_ptr(), b.fixed.as_ptr(), n) });
-    if h.0.is_null() {
-        return Err(SolveError::Native);
-    }
-    for (k, c) in b.pending.iter().enumerate() {
-        // SAFETY: idx holds idx.len() entries, the shim checks every index against the parameter count.
-        let r = unsafe { ffi::fc_gcs_add(h.0, c.op, c.idx.as_ptr(), c.idx.len() as i32, c.flags, c.tag) };
-        if r < 0 {
-            let id = if c.tag > 0 { b.ids[c.tag as usize - 1].clone() } else { format!("#{k}") };
-            return Err(SolveError::Rejected(id));
+    Ok(b)
+}
+
+pub fn solve_sketch(input: &SolveInput) -> Result<SolveResult, SolveError> {
+    let b = build(input)?;
+    solve_parts(input, &b, b.parts())
+}
+
+/// The old single system, for comparing.
+#[cfg(test)]
+pub fn solve_whole(input: &SolveInput) -> Result<SolveResult, SolveError> {
+    let b = build(input)?;
+    solve_parts(input, &b, b.whole())
+}
+
+fn solve_parts(input: &SolveInput, b: &Builder, parts: Vec<Part>) -> Result<SolveResult, SolveError> {
+    let mut values = b.values.clone();
+    let mut loose: Vec<bool> = b.fixed.iter().map(|&f| f == 0).collect();
+    let in_parts: HashSet<usize> = parts.iter().flat_map(|p| p.params.iter().copied()).collect();
+    // A parameter no constraint names stays where it is.
+    let mut dof = (0..loose.len()).filter(|i| loose[*i] && !in_parts.contains(i)).count() as i32;
+    let (mut ok, mut over) = (true, 0);
+    let mut tags = [Vec::new(), Vec::new(), Vec::new()];
+    for p in &parts {
+        let r = p.solve(b, &mut values, input.freedom.then_some(&mut loose[..]))?;
+        ok &= r.status == SUCCESS;
+        dof += r.dof.max(0);
+        over += r.dof.min(0);
+        for (all, own) in tags.iter_mut().zip(r.tags) {
+            all.extend(own);
         }
     }
-    // SAFETY: h is a live handle.
-    let status = unsafe { ffi::fc_gcs_solve(h.0, DOG_LEG) };
-    // GCS threw, FundaCAD 1's wasm call threw there too and the caller kept the old geometry.
-    if status < 0 {
-        return Err(SolveError::Native);
+    // Over constraint only shows in the count once nothing else can move, as planegcs counts it.
+    if dof == 0 {
+        dof = over;
     }
-    // SAFETY: h is a live handle for the calls below, `out` holds n params.
-    let (dof, values, lists) = unsafe {
-        ffi::fc_gcs_apply(h.0);
-        let dof = ffi::fc_gcs_dof(h.0);
-        let mut out = vec![0.0; n as usize];
-        ffi::fc_gcs_params(h.0, out.as_mut_ptr());
-        let mut lists = [Vec::new(), Vec::new(), Vec::new()];
-        for (which, list) in lists.iter_mut().enumerate() {
-            let count = ffi::fc_gcs_tags(h.0, which as i32, std::ptr::null_mut(), 0);
-            let mut tags = vec![0i32; count.max(0) as usize];
-            ffi::fc_gcs_tags(h.0, which as i32, tags.as_mut_ptr(), count);
-            *list = tags;
-        }
-        (dof, out, lists)
-    };
-    let name = |tags: &[i32]| -> Vec<String> {
+    let name = |tags: &mut Vec<i32>| -> Vec<String> {
+        tags.sort_unstable();
         tags.iter().filter_map(|&t| (t >= 1).then(|| b.ids.get(t as usize - 1).cloned()).flatten()).collect()
     };
 
-    let mut res = SolveResult { dof, ok: status == SUCCESS, ..Default::default() };
+    let mut res = SolveResult { dof, ok, ..Default::default() };
     for p in &input.points {
         let i = b.point_at(&p.id)?;
         res.points.insert(p.id.clone(), (values[i], values[i + 1]));
@@ -693,8 +814,19 @@ pub fn solve_sketch(input: &SolveInput) -> Result<SolveResult, SolveError> {
     for a in &input.arcs {
         res.arcs.insert(a.id.clone(), values[b.radius_param(&a.id)?]);
     }
-    res.conflicts = name(&lists[0]);
-    res.redundant = name(&lists[1]);
-    res.partially_redundant = name(&lists[2]);
+    if input.freedom {
+        for p in &input.points {
+            let i = b.point_at(&p.id)?;
+            res.free_points.insert(p.id.clone(), (loose[i], loose[i + 1]));
+        }
+        for id in input.circles.iter().map(|c| &c.id).chain(input.arcs.iter().map(|a| &a.id)) {
+            if loose[b.radius_param(id)?] {
+                res.free_radii.insert(id.clone());
+            }
+        }
+    }
+    res.conflicts = name(&mut tags[0]);
+    res.redundant = name(&mut tags[1]);
+    res.partially_redundant = name(&mut tags[2]);
     Ok(res)
 }

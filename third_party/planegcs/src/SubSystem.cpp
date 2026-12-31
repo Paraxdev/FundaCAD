@@ -261,11 +261,16 @@ void SubSystem::calcResidual(Eigen::VectorXd& r, double& err)
 void SubSystem::calcJacobi(VEC_pD& params, Eigen::MatrixXd& jacobi)
 {
     jacobi.setZero(csize, params.size());
+    // FundaCAD: only the constraints on a parameter, the gradient of any other is 0
+    std::map<Constraint*, int> rows;
+    for (int i = 0; i < csize; i++) {
+        rows[clist[i]] = i;
+    }
     for (int j = 0; j < int(params.size()); j++) {
         MAP_pD_pD::const_iterator pmapfind = pmap.find(params[j]);
         if (pmapfind != pmap.end()) {
-            for (int i = 0; i < csize; i++) {
-                jacobi(i, j) = clist[i]->grad(pmapfind->second);
+            for (Constraint* constr : p2c[pmapfind->second]) {
+                jacobi(rows[constr], j) = constr->grad(pmapfind->second);
             }
         }
     }
