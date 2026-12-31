@@ -19,6 +19,7 @@ const PLUGIN_TYPES: &[&str] = &[
     "printedBearing",
     "roofBridge",
     "sacrificialLayer",
+    "screwBoss",
     "teardropHole",
     "texture",
     "threadRibs",

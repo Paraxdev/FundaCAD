@@ -6,9 +6,13 @@ wit_bindgen::generate!({
     path: "../../../crates/fundacad-geom/wit",
 });
 
+mod boss;
 mod edges;
 mod fit;
 mod g;
+#[allow(dead_code)]
+#[path = "../../../../crates/fundacad-core/src/hole_standards.rs"]
+mod hole_standards;
 mod holes;
 mod layers;
 mod lip;
@@ -21,7 +25,7 @@ use serde_json::Value;
 
 pub use fundacad::plugin::{feature, kernel};
 
-const FEATURES: [&str; 9] = [
+const FEATURES: [&str; 10] = [
     "teardropHole",
     "roofBridge",
     "counterboreBridge",
@@ -31,6 +35,7 @@ const FEATURES: [&str; 9] = [
     "elephantFootChamfer",
     "verticalFillet",
     "lipGroove",
+    "screwBoss",
 ];
 
 /// The feature being built: its JSON and the numbers read from it.
@@ -55,6 +60,10 @@ impl F {
     /// `f.get(key) or default` for a string field.
     pub fn text<'a>(&'a self, key: &str, default: &'a str) -> &'a str {
         self.raw.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(default)
+    }
+
+    pub fn list(&self, key: &str) -> &[Value] {
+        self.raw.get(key).and_then(Value::as_array).map_or(&[], Vec::as_slice)
     }
 
     /// `bool(f.get(key, False))`.
@@ -94,6 +103,7 @@ impl Guest for Toolbox {
             "elephantFootChamfer" => edges::elephant_foot_chamfer(&f),
             "verticalFillet" => edges::vertical_fillet(&f),
             "lipGroove" => lip::lip_and_groove(&f),
+            "screwBoss" => boss::screw_boss(&f),
             other => Err(format!("unknown feature type: {other}")),
         }
     }

@@ -14,6 +14,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 wit-bindgen = "0.46"
+serde_json = { version = "1", features = ["preserve_order"] }
 
 [profile.release]
 opt-level = "s"

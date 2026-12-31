@@ -371,3 +371,151 @@ fn a_thin_wall_left_beside_the_groove_is_said() {
     let (_, r) = change(plain_box(FLAT, 4.), lip(FLAT, json!({"width": 1.2})));
     assert!(advice(&r).iter().any(|a| a.contains("0.6 mm of wall is left outside the groove")), "{:?}", advice(&r));
 }
+
+fn boss(at: At, lid: bool, extra: Value) -> Value {
+    let mut faces = vec![at.face("body1", 0., 0., 2.)];
+    if lid {
+        faces.push(at.face("body2", 0., 0., 24.));
+    }
+    let mut s = json!({"id": "boss", "type": "screwBoss", "faces": faces});
+    s.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    s
+}
+
+/// The ring a foot of radius `f` adds round a post of radius `r`: the corner square less its quarter disc, turned about
+/// the axis (Pappus).
+fn foot(r: f64, f: f64) -> f64 {
+    let quarter = PI * f * f / 4.;
+    let moment = f * f * f / 2. - quarter * (f - 4. * f / (3. * PI));
+    2. * PI * (r * (f * f - quarter) + moment)
+}
+
+/// A bore of radius `r` and depth `h` with a lead in of `l`.
+fn bore(r: f64, h: f64, l: f64) -> f64 {
+    let cone = PI * l / 3. * ((r + l).powi(2) + (r + l) * r + r * r);
+    PI * r * r * (h - l) + cone
+}
+
+#[test]
+fn a_post_stands_in_every_corner_with_the_hole_for_its_insert() {
+    if !component_built() {
+        return;
+    }
+    // M3: a bore of 4 by 6, so a post of 7.5, 10 high with a foot of 1.
+    for at in [FLAT, tilted()] {
+        let (d, r) = change(plain_box(at, 4.), boss(at, false, json!({})));
+        near(d[0], 4. * (PI * 3.75 * 3.75 * 10. + foot(3.75, 1.) - bore(2., 6., 0.5)));
+        near(d[1], 0.);
+        assert!(advice(&r).iter().all(|a| !a.contains("boss")), "{:?}", advice(&r));
+        // Six from both walls, the hole open at the top.
+        for (x, y) in [(24., 14.), (-24., 14.), (24., -14.), (-24., -14.)] {
+            let inside = |p| kernel::point_inside(&r.bodies[0].shape, p, 1e-6);
+            assert!(inside(at.p(x + 3., y, 11.)) && !inside(at.p(x, y, 11.)) && inside(at.p(x, y, 5.)));
+        }
+    }
+}
+
+#[test]
+fn typed_places_sizes_and_a_self_tapping_screw_are_built_as_typed() {
+    if !component_built() {
+        return;
+    }
+    let step = boss(
+        FLAT,
+        false,
+        json!({"place": "points", "points": [{"key": "p1", "x": 10, "y": 5}, {"key": "p2", "x": -10, "y": 0}],
+        "fastener": "selfTapping", "size": "M4", "outerDiameter": 9, "height": 14, "holeDepth": 12, "foot": 0}),
+    );
+    let (d, _) = change(plain_box(FLAT, 4.), step);
+    // M4's tap drill is 3.3.
+    near(d[0], 2. * PI * (4.5 * 4.5 * 14. - 1.65 * 1.65 * 12.));
+}
+
+#[test]
+fn a_typed_place_counts_from_the_floors_point_nearest_the_origin() {
+    if !component_built() {
+        return;
+    }
+    let at = tilted();
+    let dot = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+    let (n, p) = (at.n, at.p(10., 5., 2.));
+    let l = (1. - n[0] * n[0]).sqrt();
+    let x = [(1. - n[0] * n[0]) / l, -n[0] * n[1] / l, -n[0] * n[2] / l];
+    let y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]];
+    let step = boss(at, false, json!({"place": "points", "points": [{"key": "p1", "x": dot(p, x), "y": dot(p, y)}]}));
+    let (_, r) = change(plain_box(at, 4.), step);
+    let inside = |p| kernel::point_inside(&r.bodies[0].shape, p, 1e-6);
+    assert!(!inside(at.p(10., 5., 11.)));
+    for (x, y) in [(13., 5.), (7., 5.), (10., 8.), (10., 2.)] {
+        assert!(inside(at.p(x, y, 11.)));
+    }
+}
+
+#[test]
+fn posts_up_to_a_lid_reach_it_and_drill_it() {
+    if !component_built() {
+        return;
+    }
+    // 18 from the floor to the lid's underside, a plain 3.4 hole through its 4 mm.
+    let post = 4. * (PI * 3.75 * 3.75 * 18. + foot(3.75, 1.) - bore(2., 6., 0.5));
+    let (d, _) = change(plain_box(FLAT, 4.), boss(FLAT, true, json!({})));
+    near(d[0], post);
+    near(d[1], -4. * PI * 1.7 * 1.7 * 4.);
+
+    // A 6.9 cone down to 3.4 is 1.75 deep.
+    let (d, _) = change(plain_box(FLAT, 4.), boss(FLAT, true, json!({"head": "countersunk"})));
+    near(d[1], -4. * (PI * 1.7 * 1.7 * 2.25 + PI * 1.75 / 3. * (3.45 * 3.45 + 3.45 * 1.7 + 1.7 * 1.7)));
+
+    // A 6.5 counterbore 3.4 deep needs 1 mm under the head.
+    let m = refusal(plain_box(FLAT, 4.), boss(FLAT, true, json!({"head": "counterbore"})));
+    assert!(m.contains("is 4 mm thick, the head of an M3 screw needs 4.4 mm"), "{m}");
+    let (d, _) = change(plain_box(FLAT, 5.), {
+        let mut s = boss(FLAT, true, json!({"head": "counterbore"}));
+        s["faces"][1] = FLAT.face("body2", 0., 0., 25.);
+        s
+    });
+    near(d[1], -4. * PI * (1.7 * 1.7 * 1.6 + 3.25 * 3.25 * 3.4));
+}
+
+#[test]
+fn a_boss_that_cannot_be_made_says_why_and_changes_nothing() {
+    if !component_built() {
+        return;
+    }
+    let say = |extra: Value| refusal(plain_box(FLAT, 4.), boss(FLAT, false, extra));
+    let m = say(json!({"height": 5}));
+    assert!(m.contains("the post is 5 mm high, the hole for M3 needs 6 mm"), "{m}");
+    let m = say(json!({"outerDiameter": 4.2}));
+    assert!(m.contains("a post 4.2 mm across is too thin for a 4 mm hole, make it at least 4.8 mm"), "{m}");
+    let m = say(json!({"inset": 25}));
+    assert!(m.contains("do not fit this floor"), "{m}");
+    let m = say(json!({"inset": 18}));
+    assert!(m.contains("two posts are 4 mm apart"), "{m}");
+    let m = say(json!({"place": "points"}));
+    assert!(m.contains("place at least one post"), "{m}");
+    let m = say(json!({"place": "points", "points": [{"x": 80, "y": 0}]}));
+    assert!(m.contains("post 1 does not stand on"), "{m}");
+    let m = say(json!({"size": "M8"}));
+    assert!(m.contains("no insert of size M8"), "{m}");
+
+    let mut round =
+        FLAT.solid("disc", 0., json!(4), vec![json!({"type": "circle", "radius": 20, "x": 0, "y": 0})], "new", "");
+    round.extend(plate(FLAT, rect(10., 10.), 4.));
+    let mut s = boss(FLAT, false, json!({}));
+    s["faces"] = json!([FLAT.face("body1", 0., 0., 4.)]);
+    let m = refusal(round, s);
+    assert!(m.contains("no corners to go by"), "{m}");
+}
+
+#[test]
+fn a_post_too_thin_for_its_insert_is_said() {
+    if !component_built() {
+        return;
+    }
+    let (_, r) = change(plain_box(FLAT, 4.), boss(FLAT, false, json!({"outerDiameter": 6})));
+    assert!(
+        advice(&r).iter().any(|a| a.contains("1 mm of wall is left around the hole, M3 holds well from 1.6 mm")),
+        "{:?}",
+        advice(&r)
+    );
+}

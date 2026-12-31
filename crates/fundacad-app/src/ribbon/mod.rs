@@ -270,6 +270,7 @@ pub const PRINT: &[ToolItem] = &[
     tool("print-elephant-foot-chamfer", "toolbox.tool.elephantFootChamfer", "toolbox/elephantFootChamfer"),
     tool("print-vertical-fillet", "toolbox.tool.verticalFillet", "toolbox/verticalFillet"),
     tool("print-lip-groove", "toolbox.tool.lipGroove", "toolbox/lipGroove"),
+    tool("print-screw-boss", "toolbox.tool.screwBoss", "toolbox/screwBoss"),
 ];
 
 #[cfg(test)]

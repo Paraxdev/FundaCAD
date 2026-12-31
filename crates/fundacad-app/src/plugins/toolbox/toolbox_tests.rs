@@ -42,7 +42,8 @@ fn face(body: &str, x: f32) -> Pick {
 }
 
 /// The tools for printed cases, which only the package has: (rail tool, feature type, the least faces it needs).
-const CASE_TOOLS: &[(&str, &str, usize)] = &[("print-lip-groove", "lipGroove", 2)];
+const CASE_TOOLS: &[(&str, &str, usize)] =
+    &[("print-lip-groove", "lipGroove", 2), ("print-screw-boss", "screwBoss", 1)];
 
 fn spec(ty: &str) -> &'static super::Spec {
     SPECS.iter().find(|s| s.ty == ty).unwrap()
@@ -316,4 +317,19 @@ fn a_case_tool_and_what_was_set_in_it_is_one_step_of_undo() {
         assert_eq!(undo.undo(now).unwrap(), doc, "{ty}");
         assert!(!undo.can_undo());
     }
+}
+
+#[test]
+fn a_screw_boss_shows_its_posts_rows_only_when_they_are_placed_by_hand() {
+    let k = form("screwBoss");
+    let points = json!([{"key": "p1", "x": 3, "y": 4}, {"key": "p4", "x": 0, "y": 0}]);
+    let v = obj(json!({"place": "points", "points": points}));
+    assert!(!k.applies("inset", &v));
+    let rows = k.form.unwrap().more(&v);
+    let labels: Vec<&str> = rows.iter().map(|(_, l, _)| l.as_str()).collect();
+    assert_eq!(labels, ["Post 1 X", "Post 1 Y", "Post 2 X", "Post 2 Y"]);
+    assert_eq!(rows[2].0, "points.p4.x");
+    let v = obj(json!({"place": "corners", "points": points}));
+    assert!(k.applies("inset", &v) && k.applies("inset", &Map::new()));
+    assert!(k.form.unwrap().more(&v).iter().all(|(path, _, _)| !k.applies(path, &v)));
 }

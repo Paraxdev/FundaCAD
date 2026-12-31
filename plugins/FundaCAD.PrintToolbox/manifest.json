@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "hostApi": "1.1",
+  "hostApi": "1.4",
   "id": "FundaCAD.PrintToolbox",
   "name": "3D Printing Toolbox",
   "version": "1.3.0",
@@ -21,7 +21,8 @@
     "zipTieChannel",
     "elephantFootChamfer",
     "verticalFillet",
-    "lipGroove"
+    "lipGroove",
+    "screwBoss"
   ],
   "geometryWasm": "geometry.wasm",
   "logic": "logic.wasm",

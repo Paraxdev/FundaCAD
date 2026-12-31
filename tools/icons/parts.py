@@ -403,12 +403,22 @@ def body_of(blocks):
             for f in frags_of(b, i, keep_out=[(o, 1e-4) for j, o in enumerate(blocks) if j != i])]
 
 
+def screw_boss():
+    """A post with a bore and a flared foot on a floor."""
+    hole = tilt(cyl(0, 0, 5, 20, 2.9), 26)
+    floor = tilt(box(-8, -8, -2.4, 16, 16, 2.4), 26)
+    foot, post = tilt(cone(0, 0, 0, 2.2, 7.4, 5.6), 26), tilt(cyl(0, 0, 2.2, 11.5, 5.6), 26)
+    changed = frags_of(foot, 5, keep_out=[(post, 1e-4)]) + frags_of(post, 6, keep_out=[hole])
+    changed += frags_of(hole, 7, keep_in=[post], flip=True)
+    return flush(Scene(), frags_of(floor, 0, keep_out=[(foot, 1e-4)]), changed)
+
+
 def toolbox():
     return {"toolbox/teardrop": teardrop(), "toolbox/roofBridge": roof_bridge(),
             "toolbox/counterboreBridge": counterbore_bridge(), "toolbox/sacrificialLayer": sacrificial_layer(),
             "toolbox/threadRibs": thread_ribs(), "toolbox/elephantFootChamfer": elephant_foot(),
             "toolbox/verticalFillet": vertical_fillet(), "toolbox/zipTieChannel": zip_tie(),
-            "toolbox/lipGroove": lip_groove()}
+            "toolbox/lipGroove": lip_groove(), "toolbox/screwBoss": screw_boss()}
 
 
 def knurl():

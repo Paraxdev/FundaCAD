@@ -26,6 +26,7 @@ Each step has a Build direction, the way your printer stacks layers. It is taken
 | Elephant-Foot Chamfer | the body, or its bottom face | chamfers the bottom edge, 0.4 mm, against a squashed first layer |
 | Vertical Edge Fillet | the body | rounds the edges that run along the build direction, 2 mm |
 | Lip and Groove | the rim of the box, then the rim of the lid | gives the box a raised lip and the lid the groove it slides into |
+| Screw Boss | the flat floor of a box, then the lid if you want | stands posts with holes for screws or heat-set inserts |
 
 ## Lip and Groove
 
@@ -39,6 +40,24 @@ A raised lip on the box slides into a groove in the lid, so the lid sits in line
 Lip width takes half the wall when it is 0. Clearance is the room between lip and groove on each side, 0.2 mm suits most printers. End gap is how much deeper the groove is than the lip is high, so the two rims meet first.
 
 If the wall or the lid is too thin, the step says how thick it has to be and changes nothing. Add the lip before you cut openings into the rim, and make the lid at least 3 mm thick for a 2 mm lip.
+
+## Screw Boss
+
+Posts to screw a lid or a circuit board onto, each with the hole its fastener needs.
+
+1. Pick Screw Boss under Print.
+2. Click the flat floor inside the box. Under a closed lid, press G over it and choose it from the list.
+3. Click the lid too if the posts reach up to it. They end at its underside, and the lid gets a hole over each one.
+4. Choose Heat-set insert or Self-tapping screw, and the Size.
+5. Press Enter.
+
+There is a post in every corner, as far from both walls as Distance from the walls says. To place them yourself:
+
+1. Set Position to By hand.
+2. Click the floor for each post. Hide the lid first if it covers the floor.
+3. Drag a dot to move its post, or click it to take the post away. The rows Post 1 X and Post 1 Y take typed numbers.
+
+Outer diameter and Hole depth fit the fastener when they are 0. The holes for inserts are those of the Hole tool and of the inserts in [Fasteners](screws.md). Screw head on the lid sinks the head with Countersink or Counterbore, when the lid is thick enough.
 
 ## Checks
 
