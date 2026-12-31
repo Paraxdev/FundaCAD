@@ -23,7 +23,9 @@ use gpui::{
     Bounds, Capslock, DevicePixels, DispatchEventResult, Edges, FocusId, FrameRequestSource, GpuSpecs, Modifiers,
     Pixels, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton,
     PromptLevel, RequestFrameOptions, Scene, Size, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
-    WindowInsets, WindowVisibility, point, px,
+    WindowInsets, WindowVisibility,
+    fingers::{Answer, Fingers},
+    point, px,
 };
 use gpui_wgpu::{GpuContext, WgpuRenderer, WgpuSurfaceConfig};
 use raw_window_handle as rwh;
@@ -37,7 +39,6 @@ use crate::{
     platform::{EDGES, FONT, appearance_of},
     raw_window::RawWindow,
     text::{self, Edit},
-    touch::{Answer, Fingers},
 };
 
 pub(crate) struct WindowShared {

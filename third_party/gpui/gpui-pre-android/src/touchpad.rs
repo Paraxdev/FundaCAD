@@ -5,9 +5,11 @@
 #[path = "touchpad_tests.rs"]
 mod tests;
 
-use gpui::{Modifiers, PinchEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, TouchPhase, point, px};
-
-use crate::touch::{SLOP, length};
+use gpui::{
+    Modifiers, PinchEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, TouchPhase,
+    fingers::{SLOP, length},
+    point, px,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Doing {

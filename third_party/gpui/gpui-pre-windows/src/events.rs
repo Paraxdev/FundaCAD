@@ -1,3 +1,4 @@
+// Modified by FundaCAD: fingers and pens, see pointer.rs.
 use std::{cell::Cell, rc::Rc, sync::atomic::Ordering};
 
 use anyhow::Context as _;
@@ -17,6 +18,7 @@ use windows::{
     core::PCWSTR,
 };
 
+use crate::pointer::{WindowScreen, with_keys};
 use crate::*;
 use gpui::*;
 
@@ -30,6 +32,7 @@ pub(crate) const WM_GPUI_GPU_DEVICE_LOST: u32 = WM_USER + 7;
 pub(crate) const WM_GPUI_DISPLAYS_CHANGED: u32 = WM_USER + 10;
 
 const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
+const FINGER_TIMER_ID: usize = 2;
 
 /// Windows signs the mouse messages it makes from a pen or a finger in their extra info.
 fn pressed_by(extra: isize) -> PointerKind {
@@ -38,6 +41,10 @@ fn pressed_by(extra: isize) -> PointerKind {
         e if e & 0x80 != 0 => PointerKind::Touch,
         _ => PointerKind::Pen,
     }
+}
+
+fn message_time() -> u32 {
+    unsafe { GetMessageTime() as u32 }
 }
 
 /// Coordinates window draws on the UI thread. Owned by the platform and
@@ -101,7 +108,7 @@ impl WindowsWindowInner {
             // whichever window was active before the click. If that handler consumes the
             // press, `DefWindowProc` never sees it, so the window is never activated at all.
             // So, let's eagerly activate the window.
-            WM_MOUSEACTIVATE => Some(MA_ACTIVATE as isize),
+            WM_MOUSEACTIVATE | WM_POINTERACTIVATE => Some(MA_ACTIVATE as isize),
             WM_ACTIVATE => self.handle_activate_msg(wparam),
             WM_CREATE => self.handle_create_msg(handle),
             WM_MOVE => self.handle_move_msg(handle, lparam),
@@ -117,6 +124,15 @@ impl WindowsWindowInner {
             WM_PAINT => self.handle_paint_msg(handle),
             WM_CLOSE => self.handle_close_msg(),
             WM_DESTROY => self.handle_destroy_msg(handle),
+            WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP | WM_POINTERCAPTURECHANGED => {
+                self.handle_pointer_msg(handle, msg, wparam)
+            }
+            WM_CANCELMODE => self.cancel_fingers(handle),
+            WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP
+                if self.echoes_finger() =>
+            {
+                Some(0)
+            }
             WM_MOUSEMOVE => self.handle_mouse_move_msg(handle, lparam, wparam),
             WM_MOUSELEAVE | WM_NCMOUSELEAVE => self.handle_mouse_leave_msg(),
             WM_NCMOUSEMOVE => self.handle_nc_mouse_move_msg(handle, lparam),
@@ -315,9 +331,71 @@ impl WindowsWindowInner {
                 WindowsDispatcher::execute_runnable(runnable);
             }
             self.handle_paint_msg(handle)
+        } else if wparam.0 == FINGER_TIMER_ID {
+            self.state.pointers.tick(message_time());
+            self.run_fingers(handle);
+            Some(0)
         } else {
             None
         }
+    }
+
+    fn handle_pointer_msg(&self, handle: HWND, msg: u32, wparam: WPARAM) -> Option<isize> {
+        let screen = WindowScreen { hwnd: handle, scale: self.state.scale_factor.get() };
+        let taken = self.state.pointers.message(msg, wparam, &screen);
+        if msg == WM_POINTERCAPTURECHANGED {
+            self.wake_fingers(handle);
+        } else {
+            self.run_fingers(handle);
+        }
+        taken
+    }
+
+    /// Windows sends some messages while GPUI is at work, so what they mean for the fingers follows in a moment.
+    fn wake_fingers(&self, handle: HWND) {
+        if self.state.pointers.waits() {
+            unsafe { SetTimer(Some(handle), FINGER_TIMER_ID, USER_TIMER_MINIMUM, None) };
+        }
+    }
+
+    fn cancel_fingers(&self, handle: HWND) -> Option<isize> {
+        self.state.pointers.cancel(message_time());
+        self.wake_fingers(handle);
+        None
+    }
+
+    fn run_fingers(&self, handle: HWND) {
+        let pointers = &self.state.pointers;
+        if !pointers.waits() {
+            return;
+        }
+        // Within another event the fingers wait until GPUI is through with it.
+        let Some(mut func) = self.state.callbacks.input.take() else {
+            return self.wake_fingers(handle);
+        };
+        let due = pointers.run(&mut |input| fingers::Answer {
+            claimed: func(with_keys(input, current_modifiers())).default_prevented,
+        });
+        self.state.callbacks.input.set(Some(func));
+        unsafe {
+            match due {
+                Some(due) => {
+                    let due = (due.as_millis() as u32).max(USER_TIMER_MINIMUM);
+                    SetTimer(Some(handle), FINGER_TIMER_ID, due, None);
+                }
+                None => {
+                    let _ = KillTimer(Some(handle), FINGER_TIMER_ID);
+                }
+            }
+        }
+    }
+
+    fn pressed_by(&self) -> PointerKind {
+        self.state.pointers.end_of(pressed_by(unsafe { GetMessageExtraInfo() }.0))
+    }
+
+    fn echoes_finger(&self) -> bool {
+        self.state.pointers.echoes(pressed_by(unsafe { GetMessageExtraInfo() }.0), message_time())
     }
 
     fn handle_paint_msg(&self, handle: HWND) -> Option<isize> {
@@ -385,7 +463,7 @@ impl WindowsWindowInner {
         if pressed_button.is_none() && new_position == self.state.mouse_position.get() {
             return Some(1);
         }
-        note_pointer(pressed_by(unsafe { GetMessageExtraInfo() }.0));
+        note_pointer(self.pressed_by());
         self.state.mouse_position.set(new_position);
 
         let Some(mut func) = self.state.callbacks.input.take() else {
@@ -493,7 +571,7 @@ impl WindowsWindowInner {
         lparam: LPARAM,
     ) -> Option<isize> {
         unsafe { SetCapture(handle) };
-        note_pointer(pressed_by(unsafe { GetMessageExtraInfo() }.0));
+        note_pointer(self.pressed_by());
 
         let Some(mut func) = self.state.callbacks.input.take() else {
             return Some(1);
@@ -1295,6 +1373,8 @@ impl WindowsWindowInner {
         self.report_visibility();
         if wparam.0 == 1 {
             self.draw_window(handle, false);
+        } else {
+            self.cancel_fingers(handle);
         }
         None
     }

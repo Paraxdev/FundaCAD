@@ -1,4 +1,4 @@
-// Modified by FundaCAD: wires in win_renderer.
+// Modified by FundaCAD: wires in win_renderer and pointer.
 #![cfg(target_os = "windows")]
 
 mod clipboard;
@@ -14,6 +14,7 @@ mod display;
 mod events;
 mod keyboard;
 mod platform;
+pub mod pointer;
 mod system_notifications;
 mod system_settings;
 mod util;
