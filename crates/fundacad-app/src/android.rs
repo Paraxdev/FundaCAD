@@ -20,17 +20,12 @@ fn android_main(app: AndroidApp) {
     std::process::exit(0);
 }
 
-/// Android gives an app no home folder, and its temp folder is not writable.
 fn point_at(files: &Path) {
-    let cache = files.parent().unwrap_or(files).join("cache");
-    for (key, dir) in [
-        ("HOME", files.to_path_buf()),
-        ("XDG_CONFIG_HOME", files.join("config")),
-        ("XDG_DATA_HOME", files.join("data")),
-        ("XDG_CACHE_HOME", cache.clone()),
-        ("TMPDIR", cache),
-        (crate::diag::logfile::DIR_ENV, files.join("logs")),
-    ] {
+    for (key, dir) in crate::android_folders::folders(files) {
+        if key == crate::engine::SESSIONS_ENV {
+            // An app that was killed left its own here.
+            let _ = std::fs::remove_dir_all(&dir);
+        }
         let _ = std::fs::create_dir_all(&dir);
         std::env::set_var(key, dir);
     }

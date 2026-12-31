@@ -4,6 +4,8 @@
 
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(any(test, target_os = "android"))]
+mod android_folders;
 // Linked for the calls it takes over.
 #[cfg(target_os = "android")]
 use fundacad_android_keys as _;
