@@ -26,6 +26,8 @@ pub fn span(program: &[[f32; 4]], least: f32) -> f32 {
             PICTURE => Some(k[0] * 1.1),
             TILES => Some(k[0] * 4.0),
             GROWN => Some(k[0] * if k[3] > 3.5 { 2.5 } else { 10.0 }),
+            TIMBER => Some(k[0] * 14.0),
+            STRANDS => Some(k[0] * 2.0),
             FADE => Some(k[1]),
             crate::near::OP_NEAR => Some(k[0] * 2.0),
             op => PATTERNS.contains(&op).then_some(k[0] * 10.0),
@@ -41,6 +43,8 @@ pub fn features(program: &[[f32; 4]]) -> impl Iterator<Item = f32> + '_ {
             PICTURE => Some(k[0] * 0.04),
             TILES => Some(k[0] * 0.25),
             GROWN => Some(k[0]),
+            TIMBER => Some(k[0]),
+            STRANDS => Some(k[1]),
             FADE => Some(k[1]),
             crate::near::OP_NEAR => Some(k[0]),
             op => PATTERNS.contains(&op).then_some(k[0]),
@@ -55,6 +59,8 @@ const PICTURE: f32 = 14.0;
 const TILES: f32 = 60.0;
 const GROWN: f32 = 65.0;
 const FADE: f32 = 66.0;
+const TIMBER: f32 = 80.0;
+const STRANDS: f32 = 82.0;
 
 const MAIN: &str = r#"
 struct Params { side: u32, span: f32, pad0: u32, pad1: u32 }

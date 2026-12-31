@@ -718,10 +718,11 @@ fn the_pattern_nodes_take_a_place_and_give_a_number_beside_their_color() {
         let got = set(&mut new_document(), &args(json!({"name": "Laid", "surfaceGraph": graph})));
         got.map(|_| ()).map_err(|e| e.to_string())
     };
-    let kinds = ["brick", "tiles", "checker", "dots", "fade", "wood", "marble", "whitenoise", "flakes"];
+    let kinds =
+        ["brick", "tiles", "checker", "dots", "fade", "wood", "solidwood", "strands", "marble", "whitenoise", "flakes"];
     for kind in kinds {
         let node = json!({"id": "v", "type": kind, "in": {"position": "at:body"}});
-        let color = matches!(kind, "brick" | "tiles" | "checker" | "wood" | "marble");
+        let color = matches!(kind, "brick" | "tiles" | "checker" | "wood" | "solidwood" | "marble");
         made(node, if color { "baseColor" } else { "roughness" }, "v").unwrap_or_else(|e| panic!("{kind}: {e}"));
     }
     for (kind, output, input) in [
@@ -732,6 +733,9 @@ fn the_pattern_nodes_take_a_place_and_give_a_number_beside_their_color() {
         ("dots", "random", "roughness"),
         ("voronoi", "random", "roughness"),
         ("wood", "value", "height"),
+        ("solidwood", "height", "height"),
+        ("solidwood", "turn", "anisotropyRotation"),
+        ("strands", "joint", "roughness"),
         ("marble", "value", "roughness"),
         ("whitenoise", "color", "baseColor"),
         ("flakes", "normal", "normal"),
@@ -754,6 +758,8 @@ fn the_pattern_nodes_take_a_place_and_give_a_number_beside_their_color() {
         (json!({"id": "v", "type": "wood", "params": {"axis": "alongW"}}), "baseColor", "v", "takes axis as"),
         (json!({"id": "v", "type": "bodyrandom", "in": {"position": "at"}}), "roughness", "v", "no input position"),
         (json!({"id": "v", "type": "wood"}), "roughness", "v:joint", "does not give"),
+        (json!({"id": "v", "type": "solidwood"}), "roughness", "v:joint", "does not give"),
+        (json!({"id": "v", "type": "strands", "params": {"stack": "across"}}), "roughness", "v", "takes stack as"),
         (json!({"id": "v", "type": "camera"}), "roughness", "v:window", "does not give"),
         (
             json!({"id": "v", "type": "projection", "params": {"projection": "camera"}}),

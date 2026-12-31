@@ -39,6 +39,8 @@ pub const GRAPH_WGSL: &str = concat!(
     "\n",
     include_str!("patterns.wgsl"),
     "\n",
+    include_str!("grain.wgsl"),
+    "\n",
     include_str!("coords.wgsl"),
     "\n",
     include_str!("picture.wgsl")

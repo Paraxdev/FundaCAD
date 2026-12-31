@@ -20,7 +20,7 @@ A new material has one Material node wired into Surface out. Its inputs are the 
 
 | Kind | What it is for |
 | --- | --- |
-| Patterns | Noise, cells, waves, scratches, brick, tiles, checker, dots, wood, marble, flakes or a Picture |
+| Patterns | Noise, cells, waves, scratches, brick, tiles, checker, dots, wood, solid wood, wood strands, marble, flakes or a Picture |
 | Edges | Edge wear, Edge angle and Ambient occlusion find edges and corners |
 | Color | Turn a number into a color with Gradient, or blend and change colors |
 | Math | Calculate, Remap a range, a fixed Number, or Switch between inputs |
@@ -55,6 +55,25 @@ Every size is in mm. A pattern too small to see from where you stand turns into 
 4. **Body** gives each body a random number, so copies can differ.
 
 To bend a wave into marble, add a scaled noise to the position with Vector math and wire the result into the Position of a Wave pattern. Marble in the library shows how.
+
+## Make wood
+
+**Solid wood** grows a trunk through the part, so the end of a board shows rings and its sides show the grain. It gives more than a color:
+
+| Output | What it is |
+| --- | --- |
+| Color | Wood with its rings, pores, rays and fibers |
+| Late wood, Pores, Rays, Fibers, Knot | Each part of the figure, from 0 to 1 |
+| Height | The relief for a Bump node, with the pores cut in |
+| Long grain | 1 where the fibers lie in the surface, 0 on a cut end |
+| Highlight turn | The way the fibers run, for the Stretch angle of the Material node |
+
+1. Set Grain to the side of the part the grain runs along. Longest side fits boards of every shape.
+2. Set how wide a ring is in mm, and the dark part of it.
+3. Set the pores. Oak and ash carry them in the pale part of a ring, walnut and beech all over it.
+4. Turn up Knots for rustic pine and fir.
+
+**Wood strands** lays flat pieces of wood over each other, for OSB and particle board.
 
 ## Mix two materials
 

@@ -167,7 +167,7 @@ impl<'a> Compiler<'a> {
         self.pattern(at, TILES, Some(s), None, k)
     }
 
-    fn channel(&mut self, v: V, i: usize) -> Option<V> {
+    pub(super) fn channel(&mut self, v: V, i: usize) -> Option<V> {
         self.out(CHANNEL, Some(v), None, std::array::from_fn(|c| f32::from(u8::from(c == i))))
     }
 
@@ -243,7 +243,7 @@ impl<'a> Compiler<'a> {
                 let what = ["random", "center", "size"].iter().position(|k| *k == key).unwrap_or(0) as f32;
                 self.out(BODY, None, None, [what, 0.0, 0.0, 0.0])
             }
-            _ => self.coords(n, key),
+            _ => self.grain(n, key),
         }
     }
 
