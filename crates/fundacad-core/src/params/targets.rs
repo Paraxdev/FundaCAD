@@ -105,6 +105,13 @@ pub fn feature_num_fields(kind: &str, values: &Map<String, Value>) -> Vec<(Strin
             rows.push(((*field).to_owned(), *k));
         }
     }
+    if kind == "mechanism" {
+        let joints = values.get("joints").and_then(Value::as_array);
+        let drive = joints.and_then(|j| j.iter().find(|j| j.get("id") == values.get("drive")));
+        let k = if drive.is_some_and(|j| j["mode"] == "slider") { Length } else { Angle };
+        let limits = ["min", "max"].into_iter().filter(|f| values.contains_key(*f));
+        rows.extend(limits.map(|f| (f.to_owned(), k)));
+    }
     rows
 }
 

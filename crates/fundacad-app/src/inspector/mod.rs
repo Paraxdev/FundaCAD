@@ -14,7 +14,9 @@ pub(crate) mod tips;
 
 use serde_json::{json, Map, Value};
 
-pub use binding::{check_bound_angles, condition, parse_condition, parse_edit, set_condition, store_formula, Formula};
+pub use binding::{
+    check_bound_angles, condition, parse_condition, parse_edit, set_condition, store_formula, unbind, Formula,
+};
 pub use fields::{num_fields, value_problem, Kind, Rule};
 pub use hole::diameter as hole_diameter;
 pub use options::{Choice, ChoiceField, Opt, ToggleField};

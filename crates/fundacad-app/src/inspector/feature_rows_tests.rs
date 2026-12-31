@@ -192,6 +192,20 @@ fn only_another_drive_lets_go_of_the_limits() {
 }
 
 #[test]
+fn a_limit_takes_a_formula_until_it_is_removed() {
+    let mut d = limited();
+    fundacad_core::params::edit::add_param(&mut d, "stop", "30", "deg").unwrap();
+    expr::know(Some(&d));
+    let n = number(&rows(&d, "mech", &[]), "max").unwrap().clone();
+    let (value, formula) = n.parse_edit("stop / 2").unwrap();
+    apply_edit(&mut d, n.target.as_ref().unwrap(), n.kind, "stop / 2", value, formula.as_ref()).unwrap();
+    assert_eq!(feature(&d, "mech")["max"], json!(15));
+    crate::tools::mechanism::set_limits(&mut d, "mech", [None, None]).unwrap();
+    fundacad_core::params::edit::set_param_expr(&mut d, "stop", "50").unwrap();
+    assert!(feature(&d, "mech").get("max").is_none(), "no formula writes a removed limit back");
+}
+
+#[test]
 fn a_mechanism_keeps_a_drive_it_cannot_move_and_none_removes_it() {
     let mut d = mechanism("gone");
     let c = choice(&rows(&d, "mech", &[]), "drive").clone();
