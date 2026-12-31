@@ -948,7 +948,7 @@ stays as the file has it and the note says how many edges are off, how far, and 
 they were not redrawn, because a section or a mesh can gap there. Redrawing one solid
 stops after 10 s and a whole read after 30 s, the rest stays as the file has it, and a
 cancel stops it like any other step of the read.
-`materials` and `worn` come from glTF and OBJ files. The app adds them to the document's
+`materials` and `worn` come from glTF, OBJ and .blend files. The app adds them to the document's
 material library and to `bodyMaterial` or `faceMaterials`, an engine host that does not
 want them leaves them out. A picture is read only from inside the file or from a file in the
 same folder or below it. The texture coordinates stay with the mesh itself, a mesh whose
