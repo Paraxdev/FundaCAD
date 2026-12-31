@@ -9,6 +9,7 @@ use opencascade::sewing::{Sewing, SewingOptions};
 use super::boolean::combine;
 use super::press_pull::solid_from_shell;
 use crate::builder::{Ctx, FResult, Fail};
+use crate::inspect::overlap;
 use crate::kernel::{self, BoolKind, Kind};
 
 pub fn handle(ctx: &mut Ctx, f: &Freeform) -> FResult {
@@ -67,16 +68,81 @@ fn solid(cage: &Cage, off: &mut f64) -> FResult<Shape> {
     let mut pieces = cage.pieces();
     pieces.sort_by(|a, b| b.volume().abs().total_cmp(&a.volume().abs()));
     let outward = pieces[0].volume() >= 0.0;
-    let (solids, hollows): (Vec<&Cage>, Vec<&Cage>) = pieces.iter().partition(|p| (p.volume() >= 0.0) == outward);
-    let mut made = |of: &[&Cage]| of.iter().map(|p| closed(p, off)).collect::<FResult<Vec<Shape>>>();
-    let (solids, hollows) = (made(&solids)?, made(&hollows)?);
-    let mut out = solids[0].clone();
-    for (others, kind) in [(&solids[1..], BoolKind::Fuse), (&hollows[..], BoolKind::Cut)] {
-        if !others.is_empty() {
-            out = kernel::serial_bool(&out, &others.iter().collect::<Vec<_>>(), kind)?;
-        }
+    let token = crate::cancel::token();
+    let closings = crate::par::map_indexed(pieces.len(), |i| {
+        let _cancel = crate::cancel::install(token.clone());
+        let mut off = 0.0;
+        crate::par::Shared(closed(&pieces[i], &mut off).map(|s| (s, off)))
+    });
+    let mut made = Vec::with_capacity(pieces.len());
+    for (closing, piece) in closings.into_iter().zip(&pieces) {
+        let (shape, by) = closing.0?;
+        *off = off.max(by);
+        made.push((shape, (piece.volume() >= 0.0) == outward));
     }
-    Ok(out)
+    let mut out = Vec::new();
+    for group in groups(&made.iter().map(|(s, _)| Reach::of(s)).collect::<Vec<_>>()) {
+        let (solids, hollows): (Vec<usize>, Vec<usize>) = group.into_iter().partition(|&i| made[i].1);
+        let Some((&first, others)) = solids.split_first() else { continue };
+        let mut one = made[first].0.clone();
+        for (others, kind) in [(others, BoolKind::Fuse), (&hollows[..], BoolKind::Cut)] {
+            if !others.is_empty() {
+                let tools: Vec<&Shape> = others.iter().map(|&i| &made[i].0).collect();
+                one = kernel::serial_bool(&one, &tools, kind)?;
+            }
+        }
+        out.push(one);
+    }
+    if out.len() == 1 {
+        return Ok(out.remove(0));
+    }
+    let solids: Vec<Shape> = out.iter().flat_map(|s| kernel::subshapes(s, Kind::Solid)).collect();
+    Ok(kernel::compound(&solids))
+}
+
+/// The boxes of a closed piece and of its faces, which hold all of it.
+struct Reach {
+    all: Option<[f64; 6]>,
+    faces: Vec<Option<[f64; 6]>>,
+}
+
+impl Reach {
+    fn of(s: &Shape) -> Reach {
+        let faces = kernel::subshapes(s, Kind::Face).iter().map(kernel::coarse_bbox).collect();
+        Reach { all: kernel::coarse_bbox(s), faces }
+    }
+
+    /// Whether the two may touch, or one may lie within the other.
+    fn meets(&self, o: &Reach) -> bool {
+        const NEAR: f64 = 1e-5;
+        let meet = |a: &Option<[f64; 6]>, b: &Option<[f64; 6]>| match (a, b) {
+            (Some(a), Some(b)) => overlap(a, b, NEAR),
+            _ => true,
+        };
+        let within = |a: &Reach, b: &Reach| match (a.all, b.all) {
+            (Some(a), Some(b)) => (0..3).all(|i| a[i] >= b[i] - NEAR && a[i + 3] <= b[i + 3] + NEAR),
+            _ => true,
+        };
+        let near = |f: &&Option<[f64; 6]>| meet(f, &o.all);
+        meet(&self.all, &o.all)
+            && (within(self, o)
+                || within(o, self)
+                || self.faces.iter().filter(near).any(|a| o.faces.iter().any(|b| meet(a, b))))
+    }
+}
+
+/// The pieces that need a boolean between them, each group and all of them in the order they came.
+fn groups(pieces: &[Reach]) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    for (i, piece) in pieces.iter().enumerate() {
+        let (met, apart): (Vec<_>, Vec<_>) = out.into_iter().partition(|g| g.iter().any(|&j| piece.meets(&pieces[j])));
+        out = apart;
+        let mut group: Vec<usize> = met.into_iter().flatten().chain([i]).collect();
+        group.sort_unstable();
+        out.push(group);
+    }
+    out.sort_unstable();
+    out
 }
 
 fn closed(cage: &Cage, off: &mut f64) -> FResult<Shape> {

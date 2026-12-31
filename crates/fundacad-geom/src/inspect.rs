@@ -652,7 +652,7 @@ pub(crate) fn fail_text(f: &builder::Fail) -> String {
     }
 }
 
-fn overlap(a: &[f64; 6], b: &[f64; 6], tol: f64) -> bool {
+pub(crate) fn overlap(a: &[f64; 6], b: &[f64; 6], tol: f64) -> bool {
     a[0] <= b[3] + tol
         && a[3] >= b[0] - tol
         && a[1] <= b[4] + tol

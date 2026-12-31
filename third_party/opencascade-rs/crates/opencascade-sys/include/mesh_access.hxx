@@ -257,10 +257,35 @@ private:
   Handle(IMeshTools_MeshAlgo) usual, quick;
 };
 
+// A bicubic spline face with as many spans one way as the other, as every patch of a freeform body is. BRepMesh halves a
+// bend to `Angle` however tight it is, so a rim next to nothing wide cut the whole face into slivers. Past AT_LEAST the
+// deflection alone says how fine it gets, the normals come from the surface either way.
+class FcPatchMeshAlgo : public IMeshTools_MeshAlgo {
+public:
+  explicit FcPatchMeshAlgo(const Handle(IMeshTools_MeshAlgo) & usual) : usual(usual) {}
+
+  void Perform(const IMeshData::IFaceHandle &face, const IMeshTools_Parameters &params,
+               const Message_ProgressRange &range) override {
+    IMeshTools_Parameters own = params;
+    const Handle(BRepAdaptor_Surface) &s = face->GetSurface();
+    if (s->UDegree() == 3 && s->VDegree() == 3 && s->NbUKnots() == s->NbVKnots()) {
+      own.MinSize = std::max(params.MinSize, 0.5 * face->GetDeflection());
+      own.AngleInterior = std::max(params.AngleInterior, AT_LEAST);
+    }
+    usual->Perform(face, own, range);
+  }
+
+private:
+  static constexpr double AT_LEAST = 0.7;
+
+  Handle(IMeshTools_MeshAlgo) usual;
+};
+
 class FcMeshAlgoFactory : public BRepMesh_MeshAlgoFactory {
 public:
   Handle(IMeshTools_MeshAlgo) GetAlgo(const GeomAbs_SurfaceType kind, const IMeshTools_Parameters &params) const override {
     const Handle(IMeshTools_MeshAlgo) usual = BRepMesh_MeshAlgoFactory::GetAlgo(kind, params);
+    if (kind == GeomAbs_BSplineSurface && params.Relative) return new FcPatchMeshAlgo(usual);
     if (kind != GeomAbs_Plane) return usual;
     return new FcFlatMeshAlgo(usual, BRepMesh_DelabellaMeshAlgoFactory().GetAlgo(kind, params));
   }
