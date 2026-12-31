@@ -42,6 +42,7 @@ fn typed_value(q: &Pending, def: &FieldDef, text: &str) -> Result<f64, String> {
     let label = || i18n::t(def.label);
     match def.unit {
         Unit::Length if v <= 0. => Err(tr!("field.problem.positive", label = label())),
+        Unit::Count(min) if v < min => Err(tr!("field.problem.atLeast", label = label(), min = min)),
         Unit::Count(_) if v > q.most(def.name) => {
             Err(tr!("field.problem.atMost", label = label(), max = q.most(def.name)))
         }
@@ -134,7 +135,11 @@ impl Viewport {
             window,
             cx,
             move |_, cx| {
-                let _ = ok.update(cx, |v, cx| v.sketch_do(cx, |e| e.pattern_commit()));
+                let _ = ok.update(cx, |v, cx| {
+                    if !v.pattern_refused(cx) {
+                        v.sketch_do(cx, |e| e.pattern_commit());
+                    }
+                });
             },
             move |_, cx| {
                 let _ = cancel.update(cx, |v, cx| {
@@ -147,6 +152,15 @@ impl Viewport {
                 });
             },
         ))
+    }
+
+    /// Whether a box of the open pattern shows a value the pattern did not take, which keeps it open.
+    pub(super) fn pattern_refused(&self, cx: &App) -> bool {
+        let Some(q) = self.sketch.as_ref().and_then(|e| e.pattern.as_ref()) else { return false };
+        let Some((_, inputs)) = self.sketch_ui.pattern_fields.as_ref().filter(|(id, _)| id == q.id()) else {
+            return false;
+        };
+        fields(q.kind()).iter().zip(inputs).any(|(def, (_, i))| field_problem(q, def, i, cx).is_some())
     }
 
     /// Tab and Shift-Tab between the pending pattern's fields, a digit into the first while
@@ -179,6 +193,10 @@ impl Viewport {
         // The escape command does not run while a field has the focus.
         if ks.key == "escape" && at.is_some() {
             self.escape_local(cx);
+            cx.stop_propagation();
+            return true;
+        }
+        if ks.key == "enter" && self.pattern_refused(cx) {
             cx.stop_propagation();
             return true;
         }

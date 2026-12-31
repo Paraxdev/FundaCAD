@@ -171,3 +171,25 @@ fn a_pattern_box_takes_the_decimal_mark_the_user_set(app: &mut TestAppContext) {
     crate::i18n::speak("en");
     assert!(popup.is_some(), "a box that is no number says so");
 }
+
+#[gpui::test]
+fn a_refused_count_keeps_the_pattern_open_until_it_is_put_right(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    let kept = edited(&v, cx);
+    let before = features(&v, cx);
+    let problem = |cx: &mut VisualTestContext| cx.debug_bounds("pattern:pattern1:problem").is_some();
+    keys(cx, "5 0 0 0 0 enter");
+    assert!(problem(cx) && editor(&v, cx, |e| e.pattern.is_some()), "Enter");
+    let tick = cx.debug_bounds("pattern:pattern1:ok").expect("the box shows its tick").center();
+    click(cx, tick);
+    assert!(editor(&v, cx, |e| e.pattern.is_some()), "the tick");
+    click_on(&v, cx, 30.0, -20.0);
+    assert!(editor(&v, cx, |e| e.pattern.is_some()), "a click in the sketch");
+    assert_eq!(features(&v, cx), before);
+    keys(cx, "0");
+    assert!(problem(cx), "no copies at all");
+    keys(cx, "backspace 8 enter");
+    assert!(editor(&v, cx, |e| e.pattern.is_none()));
+    assert_eq!(editor(&v, cx, |e| e.patterns[0]["count"].as_f64()), Some(8.0));
+    assert_ne!(json!(kept), json!(editor(&v, cx, |e| e.patterns.clone())));
+}

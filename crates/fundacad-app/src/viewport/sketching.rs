@@ -633,6 +633,9 @@ impl Viewport {
         if self.sketch.as_ref().is_some_and(|e| !e.takes(p, tol)) && self.finger_turns(position) {
             return true;
         }
+        if self.pattern_refused(cx) {
+            return true;
+        }
         self.sketch_box_arm(position, p, &m);
         let e = self.sketch.as_mut().expect("checked above");
         let label = e.click_with(p, ppm, m.shift);
