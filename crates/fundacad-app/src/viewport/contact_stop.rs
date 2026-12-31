@@ -114,8 +114,11 @@ impl Search {
 
     /// Whether a motion that starts at `value` stops where this one does.
     fn covers(&self, value: f64) -> bool {
+        if self.failed {
+            return value == self.start;
+        }
         let [(low, _), (high, _)] = self.ends();
-        !self.over() || self.failed || (low - 1e-6..=high + 1e-6).contains(&value)
+        !self.over() || (low - 1e-6..=high + 1e-6).contains(&value)
     }
 }
 

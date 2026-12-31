@@ -677,6 +677,21 @@ fn an_expression_on_the_drive_opens_the_value_rows(app: &mut TestAppContext) {
     assert_eq!(r.steps(), start);
 }
 
+#[gpui::test]
+fn a_value_past_the_end_leaves_the_range_to_be_found_again(app: &mut TestAppContext) {
+    let links = slider_crank(AS_MADE);
+    let start = with(&links, &[slider_step(&links, json!({"drive": "slide1"}))]);
+    let Some(mut r) = rig(app, start, json!({})) else { return };
+    r.double("step-f13");
+    r.handle();
+    r.built(|v| v.stop_ends("offset").is_some());
+    let v = r.v.clone();
+    r.cx.update(|_, cx| v.update(cx, |v, cx| v.drive_to(90.0, cx)));
+    wait("the search from there to be refused", r.cx, |cx| v.read(cx).motion_range().is_some_and(|m| m.failed));
+    r.cx.update(|_, cx| v.update(cx, |v, cx| v.drive_to(10.0, cx)));
+    r.built(|v| v.stop_ends("offset").is_some());
+}
+
 /// The four bar with a block standing in the crank's way on one side of it.
 fn blocked() -> Value {
     let links = four_bar(AS_MADE);
