@@ -116,6 +116,12 @@ fn app() {
         theme::init(settings, theme::custom::load(), cx);
         theme::kit::bind(cx);
         overlay::init(cx);
+        #[cfg(target_os = "android")]
+        {
+            let used = files::recent::list(cx).into_iter().map(|r| r.path).collect();
+            let home = std::env::var_os("HOME").unwrap_or_default();
+            files::originals::install(std::path::Path::new(&home), used, cx);
+        }
         prefs::install(cx);
         prefs::rotation::apply();
         commands::bind(cx);

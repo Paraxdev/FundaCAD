@@ -49,6 +49,11 @@ public class GpuiActivity extends NativeActivity {
 
     static native void onFiles(int request, String paths);
 
+    /** Returns the path of the app's copy, null when the document cannot be read. */
+    static native String onPicked(String folder, String uri);
+
+    static native void onWritten(String path);
+
     private Keyboard keyboard;
     private Documents documents;
 
@@ -252,6 +257,30 @@ public class GpuiActivity extends NativeActivity {
 
     public void createFile(int request, String name) {
         runOnUiThread(() -> documents.create(request, name));
+    }
+
+    public String copyDocument(String uri, String path, boolean back) {
+        return documents.copy(Uri.parse(uri), new File(path), back);
+    }
+
+    public String documentName(String uri) {
+        return documents.name(Uri.parse(uri));
+    }
+
+    public void watchFolder(String path) {
+        documents.watch(new File(path));
+    }
+
+    public void releaseDocument(String uri) {
+        documents.release(Uri.parse(uri));
+    }
+
+    public String oldLinks() {
+        return documents.oldLinks();
+    }
+
+    public void forgetOldLinks() {
+        documents.forgetOldLinks();
     }
 
     public void shareFile(String path) {

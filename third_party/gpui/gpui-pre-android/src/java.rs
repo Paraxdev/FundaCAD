@@ -110,6 +110,35 @@ extern "system" fn Java_dev_fundacad_gpui_GpuiActivity_onFiles<'a>(
     tell(News::Files(request, paths.lines().map(PathBuf::from).collect()));
 }
 
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_fundacad_gpui_GpuiActivity_onPicked<'a>(
+    mut env: EnvUnowned<'a>,
+    _class: JClass<'a>,
+    folder: JString<'a>,
+    uri: JString<'a>,
+) -> JString<'a> {
+    let (folder, uri) = (string(&mut env, folder), string(&mut env, uri));
+    let path = folder.zip(uri).and_then(|(folder, uri)| crate::files::keeper()?.take(&folder, &uri));
+    env.with_env(|env| -> Result<_, Error> {
+        match path {
+            Some(path) => env.new_string(path.to_string_lossy()),
+            None => Ok(JString::null()),
+        }
+    })
+    .resolve::<LogErrorAndDefault>()
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_fundacad_gpui_GpuiActivity_onWritten<'a>(
+    mut env: EnvUnowned<'a>,
+    _class: JClass<'a>,
+    path: JString<'a>,
+) {
+    if let Some((path, keeper)) = string(&mut env, path).zip(crate::files::keeper()) {
+        keeper.written(PathBuf::from(path).as_path());
+    }
+}
+
 /// Runs `body` with the activity. A failure is logged as `what`, a Java exception with it.
 pub(crate) fn with_activity<T>(
     app: &AndroidApp,
