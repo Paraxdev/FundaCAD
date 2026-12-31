@@ -1,4 +1,4 @@
-use super::{as_size, step, theme_from, Background};
+use super::{as_size, css_path, step, theme_from, Background};
 use crate::theme::Contrast;
 
 #[test]
@@ -7,6 +7,13 @@ fn a_stored_size_snaps_to_a_step_and_steps_stop_at_the_ends() {
     assert_eq!(as_size(Some(900.)), 200);
     assert_eq!([step(100, true), step(100, false), step(200, true), step(80, false)], [110, 90, 200, 80]);
     assert_eq!(step(127, true), 150);
+}
+
+#[test]
+fn an_exported_theme_keeps_the_typed_name() {
+    for (typed, name) in [("a/My v1.2", "a/My v1.2.css"), ("a/dusk.CSS", "a/dusk.CSS"), ("a.b/dusk", "a.b/dusk.css")] {
+        assert_eq!(css_path(typed.as_ref()), std::path::PathBuf::from(name));
+    }
 }
 
 #[test]

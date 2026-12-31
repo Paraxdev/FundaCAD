@@ -190,6 +190,15 @@ pub fn add_theme(file_text: &str, file_name: &str, cx: &mut App) -> Result<(), c
     Ok(())
 }
 
+/// `path` ending in .css, which a save dialog may have left off.
+fn css_path(path: &std::path::Path) -> std::path::PathBuf {
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("css")) {
+        return path.to_path_buf();
+    }
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    path.with_file_name(format!("{name}.css"))
+}
+
 /// Writes the theme in use, with the person's own colors in it, to `path`, whose name becomes the theme's.
 pub fn export_theme(path: &std::path::Path, cx: &App) -> Result<(), custom::Problem> {
     let theme = theme::state(cx).exported();

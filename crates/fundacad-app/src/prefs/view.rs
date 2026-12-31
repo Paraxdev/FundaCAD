@@ -259,7 +259,7 @@ impl PrefsWindow {
             .add_filter(t("prefs.theme.filter"), &["css"]);
         cx.spawn_in(window, async move |this, cx| {
             let Some(picked) = dialog.save_file().await else { return };
-            let path = picked.path().with_extension("css");
+            let path = super::css_path(picked.path());
             let _ = this.update(cx, |this, cx| {
                 match super::export_theme(&path, cx) {
                     Ok(()) => {
