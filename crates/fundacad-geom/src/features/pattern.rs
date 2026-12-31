@@ -16,6 +16,8 @@ use crate::select::entity::EdgeEnt;
 use crate::select::Resolver;
 
 const MAX_PATTERN_COUNT: usize = 10_000;
+/// What a rectangular pattern may come to in all, past which the kernel runs out of time and memory.
+const MAX_GRID_COUNT: usize = 100_000;
 
 /// Python `max(1, int(round(n)))`.
 pub(super) fn copies(n: f64) -> usize {
@@ -338,6 +340,12 @@ pub fn pattern_rect(ctx: &mut Ctx, f: &PatternRect) -> FResult {
         ctx.require_active("Pattern")?;
     }
     let (cx, cy) = (checked_count(ctx, "countX", &f.count_x)?, checked_count(ctx, "countY", &f.count_y)?);
+    let total = copies(cx) * copies(cy);
+    if total > MAX_GRID_COUNT {
+        return Err(Fail::msg(format!(
+            "Pattern: countX times countY makes {total} copies, at most {MAX_GRID_COUNT} are possible, lower one of them"
+        )));
+    }
     let (dx, dy) = (ctx.val(&f.spacing_x)?, ctx.val(&f.spacing_y)?);
     if let Some(sources) = listed(f.features.as_ref()) {
         exclusive(f.bodies.as_ref())?;

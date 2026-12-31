@@ -237,6 +237,19 @@ fn copies_follow_the_body_after_a_move_and_a_scale() {
     }
 }
 
+#[test]
+fn a_grid_past_the_limit_is_refused_by_its_total() {
+    let grid = |x: u32, y: u32| {
+        json!({"features": [
+            {"id": "b", "type": "box", "length": 1, "width": 1, "height": 1},
+            {"id": "g", "type": "patternRect", "countX": x, "countY": y, "spacingX": 2, "spacingY": 2},
+        ]})
+    };
+    let e = errors(&build(&grid(5000, 5000)));
+    assert!(e.len() == 1 && e[0].contains("25000000"), "{e:?}");
+    assert_eq!(kernel::count(&only_body(&build(&grid(7, 5))).shape, Kind::Solid), 35);
+}
+
 /// A 60 x 60 x 10 box drawn from the origin corner (x, y 0..60, z 0..10) with
 /// a 10 mm hole through its middle and a 4 mm hole `h` at (45, 30).
 fn corner_box(pattern: Value) -> Value {
