@@ -214,7 +214,7 @@ document = "manual/tools/capture/documents/Block.funda"
 steps = ["toggle-history", "toggle-items", "fit", "select:f0.5", "presspull", "wait:500", "key:8", "wait:2500"]
 crop = [192, 45, 1040, 820]
 alt = "The top of a block pulled up by 8 mm, with the arrow and the value box on it"
-uses = ["model/press-pull"]
+uses = ["model/press-pull", "start/from-another-cad"]
 
 [[picture]]
 file = "manual/docs/img/cylinder-card.png"

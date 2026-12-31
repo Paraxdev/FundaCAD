@@ -8,6 +8,6 @@ This manual is for FundaCAD 2, the new native app. It is early and experimental,
 
 Every step stays in the History, so you can change a number later and the rest of the part rebuilds. The tools are on the rail down the left side, and Ctrl+K finds any of them by name.
 
-Start with [Install](start/install.md), then let the guide walk you through [Your first bracket](start/first-bracket.md), or build a plate on your own in [Your first part](start/first-part.md).
+Start with [Install](start/install.md), then make [Your first bracket](start/first-bracket.md) or the simpler [plate](start/first-part.md). If you know another CAD program, read [Coming from another CAD program](start/from-another-cad.md) first.
 
 The manual comes in two versions, Beta for the current release and Dev for what lands next. Pick one in the switch next to FundaCAD at the top of the page, it keeps the page you are on.
