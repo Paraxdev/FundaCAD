@@ -164,17 +164,17 @@ pub fn copy_topology_unlisted(s: &Shape) -> KResult<Shape> {
 }
 
 pub fn volume(s: &Shape) -> f64 {
-    ffi::bo_volume(s.raw())
+    ffi::bo_volume(s.raw()).unwrap_or(0.0)
 }
 
 /// `volume` integrated to a millionth of the body. The quick one misses by about a percent on lofted
 /// spline faces, so a verdict that hangs on a small change checks with this before refusing.
 pub fn volume_precise(s: &Shape) -> f64 {
-    ffi::bo_volume_precise(s.raw())
+    ffi::bo_volume_precise(s.raw()).unwrap_or(0.0)
 }
 
 pub fn area(s: &Shape) -> f64 {
-    ffi::bo_area(s.raw())
+    ffi::bo_area(s.raw()).unwrap_or(0.0)
 }
 
 /// `[xmin, ymin, zmin, xmax, ymax, zmax]`, build123d's exact box.

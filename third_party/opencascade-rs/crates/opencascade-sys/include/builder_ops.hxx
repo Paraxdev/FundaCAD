@@ -301,24 +301,18 @@ inline BoShape bo_copy_topology(const TopoDS_Shape &s) {
 
 inline double bo_volume(const TopoDS_Shape &s) {
   if (s.IsNull()) return 0.0;
-  GProp_GProps p;
-  BRepGProp::VolumeProperties(s, p);
-  return p.Mass();
+  BO_GUARD(GProp_GProps p; BRepGProp::VolumeProperties(s, p); return p.Mass();)
 }
 
 // Adaptive to a millionth of the body, slow enough to keep for the rare call.
 inline double bo_volume_precise(const TopoDS_Shape &s) {
   if (s.IsNull()) return 0.0;
-  GProp_GProps p;
-  BRepGProp::VolumeProperties(s, p, 1e-6);
-  return p.Mass();
+  BO_GUARD(GProp_GProps p; BRepGProp::VolumeProperties(s, p, 1e-6); return p.Mass();)
 }
 
 inline double bo_area(const TopoDS_Shape &s) {
   if (s.IsNull()) return 0.0;
-  GProp_GProps p;
-  BRepGProp::SurfaceProperties(s, p);
-  return p.Mass();
+  BO_GUARD(GProp_GProps p; BRepGProp::SurfaceProperties(s, p); return p.Mass();)
 }
 
 // Exact boxes of faces that were slow to bound, so the next feature's box of

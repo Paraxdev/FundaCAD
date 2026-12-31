@@ -115,6 +115,25 @@ fn arcs_splines_and_closed_paths_are_followed() {
 }
 
 #[test]
+fn a_line_meets_an_arc_in_a_miter_on_any_plane() {
+    let hook = json!([{"type": "line", "id": "l", "x1": 0, "y1": 0, "x2": 40, "y2": 0},
+                      {"type": "arc", "id": "a", "x1": 40, "y1": 0, "x2": 100, "y2": 0, "mx": 70, "my": 30}]);
+    let normals =
+        [[0.0, 0.0, 1.0], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.3, 0.5, -0.8], [-0.7, 0.2, 0.4], [0.9, -0.3, 0.1]];
+    for n in normals {
+        let n = glam::DVec3::from(n).normalize();
+        let x = n.any_orthonormal_vector();
+        let plane = json!({"origin": [13, -7, 4], "normal": n.to_array(), "xdir": x.to_array()});
+        for more in [json!({}), json!({"thickness": 1})] {
+            let area = if more == json!({}) { DISC } else { RING };
+            let r = build(json!([{"id": "s", "type": "sketch", "entities": hook, "plane": plane}, pipe(more)]));
+            let share = volume(&r) / (area * (40.0 + 30.0 * PI));
+            assert!((share - 1.0).abs() < 0.01, "{share} on {n}");
+        }
+    }
+}
+
+#[test]
 fn a_pipe_follows_model_edges_and_joins_or_cuts() {
     let cube = json!({"id": "b", "type": "box", "length": 60, "width": 40, "height": 20});
     let edge = |p: [f64; 3]| json!({"kind": "edge", "by": "nearest", "point": p, "body": "body1"});

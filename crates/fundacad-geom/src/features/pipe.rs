@@ -315,25 +315,44 @@ fn wire(path: &Path) -> FResult<Shape> {
 }
 
 /// The slice the pipe starts with, a ring when it has a wall.
-fn slice(start: DVec3, along: DVec3, radius: f64) -> FResult<Shape> {
-    let frame = Frame::new(start.into(), along.any_orthonormal_vector().into(), along.into());
+fn slice(start: DVec3, seam: DVec3, along: DVec3, radius: f64) -> FResult<Shape> {
+    let frame = Frame::new(start.into(), seam.into(), along.into());
     let ring = frame.locate(&kernel::edge_circle([0.0, 0.0], radius)?)?;
     Ok(kernel::face_from_wire(&kernel::wire_from_edge(&ring)?)?)
 }
 
-fn tube(path: &Path, spine: &Shape, radius: f64) -> FResult<Shape> {
-    let failed = || Fail::msg("Pipe: the kernel could not build this pipe. Try another diameter or bend radius.");
+/// Where the slice may put its seam. The kernel miters a line with a curve only when the seam runs along the normal of
+/// the plane both lie in, away from the edge of the miter.
+fn seams(path: &Path, corners: &[Corner], along: DVec3) -> Vec<DVec3> {
+    let straight = |c: &&Corner| path.legs[before(path, c)].is_line() && path.legs[c.next].is_line();
+    let (lines, curves): (Vec<&Corner>, Vec<&Corner>) = corners.iter().partition(straight);
+    let mut out: Vec<DVec3> = Vec::new();
+    for c in curves.into_iter().chain(lines) {
+        let seam = c.into.cross(c.out).reject_from(along).normalize_or_zero();
+        if seam != DVec3::ZERO && out.iter().all(|o| o.dot(seam).abs() < 0.999) {
+            out.push(seam);
+        }
+    }
+    out.truncate(3);
+    out.push(along.any_orthonormal_vector());
+    out
+}
+
+fn tube(path: &Path, corners: &[Corner], spine: &Shape, radius: f64) -> FResult<Shape> {
     let (start, along) = Path::new(spine).and_then(|p| p.at(0.0)).ok_or_else(lost)?;
-    let made = kernel::sweep(&slice(start, along, radius)?, spine).map_err(|_| failed())?;
-    let made = kernel::turned_outward(&made)?;
     // The middle line carries the slice's middle, so a pipe that nowhere folds is as big as a straight one.
     let want = PI * radius * radius * path.length;
-    let solids = kernel::subshapes(&made, Kind::Solid);
     let slack = if path.legs.iter().all(|l| l.is_line()) { 1e-4 } else { 2e-2 };
-    match solids.as_slice() {
-        [one] if (kernel::volume_precise(one) - want).abs() < want * slack => Ok(one.clone()),
-        _ => Err(failed()),
+    for seam in seams(path, corners, along) {
+        let Ok(made) = kernel::sweep(&slice(start, seam, along, radius)?, spine) else { continue };
+        let made = kernel::turned_outward(&made)?;
+        if let [one] = kernel::subshapes(&made, Kind::Solid).as_slice() {
+            if (kernel::volume_precise(one) - want).abs() < want * slack {
+                return Ok(one.clone());
+            }
+        }
     }
+    Err(Fail::msg("Pipe: the kernel could not build this pipe. Try another diameter or bend radius."))
 }
 
 pub fn pipe(ctx: &mut Ctx, f: &Pipe) -> FResult {
@@ -372,9 +391,9 @@ pub fn pipe(ctx: &mut Ctx, f: &Pipe) -> FResult {
     }
     fits(&path, &sharp, radius)?;
     let spine = wire(&path)?;
-    let mut solid = tube(&path, &spine, radius)?;
+    let mut solid = tube(&path, &sharp, &spine, radius)?;
     if let Some(wall) = wall {
-        let hole = tube(&path, &spine, radius - wall)?;
+        let hole = tube(&path, &sharp, &spine, radius - wall)?;
         solid = kernel::boolean_op(&solid, &[&hole], kernel::BoolKind::Cut)?;
     }
     combine(ctx, &f.id, solid, Some(&f.operation), f.targets.as_deref(), None, None)
