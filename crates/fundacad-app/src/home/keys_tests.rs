@@ -22,7 +22,7 @@ fn saved(dir: &str, name: &str, width: f64) -> PathBuf {
 type Home<'a> = (Entity<Files>, Entity<Viewport>, PathBuf, PathBuf, &'a mut VisualTestContext);
 
 /// Home over a new document, with Bracket opened last and Lid before it.
-fn home<'a>(app: &'a mut TestAppContext, dir: &str) -> Option<Home<'a>> {
+pub(super) fn home<'a>(app: &'a mut TestAppContext, dir: &str) -> Option<Home<'a>> {
     let (lid, bracket) = (saved(dir, "Lid.funda", 37.5), saved(dir, "Bracket.funda", -12.25));
     let (files, v, cx) = open(app, None)?;
     cx.update(|window, cx| {
@@ -35,7 +35,7 @@ fn home<'a>(app: &'a mut TestAppContext, dir: &str) -> Option<Home<'a>> {
     Some((files, v, lid, bracket, cx))
 }
 
-fn settle(cx: &mut VisualTestContext) {
+pub(super) fn settle(cx: &mut VisualTestContext) {
     for _ in 0..2 {
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
