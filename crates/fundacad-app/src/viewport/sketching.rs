@@ -1302,6 +1302,7 @@ impl Viewport {
             || self.draft_escape(cx)
             || self.ref_escape(cx)
             || self.stop_pick_escape(cx)
+            || self.datum_escape(cx)
             || self.carry_cancel(cx)
             || self.hook_escape(cx)
             || self.sketch_escape(crate::ui::for_fingers(cx), cx)

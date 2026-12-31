@@ -415,6 +415,9 @@ impl Viewport {
         if let Some(lost) = self.tool.as_ref().and_then(super::repick::waits).cloned() {
             return self.repick_with(&lost, &pick, cx);
         }
+        if self.datum_take(&pick, cx) {
+            return;
+        }
         if let Some(arm) = self.arm().filter(tools::places) {
             return self.place_target(arm, pick, cx);
         }

@@ -80,8 +80,14 @@ impl Viewport {
         self.point_pick.is_some()
     }
 
-    /// Starts the pick of `need` points for `tool`, replacing any running one.
-    pub fn start_point_pick(&mut self, tool: &'static str, need: usize, cx: &mut Context<Self>) -> Result<(), String> {
+    /// Starts the pick of `need` points for `tool` with those `taken` already, replacing any running one.
+    pub fn start_point_pick(
+        &mut self,
+        tool: &'static str,
+        need: usize,
+        taken: Vec<Spot>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         if self.tool.is_some() {
             return Err(i18n::t("ctx.busy"));
         }
@@ -96,7 +102,7 @@ impl Viewport {
         self.hover = None;
         self.picking.hover_edge = None;
         self.set_highlight(None, cx);
-        self.point_pick = Some(PointPick { tool, need, taken: Vec::new(), live: None, down: None });
+        self.point_pick = Some(PointPick { tool, need, taken, live: None, down: None });
         cx.notify();
         Ok(())
     }

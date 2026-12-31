@@ -24,6 +24,8 @@ The rings on the plane tilt and spin it in 5° steps. Hold Shift for 1° steps, 
 | Plane, 2 Edges | Two parallel edges, or two that cross. |
 | Plane at Angle | A straight edge to turn about, then the face or plane the angle is measured from. It starts at 45°. |
 
+What you select before you start the tool counts as picked, and the tool asks for the rest. The plane shows under the pointer before the last click, and Esc gives back the last pick.
+
 ## Points and axes
 
 | Tool | What you pick |

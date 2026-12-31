@@ -35,6 +35,7 @@ mod context;
 mod cover;
 mod crease;
 mod cut_lines;
+mod datum_refs;
 mod datums;
 mod demo;
 pub mod device;
@@ -1603,6 +1604,9 @@ impl Viewport {
     fn lit_under(&self, hit: &Hit, pushable: bool) -> Option<(usize, u32, bool)> {
         if let Some(lit) = self.mirror_lit_under(hit, pushable) {
             return lit;
+        }
+        if self.mirror_hover_plane().is_some() {
+            return None;
         }
         let face = (hit.body, hit.face, pushable);
         let whole_body = (hit.body, renderer::WHOLE, false);

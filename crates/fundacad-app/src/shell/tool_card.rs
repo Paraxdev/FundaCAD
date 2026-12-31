@@ -20,7 +20,7 @@ use crate::selection::{Filter, Pick, PickKind, Selection};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::tools::{self, Target};
 use crate::ui::{chip, compact, text};
-use crate::viewport::{FreeformMade, GizmoGrab, MechanismMade, PointsPicked, Viewport};
+use crate::viewport::{CanvasOpen, FreeformMade, GizmoGrab, MechanismMade, PointsPicked, Viewport};
 
 pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx: &mut App) {
     for tool in tools::TOOLS.iter().filter(|t| !tools::HELD.contains(&t.id)) {
@@ -159,9 +159,12 @@ fn toast(cx: &mut App, words: String) {
 /// selectedFaceSketchPlane skips it and the tool asks for a pick.
 fn plane_picks(id: &str, sel: &Selection, flat: impl Fn(&Pick) -> bool) -> Selection {
     let mut sel = sel.clone();
-    if matches!(id, "offset-plane" | "datum-plane") {
-        sel.picks.retain(|p| !matches!(p, Pick::Face { .. }) || flat(p));
-    }
+    let round = match id {
+        "offset-plane" | "datum-plane" | "midplane" | "plane-angle" | "axis-planes" => false,
+        "axis-cylinder" => true,
+        _ => return sel,
+    };
+    sel.picks.retain(|p| !matches!(p, Pick::Face { .. }) || flat(p) != round);
     sel
 }
 
@@ -290,6 +293,13 @@ fn begin_with(
         }
         return;
     }
+    if let ("move", [Pick::Plane { id }]) = (tool.id, v.selection().picks.as_slice()) {
+        let id = id.clone();
+        return match crate::sketch::Plane::named(&id) {
+            Some(_) => toast(cx, i18n::t("tool.move.originPlane")),
+            None => viewport.update(cx, |_, cx| cx.emit(CanvasOpen { id })),
+        };
+    }
     if let Some(why) = tools::whole::refusal(tool.id, v.body_count()) {
         return toast(cx, i18n::t(why));
     }
@@ -299,7 +309,8 @@ fn begin_with(
         sel.picks = v.whole_faces(&sel.picks);
     }
     if let Some(need) = ready.is_none().then(|| tools::points_needed(tool.id, &sel)).flatten() {
-        if let Err(why) = viewport.update(cx, |v, cx| v.start_point_pick(tool.id, need, cx)) {
+        let taken = tools::points_held(tool.id, &sel);
+        if let Err(why) = viewport.update(cx, |v, cx| v.start_point_pick(tool.id, need, taken, cx)) {
             toast(cx, why);
         }
         return;

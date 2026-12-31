@@ -13,7 +13,7 @@ pub use modify::pull_axis;
 
 use serde_json::{json, Value};
 
-use super::{bodies, build, Doc, Start, Target, Tool};
+use super::{bodies, build, datum, Doc, Start, Target, Tool};
 use crate::i18n;
 use crate::selection::{Pick, PickKind, Selection};
 
@@ -52,6 +52,14 @@ pub fn points_needed(id: &str, s: &Selection) -> Option<usize> {
         "datum-axis" => (edges < 2).then_some(2),
         "datum-point" => s.picks.is_empty().then_some(1),
         _ => None,
+    }
+}
+
+/// The points the selection gives `id` already, fewer than it needs.
+pub fn points_held(id: &str, s: &Selection) -> Vec<Spot> {
+    match id {
+        "plane-points" | "datum-axis" => picked_spots(&s.of(PickKind::Edge)),
+        _ => Vec::new(),
     }
 }
 
@@ -153,39 +161,10 @@ pub const TOOLS: &[Tool] = &[
     t("hole", "tool.hole", build::hole),
     t("offset-plane", "tool.offsetPlane", |_, s| datum_plane(s, 10.0, "Offset plane")),
     t("datum-plane", "tool.datumPlane", |_, s| datum_plane(s, 0.0, "Plane")),
-    t("midplane", "tool.midplane", |_, s| {
-        let [a, b] = two(plane_refs(s), &i18n::t("tool.datum.need.midplane"))?;
-        let at = mid_cache(&plane_picks(s));
-        Ok(Start {
-            feature: json!({"type": "datumPlane", "plane": at, "name": "Midplane", "through": {"kind": "mid", "a": a, "b": b}}),
-            need: Vec::new(),
-        })
-    }),
-    t("plane-normal-edge", "tool.normalToEdge", |_, s| {
-        let [edge] = one(selectors(s, PickKind::Edge), &i18n::t("tool.datum.need.normalToEdge"))?;
-        Ok(Start {
-            feature: json!({"type": "datumPlane", "plane": "XY", "name": "Normal plane", "t": 0.5,
-                "through": {"kind": "normalToEdge", "edge": edge}}),
-            need: Vec::new(),
-        })
-    }),
-    t("plane-two-edges", "tool.planeTwoEdges", |_, s| {
-        let [a, b] = two(selectors(s, PickKind::Edge), &i18n::t("tool.datum.need.twoEdges"))?;
-        Ok(Start {
-            feature: json!({"type": "datumPlane", "plane": "XY", "name": "Plane", "through": {"kind": "twoEdges", "a": a, "b": b}}),
-            need: Vec::new(),
-        })
-    }),
-    t("plane-angle", "tool.planeAtAngle", |_, s| {
-        let words = &i18n::t("tool.datum.need.angle");
-        let [edge] = one(selectors(s, PickKind::Edge), words)?;
-        let [from] = one(plane_refs(s), words)?;
-        Ok(Start {
-            feature: json!({"type": "datumPlane", "plane": "XY", "name": "Angled plane", "angle": 45,
-                "through": {"kind": "angle", "edge": edge, "from": from}}),
-            need: Vec::new(),
-        })
-    }),
+    t("midplane", "tool.midplane", |_, s| datum::start("midplane", s)),
+    t("plane-normal-edge", "tool.normalToEdge", |_, s| datum::start("plane-normal-edge", s)),
+    t("plane-two-edges", "tool.planeTwoEdges", |_, s| datum::start("plane-two-edges", s)),
+    t("plane-angle", "tool.planeAtAngle", |_, s| datum::start("plane-angle", s)),
     t("plane-points", "tool.planePoints", |_, s| {
         // The engine takes a face's centre, not the spot clicked, so only edge middles can be checked for a line.
         let edges: Vec<&Pick> = s.of(PickKind::Edge).into_iter().take(3).collect();
@@ -212,32 +191,9 @@ pub const TOOLS: &[Tool] = &[
         }
         from_points("datum-axis", &picked_spots(&on))
     }),
-    t("datum-axis-edge", "tool.axisOnEdge", |_, s| {
-        let words = &i18n::t("tool.datum.need.axisEdge");
-        let [edge] = one(selectors(s, PickKind::Edge), words)?;
-        let line = s.of(PickKind::Edge).first().and_then(|p| build::edge_axis(p)).ok_or(words)?;
-        Ok(Start {
-            feature: json!({"type": "datumAxis", "origin": line["origin"], "dir": line["dir"], "axisEdge": edge, "name": "Axis"}),
-            need: Vec::new(),
-        })
-    }),
-    t("axis-cylinder", "tool.axisOfCylinder", |_, s| {
-        let [face] = one(selectors(s, PickKind::Face), &i18n::t("tool.datum.need.cylinder"))?;
-        let at = s.of(PickKind::Face).first().map_or([0.0; 3], |p| spot(p));
-        Ok(Start {
-            feature: json!({"type": "datumAxis", "origin": round(at), "dir": [0, 0, 1], "name": "Axis",
-                "through": {"kind": "cylinder", "face": face}}),
-            need: Vec::new(),
-        })
-    }),
-    t("axis-planes", "tool.axisTwoPlanes", |_, s| {
-        let [a, b] = two(plane_refs(s), &i18n::t("tool.datum.need.planes"))?;
-        Ok(Start {
-            feature: json!({"type": "datumAxis", "origin": [0, 0, 0], "dir": [0, 0, 1], "name": "Axis",
-                "through": {"kind": "planes", "a": a, "b": b}}),
-            need: Vec::new(),
-        })
-    }),
+    t("datum-axis-edge", "tool.axisOnEdge", |_, s| datum::start("datum-axis-edge", s)),
+    t("axis-cylinder", "tool.axisOfCylinder", |_, s| datum::start("axis-cylinder", s)),
+    t("axis-planes", "tool.axisTwoPlanes", |_, s| datum::start("axis-planes", s)),
 ];
 
 pub fn tool(id: &str) -> Option<&'static Tool> {
@@ -248,7 +204,7 @@ fn plain(feature: Value) -> Result<Start, String> {
     Ok(Start { feature, need: Vec::new() })
 }
 
-fn round(v: [f32; 3]) -> [f64; 3] {
+pub(super) fn round(v: [f32; 3]) -> [f64; 3] {
     v.map(|c| ((c as f64) * 1e4).round() / 1e4 + 0.0)
 }
 
@@ -264,22 +220,6 @@ fn selectors(s: &Selection, kind: PickKind) -> Vec<Value> {
     s.of(kind).into_iter().filter_map(Pick::selector).collect()
 }
 
-/// The selection as planes a datum is built from: faces by selector, world and datum planes by name.
-fn plane_picks(s: &Selection) -> Vec<&Pick> {
-    s.picks.iter().filter(|p| matches!(p, Pick::Face { .. } | Pick::Plane { .. })).collect()
-}
-
-fn plane_refs(s: &Selection) -> Vec<Value> {
-    plane_picks(s)
-        .into_iter()
-        .filter_map(|p| match p {
-            Pick::Face { .. } => Some(json!({"face": p.selector()})),
-            Pick::Plane { id } => Some(json!({"plane": id})),
-            _ => None,
-        })
-        .collect()
-}
-
 fn point_refs(picks: &[&Pick]) -> Vec<Value> {
     picks
         .iter()
@@ -292,21 +232,9 @@ fn point_refs(picks: &[&Pick]) -> Vec<Value> {
         .collect()
 }
 
-fn one(v: Vec<Value>, words: &str) -> Result<[Value; 1], String> {
-    <[Value; 1]>::try_from(v).map_err(|_| words.to_string())
-}
-
-fn two(mut v: Vec<Value>, words: &str) -> Result<[Value; 2], String> {
-    if v.len() < 2 {
-        return Err(words.to_string());
-    }
-    v.truncate(2);
-    <[Value; 2]>::try_from(v).map_err(|_| words.to_string())
-}
-
 /// The plane halfway between the two picks the feature refers to, the cache the engine replaces with the real one.
 /// "XY" while one of them is a datum plane, whose place is not known here.
-fn mid_cache(refs: &[&Pick]) -> Value {
+pub(super) fn mid_cache(refs: &[&Pick]) -> Value {
     let planes: Option<Vec<_>> = refs.iter().take(2).map(|p| ref_plane(p)).collect();
     match planes.as_deref() {
         Some([(a, n), (b, _)]) => plane_def([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0], *n),
