@@ -122,3 +122,16 @@ fn an_option_value_from_a_newer_build_is_named_and_the_default_builds() {
     let volumes = [&known, &newer].map(|r| fundacad_geom::kernel::volume(&r.bodies[0].shape));
     assert!((volumes[0] - volumes[1]).abs() < 1e-6, "{volumes:?}");
 }
+
+#[test]
+fn a_freeform_result_from_a_newer_build_is_named_and_a_solid_is_built() {
+    let faces = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+    let points = [[0, 0, 0], [9, 0, 0], [9, 8, 0], [0, 8, 0], [0, 0, 7], [9, 0, 7], [9, 8, 7], [0, 8, 7]];
+    let doc = |result: &str| json!({"features": [{"id": "fr", "type": "freeform", "points": points, "faces": faces, "result": result}]});
+    assert_eq!(unknown_options(&rebuild(&doc("surface"))), []);
+    let newer = rebuild(&doc("shell"));
+    let notes = unknown_options(&newer);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].1.contains("\"shell\" of \"result\" and builds with solid"), "{notes:?}");
+    assert!(fundacad_geom::kernel::volume(&newer.bodies[0].shape) > 1.0);
+}

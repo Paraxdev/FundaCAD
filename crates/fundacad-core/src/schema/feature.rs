@@ -948,6 +948,7 @@ impl Feature {
                 ("continuity", text(&f.continuity, &["G1", "G2", "G3"]), "G1"),
             ],
             Feature::Chamfer(f) => vec![("chamferType", text(&f.chamfer_type, &["equal", "twoDistance"]), "equal")],
+            Feature::Freeform(f) => vec![("result", text(&f.result, &["solid", "surface"]), "solid")],
             Feature::PressPull(f) => {
                 vec![("direction", f.direction.as_ref().and_then(PressPullDirection::unlisted), "normal")]
             }
