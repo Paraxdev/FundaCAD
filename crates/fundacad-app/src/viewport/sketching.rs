@@ -2034,9 +2034,13 @@ impl Viewport {
         })
     }
 
+    fn sketch_pick(&self) -> u32 {
+        self.win.select.unwrap_or(ACCENT)
+    }
+
     /// Draws the sketch, the shape being drawn, the snap and the plane being picked, after the model.
     pub(super) fn paint_sketch(&self, accent: u32, ink: u32, window: &mut Window) {
-        self.paint_sketch_box(rgb(ACCENT).into(), window);
+        self.paint_sketch_box(rgb(self.sketch_pick()).into(), window);
         let line = |pts: &[DVec2], plane: &Plane, w: f32, color: Hsla, dash: bool, window: &mut Window| {
             let mut b = PathBuilder::stroke(px(w));
             if dash {
@@ -2066,7 +2070,7 @@ impl Viewport {
                 if let Some(c) = self.to_screen(plane.to_3d(*q).as_vec3()) {
                     let b = Bounds::centered_at(c, square);
                     if *picked {
-                        window.paint_quad(gpui::fill(b, rgb(ACCENT)));
+                        window.paint_quad(gpui::fill(b, rgb(self.sketch_pick())));
                     }
                     window.paint_quad(outline(b, rgb_a(AID, 0.9), BorderStyle::default()));
                 }
@@ -2139,7 +2143,7 @@ impl Viewport {
             if e.hot.as_deref().is_some_and(|h| h.split('~').next() == Some(id)) && !sel {
                 HOT
             } else if sel || self.sketch_ui.lit.iter().any(|(_, ids)| ids.iter().any(|l| l == id)) {
-                ACCENT
+                self.sketch_pick()
             } else if conflicted.iter().any(|c| c == id) {
                 CONFLICT
             } else if drawn.contains(id) {
@@ -2182,7 +2186,8 @@ impl Viewport {
         if let Some(c) = e.pattern.as_ref().filter(|q| q.kind() == "patternCircular").map(|q| q.centre) {
             if let Some(s) = self.to_screen(plane.to_3d(c).as_vec3()) {
                 window.paint_quad(
-                    gpui::fill(Bounds::centered_at(s, size(px(9.), px(9.))), rgb(ACCENT)).corner_radii(px(4.5)),
+                    gpui::fill(Bounds::centered_at(s, size(px(9.), px(9.))), rgb(self.sketch_pick()))
+                        .corner_radii(px(4.5)),
                 );
             }
         }
@@ -2259,7 +2264,7 @@ impl Viewport {
             for (from, to) in [(a, a - past), (b, b + past)] {
                 line(&[from, to], &plane, 1.0, rgb_a(SNAP, 0.6), true, window);
             }
-            line(&[along.span.0, along.span.1], &plane, 3.0, rgb(ACCENT).into(), false, window);
+            line(&[along.span.0, along.span.1], &plane, 3.0, rgb(self.sketch_pick()).into(), false, window);
         }
         for pv in e.modify_preview() {
             if let Some(pts) = preview_points(pv, &e.params) {
@@ -2270,7 +2275,7 @@ impl Viewport {
             line(&pts, &plane, 1.5, rgb_a(PREVIEW, 0.8), true, window);
         }
         for at in e.picked_points() {
-            dot(at, PICKED_DOT, rgb(ACCENT).into(), window);
+            dot(at, PICKED_DOT, rgb(self.sketch_pick()).into(), window);
         }
         if let Some(s) = &e.cursor {
             for g in &s.guides {

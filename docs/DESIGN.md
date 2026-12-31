@@ -1475,6 +1475,10 @@ one: `--bg #fdf6e3`, `--panel #eee8d5`, `--raised #ffffff`, `--text #073642`,
 **High Contrast Light**, Color-Blind Safe, and the Noir Blue, Red and Orange
 tints. Users can upload their own palette.
 
+FundaCAD 2 ships FundaCAD Noir, FundaCAD Light, the High Contrast pair and Color-Blind Safe. Dracula and
+Solarized Light are theme files there, in `crates/fundacad-app/src/theme/ready`, and the accent and the
+selection color are the person's own choice on top of the theme.
+
 The High Contrast pair keeps a higher bar than the rest: every text token at 7:1
 on every surface and on the panel glass, and `--line-strong`, `--control-edge`,
 the signals and the focus ring (`--accent`) at 4.5:1. Their surfaces are near

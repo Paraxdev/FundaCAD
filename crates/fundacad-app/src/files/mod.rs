@@ -784,6 +784,13 @@ async fn ask_target(files: &Entity<Files>, binary: bool, cx: &mut AsyncWindowCon
     Some(with_doc_ext(dialog.save_file().await?.path().to_path_buf(), formats[0].1))
 }
 
+/// `name` without what a file name cannot hold on any system, empty when nothing is left.
+pub(crate) fn safe_name(name: &str) -> String {
+    let safe: String =
+        name.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { ' ' } else { c }).collect();
+    safe.split_whitespace().collect::<Vec<_>>().join(" ").trim_end_matches('.').to_string()
+}
+
 /// What to do about a save at `path` that would leave sections out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Leave {

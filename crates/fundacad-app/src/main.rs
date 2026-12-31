@@ -108,6 +108,7 @@ fn app() {
         i18n::init(cx);
         let doc = document::Document::named(files::shown_name(paths.first().map(std::path::PathBuf::as_path)));
         let title: SharedString = files::window_title(&doc.name, false).into();
+        prefs::move_retired_theme();
         let mut settings = prefs::theme_settings();
         // FUNDA_THEME=<palette id> overrides the stored theme, for the light capture.
         if let Ok(id) = std::env::var("FUNDA_THEME") {

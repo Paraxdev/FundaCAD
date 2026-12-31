@@ -1,0 +1,37 @@
+/* name: Dracula */
+:root {
+  color-scheme: dark;
+
+  /* Window and panels */
+  --bg: #282a36;
+  --panel: #2b2d3a;
+  --panel-2: #343746;
+  --raised: #3d4052;
+  --raised-2: #454858;
+  --line: #44475a;
+  --line-strong: #808db5;
+
+  /* Behind the model */
+  --viewport-bg: #1e1f29;
+
+  /* Text */
+  --text: #f8f8f2;
+  --text-dim: #d6d4da;
+  --text-mute: #b5bac7;
+
+  /* Buttons and highlights */
+  --accent: #bd93f9;
+  --accent-hot: #d6acff;
+  --accent-tint: rgba(189, 147, 249, 0.14);
+  --accent-tint-2: rgba(189, 147, 249, 0.24);
+  --on-accent: #1b0f2e;
+
+  /* Messages */
+  --ok: #50fa7b;
+  --warn: #f6b168;
+  --error: #ff7676;
+  --error-tint: rgba(255, 85, 85, 0.14);
+
+  /* Marks and axes in the 3D view */
+  --pick-line: #ff79c6;
+}

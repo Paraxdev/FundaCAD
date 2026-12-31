@@ -7,6 +7,7 @@ mod language;
 pub mod lighter;
 pub mod mcp;
 pub mod navigation;
+pub mod own_color;
 pub mod radial;
 pub mod render_mode;
 pub mod rotation;
@@ -26,6 +27,7 @@ use crate::settings;
 use crate::theme::{self, custom, Contrast, Theme};
 use crate::viewport::look::Tangent;
 
+use own_color::Own;
 pub(crate) use view::{checkbox, chip, key_slider, row};
 pub use view::{open_at, view, Page};
 
@@ -178,14 +180,32 @@ pub fn set_tangent(t: Tangent, cx: &mut App) {
 
 /// Adds an uploaded palette, keeps its file and switches to it, as FundaCAD 1 does after an upload.
 pub fn add_theme(file_text: &str, file_name: &str, cx: &mut App) -> Result<(), custom::Problem> {
-    let taken: Vec<String> = theme::state(cx).custom().iter().map(|c| c.id.clone()).collect();
-    let (theme, stored) = custom::parse(file_text, file_name, &taken)?;
     let dir = custom::dir().ok_or_else(|| custom::Problem::Io(i18n::t("prefs.theme.noFolder")))?;
+    let (theme, stored) = custom::parse(file_text, file_name, &custom::stored_ids(&dir))?;
     custom::store_in(&dir, &theme.id, &stored)?;
     let id = theme.id.clone();
     theme::update(cx, |_, list| list.push(theme));
     set_theme(cx, |s| s.choice = id);
     Ok(())
+}
+
+/// Writes the theme in use, with the person's own colors in it, to `path`, whose name becomes the theme's.
+pub fn export_theme(path: &std::path::Path, cx: &App) -> Result<(), custom::Problem> {
+    let theme = theme::state(cx).exported();
+    let name = path.file_stem().map_or(theme.label, |s| s.to_string_lossy().into_owned());
+    std::fs::write(path, custom::write_css(&name, theme.mode, &theme.palette))
+        .map_err(|e| custom::Problem::Io(e.to_string()))
+}
+
+/// Moves a stored theme that left the list to what took its place, before the theme is first read.
+pub fn move_retired_theme() {
+    let Some(choice) = settings::read::<String>(THEME_KEY) else { return };
+    let Some(moved) = theme::retired::moved(&choice, custom::dir().as_deref()) else { return };
+    log::info!("the stored theme {choice} is now {}", moved.choice);
+    if moved.accent.is_some() && Own::Accent.stored().is_none() {
+        Own::Accent.store(moved.accent);
+    }
+    settings::write(THEME_KEY, &moved.choice);
 }
 
 /// Removes an uploaded palette and its file, the theme falling back to System when it was the one in use.
@@ -236,6 +256,7 @@ pub fn theme_from(
         large_targets: targets.unwrap_or(d.large_targets),
         glass: d.glass,
         solid: solid.unwrap_or(d.solid),
+        ..d
     }
 }
 
@@ -245,6 +266,8 @@ pub fn theme_settings() -> theme::Settings {
     let glass = render_mode::current() != render_mode::RenderMode::Potato;
     theme::Settings {
         glass,
+        accent: Own::Accent.stored(),
+        select: Own::Select.stored(),
         ..theme_from(
             settings::read(THEME_KEY),
             contrast.as_deref(),

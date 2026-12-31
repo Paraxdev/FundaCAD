@@ -413,6 +413,8 @@ pub struct Overlay {
     pub stress: Option<super::stress_overlay::StressDraw>,
     /// The body glow's accent, sRGB.
     pub accent: u32,
+    /// The color of what is picked, sRGB, None for `highlight::SELECT` and the accent's glow.
+    pub select: Option<u32>,
     /// Each body's material rows by scene index, [`super::material::gpu`].
     pub materials: Vec<super::material::Rows>,
     /// Per body, the faces that wear a material of their own and its rows, over the body's.
@@ -1736,9 +1738,9 @@ impl Renderer {
             },
             light: overlay.look.light(),
             hover_colour: look::linear(highlight::HOVER, highlight::FACE_OVER_GLOW),
-            select_colour: look::linear(highlight::SELECT, 1.0),
+            select_colour: look::linear(overlay.select.unwrap_or(highlight::SELECT), 1.0),
             glow: {
-                let [r, g, b, _] = look::linear(overlay.accent, 1.0);
+                let [r, g, b, _] = look::linear(overlay.select.unwrap_or(overlay.accent), 1.0);
                 [r, g, b, highlight::GLOW_POWER]
             },
             view_axis: view_axis(camera, projection),

@@ -10,6 +10,7 @@ use super::direct_edit;
 use super::label_size::{self, LabelSize};
 use super::mcp::{self, Host};
 use super::navigation::{self, PivotPref, Smoothing, TwoFinger, Wheel};
+use super::own_color::{self, Own};
 use super::render_mode::{self, RenderMode};
 use super::rotation::{self, Rotation};
 use super::units::{self, Unit};
@@ -189,7 +190,7 @@ impl PrefsWindow {
         if k.key == "escape" && !(m.control || m.platform || m.shift || m.alt) {
             cx.stop_propagation();
             // close reads this window, which is being updated while its key handler runs.
-            if !crate::ui::select::close_open(cx) {
+            if !crate::ui::select::close_open(cx) && !crate::ui::colour_picker::close_open(cx) {
                 window.defer(cx, close);
             }
         } else if let Some(back) = reach::tab(e) {
@@ -200,8 +201,9 @@ impl PrefsWindow {
 
     fn upload_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.theme_error = None;
-        let dialog =
-            file_dialog(window).set_title(t("prefs.theme.upload")).add_filter(t("prefs.theme.filter"), &["json"]);
+        let dialog = file_dialog(window)
+            .set_title(t("prefs.theme.upload"))
+            .add_filter(t("prefs.theme.filter"), &["css", "json"]);
         cx.spawn_in(window, async move |this, cx| {
             let Some(picked) = dialog.pick_file().await else { return };
             let path = picked.path().to_path_buf();
@@ -215,6 +217,34 @@ impl PrefsWindow {
             let _ = this.update(cx, |this, cx| {
                 let done = read.and_then(|text| super::add_theme(&text, &name, cx));
                 this.theme_error = done.err().map(|p| p.message());
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn export_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.theme_error = None;
+        cx.notify();
+        let name = match crate::files::safe_name(&theme::state(cx).exported().label) {
+            name if name.is_empty() => t("prefs.theme.customFallback"),
+            name => name,
+        };
+        let dialog = file_dialog(window)
+            .set_title(t("prefs.theme.export"))
+            .set_file_name(format!("{name}.css"))
+            .add_filter(t("prefs.theme.filter"), &["css"]);
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(picked) = dialog.save_file().await else { return };
+            let path = picked.path().with_extension("css");
+            let _ = this.update(cx, |this, cx| {
+                match super::export_theme(&path, cx) {
+                    Ok(()) => {
+                        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        overlay::toast(cx, Toast::info(tr!("export.wroteOne", name = name.as_str())));
+                    }
+                    Err(p) => this.theme_error = Some(p.message()),
+                }
                 cx.notify();
             });
         })
@@ -319,16 +349,26 @@ impl PrefsWindow {
             .entries()
             .into_iter()
             .map(|e| {
-                let label = if e.id == theme::SYSTEM_ID { t("prefs.theme.system") } else { e.label.to_string() };
+                let label = match theme::palette::shipped(&e.id) {
+                    Some(s) => t(s.label_key),
+                    None if e.id == theme::SYSTEM_ID => t("prefs.theme.system"),
+                    None => e.label.to_string(),
+                };
                 (e.id.to_string(), label)
             })
             .collect();
         let theme_select =
             select("prefs-theme", themes, &choice, |pick, _, cx| super::set_theme(cx, |s| s.choice = pick));
-        let mut actions = vec![button("theme-upload", t("prefs.theme.upload"))
-            .icon("import")
-            .on_click(cx.listener(|this, _, w, cx| this.upload_theme(w, cx)))
-            .into_any_element()];
+        let mut actions = vec![
+            button("theme-upload", t("prefs.theme.upload"))
+                .icon("import")
+                .on_click(cx.listener(|this, _, w, cx| this.upload_theme(w, cx)))
+                .into_any_element(),
+            button("theme-export", t("prefs.theme.export"))
+                .icon("export")
+                .on_click(cx.listener(|this, _, w, cx| this.export_theme(w, cx)))
+                .into_any_element(),
+        ];
         if active_custom {
             let id = choice.clone();
             actions.push(
@@ -342,7 +382,7 @@ impl PrefsWindow {
         let theme_card = PrefsCard::new("pc-theme", t("prefs.theme.title"))
             .control(theme_select)
             .hint(format!("{} {}", t("prefs.theme.hint"), t("prefs.theme.uploadHint")))
-            .child(div().flex().gap(px(S_2)).children(actions))
+            .child(div().flex().flex_wrap().gap(px(S_2)).children(actions))
             .children(self.theme_error.clone().map(|e| prefs_card::error(t_, e)))
             .children(short.map(|s| prefs_card::warning(t_, s)));
         let units = seg("prefs-unit", Unit::ALL.map(|u| (u, u.id().to_string())), units::current(), |u, _, cx| {
@@ -374,6 +414,8 @@ impl PrefsWindow {
             .children(self.home_image_error.clone().map(|e| prefs_card::error(t_, e)));
         let mut cards = vec![
             wide(theme_card),
+            own_color::card(Own::Accent, t_, cx),
+            own_color::card(Own::Select, t_, cx),
             wide(home_card),
             cell(PrefsCard::new("pc-units", t("prefs.units.title")).control(units).hint(t("prefs.units.hint"))),
             cell(

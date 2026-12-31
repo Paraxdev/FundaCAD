@@ -78,16 +78,42 @@ Saved documents never hold translated text, so they open the same in every langu
 
 Theme colors the whole app. These ship with FundaCAD:
 
-1. FundaCAD Noir, the default, and its tints Noir Lavender, Noir Blue, Noir Red and Noir Orange
+1. FundaCAD Noir, the default
 2. FundaCAD Light
 3. High Contrast Dark and High Contrast Light
-4. Dracula
-5. Solarized Light
-6. Color-Blind Safe, its colors stay apart for every common kind of color blindness, and its Y axis is yellow
+4. Color-Blind Safe, its colors stay apart for every common kind of color blindness, and its Y axis is yellow
 
 System follows your computer's light, dark and contrast settings.
 
-Upload theme… adds your own from a JSON file of color tokens, such as `--bg` and `--accent`, with values in hex or rgb(). Remove asks first, then takes it away again. A theme with too little contrast still works, and the page names the color pairs that fall short, the worst first.
+Two colors are yours to pick on top of any theme. Pick one of the swatches, or any color with the last one:
+
+1. **Accent** colors buttons, highlights and everything switched on. When the color would be hard to read on the theme, FundaCAD makes it a little lighter or darker.
+2. **Selection color** colors the faces, edges, bodies and sketch lines you select in the 3D view.
+
+Both stay when you change the theme. **Follow theme** goes back to the theme's own color.
+
+### Your own theme
+
+A theme is a `.css` file with one color per line:
+
+```css
+/* name: Harbor */
+:root {
+  color-scheme: dark;
+  --bg: #10181f;
+  --panel: #17222c;
+  --text: #e8f0f5;
+  --accent: #5cc8ff;
+}
+```
+
+1. **Export theme…** writes the theme in use with all its colors. Change the values and keep the names.
+2. **Import theme…** adds the file. Any color you leave out comes from FundaCAD Noir, or from FundaCAD Light when the file says `color-scheme: light`. Values are hex or `rgb()`.
+3. **Remove** asks first, then takes the theme away again.
+
+FundaCAD only reads the colors it knows and runs nothing in the file. A line it cannot read stops the import, and the message names the line and what is wrong with it. A theme with too little contrast still works, and the page names the color pairs that fall short, the worst first. Theme files in `.json` from older versions import too.
+
+[Dracula](https://github.com/Paraxdev/fundacad/blob/main/crates/fundacad-app/src/theme/ready/dracula.css) and [Solarized Light](https://github.com/Paraxdev/fundacad/blob/main/crates/fundacad-app/src/theme/ready/solarized-light.css) used to be in the list and are ready files now. If you used one of them, it is still there.
 
 ## Size and text
 

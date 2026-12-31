@@ -494,8 +494,10 @@ impl Viewport {
 
     /// Draws the hovered edge and the selected ones over the model.
     pub(super) fn paint_edges(&self, bounds: Bounds<Pixels>, window: &mut Window) {
-        let (picked, hover) =
-            (Hsla::from(gpui::rgb(super::highlight::SELECT)), Hsla::from(gpui::rgb(super::highlight::HOVER)));
+        let ground = self.win.background.iter().fold(0, |c, b| c << 8 | u32::from(*b));
+        let picked =
+            self.win.select.map_or(super::highlight::SELECT, |own| super::pick_color::edge_select(own, ground));
+        let (picked, hover) = (Hsla::from(gpui::rgb(picked)), Hsla::from(gpui::rgb(super::highlight::HOVER)));
         let project = self.screen();
         let mut draw = |bi: usize, ei: usize, color: Hsla, width: f32| {
             let Some(line) = self.picking.lines.get(bi).and_then(|l| l.get(ei)) else { return };

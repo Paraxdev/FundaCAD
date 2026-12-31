@@ -8,6 +8,7 @@ pub mod custom;
 pub mod fonts;
 pub mod kit;
 pub mod palette;
+pub mod retired;
 pub mod shortfall;
 pub mod tokens;
 
@@ -54,6 +55,10 @@ pub struct Settings {
     pub glass: bool,
     /// Opaque panels instead of glass, which More and Maximum contrast imply.
     pub solid: bool,
+    /// The person's own accent, None for the theme's.
+    pub accent: Option<u32>,
+    /// The person's own color for what is picked in the 3D view, None for the theme's.
+    pub select: Option<u32>,
 }
 
 impl Default for Settings {
@@ -65,6 +70,8 @@ impl Default for Settings {
             large_targets: false,
             glass: true,
             solid: false,
+            accent: None,
+            select: None,
         }
     }
 }
@@ -176,6 +183,26 @@ fn apply_contrast(p: &mut Palette, c: Contrast) {
             p.control_edge = Some(p.text);
         }
     }
+}
+
+/// How far a chosen accent is lifted for its hot shade, toward white on dark and black on light, as Noir's own.
+const HOT: f32 = 0.3;
+
+/// `p` in the accent `chosen`. One too close to the panels is taken lighter on dark and darker on light until it
+/// stands clear of them and its label reads.
+fn with_accent(p: &mut Palette, id: &str, mode: Mode, chosen: Rgb) {
+    let high = [palette::HIGH_CONTRAST_DARK_ID, palette::HIGH_CONTRAST_LIGHT_ID].contains(&id);
+    let (edge, text) = if high { (4.5, 7.) } else { (3., 4.5) };
+    let away = if mode == Mode::Dark { Rgb::WHITE } else { Rgb::BLACK };
+    let label = |c: Rgb| if Rgb::WHITE.contrast(c) > Rgb::BLACK.contrast(c) { Rgb::WHITE } else { Rgb::BLACK };
+    let surfaces = [p.panel, p.panel_2, p.raised, p.raised_2].map(|s| s.over(p.bg.opaque()));
+    let reads = |c: &Rgb| surfaces.iter().all(|s| c.contrast(*s) >= edge) && label(*c).contrast(*c) >= text;
+    let accent = (0..=50).map(|i| away.mix(i as f32 / 50., chosen)).find(reads).unwrap_or(away);
+    p.accent = accent;
+    p.accent_hot = away.mix(HOT, accent);
+    p.accent_tint = accent.fade(0.14);
+    p.accent_tint_2 = accent.fade(0.24);
+    p.on_accent = label(accent);
 }
 
 impl Theme {
@@ -331,16 +358,40 @@ impl ThemeState {
 
     pub(crate) fn build(s: &Settings, os: OsAppearance, custom: &[Custom]) -> Theme {
         let s = &Settings { contrast: s.contrast.under(os), ..s.clone() };
+        let c = Self::colored(s, os, custom);
+        Theme::resolve(&c.id, c.mode, c.palette, s)
+    }
+
+    /// The palette `s` picks with the person's own colors on it, before the Contrast setting.
+    fn colored(s: &Settings, os: OsAppearance, custom: &[Custom]) -> Custom {
         let id = if s.choice == SYSTEM_ID { os.palette_id() } else { s.choice.as_str() };
-        if let Some(sh) = palette::shipped(id) {
-            return Theme::resolve(sh.id, sh.mode, sh.palette, s);
+        let shipped = |sh: &palette::Shipped| Custom {
+            id: sh.id.into(),
+            label: sh.label.into(),
+            mode: sh.mode,
+            palette: sh.palette,
+        };
+        let mut c = palette::shipped(id)
+            .map(shipped)
+            .or_else(|| custom.iter().find(|c| c.id == id).cloned())
+            // An id that no longer exists (an uploaded palette since removed) falls back to System.
+            .unwrap_or_else(|| shipped(palette::shipped(os.palette_id()).expect("System is a shipped palette")));
+        if let Some(own) = s.accent {
+            with_accent(&mut c.palette, &c.id, c.mode, Rgb::hex(own));
         }
-        if let Some(c) = custom.iter().find(|c| c.id == id) {
-            return Theme::resolve(&c.id, c.mode, c.palette, s);
-        }
-        // An id that no longer exists (an uploaded palette since removed) falls back to System.
-        let sh = palette::shipped(os.palette_id()).expect("System resolves to a shipped palette");
-        Theme::resolve(sh.id, sh.mode, sh.palette, s)
+        c.palette.select = s.select.map(Rgb::hex).or(c.palette.select);
+        c
+    }
+
+    /// The theme in use as a theme file holds it, the person's own colors in it.
+    pub fn exported(&self) -> Custom {
+        Self::colored(&self.settings, self.os, &self.custom)
+    }
+
+    /// The palette in use without the person's own colors.
+    pub fn plain(&self) -> Palette {
+        let s = Settings { accent: None, select: None, ..self.settings.clone() };
+        Self::colored(&s, self.os, &self.custom).palette
     }
 
     /// The state after `f`, or None when `f` changed nothing.
