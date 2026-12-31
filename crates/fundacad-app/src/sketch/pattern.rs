@@ -628,6 +628,15 @@ impl Editor {
         label
     }
 
+    /// The patterns as the document keeps them while one is open: that one as it was, in its place.
+    pub fn saved_patterns(&self) -> Vec<Value> {
+        let mut out = self.patterns.clone();
+        if let Some((slot, was)) = self.pattern.as_ref().and_then(|q| Some((q.slot?, q.original.clone()?))) {
+            out.insert(slot.min(out.len()), was);
+        }
+        out
+    }
+
     /// Esc while a pattern is pending: an edit goes back as it was, a fresh one stays at its current values. None when
     /// nothing was pending.
     pub fn pattern_escape(&mut self) -> Option<Option<String>> {

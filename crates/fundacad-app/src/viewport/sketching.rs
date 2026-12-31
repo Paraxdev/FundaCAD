@@ -418,7 +418,7 @@ impl Viewport {
     fn commit_sketch_as(&mut self, key: Option<String>, label: String, cx: &mut Context<Self>) {
         self.sketch_notice(cx);
         let Some(e) = &self.sketch else { return };
-        let (id, es, cs, ps) = (e.feature.clone(), e.entities.clone(), e.constraints.clone(), e.patterns.clone());
+        let (id, es, cs, ps) = (e.feature.clone(), e.entities.clone(), e.constraints.clone(), e.saved_patterns());
         let r = self.edit_step(
             key,
             Some(label),

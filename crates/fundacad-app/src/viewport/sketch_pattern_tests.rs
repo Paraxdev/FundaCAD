@@ -1,4 +1,4 @@
-use gpui::{TestAppContext, VisualTestContext};
+use gpui::{point, px, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 
 use super::polish_tests::{click, click_on, editor, features, keys, read, run, sketch_on_xy, View};
@@ -100,4 +100,45 @@ fn tab_opens_the_first_box_of_a_pattern_opened_by_its_badge(app: &mut TestAppCon
         inputs.iter().map(|(_, i)| gpui::Focusable::focus_handle(i, cx).is_focused(window)).collect::<Vec<_>>()
     });
     assert!(focused[0] && !focused[1..].contains(&true), "{focused:?}");
+}
+
+/// A line with its length set and the place of that label, beside a placed bolt circle opened again by its badge.
+fn edited_beside_a_length(v: &View, cx: &mut VisualTestContext) -> (Vec<Value>, Point<Pixels>) {
+    sketch_on_xy(v, cx);
+    keys(cx, "l");
+    click_on(v, cx, -30.0, -12.0);
+    click_on(v, cx, 3.0, 10.0);
+    keys(cx, "escape d");
+    let line = editor(v, cx, |e| e.entities[0].clone());
+    let half = |a: &str, b: &str| (line[a].as_f64().unwrap() + line[b].as_f64().unwrap()) / 2.0;
+    click_on(v, cx, half("x1", "x2"), half("y1", "y2"));
+    keys(cx, "3 0 enter");
+    run(cx, "boltCircle");
+    click_on(v, cx, 22.0, -10.0);
+    keys(cx, "enter");
+    let kept = editor(v, cx, |e| e.patterns.clone());
+    click_on(v, cx, kept[0]["cx"].as_f64().unwrap(), kept[0]["cy"].as_f64().unwrap());
+    assert!(editor(v, cx, |e| e.pattern.is_some() && e.patterns.is_empty()));
+    let c = read(v, cx, |v| v.placed_dims()[0].pill.c);
+    (kept, point(px(c.x as f32), px(c.y as f32)))
+}
+
+#[gpui::test]
+fn an_opened_pattern_stays_in_the_document_when_something_else_is_saved(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    let (kept, label) = edited_beside_a_length(&v, cx);
+    let before = features(&v, cx);
+    let to = label - point(px(20.), px(35.));
+    cx.simulate_mouse_move(label, None, Modifiers::none());
+    cx.simulate_mouse_down(label, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    let after = features(&v, cx);
+    assert_ne!(after, before, "the label has a new place");
+    assert_eq!(after[0]["patterns"], json!(kept));
+    keys(cx, "escape");
+    assert_eq!(editor(&v, cx, |e| e.patterns.clone()), kept);
+    run(cx, "finish-sketch");
+    assert_eq!(features(&v, cx), after);
 }
