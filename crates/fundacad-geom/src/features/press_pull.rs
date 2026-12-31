@@ -642,10 +642,13 @@ pub fn press_pull(ctx: &mut Ctx, f: &PressPull) -> FResult {
         ctx.bodies[act].owners.iter().filter_map(|(k, o)| made.get(o.as_str()).map(|m| (k.clone(), *m))).collect(),
     );
     let mut moved = false;
+    let mut act_id = ctx.bodies[act].id.clone();
     for sel in order.iter().map(|&i| &sels[i]) {
         if mode != "auto" {
-            if let Some(i) = named.and_then(|id| ctx.find_body(id)) {
-                act = i;
+            // The face before may have joined the body into another, which is then the last one.
+            act = ctx.find_body(&act_id).unwrap_or(ctx.bodies.len() - 1);
+            act_id = ctx.bodies[act].id.clone();
+            if named.is_some() {
                 act_shape = ctx.bodies[act].shape().clone();
             }
         }

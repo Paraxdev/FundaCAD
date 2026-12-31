@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use fundacad_core::schema::{Feature, Move, Num};
 use opencascade::primitives::Shape;
 
-use super::{Ctx, RigidMove};
+use super::{Body, Ctx, RigidMove};
 use crate::kernel::{self, Kind};
 
 /// Fingerprint key to owning feature id.
@@ -53,7 +53,7 @@ fn face_raw(face: &Shape) -> Option<[f64; 4]> {
     kernel::face_area_centre(face)
 }
 
-pub fn update(ctx: &mut Ctx, f: &Feature, fid: &str, pre: &[(u64, u64)], pre_owners: &[(u64, Owners)]) {
+pub fn update(ctx: &mut Ctx, f: &Feature, fid: &str, pre: &[Body]) {
     // A mechanism says how it moved each body and a Move places its bodies rigidly; joint keeps
     // re-owning the faces it moves, as the Python engine did.
     let taken = std::mem::take(&mut ctx.rigid_moves);
@@ -62,12 +62,12 @@ pub fn update(ctx: &mut Ctx, f: &Feature, fid: &str, pre: &[(u64, u64)], pre_own
         Feature::Move(m) => moved_rigidly(ctx, m),
         _ => Vec::new(),
     };
-    let all: Vec<&Owners> = pre_owners.iter().map(|(_, o)| o).collect();
+    let all: Vec<&Owners> = pre.iter().map(|b| &b.owners).collect();
     let changed: Vec<usize> = ctx
         .bodies
         .iter()
         .enumerate()
-        .filter(|(_, b)| !pre.iter().any(|(uid, gen)| *uid == b.uid && *gen == b.generation))
+        .filter(|(_, b)| !pre.iter().any(|p| p.identity() == b.identity()))
         .map(|(i, _)| i)
         .collect();
     let faces: Vec<Vec<Shape>> =
@@ -111,7 +111,7 @@ pub fn update(ctx: &mut Ctx, f: &Feature, fid: &str, pre: &[(u64, u64)], pre_own
     for ((&index, fs), rs) in changed.iter().zip(faces).zip(raws) {
         let b = &ctx.bodies[index];
         let empty = Owners::new();
-        let prior_src = pre_owners.iter().find(|(uid, _)| *uid == b.uid).map_or(&empty, |(_, o)| o);
+        let prior_src = pre.iter().find(|p| p.uid == b.uid).map_or(&empty, |p| &p.owners);
         let mut prior: Owners = prior_src.clone();
         // A rigidly moved body keeps its faces' TShapes, so each face finds its old fingerprint. The rest
         // go by their unrounded centres sent through the move, rounded once where they land.

@@ -172,7 +172,7 @@ const GOLDEN_DIGESTS: [(u32, &str); 4] = [
     (1, "74269bcbe84820d4693f680ddbf76ecc"),
     (2, "f6512ae1dbbc6e485eb4cd4252d480a1"),
     (3, "5f9cfa982ced8d4ceca0fcf902ad0bbf"),
-    (4, "9d86246211064e9cd4852038ba363c89"),
+    (5, "9d86246211064e9cd4852038ba363c89"),
 ];
 
 #[test]

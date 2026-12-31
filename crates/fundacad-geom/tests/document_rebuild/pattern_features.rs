@@ -209,6 +209,66 @@ fn a_join_copy_that_floats_is_left_out() {
     let v = kernel::volume(&b.shape);
     let want = BOX * 0.75 + 3.0 * boss;
     assert!((v - want).abs() < 1e-3 * boss, "volume {v}, want {want}");
+    let said = notes(&r);
+    assert!(said.iter().any(|m| m.contains("1 of 4 copies miss body2")), "{said:?}");
+}
+
+/// The hole sits at x 25 of the box it was drilled in, so its copies are measured from there after the box went
+/// elsewhere, by a move, a scale or both.
+#[test]
+fn copies_follow_the_body_after_a_move_and_a_scale() {
+    let moved = json!({"id": "mv", "type": "move", "bodies": ["body1"], "dx": 15, "dy": 4, "dz": 2, "rz": 90});
+    let scaled = json!({"id": "sc", "type": "scale", "bodies": ["body1"], "factor": 2});
+    for (placing, holes, r) in
+        [(vec![moved], [[15.0, 29.0], [15.0, 19.0]], 3.0), (vec![scaled], [[50.0, 0.0], [50.0, -10.0]], 6.0)]
+    {
+        let mut doc = holed([25.0, 0.0], None);
+        let features = doc["features"].as_array_mut().unwrap();
+        features.extend(placing);
+        features.push(json!({"id": "pl", "type": "patternLinear", "count": 2, "spacing": -10, "axis": "Y",
+                             "features": ["h"]}));
+        let built = build(&doc);
+        let b = only_body(&built);
+        let middle = kernel::bbox(&b.shape).map(|b| (b[2] + b[5]) / 2.0).unwrap();
+        for [x, y] in holes {
+            assert!(!kernel::point_inside(&b.shape, [x, y, middle], 1e-6), "no hole at {x}, {y}");
+            let across = [x + r + 0.5, y, middle];
+            assert!(kernel::point_inside(&b.shape, across, 1e-6), "no wall beside the hole at {x}, {y}");
+        }
+        assert!(kernel::point_inside(&b.shape, [30.0, 0.0, middle], 1e-6), "a hole where the body used to be");
+    }
+}
+
+#[test]
+fn copies_follow_the_body_after_a_joint() {
+    let near = |body: &str, point: [f64; 3]| json!({"body": body, "face": {"kind": "face", "by": "nearest", "point": point, "body": body}});
+    let mut doc = holed([25.0, 0.0], None);
+    doc["features"].as_array_mut().unwrap().extend([
+        json!({"id": "base", "type": "box", "length": 10, "width": 10, "height": 10, "operation": "new"}),
+        json!({"id": "mv", "type": "move", "bodies": ["body2"], "dx": 200}),
+        json!({"id": "j", "type": "joint", "moving": "body1", "mate": near("body1", [0.0, 0.0, -5.0]),
+               "to": near("body2", [200.0, 0.0, 5.0])}),
+        json!({"id": "pl", "type": "patternLinear", "count": 2, "spacing": 12, "axis": "Y", "features": ["h"]}),
+    ]);
+    let r = build(&doc);
+    assert!(errors(&r).is_empty(), "{:?}", errors(&r));
+    let s = &r.bodies.iter().find(|b| b.id == "body1").expect("the plate").shape;
+    assert!(kernel::bbox(s).unwrap()[0] > 100.0, "the plate stayed where it was");
+    let got = kernel::volume_precise(s).abs();
+    assert!((got - (64000.0 - 2.0 * hole_vol())).abs() < 1e-3, "{got}");
+}
+
+#[test]
+fn a_grid_past_the_limit_is_refused_by_its_total() {
+    let grid = |x: u32, y: u32| {
+        json!({"features": [
+            {"id": "b", "type": "box", "length": 1, "width": 1, "height": 1},
+            {"id": "g", "type": "patternRect", "countX": x, "countY": y, "spacingX": 2, "spacingY": 2},
+        ]})
+    };
+    let e = errors(&build(&grid(5000, 5000)));
+    assert!(e.len() == 1 && e[0].contains("25000000"), "{e:?}");
+    assert_eq!(kernel::count(&only_body(&build(&grid(7, 5))).shape, Kind::Solid), 35);
 }
 
 /// A 60 x 60 x 10 box drawn from the origin corner (x, y 0..60, z 0..10) with

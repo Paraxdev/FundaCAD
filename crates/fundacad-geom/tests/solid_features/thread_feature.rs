@@ -336,3 +336,52 @@ fn a_flat_face_is_refused() {
     let res = build(json!({}), vec![shaft(3.0, 12.0), thread(top, g.profile(0.05), 1.0, 1, "right", json!({}))]);
     assert!(errors(&res).iter().any(|e| e.contains("must be round")), "{:?}", errors(&res));
 }
+
+/// A bolt of 5 mm radius, threaded from its open end at z 0 to a relief groove `relief` wide under the head.
+fn bolt(relief: f64, groove_r: f64) -> Vec<Value> {
+    let (shank, head) = (30.0, 30.0 + relief);
+    let outline = [
+        [0.0, 0.0],
+        [5.0, 0.0],
+        [5.0, shank],
+        [groove_r, shank],
+        [groove_r, head],
+        [9.0, head],
+        [9.0, head + 6.0],
+        [0.0, head + 6.0],
+    ];
+    let lines: Vec<Value> = (0..outline.len())
+        .map(|i| (outline[i], outline[(i + 1) % outline.len()]))
+        .map(|(a, b)| json!({"type": "line", "x1": a[0], "y1": a[1], "x2": b[0], "y2": b[1]}))
+        .collect();
+    vec![
+        json!({"id": "sk", "type": "sketch", "plane": "XZ", "entities": lines}),
+        json!({"id": "rv", "type": "revolve", "sketch": "sk", "axis": "Z", "angle": 360, "operation": "new"}),
+    ]
+}
+
+#[test]
+fn a_thread_runs_out_in_the_relief_groove_and_spares_the_head() {
+    let (p, relief) = (1.5, 1.8);
+    let g = iso_external(p);
+    let groove_r = 5.0 - g.h - 0.1;
+    let mut features = bolt(relief, groove_r);
+    let plain = kernel::volume_precise(&build(json!({}), features.clone()).bodies[0].shape);
+    let face = json!({"kind": "face", "by": "nearest", "point": [5, 0, 15], "body": "body1"});
+    features.push(thread(face, g.profile(0.05 * p), p, 1, "right", json!({})));
+    let res = build(json!({}), features);
+    assert!(errors(&res).is_empty(), "{:?}", errors(&res));
+    let s = &res.bodies[0].shape;
+    for k in 0..36 {
+        for r in [groove_r + 0.15, 4.5, 4.95] {
+            let theta = 10.0 * k as f64;
+            assert!(
+                inside(s, theta, r, 30.0 + relief + 0.02),
+                "the thread cut into the head at {theta} degrees, r {r}"
+            );
+        }
+    }
+    let removed = plain - kernel::volume_precise(s);
+    let want = g.area() * std::f64::consts::TAU * (5.0 - g.centroid_depth()) * 30.0 / p;
+    assert!((removed / want - 1.0).abs() < 0.02, "removed {removed:.3}, analytic {want:.3}");
+}

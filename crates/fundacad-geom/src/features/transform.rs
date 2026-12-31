@@ -44,6 +44,8 @@ pub fn move_bodies(ctx: &mut Ctx, m: &Move) -> FResult {
         };
         let sh = placed(ctx.bodies[i].shape(), r, d)?;
         ctx.set_shape(i, sh);
+        let id = ctx.bodies[i].id.clone();
+        ctx.carry_tools(&id, |tool| placed(tool, r, d))?;
     }
     Ok(())
 }
@@ -89,6 +91,8 @@ pub fn scale(ctx: &mut Ctx, s: &Scale) -> FResult {
         let f = if uniform { [factor; 3] } else { axes };
         let out = kernel::scaled(shape, f, about, uniform)?;
         ctx.set_shape(i, out);
+        let id = ctx.bodies[i].id.clone();
+        ctx.carry_tools(&id, |tool| Ok(kernel::scaled(tool, f, about, uniform)?))?;
     }
     Ok(())
 }

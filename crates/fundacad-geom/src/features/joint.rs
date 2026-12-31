@@ -167,9 +167,12 @@ pub fn handle(ctx: &mut Ctx, f: &Joint) -> FResult {
     let val = |n: &Option<Num>| ctx.val_or(n.as_ref(), 0.0);
     let offset = val(&f.offset)?;
     let angle = val(&f.angle)?;
-    let shape = ctx.bodies[moving].shape().clone();
-    let moved = ffi::jt_mated(shape.raw(), &fixed.wire(), &mate.wire(), offset, angle, f.flush.unwrap_or(false))
-        .map_err(|e| Fail::Internal(e.what().to_owned()))?;
-    ctx.set_shape(moving, Shape::from_raw(moved));
-    Ok(())
+    let mated = |shape: &Shape| {
+        ffi::jt_mated(shape.raw(), &fixed.wire(), &mate.wire(), offset, angle, f.flush.unwrap_or(false))
+            .map(Shape::from_raw)
+            .map_err(|e| Fail::Internal(e.what().to_owned()))
+    };
+    let moved = mated(ctx.bodies[moving].shape())?;
+    ctx.set_shape(moving, moved);
+    ctx.carry_tools(&f.moving, mated)
 }

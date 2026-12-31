@@ -7,7 +7,8 @@ mod solve;
 use std::collections::HashSet;
 
 use fundacad_core::schema::{JointMode, MateConnector, Mechanism};
-use glam::DVec3;
+use glam::{DMat3, DVec3};
+use opencascade::primitives::Shape;
 use serde_json::json;
 
 use super::joint;
@@ -272,6 +273,10 @@ pub fn handle(ctx: &mut Ctx, f: &Mechanism) -> FResult {
         ctx.advise(&f.id, "mechanism", reason);
     }
 
+    let moved = |shape: &Shape, rot: DMat3, shift: DVec3| {
+        kernel::rigid_moved(shape, rot.x_axis.to_array(), rot.z_axis.to_array(), shift.to_array())
+            .map_err(|e| Fail::Internal(e.0))
+    };
     // All or nothing: every body is placed before any is set.
     let mut placed = Vec::new();
     for (i, &index) in indices.iter().enumerate() {
@@ -279,18 +284,12 @@ pub fn handle(ctx: &mut Ctx, f: &Mechanism) -> FResult {
             continue;
         }
         let (rot, shift) = problem.placement(&pose, i);
-        let shape = kernel::rigid_moved(
-            ctx.bodies[index].shape(),
-            rot.x_axis.to_array(),
-            rot.z_axis.to_array(),
-            shift.to_array(),
-        )
-        .map_err(|e| Fail::Internal(e.0))?;
-        placed.push((index, shape, rot, shift));
+        placed.push((index, moved(ctx.bodies[index].shape(), rot, shift)?, rot, shift));
     }
     for (index, shape, rot, shift) in placed {
         let body = ctx.bodies[index].id.clone();
         ctx.set_shape(index, shape);
+        ctx.carry_tools(&body, |tool| moved(tool, rot, shift))?;
         ctx.rigid_moves.push(RigidMove { body, rot, shift });
     }
 
