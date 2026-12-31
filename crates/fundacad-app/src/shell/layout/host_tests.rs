@@ -1,4 +1,7 @@
-use gpui::{point, px, size, Bounds, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext};
+use gpui::{
+    point, px, size, Bounds, InputEvent as _, Modifiers, MouseButton, Pixels, TestAppContext, TouchDragEvent,
+    TouchPhase, VisualTestContext,
+};
 use serde_json::json;
 
 use super::super::tests::{drag, let_go, seen, settle};
@@ -175,6 +178,26 @@ fn larger_panels_drag_and_land_where_the_pointer_is() {
     assert_eq!(place(Part::History), Some(Place::Left));
     arrange(cx, json!({}));
     assert_eq!((seen(cx, "docked-items"), seen(cx, "rail:search")), (items, search));
+}
+
+#[test]
+fn a_finger_drags_what_has_a_size_of_its_own_and_scrolls_beside_it() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    settle(cx);
+    for scale in [1., 0.75, 1.75] {
+        arrange(cx, json!({"scale": {"panels": scale, "rail": scale}}));
+        let claimed = |cx: &mut VisualTestContext, at| {
+            let touch = TouchDragEvent { phase: TouchPhase::Started, start_position: at, position: at };
+            cx.update(|w, cx| w.dispatch_event(touch.to_platform_input(), cx).default_prevented)
+        };
+        for id in ["panel-head-history", "panel-head-items", "edge-items-right", "rail-grip"] {
+            let at = seen(cx, id).center();
+            assert!(claimed(cx, at), "{id} at {scale}");
+        }
+        let card = seen(cx, "docked-items");
+        assert!(!claimed(cx, point(card.center().x, card.bottom() - px(60.))), "the list at {scale}");
+    }
 }
 
 /// Whatever is saved, every panel's header and every tool can be reached and no docked place is covered.

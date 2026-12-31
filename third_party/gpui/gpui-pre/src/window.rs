@@ -890,9 +890,11 @@ impl Hitbox {
     }
 
     /// Checks whether this hitbox would be hovered at `position`, regardless of the current input
-    /// modality or mouse position.
+    /// modality or mouse position. The position counts in the pixels of the present area.
     pub fn is_hovered_at(&self, position: Point<Pixels>, window: &Window) -> bool {
-        let hit_test = window.rendered_frame.hit_test(position);
+        let hit_test = window
+            .rendered_frame
+            .hit_test(window.from_area_at(position));
         hit_test
             .ids
             .iter()
