@@ -1119,6 +1119,17 @@ fn glass_lit(g: Glass, ng: vec3f, n: vec3f, l: vec3f) -> bool {
 // How far a ray leaving glass along d looks for a body touching its face.
 fn touch_reach(d: vec3f, ng: vec3f, eps: f32) -> f32 { return 3.0 * eps / max(abs(dot(d, ng)), 0.1); }
 
+const NO_INST = 0xFFFFFFFFu;
+// Where a body touches the glass a ray is in, rounding decides which of the two faces the ray meets. It has to be the
+// glass's, which may mirror the ray.
+fn leave_first(h: Hit, o: vec3f, d: vec3f, within: u32, mask: u32) -> Hit {
+  if (!h.ok || within == NO_INST || h.inst == within) { return h; }
+  let p = o + d * h.t;
+  let own = trace_only(o, d, h.t + 1e-4 * max(1.0, max(abs(p.x), max(abs(p.y), abs(p.z)))), within, mask);
+  if (own.ok) { return own; }
+  return h;
+}
+
 struct Shade { col: vec3f, a: vec4f, n: vec4f, id: f32 }
 
 // One path through the pixel at x, y, its first dimensions from sample n of the blue noise set.
@@ -1177,6 +1188,8 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
   var touch_o = vec3f(0.0);
   var touch_inst = 0u;
   var touch_t = 0.0;
+  // The solid glass the ray is in.
+  var within = NO_INST;
   var chain = 0u;
   // The last opaque scatter gathered the photons, so they hold its caustic.
   var gathered = false;
@@ -1202,7 +1215,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
       if (h.ok) { o = touch_o; }
       touch_t = 0.0;
     }
-    if (!h.ok) { h = trace(o, d, 1e30, false, mask); }
+    if (!h.ok) { h = leave_first(trace(o, d, 1e30, false, mask), o, d, within, mask); }
     // Lamps are not seen by the camera and block nothing.
     if (last_pdf != 0.0 && u.lamp_n.x > 0u && !skip_p) {
       col += add(thr * lamps_along(o, d, select(1e30, h.t, h.ok), last_pdf, est), b >= 2u || lone, clamp_on, tone);
@@ -1558,6 +1571,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
         chain |= select(CH_R, CH_T, across);
         guide = guide && across;
         o = p + ng * select(eps, -eps, across);
+        if (across && !gl.thin) { within = select(NO_INST, h.inst, front); }
         if (across && (gl.thin || !front)) {
           touch_o = p + ng * eps;
           touch_inst = h.inst;
