@@ -269,6 +269,9 @@ pub(crate) fn plain(message: &str) -> String {
             return tr!("tool.refused.wallThick", size = edgedrag::fmt_length(size));
         }
     }
+    if message.starts_with("The body came out with no faces") {
+        return tr!("document.faceless", far = if message.contains("within 1 km") { "yes" } else { "no" });
+    }
     blend(message).or_else(|| said(&REASONS, message)).unwrap_or_else(|| message.to_owned())
 }
 

@@ -364,7 +364,7 @@ fn a_refused_drag_keeps_the_redo(app: &mut TestAppContext) {
 fn the_faces_of_a_step_file_drag(app: &mut TestAppContext) {
     let Some(mut b) = imported(app, "asm_flat.step") else { return };
     let top = b.find(facing(Vec3::Z));
-    b.adds_a_press_pull(&top, 2.0);
+    b.adds_a_press_pull(&top, 1.0);
     let pin = b.find(round_of(2.0, false));
     b.adds_a_press_pull(&pin, 0.8);
 }

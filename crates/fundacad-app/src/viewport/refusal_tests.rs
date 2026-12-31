@@ -159,3 +159,15 @@ fn a_step_broken_before_can_still_be_changed(app: &mut TestAppContext) {
     assert!(!open_tool(&v, cx));
     assert_eq!(doc(&v, cx)["features"][1]["thickness"], json!(40));
 }
+
+#[test]
+fn a_body_without_faces_is_told_with_its_way_out() {
+    let empty = "The body came out with no faces, so there is nothing to show.";
+    let far = format!("{empty} Move the sketch within 1 km of the origin.");
+    crate::i18n::speak("de");
+    assert_eq!(plain(empty), tr!("document.faceless", far = "no"));
+    assert_eq!(plain(&far), tr!("document.faceless", far = "yes"));
+    assert!(plain(&far).starts_with(&plain(empty)) && plain(empty) != empty);
+    crate::i18n::speak("en");
+    assert_eq!((plain(empty), plain(&far)), (empty.to_owned(), far));
+}

@@ -1092,7 +1092,7 @@ fn body_tokens(message: &str) -> Vec<String> {
 }
 
 /// `re.sub(r"(:\d+#?|/[^/]*)$", "", key)`.
-fn strip_key_suffix(key: &str) -> &str {
+pub(crate) fn strip_key_suffix(key: &str) -> &str {
     if let Some(slash) = key.rfind('/') {
         return &key[..slash];
     }
