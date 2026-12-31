@@ -135,3 +135,16 @@ fn a_slicer_that_was_refused_is_not_started_and_the_document_stays(app: &mut Tes
     assert!(started_with(&slicer)[0].ends_with("Second.3mf"), "agreed to in Preferences it works at once");
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[gpui::test]
+fn a_slicer_refused_before_is_refused_in_the_same_words(app: &mut TestAppContext) {
+    let root = std::env::temp_dir().join(format!("funda-slicer-refused-{}", std::process::id()));
+    let Some((_, slicer, cx)) = open(app, &root) else { return };
+    panel(cx);
+    let path = slicer.to_string_lossy().into_owned();
+    cx.update(|_, cx| lock(running::running(cx, ID).unwrap().ledger()).set(PROGRAM, &path, false));
+    ui("send", "press", Value::Null, cx);
+    told("Slicer stand in may not be started", cx);
+    assert!(!slicer.with_extension("args").exists());
+    let _ = std::fs::remove_dir_all(root);
+}

@@ -252,6 +252,7 @@ fn exported(document: u64, c: Choices, label: &str, r: &Reply) {
             s.sending = Some((id, Step::Start { program: c.program.clone(), file, preset: v["preset"] == true }));
             s.last = Some((document, c));
         }),
+        Err(host::Failure::Refused(_)) => told("slicer.refused", &[("program", label)], NoteTone::Error),
         Err(e) => told("slicer.launchFailed", &[("program", label), ("reason", &why(e))], NoteTone::Error),
     }
 }
