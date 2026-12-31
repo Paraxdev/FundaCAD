@@ -47,6 +47,23 @@ fn needed(doc: &Doc) -> BTreeMap<String, String> {
     out
 }
 
+/// Copies what `doc` needs and `dir` lacks out of `store`, the blobs of another engine. The names of what is in
+/// neither, but for what the document shown now was missing before.
+pub fn take_in(doc: &Doc, shown: Option<&Doc>, dir: &Path, store: Option<&Path>) -> Vec<String> {
+    let known = shown.map(needed).unwrap_or_default();
+    let copy = |hash: &str| {
+        let from = store.map(|s| refimage::blob_path(s, hash)).filter(|p| p.is_file())?;
+        let (tmp, to) = (dir.join(format!("{hash}.tmp")), refimage::blob_path(dir, hash));
+        let done = std::fs::copy(from, &tmp).and_then(|_| std::fs::rename(&tmp, to));
+        done.map_err(|e| log::warn!("a blob was not taken into {}: {e}", dir.display())).ok()
+    };
+    let lacks = |hash: &str| !refimage::blob_path(dir, hash).is_file() && copy(hash).is_none();
+    let missing = needed(doc).into_iter().filter(|(hash, _)| lacks(hash) && !known.contains_key(hash));
+    let mut names: Vec<String> = missing.map(|(_, name)| name).collect();
+    names.dedup();
+    names
+}
+
 /// Unpacks what `doc` needs and `dir` lost from the file `from` again, before a save writes over it. The names of what
 /// is in neither.
 pub fn bring_back(doc: &Doc, dir: Option<&Path>, carried: &[(Carried, PathBuf)], from: Option<&Path>) -> Vec<String> {
