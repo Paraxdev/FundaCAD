@@ -93,7 +93,7 @@ fn measured(t: &Theme, (name, value): (String, String)) -> impl IntoElement {
         .px(px(S_3))
         .py(px(S_0))
         .cursor_pointer()
-        .child(ink(t.text_dim.into(), name))
+        .children((!name.is_empty()).then(|| ink(t.text_dim.into(), name)))
         .child(ink(t.text.into(), value.clone()))
         .child(icon("copy", READOUT_FS, t.text_dim))
         .tooltip(crate::ui::tooltip::text(tip))
@@ -153,13 +153,15 @@ fn compact_readouts(t: &Theme, r: Readouts, left: f32, right: f32) -> Div {
         div().absolute().left(px(left)).right(px(right)).bottom(bottom).flex().justify_center().child(child)
     };
     let tight = crate::ui::compact::now().tight;
-    let count = r.selection.filter(|_| !tight).map(|s| pill(t, t.text.into(), s).min_w_0().overflow_hidden());
+    let floor = px(super::sheets::floor());
+    // With the count, or a name its unit already tells, the size would run under the rail's labels.
+    let size = r.measured.map(|(name, value)| (if value.contains(['×', '²']) { String::new() } else { name }, value));
+    let count = r.selection.filter(|_| !tight && size.is_none());
     div()
         .absolute()
         .inset_0()
-        .when_some(selection_row(t, count, r.measured), |d, line| {
-            d.child(row(px(super::sheets::floor()), line.max_w_full()))
-        })
+        .when_some(count, |d, s| d.child(row(floor, pill(t, t.text.into(), s).min_w_0().overflow_hidden())))
+        .when_some(size, |d, s| d.child(row(floor, div().child(measured(t, s))).justify_end()))
         .when_some(r.prompt.filter(|_| !tight), |d, p| d.child(row(reach(), prompt(t, p))))
 }
 
