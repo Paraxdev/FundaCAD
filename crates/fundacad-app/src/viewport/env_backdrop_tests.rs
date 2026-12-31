@@ -147,7 +147,7 @@ fn traced(p: &TracePrefs, cam: &Camera, ball: bool) -> Vec<u8> {
     let mut t = fundacad_tracer::Tracer::new(Default::default()).expect("a tracer");
     t.resize(W, H);
     if ball {
-        let mesh = crate::viewport::trace::studio_ball::ball();
+        let mesh = fundacad_tracer::selfcheck::sphere(crate::viewport::trace::studio_ball::RADIUS, 64, 32);
         let chrome =
             fundacad_tracer::PageMaterial { metalness: Some(1.0), roughness: Some(0.05), ..Default::default() };
         let mut bodies = crate::viewport::trace::studio_ball::bodies(chrome);

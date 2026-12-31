@@ -1,12 +1,13 @@
 # Material previews: rig, format and cache
 
-The Render dock Material library shows each material on a ball rendered by `fundacad-tracer` in one fixed studio
+The Render dock Material library shows each material on the FundaCAD object, a turned ball with flats, grooves and a dish, rendered by `fundacad-tracer` in one fixed studio
 scene, so finishes compare across documents and sessions. The scene never follows the theme, the viewport background
 or the document's environment.
 
 | Part                   | Where                                                          |
 | ---------------------- | -------------------------------------------------------------- |
 | Scene and rig          | `crates/fundacad-app/src/viewport/trace/studio_ball.rs`        |
+| The object             | `crates/fundacad-app/src/viewport/trace/studio_object.rs`      |
 | Key and file name      | `crates/fundacad-app/src/shell/render_dock/previews/key.rs`    |
 | JPEG codec             | `crates/fundacad-app/src/shell/render_dock/previews/codec.rs`  |
 | Disk store and pruning | `crates/fundacad-app/src/shell/render_dock/previews/store.rs`  |
@@ -20,10 +21,10 @@ Z up, model units are mm.
 
 | What        | Value                                                                                                  |
 | ----------- | ------------------------------------------------------------------------------------------------------ |
-| Ball        | radius 10, center (0, 0, 10), so it sits on the floor; the material is `feed::page_material` unchanged |
+| Object      | about radius 10, center (0, 0, 10), stands on the floor; material is `feed::page_material` unchanged   |
 | Floor       | checker of 6 mm cells, 24 cells across, sRGB `#5a5e64` and `#464a50`, roughness 0.8                    |
 | Sweep       | bends up at y 30 with radius 25 into a `#464a50` back wall up to z 120                                 |
-| Camera      | fov 28, target the ball center, distance 56, 14 degrees above the floor, looking along +Y              |
+| Camera      | fov 28, target the object center, distance 56, 14 degrees above the floor, looking along +Y            |
 | Background  | sRGB `#2e3237` for rays that miss                                                                      |
 | Key lamp    | area 30 x 30 at (-40, -30, 55), power 0.2, color (1, 0.98, 0.95)                                      |
 | Fill lamp   | area 20 x 40 at (45, -20, 20), power 0.05, color (0.85, 0.9, 1)                                       |
@@ -32,9 +33,13 @@ Z up, model units are mm.
 | Environment | Studio room at intensity 0.03, 12 bounces                                                              |
 | Picture     | 160 x 160 px, 256 samples, exposure 0.65, `Quality::Standard` denoise                                  |
 
-All lamps aim at the ball center. The ball's radius is 0.36 of the frame side. 160 px covers the 56 px picked preview at
+All lamps aim at the object's center. Its radius is 0.36 of the frame side. 160 px covers the 56 px picked preview at
 2x scale and the 36 px tile at 4x. At 128 samples the filter leaves blotches on chrome, 256 is clean. No bloom, it only
 smears at this size.
+
+The object is drawn in FundaCAD, `crates/fundacad-app/assets/preview/object.funda`. After a change to it, run
+`python tools/preview-object/build.py <fundacad-engine>`, which writes `object.mesh` beside it with face ids and smooth
+normals, so edge wear and chipping show on it too.
 
 ## Load
 
