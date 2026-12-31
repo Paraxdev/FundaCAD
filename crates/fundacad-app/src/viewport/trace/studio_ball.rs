@@ -1,16 +1,15 @@
-//! The fixed studio scene a material preview is traced in: a ball on a checker floor that sweeps up into a back
-//! wall, under three area lamps and the Studio room, so every finish is seen the same way.
+//! The fixed studio scene a material preview is traced in: the turned ball of `studio_object` on a
+//! checker floor that sweeps up into a back wall, under three area lamps and the Studio room, so every finish is seen the same way.
 
 use super::rooms::{self, Room};
-use fundacad_tracer::{
-    selfcheck, BodyDesc, Camera, Environment, Lamp, LampKind, Lamps, Lights, Look, Mesh, PageMaterial, Tracer,
-};
+use super::studio_object;
+use fundacad_tracer::{BodyDesc, Camera, Environment, Lamp, LampKind, Lamps, Lights, Look, Mesh, PageMaterial, Tracer};
 use std::f32::consts::FRAC_PI_2;
 
 /// Bump on any change here or in the tracer that alters the pixels, so cached previews are rendered again.
-pub const RENDER_VERSION: u32 = 5;
+pub const RENDER_VERSION: u32 = 6;
 pub const SIDE: u32 = 160;
-/// The wide picture at the head of the material's fields, the same ball with more floor beside it.
+/// The wide picture at the head of the material's fields, the same object with more floor beside it.
 pub const WIDE: (u32, u32) = (384, 168);
 pub const SAMPLES: u32 = 256;
 
@@ -37,19 +36,11 @@ pub const ENV_INTENSITY: f32 = 0.03;
 pub const EXPOSURE: f32 = 0.65;
 pub const BOUNCES: u32 = 12;
 
-const BALL_KEY: &str = "studio-ball";
-/// What a material that reads edges is shown on, a ball has none.
-const BOX_KEY: &str = "studio-box";
-const BOX_HALF: [f32; 3] = [7.6, 7.6, 7.6];
-const BOX_ROUND: f32 = 0.8;
-const BOX_TURN: f32 = 0.6;
+const OBJECT_KEY: &str = "studio-object";
 const SWEEP_KEY: &str = "studio-sweep";
 
-pub fn ball() -> Mesh {
-    selfcheck::sphere(RADIUS, 64, 32)
-}
-
 /// A box about the origin with every edge and corner rounded by `r`, each flat, round and corner a face.
+#[cfg(test)]
 pub fn soft_box(half: [f32; 3], r: f32) -> Mesh {
     const N: usize = 6;
     let quarter = |i: usize| i as f32 / N as f32 * FRAC_PI_2;
@@ -190,16 +181,14 @@ pub fn floor_material() -> PageMaterial {
 }
 
 pub fn bodies(m: PageMaterial) -> Vec<BodyDesc> {
-    let (key, matrix) = if fundacad_tracer::wear::reach(&m.graph) == [0.0; 2] {
-        (BALL_KEY, at(CENTRE))
-    } else {
-        let (s, c) = BOX_TURN.sin_cos();
-        let mut turned = at([CENTRE[0], CENTRE[1], BOX_HALF[2]]);
-        (turned[0], turned[1], turned[4], turned[5]) = (c, s, -s, c);
-        (BOX_KEY, turned)
-    };
     vec![
-        BodyDesc { id: BALL_KEY.into(), key: key.into(), matrix, materials: vec![m], ..Default::default() },
+        BodyDesc {
+            id: OBJECT_KEY.into(),
+            key: OBJECT_KEY.into(),
+            matrix: at(CENTRE),
+            materials: vec![m],
+            ..Default::default()
+        },
         BodyDesc {
             id: SWEEP_KEY.into(),
             key: SWEEP_KEY.into(),
@@ -210,7 +199,7 @@ pub fn bodies(m: PageMaterial) -> Vec<BodyDesc> {
     ]
 }
 
-/// Sets up `t` to trace `m` on the ball or the box; the meshes are only sent the first time.
+/// Sets up `t` to trace `m` on the object; the meshes are only sent the first time.
 pub fn stage(t: &mut Tracer, m: PageMaterial, (w, h): (u32, u32)) {
     t.set_environment(Some(environment()));
     t.set_look(look());
@@ -218,12 +207,7 @@ pub fn stage(t: &mut Tracer, m: PageMaterial, (w, h): (u32, u32)) {
     t.resize(w, h);
     t.set_pictures(&crate::viewport::pictures::atlas(std::iter::once(m.graph.as_slice())));
     for key in t.set_bodies(bodies(m)) {
-        let mesh = match key.as_str() {
-            BALL_KEY => ball(),
-            BOX_KEY => soft_box(BOX_HALF, BOX_ROUND),
-            _ => sweep(),
-        };
-        t.add_mesh(&key, mesh);
+        t.add_mesh(&key, if key == OBJECT_KEY { studio_object::mesh() } else { sweep() });
     }
     t.apply();
 }
