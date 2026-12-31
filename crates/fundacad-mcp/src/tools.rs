@@ -296,8 +296,8 @@ fn interference_fields() -> JsonObject {
             "sweep": {"type": "object",
                       "description": "check at each value of a parameter: {param, from, to, \
                                       steps} (steps counts the values, ends included) or \
-                                      {param, values:[...]}. refine:true also halves between \
-                                      the last clear step and the first clash. The document is not changed"}
+                                      {param, values:[...]}. refine:true halves on to the \
+                                      first contact"}
         }),
         &[],
     )
