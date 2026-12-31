@@ -1668,6 +1668,13 @@ impl Editor {
         }
     }
 
+    /// A point, a label or a pattern's handle is held by the pointer, and an undo under it would step the wrong change.
+    pub fn held(&self) -> bool {
+        self.drag.is_some()
+            || self.label_drag.is_some()
+            || self.pattern.as_ref().is_some_and(|q| q.grip.is_some() || q.centre_drag)
+    }
+
     /// Ends a drag, the undo label when it moved anything.
     pub fn drag_end(&mut self) -> Option<String> {
         let d = self.drag.take()?;

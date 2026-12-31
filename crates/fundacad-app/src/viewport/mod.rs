@@ -1072,7 +1072,9 @@ impl Viewport {
     }
 
     fn step(&mut self, undo: bool, cx: &mut Context<Self>) {
-        if self.push.as_ref().is_some_and(|p| !p.released) || self.blend_held() || self.next_pull_held() {
+        let sketch_held = self.sketch.as_ref().is_some_and(crate::sketch::Editor::held);
+        if sketch_held || self.push.as_ref().is_some_and(|p| !p.released) || self.blend_held() || self.next_pull_held()
+        {
             return;
         }
         self.next_pull = None;

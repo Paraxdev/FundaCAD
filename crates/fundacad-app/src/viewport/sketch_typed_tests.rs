@@ -371,3 +371,19 @@ fn finishing_with_a_point_still_held_keeps_its_place(app: &mut TestAppContext) {
     let moved = features(&v, cx);
     assert!((moved[0]["entities"][1]["x2"].as_f64().unwrap() - 33.0).abs() < 0.5, "{moved:?}");
 }
+
+#[gpui::test]
+fn undo_waits_while_a_point_is_held(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    let drawn = features(&v, cx);
+    let to = end_held(&v, cx);
+    keys(cx, "ctrl-z");
+    assert_eq!(features(&v, cx), drawn, "the step before stays while the point is held");
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_ne!(features(&v, cx), drawn);
+    keys(cx, "ctrl-z");
+    assert_eq!(features(&v, cx), drawn);
+}
