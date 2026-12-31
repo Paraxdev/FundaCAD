@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::{RefImages, Slot};
-use crate::refimage::{decode::Rgba, read, RefImage};
+use crate::refimage::{decode::Rgba, picture, read, RefImage};
 
 fn image(id: &str, hash: char) -> RefImage {
     read(&json!({"id": id, "image": hash.to_string().repeat(32)})).unwrap()
@@ -16,13 +16,16 @@ fn ready() -> Slot {
 #[test]
 fn a_gone_image_drops_its_pixels_and_the_panel_selection() {
     let mut s = RefImages { selected: Some("ri2".into()), ..Default::default() };
-    s.pixels.insert("a".repeat(32), ready());
-    s.pixels.insert("b".repeat(32), Slot::Missing);
+    s.pixels.insert(picture(&image("ri1", 'a')), ready());
+    s.pixels.insert(picture(&image("ri2", 'b')), Slot::Missing);
     s.forget_gone(&[image("ri1", 'a'), image("ri2", 'b')]);
     assert_eq!(s.pixels.len(), 2);
     assert_eq!(s.selected.as_deref(), Some("ri2"));
     s.forget_gone(&[image("ri1", 'a')]);
-    assert!(s.pixels.contains_key(&"a".repeat(32)));
-    assert!(!s.pixels.contains_key(&"b".repeat(32)), "a picture missing once is looked for again on a new insert");
+    assert!(s.pixels.contains_key(&picture(&image("ri1", 'a'))));
+    assert!(
+        !s.pixels.contains_key(&picture(&image("ri2", 'b'))),
+        "a picture missing once is looked for again on a new insert"
+    );
     assert_eq!(s.selected, None);
 }

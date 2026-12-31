@@ -33,6 +33,8 @@ pub struct RefImage {
     pub mime: String,
     /// Pixel size, which fixes the aspect.
     pub px: [f64; 2],
+    /// The picture is turned the way its camera was held, and `px` with it.
+    pub upright: bool,
     pub plane: Value,
     /// A datum plane the image follows when the datum moves.
     pub plane_id: Option<String>,
@@ -80,6 +82,7 @@ pub fn read(raw: &Value) -> Option<RefImage> {
         image,
         mime: s("mime").unwrap_or("image/png").to_string(),
         px: if px[0] > 0.0 && px[1] > 0.0 { px } else { [1.0, 1.0] },
+        upright: raw.get("upright") == Some(&Value::Bool(true)),
         plane,
         plane_id: s("planeId").filter(|p| !p.is_empty()).map(str::to_string),
         at: pair(raw.get("at"), [0.0, 0.0]),
@@ -91,6 +94,13 @@ pub fn read(raw: &Value) -> Option<RefImage> {
         locked: raw.get("locked") == Some(&Value::Bool(true)),
         hidden: raw.get("hidden") == Some(&Value::Bool(true)),
     })
+}
+
+/// What decides the pixels an image shows: the blob, whether it is turned upright, and the size it was entered with.
+pub type Picture = (String, bool, [u32; 2]);
+
+pub fn picture(r: &RefImage) -> Picture {
+    (r.image.clone(), r.upright, r.px.map(|v| v as u32))
 }
 
 /// The first of a repeated id wins, as in FundaCAD 1, since a patch finds that one.
@@ -222,7 +232,7 @@ pub fn fresh_id(doc: &Doc) -> String {
     format!("ri{i}")
 }
 
-/// A new entry as FundaCAD 1 writes one.
+/// A new entry as FundaCAD 1 writes one, and that the picture is upright.
 pub fn entry(id: &str, name: &str, hash: &str, mime: &str, px: [u32; 2], anchor: &Anchor) -> Map<String, Value> {
     let mut e = Map::new();
     e.insert("id".into(), json!(id));
@@ -230,6 +240,7 @@ pub fn entry(id: &str, name: &str, hash: &str, mime: &str, px: [u32; 2], anchor:
     e.insert("image".into(), json!(hash));
     e.insert("mime".into(), json!(mime));
     e.insert("px".into(), json!(px));
+    e.insert("upright".into(), json!(true));
     anchor.write(&mut e);
     e.insert("at".into(), json!([0.0, 0.0]));
     e.insert("width".into(), json!(START_WIDTH));

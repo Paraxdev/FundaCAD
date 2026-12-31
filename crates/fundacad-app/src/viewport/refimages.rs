@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 use super::display::OverlayKind;
 use super::Viewport;
 use crate::i18n::t;
-use crate::refimage::{self, decode::Rgba, Anchor, RefImage};
+use crate::refimage::{self, decode::Rgba, Anchor, Picture, RefImage};
 use crate::sketch::Plane;
 use gpu::RefQuad;
 
@@ -47,8 +47,7 @@ struct Drag {
 pub struct RefImages {
     /// The image the panel shows.
     selected: Option<String>,
-    /// Decoded pictures by blob hash.
-    pixels: HashMap<String, Slot>,
+    pixels: HashMap<Picture, Slot>,
     calibrating: Option<(String, Calibrating)>,
     drag: Option<Drag>,
 }
@@ -56,7 +55,7 @@ pub struct RefImages {
 impl RefImages {
     /// Drops the decoded pictures no image names now, and the panel's image once an undo or a delete took it away.
     pub fn forget_gone(&mut self, list: &[RefImage]) {
-        self.pixels.retain(|hash, _| list.iter().any(|r| &r.image == hash));
+        self.pixels.retain(|key, _| list.iter().any(|r| &refimage::picture(r) == key));
         let gone = |id: &String| list.iter().all(|r| &r.id != id);
         if self.selected.as_ref().is_some_and(gone) {
             self.selected = None;
@@ -91,8 +90,8 @@ impl Viewport {
     }
 
     /// True when the image's picture is not in the blob store, a file saved without it.
-    pub fn ref_missing(&self, hash: &str) -> bool {
-        matches!(self.ref_images_state.pixels.get(hash), Some(Slot::Missing))
+    pub fn ref_missing(&self, r: &RefImage) -> bool {
+        matches!(self.ref_images_state.pixels.get(&refimage::picture(r)), Some(Slot::Missing))
     }
 
     /// Where an inserted image goes: the selected plane or flat face, else XY.
@@ -130,7 +129,7 @@ impl Viewport {
     ) -> Result<String, String> {
         let id = self.doc().map(refimage::fresh_id).ok_or_else(|| t("files.openDocumentFirst"))?;
         if let Some(p) = pixels {
-            self.ref_images_state.pixels.insert(hash.clone(), Slot::Ready(p));
+            self.ref_images_state.pixels.insert((hash.clone(), true, px), Slot::Ready(p));
         }
         let entry = refimage::entry(&id, &name, &hash, mime, px, &anchor);
         self.edit_step(
@@ -180,21 +179,22 @@ impl Viewport {
         let Some(dir) = self.blob_dir().map(|d| d.to_path_buf()) else { return };
         let opened = self.win.opened;
         for r in list {
-            if r.hidden || self.ref_images_state.pixels.contains_key(&r.image) {
+            let key = refimage::picture(&r);
+            if r.hidden || self.ref_images_state.pixels.contains_key(&key) {
                 continue;
             }
-            self.ref_images_state.pixels.insert(r.image.clone(), Slot::Loading);
+            self.ref_images_state.pixels.insert(key.clone(), Slot::Loading);
             let path = refimage::blob_path(&dir, &r.image);
-            let hash = r.image.clone();
+            let (upright, px) = (key.1, key.2);
             cx.spawn(async move |this, cx| {
                 let decoded = cx
                     .background_spawn(async move {
-                        std::fs::read(&path).ok().and_then(|b| refimage::decode::pixels(&b).ok())
+                        std::fs::read(&path).ok().and_then(|b| refimage::decode::photo(&b, upright, px).ok())
                     })
                     .await;
                 Self::while_open(&this, opened, cx, |v, cx| {
                     let slot = decoded.map_or(Slot::Missing, |p| Slot::Ready(Arc::new(p)));
-                    v.ref_images_state.pixels.insert(hash, slot);
+                    v.ref_images_state.pixels.insert(key, slot);
                     cx.notify();
                 });
             })
@@ -217,11 +217,11 @@ impl Viewport {
                 corners: refimage::world_corners(&r, result),
                 opacity: r.opacity as f32,
                 highlight: (lit == Some(r.id.as_str())).then(|| super::look::linear(accent, 1.0)),
-                pixels: match self.ref_images_state.pixels.get(&r.image) {
+                pixels: match self.ref_images_state.pixels.get(&refimage::picture(&r)) {
                     Some(Slot::Ready(p)) => Some(p.clone()),
                     _ => None,
                 },
-                hash: r.image,
+                picture: refimage::picture(&r),
             })
             .collect()
     }

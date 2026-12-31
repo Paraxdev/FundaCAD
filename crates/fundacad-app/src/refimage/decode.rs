@@ -3,7 +3,8 @@
 
 use std::io::Cursor;
 
-use image::{ImageFormat, ImageReader, Limits};
+use image::metadata::Orientation;
+use image::{DynamicImage, ImageDecoder as _, ImageFormat, ImageReader, Limits};
 
 use super::Refusal;
 
@@ -50,21 +51,54 @@ pub fn size(bytes: &[u8]) -> Result<[u32; 2], Refusal> {
     Ok([w, h])
 }
 
-/// A decoder panic on a hostile file is a refusal, not a crash of the thread that decodes it.
-pub fn pixels(bytes: &[u8]) -> Result<Rgba, Refusal> {
-    std::panic::catch_unwind(|| decoded(bytes)).unwrap_or(Err(Refusal::Unreadable))
+/// How the camera was held, as its file says.
+fn orientation(bytes: &[u8]) -> Orientation {
+    let read = || reader(bytes).ok()?.into_decoder().ok()?.orientation().ok();
+    read().unwrap_or(Orientation::NoTransforms)
 }
 
-fn decoded(bytes: &[u8]) -> Result<Rgba, Refusal> {
+fn upright([w, h]: [u32; 2], held: Orientation) -> [u32; 2] {
+    use Orientation::{Rotate270, Rotate270FlipH, Rotate90, Rotate90FlipH};
+    if matches!(held, Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH) {
+        [h, w]
+    } else {
+        [w, h]
+    }
+}
+
+/// The size of the picture as a viewer shows it, turned the way the camera was held.
+pub fn photo_size(bytes: &[u8]) -> Result<[u32; 2], Refusal> {
+    std::panic::catch_unwind(|| Ok(upright(size(bytes)?, orientation(bytes)))).unwrap_or(Err(Refusal::Unreadable))
+}
+
+/// The pixels of a reference image. Entries from before `upright` hold the size the file stores, and FundaCAD 1's the
+/// turned one, so theirs is turned only where that size tells.
+pub fn photo(bytes: &[u8], marked: bool, px: [u32; 2]) -> Result<Rgba, Refusal> {
+    std::panic::catch_unwind(|| {
+        let (stored, held) = (size(bytes)?, orientation(bytes));
+        let turned = upright(stored, held);
+        decoded(bytes, if marked || (px != stored && px == turned) { held } else { Orientation::NoTransforms })
+    })
+    .unwrap_or(Err(Refusal::Unreadable))
+}
+
+/// A decoder panic on a hostile file is a refusal, not a crash of the thread that decodes it.
+pub fn pixels(bytes: &[u8]) -> Result<Rgba, Refusal> {
+    std::panic::catch_unwind(|| decoded(bytes, Orientation::NoTransforms)).unwrap_or(Err(Refusal::Unreadable))
+}
+
+fn decoded(bytes: &[u8], held: Orientation) -> Result<Rgba, Refusal> {
     size(bytes)?;
     let img = reader(bytes)?.decode().map_err(|_| Refusal::Unreadable)?;
     let (w, h) = fit(img.width(), img.height());
-    let img = if (w, h) == (img.width(), img.height()) {
+    let mut img: DynamicImage = if (w, h) == (img.width(), img.height()) {
         img
     } else {
         img.resize_exact(w, h, image::imageops::FilterType::Triangle)
     };
-    let mut out = Rgba { width: w, height: h, data: img.into_rgba8().into_raw(), mips: Vec::new() };
+    img.apply_orientation(held);
+    let mut out =
+        Rgba { width: img.width(), height: img.height(), data: img.into_rgba8().into_raw(), mips: Vec::new() };
     out.mips = super::mips::chain(&out);
     Ok(out)
 }
