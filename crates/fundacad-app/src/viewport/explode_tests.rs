@@ -109,6 +109,23 @@ fn the_parts_stay_apart_when_a_gizmo_move_was_still_open(app: &mut TestAppContex
 }
 
 #[gpui::test]
+fn curvature_combs_go_with_their_part(app: &mut TestAppContext) {
+    let (v, cx) = shown(app);
+    act(&v, cx, |v, cx| {
+        let points = vec![20.0, 0.0, 3.0, 22.0, 1.0, 3.0, 23.0, 3.0, 3.0];
+        let edges = fundacad_client::Edges { points, counts: vec![3], ..Default::default() };
+        let mut bodies = row();
+        Arc::make_mut(&mut bodies[2]).edges = edges;
+        v.show(&bodies);
+        v.win.display.combs = true;
+        let still = v.combs();
+        assert_eq!(still.len(), 1);
+        v.set_explode(along_x(None, 30.0), cx);
+        assert_eq!(v.combs(), [still[0].map(|p| p + Vec3::X * 30.0)]);
+    });
+}
+
+#[gpui::test]
 fn measuring_works_on_the_true_places(app: &mut TestAppContext) {
     let (v, cx) = shown(app);
     act(&v, cx, |v, cx| v.explode(cx));
