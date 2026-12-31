@@ -198,7 +198,8 @@ fn atrous(@builtin(global_invocation_id) band: vec3u) {
   let lp = luma(s.rgb);
   let np = unit(vec3f(g1[i].xyz));
   let zp = depth_of(i);
-  let stop_l = p.sigma * sqrt(vp) + 1e-6;
+  // Rough glass shows nothing sharp, and at the plain stop its strong noise stays as patches a few pixels wide.
+  let stop_l = p.sigma * select(1.0, 4.0, glass && !mixed) * sqrt(vp) + 1e-6;
   let step = i32(p.step);
   var sum = vec3f(0.0);
   var ws = 0.0;
