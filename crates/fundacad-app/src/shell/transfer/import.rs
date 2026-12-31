@@ -44,7 +44,7 @@ fn read_and_bake(client: &Client, path: &str, blob_dir: &Path, stop: &Stop) -> R
     let n = N.fetch_add(1, Ordering::Relaxed);
     let temp = std::env::temp_dir().join(format!("fundacad-insert-{}-{n}.step", std::process::id()));
     let temp = temp.to_string_lossy().into_owned();
-    let baked = bake(client, &Source { path, text: &text, stat }, &temp, || stop.is_set());
+    let baked = bake(&client.of(stop.1), &Source { path, text: &text, stat }, &temp, || stop.is_set());
     let _ = std::fs::remove_file(&temp);
     baked.map(|b| (text, stat, b))
 }
@@ -225,10 +225,10 @@ impl Shell {
                 }
                 let format = import_format(&path);
                 let fields = import_fields(&path, format, unit);
-                let client = link.client.clone();
+                let (client, asked) = (link.client.clone(), stop.1);
                 let (tx, rx) = std::sync::mpsc::channel();
                 let _ = this.update(cx, |s, cx| s.viewport.update(cx, |v, _| v.forget_stage()));
-                cx.background_spawn(async move { tx.send(client.request("import", fields)) }).detach();
+                cx.background_spawn(async move { tx.send(client.of(asked).request("import", fields)) }).detach();
                 // The request's `importing` frames reach the viewport's event queue, the dialog polls the latest.
                 let answer = loop {
                     if let Ok(a) = rx.try_recv() {

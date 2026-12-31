@@ -3,7 +3,9 @@
 
 mod common;
 
-use fundacad_tracer::{Camera, Look, PageMaterial, Tracer, TracerOptions};
+use std::time::Duration;
+
+use fundacad_tracer::{Camera, Look, PageMaterial, Quality, Tracer, TracerOptions};
 
 const W: u32 = 128;
 const H: u32 = 96;
@@ -63,18 +65,7 @@ fn render(t: &mut Tracer, ball: PageMaterial, caustics: bool) -> Vec<[f32; 3]> {
         sky_bottom: [0.02; 3],
         ..Look::default()
     });
-    let bodies = vec![
-        common::place("ball", "ball.1", 1.0, [0.0, 0.0, 1.0], ball),
-        common::place("floor", "floor.1", 1.0, [0.0; 3], common::matte([0.7; 3])),
-    ];
-    for key in t.set_bodies(bodies) {
-        let mesh = if key.starts_with("ball") { common::sphere(1.0, 96, 48) } else { common::floor(20.0) };
-        t.add_mesh(&key, mesh);
-    }
-    t.apply();
-    t.render_samples(SPP);
-    assert_eq!(t.samples(), SPP, "{:?}", t.fault());
-    let img = t.read_hdr();
+    let img = trace(t, ball);
     if let Ok(dir) = std::env::var("TRACER_DUMP") {
         let px: Vec<u8> = img
             .iter()
@@ -87,6 +78,22 @@ fn render(t: &mut Tracer, ball: PageMaterial, caustics: bool) -> Vec<[f32; 3]> {
         std::fs::write(name, fundacad_tracer::encode_png(W, H, &px).unwrap()).unwrap();
     }
     img
+}
+
+/// The ball over the floor under the look the tracer has.
+fn trace(t: &mut Tracer, ball: PageMaterial) -> Vec<[f32; 3]> {
+    let bodies = vec![
+        common::place("ball", "ball.1", 1.0, [0.0, 0.0, 1.0], ball),
+        common::place("floor", "floor.1", 1.0, [0.0; 3], common::matte([0.7; 3])),
+    ];
+    for key in t.set_bodies(bodies) {
+        let mesh = if key.starts_with("ball") { common::sphere(1.0, 96, 48) } else { common::floor(20.0) };
+        t.add_mesh(&key, mesh);
+    }
+    t.apply();
+    t.render_samples(SPP);
+    assert_eq!(t.samples(), SPP, "{:?}", t.fault());
+    t.read_hdr()
 }
 
 /// The mean colour within `r` pixels of a world point, and the brightest luminance there.
@@ -145,4 +152,65 @@ fn photons_focus_the_sun_under_a_clear_ball_and_keep_its_power() {
     assert!(peak_on > 2.0 * peak_off && peak_on > 2.0 * lit[1], "no focus: {peak_on:.3} on, {peak_off:.3} off");
     let ratio = wide_on[1] / wide_off[1];
     assert!((0.7..1.4).contains(&ratio), "the photons change the power through the ball by {ratio:.3}");
+}
+
+/// The mean brightness within 2 % of the picture's width of a world point.
+fn bright(px: &[u8], k: u32, p: [f32; 3]) -> f64 {
+    let (cx, cy) = pixel(p);
+    let (cx, cy, r) = (cx as u32 * k, cy as u32 * k, W * k / 50);
+    let (mut sum, mut n) = (0.0, 0.0);
+    for y in (cy - r..cy + r).filter(|y| *y < H * k) {
+        for x in cx - r..cx + r {
+            sum += f64::from(px[((y * W * k + x) * 4) as usize]);
+            n += 1.0;
+        }
+    }
+    sum / n
+}
+
+#[test]
+fn a_view_tracing_beside_a_picture_leaves_the_picture_its_photons() {
+    const K: u32 = 16;
+    const PICTURE_SPP: u32 = 6;
+    let Some(mut t) = tracer() else { return };
+    render(&mut t, glass([1.0; 3]), true);
+    let alone = t.picture(W * K, H * K, PICTURE_SPP, Quality::Off).unwrap();
+    t.set_cap(1_000_000);
+    let mut p = t.begin_picture(W * K, H * K, PICTURE_SPP, Quality::Off).unwrap();
+    let band = Duration::from_micros(20);
+    let mut slices = 0;
+    while !t.trace_picture(&mut p, band) {
+        t.frame(W, H, band);
+        slices += 1;
+    }
+    let beside = t.finish_picture(p);
+    assert_eq!(t.fault(), None);
+    let (want, got) = (bright(&alone, K, SPOT), bright(&beside, K, SPOT));
+    println!("{:?}: {slices} slices, {want} alone, {got} beside the view", t.path());
+    assert!((got - want).abs() < 0.05 * want, "{want} alone, {got} beside the view");
+}
+
+/// Light samples and bounces have to agree on what a body with an opacity lets through, whatever the light.
+#[test]
+fn a_see_through_body_dims_the_light_behind_it_by_its_opacity() {
+    let Some(mut t) = tracer() else { return };
+    let ghost = |opacity: f32| PageMaterial { opacity: Some(opacity), ..common::matte([0.0; 3]) };
+    let look = |sun: f32, sky: f32| Look {
+        sun_dir: [1.0, 0.0, 1.0],
+        sun_color: [sun; 3],
+        sky_top: [sky; 3],
+        sky_bottom: [sky; 3],
+        ..Look::default()
+    };
+    render(&mut t, ghost(1.0), true);
+    for (name, look) in [("sun", look(2.0, 0.0)), ("sky", look(0.0, 0.5))] {
+        t.set_look(look);
+        let mut at = |opacity| around(&trace(&mut t, ghost(opacity)), SPOT, 4).0[1];
+        let (open, solid, half) = (at(0.0), at(1.0), at(0.25));
+        let want = solid + (open - solid) * 0.75 * 0.75;
+        println!("{name}: open {open}, solid {solid}, a quarter {half}, wanted about {want}");
+        let clear = around(&trace(&mut t, ghost(0.0)), LIT, 4).0[1];
+        assert!((open - clear).abs() < 0.05 * clear, "{name}: nothing is there, {open} beside {clear}");
+        assert!((half - want).abs() < 0.08 * open, "{name}: {half}, wanted {want}");
+    }
 }

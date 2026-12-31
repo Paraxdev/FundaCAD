@@ -76,14 +76,14 @@ impl Pending {
         })
     }
 
-    /// A count from the gizmo's chip, held at its floor. A ring keeps its sweep or its step, a row its length or its
-    /// spacing, as `keep_step` says. False when nothing changed.
+    /// A count from the gizmo's chip, held at its floor and its most. A ring keeps its sweep or its step, a row its
+    /// length or its spacing, as `keep_step` says. False when nothing changed.
     pub fn set_count(&mut self, name: &str, n: f64) -> bool {
         let (Some(min), Some(old)) = (self.floor(name), self.value(name)) else { return false };
         if !n.is_finite() {
             return false;
         }
-        let n = n.round().max(min);
+        let n = n.round().clamp(min, self.most(name));
         if n == old {
             return false;
         }

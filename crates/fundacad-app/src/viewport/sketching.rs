@@ -100,7 +100,7 @@ pub(super) struct Ui {
     pub(super) datum_hover: Option<String>,
     pub(super) tile_ink: Option<u32>,
     /// The dimension being typed, its key and the text so far.
-    typing: Option<(String, String)>,
+    pub(super) typing: Option<(String, String)>,
     /// The text is still the number the field opened with, the first key replaces it.
     typing_all: bool,
     /// The tool to arm once the plane pick has opened a sketch.
@@ -319,6 +319,7 @@ impl Viewport {
             .zip(self.session.as_ref())
             .is_some_and(|(e, s)| sketch::feature(&s.doc, &e.feature).is_some());
         if live {
+            self.sketch_let_go(cx);
             if let Some(label) = self.sketch.as_mut().and_then(Editor::pattern_commit) {
                 self.commit_sketch(label, cx);
             }
@@ -347,6 +348,16 @@ impl Viewport {
         self.sketch_ui = Ui { focus: self.sketch_ui.focus.take(), ..Default::default() };
         commands::set_mode(cx, Mode::Model);
         cx.notify();
+    }
+
+    /// A point or a label still held when the sketch closes stays where it was dragged.
+    fn sketch_let_go(&mut self, cx: &mut Context<Self>) {
+        let Some(e) = self.sketch.as_mut() else { return };
+        if matches!(e.label_release(), Some(place::LabelEnd::Placed)) {
+            self.commit_sketch(i18n::t("sketch.step.placeDim"), cx);
+        } else if let Some(label) = e.drag_end() {
+            self.commit_sketch(label, cx);
+        }
     }
 
     /// The open sketch when it was changed and its curves now divide the face it lies on.
@@ -421,7 +432,7 @@ impl Viewport {
     fn commit_sketch_as(&mut self, key: Option<String>, label: String, cx: &mut Context<Self>) {
         self.sketch_notice(cx);
         let Some(e) = &self.sketch else { return };
-        let (id, es, cs, ps) = (e.feature.clone(), e.entities.clone(), e.constraints.clone(), e.patterns.clone());
+        let (id, es, cs, ps) = (e.feature.clone(), e.entities.clone(), e.constraints.clone(), e.saved_patterns());
         let r = self.edit_step(
             key,
             Some(label),
@@ -623,6 +634,9 @@ impl Viewport {
             return true;
         }
         if self.sketch.as_ref().is_some_and(|e| !e.takes(p, tol)) && self.finger_turns(position) {
+            return true;
+        }
+        if self.pattern_refused(cx) {
             return true;
         }
         self.sketch_box_arm(position, p, &m);

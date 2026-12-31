@@ -1120,7 +1120,9 @@ impl Viewport {
     }
 
     fn step(&mut self, undo: bool, cx: &mut Context<Self>) {
-        if self.push.as_ref().is_some_and(|p| !p.released) || self.blend_held() || self.next_pull_held() {
+        let sketch_held = self.sketch.as_ref().is_some_and(crate::sketch::Editor::held);
+        if sketch_held || self.push.as_ref().is_some_and(|p| !p.released) || self.blend_held() || self.next_pull_held()
+        {
             return;
         }
         self.next_pull = None;
@@ -1356,6 +1358,7 @@ impl Viewport {
                     self.build_stopped(revision, cx);
                     self.reach_stopped(revision);
                     self.len_stopped(revision);
+                    self.pull_stopped(revision, cx);
                     self.stream_drop(Some(revision));
                 }
             }
@@ -1385,7 +1388,8 @@ impl Viewport {
         // The full mesh of a draft comes unasked, so it keeps what was said, measured and checked since.
         let refined =
             self.datums.mesh.as_ref().is_some_and(|m| m.revision == mesh.revision && drafted(m) && !drafted(&mesh));
-        if !refined {
+        let failed_since = self.build_seen.failed.as_ref().is_some_and(|(r, _)| *r > mesh.revision);
+        if !refined && !failed_since {
             self.message = None;
         }
         self.hover = None;
@@ -2097,6 +2101,20 @@ impl Viewport {
                 }
             }
         }
+        self.let_go(cx);
+        cx.notify();
+    }
+
+    /// A release beside the view ends a pull as one over it does, and clicks nothing.
+    fn release_out(&mut self, cx: &mut Context<Self>) {
+        self.next_pull_release();
+        self.picking.edge_press = None;
+        self.picking.pressed = None;
+        self.picking.double = false;
+        self.let_go(cx);
+    }
+
+    fn let_go(&mut self, cx: &mut Context<Self>) {
         self.blend_release(cx);
         if let Some(p) = self.push.as_mut().filter(|p| !p.released) {
             p.released = true;
@@ -2121,8 +2139,8 @@ impl Viewport {
             if settled {
                 self.push_settle(cx);
             }
+            cx.notify();
         }
-        cx.notify();
     }
 
     fn mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
@@ -2420,7 +2438,7 @@ impl Render for Viewport {
             )
             .on_mouse_up_out(
                 MouseButton::Left,
-                cx.listener(|this, e: &MouseUpEvent, _, cx| {
+                cx.listener(|this, e: &MouseUpEvent, w, cx| {
                     this.area_grab_end();
                     this.hurry_build();
                     if this.nav.as_ref().is_some_and(|d| d.button == MouseButton::Left) {
@@ -2442,8 +2460,11 @@ impl Render for Viewport {
                     this.radial_release(cx);
                     this.hole_release(cx);
                     this.gizmo_release(cx);
-                    this.sketch_box_end();
+                    this.ref_release();
+                    this.sketch_release(w, cx);
                     this.area_end(cx);
+                    this.release_out(cx);
+                    this.blend_ask(w, cx);
                 }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {

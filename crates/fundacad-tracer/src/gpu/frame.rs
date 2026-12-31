@@ -238,7 +238,10 @@ impl Tracer {
         let photons = self.write_uniform(rows, block);
         let bind = self.bind_group();
         let mut enc = self.device.create_command_encoder(&Default::default());
-        if photons.live && self.row0 == 0 {
+        // A picture and the view take turns within a sample and share the grid.
+        let whose = Some((self.caustics.aside, self.sample));
+        if photons.live && (self.row0 == 0 || self.caustics.held != whose) {
+            self.caustics.held = whose;
             self.trace_photons(&mut enc, &bind, photons.photons);
         }
         {

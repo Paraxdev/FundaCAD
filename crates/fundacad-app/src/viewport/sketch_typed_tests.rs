@@ -350,3 +350,57 @@ fn dragging_the_open_fields_own_label_after_typing_stays_one_step(app: &mut Test
     keys(cx, "ctrl-z");
     assert_eq!(features(&v, cx), drawn);
 }
+
+/// The end of the second line of `corner`, taken and carried to (33, 5) with the button still down.
+fn end_held(v: &super::polish_tests::View, cx: &mut VisualTestContext) -> Point<Pixels> {
+    keys(cx, "escape");
+    let (x, y) = editor(v, cx, |e| (e.entities[1]["x2"].as_f64().unwrap(), e.entities[1]["y2"].as_f64().unwrap()));
+    let (from, to) = (spot(v, cx, x, y), spot(v, cx, 33.0, 5.0));
+    left(cx, from, to);
+    assert!(editor(v, cx, |e| e.drag.is_some()));
+    to
+}
+
+#[gpui::test]
+fn a_point_let_go_beside_the_view_keeps_its_place(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    let drawn = features(&v, cx);
+    end_held(&v, cx);
+    let beside = read(&v, cx, |v| v.win.bounds.origin) - point(px(4.), px(4.));
+    cx.simulate_mouse_up(beside, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    run(cx, "finish-sketch");
+    let moved = features(&v, cx);
+    assert!((moved[0]["entities"][1]["x2"].as_f64().unwrap() - 33.0).abs() < 0.5, "{moved:?}");
+    keys(cx, "ctrl-z");
+    assert_eq!(features(&v, cx), drawn);
+}
+
+#[gpui::test]
+fn finishing_with_a_point_still_held_keeps_its_place(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    end_held(&v, cx);
+    run(cx, "finish-sketch");
+    let moved = features(&v, cx);
+    assert!((moved[0]["entities"][1]["x2"].as_f64().unwrap() - 33.0).abs() < 0.5, "{moved:?}");
+}
+
+#[gpui::test]
+fn undo_waits_while_a_point_is_held(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    corner(&v, cx);
+    let drawn = features(&v, cx);
+    let to = end_held(&v, cx);
+    keys(cx, "ctrl-z");
+    assert_eq!(features(&v, cx), drawn, "the step before stays while the point is held");
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_ne!(features(&v, cx), drawn);
+    keys(cx, "ctrl-z");
+    assert_eq!(features(&v, cx), drawn);
+}

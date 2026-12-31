@@ -94,6 +94,19 @@ impl Viewport {
         }
     }
 
+    /// No mesh comes for a build that was stopped, so a pull or a blend let go ends with the last one it sent.
+    pub(super) fn pull_stopped(&mut self, revision: u64, cx: &mut Context<Self>) {
+        if self.session.as_ref().is_some_and(|s| s.sent > revision) {
+            return;
+        }
+        if self.push.as_ref().is_some_and(|p| p.released) {
+            self.push_settle(cx);
+            self.hover = None;
+            self.win.mask_revision += 1;
+        }
+        self.blend_settle();
+    }
+
     /// Ends a released drag once its last build is in. A distance the engine refused goes back to the last one that
     /// built, so no broken step stays in History, also when something else was edited since.
     pub(super) fn push_settle(&mut self, cx: &mut Context<Self>) {

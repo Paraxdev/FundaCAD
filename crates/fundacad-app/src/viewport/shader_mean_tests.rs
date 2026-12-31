@@ -1,5 +1,5 @@
 use super::{driven, ramp_at, Driven, EMISSION, GLOW, TRANSMISSION};
-use crate::viewport::material::finish_of;
+use crate::viewport::material::{finish_of, is_shiny};
 use crate::viewport::trace::feed::page_material;
 use serde_json::json;
 
@@ -70,4 +70,12 @@ fn a_value_lights_in_the_base_color_and_a_color_in_its_own() {
     let m = page_material(Some(&f));
     assert_eq!((m.emissive, m.emissive_intensity), (Some([0.0, 4.0, 0.0]), Some(1.0)));
     assert_eq!(f.graph.1.mean(GLOW), Some([0.0, 4.0, 0.0]));
+}
+
+#[test]
+fn a_body_that_only_its_graph_makes_glow_blooms() {
+    let nodes = json!([{"id": "v", "type": "value", "params": {"value": 0.5}}]);
+    let matte = json!({"id": "mean-f", "color": "#ff0000", "roughness": 0.55});
+    assert!(!is_shiny(&finish_of(&matte).unwrap()));
+    assert!(is_shiny(&finish_of(&dressed(matte, nodes, json!({"emission": "v"}))).unwrap()));
 }

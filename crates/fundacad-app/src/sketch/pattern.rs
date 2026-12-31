@@ -238,18 +238,48 @@ pub fn symmetric(pat: &Value) -> bool {
 /// A ring's copies as steps from the sources, the other side after when symmetric, skipping any that lands on a turn
 /// already taken, so a symmetric half turn does not stack its two end copies. The engine's expand_pattern matches.
 pub fn ring_steps(count: i64, step: f64, symmetric: bool) -> Vec<i64> {
+    let on = |d: i64| {
+        let d = (d as f64 * step).rem_euclid(360.);
+        d < 1e-6 || d > 360. - 1e-6
+    };
     let back = if symmetric { 1 - count..0 } else { 0..0 };
+    // Few steps make a whole turn or few copies fit in one, so the shorter list keeps a long ring quick.
+    let turns: Vec<i64> = (1..2 * count).filter(|d| on(*d)).collect();
+    let mut kept = vec![false; 2 * count.max(0) as usize];
     let mut out: Vec<i64> = Vec::new();
     for k in (1..count).chain(back.rev()) {
-        let on = |j: i64| {
-            let d = ((k - j) as f64 * step).rem_euclid(360.);
-            d < 1e-6 || d > 360. - 1e-6
+        let taken = match turns.len() < out.len() {
+            true => turns.iter().flat_map(|d| [k - d, k + d]).any(|j| j.abs() < count && kept[(j + count) as usize]),
+            false => out.iter().any(|&j| on(k - j)),
         };
-        if !on(0) && !out.iter().any(|&j| on(j)) {
+        if !on(k) && !taken {
+            kept[(k + count) as usize] = true;
             out.push(k);
         }
     }
     out
+}
+
+/// The most copies a typed count makes, FundaCAD's own limit, far past what a sketch stays usable with.
+const MOST: f64 = 5_000.;
+/// Rings of holes about one, which come to just under `MOST`.
+const MOST_RINGS: f64 = 40.;
+/// The engine refuses a pattern of more, see its expand_pattern.
+const MOST_DRAWN: f64 = 100_000.;
+
+/// How many copies of its sources a pattern lays out, worked out before one is made.
+fn places(pat: &Value, params: &HashMap<String, f64>) -> f64 {
+    let n = |k: &str| num(pat.get(k), params).unwrap_or(0.).round();
+    let c = |k: &str| n(k).max(1.);
+    let sides = if symmetric(pat) { 2. } else { 1. };
+    match pat.get("type").and_then(Value::as_str).unwrap_or("") {
+        "patternRect" => sides * c("countX") * sides * c("countY"),
+        "patternCircular" => sides * c("count"),
+        "boltCircle" => c("count"),
+        "gridHoles" => c("countX") * c("countY"),
+        "hexHoles" | "honeycomb" => 3. * n("rings").max(0.) * (n("rings").max(0.) + 1.) + 1.,
+        _ => 0.,
+    }
 }
 
 /// pattern.ts expandPattern: the derived shapes, ids `<pattern id>#<n>`, the sources themselves left out.
@@ -270,6 +300,9 @@ pub fn expand(pat: &Value, entities: &[Value], params: &HashMap<String, f64>) ->
         .filter_map(|id| entities.iter().find(|e| e.get("id").and_then(Value::as_str) == Some(id)))
         .filter(|e| e.get("type").and_then(Value::as_str) != Some("projected"))
         .collect();
+    if places(pat, params) * sources.len().max(1) as f64 > MOST_DRAWN {
+        return Vec::new();
+    }
     let c = DVec2::new(n("cx"), n("cy"));
     let hole = |id: String, p: DVec2, r: f64| json!({"type": "circle", "id": id, "x": p.x, "y": p.y, "radius": r});
     let mut out = Vec::new();
@@ -466,13 +499,26 @@ impl Pending {
             Unit::Count(_) if replicates(self.kind()) => self.set_count(name, v),
             Unit::Angle if self.kind() == "patternCircular" => self.set_sweep(v),
             Unit::Length if v <= 0. => return false,
-            Unit::Count(min) => self.put(name, v.round().max(min)),
+            Unit::Count(min) => self.put(name, v.round().clamp(min, self.most(name))),
             _ => self.put(name, v),
         };
         if changed && !self.typed.iter().any(|t| t == name) {
             self.typed.push(name.to_string());
         }
         changed
+    }
+
+    /// The highest count a field takes, a pattern that already holds more keeps it.
+    pub fn most(&self, name: &str) -> f64 {
+        let now = |k: &str| self.value(k).unwrap_or(1.).max(1.);
+        let sources = self.pat.get("sources").and_then(Value::as_array).map_or(1, Vec::len).max(1) as f64;
+        let most = match name {
+            "rings" => MOST_RINGS,
+            "countX" => (MOST / sources / now("countY")).floor(),
+            "countY" => (MOST / sources / now("countX")).floor(),
+            _ => (MOST / sources).floor(),
+        };
+        most.max(now(name))
     }
 
     fn put(&mut self, name: &str, v: f64) -> bool {
@@ -626,6 +672,15 @@ impl Editor {
         self.selected.clear();
         self.set_tool(Tool::Select);
         label
+    }
+
+    /// The patterns as the document keeps them while one is open: that one as it was, in its place.
+    pub fn saved_patterns(&self) -> Vec<Value> {
+        let mut out = self.patterns.clone();
+        if let Some((slot, was)) = self.pattern.as_ref().and_then(|q| Some((q.slot?, q.original.clone()?))) {
+            out.insert(slot.min(out.len()), was);
+        }
+        out
     }
 
     /// Esc while a pattern is pending: an edit goes back as it was, a fresh one stays at its current values. None when

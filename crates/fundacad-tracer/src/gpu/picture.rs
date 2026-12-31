@@ -252,6 +252,7 @@ impl Tracer {
 
     fn swap(&mut self, t: &mut Target) {
         use std::mem::swap;
+        self.caustics.aside = !self.caustics.aside;
         swap(&mut self.accum, &mut t.accum);
         swap(&mut self.aov, &mut t.aov);
         swap(&mut self.out, &mut t.out);

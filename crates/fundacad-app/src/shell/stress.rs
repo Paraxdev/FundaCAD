@@ -24,7 +24,7 @@ mod view;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fundacad_client::{Answer, Body, Doc};
+use fundacad_client::{Answer, Body, Doc, Requests};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -42,7 +42,7 @@ use crate::ui::field::{self, Check};
 use crate::ui::{compact, icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use model::{FaceSet, Setup};
-use verdict::{format_result, panel_message, sentence, ResultView};
+use verdict::{format_result, own_loads, panel_message, sentence, ResultView};
 
 /// _stress.scss `.stress-panel` width.
 pub(super) const PANEL_W: f32 = 340.;
@@ -96,11 +96,15 @@ pub struct StressPanel {
     loaded: Option<Value>,
     /// The viewport's count of documents opened when the setup was read.
     opened: u64,
+    /// The mesh the loads' facings were last read from.
+    faced: Option<Arc<Body>>,
     fields: HashMap<Key, Field>,
     more_open: bool,
     details_open: bool,
     running: bool,
     ticket: u64,
+    /// The run's own requests at the engine, which Cancel stops.
+    asked: Requests,
     task: Option<Task<()>>,
     error: Option<String>,
     result: Option<ResultView>,
@@ -163,8 +167,14 @@ fn field_live(key: &Key, s: &Setup) -> bool {
     }
 }
 
-/// By Debug text, so a blank field the Run did not need (NaN) reads as unchanged.
+/// By Debug text, so a blank field the Run did not need (NaN) reads as unchanged. How the faces lie is the model's.
 fn same_setup(a: &Setup, b: &Setup) -> bool {
+    let own = |s: &Setup| {
+        let mut s = s.clone();
+        s.loads.iter_mut().for_each(|l| l.faces.facings.clear());
+        s
+    };
+    let (a, b) = (own(a), own(b));
     a == b || format!("{a:?}") == format!("{b:?}")
 }
 
@@ -237,6 +247,7 @@ impl StressPanel {
             this.retry_save(cx);
             if this.open {
                 this.load(cx);
+                this.face_loads(cx);
                 this.sync_view(cx);
                 cx.notify();
             } else if this.setup.is_some() && this.viewport.read(cx).opened() != this.opened {
@@ -274,11 +285,13 @@ impl StressPanel {
             setup: None,
             loaded: None,
             opened: 0,
+            faced: None,
             fields: HashMap::new(),
             more_open: false,
             details_open: false,
             running: false,
             ticket: 0,
+            asked: Requests::default(),
             task: None,
             error: None,
             result: None,
@@ -309,6 +322,7 @@ impl StressPanel {
         self.open = true;
         self.step = Step::Setup;
         self.load(cx);
+        self.face_loads(cx);
         self.sync_view(cx);
         self.viewport.update(cx, |v, cx| v.open_card(None, cx));
         cx.notify();
@@ -368,8 +382,31 @@ impl StressPanel {
         }
         self.loaded = saved;
         self.opened = opened;
+        self.faced = None;
         self.fields.clear();
         self.sync_lit(cx);
+    }
+
+    /// Reads how the loads' faces lie off the body as it is built now. A face not found keeps what it had.
+    fn face_loads(&mut self, cx: &App) {
+        let Some(s) = self.setup.as_mut() else { return };
+        let bodies = self.viewport.read(cx).bodies();
+        let Some(b) = bodies.iter().find(|b| Some(&b.id) == s.body.as_ref()) else { return };
+        if self.faced.as_ref().is_some_and(|f| Arc::ptr_eq(f, b)) {
+            return;
+        }
+        let shapes = arrows::face_shapes(b);
+        for l in &mut s.loads {
+            for (sel, facing) in l.faces.selectors.iter().zip(&mut l.faces.facings) {
+                let faces = arrows::faces_of(b, &shapes, sel);
+                let shapes = || faces.iter().filter_map(|f| shapes.get(f));
+                let area: f64 = shapes().map(|f| f.area).sum();
+                if area > 0. {
+                    *facing = Some((shapes().map(|f| f.normal).sum::<glam::DVec3>().to_array(), area));
+                }
+            }
+        }
+        self.faced = Some(b.clone());
     }
 
     /// What a run of the last document left, which holds its model.
@@ -424,11 +461,11 @@ impl StressPanel {
         let model = model_of(self.viewport.read(cx).doc());
         let kinds: Vec<_> = setup.supports.iter().map(|s| s.kind).collect();
         self.ticket += 1;
-        let ticket = self.ticket;
+        let (ticket, asked) = (self.ticket, self.asked);
         self.running = true;
         self.error = None;
         self.task = Some(cx.spawn(async move |this, cx| {
-            let answer = cx.background_spawn(async move { client.request_built("stress", fields) }).await;
+            let answer = cx.background_spawn(async move { client.of(asked).request_built("stress", fields) }).await;
             let _ = this.update(cx, |p, cx| {
                 if p.ticket == ticket {
                     p.answered(answer, Ran { setup, model }, &kinds, cx);
@@ -441,14 +478,19 @@ impl StressPanel {
     fn answered(&mut self, answer: Answer, ran: Ran, kinds: &[model::SupportKind], cx: &mut Context<Self>) {
         self.running = false;
         self.task = None;
+        let rows = ran.setup.sent_loads();
+        let refusal = |message: &str| Some(sentence(&panel_message(&own_loads(message, &rows))));
         match answer {
-            Ok(m) => match m.get("error") {
+            Ok(mut m) => match m.get("error") {
                 Some(e) => {
                     let msg = e.get("message").and_then(Value::as_str).map_or(e.to_string(), str::to_string);
-                    self.error = Some(sentence(&panel_message(&msg)));
+                    self.error = refusal(&msg);
                     self.show_step(Step::Setup, cx);
                 }
                 None => {
+                    for w in m.get_mut("warnings").and_then(Value::as_array_mut).into_iter().flatten() {
+                        *w = w.as_str().map(|w| own_loads(w, &rows).into()).unwrap_or_default();
+                    }
                     self.result = Some(format_result(&m, super::view_controls::units::unit(), kinds));
                     self.ran = Some(ran);
                     self.details_open = false;
@@ -460,7 +502,7 @@ impl StressPanel {
             },
             Err(r) if r.cancelled => {}
             Err(r) => {
-                self.error = Some(sentence(&panel_message(&r.message)));
+                self.error = refusal(&r.message);
                 self.show_step(Step::Setup, cx);
             }
         }
@@ -469,7 +511,7 @@ impl StressPanel {
 
     fn cancel(&mut self, cx: &mut Context<Self>) {
         if let Some(link) = self.viewport.read(cx).session_link(None) {
-            link.client.cancel_requests();
+            link.client.of(self.asked).cancel();
         }
         self.ticket += 1;
         self.running = false;

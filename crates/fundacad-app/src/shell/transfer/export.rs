@@ -264,7 +264,7 @@ impl Shell {
                     if task.is_set() {
                         return Err(Refused { message: "cancelled".into(), cancelled: true });
                     }
-                    let result = client.export(fields)?;
+                    let result = client.of(task.1).export(fields)?;
                     let written = written_paths(&result);
                     let written = match zipped {
                         Some(zipped) => {

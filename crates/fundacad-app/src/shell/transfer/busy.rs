@@ -3,9 +3,11 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use fundacad_client::Requests;
+
 /// Set by Cancel. The task checks it between steps, since the engine only cancels a request in flight.
 #[derive(Clone, Default)]
-pub struct Stop(Arc<AtomicBool>);
+pub struct Stop(Arc<AtomicBool>, pub Requests);
 
 impl Stop {
     pub fn set(&self) {

@@ -14,6 +14,10 @@ pub(super) struct Caustics {
     pub(super) glass: bool,
     pub(super) on: bool,
     pub(super) photons: u32,
+    /// A Picture's target is swapped in for the view's.
+    pub(super) aside: bool,
+    /// Whose photons the grid holds, `aside` and the sample.
+    pub(super) held: Option<(bool, u32)>,
 }
 
 impl Caustics {
@@ -29,6 +33,8 @@ impl Caustics {
             glass: false,
             on: true,
             photons,
+            aside: false,
+            held: None,
         }
     }
 }

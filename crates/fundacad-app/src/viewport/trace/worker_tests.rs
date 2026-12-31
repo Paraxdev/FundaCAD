@@ -457,3 +457,53 @@ fn a_late_card_whose_rays_draw_wrong_comes_back_behind_the_stand_in() {
     assert_eq!(l.tracer.as_ref().unwrap().path(), TracePath::Software);
     assert_eq!((avail::get(), l.use_cpu), (Avail::Ready, false));
 }
+
+fn one_body(etag: &str) -> Cmd {
+    let body = crate::viewport::scene::Body {
+        id: "b1".into(),
+        etag: etag.into(),
+        positions: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        indices: vec![0, 1, 2],
+        ..Default::default()
+    };
+    Cmd::Bodies(vec![Dressed { body: Arc::new(body), ..Default::default() }])
+}
+
+fn picture(id: u64, samples: u32) -> Cmd {
+    let limits = Limits { denoise: Denoise::Off, sample_cap: samples, ..Side::Picture.defaults() };
+    Cmd::Picture(super::super::picture::Request { id, width: 256, height: 256, limits })
+}
+
+#[test]
+fn an_edit_during_a_picture_waits_for_it_and_is_not_shown_as_the_old_scene() {
+    let Some(mut l) = tracing(Denoise::Off) else { return };
+    l.take(picture(7, 1_000_000));
+    l.step();
+    assert!(l.picture.is_some(), "{:?}", l.shared.picture.lock().unwrap().as_ref().map(|p| p.id));
+    l.take(Cmd::All(vec![one_body("e2"), Cmd::Mark(2)]));
+    for _ in 0..10 {
+        l.step();
+        assert!(l.picture.is_some(), "the picture ended too soon to tell");
+        assert_ne!(frame(&l).unwrap().mark, 2, "the old scene under the mark of the new one");
+    }
+    l.take(Cmd::CancelPicture(7));
+    step_until(&mut l, |f| f.mark == 2 && f.samples > 0);
+}
+
+#[test]
+fn an_edit_kept_for_a_picture_that_never_began_is_not_lost() {
+    let Some(mut l) = tracing(Denoise::Off) else { return };
+    l.take(Cmd::All(vec![picture(8, 5000), one_body("e2"), Cmd::Mark(2), Cmd::CancelPicture(8)]));
+    assert!(!l.deferred, "the tracer still holds the scene before the edit");
+    step_until(&mut l, |f| f.mark == 2 && f.samples > 0);
+}
+
+#[test]
+fn a_picture_asked_for_during_another_shows_the_edit_made_meanwhile() {
+    let Some(mut l) = tracing(Denoise::Off) else { return };
+    l.take(picture(9, 5000));
+    l.step();
+    l.take(Cmd::All(vec![one_body("e2"), Cmd::Mark(2), picture(10, 5000)]));
+    l.step();
+    assert!(l.picture.as_ref().is_some_and(|p| p.id == 10) && !l.deferred);
+}

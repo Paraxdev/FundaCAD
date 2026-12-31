@@ -736,7 +736,7 @@ impl Editor {
             p.extend(p.first().copied());
             arrange::Group::of(&p)
         }));
-        if arrange::crossing(&groups) {
+        if !arrange::dense(&groups) && arrange::crossing(&groups) {
             let cells = arrange::trace(&arrange::planarize(&groups));
             // Fewer cells than closed outlines means the walk lost one, keep the outlines then.
             if cells.len() >= out.len() {
@@ -1005,8 +1005,15 @@ impl Editor {
         Some(dim_fields::end(self.tool, &d.pts, c, |n| d.held(n)))
     }
 
+    /// The ids a new shape must not take, those of patterns and of the shapes they name among them, since a pattern
+    /// copies whatever carries its source's id.
     fn taken(&self) -> Vec<&str> {
-        ids(&self.entities).into_iter().chain(ids(&self.constraints)).collect()
+        let open = self.pattern.iter().map(|q| &q.pat);
+        let named = self.patterns.iter().chain(open).flat_map(|p| {
+            let sources = p.get("sources").and_then(Value::as_array).into_iter().flatten();
+            sources.chain(p.get("id")).filter_map(Value::as_str)
+        });
+        ids(&self.entities).into_iter().chain(ids(&self.constraints)).chain(named).collect()
     }
 
     fn add_entity(&mut self, prefix: &str, mut e: Value) -> String {
@@ -1570,8 +1577,26 @@ impl Editor {
         for id in &ids {
             self.drop_constraints_on(id);
         }
+        self.pattern_sources_became(&ids, &[]);
         self.resolve(false);
         Some(label)
+    }
+
+    /// The patterns copying the shapes `ids` copy `pieces` in their place, and one left with nothing to copy goes too.
+    fn pattern_sources_became(&mut self, ids: &[String], pieces: &[String]) {
+        let before = self.patterns.len();
+        self.patterns.retain_mut(|p| {
+            let Some(sources) = p.get_mut("sources").and_then(Value::as_array_mut) else { return true };
+            let ours = |s: &Value| ids.iter().any(|id| s == id);
+            let Some(at) = sources.iter().position(ours) else { return true };
+            sources.retain(|s| !ours(s));
+            sources.splice(at..at, pieces.iter().map(|p| json!(p)));
+            !sources.is_empty()
+        });
+        let gone = before - self.patterns.len();
+        if gone > 0 {
+            self.notice = Some(tr!("sketch.mode.patternsRemoved", n = gone));
+        }
     }
 
     /// Drops every constraint naming the shape `base` or one of its sides.
@@ -1671,6 +1696,13 @@ impl Editor {
             let freedom = self.solved.freedom.take();
             self.solved = Solved { freedom, ..solved };
         }
+    }
+
+    /// A point, a label or a pattern's handle is held by the pointer, and an undo under it would step the wrong change.
+    pub fn held(&self) -> bool {
+        self.drag.is_some()
+            || self.label_drag.is_some()
+            || self.pattern.as_ref().is_some_and(|q| q.grip.is_some() || q.centre_drag)
     }
 
     /// Ends a drag, the undo label when it moved anything.

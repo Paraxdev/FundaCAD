@@ -30,7 +30,10 @@ impl Box2 {
         })
     }
     fn meets(&self, o: &Box2) -> bool {
-        self.lo.x <= o.hi.x + EPS && o.lo.x <= self.hi.x + EPS && self.lo.y <= o.hi.y + EPS && o.lo.y <= self.hi.y + EPS
+        self.near(o, EPS)
+    }
+    fn near(&self, o: &Box2, gap: f64) -> bool {
+        self.lo.x <= o.hi.x + gap && o.lo.x <= self.hi.x + gap && self.lo.y <= o.hi.y + gap && o.lo.y <= self.hi.y + gap
     }
 }
 
@@ -95,6 +98,19 @@ fn junction(groups: &[Group]) -> bool {
     })
 }
 
+/// More pairs of segments than this take seconds to compare, a mistyped pattern of copies over each other minutes.
+const MOST_PAIRS: usize = 100_000_000;
+
+/// Whether so many curves lie over each other that their crossings are not worth the wait.
+pub fn dense(groups: &[Group]) -> bool {
+    let mut pairs = 0;
+    groups.iter().enumerate().any(|(i, gi)| {
+        let over = groups[i + 1..].iter().filter(|gj| gi.bx.meets(&gj.bx));
+        pairs += gi.segs.len() * over.map(|gj| gj.segs.len()).sum::<usize>();
+        pairs > MOST_PAIRS
+    })
+}
+
 /// Whether two curves cross, one ends on another, or more than two meet at a point, where joining at shared ends
 /// alone misses a cell.
 pub fn crossing(groups: &[Group]) -> bool {
@@ -118,16 +134,16 @@ pub fn crossing(groups: &[Group]) -> bool {
 pub fn planarize(groups: &[Group]) -> Vec<Seg> {
     let mut out = Vec::new();
     for (i, gi) in groups.iter().enumerate() {
+        let near: Vec<&Group> =
+            groups.iter().enumerate().filter(|(j, gj)| *j != i && gi.bx.meets(&gj.bx)).map(|(_, gj)| gj).collect();
         for &a in &gi.segs {
+            let bx = Box2::of(&[a]);
             let r = a.1 - a.0;
             let len2 = r.length_squared();
             let mut cuts: Vec<(f64, DVec2)> = Vec::new();
             let mut add = |p: DVec2| cuts.push(((p - a.0).dot(r) / len2, p));
-            for (j, gj) in groups.iter().enumerate() {
-                if j == i || !gi.bx.meets(&gj.bx) {
-                    continue;
-                }
-                for &b in &gj.segs {
+            for gj in &near {
+                for &b in gj.segs.iter().filter(|b| bx.near(&Box2::of(std::slice::from_ref(*b)), gi.tol)) {
                     if let Some(p) = cross(a, b) {
                         add(p);
                     }
@@ -263,10 +279,10 @@ pub fn split_by_footprint(groups: &[Group], loops: &[Vec<DVec2>], cuts: &[Vec<DV
             (!segs.is_empty()).then(|| Group { bx: Box2::of(&segs), segs, tol: EPS })
         })
         .collect();
-    if cut_groups.is_empty() {
+    let all: Vec<Group> = groups.iter().chain(&cut_groups).cloned().collect();
+    if cut_groups.is_empty() || dense(&all) {
         return None;
     }
-    let all: Vec<Group> = groups.iter().cloned().chain(cut_groups).collect();
     let cells = trace(&planarize(&all));
     let kept: Vec<Vec<DVec2>> = materials(&cells)
         .into_iter()

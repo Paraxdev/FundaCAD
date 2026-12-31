@@ -136,8 +136,8 @@ enum Cmd {
     Edit(EditFn, bool, Sender<Edited>),
     Rebuild,
     ComputeAll,
-    Request { op: String, fields: Map<String, Value>, with_doc: bool, reply: Sender<Answer> },
-    CancelRequests,
+    Request { op: String, fields: Map<String, Value>, with_doc: bool, asked: Asked },
+    CancelRequests(Requests),
     CancelBuild,
     Fit(FitAsk),
     Hurry,
@@ -146,10 +146,27 @@ enum Cmd {
     Shutdown,
 }
 
+/// One caller's one-shot requests, so its Cancel stops no one else's. Each default is a new one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Requests(u64);
+
+impl Default for Requests {
+    fn default() -> Requests {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Requests(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 /// A one-shot request as it was sent, for a new worker when it only waited behind the job that cost the last one.
 struct Waiting {
     n: u64,
     text: String,
+    asked: Asked,
+}
+
+/// The caller waiting for a request.
+struct Asked {
+    of: Requests,
     reply: Sender<Answer>,
 }
 
@@ -311,34 +328,24 @@ impl Client {
         self.send(Cmd::ComputeAll);
     }
 
-    /// Any one-shot op (`import`, `blobRead`, `inspect` ...), answered while rebuilds go on beside it. The caller waits
-    /// for the reply, so it runs off the UI thread.
+    /// The one-shot requests of one caller, which it can cancel.
+    pub fn of(&self, of: Requests) -> Asks<'_> {
+        Asks { client: self, of }
+    }
+
+    /// [`Asks::request`] of a caller that never cancels.
     pub fn request(&self, op: &str, fields: Map<String, Value>) -> Answer {
-        self.ask(op, fields, false)
+        self.of(Requests(0)).request(op, fields)
     }
 
-    /// A one-shot op on the document as built, cut at the rollback marker, as `interference` and `printability` want.
+    /// [`Asks::request_built`] of a caller that never cancels.
     pub fn request_built(&self, op: &str, fields: Map<String, Value>) -> Answer {
-        self.ask(op, fields, true)
+        self.of(Requests(0)).request_built(op, fields)
     }
 
-    /// An `export` of the open document. `fields` carry the format, the path and the options [`transfer::export`]
-    /// builds. Bodies come from the document cut at the rollback marker, a sketch or face goes whole as in FundaCAD 1,
-    /// since the engine reads a flat source straight from the document and a suppressed sketch still exports. A
-    /// `document` in `fields` goes in place of the open one.
+    /// [`Asks::export`] of a caller that never cancels.
     pub fn export(&self, fields: Map<String, Value>) -> Answer {
-        self.ask("export", fields, true)
-    }
-
-    fn ask(&self, op: &str, fields: Map<String, Value>, with_doc: bool) -> Answer {
-        let (tx, rx) = mpsc::channel();
-        self.send(Cmd::Request { op: op.to_owned(), fields, with_doc, reply: tx });
-        rx.recv().unwrap_or_else(|_| Err(refused(STOPPED)))
-    }
-
-    /// Asks the engine to stop every one-shot request still waiting, each then answers as cancelled.
-    pub fn cancel_requests(&self) {
-        self.send(Cmd::CancelRequests);
+        self.of(Requests(0)).export(fields)
     }
 
     /// Stops the rebuild in flight without resending it; an edit made since builds next.
@@ -365,6 +372,45 @@ impl Client {
 
     fn send(&self, c: Cmd) {
         let _ = self.tx.send(Input::Cmd(c));
+    }
+}
+
+/// [`Client::of`].
+pub struct Asks<'a> {
+    client: &'a Client,
+    of: Requests,
+}
+
+impl Asks<'_> {
+    /// Any one-shot op (`import`, `blobRead`, `inspect` ...), answered while rebuilds go on beside it. The caller waits
+    /// for the reply, so it runs off the UI thread.
+    pub fn request(&self, op: &str, fields: Map<String, Value>) -> Answer {
+        self.ask(op, fields, false)
+    }
+
+    /// A one-shot op on the document as built, cut at the rollback marker, as `interference` and `printability` want.
+    pub fn request_built(&self, op: &str, fields: Map<String, Value>) -> Answer {
+        self.ask(op, fields, true)
+    }
+
+    /// An `export` of the open document. `fields` carry the format, the path and the options [`transfer::export`]
+    /// builds. Bodies come from the document cut at the rollback marker, a sketch or face goes whole as in FundaCAD 1,
+    /// since the engine reads a flat source straight from the document and a suppressed sketch still exports. A
+    /// `document` in `fields` goes in place of the open one.
+    pub fn export(&self, fields: Map<String, Value>) -> Answer {
+        self.ask("export", fields, true)
+    }
+
+    fn ask(&self, op: &str, fields: Map<String, Value>, with_doc: bool) -> Answer {
+        let (reply, rx) = mpsc::channel();
+        let asked = Asked { of: self.of, reply };
+        self.client.send(Cmd::Request { op: op.to_owned(), fields, with_doc, asked });
+        rx.recv().unwrap_or_else(|_| Err(refused(STOPPED)))
+    }
+
+    /// Asks the engine to stop those still waiting, each then answers as cancelled.
+    pub fn cancel(&self) {
+        self.client.send(Cmd::CancelRequests(self.of));
     }
 }
 
@@ -589,8 +635,8 @@ impl Driver {
                 self.fresh = true;
                 self.wanted();
             }
-            Cmd::Request { op, fields, with_doc, reply } => self.request(op, fields, with_doc, reply),
-            Cmd::CancelRequests => self.cancel_requests(),
+            Cmd::Request { op, fields, with_doc, asked } => self.request(op, fields, with_doc, asked),
+            Cmd::CancelRequests(of) => self.cancel_requests(of),
             Cmd::CancelBuild => self.cancel_build(),
             Cmd::Fit(ask) => {
                 self.pause_fit();
@@ -636,11 +682,11 @@ impl Driver {
         Ok(Some(self.revision))
     }
 
-    fn request(&mut self, op: String, mut fields: Map<String, Value>, with_doc: bool, reply: Sender<Answer>) {
+    fn request(&mut self, op: String, mut fields: Map<String, Value>, with_doc: bool, asked: Asked) {
         if with_doc {
             let given = fields.remove("document");
             let Some(d) = given.as_ref().and_then(Value::as_object).or(self.doc.as_ref()) else {
-                let _ = reply.send(Err(refused("no document is open")));
+                let _ = asked.reply.send(Err(refused("no document is open")));
                 return;
             };
             let flat = fields.contains_key("sketch") || fields.contains_key("face");
@@ -650,7 +696,7 @@ impl Driver {
         self.pause_refine();
         self.pause_fit();
         let Some(worker) = self.worker.as_mut() else {
-            let _ = reply.send(Err(refused("the engine is restarting, try again in a moment")));
+            let _ = asked.reply.send(Err(refused("the engine is restarting, try again in a moment")));
             return;
         };
         self.next_id += 1;
@@ -660,21 +706,22 @@ impl Driver {
         let text = serde_json::to_string(&fields).expect("a JSON map serializes");
         match worker.send(text.clone()) {
             Ok(()) => {
-                self.requests.insert(id, Waiting { n: self.next_id, text, reply });
+                self.requests.insert(id, Waiting { n: self.next_id, text, asked });
             }
             Err(e) => {
-                let _ = reply.send(Err(refused(format!("the engine did not take the request: {e}"))));
+                let _ = asked.reply.send(Err(refused(format!("the engine did not take the request: {e}"))));
             }
         }
     }
 
-    fn cancel_requests(&mut self) {
+    fn cancel_requests(&mut self, of: Requests) {
         if self.worker.is_none() {
-            for (_, r) in self.requests.drain() {
-                let _ = r.reply.send(Err(Refused { message: "cancelled".into(), cancelled: true }));
+            for (_, r) in self.requests.extract_if(|_, r| r.asked.of == of) {
+                let _ = r.asked.reply.send(Err(Refused { message: "cancelled".into(), cancelled: true }));
             }
         }
-        let targets: Vec<String> = self.requests.keys().cloned().collect();
+        let theirs = self.requests.iter().filter(|(_, r)| r.asked.of == of);
+        let targets: Vec<String> = theirs.map(|(id, _)| id.clone()).collect();
         for target in targets {
             self.send_cancel(target, STOP_GRACE);
         }
@@ -722,7 +769,7 @@ impl Driver {
             Ok(v) => v,
             Err(e) => {
                 if let Some(r) = self.requests.remove(id) {
-                    let _ = r.reply.send(Err(refused(format!("unreadable reply: {e}"))));
+                    let _ = r.asked.reply.send(Err(refused(format!("unreadable reply: {e}"))));
                 }
                 return;
             }
@@ -748,7 +795,7 @@ impl Driver {
                 cancelled: v.get("cancelled").and_then(Value::as_bool) == Some(true),
             })
         };
-        let _ = r.reply.send(answer);
+        let _ = r.asked.reply.send(answer);
     }
 
     /// Sends the next rebuild when the worker is free and the document moved.
@@ -1171,7 +1218,7 @@ impl Driver {
                 continue;
             }
             let message = "the geometry kernel stopped while working on this".to_owned();
-            let _ = r.reply.send(Err(Refused { message, cancelled: stopped }));
+            let _ = r.asked.reply.send(Err(Refused { message, cancelled: stopped }));
         }
         if let Some(f) = self.flight.take().filter(|f| !f.refine || f.stopped.is_some()) {
             if self.crashed_on == Some(f.revision) && f.stopped.is_none() {
@@ -1208,7 +1255,7 @@ impl Driver {
             }
             Err(e) => {
                 for (_, r) in self.requests.drain() {
-                    let _ = r.reply.send(Err(refused("the engine did not start again")));
+                    let _ = r.asked.reply.send(Err(refused("the engine did not start again")));
                 }
                 self.emit(Event::WorkerStartFailed(e.to_string()));
                 self.restart_at = Some(Instant::now() + self.restart_delay);

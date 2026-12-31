@@ -120,11 +120,12 @@ const RAY_NO_SHADOW = 8u;
 // Bodies that cast shadows and let light through, which RAY_SHADOW leaves out.
 const RAY_GLASS = 16u;
 // What a path met in glass since it last scattered off an opaque surface: a transmission, a reflection, solid glass,
-// rough glass.
+// rough glass, the cut out share of a surface that is no glass.
 const CH_T = 1u;
 const CH_R = 2u;
 const CH_S = 4u;
 const CH_X = 8u;
+const CH_A = 16u;
 const SHADOW_GLASS = 16u;
 
 @group(0) @binding(15) var blue: texture_2d<f32>;
@@ -685,7 +686,7 @@ fn rough_glass(m: Mat) -> bool {
 // glass, 1 when it passed only thin sheets and 2 when it passed solid glass. Smooth glass is passed straight, unbent,
 // with its Fresnel, tint and absorption, so it casts a coloured, lighter shadow; an opaque body or rough glass blocks
 // it. With `solid_stops` the caller drops the light past solid glass, so meeting any ends the walk; with `opaque` all
-// glass blocks it.
+// glass blocks it. A surface that is no glass passes the share its opacity cuts out, which counts as a thin sheet.
 fn shadow(o: vec3f, d: vec3f, tmax: f32, solid_stops: bool, opaque: bool) -> vec4f {
   var tr = vec3f(1.0);
   var kind = 0.0;
@@ -695,33 +696,36 @@ fn shadow(o: vec3f, d: vec3f, tmax: f32, solid_stops: bool, opaque: bool) -> vec
   // small.
   var first = true;
   for (var k = 0u; k <= SHADOW_GLASS; k++) {
-    let h = trace(p, d, left, first, select(RAY_GLASS, RAY_SHADOW | select(0u, RAY_GLASS, opaque), first));
+    let h = trace(p, d, left, first, select(RAY_GLASS, RAY_SHADOW, first));
     if (first) {
       if (h.ok) { return vec4f(0.0); }
-      if (opaque || !glass_in_scene()) { return vec4f(1.0, 1.0, 1.0, 0.0); }
+      if (!glass_in_scene()) { return vec4f(1.0, 1.0, 1.0, 0.0); }
       first = false;
       continue;
     }
     if (!h.ok) { return vec4f(tr, kind); }
     let m = tri_mat(insts[h.inst], h.prim);
     let trans = m.pbr.z * (1.0 - m.pbr.x);
-    if (trans <= 0.0 || rough_glass(m)) { return vec4f(0.0); }
     let flags = bitcast<u32>(m.emission.w);
     let thin = (flags & THIN) != 0u;
-    if (solid_stops && !thin) { return vec4f(0.0, 0.0, 0.0, 2.0); }
-    kind = max(kind, 1.0);
     let s = surf(h, p, d);
-    let ci = abs(dot(s.ns, d));
-    var t = vec3f(trans * (1.0 - fresnel(ci, 1.0 / m.pbr.w)));
-    if (RICH && m.film.x > 0.0) { t *= film_share(m.film.xy, 0.0, ci, 1.0 / m.pbr.w, true); }
-    if (thin || s.front) {
-      t *= m.base.rgb;
-      if (LOBES) { t *= mix(vec3f(1.0), coat_dye(m.dye.rgb, 2.0 * coat_long(ci, m.dye.w)), m.coat.x); }
-    }
-    if (!thin) {
-      kind = 2.0;
-      if (!s.front && (flags & SOLID) != 0u) {
-        t *= pow(max(m.attenuation.rgb, vec3f(1e-4)), vec3f(h.t / m.attenuation.w));
+    var t = vec3f(0.0);
+    kind = max(kind, 1.0);
+    if (trans > 0.0 || (flags & DRIVEN_GLASS) != 0u) {
+      if (opaque || rough_glass(m)) { return vec4f(0.0); }
+      if (solid_stops && !thin) { return vec4f(0.0, 0.0, 0.0, 2.0); }
+      let ci = abs(dot(s.ns, d));
+      t = vec3f(trans * (1.0 - fresnel(ci, 1.0 / m.pbr.w)));
+      if (RICH && m.film.x > 0.0) { t *= film_share(m.film.xy, 0.0, ci, 1.0 / m.pbr.w, true); }
+      if (thin || s.front) {
+        t *= m.base.rgb;
+        if (LOBES) { t *= mix(vec3f(1.0), coat_dye(m.dye.rgb, 2.0 * coat_long(ci, m.dye.w)), m.coat.x); }
+      }
+      if (!thin) {
+        kind = 2.0;
+        if (!s.front && (flags & SOLID) != 0u) {
+          t *= pow(max(m.attenuation.rgb, vec3f(1e-4)), vec3f(h.t / m.attenuation.w));
+        }
       }
     }
     tr *= (1.0 - m.base.a) + m.base.a * t;
@@ -802,7 +806,7 @@ fn ground_lit(q: vec3f) -> f32 {
   }
   if (!picked || l.z <= 0.0) { return 1.0; }
   let eps = 1e-4 * max(1.0, max(abs(q.x), max(abs(q.y), abs(q.z))));
-  return select(1.0, 0.0, trace(q + vec3f(0.0, 0.0, eps), l, tl, true, RAY_SHADOW | RAY_GLASS).ok);
+  return shadow(q + vec3f(0.0, 0.0, eps), l, tl, false, true).x;
 }
 // One light picked by power and a direction inside its disc. e is radiance
 // over pdf; pdf is 0 for a delta light, which no bounce can find.
@@ -1028,10 +1032,12 @@ fn under_ground(d: vec3f) -> bool { return u.ground1.x > 0.0 && d.z < 0.0; }
 
 // Light found through glass after an opaque scatter that a light sample or the photons already gave: through smooth
 // glass only by transmission the light sample passes it (x, all but the discs and the lamps), and the photons take the
-// discs and lamps past solid glass the diffuse lobe sees (y, those).
+// discs and lamps past solid glass the diffuse lobe sees (y, those). What a surface that is no glass lets past goes to
+// the light sample of any scatter.
 fn through_glass(chain: u32, unshadowed: bool, soft: bool, gathered: bool, via_diffuse: bool) -> vec2<bool> {
   if (chain == 0u || ((u.flags >> 1u) & 3u) == EST_BSDF) { return vec2<bool>(false, false); }
-  let np = (chain & CH_T) != 0u && (chain & CH_R) == 0u && (unshadowed || (soft && (chain & CH_X) == 0u));
+  let past = soft || (chain & CH_T) == 0u;
+  let np = (chain & (CH_T | CH_A)) != 0u && (chain & CH_R) == 0u && (unshadowed || (past && (chain & CH_X) == 0u));
   return vec2<bool>(np, select(np, via_diffuse, (chain & CH_S) != 0u && gathered));
 }
 
@@ -1330,12 +1336,14 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
       col += add(thr * m.emission.rgb * we, b >= 2u, clamp_on, tone);
     }
     if (rnd() > m.base.a) {
-      // shadow() passes this share of glass too.
-      if (m.pbr.z * (1.0 - m.pbr.x) > 0.0) {
+      // shadow() passes this share too.
+      if (m.pbr.z * (1.0 - m.pbr.x) > 0.0 || (flags & DRIVEN_GLASS) != 0u) {
         chain |= CH_T | select(0u, CH_S, (flags & SOLID) != 0u) | select(0u, CH_X, rough_glass(m));
+      } else {
+        chain |= CH_A;
       }
-      // No light sample passes the cut out share.
-      if (frosted) { last_pdf = -1.0; }
+      // What it left out is found by the bounce alone.
+      if (last_pdf > 0.0) { last_pdf = -1.0; }
       o = p + d * eps;
       continue;
     }
