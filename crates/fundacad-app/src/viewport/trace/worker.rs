@@ -649,6 +649,7 @@ impl Loop {
             }
             Cmd::Picture(r) => {
                 self.picture = None;
+                self.end_picture();
                 self.picture_wanted = Some(r);
             }
             Cmd::CancelPicture(id) => self.drop_picture(id),
@@ -746,7 +747,8 @@ impl Loop {
 
     fn step(&mut self) {
         // The view keeps tracing between the picture's slices, so it is not frozen while a long picture runs.
-        if self.step_picture() && !self.running {
+        // Past an edit held back for the picture it would trace the scene before it.
+        if self.step_picture() && (!self.running || self.deferred) {
             return;
         }
         if !self.running {
@@ -893,6 +895,7 @@ impl Loop {
     fn drop_picture(&mut self, id: u64) {
         if self.picture_wanted.is_some_and(|r| r.id == id) {
             self.picture_wanted = None;
+            self.end_picture();
         }
         if self.picture.as_ref().is_some_and(|p| p.id == id) {
             self.picture = None;
@@ -916,7 +919,11 @@ impl Loop {
     /// Steps a Save picture by one slice, true while one runs.
     fn step_picture(&mut self) -> bool {
         use super::picture::{stall_slices, stalled_after, Phase, Shot};
-        if let Some(r) = self.picture_wanted.take().filter(|r| !self.cancelled(r.id)) {
+        if let Some(r) = self.picture_wanted.take() {
+            if self.cancelled(r.id) {
+                self.end_picture();
+                return false;
+            }
             if self.tracer.is_none() && !self.open() {
                 if self.start.waiting() {
                     self.picture_wanted = Some(r);
