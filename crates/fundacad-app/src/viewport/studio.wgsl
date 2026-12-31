@@ -71,6 +71,21 @@ fn env_light(d: vec3<f32>, rough: f32) -> vec3<f32> {
   return textureSampleLevel(env_map, env_smp, uv, rough * ENV_LOD).rgb;
 }
 
+// The room in a stretched highlight: the lobe is cut along its stretch into five equal shares of its facets, each
+// read as a round one that reaches to the next.
+fn env_stretched(n: vec3<f32>, v: vec3<f32>, way: vec3<f32>, ab: vec2<f32>) -> vec3<f32> {
+  let rough = sqrt(max(ab.y, 0.4 * ab.x));
+  var sum = vec4<f32>(0.0);
+  for (var i = 0u; i < 5u; i++) {
+    let share = 0.4 * f32(i) - 0.8;
+    let h = normalize(n + way * (ab.x * share / sqrt(1.0 - share * share)));
+    let l = reflect(-v, h);
+    let nl = max(dot(n, l), 0.0);
+    sum += vec4<f32>(env_light(l, rough), 1.0) * nl;
+  }
+  return sum.rgb / max(sum.w, 1e-4);
+}
+
 // rooms.rs hemi_at by the height in FundaCAD 1's up axis.
 const HEMI_GROUND: vec3<f32> = vec3<f32>(0.002759, 0.003369, 0.004053);
 const HEMI_SKY: vec3<f32> = vec3<f32>(0.099503, 0.125740, 0.190986);
@@ -860,14 +875,13 @@ fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: 
   c += (diffuse * (vec3<f32>(1.0) - env_brdf(gloss, nv, rough) * lobes.gloss) + fuzz) * sh_light(n) * ao;
   c += (diffuse + fuzz) * near;
   let r = reflect(-v, n);
-  var far_r = r;
+  var room = vec3<f32>(0.0);
   if (lobes.ab.x > 0.0) {
-    // A stretched highlight reads the room about the normal its stretch leaves (McAllister et al. 2002).
-    let across = cross(n, lobes.way);
-    let bent = cross(cross(across, v), across);
-    far_r = reflect(-v, normalize(mix(n, bent, shown.stretch.x * clamp(5.0 * rough, 0.0, 1.0))));
+    room = env_stretched(n, v, lobes.way, lobes.ab);
+  } else {
+    room = env_light(r, rough);
   }
-  let room = env_light(far_r, rough) * spec_occlusion(nv, ao, rough);
+  room *= spec_occlusion(nv, ao, rough);
   c += mix(room, ssr.rgb, select(ssr.a, 0.0, print_on())) * env_brdf(f0, nv, rough) * lobes.gloss;
   if (coat > 0.0) {
     // MeshPhysicalMaterial's clearcoat: a dielectric layer over the base.
