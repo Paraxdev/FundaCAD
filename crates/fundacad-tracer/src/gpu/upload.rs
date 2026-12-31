@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::caustics;
 use crate::material::{
-    pack_material, tri_slots, Fed, GpuMaterial, PageMaterial, FLAG_DRIVEN_GLASS, FLAG_SOLID, LOBE_SLOT,
+    pack_material, tri_slots, Fed, GpuMaterial, PageMaterial, Printed, FLAG_DRIVEN_GLASS, FLAG_SOLID, LOBE_SLOT,
 };
 use crate::scene::{pack_inst, BodyDesc, GpuInst, Mesh, INST_EMITTERS};
 use crate::wear;
@@ -128,6 +128,7 @@ fn extras_of<'a>(materials: impl Iterator<Item = &'a PageMaterial>) -> Extras {
         e.lobes |= packed.lobed() || driven(&m.graph).any(|slot| slot >= LOBE_SLOT);
         e.draws = e.draws.max(draws(&m.graph));
         e.wear |= wears(m);
+        e.printed |= m.printed != Printed::No;
     }
     e
 }

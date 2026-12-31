@@ -88,8 +88,7 @@ fn a_stretch_widens_the_box_the_way_it_moves() {
 #[test]
 fn the_viewport_shader_validates() {
     use gpui_wgpu::wgpu::naga;
-    let module = naga::front::wgsl::parse_str(concat!(include_str!("shader.wgsl"), include_str!("srgb.wgsl")))
-        .expect("shader.wgsl parses");
+    let module = naga::front::wgsl::parse_str(&super::viewport_source()).expect("shader.wgsl parses");
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
         .validate(&module)
         .expect("shader.wgsl validates");
@@ -99,8 +98,7 @@ fn the_viewport_shader_validates() {
 fn the_uniforms_match_the_shader_field_for_field() {
     use gpui_wgpu::wgpu::naga;
     use std::mem::offset_of;
-    let module = naga::front::wgsl::parse_str(concat!(include_str!("shader.wgsl"), include_str!("srgb.wgsl")))
-        .expect("shader.wgsl parses");
+    let module = naga::front::wgsl::parse_str(&super::viewport_source()).expect("shader.wgsl parses");
     let (members, span) = module
         .types
         .iter()

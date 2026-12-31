@@ -197,6 +197,8 @@ pub struct Look {
     pub ground: Option<Ground>,
     /// Scene lights, sampled beside the discs and the map.
     pub lamps: crate::lamps::Lamps,
+    /// The lines on `Printed` materials: the height of a layer, of the build plate and the width of a line.
+    pub print: [f32; 3],
     /// Which run of random numbers the paths take, at most MAX_SEED.
     pub seed: u32,
     /// Plain random numbers in place of the blue noise. The software adapter always takes them.
@@ -289,6 +291,7 @@ impl Default for Look {
             environment_behind: false,
             ground: None,
             lamps: Default::default(),
+            print: [0.2, 0.0, 0.42],
             seed: 0,
             random_pattern: false,
         }

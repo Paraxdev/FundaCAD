@@ -54,7 +54,7 @@ fn fxc_compiles(hlsl: &str, entry: &str, name: &str) {
     );
 }
 
-const ALL: Extras = Extras { rich: true, draws: Draws::Patterns, wear: true, lobes: true };
+const ALL: Extras = Extras { rich: true, draws: Draws::Patterns, wear: true, lobes: true, printed: true };
 
 fn with(draws: Draws) -> Extras {
     Extras { draws, ..Extras::default() }

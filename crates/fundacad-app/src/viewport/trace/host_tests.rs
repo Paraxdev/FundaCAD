@@ -32,6 +32,7 @@ fn update(host: &mut Host, worn: &str) {
         key: [0.36, 0.48, 0.8],
         background: [30, 34, 40],
         floor: false,
+        printed: 0.0,
         sectioned: false,
         xray: false,
         wireframe: false,
@@ -61,7 +62,8 @@ fn show(mark: u64, samples: u32) {
 }
 
 fn built(kernels: &[usize]) {
-    worker().shared.status.lock().unwrap().kernels = std::array::from_fn(|i| kernels.contains(&i));
+    worker().shared.status.lock().unwrap().kernels =
+        (0..fundacad_tracer::KERNELS).map(|i| kernels.contains(&i)).collect();
 }
 
 fn at(samples: u32, preparing: bool) -> Option<Progress> {

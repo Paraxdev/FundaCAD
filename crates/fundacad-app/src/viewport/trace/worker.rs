@@ -92,6 +92,7 @@ pub struct Dressed {
     pub finish: Option<Finish>,
     pub flags: Flags,
     pub faces: feed::Faces,
+    pub printed: bool,
 }
 
 impl Dressed {
@@ -150,7 +151,7 @@ pub struct Status {
     /// The largest buffer the tracer binds, 0 before one was made.
     pub buffer_limit: u64,
     /// The tracer's `Tracer::kernels`, none before it opened.
-    pub kernels: [bool; fundacad_tracer::KERNELS],
+    pub kernels: Vec<bool>,
 }
 
 #[derive(Default)]
@@ -857,7 +858,7 @@ impl Loop {
             s.denoiser = by.or(s.denoiser);
             s.denoise_error = error;
             s.denoising = denoising;
-            s.kernels = kernels;
+            s.kernels = kernels.to_vec();
         });
         if gap && self.busy() {
             self.run = Duration::ZERO;
@@ -1010,7 +1011,7 @@ impl Loop {
 
     /// A fresh tracer given everything wanted so far, after the session's self check. False while one is made.
     fn open(&mut self) -> bool {
-        self.status(|s| s.kernels = Default::default());
+        self.status(|s| s.kernels.clear());
         let Some(mut t) = self.spare.take() else {
             if !self.start.waiting() {
                 self.start.begin(if self.use_cpu { TracerPref::Cpu } else { self.pref });
@@ -1048,7 +1049,7 @@ impl Loop {
         }
         send_bodies(&mut t, &w.bodies);
         self.status(|s| {
-            s.kernels = t.kernels();
+            s.kernels = t.kernels().to_vec();
             s.fault = None;
             s.denoiser = Some(fundacad_tracer::denoise::active_for(w.denoise.tuning.engine));
         });
@@ -1103,9 +1104,13 @@ fn send_bodies(t: &mut Tracer, bodies: &[Dressed]) {
     let own = bodies.iter().filter_map(|b| b.finish.as_ref());
     let programs = own.chain(bodies.iter().flat_map(|b| b.faces.iter().map(|f| &f.1))).map(|f| f.graph.used());
     t.set_pictures(&crate::viewport::pictures::atlas(programs));
-    let desc = |b: &Dressed| fundacad_tracer::BodyDesc {
-        near: b.near.as_ref().map(|g| g.rows.clone()),
-        ..feed::body_desc(b.traced(), b.finish.as_ref(), b.flags, &b.faces)
+    let desc = |b: &Dressed| {
+        let near = b.near.as_ref().map(|g| g.rows.clone());
+        let mut desc = feed::body_desc(b.traced(), b.finish.as_ref(), b.flags, &b.faces);
+        if b.printed {
+            feed::print(&mut desc.materials, b.finish.is_some());
+        }
+        fundacad_tracer::BodyDesc { near, ..desc }
     };
     let missing = t.set_bodies(bodies.iter().map(desc).collect());
     if missing.is_empty() {

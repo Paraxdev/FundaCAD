@@ -23,24 +23,31 @@ pub(super) struct Extras {
     pub wear: bool,
     /// Sheen and the rest of lobes.wgsl, `GpuMaterial::lobed`.
     pub lobes: bool,
+    /// The lines of a print, print.wgsl.
+    pub printed: bool,
 }
 
 /// How many trace kernels there are, one per `Extras`.
-pub const KERNELS: usize = 32;
+pub const KERNELS: usize = 64;
 
 impl Extras {
     pub(super) fn index(self) -> usize {
-        self.rich as usize | (self.wear as usize) << 1 | (self.draws as usize) << 2 | (self.lobes as usize) << 4
+        self.rich as usize
+            | (self.wear as usize) << 1
+            | (self.draws as usize) << 2
+            | (self.lobes as usize) << 4
+            | (self.printed as usize) << 5
     }
 
     fn at(index: usize) -> Extras {
         let draws = [Draws::Plain, Draws::Pictures, Draws::Vectors, Draws::Patterns][index >> 2 & 3];
-        Extras { rich: index & 1 != 0, wear: index & 2 != 0, draws, lobes: index & 16 != 0 }
+        let on = |bit: usize| index & bit != 0;
+        Extras { rich: on(1), wear: on(2), draws, lobes: on(16), printed: on(32) }
     }
 }
 
 #[cfg(test)]
-const RICH_ONLY: Extras = Extras { rich: true, draws: Draws::Plain, wear: false, lobes: false };
+const RICH_ONLY: Extras = Extras { rich: true, draws: Draws::Plain, wear: false, lobes: false, printed: false };
 
 pub(super) struct Pipelines {
     trace: wgpu::ComputePipeline,
@@ -80,8 +87,11 @@ pub(super) fn trace_source(path: Path, cpu: bool, extras: Extras) -> String {
     if !extras.lobes {
         body = body.replace(LOBES, "const LOBES = false;");
     }
+    if !extras.printed {
+        body = body.replace(PRINTED, "const PRINTED = false;");
+    }
     format!(
-        "{walk}\nconst PHOTON_BUCKETS: u32 = {}u;\nconst PHOTON_SLOTS: u32 = {}u;\nconst PHOTON_REGIONS: u32 = {}u;\n{}\n{}\n{}\n{}\n{}",
+        "{walk}\nconst PHOTON_BUCKETS: u32 = {}u;\nconst PHOTON_SLOTS: u32 = {}u;\nconst PHOTON_REGIONS: u32 = {}u;\n{}\n{}\n{}\n{}\n{}\n{}",
         crate::caustics::BUCKETS,
         crate::caustics::SLOTS,
         crate::caustics::REGIONS,
@@ -94,7 +104,8 @@ pub(super) fn trace_source(path: Path, cpu: bool, extras: Extras) -> String {
             Draws::Patterns => edges(format!("{}\n{FOOT}\n{CAMERA}", crate::GRAPH_WGSL), extras.wear),
         },
         crate::FILM_WGSL,
-        crate::LOBES_WGSL
+        crate::LOBES_WGSL,
+        crate::PRINT_WGSL
     )
 }
 
@@ -115,6 +126,7 @@ const EDGES_ON: &str = "const G_EDGES: bool = true;";
 const EDGES_OFF: &str = "const G_EDGES: bool = false;";
 const RICH: &str = "const RICH = true;";
 const LOBES: &str = "const LOBES = true;";
+const PRINTED: &str = "const PRINTED = true;";
 const PHOTON_GRAPHS: &str = "const PHOTON_GRAPHS = true;";
 
 impl Pipelines {
@@ -198,7 +210,7 @@ impl Pipelines {
 
     /// Picks the photon pass, `glass` being what the glass with a graph needs, none without such glass.
     pub(super) fn set_photon_graphs(&mut self, device: &wgpu::Device, glass: Option<Extras>) {
-        self.photon_extras = glass.map(|e| Extras { rich: self.cpu, lobes: false, ..e });
+        self.photon_extras = glass.map(|e| Extras { rich: self.cpu, lobes: false, printed: false, ..e });
         let Some(extras) = self.photon_extras.filter(|e| !self.photon_graphs.iter().any(|(b, _)| b == e)) else {
             return;
         };
@@ -282,7 +294,7 @@ fn every_kernel_has_a_place_of_its_own() {
     for i in 0..KERNELS {
         assert_eq!(Extras::at(i).index(), i);
     }
-    let all = Extras { rich: true, draws: Draws::Patterns, wear: true, lobes: true };
+    let all = Extras { rich: true, draws: Draws::Patterns, wear: true, lobes: true, printed: true };
     assert_eq!(Extras::at(KERNELS - 1), all);
 }
 

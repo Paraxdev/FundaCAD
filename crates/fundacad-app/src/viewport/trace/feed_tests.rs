@@ -1,7 +1,10 @@
 use super::feed::*;
 use crate::viewport::camera::Camera as ViewCamera;
+use crate::viewport::material::finish_of;
+use crate::viewport::material_library::built_in;
 use crate::viewport::scene::Body;
 use crate::viewport::studio::key_direction;
+use fundacad_tracer::{PageMaterial, Printed};
 use glam::Vec3;
 
 const KEY: [f32; 3] = [0.6, 0.0, 0.8];
@@ -26,6 +29,20 @@ fn a_mesh_is_keyed_by_body_and_etag() {
     assert_eq!(d.xf(), [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
     let m = &d.materials[0];
     assert_eq!((m.metalness, m.roughness), (Some(METALNESS), Some(ROUGHNESS)));
+}
+
+#[test]
+fn a_print_keeps_a_picked_finish_and_makes_the_rest_plastic() {
+    let printed = |worn: bool| {
+        let mut own = vec![page_material(None), page_material(built_in("wax").and_then(finish_of).as_ref())];
+        print(&mut own, worn);
+        own.iter().map(|m| m.printed).collect::<Vec<_>>()
+    };
+    assert_eq!(printed(false), [Printed::Plastic, Printed::Lines]);
+    assert_eq!(printed(true), [Printed::Lines, Printed::Lines]);
+    let kernel = |m: PageMaterial| fundacad_tracer::kernel_of([m].iter());
+    let plain = page_material(None);
+    assert_ne!(kernel(PageMaterial { printed: Printed::Lines, ..plain.clone() }), kernel(plain));
 }
 
 #[test]
@@ -160,7 +177,7 @@ fn a_material_reaches_the_tracer_as_three_would_copy_it() {
     assert_eq!((m.emissive, m.opacity), (None, None));
     let glass = page_material(Some(&finish("glass-green")));
     assert_eq!((glass.opacity, glass.transmission, glass.attenuation_distance), (None, Some(1.0), Some(30.0)));
-    let wax = page_material(Some(&finish("wax")));
+    let wax = page_material(built_in("wax").and_then(finish_of).as_ref());
     assert_eq!((wax.subsurface, wax.subsurface_scale, wax.transmission), (Some(1.0), Some(1.5), None));
     let diamond = finish("diamond");
     assert_eq!(page_material(Some(&diamond)).dispersion, Some(5.0), "dispersion reaches the tracer");

@@ -48,9 +48,21 @@ pub struct PageMaterial {
     pub vertex_colors: bool,
     /// Glows to the camera and is left out of the light table.
     pub no_light: bool,
+    #[serde(skip)]
+    pub printed: Printed,
     /// The material graph's program for graph.wgsl, empty for none.
     #[serde(skip)]
     pub graph: Vec<[f32; 4]>,
+}
+
+/// Whether the surface shows the lines of a print, laid as `Look::print` says.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum Printed {
+    #[default]
+    No,
+    Lines,
+    /// The lines and the finish of the plastic in place of the material's.
+    Plastic,
 }
 
 pub const FILM_IOR: f32 = 1.33;
@@ -63,6 +75,8 @@ pub const FLAG_THIN: u32 = 8;
 /// Glass whose clearness or roughness a node graph varies.
 pub const FLAG_DRIVEN_GLASS: u32 = 16;
 pub const FLAG_SHEEN_OF_BASE: u32 = 32;
+pub const FLAG_PRINTED: u32 = 64;
+pub const FLAG_PLASTIC: u32 = 128;
 
 /// How far scattering may lean one way: past it a walk takes too many steps.
 pub const MAX_LEAN: f32 = 0.9;
@@ -174,6 +188,11 @@ pub fn pack_material(m: &PageMaterial) -> GpuMaterial {
     if m.sheen_of_base {
         flags |= FLAG_SHEEN_OF_BASE;
     }
+    flags |= match m.printed {
+        Printed::No => 0,
+        Printed::Lines => FLAG_PRINTED,
+        Printed::Plastic => FLAG_PRINTED | FLAG_PLASTIC,
+    };
     let dist = match m.attenuation_distance {
         Some(d) if d > 0.0 => d,
         _ => f32::INFINITY,

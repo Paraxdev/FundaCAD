@@ -47,6 +47,8 @@ struct U {
   // Where lights holds the lamps, how many of them are suns, which come first, and where lamp_tree.rs's nodes over the
   // others and the photon pass's pairs start.
   lamp_at: vec4u,
+  // The lines of a print: the height of a layer, of the build plate and the width of a line.
+  print: vec4f,
   // The caustic photon pass, caustics.rs: x the gather radius (0 when it is off), y the flux a stored photon power
   // unit carries, z 1 when a
   // body casting shadows lets light through
@@ -106,6 +108,8 @@ const NO_LIGHT = 4u;
 const THIN = 8u;
 const DRIVEN_GLASS = 16u;
 const SHEEN_OF_BASE = 32u;
+const PRINT_LINES = 64u;
+const PLASTIC = 128u;
 // As bsdf.rs: the walk's shortest mean free path as a share of the scene's diagonal and in ray offsets at its entry.
 const WALK_MIN_SHARE = 1e-4;
 const WALK_EPS_PATHS = 4.0;
@@ -1183,6 +1187,21 @@ fn lamps_seen(chain: u32, seen: bool, via_diffuse: bool) -> bool {
 const RICH = true;
 // Sheen, stretched highlights, chalk, dyed coats and scattering that leans one way, left out for the same reason.
 const LOBES = true;
+// The lines of a print, print.wgsl.
+const PRINTED = true;
+// print.wgsl's `foot` where a ray that has gone `far` along `d` meets a surface facing `n`.
+fn print_foot(d: vec3f, n: vec3f, far: f32) -> vec3f {
+  let px = 2.0 * length(u.right.xyz) / f32(u.w) * select(far, 1.0, u.tone.y > 0.0);
+  // Level and upright, as the picture's own axes are, so lines along Z keep all the pixels they have.
+  let level = select(vec2f(d.y, -d.x) / max(length(d.xy), 1e-6), vec2f(1.0, 0.0), length(d.xy) < 1e-4);
+  let x = vec3f(level, 0.0);
+  let y = cross(x, d);
+  let c = dot(d, n);
+  let k = 1.0 / select(min(c, -0.02), max(c, 0.02), c > 0.0);
+  let a = x - d * (dot(x, n) * k);
+  let b = y - d * (dot(y, n) * k);
+  return px * (abs(vec3f(a.z, a.x + a.y, a.x - a.y)) + abs(vec3f(b.z, b.x + b.y, b.x - b.y)));
+}
 // The lobe a path takes at glass: its coat's reflection, else the interface's two ways. eta is the index on the
 // path's side over the far one's for each of the path's hues, share the chance the path had by each hue over the sum:
 // a rough interface sends every hue every way, so one path carries them all (Wilkie et al. 2014). It goes by the first.
@@ -1326,6 +1345,8 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
   // Its light samples skip the shadow test.
   var unshadowed = false;
   var via_diffuse = false;
+  // How far the path has gone.
+  var gone = 0.0;
   // Where the camera's own view went down through the ground, w 1 once it did.
   var crossed = vec4f(0.0);
   for (var b = 0u; b < u.bounces; b++) {
@@ -1435,6 +1456,21 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
       metal = mix(metal, go.metal.x, go.metal.y);
       ns = go.normal.xyz;
       graph_mat(&m, albedo);
+    }
+    if (PRINTED) {
+      gone += h.t;
+      if ((flags & PRINT_LINES) != 0u) {
+        // print.wgsl takes the normal that points out.
+        let turn = select(-1.0, 1.0, front);
+        let lines = printed(u.print.xyz, p, ns * turn, print_foot(d, ng, gone));
+        albedo *= lines.cavity;
+        let pn = lines.n * turn;
+        ns = select(ns, pn, dot(pn, ng) > 0.0);
+        if ((flags & PLASTIC) != 0u) {
+          metal = 0.0;
+          roughness = lines.rough;
+        }
+      }
     }
     if (b == 0u) {
       g_a = vec4f(albedo, dot(p - plane, u.fwd.xyz));

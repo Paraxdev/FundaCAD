@@ -1659,6 +1659,7 @@ impl Viewport {
             key: self.win.display.studio.key(),
             background: self.win.background,
             floor: self.win.display.studio.ground == studio::Ground::Shadow,
+            printed: look::Look::of(&self.win.display).printed,
             sectioned: self.clip_plane().is_some(),
             xray: self.win.display.xray,
             wireframe: self.win.display.wireframe,

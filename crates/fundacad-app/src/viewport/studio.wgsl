@@ -752,7 +752,7 @@ fn surface_at(world: vec3<f32>, raw: vec3<f32>, v: vec3<f32>, foot: vec3<f32>) -
   }
   // The Printed look keeps a picked material's finish, else the body reads as PLA.
   if (print_on()) {
-    let p = printed(world, raw, foot);
+    let p = printed(u.print.xyz, world, raw, foot);
     s.n = select(p.n, -p.n, inside);
     s.cavity = p.cavity;
     if (!worn()) {

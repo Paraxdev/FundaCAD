@@ -150,7 +150,7 @@ fn a_kernel_being_built_uses_up_no_time() {
     };
     let frosted = Finish { transmission_weight: 1.0, roughness: 0.5, ..Finish::plain(0xffffff) };
     let need = fundacad_tracer::kernel_of([feed::page_material(Some(&frosted))].iter());
-    let ready = |l: &Loop| l.shared.status.lock().unwrap().kernels[need];
+    let ready = |l: &Loop| l.shared.status.lock().unwrap().kernels.get(need) == Some(&true);
     assert!(!ready(&l));
     l.take(Cmd::All(vec![
         Cmd::Bodies(vec![Dressed { body: Arc::new(body), finish: Some(frosted), ..Default::default() }]),

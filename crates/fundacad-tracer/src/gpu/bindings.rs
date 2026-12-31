@@ -155,7 +155,7 @@ mod tests {
     use super::*;
     use crate::gpu::pipelines::{trace_source, Draws, Extras};
 
-    const ALL: Extras = Extras { rich: true, draws: Draws::Patterns, wear: true, lobes: true };
+    const ALL: Extras = Extras { rich: true, draws: Draws::Patterns, wear: true, lobes: true, printed: true };
 
     /// What the assembled kernel declares: slot, name and kind per global.
     fn declared(path: Path) -> Vec<(u32, String, Kind)> {

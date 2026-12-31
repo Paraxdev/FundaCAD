@@ -65,9 +65,9 @@ fn coarse_block(rows: u32, height: u32, sample_cost: Option<Duration>) -> Option
 
 /// U in trace.wgsl: 8 words, 7 vec4s, 4 lights of 2 vec4s, the light count,
 /// the background, the emitter table, the ground's two, the lamp counts, the bounce limits, the clamps, where the lamps
-/// are and the caustic pass.
+/// are, the print's lines and the caustic pass.
 pub(super) const UNIFORM_SIZE: u64 =
-    32 + 7 * 16 + 8 * 16 + 5 * 16 + 16 + 2 * 16 + 16 + crate::caustics::UNIFORM_VEC4S as u64 * 16;
+    32 + 7 * 16 + 8 * 16 + 5 * 16 + 16 + 2 * 16 + 16 + 16 + crate::caustics::UNIFORM_VEC4S as u64 * 16;
 
 /// What is left of `budget` after `spent`, None once it has run out.
 pub(super) fn time_left(budget: Duration, spent: Duration) -> Option<Duration> {
@@ -217,6 +217,7 @@ impl Tracer {
         let (target, from, full) = self.adaptive_target(guides);
         data.extend([off(l.firefly_direct), target, from, full]);
         data.extend(self.lamp_table.at.map(f32::from_bits));
+        data.extend(v4(self.look.print, 0.0));
         let pass = self.photon_pass(block);
         data.extend(&pass.words);
         debug_assert_eq!(data.len() * 4, UNIFORM_SIZE as usize);
