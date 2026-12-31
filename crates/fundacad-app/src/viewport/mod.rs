@@ -34,6 +34,7 @@ mod combs;
 mod context;
 mod cover;
 mod crease;
+mod cut_lines;
 mod datums;
 mod demo;
 pub mod device;
@@ -1491,6 +1492,8 @@ impl Viewport {
             selection_fade: ease(self.select_fade.t),
             clip: self.clip_plane(),
             ghost: self.inspect.section.map_or(0.0, |s| s.ghost_alpha()),
+            caps_only: self.inspect.section.is_some_and(|s| s.caps_only),
+            cut_outlines: self.inspect.section.is_some_and(|s| s.outlines),
             shade: self.shade_uniform(),
             datums,
             datum_planes,

@@ -7,7 +7,10 @@ const MID: Vec3 = Vec3::new(3.0, -2.0, 5.0);
 #[test]
 fn an_axis_cut_goes_through_the_centre_and_keeps_the_high_side_as_fundacad_1() {
     let s = Section::along(1, MID);
-    assert_eq!(s, Section { at: MID, normal: Vec3::Y, slide: 0.0, flip: true, ghost: 2 });
+    assert_eq!(
+        s,
+        Section { ghost: 2, caps_only: false, outlines: false, at: MID, normal: Vec3::Y, slide: 0.0, flip: true }
+    );
     assert_eq!(s.plane(), [-0.0, -1.0, -0.0, 2.0]);
     assert_eq!((s.centre(), s.kept()), (MID, Vec3::Y));
     assert!(s.keeps(Vec3::new(9.0, -1.5, 1.0)));
@@ -64,9 +67,9 @@ fn a_saved_fundacad_1_cut_reads_with_its_slide_and_side() {
     let doc = doc_with(
         serde_json::json!({ "origin": [3.0, -2.0, 5.0], "normal": [0.0, 0.0, 2.0], "offset": 1.5, "side": 1, "ghost": "faint" }),
     );
-    assert_eq!(read(&doc), Some(Section { at: MID, normal: Vec3::Z, slide: 1.5, flip: true, ghost: 1 }));
+    assert_eq!(read(&doc), Some(Section { at: MID, normal: Vec3::Z, slide: 1.5, ghost: 1, ..Section::along(2, MID) }));
     let low = doc_with(serde_json::json!({ "origin": [3.0, -2.0, 5.0], "normal": [1.0, 0.0, 0.0], "side": -1 }));
-    assert_eq!(read(&low), Some(Section { at: MID, normal: Vec3::X, slide: 0.0, flip: false, ghost: 2 }));
+    assert_eq!(read(&low), Some(Section::along(0, MID).flipped()));
 }
 
 #[test]
@@ -83,13 +86,25 @@ fn writing_a_cut_keeps_unknown_fields_and_reads_back_the_same() {
     let mut doc = doc_with(
         serde_json::json!({ "origin": [0.0, 0.0, 0.0], "normal": [0.0, 0.0, 1.0], "ghost": "strong", "dial": 7 }),
     );
-    let s = Section { at: Vec3::new(1.5, 4.0, -7.0), normal: Vec3::Y, slide: -6.0, flip: false, ghost: 3 };
+    let s = Section {
+        at: Vec3::new(1.5, 4.0, -7.0),
+        normal: Vec3::Y,
+        slide: -6.0,
+        flip: false,
+        ghost: 3,
+        ..Section::along(1, MID)
+    };
     write(&mut doc, Some(&s));
     assert_eq!(
         doc[KEY],
         serde_json::json!({ "origin": [1.5, 4.0, -7.0], "normal": [0.0, 1.0, 0.0], "offset": -6.0, "side": -1, "ghost": "strong", "dial": 7 })
     );
     assert_eq!(read(&doc), Some(s));
+    let looks = Section { caps_only: true, outlines: true, ..s };
+    write(&mut doc, Some(&looks));
+    assert_eq!(read(&doc), Some(looks));
+    write(&mut doc, Some(&s));
+    assert!(!doc[KEY].as_object().unwrap().keys().any(|k| k == CAPS_ONLY || k == OUTLINES));
     let mut fresh = serde_json::Map::new();
     write(&mut fresh, Some(&Section { flip: true, ..s }));
     assert_eq!(fresh[KEY]["ghost"], "strong");
@@ -101,7 +116,7 @@ fn writing_a_cut_keeps_unknown_fields_and_reads_back_the_same() {
 #[test]
 fn for_save_borrows_an_unchanged_cut_and_writes_a_changed_one() {
     let doc = doc_with(serde_json::json!({ "origin": [3.0, -2.0, 5.0], "normal": [1.0, 0.0, 0.0], "side": -1 }));
-    let same = Section { at: MID, normal: Vec3::X, slide: 0.0, flip: false, ghost: 2 };
+    let same = Section::along(0, MID).flipped();
     assert!(matches!(for_save(&doc, Some(&same)), std::borrow::Cow::Borrowed(d) if *d == doc));
     let moved = Section { slide: 1.25, ..same };
     let saved = for_save(&doc, Some(&moved));

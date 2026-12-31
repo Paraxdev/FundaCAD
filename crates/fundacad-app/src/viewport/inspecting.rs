@@ -228,6 +228,7 @@ impl Viewport {
             return hit;
         }
         let hit = match &self.inspect.section {
+            Some(s) if s.caps_only => None,
             Some(s) => pick::pick_kept(&self.scene, origin, dir, |p| s.keeps(p)),
             None => pick::pick(&self.scene, origin, dir),
         };
@@ -236,7 +237,7 @@ impl Viewport {
     }
 
     pub(super) fn clipped(&self, p: Vec3) -> bool {
-        self.inspect.section.as_ref().is_some_and(|s| !s.keeps(p))
+        self.inspect.section.as_ref().is_some_and(|s| !s.shows(p))
     }
 
     pub(super) fn clip_plane(&self) -> Option<[f32; 4]> {

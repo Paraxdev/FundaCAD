@@ -148,7 +148,7 @@ impl Viewport {
         self.fly_to(to, cx);
     }
 
-    fn heading_camera(&self) -> Camera {
+    pub(super) fn heading_camera(&self) -> Camera {
         self.win.motion.heading().unwrap_or(&self.win.camera).clone()
     }
 }

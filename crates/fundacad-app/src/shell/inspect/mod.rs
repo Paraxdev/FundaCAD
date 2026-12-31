@@ -337,7 +337,7 @@ impl Shell {
 
     fn view_chips(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let v = self.viewport.read(cx);
-        let (section, isolate) = (v.inspecting().section.is_some(), v.isolated());
+        let (section, isolate) = (v.inspecting().section, v.isolated());
         let bar = |label: String| {
             div().flex().items_center().justify_between().gap(px(S_2)).child(text(t, FS_SMALL).child(label))
         };
@@ -349,7 +349,10 @@ impl Shell {
             .flex_col()
             .gap(px(S_2))
             .occlude()
-            .when(section, |d| d.child(bar(i18n::t("shell.section.on")).child(self.section_buttons(t, cx))))
+            .when_some(section, |d, cut| {
+                d.child(bar(i18n::t("shell.section.on")).child(self.section_off(t, cx)))
+                    .child(self.section_buttons(&cut, t, cx))
+            })
             .when_some(isolate, |d, n| {
                 let label = tr!("inspect.isolated", n = n);
                 d.child(bar(label).child(

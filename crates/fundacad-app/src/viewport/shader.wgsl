@@ -662,7 +662,9 @@ fn vs_wide(
 
 @fragment
 fn fs_wide(in: Line) -> @location(0) vec4<f32> {
-  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+  // A cut face's own outline lies in the plane, which the cut would take away.
+  let outline = in.faint > 1.5;
+  if (!outline && dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
     discard;
   }
   // Round caps as LineSegments2 draws them: coverage falls off with the distance from the centre line segment.
@@ -672,7 +674,7 @@ fn fs_wide(in: Line) -> @location(0) vec4<f32> {
   if (cover <= 0.0) {
     discard;
   }
-  let colour = select(u.edge, u.edge_faint, in.faint > 0.5);
+  let colour = select(u.edge, u.edge_faint, in.faint > 0.5 && !outline);
   if (colour.a <= 0.0) {
     discard;
   }

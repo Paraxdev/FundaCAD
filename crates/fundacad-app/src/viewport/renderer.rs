@@ -386,6 +386,10 @@ pub struct Overlay {
     pub clip: Option<[f32; 4]>,
     /// How strongly the half `clip` takes away still shows, 0 for not at all.
     pub ghost: f32,
+    /// Draws what `clip` cuts through and nothing else of the bodies.
+    pub caps_only: bool,
+    /// Lines around each body's cut face.
+    pub cut_outlines: bool,
     pub shade: Option<[f32; 4]>,
     pub datums: Vec<DatumVertex>,
     /// How many of the first datum vertices are plane squares.
@@ -524,6 +528,8 @@ struct Prepared {
     planes: u32,
     order: Vec<usize>,
     capped: Vec<bool>,
+    /// By body, the lines around its cut face.
+    cut_lines: Vec<(usize, super::cut_lines::Drawn)>,
     glowing: Vec<bool>,
     /// Per body, its draws by uniform slot and whether that slot's material is see through.
     draws: Vec<Vec<(usize, std::ops::Range<u32>, bool)>>,
@@ -1042,6 +1048,7 @@ pub struct Renderer {
     layout: wgpu::BindGroupLayout,
     pub(super) studio: Option<super::shadow::StudioGpu>,
     emitters: Boxes,
+    cut_lines: super::cut_lines::CutLines,
     env_pending: bool,
     env_backdrop: Option<super::env_backdrop::EnvBackdrop>,
     bloom: Option<super::bloom::BloomGpu>,
@@ -1184,6 +1191,7 @@ impl Renderer {
             layout,
             studio: None,
             emitters: (0, Vec::new()),
+            cut_lines: Default::default(),
             env_pending: false,
             env_backdrop: None,
             bloom: None,
@@ -1768,7 +1776,7 @@ impl Renderer {
                 .bodies
                 .iter()
                 .enumerate()
-                .filter(|(i, _)| overlay.flags.get(*i).is_none_or(|f| f.cast_shadow))
+                .filter(|(i, _)| !overlay.caps_only && overlay.flags.get(*i).is_none_or(|f| f.cast_shadow))
                 .flat_map(|(i, b)| {
                     face_draws(i, b.index_count, &b.runs, &worn[i]).into_iter().map(move |(slot, r)| {
                         (
@@ -1907,7 +1915,7 @@ impl Renderer {
                 } else {
                     0.0
                 };
-                glowing[i] = dim > 0.0 && gpu.index_count > 0;
+                glowing[i] = dim > 0.0 && gpu.index_count > 0 && !overlay.caps_only;
                 let material = overlay.materials.get(i).copied().unwrap_or(super::material::NO_ROWS);
                 let solid = |rows| f32::from(u8::from(gpu.closed && !super::material::thin(rows)));
                 let glow = [lit.fill * dim, lit.rim * dim, solid(&material), gpu.thickness];
@@ -2031,6 +2039,9 @@ impl Renderer {
             .iter()
             .enumerate()
             .map(|(i, b)| {
+                if overlay.caps_only {
+                    return Vec::new();
+                }
                 face_draws(i, b.index_count, &b.runs, &face_slots[i])
                     .into_iter()
                     .map(|(slot, r)| {
@@ -2041,6 +2052,7 @@ impl Renderer {
             })
             .collect();
         let wearing = self.wearing(overlay, &draws);
+        let cut_lines = self.cut_lines(overlay, &capped);
         let frame = Prepared {
             datums,
             sketch_grid,
@@ -2053,6 +2065,7 @@ impl Renderer {
             planes,
             order,
             capped,
+            cut_lines,
             glowing,
             draws,
             wearing,
@@ -2094,6 +2107,7 @@ impl Renderer {
                 extra.extend(bodies.iter().map(|&b| u32::from(b)));
                 extra.extend(m.to_cols_array().map(f32::to_bits));
             }
+            extra.push(u32::from(overlay.caps_only));
             extra.extend((0..self.bodies.len()).filter(|&i| overlay.unseen(i)).map(|i| i as u32));
             // The revision is recorded while uploads still trail it, so the uploaded bodies count as well.
             extra.extend(super::ao::shape(self.bodies.len(), &frame.draws));
@@ -2572,6 +2586,20 @@ impl Renderer {
         }
     }
 
+    fn cut_lines(&mut self, overlay: &Overlay, capped: &[bool]) -> Vec<(usize, super::cut_lines::Drawn)> {
+        let Some(clip) = overlay.clip.filter(|_| overlay.cut_outlines) else {
+            self.cut_lines = Default::default();
+            return Vec::new();
+        };
+        let stretched = overlay.stretch.filter(|(_, o)| *o != Vec3::ZERO).map(|(b, _)| b);
+        let bodies = self.bodies.iter().enumerate().filter(|(i, b)| capped[*i] && b.index_count > 0);
+        let cut = bodies.filter(|(i, _)| stretched != Some(*i)).map(|(i, b)| {
+            let carry = overlay.moved.as_ref().filter(|(m, _)| m.get(i) == Some(&true)).map(|(_, m)| *m);
+            (i, &b.source, carry.map_or(clip, |m| super::cut_lines::carried_back(clip, m)))
+        });
+        self.cut_lines.of(&self.device, cut)
+    }
+
     /// The half a section cuts away, see through and with no depth of its own.
     fn draw_ghosts(
         &self,
@@ -2696,6 +2724,7 @@ impl Renderer {
             || f.pictures.is_some()
             || f.sketch_grid.is_some()
             || lines
+            || !f.cut_lines.is_empty()
             || (f.sketches.is_some() && !overlay.sketches_on_top)
             || (f.datums.is_some() && !overlay.datums.is_empty() && !overlay.datums_on_top)
             || f.triad[1].is_some()
@@ -3051,7 +3080,7 @@ impl Renderer {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..overlay.sketch_grid.len() as u32, 0..1);
         }
-        if overlay.look.wire() || overlay.edges {
+        if (overlay.look.wire() || overlay.edges) && !overlay.caps_only {
             let hide_unseen = self.studio().is_some() && overlay.look.studio.is_some() && !over_trace;
             let Some((_, group, _)) = &self.body_uniforms else { return };
             // A stretched body's lines are the old mesh's, they would stay behind the moving cap.
@@ -3067,6 +3096,15 @@ impl Renderer {
             let target = batch::Target { colour: &[Some(self.format)], depth: DEPTH, samples: self.samples };
             let groups = [(0, &self.bind_group)];
             self.batches.draw(&self.device, pass, "edges", target, &groups, group, &lines.collect::<Vec<_>>());
+        }
+        if let Some((_, group, _)) = self.body_uniforms.as_ref().filter(|_| !f.cut_lines.is_empty() && !over_trace) {
+            pass.set_pipeline(&p.line);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            for (i, lines) in &f.cut_lines {
+                pass.set_bind_group(1, group, &[(self.body_stride * *i as u64) as u32]);
+                pass.set_vertex_buffer(0, lines.segments.slice(..));
+                pass.draw(0..6, 0..lines.count);
+            }
         }
         if let Some(buffer) = &f.sketches {
             let on_top = &p.datums[1];
