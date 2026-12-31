@@ -83,7 +83,8 @@ fn depth_at(ray: Ray, t: f32) -> f32 {
 }
 
 fn dist_at(ray: Ray, t: f32) -> f32 {
-  return length((ray.q0 + (ray.q1 - ray.q0) * t) / (ray.iw0 + (ray.iw1 - ray.iw0) * t) - ray.q0 / ray.iw0);
+  let p = (ray.q0 + (ray.q1 - ray.q0) * t) / (ray.iw0 + (ray.iw1 - ray.iw0) * t);
+  return min(length(p - ray.q0 / ray.iw0), FAR);
 }
 
 // The pixel a ray met and how far to trust it, 0 on a miss. Up to `clear` mm the ray was seen to meet nothing, and

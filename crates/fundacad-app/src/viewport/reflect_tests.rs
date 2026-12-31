@@ -152,6 +152,25 @@ fn a_ray_up_into_the_room_misses() {
     assert!(met.clear > 0.5 && met.clear < FAR, "seen clear only up to the edge of the picture: {met:?}");
 }
 
+/// The target holds half floats, and a driver may store what is past their range as infinity.
+#[test]
+fn distances_on_a_huge_model_stay_within_the_target() {
+    let k = 1e5;
+    let eye = Vec3::new(-3.0, -4.0, 3.0) * k;
+    let look = Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Z);
+    let view = View {
+        view_proj: Mat4::perspective_rh(50f32.to_radians(), 4.0 / 3.0, 0.1 * k, 100.0 * k) * look,
+        eye,
+        axis: eye.normalize(),
+        reach: 8.0 * k,
+        thickness: 0.08 * k,
+        ..Scene::new().view
+    };
+    let dir = Vec3::new(-0.3, -0.2, 1.0).normalize();
+    let met = march(&view, Vec3::new(-1.0, -1.0, 0.0) * k, Vec3::Z, dir, 0.5, |_, _| None);
+    assert_eq!((met.trust, met.clear), (0.0, FAR));
+}
+
 #[test]
 fn a_ray_leaving_the_back_of_a_thin_wall_does_not_take_its_front() {
     let scene = Scene::new();

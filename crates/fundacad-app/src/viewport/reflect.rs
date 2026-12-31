@@ -188,7 +188,7 @@ pub fn march(
     let (q0, q1) = (p0 * iw0, (p0 + dir * len) * iw1);
     let point = |t: f32| (q0 + (q1 - q0) * t) / (iw0 + (iw1 - iw0) * t);
     let depth_at = |t: f32| view.depth(point(t));
-    let dist_at = |t: f32| point(t).distance(p0);
+    let dist_at = |t: f32| point(t).distance(p0).min(FAR);
     let sample = |t: f32| {
         let q = s0 + d * t;
         at(q.x.floor() as i32, q.y.floor() as i32)
