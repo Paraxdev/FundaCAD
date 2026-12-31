@@ -11,6 +11,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use super::body_rows;
 use super::canvas_menu::{act, command_on, tidy};
 use super::geometry::GeoState;
+use super::layout::{self, Part};
 use super::tool_card::row_light;
 use super::Shell;
 use crate::i18n::{self, tr};
@@ -1274,7 +1275,7 @@ impl Shell {
         };
         let tabs = div().flex().pl(px(5.)).child(tab(0, "items.tab.items", cx)).child(tab(1, "items.tab.geometry", cx));
         let card = float_card(t)
-            .w(px(crate::ui::compact::card_w(WIDTH)))
+            .w(px(crate::ui::compact::card_w(layout::width(Part::Items))))
             .flex_1()
             .min_h_0()
             .when(!compact::on(), |d| d.child(card_head(t, "Items", i18n::t("items.title"), "toggle-items")))

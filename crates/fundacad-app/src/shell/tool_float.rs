@@ -149,6 +149,25 @@ impl Float {
     }
 }
 
+/// A cover over its parent that keeps a finger's drag on it a drag, which would scroll otherwise.
+pub(super) fn touch_drag() -> impl IntoElement {
+    canvas(
+        |b, w, _| w.insert_hitbox(b, HitboxBehavior::Normal),
+        |_, hit, w, _| {
+            w.on_mouse_event(move |e: &TouchDragEvent, phase, w, _| {
+                if phase == DispatchPhase::Bubble
+                    && e.phase == TouchPhase::Started
+                    && hit.is_hovered_at(e.start_position, w)
+                {
+                    w.prevent_default();
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full()
+}
+
 impl Shell {
     pub(super) fn tool_header(&self, t: &Theme, title: Div) -> AnyElement {
         if compact::on() {
@@ -191,23 +210,7 @@ impl Shell {
             .child(grip)
             .child(title.flex_1().min_w_0())
             .child(fold)
-            .child(
-                canvas(
-                    |b, w, _| w.insert_hitbox(b, HitboxBehavior::Normal),
-                    |_, hit, w, _| {
-                        w.on_mouse_event(move |e: &TouchDragEvent, phase, w, _| {
-                            if phase == DispatchPhase::Bubble
-                                && e.phase == TouchPhase::Started
-                                && hit.is_hovered_at(e.start_position, w)
-                            {
-                                w.prevent_default();
-                            }
-                        });
-                    },
-                )
-                .absolute()
-                .size_full(),
-            )
+            .child(touch_drag())
             .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
                 w.prevent_default();
                 cx.stop_propagation();

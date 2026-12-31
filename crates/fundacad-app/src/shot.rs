@@ -124,7 +124,7 @@ pub fn arm(window: AnyWindowHandle, cx: &mut App) {
     .detach();
 }
 
-/// A command id, `menu:<index>`, `lang:<code>`, `toast:<text>`, `ask:<question>`, `key:<keystroke>` such as `key:ctrl-k`,
+/// A command id, `menu:<index>`, `lang:<code>`, `layout:<panel>.<field>=<value>,...`, `toast:<text>`, `ask:<question>`, `key:<keystroke>` such as `key:ctrl-k`,
 /// `click:<x>,<y>` (`,ctrl` or `,shift` to add, `,double` for a double click), `move:<x>,<y>` or `hover:<x>,<y>` in window pixels, `down:`, `drag:`
 /// and `up:` for a held left button, `drag:<x>,<y>,<x2>,<y2>` to sweep with it held (`,hold` keeps it down),
 /// `orbit:<x>,<y>,<x2>,<y2>,<ms>` to sweep with the right button over `ms`, `rclick:<x>,<y>` for a right click, `radial:<x>,<y>[,<hot>]` opens the radial menu there without moving the pointer, `wheel:<x>,<y>,<pixels>`,
@@ -146,6 +146,9 @@ fn run_step(step: &str, window: &mut gpui::Window, cx: &mut App) {
             _ => return log::error!("shot: radial:{at} wants x,y or x,y,hot"),
         };
         crate::shell::radial::open_at(gpui::point(gpui::px(x), gpui::px(y)), hot, window, cx);
+    } else if let Some(spec) = step.strip_prefix("layout:") {
+        crate::shell::layout::shot(spec);
+        window.refresh();
     } else if let Some(text) = step.strip_prefix("toast:") {
         let toast = crate::overlay::Toast::info(text.to_string()).with_action("undo", "Undo", |_, _| {});
         crate::overlay::toast(cx, toast);

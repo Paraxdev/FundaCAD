@@ -923,19 +923,19 @@ impl Render for PanelHost {
     }
 }
 
-/// The open panel's top, right and width in a stage `stage_w` wide: under the view cube and left of the History
+/// The open panel's top, right, width and most width in a stage `stage_w` wide: under the view cube and left of the History
 /// card, where the stress panel stands, nearer the edge when the window is too narrow for both. In the corner over a
 /// `sheet`, which covers those.
-pub fn panel_place(stage_w: f32, sheet: bool) -> (f32, f32, f32) {
-    use crate::shell::params::place::RIGHT_CLEAR;
+pub fn panel_place(stage_w: f32, sheet: bool) -> (f32, f32, f32, f32) {
+    use crate::shell::layout::{beside, width, Part::Plugins};
     use crate::shell::view_cube::{MARGIN, SIZE};
     use crate::theme::FLOAT_GAP;
-    let width = crate::ui::tokens::PLUGIN_PANEL_W.min(stage_w - 2. * FLOAT_GAP).max(200.);
     if sheet {
-        return (FLOAT_GAP, FLOAT_GAP, width);
+        let most = (stage_w - 2. * FLOAT_GAP).max(200.);
+        return (FLOAT_GAP, FLOAT_GAP, width(Plugins).min(most), most);
     }
-    let right = if stage_w - RIGHT_CLEAR - width >= FLOAT_GAP { RIGHT_CLEAR } else { FLOAT_GAP };
-    (MARGIN + SIZE + FLOAT_GAP, right, width)
+    let (right, width, most) = beside(Plugins, stage_w);
+    (MARGIN + SIZE + FLOAT_GAP, right, width, most)
 }
 
 /// A press of a button that places: on the picked face at once, or else in the hand until the next click in the view.
@@ -988,12 +988,13 @@ pub(super) fn dismiss_panel(cx: &mut App) {
 const PIN_H: f32 = 600.;
 
 fn panel(stage_w: f32, window_h: f32, cx: &mut App) -> Option<AnyElement> {
+    use crate::shell::layout::{self, Edge, Part};
     use crate::theme::{ActiveTheme as _, FLOAT_GAP, FS_BODY, S_2, S_4, W_SEMIBOLD};
     let (id, surface) = cx.try_global::<OpenPanel>()?.0.clone()?;
     let r = running(cx, &id).filter(|r| !r.stopped() && super::ready(cx, interned(r.id.clone())))?;
     let t = cx.theme().clone();
     let tree = r.tree(&surface)?;
-    let (top, right, width) = panel_place(stage_w, sheet::host::is_open(cx));
+    let (top, right, width, most) = panel_place(stage_w, sheet::host::is_open(cx));
     let title = tree.label.as_deref().map_or_else(|| r.name.borrow().clone(), |k| r.text(k));
     let foot = crate::shell::status::reach() / px(1.);
     let tall = !crate::ui::compact::on() && window_h - top - foot >= PIN_H && scrolls(&tree);
@@ -1033,7 +1034,12 @@ fn panel(stage_w: f32, window_h: f32, cx: &mut App) -> Option<AnyElement> {
     };
     // The rail's labels on a phone and a white page would show through the wash other cards have.
     let card = crate::ui::solid_card(&t).bg(t.float_bg_solid.opaque());
-    Some(place.child(card.max_h_full().min_h_0().p(px(S_4)).gap(px(S_2)).child(head).child(scroll)).into_any_element())
+    let card = card.max_h_full().min_h_0().p(px(S_4)).gap(px(S_2)).child(head).child(scroll);
+    let card = match crate::ui::compact::on() {
+        true => card,
+        false => layout::wrap(card, layout::edge(Part::Plugins, Edge::Left, width, most, cx)),
+    };
+    Some(place.child(card).into_any_element())
 }
 
 /// The open panel's surface and tree, for tests.

@@ -30,7 +30,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use serde_json::{json, Value};
 
 use super::inspect::{action, button};
-use super::params::place::RIGHT_CLEAR;
+use super::layout::{self, Edge, Part};
 use crate::commands::{register, Group};
 use crate::i18n::{self, Label};
 use crate::motion::glass_in;
@@ -44,7 +44,7 @@ use model::{FaceSet, Setup};
 use verdict::{format_result, panel_message, sentence, ResultView};
 
 /// _stress.scss `.stress-panel` width.
-const PANEL_W: f32 = 340.;
+pub(super) const PANEL_W: f32 = 340.;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Step {
@@ -676,9 +676,7 @@ impl Render for StressPanel {
         }
         let t = cx.theme().clone();
         let t = &t;
-        let stage_w = super::stage_w(window);
-        let width = PANEL_W.min(stage_w - 2. * FLOAT_GAP).max(200.);
-        let right = if stage_w - RIGHT_CLEAR - width >= FLOAT_GAP { RIGHT_CLEAR } else { FLOAT_GAP };
+        let (right, width, most) = layout::beside(Part::Stress, super::stage_w(window));
         let size = window.viewport_size();
         // Below the view cube, as FundaCAD 1's panel sits under its cube.
         let top = super::view_cube::MARGIN + super::view_cube::size() + FLOAT_GAP;
@@ -749,7 +747,12 @@ impl Render for StressPanel {
         let card = super::regions::around(region, glass_in("stress-in", card).into_any_element(), window, cx);
         match compact::on() {
             true => super::sheets::stand(div()).child(card).into_any_element(),
-            false => card.absolute().top(px(top)).right(px(right)).into_any_element(),
+            false => card
+                .child(layout::edge(Part::Stress, Edge::Left, width, most, cx))
+                .absolute()
+                .top(px(top))
+                .right(px(right))
+                .into_any_element(),
         }
     }
 }

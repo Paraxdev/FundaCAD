@@ -5,6 +5,7 @@ use gpui::*;
 use gpui_kit::component::input::{Input, InputState};
 
 use super::history_menu::DragRow;
+use super::layout::{self, Part};
 use super::timeline::FieldKind;
 use super::Shell;
 use crate::document::{Feature, Health};
@@ -199,7 +200,7 @@ impl Shell {
         // `#timeline { background: var(--panel) }` outranks `.float-card` in the Vue cascade, so History is opaque.
         crate::ui::solid_card(t)
             .bg(t.panel)
-            .w(px(crate::ui::compact::card_w(WIDTH)))
+            .w(px(crate::ui::compact::card_w(layout::width(Part::History))))
             .max_h_full()
             // Captured, since a field under the pointer takes the press for itself before it would bubble here.
             .capture_any_mouse_down(cx.listener(|this, ev, window, cx| this.history_press(ev, window, cx)))

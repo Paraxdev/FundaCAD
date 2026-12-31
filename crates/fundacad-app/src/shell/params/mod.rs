@@ -12,6 +12,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
+use super::layout::{self, Edge, Part};
 use crate::i18n;
 use crate::motion::{glass_in, hover_bg, row_bg, Leave};
 use crate::theme::{
@@ -451,7 +452,7 @@ impl Render for ParamsPanel {
             true => super::sheets::stage_h(),
             false => (size.height - px(super::titlebar::HEIGHT) - super::status::reach()) / px(1.),
         };
-        let (left, top, width) = place::place(window_w, stage_h, card, place::card_h());
+        let place::Place { left, top, w: width, most } = place::place(window_w, stage_h, card, place::card_h());
         let room = px((stage_h - top - FLOAT_GAP).max(0.));
         let t = cx.theme().clone();
         let t = &t;
@@ -494,7 +495,10 @@ impl Render for ParamsPanel {
         let region = super::regions::Region::Panel(super::regions::Panel::Parameters);
         let card = glass_in("params-in", card).into_any_element();
         let card = if self.open { super::regions::around(region, card, window, cx) } else { div().child(card) };
-        card.absolute()
+        let edges = (self.open && !compact::on())
+            .then(|| [true, false].map(|left| layout::edge(Part::Parameters, Edge::Centered(left), width, most, cx)));
+        card.children(edges.into_iter().flatten())
+            .absolute()
             .top(px(top))
             .left(px(left))
             .opacity(fade)

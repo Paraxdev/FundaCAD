@@ -8,7 +8,7 @@ use std::cell::Cell;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::params::place::{LEFT_CLEAR, RIGHT_CLEAR};
+use super::layout::{left_clear, right_clear};
 use super::value_popup::room;
 use crate::theme::{line_normal, Theme, FLOAT_GAP, MONO_FONT, R_PILL, S_0, S_2, S_3, S_4, S_5};
 use crate::ui::{chip, frost, text};
@@ -46,7 +46,7 @@ pub fn span(width: f32) -> (f32, f32) {
     if crate::ui::compact::on() {
         return super::sheets::span();
     }
-    let (mut left, mut right) = (LEFT_CLEAR, RIGHT_CLEAR);
+    let (mut left, mut right) = (left_clear(), right_clear());
     let mut short = MAX_W.min(width - 2. * FLOAT_GAP) - (width - left - right);
     if short > 0. {
         let give = short.min(right - FLOAT_GAP);
@@ -180,7 +180,8 @@ fn prompt(t: &Theme, line: String) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{span, FLOAT_GAP, LEFT_CLEAR, MAX_W, RIGHT_CLEAR};
+    use super::{span, FLOAT_GAP, MAX_W};
+    use crate::shell::params::place::{LEFT_CLEAR, RIGHT_CLEAR};
 
     #[test]
     fn a_wide_stage_keeps_the_line_between_the_rail_and_the_right_column() {

@@ -1,5 +1,10 @@
 use super::*;
 
+fn place(window_w: f32, stage_h: f32, card: f32, card_h: Option<f32>) -> (f32, f32, f32) {
+    let p = super::place(window_w, stage_h, card, card_h);
+    (p.left, p.top, p.w)
+}
+
 const H: f32 = 1000.;
 
 #[test]

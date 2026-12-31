@@ -20,6 +20,7 @@ mod items_params;
 #[cfg(test)]
 #[path = "items_params_tests.rs"]
 mod items_params_tests;
+pub(crate) mod layout;
 mod light_ui;
 pub mod mac_menu;
 mod mechanism_panel;
@@ -78,6 +79,7 @@ use crate::document::{self, Document, Target};
 use crate::theme::{self, ActiveTheme as _, FLOAT_GAP, S_1, UI_FONT};
 use crate::ui::frost_flush;
 use crate::viewport::Viewport;
+use layout::{Edge, Part};
 pub use params::OpenParameters;
 use regions::{Panel, Region};
 pub(crate) use transfer::logic::append_features;
@@ -174,6 +176,7 @@ impl Shell {
             if !window.is_window_active() {
                 this.step_released(None);
                 this.rail_cancel(cx);
+                layout::cancel();
             }
         })
         .detach();
@@ -194,6 +197,12 @@ impl Shell {
                 return;
             }
             if k.key != "escape" || k.modifiers.modified() {
+                return;
+            }
+            if layout::cancel() {
+                panel_keys::keep_key(cx);
+                cx.stop_propagation();
+                window.refresh();
                 return;
             }
             let stack = window.context_stack();
@@ -501,6 +510,7 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let compact = crate::ui::compact::begin(window, cx).on;
+        layout::begin(window, self.viewport.read(cx).sketching());
         crate::inspector::expr::know(self.viewport.read(cx).doc());
         let t = cx.theme().clone();
         let t = &t;
@@ -573,6 +583,7 @@ impl Render for Shell {
             .key_context(regions::context(Region::Tools))
             .child(regions::mark(Region::Tools, window, cx).inset(-px(S_1)));
         let has_cards = !up.is_empty();
+        let has_items = items.is_some();
         let mut dock = dock;
         let stage_cards: Vec<AnyElement> = if compact {
             let whole = |el: AnyElement| div().flex_1().min_h_0().w_full().child(el).into_any_element();
@@ -637,7 +648,11 @@ impl Render for Shell {
                             .size_full(),
                         )
                         .children(items)
-                        .children(cards),
+                        .children(cards)
+                        .children(has_items.then(|| {
+                            let (w, most) = (layout::width(Part::Items), layout::most(Part::Items));
+                            layout::edge(Part::Items, Edge::Right, w, most, cx)
+                        })),
                 )
                 .child(rail);
             let palette = self.sketch_palette(t, window, cx);
@@ -722,11 +737,13 @@ impl Render for Shell {
                 .children(match palette {
                     Some(p) => Some(p),
                     None => self.view_ctl.history_shown().then(|| {
-                        self.history_card(t, window, cx)
+                        let card = self
+                            .history_card(t, window, cx)
                             .key_context(regions::context(Region::History))
                             .child(regions::mark(Region::History, window, cx))
-                            .child(value_popup::room::measure_box("history", Side::Right))
-                            .into_any_element()
+                            .child(value_popup::room::measure_box("history", Side::Right));
+                        let (w, most) = (layout::width(Part::History), layout::most(Part::History));
+                        layout::wrap(card, layout::edge(Part::History, Edge::Left, w, most, cx)).into_any_element()
                     }),
                 });
             vec![left.into_any_element(), right.into_any_element()]
@@ -844,6 +861,7 @@ impl Render for Shell {
             .bg(if compact { t.panel } else { t.bg })
             .text_color(t.text)
             .child(regions::presses())
+            .child(layout::listen())
             .children(bar)
             .child(
                 div()

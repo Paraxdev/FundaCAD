@@ -313,7 +313,7 @@ impl Shell {
             );
         let mut card = chip(t)
             .id("light-card")
-            .w(px(crate::ui::compact::card_w(super::items::WIDTH)))
+            .w(px(crate::ui::compact::card_w(super::layout::width(super::layout::Part::Items))))
             .flex_none()
             .p(px(S_3))
             .flex()

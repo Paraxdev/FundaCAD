@@ -588,7 +588,7 @@ squircle.
 | `Switch` | 36 by 20, knob 14px |
 | `Checkbox` | 18 by 18 |
 | Fields, `Segmented` | `md` 32px, `sm` 24px |
-| Card widths | Items 264px, History 288px, sketch palette 240px, Render dock 300px |
+| Card widths | Items 264px, History 288px, sketch palette 240px, Render dock 300px, as long as nobody drags an edge |
 | Popovers | min width 220px, max height `calc(var(--win-h) - 16px)` |
 | Dialog | `min(720px, 0.92 * var(--win-w))` (`lg`, the default), `sm` 420px, `md` 560px, max height `0.88 * var(--win-h)`; Preferences `min(960px, 0.94 * var(--win-w))` |
 | Toast | max width 560px |
@@ -691,6 +691,17 @@ gets the compact shell on every system. The window's size alone decides, never t
 - Under 280 high, a phone sideways with its keyboard up, only the view, the field and those buttons are left.
 - Menus and popovers go through `compact::fit` and `compact::margin`, dialogs through `modal`, so they scroll instead of
   leaving the window.
+
+#### The arranged workspace
+
+`shell/layout` is the one model of what the person arranged, saved as `shell.layout` with the settings and never with a
+document. It holds only what differs from the default, and a field that does not read falls back alone.
+
+- Every panel asks `layout::width` for its width, and what floats between the panels asks `layout::left_clear` and
+  `layout::right_clear`. No card keeps a width of its own.
+- `layout::edge` is the grip on a panel's edge, in the gap beside the card: a resize cursor, an accent line on hover and
+  while held, Tab, the arrow keys, Shift for larger steps, Home, End, and Enter or a double click for the default.
+- A wide panel gives way in a narrower window, never under its default width, and has its width back in a wider one.
 
 #### Tool settings card
 

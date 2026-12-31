@@ -42,6 +42,7 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::layout::{self, Edge, Part};
 use super::view_controls::widgets;
 use super::Shell;
 use crate::i18n::{t as t_, Label};
@@ -884,7 +885,8 @@ impl Shell {
         if compact && self.sheet() != Some(super::sheets::Sheet::Render) {
             return None;
         }
-        RESERVED.set(if compact { 0. } else { DOCK_W + S_3 });
+        let width = layout::width(Part::Render);
+        RESERVED.set(if compact { 0. } else { width + S_3 });
         let now = tab_now(cx);
         let tabs = Tab::ALL.map(|tab| {
             let on = tab == now;
@@ -940,34 +942,35 @@ impl Shell {
             // The id keeps one tab's scroll from the next.
             _ => vec![faded(t.float_bg_solid, FADE_H, body).id(now.id()).mb(px(FOOT_GAP)).into_any_element()],
         };
-        Some(
-            solid_card(t)
-                .id("renderdock")
-                .debug_selector(|| "renderdock".into())
-                .w(px(crate::ui::compact::card_w(DOCK_W)))
-                .map(|d| match compact {
-                    true => d.flex_1().min_h_0(),
-                    false => d.flex_none().m(px(S_3)).ml_0(),
-                })
-                .bg(t.float_bg_solid)
-                .border_color(t.line)
-                .text_color(t.text)
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .gap(px(S_0))
-                        .px(px(S_3))
-                        .py(px(S_1_5))
-                        .border_b_1()
-                        .border_color(t.line)
-                        .children(tabs),
-                )
-                .children(body)
-                .key_context(super::regions::context(super::regions::Region::Render))
-                .child(super::regions::mark(super::regions::Region::Render, window, cx))
-                .into_any_element(),
-        )
+        let card = solid_card(t)
+            .id("renderdock")
+            .debug_selector(|| "renderdock".into())
+            .w(px(crate::ui::compact::card_w(width)))
+            .flex_1()
+            .min_h_0()
+            .bg(t.float_bg_solid)
+            .border_color(t.line)
+            .text_color(t.text)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .gap(px(S_0))
+                    .px(px(S_3))
+                    .py(px(S_1_5))
+                    .border_b_1()
+                    .border_color(t.line)
+                    .children(tabs),
+            )
+            .children(body)
+            .key_context(super::regions::context(super::regions::Region::Render))
+            .child(super::regions::mark(super::regions::Region::Render, window, cx));
+        if compact {
+            return Some(card.into_any_element());
+        }
+        let edge = layout::edge(Part::Render, Edge::Left, width, layout::most(Part::Render), cx);
+        let beside = div().relative().flex().flex_col().flex_none().m(px(S_3)).ml_0();
+        Some(beside.child(card).child(edge).into_any_element())
     }
 
     fn environment_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
