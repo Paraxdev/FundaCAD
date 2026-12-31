@@ -450,3 +450,34 @@ fn copies_of_a_point_get_their_marks_after_the_sketch_closes() {
     let d = patterned(json!({"type": "point", "id": "c", "x": 10, "y": 0}), ring_of_six("c"));
     assert_eq!(crate::sketch::areas::shown(&d, true, None)[0].marks.len(), 6);
 }
+
+#[test]
+fn a_pattern_goes_with_its_last_source_and_a_new_shape_inherits_nothing() {
+    let mut e = editor();
+    let row = |id: &str, sources: &[&str]| {
+        json!({"id": id, "type": "patternRect", "sources": sources, "countX": 3, "countY": 1, "spacingX": 10,
+            "spacingY": 10, "angle": 0})
+    };
+    e.patterns = vec![row("pattern1", &["c"]), row("pattern2", &["c", "r"])];
+    e.selected = vec!["c".into()];
+    assert!(e.delete_shapes().is_some());
+    assert_eq!(e.patterns.len(), 1, "{:?}", e.patterns);
+    assert_eq!(e.patterns[0]["sources"], json!(["r"]));
+    e.selected = vec!["r".into()];
+    assert!(e.delete_shapes().is_some());
+    assert!(e.patterns.is_empty());
+}
+
+#[test]
+fn an_older_pattern_of_a_missing_shape_does_not_take_a_new_one() {
+    let mut e = editor();
+    e.entities.clear();
+    e.patterns = vec![json!({"id": "pattern1", "type": "patternRect", "sources": ["circle1"], "countX": 3,
+        "countY": 1, "spacingX": 10, "spacingY": 10, "angle": 0})];
+    e.resolve(false);
+    e.tool = Tool::Circle;
+    e.click(DVec2::new(3., 4.), 10.);
+    e.click(DVec2::new(8., 4.), 10.);
+    assert_eq!(e.entities.len(), 1);
+    assert_eq!(e.derived(), Vec::<Value>::new());
+}
