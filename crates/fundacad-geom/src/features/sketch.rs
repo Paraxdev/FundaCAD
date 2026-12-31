@@ -9,7 +9,7 @@ use opencascade::primitives::Shape;
 
 use super::face_anchor::{face_anchor_plane, Placement};
 use super::thin::{Curve, Piece};
-use crate::builder::plane::{plane_of, PlaneRef};
+use crate::builder::plane::{plane_of, PlaneRecord, PlaneRef};
 use crate::builder::{py_g, Ctx, FResult, Fail, SketchEntry};
 use crate::kernel::{self, BoolKind, Frame, Kind};
 
@@ -936,6 +936,16 @@ pub fn handle(ctx: &mut Ctx, f: &SketchFeature) -> FResult {
     Ok(())
 }
 
+/// The sketch of a step that ran before this rebuild took over. The bodies have moved on since, so a face it
+/// follows is not looked up again, the plane it was found on then is the right one.
+pub fn restore(ctx: &mut Ctx, f: &SketchFeature) {
+    let found: Option<PlaneRecord> = ctx.sketch_planes.get(&f.id).and_then(|p| serde_json::from_value(p.clone()).ok());
+    let followed = found.map(|p| Placement { origin: p.origin, normal: p.normal, xdir: p.xdir });
+    if let Ok(entry) = build(ctx, f, followed) {
+        ctx.sketches.insert(f.id.clone(), entry);
+    }
+}
+
 /// `_require_sketch`.
 pub fn require<'a>(ctx: &'a Ctx, sid: &str, op: &str) -> FResult<&'a SketchEntry> {
     ctx.sketches.get(sid).ok_or_else(|| {
@@ -1232,8 +1242,7 @@ fn outline_frame(
             let a = p.get(k)?.as_array()?;
             Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
         };
-        let rec =
-            crate::builder::plane::PlaneRecord { origin: v3("origin")?, xdir: v3("xdir")?, normal: v3("normal")? };
+        let rec = PlaneRecord { origin: v3("origin")?, xdir: v3("xdir")?, normal: v3("normal")? };
         return plane_of(PlaneRef::Record(rec), &built.datum_planes).ok();
     }
     match datum {

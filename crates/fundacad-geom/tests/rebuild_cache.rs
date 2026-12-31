@@ -982,3 +982,55 @@ fn a_ram_resume_after_a_disk_resume_builds_what_a_cold_build_does() {
     );
     assert!(surface_of(&after_disk) == surface_of(&built(&second)));
 }
+
+/// Builds `first` into a store and reopens `then` from its checkpoint, as a new process would.
+fn reopened(name: &str, first: &Value, then: &Value) -> (Value, Rebuild) {
+    let root = scratch(name);
+    let mut cache = RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+    cache.budget_ms = 0.0;
+    cache.tip_after = Duration::ZERO;
+    warm(&mut cache, first);
+    let mut cache = RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+    let r = cache.rebuild(&typed(then), then, &NoWatch).unwrap();
+    assert_eq!(cache.stats.source, Source::Disk);
+    let m = cache.mesh(&r, TOL, &Map::new(), &mut |_, _| {});
+    (signature(&r, &m), r)
+}
+
+fn with(base: &Value, feature: Value) -> Value {
+    let mut out = base.clone();
+    out["features"].as_array_mut().unwrap().push(feature);
+    out
+}
+
+/// The top the sketch was drawn on rose by 5 mm after it, the sketch itself did not.
+#[test]
+fn a_sketch_read_back_after_a_disk_resume_stays_on_its_plane() {
+    let base = json!({"features": [
+        {"id": "b", "type": "box", "length": 20, "width": 20, "height": 20},
+        {"id": "s", "type": "sketch", "plane": {"origin": [0, 0, 10], "normal": [0, 0, 1], "xdir": [1, 0, 0]},
+         "face": {"kind": "face", "by": "nearest", "point": [5, 5, 10]},
+         "entities": [{"type": "circle", "radius": 2, "x": 3, "y": 0}]},
+        {"id": "pp", "type": "press-pull", "distance": 5,
+         "face": {"kind": "face", "by": "nearest", "point": [5, 5, 10]}},
+    ]});
+    let more = with(&base, json!({"id": "x", "type": "extrude", "sketch": "s", "distance": 20, "operation": "new"}));
+    let (got, r) = reopened("sketch-plane", &base, &more);
+    assert_eq!(r.sketch_planes["s"]["origin"][2], json!(10.0));
+    assert_eq!(got, cold(&more));
+}
+
+/// A sketch that is switched off is no more there after a disk resume than it is without one.
+#[test]
+fn a_sketch_that_is_off_stays_off_after_a_disk_resume() {
+    let base = json!({"features": [
+        {"id": "b", "type": "box", "length": 20, "width": 20, "height": 20},
+        {"id": "s", "type": "sketch", "plane": "XY", "activeWhen": 0,
+         "entities": [{"type": "circle", "radius": 2, "x": 3, "y": 0}]},
+        {"id": "mv", "type": "move", "bodies": ["body1"], "dx": 9},
+    ]});
+    let more = with(&base, json!({"id": "x", "type": "extrude", "sketch": "s", "distance": 20, "operation": "new"}));
+    let (got, r) = reopened("sketch-off", &base, &more);
+    assert_eq!((r.errors.len(), r.bodies.len()), (1, 1));
+    assert_eq!(got, cold(&more));
+}

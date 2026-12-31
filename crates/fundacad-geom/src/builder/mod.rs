@@ -1214,13 +1214,11 @@ pub fn rebuild_from(
             ctx.diagnostics = snap.diagnostics;
             errors = snap.errors;
             if snap.replay_sketches {
-                let kept = ctx.diagnostics.len();
                 for f in &features[..start] {
-                    if let Feature::Sketch(s) = f {
-                        let _ = features::sketch::handle(&mut ctx, s);
+                    if let (Feature::Sketch(s), Ok(false)) = (f, is_inactive(&ctx, f.active_when())) {
+                        features::sketch::restore(&mut ctx, s);
                     }
                 }
-                ctx.diagnostics.truncate(kept);
                 tap.sketches_rebuilt(&ctx.sketches);
             }
         } else {
