@@ -34,22 +34,19 @@ Copy, Rotate and Scale are in the command palette (Ctrl+K).
 
 ## Mirror
 
-1. Select what to mirror, then click Mirror on the rail. A panel opens with two lists, Objects and Mirror line, and your selection is already in Objects.
-2. Click the line to mirror across. It can be a line, a construction line, a projected edge, or the X or Y axis through the origin.
-3. Check the preview, then press Enter or click Mirror.
+1. Select what to mirror, then click Mirror on the rail. A panel opens with your selection under Objects.
+2. Click the line to mirror across: a line, a construction line, a projected edge, or the X or Y axis.
+3. Check the preview, then press Enter.
 
-With nothing selected, Mirror starts on Objects. Click shapes, or inside a closed shape to take its whole outline, then press Enter to move on to Mirror line.
-
-1. Shift or Ctrl click always adds to Objects.
-2. Click a list, or press Tab, to choose which one your clicks fill.
-3. Esc cancels and gives back the selection you had.
+With nothing selected, click the shapes first, or inside a closed shape to take its whole outline, and press Enter to move on to Mirror line. Tab goes back and forth between the two lists. Esc cancels and gives back the selection you had.
 
 ## Control point splines
 
-Right-click a spline and pick **Edit as Control Points** to shape it by control points instead of the points it passes through. The new curve stays within 0.2 % of the old one's size. An open spline keeps its ends and the constraints on them. A closed spline stays closed but loses the constraints on its points.
+A spline passes through the points you clicked. Control points pull it from the outside instead, which is easier for a long even curve.
 
-Select a control point spline to see its control polygon and every control point. Press a control point to pick it, it fills in. A spline that is not selected shows only the control points a constraint or dimension holds.
+1. Right-click a spline and pick **Edit as Control Points**. The curve hardly changes, by less than 0.2 % of its size.
+2. Select the spline to see its control points, and drag one to bend the curve.
+3. Double-click the curve to add a control point there. The curve keeps its shape.
+4. Click a control point and press **Delete** to remove it. The constraints on it go too.
 
-With a control point picked, press **Delete** or right-click and pick **Delete Control Point** to remove it. The constraints on that point go, the others stay on their points. A spline keeps at least one more control point than its degree, so a degree 3 spline stops at 4.
-
-Double-click a control point spline to add a control point there, the curve keeps its shape and the new point is picked. On a selected spline you can also double-click its control polygon. The control points next to the new one move, and the constraints on them go.
+A spline needs at least one more control point than its degree, so one of degree 3 stops at 4. A closed spline loses the constraints on its points when you change it to control points.
