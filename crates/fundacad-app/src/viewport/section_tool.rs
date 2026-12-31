@@ -23,8 +23,8 @@ use crate::sketch::Plane;
 pub struct Cutting {
     aim: bool,
     edit: Option<Edit>,
-    /// The ghost level the next cut starts with.
-    ghost: Option<u8>,
+    /// The cut before, which the next one is drawn like.
+    last: Option<Section>,
 }
 
 struct Edit {
@@ -111,8 +111,8 @@ impl Viewport {
             // Saved with the document, so Files looks again at whether it differs from the file.
             self.win.changes += 1;
         }
-        if let Some(s) = section {
-            self.inspect.cutting.ghost = Some(s.ghost);
+        if section.is_some() {
+            self.inspect.cutting.last = section;
         } else {
             self.inspect.cutting.edit = None;
         }
@@ -124,6 +124,7 @@ impl Viewport {
         self.end_plane_pick();
         self.end_pick_run();
         self.inspect.cutting.edit = None;
+        self.inspect.draft_aim = false;
         self.inspect.cutting.aim = true;
         cx.notify();
     }
@@ -154,8 +155,8 @@ impl Viewport {
 
     fn arm_section(&mut self, s: Section, cx: &mut Context<Self>) {
         self.end_section_aim();
-        let ghost = self.inspect.cutting.ghost.unwrap_or(s.ghost);
-        self.set_section(Some(Section { ghost, ..s }), cx);
+        let s = self.inspect.cutting.last.map_or(s, |last| s.looking_like(&last));
+        self.set_section(Some(s), cx);
         self.edit_section(cx);
     }
 
@@ -179,6 +180,27 @@ impl Viewport {
 
     pub fn flip_section(&mut self, cx: &mut Context<Self>) {
         self.set_section(self.inspect.section.map(Section::flipped), cx);
+    }
+
+    /// Hides all but the cut faces, or shows the rest again.
+    pub fn toggle_caps_only(&mut self, cx: &mut Context<Self>) {
+        self.set_section(self.inspect.section.map(|s| Section { caps_only: !s.caps_only, ..s }), cx);
+    }
+
+    pub fn toggle_cut_outlines(&mut self, cx: &mut Context<Self>) {
+        self.set_section(self.inspect.section.map(|s| Section { outlines: !s.outlines, ..s }), cx);
+    }
+
+    /// Turns the view square onto the cut, seen from the side taken away.
+    pub fn look_at_section(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.inspect.section else { return };
+        let toward = -s.kept();
+        if toward.z.abs() > 0.999 {
+            let view = if toward.z > 0.0 { super::views::View::Top } else { super::views::View::Bottom };
+            let (yaw, pitch) = view.angles();
+            return self.turn_to(yaw, pitch, cx);
+        }
+        self.look_along(toward, cx);
     }
 
     fn section_busy(&self) -> bool {
@@ -396,6 +418,18 @@ impl Viewport {
             }
             "g" if single && !begun => {
                 self.set_section(self.inspect.section.map(Section::next_ghost), cx);
+                return true;
+            }
+            "c" if single && !begun => {
+                self.toggle_caps_only(cx);
+                return true;
+            }
+            "o" if single && !begun => {
+                self.toggle_cut_outlines(cx);
+                return true;
+            }
+            "v" if single && !begun => {
+                self.look_at_section(cx);
                 return true;
             }
             _ => {

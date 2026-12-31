@@ -25,12 +25,24 @@ pub struct Section {
     pub flip: bool,
     /// An index into `GHOST_ALPHA`.
     pub ghost: u8,
+    /// Shows the cut faces alone, nothing behind them.
+    pub caps_only: bool,
+    /// Lines around each body's cut face.
+    pub outlines: bool,
 }
 
 impl Section {
     /// A cut across `axis` (0 X, 1 Y, 2 Z) through `centre`.
     pub fn along(axis: usize, centre: Vec3) -> Self {
-        Self { at: centre, normal: Vec3::AXES[axis.min(2)], slide: 0.0, flip: true, ghost: GHOST_DEFAULT }
+        Self {
+            at: centre,
+            normal: Vec3::AXES[axis.min(2)],
+            slide: 0.0,
+            flip: true,
+            ghost: GHOST_DEFAULT,
+            caps_only: false,
+            outlines: false,
+        }
     }
 
     /// A cut along the plane through `point`, armed at its point nearest `centre`, since a plane's own origin can lie
@@ -63,17 +75,29 @@ impl Section {
         Self { flip: !self.flip, ..self }
     }
 
-    /// The next ghost level, hidden after the strongest.
+    /// `self` drawn as `other` is.
+    pub fn looking_like(self, other: &Self) -> Self {
+        Self { ghost: other.ghost, caps_only: other.caps_only, outlines: other.outlines, ..self }
+    }
+
+    /// The next ghost level, hidden after the strongest. The first press brings back what the cut faces stand before.
     pub fn next_ghost(self) -> Self {
+        if self.caps_only {
+            return Self { caps_only: false, ..self };
+        }
         Self { ghost: (self.ghost + 1) % GHOST_ALPHA.len() as u8, ..self }
     }
 
     pub fn ghost_alpha(&self) -> f32 {
+        if self.caps_only {
+            return 0.0;
+        }
         GHOST_ALPHA[usize::from(self.ghost).min(3)]
     }
 
     pub fn ghost_label(&self) -> String {
-        crate::i18n::t(GHOST_KEYS[usize::from(self.ghost).min(3)])
+        let level = if self.caps_only { 0 } else { usize::from(self.ghost).min(3) };
+        crate::i18n::t(GHOST_KEYS[level])
     }
 
     /// The plane as the shader takes it: the points p with n.p <= w are kept.
@@ -87,11 +111,18 @@ impl Section {
         let [x, y, z, w] = self.plane();
         Vec3::new(x, y, z).dot(p) <= w + 1e-4
     }
+
+    /// Whether the model's surface at `p` is drawn.
+    pub fn shows(&self, p: Vec3) -> bool {
+        !self.caps_only && self.keeps(p)
+    }
 }
 
 /// The key FundaCAD 1 saved its cut under: a plane through `origin` slid `offset` along the unit `normal`, keeping the
 /// `side` (+1 or -1) of the normal.
 pub const KEY: &str = "sectionView";
+const CAPS_ONLY: &str = "capsOnly";
+const OUTLINES: &str = "outlines";
 
 /// The cut a document was saved with. A bad one reads as none.
 pub fn read(doc: &Map<String, Value>) -> Option<Section> {
@@ -110,7 +141,9 @@ pub fn read(doc: &Map<String, Value>) -> Option<Section> {
     let flip = raw.get("side").and_then(Value::as_i64) != Some(-1);
     let named = raw.get("ghost").and_then(Value::as_str).and_then(|g| GHOST_NAMES.iter().position(|n| *n == g));
     let ghost = named.map_or(GHOST_DEFAULT, |i| i as u8);
-    Some(Section { at: vec("origin")?, normal, slide, flip, ghost })
+    let on = |k: &str| raw.get(k).and_then(Value::as_bool) == Some(true);
+    let (caps_only, outlines) = (on(CAPS_ONLY), on(OUTLINES));
+    Some(Section { at: vec("origin")?, normal, slide, flip, ghost, caps_only, outlines })
 }
 
 /// Saves `section` on `doc`, keeping the fields of a saved cut this build does not read, or drops it when None.
@@ -125,6 +158,12 @@ pub fn write(doc: &mut Map<String, Value>, section: Option<&Section>) {
     raw.insert("offset".into(), json!(s.slide));
     raw.insert("side".into(), json!(if s.flip { 1 } else { -1 }));
     raw.insert("ghost".into(), json!(GHOST_NAMES[usize::from(s.ghost).min(3)]));
+    for (key, on) in [(CAPS_ONLY, s.caps_only), (OUTLINES, s.outlines)] {
+        raw.remove(key);
+        if on {
+            raw.insert(key.into(), json!(true));
+        }
+    }
     doc.insert(KEY.into(), Value::Object(raw));
 }
 

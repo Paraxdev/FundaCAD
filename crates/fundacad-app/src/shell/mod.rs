@@ -283,6 +283,7 @@ impl Shell {
         })
         .detach();
         view_controls::install(&viewport, cx);
+        view_controls::install_options(cx.weak_entity(), cx);
         regions::install(cx.weak_entity(), cx);
         step::install(&cx.weak_entity(), cx);
         describe::install(&viewport, cx.weak_entity(), cx);
@@ -419,6 +420,7 @@ impl Shell {
         self.ensure_inspector_fields(window, cx);
         self.ensure_ref_fields(window, cx);
         self.ensure_light_fields(window, cx);
+        self.ensure_screenshot_fields(window, cx);
         let Some(open) = self.open_step() else { return };
         let wanted: Vec<(String, String)> = self.doc.features[open]
             .params
@@ -466,6 +468,7 @@ impl Shell {
             || self.light_commit(key, window, cx)
             || self.param_commit(key, window, cx)
             || self.dim_commit(key, cx)
+            || self.screenshot_commit(key, cx)
         {
             return;
         }

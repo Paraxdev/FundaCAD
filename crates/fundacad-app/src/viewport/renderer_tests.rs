@@ -187,6 +187,7 @@ fn the_body_uniforms_match_the_shader_field_for_field() {
         ("place", offset_of!(BodyUniforms, place)),
         ("graph", offset_of!(BodyUniforms, graph)),
         ("wear", offset_of!(BodyUniforms, wear)),
+        ("draft", offset_of!(BodyUniforms, draft)),
     ];
     let wgsl: Vec<_> = members.iter().map(|m| (m.name.clone().unwrap_or_default(), m.offset as usize)).collect();
     assert_eq!(wgsl, rust.map(|(n, o)| (n.to_string(), o)).to_vec());
@@ -209,11 +210,13 @@ fn the_overlay_reads_unseen_bodies_from_the_flags() {
 
 #[test]
 fn the_shadow_bake_key_follows_each_face_and_every_body() {
-    let solid = [(0, 0, 30, false), (0, 30, 6, false)];
+    let at = [0; 3];
+    let solid = [(0, 0, 30, false, at), (0, 30, 6, false, at)];
     assert_eq!(caster_key(solid), caster_key(solid));
-    assert_ne!(caster_key(solid), caster_key([(0, 0, 30, false), (0, 30, 6, true)]));
-    assert_ne!(caster_key([(64, 0, 6, false)]), caster_key([(65, 0, 6, false)]));
-    assert_ne!(caster_key([(70, 0, 6, false)]), caster_key([(70, 0, 6, false), (71, 0, 6, false)]));
+    assert_ne!(caster_key(solid), caster_key([(0, 0, 30, false, at), (0, 30, 6, true, at)]));
+    assert_ne!(caster_key([(64, 0, 6, false, at)]), caster_key([(65, 0, 6, false, at)]));
+    assert_ne!(caster_key([(70, 0, 6, false, at)]), caster_key([(70, 0, 6, false, at), (71, 0, 6, false, at)]));
+    assert_ne!(caster_key([(70, 0, 6, false, at)]), caster_key([(70, 0, 6, false, [0, 0, 1])]), "shown apart");
 }
 
 #[test]

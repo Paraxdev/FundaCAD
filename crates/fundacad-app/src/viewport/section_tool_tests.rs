@@ -38,11 +38,15 @@ pub(crate) fn mounted(app: &mut TestAppContext) -> (Entity<Viewport>, &mut Visua
     (v, cx)
 }
 
-fn on<R>(v: &Entity<Viewport>, cx: &mut VisualTestContext, f: impl FnOnce(&mut Viewport) -> R) -> R {
+pub(in crate::viewport) fn on<R>(
+    v: &Entity<Viewport>,
+    cx: &mut VisualTestContext,
+    f: impl FnOnce(&mut Viewport) -> R,
+) -> R {
     cx.update(|_, cx| v.update(cx, |v, _| f(v)))
 }
 
-fn act<R>(
+pub(in crate::viewport) fn act<R>(
     v: &Entity<Viewport>,
     cx: &mut VisualTestContext,
     f: impl FnOnce(&mut Viewport, &mut gpui::Context<Viewport>) -> R,
@@ -56,7 +60,7 @@ fn hover(cx: &mut VisualTestContext, at: Point<Pixels>) {
     cx.simulate_mouse_move(at, None, Modifiers::none());
 }
 
-fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
+pub(in crate::viewport) fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
     hover(cx, at);
     cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
@@ -64,7 +68,11 @@ fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
 }
 
 /// A place on the box's face across `axis` turned to the eye that `take` agrees with, and the face's outward normal.
-fn spot(v: &Viewport, axis: usize, take: impl Fn(&Viewport, Point<Pixels>) -> bool) -> (Point<Pixels>, Vec3) {
+pub(in crate::viewport) fn spot(
+    v: &Viewport,
+    axis: usize,
+    take: impl Fn(&Viewport, Point<Pixels>) -> bool,
+) -> (Point<Pixels>, Vec3) {
     let seen = |out: Vec3| {
         let middle = place(out * HALF);
         v.ray_at(v.to_screen(middle).unwrap()).1.dot(turn() * out) < 0.0
@@ -82,7 +90,7 @@ fn spot(v: &Viewport, axis: usize, take: impl Fn(&Viewport, Point<Pixels>) -> bo
     panic!("no such place on the face");
 }
 
-fn is_face(v: &Viewport, at: Point<Pixels>) -> bool {
+pub(in crate::viewport) fn is_face(v: &Viewport, at: Point<Pixels>) -> bool {
     matches!(v.sketch_target(at), Some(Target::Face(..)))
 }
 
@@ -239,6 +247,67 @@ fn f_flips_and_g_steps_the_ghost_unless_single_keys_are_off(app: &mut TestAppCon
     let prompt = "Drag the handle or type an offset · Enter or Esc keeps the cut";
     assert_eq!(on(&v, cx, |v| v.prompt()).as_deref(), Some(prompt));
     cx.update(|_, cx| crate::commands::set_single_keys(cx, true));
+}
+
+#[gpui::test]
+fn the_cut_faces_alone_leave_nothing_to_pick_and_the_choices_outlast_the_tool(app: &mut TestAppContext) {
+    let (v, cx) = mounted(app);
+    act(&v, cx, |v, cx| v.section_across(2, cx));
+    let first = section(&v, cx);
+    let at = on(&v, cx, |v| v.to_screen(MID).unwrap());
+    let seen = |v: &Viewport| {
+        let (o, d) = v.ray_at(at);
+        v.pick_ray(o, d).is_some()
+    };
+    assert!(on(&v, cx, |v| seen(v)));
+    assert_eq!(keys(&v, cx, "c o enter"), [true; 3]);
+    let looks = Section { caps_only: true, outlines: true, ..first };
+    assert_eq!(section(&v, cx), looks);
+    assert_eq!(on(&v, cx, |v| (seen(v), v.section_editing())), (false, false));
+    let over = on(&v, cx, |v| v.overlay(0).for_render(false, false));
+    assert_eq!((over.caps_only, over.cut_outlines, over.ghost), (true, true, 0.0), "a saved picture shows them too");
+    let saved = on(&v, cx, |v| {
+        v.inspect.section.map(|s| crate::inspect::section::for_save(&Default::default(), Some(&s)).into_owned())
+    });
+    assert_eq!(crate::inspect::section::read(&saved.unwrap()), Some(looks));
+
+    act(&v, cx, |v, cx| v.edit_section(cx));
+    assert_eq!(keys(&v, cx, "g"), [true]);
+    assert_eq!(
+        section(&v, cx),
+        Section { outlines: true, ..first },
+        "the first step of the ghost brings the rest back"
+    );
+    act(&v, cx, |v, cx| v.stop_section(cx));
+    act(&v, cx, |v, cx| v.section_across(0, cx));
+    assert!(section(&v, cx).outlines, "the next cut is drawn the same way");
+}
+
+#[gpui::test]
+fn v_turns_the_view_square_onto_the_cut_and_the_tool_goes_on(app: &mut TestAppContext) {
+    let (v, cx) = mounted(app);
+    let look = |v: &Entity<Viewport>, cx: &mut VisualTestContext| {
+        assert_eq!(keys(v, cx, "v"), [true]);
+        on(v, cx, |v| {
+            let c = v.heading_camera();
+            let eye = (c.eye() - c.target).normalize();
+            (eye.dot(v.inspect.section.unwrap().kept()), v.section_editing())
+        })
+    };
+    for axis in 0..3 {
+        act(&v, cx, |v, cx| v.section_across(axis, cx));
+        for _ in 0..2 {
+            let (facing, editing) = look(&v, cx);
+            assert!(facing < -0.9999 && editing, "axis {axis}: {facing}");
+            assert_eq!(keys(&v, cx, "f"), [true]);
+        }
+    }
+    let n = Vec3::new(0.36, -0.48, 0.8);
+    act(&v, cx, |v, cx| {
+        let s = Section::on_plane(MID, n, MID).unwrap();
+        v.arm_section(s, cx)
+    });
+    assert!(look(&v, cx).0 < -0.9999);
 }
 
 #[gpui::test]

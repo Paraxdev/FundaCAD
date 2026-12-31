@@ -195,6 +195,7 @@ pub const MODEL: &[Group] = &[
         items: &[
             one("measure", "tool.measure", "measure"),
             one("section", "tool.section", "section"),
+            one("explode", "tool.explode", "explode"),
             one("properties", "tool.properties", "properties"),
             one("interference", "tool.interference", "interference"),
             Item::Gap,
@@ -205,6 +206,7 @@ pub const MODEL: &[Group] = &[
                 children: &[
                     tool("stress", "tool.stress", "stress"),
                     tool("draft-analysis", "tool.overhang", "draftAnalysis"),
+                    tool("draft-check", "tool.draftCheck", "draft"),
                     tool("printability", "inspect.printability", "check"),
                     tool("bed-fit", "inspect.bedFit", "printing/print"),
                 ],

@@ -1,5 +1,5 @@
-//! Properties' and Overhang's sums, kept until the bodies or the settings they read change, since a card asks on
-//! every frame and each sum walks every triangle.
+//! Properties', Overhang's and Draft analysis' sums, kept until the bodies or the settings they read change, since a
+//! card asks on every frame and each sum walks every triangle.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::Vec3;
 
 use crate::inspect::props::{self, Props};
-use crate::inspect::{isolate, overhang};
+use crate::inspect::{draft, isolate, overhang};
 use crate::viewport::scene::Body;
 use crate::viewport::Viewport;
 
@@ -35,6 +35,8 @@ type Ptrs = Vec<usize>;
 pub struct Memo {
     properties: RefCell<Option<(Ptrs, Vec<String>, Properties)>>,
     overhang: RefCell<Option<((Ptrs, usize, u32), [f64; 3])>>,
+    lows: RefCell<Option<((Ptrs, Vec3), Arc<Vec<f32>>)>>,
+    draft: RefCell<Option<((Ptrs, draft::Check), [f64; 3])>>,
 }
 
 fn ptrs<'a>(bodies: impl IntoIterator<Item = &'a Arc<Body>>) -> Ptrs {
@@ -73,7 +75,7 @@ impl Viewport {
     /// Overhang's areas of the drawn bodies under the current shading.
     pub fn overhang_areas(&self) -> [f64; 3] {
         let shade = self.inspect.shade;
-        let key = (ptrs(self.scene.bodies.iter().map(|b| &b.source)), shade.up, shade.threshold.to_bits());
+        let key = (self.drawn_ptrs(), shade.up, shade.threshold.to_bits());
         let mut memo = self.inspect.memo.overhang.borrow_mut();
         if let Some((k, areas)) = memo.as_ref() {
             if *k == key {
@@ -82,6 +84,40 @@ impl Viewport {
         }
         let areas =
             overhang::areas(&self.scene.bodies, overhang::direction(overhang::DIRECTIONS[shade.up]), shade.threshold);
+        *memo = Some((key, areas));
+        areas
+    }
+
+    fn drawn_ptrs(&self) -> Ptrs {
+        ptrs(self.scene.bodies.iter().map(|b| &b.source))
+    }
+
+    /// The lowest point of each drawn body along the draft pull, by scene index, empty while its card is closed.
+    pub(in crate::viewport) fn draft_lows(&self) -> Arc<Vec<f32>> {
+        if self.inspect.card != Some(super::Card::Draft) {
+            return Arc::default();
+        }
+        let key = (self.drawn_ptrs(), self.inspect.draft.pull.direction());
+        let mut memo = self.inspect.memo.lows.borrow_mut();
+        if let Some((_, lows)) = memo.as_ref().filter(|(k, _)| *k == key) {
+            return lows.clone();
+        }
+        let lows = Arc::new(self.scene.bodies.iter().map(|b| draft::low(b, key.1)).collect::<Vec<_>>());
+        *memo = Some((key, lows.clone()));
+        lows
+    }
+
+    /// The area of each `Draft::ALL` over the drawn bodies.
+    pub fn draft_areas(&self) -> [f64; 3] {
+        let check = self.inspect.draft;
+        let key = (self.drawn_ptrs(), check);
+        let lows = self.draft_lows();
+        let mut memo = self.inspect.memo.draft.borrow_mut();
+        if let Some((_, areas)) = memo.as_ref().filter(|(k, _)| *k == key) {
+            return *areas;
+        }
+        let bodies = self.scene.bodies.iter().zip(lows.iter().copied());
+        let areas = draft::areas(bodies, check.pull.direction(), check.least);
         *memo = Some((key, areas));
         areas
     }

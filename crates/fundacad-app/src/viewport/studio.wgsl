@@ -701,7 +701,7 @@ struct Surface {
 fn surface_at(world: vec3<f32>, raw: vec3<f32>, v: vec3<f32>, foot: vec3<f32>) -> Surface {
   let inside = dot(raw, v) < 0.0;
   let n = select(raw, -raw, inside);
-  let gray = tone(raw) / vec3<f32>(0.62, 0.66, 0.72) * vec3<f32>(0.3239, 0.3864, 0.4564);
+  let gray = tone(raw, world) / vec3<f32>(0.62, 0.66, 0.72) * vec3<f32>(0.3239, 0.3864, 0.4564);
   var s = Surface(gray, 0.1, 0.55, 0.0, 1.0, n);
   show_own();
   if (worn()) {

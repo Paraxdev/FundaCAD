@@ -86,9 +86,11 @@ impl Shown {
         self.of(i, body).map_or(body, |r| &r.body)
     }
 
-    /// The box around the scene as drawn.
-    pub fn aabb(&self, scene: &Scene) -> Option<(Vec3, Vec3)> {
-        let boxes = scene.bodies.iter().enumerate().filter_map(|(i, b)| self.drawn(i, b).extent());
+    /// The box around the scene as drawn, body `i` standing `apart[i]` from its place.
+    pub fn aabb(&self, scene: &Scene, apart: &[Vec3]) -> Option<(Vec3, Vec3)> {
+        let at = |i: usize| apart.get(i).copied().unwrap_or_default();
+        let bodies = scene.bodies.iter().enumerate();
+        let boxes = bodies.filter_map(|(i, b)| self.drawn(i, b).extent().map(|(lo, hi)| (lo + at(i), hi + at(i))));
         boxes.reduce(|(l, h), (a, b)| (l.min(a), h.max(b)))
     }
 }

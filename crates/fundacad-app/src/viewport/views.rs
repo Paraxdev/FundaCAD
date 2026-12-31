@@ -83,7 +83,7 @@ impl Viewport {
     /// `cam` framing everything shown, keeping the direction it looks from.
     pub(super) fn framed(&self, cam: Camera) -> Camera {
         // The body under the stress colours is out of the scene, its overlay stands in for it.
-        let b = match (self.scene.aabb(), self.stress_aabb()) {
+        let b = match (self.shown_box(), self.stress_aabb()) {
             (Some(a), Some(s)) => Some((a.0.min(s.0), a.1.max(s.1))),
             (a, s) => a.or(s),
         };
@@ -134,13 +134,13 @@ impl Viewport {
         if !self.win.motion.moving() && self.unsettled {
             let seated = self.centre_depth().is_some_and(|depth| to.reseat(depth));
             if !seated {
-                if let Some((centre, radius)) = self.scene.bounds() {
+                if let Some((centre, radius)) = self.shown_ball() {
                     to.contain(centre, radius);
                 }
             }
         }
         (to.yaw, to.pitch) = (yaw, pitch);
-        if let Some((min, max)) = self.scene.aabb() {
+        if let Some((min, max)) = self.shown_box() {
             if to.box_off_screen(min, max, self.aspect()) {
                 to = self.framing(to, (min, max));
             }

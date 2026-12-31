@@ -34,6 +34,7 @@ mod combs;
 mod context;
 mod cover;
 mod crease;
+mod cut_lines;
 mod datums;
 mod demo;
 pub mod device;
@@ -55,6 +56,7 @@ mod edge_sharp;
 mod edges;
 pub mod env_library;
 mod environment;
+pub mod explode;
 mod face_follow;
 mod face_runs;
 mod face_sets;
@@ -1178,6 +1180,9 @@ impl Viewport {
         if let Some(section) = self.section_prompt() {
             return Some(section);
         }
+        if self.draft_aiming() {
+            return Some(i18n::t("tool.place.flatFace"));
+        }
         let mut parts = Vec::new();
         match (&self.push, &self.hover) {
             (Some(p), _) => parts.push(push_drag::readout(p, self.doc())),
@@ -1219,7 +1224,7 @@ impl Viewport {
         self.scene.set(bodies);
         self.scene.warm_trees();
         self.win.scene_revision += 1;
-        clip::set_content(&self.scene, self.stress_aabb());
+        self.fit_planes();
         self.win.motion.new_content();
         if let Some((_, radius)) = self.scene.bounds() {
             self.radius = radius.max(1e-3);
@@ -1494,12 +1499,16 @@ impl Viewport {
             hover,
             stretch,
             moved: self.moved_bodies(),
+            apart: self.apart(),
             mask_revision: self.win.mask_revision,
             selection_revision: self.picking.revision.wrapping_mul(2) | u64::from(!highlight),
             selection_fade: ease(self.select_fade.t),
             clip: self.clip_plane(),
             ghost: self.inspect.section.map_or(0.0, |s| s.ghost_alpha()),
+            caps_only: self.inspect.section.is_some_and(|s| s.caps_only),
+            cut_outlines: self.inspect.section.is_some_and(|s| s.outlines),
             shade: self.shade_uniform(),
+            draft_lows: self.draft_lows(),
             datums,
             datum_planes,
             datums_on_top,
@@ -1594,8 +1603,11 @@ impl Viewport {
         let whole_body = (hit.body, renderer::WHOLE, false);
         // The face, unless the click would take the edge in reach instead.
         let bare = self.picking.hover_edge.is_none().then_some(face);
-        if self.section_aiming() || self.sketch_ui.picking {
+        if self.section_aiming() || self.draft_aiming() || self.sketch_ui.picking {
             return Some(face);
+        }
+        if self.exploded().is_some() {
+            return Some(whole_body);
         }
         if self.inspect_takes_click() {
             return bare;
@@ -1625,6 +1637,7 @@ impl Viewport {
     fn tick(&mut self, reduce: bool) -> bool {
         let now = std::time::Instant::now();
         self.isolate_watch(reduce);
+        self.explode_watch(reduce);
         // The look casts through the viewport while the motion moves the camera, so both are lent out for the step.
         let (mut motion, mut cam) = (std::mem::take(&mut self.win.motion), self.win.camera.clone());
         let depth_under = |c: &Camera, at: Vec2| self.nav_ctx_at(c, |x| x.depth_under(at));
@@ -1637,7 +1650,7 @@ impl Viewport {
         let mut moving = motion.step_looking(&mut cam, now, reduce, Some(&look));
         (self.win.motion, self.win.camera) = (motion, cam);
         if self.nav.is_none() && self.win.motion.rest_due() {
-            let (depth, ball) = (self.centre_depth(), self.scene.bounds());
+            let (depth, ball) = (self.centre_depth(), self.shown_ball());
             self.unsettled = false;
             moving |= self.win.motion.settle(&mut self.win.camera, depth, ball);
         }
@@ -1686,6 +1699,7 @@ impl Viewport {
             scale,
             reliefs: self.reliefs(&materials, &faces),
             nears: self.nears(),
+            apart: self.apart(),
             materials,
             faces,
             flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
@@ -1846,9 +1860,9 @@ impl Viewport {
         cx.notify();
     }
 
-    /// An empty Err while face drags are off in Preferences, so the face only selects and nothing is said.
+    /// An empty Err while face drags are off in Preferences or the parts are shown apart, so nothing is said.
     fn grip_at(&self, hit: &Hit) -> Result<Grip, String> {
-        if !crate::prefs::direct_edit::face_drag() {
+        if !crate::prefs::direct_edit::face_drag() || self.exploded().is_some() {
             return Err(String::new());
         }
         let Some(s) = &self.session else { return Err(i18n::t("viewport.pushNeedsDocument")) };

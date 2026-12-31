@@ -18,17 +18,18 @@ struct Hair {
     k: f32,
 }
 
-/// The comb's line segments for these edges, the sharpest hair 12% of `diagonal`.
-pub fn comb_lines<'a>(edges: impl IntoIterator<Item = &'a Edges>, diagonal: f32) -> Vec<[Vec3; 2]> {
+/// The comb's line segments for these edges, each drawn off its place by its offset, the sharpest hair 12% of
+/// `diagonal`.
+pub fn comb_lines<'a>(edges: impl IntoIterator<Item = (&'a Edges, Vec3)>, diagonal: f32) -> Vec<[Vec3; 2]> {
     let mut by_edge: Vec<Vec<Hair>> = Vec::new();
     let mut max_k = 0f32;
-    for e in edges {
+    for (e, off) in edges {
         let mut start = 0usize;
         for &count in &e.counts {
             let n = count as usize;
             let at = |i: usize| {
                 let j = (start + i) * 3;
-                Vec3::new(e.points[j], e.points[j + 1], e.points[j + 2])
+                Vec3::new(e.points[j], e.points[j + 1], e.points[j + 2]) + off
             };
             if (start + n) * 3 > e.points.len() {
                 break;
@@ -80,6 +81,8 @@ impl super::Viewport {
             return Vec::new();
         }
         let diagonal = self.scene.aabb().map_or(1., |(lo, hi)| (hi - lo).length());
-        comb_lines(self.scene.bodies.iter().map(|b| &b.source.edges), diagonal)
+        let apart = self.apart();
+        let off = |i: usize| apart.get(i).copied().unwrap_or_default();
+        comb_lines(self.scene.bodies.iter().enumerate().map(|(i, b)| (&b.source.edges, off(i))), diagonal)
     }
 }

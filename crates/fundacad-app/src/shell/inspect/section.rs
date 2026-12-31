@@ -11,6 +11,7 @@ use gpui::*;
 use super::super::tool_card::{settle_ambient, typed_elsewhere};
 use super::{action, toast};
 use crate::i18n;
+use crate::inspect::section::Section;
 use crate::overlay::{self, Choice};
 use crate::shell::Shell;
 use crate::theme::{Theme, S_1};
@@ -72,12 +73,17 @@ pub(super) fn install_keys(viewport: &Entity<Viewport>, cx: &mut App) {
 }
 
 impl Shell {
-    /// Edit, Flip and Off of a cut that is on.
-    pub(super) fn section_buttons(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+    /// What can be done to the cut that is on.
+    pub(super) fn section_buttons(&self, cut: &Section, t: &Theme, cx: &mut Context<Self>) -> Div {
         let v = self.viewport.read(cx);
         let editing = v.section_editing();
         let blocked = !editing && v.section_blocked();
         let tip = |key: &str| crate::ui::tooltip::text(i18n::t(key));
+        let keys = editing && !crate::ui::fingers() && crate::commands::single_keys(cx);
+        let keyed = |key: &str, letter: char| {
+            let words = i18n::t(key);
+            crate::ui::tooltip::text(if keys { format!("{words} ({letter})") } else { words })
+        };
         let edit_tip = match (editing, blocked) {
             (true, _) => "shell.section.keepTip",
             (_, true) => "shell.section.blockedTip",
@@ -102,13 +108,31 @@ impl Shell {
             )
             .child(
                 action(t, "section:flip", "mirror", i18n::t("shell.section.flip"), false)
-                    .tooltip(tip("shell.section.flipTip"))
+                    .tooltip(keyed("shell.section.flipTip", 'F'))
                     .on_click(cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.flip_section(cx)))),
             )
             .child(
-                action(t, "section:off", "close", i18n::t("shell.section.off"), false)
-                    .tooltip(tip("shell.section.offTip"))
-                    .on_click(cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.stop_section(cx)))),
+                action(t, "section:look", "view-front", i18n::t("shell.section.look"), false)
+                    .tooltip(keyed("shell.section.lookTip", 'V'))
+                    .on_click(cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.look_at_section(cx)))),
             )
+            .child(
+                action(t, "section:caps", "face", i18n::t("shell.section.capsOnly"), cut.caps_only)
+                    .tooltip(keyed("shell.section.capsOnlyTip", 'C'))
+                    .on_click(cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.toggle_caps_only(cx)))),
+            )
+            .child(
+                action(t, "section:outlines", "edge", i18n::t("shell.section.outlines"), cut.outlines)
+                    .tooltip(keyed("shell.section.outlinesTip", 'O'))
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.toggle_cut_outlines(cx))),
+                    ),
+            )
+    }
+
+    pub(super) fn section_off(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        action(t, "section:off", "close", i18n::t("shell.section.off"), false)
+            .tooltip(crate::ui::tooltip::text(i18n::t("shell.section.offTip")))
+            .on_click(cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.stop_section(cx))))
     }
 }

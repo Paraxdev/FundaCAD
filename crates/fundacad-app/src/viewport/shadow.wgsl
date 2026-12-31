@@ -15,8 +15,9 @@ struct Out {
 }
 
 @vertex
-fn vs_bake(@location(0) position: vec3<f32>) -> Out {
-  return Out(bake.view_proj * vec4<f32>(position, 1.0), position.z);
+fn vs_bake(@location(0) position: vec3<f32>, @location(1) at: vec3<f32>) -> Out {
+  let p = position + at;
+  return Out(bake.view_proj * vec4<f32>(p, 1.0), p.z);
 }
 
 // Drawn with a max blend over a clear of zero: r the contact darkness of the lowest body, g one less the lowest

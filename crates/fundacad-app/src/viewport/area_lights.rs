@@ -87,18 +87,18 @@ impl Emitter {
     }
 }
 
-/// The bodies' boxes where a Move drag carries them, strongest first. The body a face drag stretches is left out,
+/// The bodies' boxes where `carry` puts them, strongest first. The body a face drag stretches is left out,
 /// its box no longer fits it.
 pub fn placed(
     boxes: &[(usize, Vec<Emitter>)],
     stretch: Option<usize>,
-    moved: Option<&(Vec<bool>, Mat4)>,
+    carry: impl Fn(usize) -> Option<Mat4>,
 ) -> Vec<Emitter> {
     let bodies = boxes
         .iter()
         .filter(|(i, _)| stretch != Some(*i))
-        .map(|(i, b)| match moved.filter(|(m, _)| m.get(*i) == Some(&true)) {
-            Some((_, m)) => b.iter().map(|e| e.placed(*m)).collect(),
+        .map(|(i, b)| match carry(*i) {
+            Some(m) => b.iter().map(|e| e.placed(m)).collect(),
             None => b.clone(),
         })
         .collect();

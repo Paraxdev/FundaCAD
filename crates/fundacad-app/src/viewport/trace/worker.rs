@@ -92,6 +92,8 @@ pub struct Dressed {
     pub finish: Option<Finish>,
     pub flags: Flags,
     pub faces: feed::Faces,
+    /// How far it stands from its place.
+    pub at: glam::Vec3,
 }
 
 impl Dressed {
@@ -1105,6 +1107,7 @@ fn send_bodies(t: &mut Tracer, bodies: &[Dressed]) {
     t.set_pictures(&crate::viewport::pictures::atlas(programs));
     let desc = |b: &Dressed| fundacad_tracer::BodyDesc {
         near: b.near.as_ref().map(|g| g.rows.clone()),
+        matrix: glam::Mat4::from_translation(b.at).to_cols_array(),
         ..feed::body_desc(b.traced(), b.finish.as_ref(), b.flags, &b.faces)
     };
     let missing = t.set_bodies(bodies.iter().map(desc).collect());

@@ -21,6 +21,11 @@ pub fn pick_kept(scene: &Scene, origin: Vec3, dir: Vec3, keep: impl Fn(Vec3) -> 
     pick_where(scene, origin, dir, |_| true, keep)
 }
 
+/// `pick_kept` with body `i` standing `at[i]` from its place, which the hit's point and `keep` include.
+pub fn pick_apart(scene: &Scene, origin: Vec3, dir: Vec3, at: &[Vec3], keep: impl Fn(Vec3) -> bool) -> Option<Hit> {
+    nearest(scene, origin, dir, |_| true, |i| at.get(i).copied().unwrap_or_default(), keep)
+}
+
 /// `pick_kept` over the bodies `allow` takes.
 pub fn pick_where(
     scene: &Scene,
@@ -29,18 +34,32 @@ pub fn pick_where(
     allow: impl Fn(usize) -> bool,
     keep: impl Fn(Vec3) -> bool,
 ) -> Option<Hit> {
+    nearest(scene, origin, dir, allow, |_| Vec3::ZERO, keep)
+}
+
+fn nearest(
+    scene: &Scene,
+    origin: Vec3,
+    dir: Vec3,
+    allow: impl Fn(usize) -> bool,
+    at: impl Fn(usize) -> Vec3,
+    keep: impl Fn(Vec3) -> bool,
+) -> Option<Hit> {
     let inv = dir.recip();
     let mut best: Option<(f32, Hit)> = None;
     for (bi, body) in scene.bodies.iter().enumerate().filter(|(i, _)| allow(*i)) {
         let limit = best.as_ref().map_or(f32::INFINITY, |(d, _)| *d);
         let Some((lo, hi)) = body.reach else { continue };
-        if super::bvh::slab(origin, dir, inv, lo, hi).is_none_or(|entry| entry > limit) {
+        let at = at(bi);
+        let from = origin - at;
+        let keep = |p: Vec3| keep(p + at);
+        if super::bvh::slab(from, dir, inv, lo, hi).is_none_or(|entry| entry > limit) {
             continue;
         }
         let (vs, is) = (&body.vertices, &body.indices);
         let found = match body.ready_tree() {
-            Some(tree) => tree.nearest(vs, is, origin, dir, limit, &keep),
-            None => super::bvh::nearest_brute(vs, is, origin, dir, limit, &keep),
+            Some(tree) => tree.nearest(vs, is, from, dir, limit, &keep),
+            None => super::bvh::nearest_brute(vs, is, from, dir, limit, &keep),
         };
         let Some(h) = found else { continue };
         let i = h.tri as usize * 3;

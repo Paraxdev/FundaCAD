@@ -36,6 +36,11 @@ fn buttons(card: Card) -> Vec<String> {
             all.extend(overhang::DIRECTIONS.iter().map(|d| format!("up:{d}")));
             all.extend(steps(&["threshold"]));
         }
+        Card::Draft => {
+            all.extend(overhang::DIRECTIONS.iter().map(|d| format!("pull:{d}")));
+            all.push("pull:face".into());
+            all.extend(steps(&["least"]));
+        }
         Card::Interference => {
             all.extend(["clearance".into(), "interference:check".into()]);
             all.extend(steps(&["gap"]));
@@ -49,6 +54,10 @@ fn buttons(card: Card) -> Vec<String> {
             all.push("bed:custom".into());
             all.extend(steps(&["bed0", "bed1", "bed2"]));
         }
+        Card::Explode => all.extend(
+            ["way:center", "way:x", "way:y", "way:z", "parts:all", "parts:selected", "explode-distance", "explode:off"]
+                .map(String::from),
+        ),
     }
     all
 }
@@ -68,11 +77,23 @@ fn every_button_of_an_inspect_card_stays_inside_it_in_any_language() {
         p.bed = "custom";
     });
     let mut bad = vec![];
-    for card in [Card::Measure, Card::Properties, Card::Overhang, Card::Interference, Card::Printability, Card::BedFit]
-    {
+    for card in [
+        Card::Measure,
+        Card::Properties,
+        Card::Overhang,
+        Card::Draft,
+        Card::Interference,
+        Card::Printability,
+        Card::BedFit,
+        Card::Explode,
+    ] {
         cx.update(|_, cx| {
             vp.update(cx, |v, cx| match card {
                 Card::Measure => v.demo_probes("gap", cx),
+                Card::Explode => {
+                    v.explode(cx);
+                    v.open_card(Some(card), cx)
+                }
                 _ => v.open_card(Some(card), cx),
             })
         });
@@ -85,9 +106,11 @@ fn every_button_of_an_inspect_card_stays_inside_it_in_any_language() {
                     Card::Measure => "inspect-measure",
                     Card::Properties => "inspect-properties",
                     Card::Overhang => "inspect-overhang",
+                    Card::Draft => "inspect-draft",
                     Card::Interference => "inspect-interference",
                     Card::Printability => "inspect-print",
                     Card::BedFit => "inspect-bed",
+                    Card::Explode => "inspect-explode",
                 };
                 let frame = cx.debug_bounds(id).expect(id);
                 assert_eq!(frame.size.width, px(wide), "{card:?} at {window}");

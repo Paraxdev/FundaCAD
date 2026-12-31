@@ -245,6 +245,18 @@ impl Viewport {
     pub(super) fn picks_ranked(&self, position: Point<Pixels>, reach: EdgeReach) -> (Option<Pick>, Option<EdgeHit>) {
         let (origin, dir) = self.ray_at(position);
         let hit = self.pick_ray(origin, dir);
+        // A part shown apart is taken whole, but for the flat face a draft check asks for.
+        if self.exploded().is_some() {
+            let face = hit.map(|h| {
+                let body = self.scene.bodies[h.body].source.id.clone();
+                if !self.draft_aiming() {
+                    return Pick::Body { body };
+                }
+                let point = (h.point - self.apart_of(h.body)).to_array();
+                Pick::Face { body, face: h.face, point, normal: h.normal.to_array() }
+            });
+            return (face, None);
+        }
         let face = hit.map(|h| {
             let body = self.scene.bodies[h.body].source.id.clone();
             Pick::Face { body, face: h.face, point: h.point.to_array(), normal: h.normal.to_array() }
@@ -506,13 +518,13 @@ impl Viewport {
         let (picked, hover) =
             (Hsla::from(gpui::rgb(super::highlight::SELECT)), Hsla::from(gpui::rgb(super::highlight::HOVER)));
         let project = self.screen();
-        let mut stroke = |lines: &[Vec<Vec3>], color: Hsla, width: f32| {
+        let mut stroke = |lines: &[Vec<Vec3>], at: Vec3, color: Hsla, width: f32| {
             let mut path = PathBuilder::stroke(px(width));
             let mut drawn = false;
             for line in lines {
                 let pts: Vec<Point<Pixels>> = line
                     .iter()
-                    .filter_map(|p| project(*p))
+                    .filter_map(|p| project(*p + at))
                     .map(|s| point(bounds.origin.x + px(s.x), bounds.origin.y + px(s.y)))
                     .collect();
                 if pts.len() < 2 {
@@ -529,11 +541,11 @@ impl Viewport {
             }
         };
         if !self.picking.lit_through.is_empty() {
-            stroke(&self.picking.lit_through, hover, 2.0);
+            stroke(&self.picking.lit_through, Vec3::ZERO, hover, 2.0);
         }
         let mut draw = |bi: usize, ei: usize, color: Hsla, width: f32| {
             let Some(line) = self.picking.lines.get(bi).and_then(|l| l.get(ei)) else { return };
-            stroke(std::slice::from_ref(line), color, width);
+            stroke(std::slice::from_ref(line), self.apart_of(bi), color, width);
         };
         for p in self.shown_picks() {
             let Pick::Edge { body, edge, .. } = p else { continue };

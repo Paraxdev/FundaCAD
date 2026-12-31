@@ -47,7 +47,9 @@ document has imported bodies, one more top-level key comes last:
   point on the defining plane, mm), `normal` (its unit normal), `offset` (mm
   along `normal` to the cut), `side` (1 keeps the half `normal` points into, -1
   the other) and `ghost` (`hidden`, `faint`, `soft` or `strong`, how the removed
-  half is drawn). It is a view: the engine never reads it, undo leaves it alone
+  half is drawn). `capsOnly` (only the cut faces show) and `outlines` (a line
+  around each body's cut face) are `true` when on and absent when off. It is a
+  view: the engine never reads it, undo leaves it alone
   and versions leave it out. Restoring a version, or an assistant's or a
   plugin's edit of the open document, keeps the cut on screen whatever cut the
   edit holds. Unknown fields are kept, and a version without the key carries it

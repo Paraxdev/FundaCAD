@@ -10,7 +10,7 @@ use super::pick::{self, Hit};
 use super::Viewport;
 use crate::inspect::measure::{self, Probe};
 use crate::inspect::section::{self, Section};
-use crate::inspect::{isolate, overhang};
+use crate::inspect::{draft, isolate, overhang};
 use crate::items;
 use crate::selection::Pick;
 
@@ -19,9 +19,11 @@ pub enum Card {
     Measure,
     Properties,
     Overhang,
+    Draft,
     Interference,
     Printability,
     BedFit,
+    Explode,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -57,6 +59,10 @@ pub struct Inspecting {
     /// The view before Isolate framed what it kept, and the view it framed.
     isolate_view: Option<(super::Camera, super::Camera)>,
     pub shade: Shade,
+    pub draft: draft::Check,
+    /// The next click on a flat face gives the pull direction.
+    pub(super) draft_aim: bool,
+    pub(super) exploding: super::explode::Exploding,
     memo: sums::Memo,
     pub asked: Option<(Card, Asked)>,
     ticket: u64,
@@ -109,7 +115,7 @@ impl Viewport {
             return;
         }
         // FundaCAD 1's face colour analyses take turns: the overhang one leaves body colours.
-        if card == Some(Card::Overhang) && self.display().body_colors {
+        if matches!(card, Some(Card::Overhang | Card::Draft)) && self.display().body_colors {
             let mut d = self.display().clone();
             d.body_colors = false;
             self.set_display(d, cx);
@@ -122,6 +128,7 @@ impl Viewport {
         // As FundaCAD 1's measureTool, Measure starts and ends with nothing selected.
         let measure = i.card == Some(Card::Measure) || card == Some(Card::Measure);
         i.card = card;
+        i.draft_aim = false;
         i.probes.clear();
         i.probe_faces.clear();
         if i.asked.as_ref().is_some_and(|(c, _)| Some(*c) != card) {
@@ -136,6 +143,57 @@ impl Viewport {
     pub fn set_shade(&mut self, shade: Shade, cx: &mut Context<Self>) {
         self.inspect.shade = shade;
         cx.notify();
+    }
+
+    pub fn set_draft(&mut self, check: draft::Check, cx: &mut Context<Self>) {
+        self.inspect.draft = check;
+        self.inspect.draft_aim = false;
+        cx.notify();
+    }
+
+    pub fn draft_aiming(&self) -> bool {
+        self.inspect.draft_aim && !self.section_aiming() && !self.section_blocked()
+    }
+
+    /// Pulls along the selected flat face, or waits for a click on one.
+    pub fn aim_draft(&mut self, cx: &mut Context<Self>) {
+        if self.draft_aiming() {
+            self.inspect.draft_aim = false;
+            return cx.notify();
+        }
+        if self.section_blocked() {
+            return self.say(crate::i18n::t("shell.section.blockedTip"), cx);
+        }
+        if let [face @ Pick::Face { .. }] = self.selection().picks.as_slice() {
+            let face = face.clone();
+            if self.flat_face(&face) {
+                return self.draft_click(Some(face), cx);
+            }
+        }
+        self.end_section_aim();
+        self.end_pick_run();
+        self.inspect.draft_aim = true;
+        cx.notify();
+    }
+
+    fn draft_click(&mut self, face: Option<Pick>, cx: &mut Context<Self>) {
+        let Some(pick @ Pick::Face { normal, .. }) = &face else { return };
+        match self.flat_face(pick) {
+            true => {
+                let pull = draft::Pull::Face(Vec3::from(*normal).normalize_or(Vec3::Z));
+                self.set_draft(draft::Check { pull, ..self.inspect.draft }, cx);
+            }
+            false => self.say(crate::i18n::t("inspect.draft.curved"), cx),
+        }
+    }
+
+    pub(super) fn draft_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        let aiming = self.draft_aiming();
+        if aiming {
+            self.inspect.draft_aim = false;
+            cx.notify();
+        }
+        aiming
     }
 
     /// The document as a save writes it, with the cut shown now, the user's rollback marker in place of the one a
@@ -221,22 +279,24 @@ impl Viewport {
         }
     }
 
-    /// The nearest hit along a ray that the Section plane keeps.
+    /// The nearest hit along a ray that the Section plane keeps, where the parts are drawn.
     pub(super) fn pick_ray(&self, origin: Vec3, dir: Vec3) -> Option<Hit> {
         let key = (origin, dir, self.scene.revision, self.inspect.section);
         if let Some((_, hit)) = self.picking.last_ray.get().filter(|(k, _)| *k == key) {
             return hit;
         }
+        let apart = self.apart();
         let hit = match &self.inspect.section {
-            Some(s) => pick::pick_kept(&self.scene, origin, dir, |p| s.keeps(p)),
-            None => pick::pick(&self.scene, origin, dir),
+            Some(s) if s.caps_only => None,
+            Some(s) => pick::pick_apart(&self.scene, origin, dir, &apart, |p| s.keeps(p)),
+            None => pick::pick_apart(&self.scene, origin, dir, &apart, |_| true),
         };
         self.picking.last_ray.set(Some((key, hit)));
         hit
     }
 
     pub(super) fn clipped(&self, p: Vec3) -> bool {
-        self.inspect.section.as_ref().is_some_and(|s| !s.keeps(p))
+        self.inspect.section.as_ref().is_some_and(|s| !s.shows(p))
     }
 
     pub(super) fn clip_plane(&self) -> Option<[f32; 4]> {
@@ -244,15 +304,20 @@ impl Viewport {
     }
 
     pub(super) fn shade_uniform(&self) -> Option<[f32; 4]> {
-        (self.inspect.card == Some(Card::Overhang)).then(|| {
-            let d = overhang::direction(overhang::DIRECTIONS[self.inspect.shade.up.min(5)]);
-            [d.x, d.y, d.z, self.inspect.shade.threshold]
-        })
+        let (d, w) = match self.inspect.card? {
+            Card::Overhang => {
+                let up = overhang::DIRECTIONS[self.inspect.shade.up.min(5)];
+                (overhang::direction(up), self.inspect.shade.threshold)
+            }
+            Card::Draft => (self.inspect.draft.pull.direction(), -1.0 - self.inspect.draft.least),
+            _ => return None,
+        };
+        Some([d.x, d.y, d.z, w])
     }
 
     /// Whether a click goes to an Inspect card instead of the selection.
     pub(super) fn inspect_takes_click(&self) -> bool {
-        self.inspect.card == Some(Card::Measure) || self.section_aiming()
+        self.inspect.card == Some(Card::Measure) || self.section_aiming() || self.draft_aiming()
     }
 
     pub(super) fn inspect_click(
@@ -261,6 +326,9 @@ impl Viewport {
         edge: Option<(usize, usize, Pick)>,
         cx: &mut Context<Self>,
     ) {
+        if self.draft_aiming() {
+            return self.draft_click(face, cx);
+        }
         let (probe, from) = match (edge, face) {
             (Some((bi, ei, _)), _) => {
                 (self.picking.lines().get(bi).and_then(|l| l.get(ei)).cloned().and_then(measure::edge_probe), None)
@@ -381,8 +449,8 @@ impl Viewport {
                 dot(pb, 3.0, window);
             }
         }
-        let marker =
-            (self.inspect.card == Some(Card::Properties)).then(|| self.properties().centre_of_mass()).flatten();
+        let marked = self.inspect.card == Some(Card::Properties) && self.exploded().is_none();
+        let marker = marked.then(|| self.properties().centre_of_mass()).flatten();
         if let Some(c) = marker.and_then(at) {
             stroke(vec![point(c.x - px(8.), c.y), point(c.x + px(8.), c.y)], 2.0, window);
             stroke(vec![point(c.x, c.y - px(8.)), point(c.x, c.y + px(8.))], 2.0, window);

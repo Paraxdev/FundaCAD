@@ -90,6 +90,8 @@ pub struct View<'a> {
     /// What is traced in place of the scene's bodies.
     pub reliefs: super::relief::Shown,
     pub nears: super::near::Shown,
+    /// How far each scene body stands from its place, empty when all are where the model has them.
+    pub apart: Arc<Vec<glam::Vec3>>,
     /// Each scene body's render flags, in scene order.
     pub flags: Vec<crate::viewport::lights::Flags>,
     pub lamps: fundacad_tracer::Lamps,
@@ -111,6 +113,7 @@ struct Sent {
     faces: Option<Vec<feed::Faces>>,
     reliefs: Option<super::relief::Shown>,
     nears: Option<super::near::Shown>,
+    apart: Arc<Vec<glam::Vec3>>,
     flags: Option<Vec<crate::viewport::lights::Flags>>,
     camera: Option<fundacad_tracer::Camera>,
     look: Option<fundacad_tracer::Look>,
@@ -128,6 +131,7 @@ pub struct Host {
     seen_camera: Option<fundacad_tracer::Camera>,
     moved_at: f64,
     seen_revision: Option<u64>,
+    seen_apart: Arc<Vec<glam::Vec3>>,
     edited_at: f64,
     sent: Sent,
     mark: u64,
@@ -168,6 +172,7 @@ impl Host {
             seen_camera: None,
             moved_at: f64::NEG_INFINITY,
             seen_revision: None,
+            seen_apart: Arc::default(),
             edited_at: f64::NEG_INFINITY,
             sent: Sent::default(),
             mark: 0,
@@ -278,8 +283,9 @@ impl Host {
             self.seen_camera = Some(camera);
             self.moved_at = now;
         }
-        if self.seen_revision != Some(v.scene.revision) {
+        if self.seen_revision != Some(v.scene.revision) || self.seen_apart != v.apart {
             self.seen_revision = Some(v.scene.revision);
+            self.seen_apart = v.apart.clone();
             self.edited_at = now;
         }
         let hold = !v.prefs.realtime_while_moving;
@@ -356,6 +362,7 @@ impl Host {
             || self.sent.faces.as_ref() != Some(&v.faces)
             || self.sent.reliefs.as_ref() != Some(&v.reliefs)
             || self.sent.nears.as_ref() != Some(&v.nears)
+            || self.sent.apart != v.apart
             || self.sent.flags.as_ref() != Some(&v.flags)
         {
             self.sent.revision = Some(v.scene.revision);
@@ -363,6 +370,7 @@ impl Host {
             self.sent.faces = Some(v.faces.clone());
             self.sent.reliefs = Some(v.reliefs.clone());
             self.sent.nears = Some(v.nears.clone());
+            self.sent.apart = v.apart.clone();
             self.sent.flags = Some(v.flags.clone());
             let finish = |i: usize| v.materials.get(i).cloned().flatten();
             let flags = |i: usize| v.flags.get(i).copied().unwrap_or_default();
@@ -382,6 +390,7 @@ impl Host {
                         finish: finish(i),
                         flags: flags(i),
                         faces: v.faces.get(i).cloned().unwrap_or_default(),
+                        at: v.apart.get(i).copied().unwrap_or_default(),
                     })
                     .collect(),
             ));
@@ -398,8 +407,11 @@ impl Host {
             changed = true;
         }
         let background = feed::background_of(v.background);
-        let floor =
-            v.reliefs.aabb(v.scene).filter(|_| v.floor).and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi));
+        let floor = v
+            .reliefs
+            .aabb(v.scene, &v.apart)
+            .filter(|_| v.floor)
+            .and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi));
         let look = feed::traced_look(
             feed::look_of(v.brightness, v.key, background, floor, v.lamps, feed::Env::of(&v.prefs)),
             &v.limits,

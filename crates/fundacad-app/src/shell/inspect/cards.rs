@@ -1,13 +1,20 @@
+use std::rc::Rc;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::{action, choice, frame, line, remembered, rows, stepper, swatch, wrapping_action, Prefs};
+use super::{
+    action, choice, frame, line, remembered, rows, stepper, striped_swatch, swatch, toast, wrapping_action, Prefs,
+};
 use crate::i18n::{self, tr};
-use crate::inspect::{bedfit, clash, filament, measure, overhang, printcheck, props, spell};
+use crate::inspect::explode::Way;
+use crate::inspect::{bedfit, clash, draft, filament, measure, overhang, printcheck, props, spell};
 use crate::selection::Pick;
+use crate::shell::render_dock::{slider, slider_frac, slider_value};
 use crate::shell::Shell;
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_SMALL, S_1, S_2, W_SEMIBOLD};
 use crate::ui::text;
+use crate::viewport::explode::Explode;
 use crate::viewport::inspecting::{Asked, Card, Shade};
 use crate::viewport::Viewport;
 
@@ -53,9 +60,11 @@ impl Shell {
             Card::Measure => self.measure_card(t, cx),
             Card::Properties => self.properties_card(t, cx),
             Card::Overhang => self.overhang_card(t, cx),
+            Card::Draft => self.draft_card(t, cx),
             Card::Interference => self.interference_card(t, cx),
             Card::Printability => self.printability_card(t, cx),
             Card::BedFit => self.bed_card(t, cx),
+            Card::Explode => self.explode_card(t, cx),
         }
     }
 
@@ -188,6 +197,104 @@ impl Shell {
                 div().flex().items_center().gap(px(S_2)).child(swatch(tint.rgb())).child(line(t, k, val).flex_1())
             }))
             .child(text(t, FS_SMALL).text_color(t.text_mute).child(i18n::t("inspect.overhang.hint")))
+    }
+
+    fn draft_card(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+        let v = self.viewport.read(cx);
+        let check = v.inspecting().draft;
+        let (aiming, areas) = (v.draft_aiming(), v.draft_areas());
+        let mut pulls = div().flex().flex_wrap().gap(px(S_1));
+        for (i, name) in overhang::DIRECTIONS.into_iter().enumerate() {
+            let on = !aiming && check.pull == draft::Pull::Axis(i);
+            pulls = pulls.child(choice(t, format!("pull:{name}"), name, on).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    let pull = draft::Pull::Axis(i);
+                    this.viewport.update(cx, |v, cx| v.set_draft(draft::Check { pull, ..check }, cx))
+                },
+            )));
+        }
+        let on_face = aiming || matches!(check.pull, draft::Pull::Face(_));
+        pulls = pulls.child(
+            choice(t, "pull:face", i18n::t("tool.target.face"), on_face)
+                .on_click(cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.aim_draft(cx)))),
+        );
+        let vp = self.viewport.clone();
+        frame(t, &i18n::t("tool.draftCheck"), "inspect-draft", cx)
+            .child(line(t, i18n::t("inspect.draft.pull"), ""))
+            .child(pulls)
+            .child(stepper(
+                t,
+                "least",
+                i18n::t("inspect.draft.least"),
+                format!("{}°", spell(check.least as f64)),
+                move |dir, cx| {
+                    vp.update(cx, |v, cx| {
+                        let least = (check.least + 0.5 * dir as f32).clamp(0.0, 45.0);
+                        v.set_draft(draft::Check { least, ..check }, cx)
+                    })
+                },
+            ))
+            .children(draft::Draft::ALL.into_iter().zip(areas).map(|(d, area)| {
+                let swatch = match d {
+                    draft::Draft::Undercut => striped_swatch(d.rgb()),
+                    _ => swatch(d.rgb()),
+                };
+                let area = crate::prefs::units::current().spell_area(area);
+                div().flex().items_center().gap(px(S_2)).child(swatch).child(line(t, i18n::t(d.label()), area).flex_1())
+            }))
+            .child(text(t, FS_SMALL).text_color(t.text_mute).child(i18n::t("inspect.draft.hint")))
+    }
+
+    fn explode_card(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+        let card = frame(t, &i18n::t("tool.explode"), "inspect-explode", cx);
+        let v = self.viewport.read(cx);
+        let Some(now) = v.exploded().cloned() else { return card };
+        let room = v.explode_room();
+        let pick = |id: &'static str, label: String, on: bool, to: Explode| {
+            choice(t, id, label, on).on_click(cx.listener(move |this, _, _, cx| {
+                this.viewport.update(cx, |v, cx| v.set_explode(Some(to.clone()), cx));
+            }))
+        };
+        let ways = Way::ALL.into_iter().map(|way| {
+            let (id, label) = match way {
+                Way::Center => ("way:center", i18n::t("inspect.explode.center")),
+                Way::Axis(0) => ("way:x", "X".into()),
+                Way::Axis(1) => ("way:y", "Y".into()),
+                Way::Axis(_) => ("way:z", "Z".into()),
+            };
+            pick(id, label, way == now.way, Explode { way, ..now.clone() })
+        });
+        let all = i18n::t("inspect.explode.all");
+        let selected = choice(t, "parts:selected", i18n::t("inspect.explode.selected"), now.parts.is_some());
+        let selected = selected.on_click(cx.listener(|this, _, _, cx| {
+            this.viewport.update(cx, |v, cx| match (v.explode_picked(), v.exploded().cloned()) {
+                (Some(parts), Some(now)) => v.set_explode(Some(Explode { parts: Some(parts), ..now }), cx),
+                _ => toast(cx, &i18n::t("inspect.explode.pickTwo")),
+            })
+        }));
+        let wrapped = || div().flex().flex_wrap().gap(px(S_1));
+        let vp = self.viewport.clone();
+        let set = Rc::new(move |f: f32, cx: &mut App| {
+            let distance = slider_value(0., room, room / 200., f);
+            vp.update(cx, |v, cx| {
+                if let Some(now) = v.exploded().cloned() {
+                    v.set_explode(Some(Explode { distance, ..now }), cx);
+                }
+            });
+        });
+        let length = crate::prefs::units::current().fmt_length(now.distance as f64);
+        card.child(line(t, i18n::t("inspect.explode.direction"), ""))
+            .child(wrapped().children(ways))
+            .child(line(t, i18n::t("inspect.explode.parts"), ""))
+            .child(
+                wrapped()
+                    .child(pick("parts:all", all, now.parts.is_none(), Explode { parts: None, ..now }))
+                    .child(selected),
+            )
+            .child(line(t, i18n::t("inspect.explode.distance"), length))
+            .child(slider(t, "explode-distance", slider_frac(0., room, now.distance), Some(set)))
+            .child(text(t, FS_SMALL).text_color(t.text_mute).child(i18n::t("inspect.explode.hint")))
+            .child(div().flex().child(self.explode_off(t, cx)))
     }
 
     fn interference_card(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
