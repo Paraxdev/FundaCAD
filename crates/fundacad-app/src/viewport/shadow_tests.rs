@@ -185,8 +185,14 @@ fn lamp_shadows_bake_and_draw_on_a_real_device() {
         let mask = init(&vec![0u8; n * 4], wgpu::BufferUsages::VERTEX);
         let selected = init(&vec![0u8; n * 8], wgpu::BufferUsages::VERTEX);
         let (shape, order) = (Piece::whole(vb.clone()), Piece::whole(ib.clone()));
-        let casters =
-            [Caster { vertices: &shape, indices: &order, first: 0, count: indices.len() as u32, glass: false }];
+        let casters = [Caster {
+            vertices: &shape,
+            indices: &order,
+            first: 0,
+            count: indices.len() as u32,
+            glass: false,
+            at: glam::Vec3::ZERO,
+        }];
         let mut inside = Light::new(Kind::Point, "p", "p");
         inside.position = [0.0, 0.0, 6.0];
         inside.radius = 1.0;

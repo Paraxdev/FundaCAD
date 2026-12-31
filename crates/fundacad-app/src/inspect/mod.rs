@@ -4,6 +4,7 @@
 pub mod bedfit;
 pub mod clash;
 pub mod draft;
+pub mod explode;
 pub mod filament;
 pub mod isolate;
 pub mod measure;

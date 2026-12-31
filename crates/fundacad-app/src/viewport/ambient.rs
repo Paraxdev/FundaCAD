@@ -67,6 +67,7 @@ impl Viewport {
             && self.inspect.card.is_none()
             && !self.section_aiming()
             && self.stress_body().is_none()
+            && self.exploded().is_none()
             && self.win.display.shows(OverlayKind::Handles)
     }
 

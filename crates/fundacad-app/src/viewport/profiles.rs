@@ -348,7 +348,7 @@ impl Viewport {
 
     /// FC1's regionAt outside a tool: a shown sketch's area, unless a body stands in front of it.
     pub(super) fn free_area_at(&mut self, position: Point<Pixels>) -> Option<Pick> {
-        if self.tool.is_some() || self.sketching() {
+        if self.tool.is_some() || self.sketching() || self.exploded().is_some() {
             return None;
         }
         self.area_over_model(position)
@@ -427,7 +427,7 @@ impl Viewport {
     pub(super) fn profile_triangles(&mut self, accent: u32) -> Vec<DatumVertex> {
         use super::datums::draw;
         let mut out = Vec::new();
-        if !self.win.display.shows(super::display::OverlayKind::Sketches) {
+        if !self.win.display.shows(super::display::OverlayKind::Sketches) || self.exploded().is_some() {
             return out;
         }
         self.refresh_profiles();

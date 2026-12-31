@@ -311,6 +311,7 @@ impl Viewport {
             && self.arm().is_none()
             && !self.inspect_takes_click()
             && !self.stress_takes_click()
+            && self.exploded().is_none()
     }
 
     fn area_shot(&self) -> Shot {

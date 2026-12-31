@@ -381,6 +381,8 @@ pub struct Overlay {
     pub stretch: Option<(usize, Vec3)>,
     /// The bodies a Move drag carries, by scene index, and the matrix that carries them.
     pub moved: Option<(Vec<bool>, Mat4)>,
+    /// How far each body stands from its place while the parts are shown apart, by scene index.
+    pub apart: Arc<Vec<Vec3>>,
     /// Bumped whenever the mask changes.
     pub mask_revision: u64,
     /// Bumped whenever what is selected changes.
@@ -458,6 +460,20 @@ impl Overlay {
         }
     }
 
+    fn apart(&self, i: usize) -> Vec3 {
+        self.apart.get(i).copied().unwrap_or_default()
+    }
+
+    /// What carries body `i` from where the model has it to where it is drawn.
+    fn carry(&self, i: usize) -> Option<Mat4> {
+        let moved = self.moved.as_ref().filter(|(m, _)| m.get(i) == Some(&true)).map(|(_, m)| *m);
+        let apart = self.apart(i);
+        match apart == Vec3::ZERO {
+            true => moved,
+            false => Some(Mat4::from_translation(apart) * moved.unwrap_or(Mat4::IDENTITY)),
+        }
+    }
+
     /// The material rows drawn with `slot` of body `i`, its own slot or one of its dressed faces'.
     fn row(&self, i: usize, slot: usize, slots: &[(u32, usize)]) -> Option<&super::material::Rows> {
         if slot == i {
@@ -473,8 +489,8 @@ impl Overlay {
     }
 }
 
-/// One key for what the shadow bakes draw, from each caster range's body, first index, length and glass.
-pub(crate) fn caster_key(ranges: impl IntoIterator<Item = (usize, u32, u32, bool)>) -> u64 {
+/// One key for what the shadow bakes draw, from each caster range's body, first index, length, glass and place.
+pub(crate) fn caster_key(ranges: impl IntoIterator<Item = (usize, u32, u32, bool, [u32; 3])>) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     ranges.into_iter().for_each(|r| r.hash(&mut h));
@@ -1657,18 +1673,14 @@ impl Renderer {
     }
 
     /// scene.ts targetGridZ: the grid sits on the model's floor, or on the XY plane with no model.
-    fn floor(&self) -> f32 {
-        let z = self.bodies.iter().filter(|b| b.vertex_count > 0).map(|b| b.bounds.0.z).fold(f32::INFINITY, f32::min);
-        if z.is_finite() {
-            z
-        } else {
-            0.0
-        }
+    fn floor(&self, overlay: &Overlay) -> f32 {
+        self.model_bounds(overlay).map(|(lo, _)| lo.z).filter(|z| z.is_finite()).unwrap_or(0.0)
     }
 
-    fn model_bounds(&self) -> Option<(Vec3, Vec3)> {
-        let drawn = self.bodies.iter().filter(|b| b.vertex_count > 0).map(|b| b.bounds);
-        drawn.reduce(|(lo, hi), (l, h)| (lo.min(l), hi.max(h)))
+    fn model_bounds(&self, overlay: &Overlay) -> Option<(Vec3, Vec3)> {
+        let drawn = self.bodies.iter().enumerate().filter(|(_, b)| b.vertex_count > 0);
+        let boxes = drawn.map(|(i, b)| (b.bounds.0 + overlay.apart(i), b.bounds.1 + overlay.apart(i)));
+        boxes.reduce(|(lo, hi), (l, h)| (lo.min(l), hi.max(h)))
     }
 
     pub fn render(
@@ -1733,7 +1745,7 @@ impl Renderer {
             look: overlay.look.uniform(),
             edge: look::linear(edge, 1.0),
             edge_faint: drawn.tangent.colour(edge),
-            grid: overlay.grid.map_or([[0.0; 4]; 2], |g| g.uniform(self.floor())),
+            grid: overlay.grid.map_or([[0.0; 4]; 2], |g| g.uniform(self.floor(overlay))),
             grid_minor: overlay.grid.map_or([0.0; 4], |g| g.minor),
             grid_major: overlay.grid.map_or([0.0; 4], |g| g.major),
             line: match super::wire::uniform(
@@ -1755,7 +1767,7 @@ impl Renderer {
                 [r, g, b, highlight::GLOW_POWER]
             },
             view_axis: view_axis(camera, projection),
-            print: overlay.look.print(self.floor()),
+            print: overlay.look.print(self.floor(overlay)),
         };
         self.queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
         let glow = overlay.look.studio.filter(|_| !self.traced).and_then(|l| {
@@ -1775,7 +1787,7 @@ impl Renderer {
         self.env_pending = false;
         let mut studio_changed = false;
         if let Some(look) = overlay.look.studio {
-            let bounds = self.model_bounds();
+            let bounds = self.model_bounds(overlay);
             let worn = &face_slots(self.bodies.len(), &overlay.face_materials);
             let tagged: Vec<_> = self
                 .bodies
@@ -1792,12 +1804,15 @@ impl Renderer {
                                 first: r.start,
                                 count: r.end - r.start,
                                 glass: overlay.row(i, slot, &worn[i]).is_some_and(super::material::see_through),
+                                at: overlay.apart(i),
                             },
                         )
                     })
                 })
                 .collect();
-            let key = caster_key(tagged.iter().map(|(i, c)| (*i, c.first, c.count, c.glass)));
+            let key = caster_key(
+                tagged.iter().map(|(i, c)| (*i, c.first, c.count, c.glass, c.at.to_array().map(f32::to_bits))),
+            );
             let casters: Vec<_> = tagged.into_iter().map(|(_, c)| c).collect();
             let targets = self.studio_targets();
             if self.studio.is_none() && self.float_targets {
@@ -1815,7 +1830,7 @@ impl Renderer {
             let emitters = if studio.area_lit() {
                 self.emitters = emitters_of(&self.bodies, overlay, revision, std::mem::take(&mut self.emitters));
                 let stretch = overlay.stretch.map(|(b, _)| b);
-                super::area_lights::placed(&self.emitters.1, stretch, overlay.moved.as_ref())
+                super::area_lights::placed(&self.emitters.1, stretch, |i| overlay.carry(i))
             } else {
                 Vec::new()
             };
@@ -1898,7 +1913,7 @@ impl Renderer {
                     Some((b, offset)) if b == i => offset,
                     _ => Vec3::ZERO,
                 };
-                let carry = overlay.moved.as_ref().filter(|(m, _)| m.get(i) == Some(&true)).map(|(_, m)| *m);
+                let carry = overlay.carry(i);
                 let bounds = carry.map_or(gpu.bounds, |m| placed(gpu.bounds, m));
                 let place = carry.unwrap_or(Mat4::IDENTITY).transpose().to_cols_array_2d();
                 let place = [place[0], place[1], place[2]];
@@ -2038,7 +2053,8 @@ impl Renderer {
         let planes_first = overlay.look.blended();
         let planes = overlay.datum_planes.min(overlay.datums.len()) as u32;
         let order = if overlay.look.blended() {
-            back_to_front(view_proj, &self.bodies.iter().map(|b| b.bounds).collect::<Vec<_>>())
+            let apart = |(i, b): (usize, &GpuBody)| (b.bounds.0 + overlay.apart(i), b.bounds.1 + overlay.apart(i));
+            back_to_front(view_proj, &self.bodies.iter().enumerate().map(apart).collect::<Vec<_>>())
         } else {
             (0..self.bodies.len()).collect()
         };
@@ -2115,6 +2131,7 @@ impl Renderer {
                 extra.extend(bodies.iter().map(|&b| u32::from(b)));
                 extra.extend(m.to_cols_array().map(f32::to_bits));
             }
+            extra.extend(overlay.apart.iter().flat_map(|a| a.to_array()).map(f32::to_bits));
             extra.push(u32::from(overlay.caps_only));
             extra.extend((0..self.bodies.len()).filter(|&i| overlay.unseen(i)).map(|i| i as u32));
             // The revision is recorded while uploads still trail it, so the uploaded bodies count as well.
@@ -2150,7 +2167,7 @@ impl Renderer {
             && !print_on(&uniforms)
             && self.studio().is_some_and(|s| s.bounce().is_some())
             && self.bodies.iter().any(|b| b.index_count > 0);
-        if let (true, Some((lo, hi))) = (bounce_on, self.model_bounds()) {
+        if let (true, Some((lo, hi))) = (bounce_on, self.model_bounds(overlay)) {
             if studio_changed {
                 self.bounce_epoch += 1;
             }
@@ -2240,7 +2257,7 @@ impl Renderer {
             {
                 self.taa.gpu.as_mut().expect("ready").resize(&self.device, device_size, prepass);
                 let axis = view_axis(camera, projection);
-                let floor = overlay.look.studio.filter(|l| l.floor).and(self.model_bounds());
+                let floor = overlay.look.studio.filter(|l| l.floor).and(self.model_bounds(overlay));
                 Some(super::taa::View {
                     view_proj,
                     prev_view_proj: prev,
@@ -2259,14 +2276,14 @@ impl Renderer {
             && !print_on(&uniforms)
             && self.studio().is_some_and(|s| s.reflect().is_some())
             && self.bodies.iter().any(|b| b.index_count > 0);
-        let floor = overlay.look.studio.filter(|l| l.floor && reflect_on).and(self.model_bounds());
+        let floor = overlay.look.studio.filter(|l| l.floor && reflect_on).and(self.model_bounds(overlay));
         let reflections = Reflections {
             march: (reflect_on
                 && accumulate
                 && self.studio().and_then(|s| s.ao()).is_some_and(|a| a.prepass().is_some()))
             .then(|| {
                 let axis = view_axis(camera, projection);
-                let diagonal = self.model_bounds().map_or(1.0, |(lo, hi)| (hi - lo).length().max(1e-3));
+                let diagonal = self.model_bounds(overlay).map_or(1.0, |(lo, hi)| (hi - lo).length().max(1e-3));
                 let (w, h) = super::ao::buffer_size(device_size);
                 super::reflect::View {
                     view_proj,
@@ -2285,7 +2302,7 @@ impl Renderer {
         };
         let gather =
             (bounce_on && accumulate && self.studio().and_then(|s| s.ao()).is_some_and(|a| a.prepass().is_some()))
-                .then(|| ao_view(camera, projection, view_proj, device_size, self.model_bounds()));
+                .then(|| ao_view(camera, projection, view_proj, device_size, self.model_bounds(overlay)));
         if let Some(studio) = self.studio.as_mut().filter(|_| bounce_on) {
             studio.bounce_resize(
                 &self.device,
@@ -2321,7 +2338,7 @@ impl Renderer {
         if let (false, Some(ao), Some(_)) =
             (ao_step.is_empty(), self.studio.as_ref().and_then(|s| s.ao()), &self.body_uniforms)
         {
-            let view = ao_view(camera, projection, view_proj, device_size, self.model_bounds());
+            let view = ao_view(camera, projection, view_proj, device_size, self.model_bounds(overlay));
             let draw = |pass: &mut wgpu::RenderPass<'_>,
                         pipeline: &wgpu::RenderPipeline,
                         pictures: &wgpu::BindGroup,
@@ -2602,7 +2619,7 @@ impl Renderer {
         let stretched = overlay.stretch.filter(|(_, o)| *o != Vec3::ZERO).map(|(b, _)| b);
         let bodies = self.bodies.iter().enumerate().filter(|(i, b)| capped[*i] && b.index_count > 0);
         let cut = bodies.filter(|(i, _)| stretched != Some(*i)).map(|(i, b)| {
-            let carry = overlay.moved.as_ref().filter(|(m, _)| m.get(i) == Some(&true)).map(|(_, m)| *m);
+            let carry = overlay.carry(i);
             (i, &b.source, carry.map_or(clip, |m| super::cut_lines::carried_back(clip, m)))
         });
         self.cut_lines.of(&self.device, cut)
@@ -2671,7 +2688,7 @@ impl Renderer {
         };
         let mut out = Vec::new();
         for (i, body) in self.bodies.iter().enumerate().filter(|(i, b)| b.index_count > 0 && !overlay.unseen(*i)) {
-            let carry = overlay.moved.as_ref().filter(|(m, _)| m.get(i) == Some(&true)).map(|(_, m)| *m);
+            let carry = overlay.carry(i);
             let bounds = carry.map_or(body.bounds, |m| placed(body.bounds, m));
             let bounds = stretched(bounds, overlay.stretch.filter(|(b, _)| *b == i).map_or(Vec3::ZERO, |(_, o)| o));
             let solid = draws[i].iter().filter(|(slot, _, glass)| !glass && wears(*slot));
@@ -2934,13 +2951,13 @@ impl Renderer {
     /// The boxes the walk stays in and what each glass draw is made of.
     fn glass_walk(&self, overlay: &Overlay, f: &Prepared, camera: &Camera) -> super::refract::Walk {
         let bounds = |i: usize| {
-            let carry = overlay.moved.as_ref().filter(|(m, _)| m.get(i) == Some(&true)).map(|(_, m)| *m);
+            let carry = overlay.carry(i);
             let b = carry.map_or(self.bodies[i].bounds, |m| placed(self.bodies[i].bounds, m));
             stretched(b, overlay.stretch.filter(|(b, _)| *b == i).map_or(Vec3::ZERO, |(_, o)| o))
         };
         let mut walk = super::refract::Walk::new();
         let analysis = overlay.look.light()[2] > 0.5 || overlay.shade.is_some();
-        let varied = analysis || overlay.look.print(self.floor())[0] > 0.0;
+        let varied = analysis || overlay.look.print(self.floor(overlay))[0] > 0.0;
         for (i, slot, _) in self.glass_draws(overlay, f) {
             let u = self.packed(slot);
             walk.glass(bounds(i), [u.paint, u.optics, u.absorb, u.finish]);

@@ -103,11 +103,11 @@ impl Viewport {
         self.ray_at(at)
     }
 
-    /// The shown body under `at`: the point, its normal and the body's id.
+    /// The shown body under `at`: the point where the model has it, its normal and the body's id.
     pub fn surface_hit(&self, at: Point<Pixels>) -> Option<(Vec3, Vec3, String)> {
         let (origin, dir) = self.ray_at(at);
         let h = self.pick_ray(origin, dir)?;
-        Some((h.point, h.normal, self.scene.bodies.get(h.body)?.source.id.clone()))
+        Some((h.point - self.apart_of(h.body), h.normal, self.scene.bodies.get(h.body)?.source.id.clone()))
     }
 
     pub fn window_point(&self, p: Vec3) -> Option<Point<Pixels>> {

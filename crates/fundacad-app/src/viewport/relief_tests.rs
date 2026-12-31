@@ -107,7 +107,7 @@ fn a_moved_body_shows_until_its_material_or_its_mesh_is_another() {
     r.held.insert(origin.id.clone(), Held { origin: origin.clone(), moves, raised: Some(stub(&origin, 7)) });
     let shown = r.shown(&s, &worn, &[]);
     assert_eq!(shown.of(0, &s.bodies[0]).unwrap().number, 7);
-    assert_eq!(shown.aabb(&s), Some((LO - 1.0, HI + 1.0)));
+    assert_eq!(shown.aabb(&s, &[]), Some((LO - 1.0, HI + 1.0)));
     assert_eq!(r.shown(&s, &[Some(finish(3.0, true))], &[]), shown, "the last mesh stays until the next is made");
     assert_eq!(r.shown(&s, &[Some(Finish::plain(0))], &[]), Shown::default());
     let edited = scene(vec![Arc::new(block(LO, HI * 2.0, "f1"))]);
@@ -115,7 +115,7 @@ fn a_moved_body_shows_until_its_material_or_its_mesh_is_another() {
     let mut held = shown.clone();
     held.clear(0);
     assert_ne!(held, shown);
-    assert_eq!(held.aabb(&s), Some((LO, HI)));
+    assert_eq!(held.aabb(&s, &[]), Some((LO, HI)));
 }
 
 #[test]

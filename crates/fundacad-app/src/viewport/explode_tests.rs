@@ -1,0 +1,103 @@
+use std::sync::Arc;
+
+use glam::Vec3;
+use gpui::{Entity, TestAppContext, VisualTestContext};
+
+use super::*;
+use crate::viewport::scene::tests::block;
+use crate::viewport::scene::Body;
+use crate::viewport::section_tool::tests::{act, click, mounted, on};
+
+/// Three blocks in a row along X, `b` in the middle.
+fn row() -> Vec<Arc<Body>> {
+    [("a", -20.0), ("b", 0.0), ("c", 20.0)]
+        .map(|(id, x)| {
+            let half = Vec3::new(4.0, 6.0, 3.0);
+            let at = Vec3::new(x, 0.0, 0.0);
+            Arc::new(Body { id: id.into(), ..block(at - half, at + half, "ex1") })
+        })
+        .to_vec()
+}
+
+pub(crate) fn shown(app: &mut TestAppContext) -> (Entity<Viewport>, &mut VisualTestContext) {
+    let (v, cx) = mounted(app);
+    act(&v, cx, |v, cx| {
+        v.built = row();
+        v.show(&row());
+        cx.notify();
+    });
+    (v, cx)
+}
+
+fn along_x(parts: Option<Vec<String>>, distance: f32) -> Option<Explode> {
+    Some(Explode { parts, way: Way::Axis(0), distance })
+}
+
+/// The body under the pointer over a point of the model.
+fn under(v: &Viewport, p: Vec3) -> Option<usize> {
+    let (from, dir) = v.ray_at(v.to_screen(p).unwrap());
+    v.pick_ray(from, dir).map(|h| h.body)
+}
+
+#[gpui::test]
+fn parts_shown_apart_are_picked_where_they_are_drawn_and_only_as_a_whole(app: &mut TestAppContext) {
+    let (v, cx) = shown(app);
+    let top = |x: f32| Vec3::new(x, 0.0, 3.0);
+    act(&v, cx, |v, cx| v.set_explode(along_x(None, 30.0), cx));
+    on(&v, cx, |v| {
+        v.tick(true);
+        assert_eq!(*v.apart(), [Vec3::X * -30.0, Vec3::ZERO, Vec3::X * 30.0]);
+        assert_eq!(v.overlay(0).apart, v.apart(), "the picture gets the same places");
+        assert_eq!(
+            [top(-50.0), top(0.0), top(50.0), top(20.0)].map(|p| under(v, p)),
+            [Some(0), Some(1), Some(2), None]
+        );
+    });
+    let at = on(&v, cx, |v| {
+        v.win.camera = v.heading_camera();
+        v.to_screen(top(50.0)).unwrap()
+    });
+    click(cx, at);
+    assert_eq!(on(&v, cx, |v| v.selection().picks.clone()), [Pick::Body { body: "c".into() }]);
+
+    act(&v, cx, |v, cx| v.set_explode(along_x(Some(vec!["a".into(), "b".into()]), 10.0), cx));
+    on(&v, cx, |v| assert_eq!(*v.apart(), [Vec3::X * -10.0, Vec3::X * 10.0, Vec3::ZERO], "c stays"));
+}
+
+#[gpui::test]
+fn the_parts_come_back_together_with_the_view_and_the_model_never_moved(app: &mut TestAppContext) {
+    let (v, cx) = shown(app);
+    let before = on(&v, cx, |v| (v.win.changes, v.scene.aabb(), v.heading_camera()));
+    act(&v, cx, |v, cx| {
+        v.explode(cx);
+        v.open_card(Some(Card::Explode), cx);
+    });
+    on(&v, cx, |v| {
+        v.tick(true);
+        assert!(v.shown_box().unwrap().1.x > before.1.unwrap().1.x);
+        assert!(!same_view(&v.heading_camera(), &before.2), "the spread parts are framed");
+        assert_eq!((v.win.changes, v.scene.aabb(), v.can_undo()), (before.0, before.1, false));
+    });
+    act(&v, cx, |v, cx| v.set_explode(None, cx));
+    on(&v, cx, |v| {
+        assert!(v.apart().is_empty() && v.inspecting().card.is_none());
+        assert!(same_view(&v.heading_camera(), &before.2));
+    });
+}
+
+#[gpui::test]
+fn measuring_works_on_the_true_places(app: &mut TestAppContext) {
+    let (v, cx) = shown(app);
+    act(&v, cx, |v, cx| v.explode(cx));
+    act(&v, cx, |v, cx| v.open_card(Some(Card::Overhang), cx));
+    on(&v, cx, |v| {
+        v.tick(true);
+        assert!(v.exploded().is_some(), "a face analysis reads no places");
+    });
+    act(&v, cx, |v, cx| v.open_card(Some(Card::Measure), cx));
+    on(&v, cx, |v| {
+        v.tick(true);
+        assert!(v.exploded().is_none() && v.apart().is_empty());
+        assert_eq!(v.inspecting().card, Some(Card::Measure));
+    });
+}

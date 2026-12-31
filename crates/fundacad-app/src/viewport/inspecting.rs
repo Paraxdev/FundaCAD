@@ -23,6 +23,7 @@ pub enum Card {
     Interference,
     Printability,
     BedFit,
+    Explode,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -61,6 +62,7 @@ pub struct Inspecting {
     pub draft: draft::Check,
     /// The next click on a flat face gives the pull direction.
     pub(super) draft_aim: bool,
+    pub(super) exploding: super::explode::Exploding,
     memo: sums::Memo,
     pub asked: Option<(Card, Asked)>,
     ticket: u64,
@@ -277,16 +279,17 @@ impl Viewport {
         }
     }
 
-    /// The nearest hit along a ray that the Section plane keeps.
+    /// The nearest hit along a ray that the Section plane keeps, where the parts are drawn.
     pub(super) fn pick_ray(&self, origin: Vec3, dir: Vec3) -> Option<Hit> {
         let key = (origin, dir, self.scene.revision, self.inspect.section);
         if let Some((_, hit)) = self.picking.last_ray.get().filter(|(k, _)| *k == key) {
             return hit;
         }
+        let apart = self.apart();
         let hit = match &self.inspect.section {
             Some(s) if s.caps_only => None,
-            Some(s) => pick::pick_kept(&self.scene, origin, dir, |p| s.keeps(p)),
-            None => pick::pick(&self.scene, origin, dir),
+            Some(s) => pick::pick_apart(&self.scene, origin, dir, &apart, |p| s.keeps(p)),
+            None => pick::pick_apart(&self.scene, origin, dir, &apart, |_| true),
         };
         self.picking.last_ray.set(Some((key, hit)));
         hit
@@ -446,8 +449,8 @@ impl Viewport {
                 dot(pb, 3.0, window);
             }
         }
-        let marker =
-            (self.inspect.card == Some(Card::Properties)).then(|| self.properties().centre_of_mass()).flatten();
+        let marked = self.inspect.card == Some(Card::Properties) && self.exploded().is_none();
+        let marker = marked.then(|| self.properties().centre_of_mass()).flatten();
         if let Some(c) = marker.and_then(at) {
             stroke(vec![point(c.x - px(8.), c.y), point(c.x + px(8.), c.y)], 2.0, window);
             stroke(vec![point(c.x, c.y - px(8.)), point(c.x, c.y + px(8.))], 2.0, window);

@@ -39,7 +39,7 @@ nav = [
     { "Parameters" = ["model/parameters.md", "model/expressions.md"] },
   ] },
   { "Inspect" = [
-    { "Look" = ["inspect/measure.md", "inspect/section.md", "inspect/properties.md", "inspect/interference.md"] },
+    { "Look" = ["inspect/measure.md", "inspect/section.md", "inspect/explode.md", "inspect/properties.md", "inspect/interference.md"] },
     { "Print checks" = ["inspect/overhang.md", "inspect/draft-analysis.md", "inspect/printability.md", "inspect/bed-fit.md"] },
     { "Stress" = ["inspect/stress.md", "inspect/stress-results.md"] },
   ] },

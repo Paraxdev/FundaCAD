@@ -1,5 +1,5 @@
 //! The Inspect family's cards, FundaCAD 1's overlays/*Panel.vue in the tool card's style: Measure, Section View,
-//! Properties, Overhang, Draft analysis, Interference, Printability and Bed Fit, plus the Isolate and Section chips.
+//! Properties, Overhang, Draft analysis, Interference, Printability, Bed Fit and Explode, plus the chips of what stays on.
 
 mod cards;
 mod edge_len;
@@ -68,6 +68,8 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     register(cx, "section", Label::Key("rail.sectionView"), Group::Tools, move |window, cx| {
         section::run(&v, window, cx);
     });
+    let v = viewport.clone();
+    register(cx, "explode", Label::Key("tool.explode"), Group::Tools, move |_, cx| explode(&v, cx));
     section::install_keys(viewport, cx);
     edge_len::install_keys(viewport, cx);
     let v = viewport.clone();
@@ -98,6 +100,24 @@ fn open(viewport: &Entity<Viewport>, card: Card, cx: &mut App) {
     if card == Card::Interference && viewport.read(cx).inspecting().card == Some(card) {
         cards::check_interference(viewport, cx);
     }
+}
+
+/// Spreads the parts and opens the card, or puts them back when they are apart.
+fn explode(viewport: &Entity<Viewport>, cx: &mut App) {
+    let v = viewport.read(cx);
+    if v.exploded().is_some() {
+        return viewport.update(cx, |v, cx| v.set_explode(None, cx));
+    }
+    if !v.explodable() {
+        return toast(cx, &i18n::t("inspect.explode.needTwo"));
+    }
+    if v.section_blocked() {
+        return toast(cx, &i18n::t("shell.section.blockedTip"));
+    }
+    viewport.update(cx, |v, cx| {
+        v.explode(cx);
+        v.open_card(Some(Card::Explode), cx);
+    });
 }
 
 /// `fill`, with the hover wash laid over it under the pointer.
@@ -331,21 +351,38 @@ impl Shell {
         let v = self.viewport.read(cx);
         let i = v.inspecting();
         match i.card {
-            Some(card) => Some(
-                glass_in(SharedString::from(format!("inspect-card-in:{card:?}")), self.card(t, card, cx))
-                    .into_any_element(),
-            ),
+            Some(card) => {
+                // Another card says nothing of the parts being apart, so their chip stays under it.
+                let apart = (card != Card::Explode).then(|| self.explode_bar(t, cx)).flatten();
+                let apart = apart.map(|bar| chip(t).id("explode-chip").w_full().p(px(S_2)).occlude().child(bar));
+                let card = glass_in(SharedString::from(format!("inspect-card-in:{card:?}")), self.card(t, card, cx));
+                Some(div().flex().flex_col().gap(px(S_2)).child(card).children(apart).into_any_element())
+            }
             None if shown(v) => Some(pop_in("view-chips-in", self.view_chips(t, cx)).into_any_element()),
             None => None,
         }
     }
 
+    /// Says that the parts are drawn away from their places, None while they are together.
+    fn explode_bar(&self, t: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+        self.viewport.read(cx).exploded()?;
+        let edit = action(t, "explode:edit", "pen", i18n::t("shell.section.edit"), false).on_click(
+            cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.open_card(Some(Card::Explode), cx))),
+        );
+        let buttons = div().flex().flex_wrap().justify_end().gap(px(S_1)).child(edit).child(self.explode_off(t, cx));
+        Some(bar(t, i18n::t("inspect.explode.on")).child(buttons))
+    }
+
+    fn explode_off(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        action(t, "explode:off", "close", i18n::t("shell.section.off"), false)
+            .tooltip(crate::ui::tooltip::text(i18n::t("inspect.explode.offTip")))
+            .on_click(cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.set_explode(None, cx))))
+    }
+
     fn view_chips(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let v = self.viewport.read(cx);
         let (section, isolate) = (v.inspecting().section, v.isolated());
-        let bar = |label: String| {
-            div().flex().items_center().justify_between().gap(px(S_2)).child(text(t, FS_SMALL).child(label))
-        };
+        let bar = |label: String| bar(t, label);
         chip(t)
             .id("inspect-chips")
             .w_full()
@@ -358,6 +395,7 @@ impl Shell {
                 d.child(bar(i18n::t("shell.section.on")).child(self.section_off(t, cx)))
                     .child(self.section_buttons(&cut, t, cx))
             })
+            .children(self.explode_bar(t, cx))
             .when_some(isolate, |d, n| {
                 let label = tr!("inspect.isolated", n = n);
                 d.child(bar(label).child(
@@ -371,10 +409,14 @@ impl Shell {
     }
 }
 
+fn bar(t: &Theme, label: String) -> Div {
+    div().flex().items_center().justify_between().gap(px(S_2)).child(text(t, FS_SMALL).child(label))
+}
+
 /// Whether the right column holds an inspect card or the view chips beside History, `place::card_w` wide.
 pub(in crate::shell) fn shown(v: &Viewport) -> bool {
     let i = v.inspecting();
-    i.card.is_some() || i.section.is_some() || v.isolated().is_some()
+    i.card.is_some() || i.section.is_some() || v.exploded().is_some() || v.isolated().is_some()
 }
 
 #[cfg(test)]
@@ -383,6 +425,9 @@ mod cards_tests;
 #[cfg(test)]
 #[path = "clash_check_tests.rs"]
 mod clash_check_tests;
+#[cfg(test)]
+#[path = "explode_tests.rs"]
+mod explode_tests;
 #[cfg(test)]
 #[path = "toggle_commands_tests.rs"]
 mod tests;

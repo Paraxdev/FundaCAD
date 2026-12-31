@@ -325,6 +325,18 @@ def isolate():
     return s
 
 
+def explode():
+    """A cube with the lids of the three sides that face the eye pushed off it."""
+    n, thick, off = 7, 2, 4.4
+    s = Scene()
+    s.solid(frags_of(box(0, 0, 0, n, n, n)), "body")
+    for k in range(3):
+        at, size = [0, 0, 0], [n, n, n]
+        at[k], size[k] = n + off, thick
+        s.solid(frags_of(box(*at, *size), k + 1), "changed")
+    return s
+
+
 def cross(cx, cy, r, w):
     return stroke(f"M{cx - r} {cy - r}L{cx + r} {cy + r}M{cx + r} {cy - r}L{cx - r} {cy + r}", w)
 
@@ -345,6 +357,6 @@ def build():
         "booleanUnion": union, "booleanSubtract": bite, "booleanIntersect": common,
         "interference": interference, "assembly": assembly, "simplifyMesh": simplify_mesh, "scan": scan,
         "cleanUp": clean_up, "face": face, "edge": edge, "body": body, "views": views,
-        "isolate": isolate, "removeBody": remove_body,
+        "isolate": isolate, "explode": explode, "removeBody": remove_body,
     }
     return {f"app/{k}": f() for k, f in makers.items()}

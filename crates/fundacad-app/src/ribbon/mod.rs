@@ -190,6 +190,7 @@ pub const MODEL: &[Group] = &[
         items: &[
             one("measure", "tool.measure", "measure"),
             one("section", "tool.section", "section"),
+            one("explode", "tool.explode", "explode"),
             one("properties", "tool.properties", "properties"),
             one("interference", "tool.interference", "interference"),
             Item::Gap,
