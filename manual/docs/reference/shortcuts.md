@@ -151,6 +151,8 @@ On a touchscreen, in Windows and on Android:
 | Three fingers | Orbit from anywhere |
 | Hold still | Context menu |
 
+Windows 11 uses three fingers to switch between apps. To orbit with them, turn off Three- and four-finger touch gestures in Windows Settings, under Bluetooth & devices, Touch.
+
 A pen works as the mouse does, and its eraser end removes the sketch line it touches. Touch the screen with the side button held for the context menu, or drag that way to box select. A hand resting beside the pen is ignored.
 
 Use fingers only to navigate while using a pen, in Preferences, lets a finger that follows the pen orbit instead of dragging.
