@@ -114,23 +114,22 @@ pub fn write(uri: &str, from: &Path) -> Result<(), String> {
     copy(uri, from, true)
 }
 
-/// The name the person sees the document under.
-pub fn name(uri: &str) -> String {
-    let named = crate::platform::app().and_then(|app| {
-        with_activity(&app, "asking for a document's name", |env, activity| {
-            let uri = env.new_string(uri)?;
-            let name = env
-                .call_method(
-                    activity,
-                    jni_str!("documentName"),
-                    jni_sig!((uri: "java.lang.String") -> "java.lang.String"),
-                    &[(&uri).into()],
-                )?
-                .l()?;
-            env.cast_local::<JString>(name)?.try_to_string(env)
-        })
-    });
-    named.unwrap_or_else(|| "document".into())
+/// The name the person sees the document under, None when its app does not say.
+pub fn name(uri: &str) -> Option<String> {
+    let app = crate::platform::app()?;
+    with_activity(&app, "asking for a document's name", |env, activity| {
+        let uri = env.new_string(uri)?;
+        let name = env
+            .call_method(
+                activity,
+                jni_str!("documentName"),
+                jni_sig!((uri: "java.lang.String") -> "java.lang.String"),
+                &[(&uri).into()],
+            )?
+            .l()?;
+        if name.is_null() { Ok(None) } else { env.cast_local::<JString>(name)?.try_to_string(env).map(Some) }
+    })
+    .flatten()
 }
 
 /// Tells the keeper of what is written into `folder` from now on.

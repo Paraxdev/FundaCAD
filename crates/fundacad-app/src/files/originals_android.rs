@@ -19,7 +19,7 @@ impl Place for Picker {
         files::write(uri, from)
     }
 
-    fn name(&self, uri: &str) -> String {
+    fn name(&self, uri: &str) -> Option<String> {
         files::name(uri)
     }
 

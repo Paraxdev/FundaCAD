@@ -24,7 +24,8 @@ pub use android::install;
 pub trait Place: Send + Sync {
     fn read(&self, uri: &str, to: &Path) -> Result<(), String>;
     fn write(&self, uri: &str, from: &Path) -> Result<(), String>;
-    fn name(&self, uri: &str) -> String;
+    /// None when the place does not say.
+    fn name(&self, uri: &str) -> Option<String>;
     /// Tells `Originals::written` of what is written into `folder` from now on.
     fn watch(&self, folder: &Path);
     /// Gives up the lasting permission.
@@ -144,10 +145,12 @@ impl Originals {
         let name = self.place.name(uri);
         let mut link = match self.link(folder) {
             Some(link) => link,
-            None => Link { uri: uri.to_owned(), name: name.clone(), ..Link::default() },
+            None => {
+                Link { uri: uri.to_owned(), name: name.clone().unwrap_or_else(|| "document".into()), ..Link::default() }
+            }
         };
         // The app adds its extension when the picker's name came back without one.
-        if link.name != name && !link.name.starts_with(&format!("{name}.")) {
+        if let Some(name) = name.filter(|n| link.name != *n && !link.name.starts_with(&format!("{n}."))) {
             let _ = std::fs::rename(dir.join(&link.name), dir.join(&name));
             link.name = name;
         }

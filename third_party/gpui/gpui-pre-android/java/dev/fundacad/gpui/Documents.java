@@ -111,6 +111,7 @@ final class Documents {
         return GpuiActivity.onPicked(folder, uri.toString());
     }
 
+    /** The name of a document, null when its app does not say. */
     String name(Uri uri) {
         try (Cursor c = activity.getContentResolver().query(
                 uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
@@ -123,7 +124,7 @@ final class Documents {
         } catch (RuntimeException e) {
             Log.w(GpuiActivity.TAG, "the picked file does not say its name", e);
         }
-        return "document";
+        return null;
     }
 
     synchronized void watch(File dir) {

@@ -11,6 +11,7 @@ pub struct Cloud {
     pub refuses: Mutex<Option<&'static str>>,
     pub writes: Mutex<u32>,
     released: Mutex<Vec<String>>,
+    nameless: Mutex<bool>,
 }
 
 impl Place for Arc<Cloud> {
@@ -26,8 +27,8 @@ impl Place for Arc<Cloud> {
         self.holds.lock().unwrap().insert(uri.into(), std::fs::read(from).unwrap());
         Ok(())
     }
-    fn name(&self, uri: &str) -> String {
-        uri.rsplit('/').next().unwrap().into()
+    fn name(&self, uri: &str) -> Option<String> {
+        (!*self.nameless.lock().unwrap()).then(|| uri.rsplit('/').next().unwrap().into())
     }
     fn watch(&self, _folder: &Path) {}
     fn release(&self, uri: &str) {
@@ -114,6 +115,16 @@ fn a_copy_without_changes_follows_its_original() {
     assert_eq!(phone.original(), b"three");
     assert_eq!(phone.heard(), []);
     assert_eq!(std::fs::read_dir(&phone.root).unwrap().count(), 2, "the folder and its link");
+}
+
+#[test]
+fn a_copy_keeps_its_name_when_the_place_does_not_say_it() {
+    let phone = Phone::new("nameless", b"one");
+    let path = phone.pick();
+    *phone.cloud.nameless.lock().unwrap() = true;
+    assert_eq!(phone.pick(), path);
+    assert_eq!(text(&path), "one");
+    assert!(phone.originals.take("b2", URI).unwrap().ends_with("b2/document"));
 }
 
 #[test]
