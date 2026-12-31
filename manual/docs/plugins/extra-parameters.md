@@ -2,7 +2,7 @@
 
 This plugin gives your [parameters](../model/parameters.md) sliders, groups, saved sets of values and warnings. It comes with FundaCAD and is on at first.
 
-![The Parameter Setup window with Controls, Groups, Configurations and Checks](../img/parameter-controls.png)
+![The Parameter Setup window with Configurations, Checks and the choices for each parameter](../img/parameter-controls.png)
 
 Once you have a parameter, a Parameters section appears in the Items card. A slider commits when you let go, so one drag is one undo step.
 

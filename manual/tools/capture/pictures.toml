@@ -68,7 +68,7 @@ file = "manual/docs/img/parameter-controls.png"
 document = "examples/templates/wall-bracket.funda"
 steps = ["fit", "parameter-setup", "wait:800"]
 crop = [462, 88, 428, 560]
-alt = "The Parameter Setup window with Controls, Groups, Configurations and Checks"
+alt = "The Parameter Setup window with Configurations, Checks and the choices for each parameter"
 uses = ["plugins/extra-parameters"]
 
 [[picture]]
