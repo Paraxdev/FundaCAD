@@ -215,6 +215,45 @@ mod viewport {
                 v.area_end(cx);
                 assert!(!v.picking.selection.picks.is_empty());
                 assert!(v.picking.selection.picks.iter().all(|p| p.body() == Some("body1")));
+
+                v.show(&two);
+                v.picking.selection.picks.clear();
+                v.area_begin(point(px(2.), px(2.)), Mods::default());
+                v.area_to(point(px(798.), px(598.)), cx);
+                assert!(v.shown_picks().iter().any(|p| p.body() == Some("body2")));
+                v.show(&two[..1]);
+                v.area_end(cx);
+                assert!(!v.picking.selection.picks.is_empty());
+                assert!(v.picking.selection.picks.iter().all(|p| p.body() == Some("body1")), "let go without a move");
+            })
+        });
+    }
+
+    #[test]
+    fn a_view_moved_mid_drag_takes_what_the_box_covers_now() {
+        let mut app = TestAppContext::single();
+        let (cx, _overlay) = crate::overlay::test_window(&mut app);
+        let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                v.show(&[Arc::new(block(Vec3::ZERO, Vec3::new(10.0, 10.0, 5.0), "ex1"))]);
+                v.win.bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(800.), px(600.)) };
+                let over = Camera { target: Vec3::new(5.0, 5.0, 2.5), yaw: 0.3, pitch: 1.4, distance: 80.0 };
+                let off = Camera { target: Vec3::new(900.0, 5.0, 2.5), ..over.clone() };
+                for moved in [true, false] {
+                    v.win.camera = off.clone();
+                    v.area_begin(point(px(2.), px(2.)), Mods::default());
+                    v.area_to(point(px(790.), px(590.)), cx);
+                    assert!(v.shown_picks().is_empty());
+                    v.win.camera = over.clone();
+                    if moved {
+                        v.area_to(point(px(798.), px(598.)), cx);
+                        assert!(!v.shown_picks().is_empty());
+                    }
+                    v.area_end(cx);
+                    assert!(!v.picking.selection.picks.is_empty(), "{moved}");
+                    v.picking.selection.picks.clear();
+                }
             })
         });
     }

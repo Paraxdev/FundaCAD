@@ -201,7 +201,7 @@ impl Viewport {
         self.set_selection(Vec::new(), cx);
     }
 
-    fn screen_camera(&self) -> (Mat4, Vec2) {
+    pub(super) fn screen_camera(&self) -> (Mat4, Vec2) {
         let b = self.win.bounds;
         let (w, h) = (b.size.width.as_f32().max(1.0), b.size.height.as_f32().max(1.0));
         (self.win.camera.projection(w / h) * self.win.camera.view(), Vec2::new(w, h))
