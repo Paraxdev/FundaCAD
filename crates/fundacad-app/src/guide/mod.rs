@@ -148,8 +148,8 @@ pub fn typed(key: &str, text: &str, cx: &mut App) {
 
 /// Reads the window for an open wait and for the tour, called as it is drawn.
 pub fn look(viewport: &Entity<Viewport>, exporting: bool, cx: &mut App) {
+    BUBBLE.set(None);
     if !on(cx) {
-        BUBBLE.set(None);
         return;
     }
     if cx.global::<Guide>().agent.waiting() {

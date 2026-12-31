@@ -76,6 +76,19 @@ fn a_step_rings_its_control_and_next_answers_the_wait() {
 }
 
 #[test]
+fn a_bubble_that_is_gone_no_longer_holds_presses() {
+    let mut app = TestAppContext::single();
+    let mut w = win(&mut app);
+    w.point_at(1, json!({}));
+    w.send(json!([{"kind": "wait", "seq": 2, "until": ["tool"]}]));
+    let at = w.at("guide-bubble").unwrap().center();
+    assert!(holds(at));
+    w.click("guide-next");
+    assert!(w.cx.update(|_, cx| on(cx)), "the wait goes on");
+    assert!(!holds(at));
+}
+
+#[test]
 fn escape_and_stop_clear_the_step_and_say_so() {
     let mut app = TestAppContext::single();
     let mut w = win(&mut app);
