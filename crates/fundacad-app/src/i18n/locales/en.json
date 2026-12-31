@@ -721,6 +721,7 @@
   "files.recoverFailed": "Could not recover the unsaved work: {error}",
   "files.renderEmpty": "The render came back empty.",
   "files.repaired": "{name} was damaged on disk and its error correction repaired it. Save to write a clean copy.",
+  "files.replace.ask": "{name} already exists. Replace it?",
   "files.saveFailed": "Couldn't save {path}: {error}",
   "files.saved": "Saved {name}",
   "files.showInFolder": "Show in Folder",

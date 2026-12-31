@@ -721,6 +721,7 @@
   "files.recoverFailed": "无法恢复未保存的工作：{error}",
   "files.renderEmpty": "渲染结果为空。",
   "files.repaired": "{name} 在磁盘上已损坏，其纠错功能已将其修复。请保存以写入一份完好的副本。",
+  "files.replace.ask": "{name} 已存在。要替换它吗？",
   "files.saveFailed": "无法保存 {path}：{error}",
   "files.saved": "已保存 {name}",
   "files.showInFolder": "在文件夹中显示",

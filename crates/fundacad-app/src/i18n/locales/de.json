@@ -721,6 +721,7 @@
   "files.recoverFailed": "Die nicht gespeicherte Arbeit konnte nicht wiederhergestellt werden: {error}",
   "files.renderEmpty": "Das Rendern lieferte kein Bild.",
   "files.repaired": "{name} war auf dem Datenträger beschädigt und wurde durch die Fehlerkorrektur repariert. Speichern Sie, um eine saubere Kopie zu schreiben.",
+  "files.replace.ask": "{name} ist bereits vorhanden. Ersetzen?",
   "files.saveFailed": "{path} konnte nicht gespeichert werden: {error}",
   "files.saved": "{name} gespeichert",
   "files.showInFolder": "Im Ordner anzeigen",

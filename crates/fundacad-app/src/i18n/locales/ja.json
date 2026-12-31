@@ -721,6 +721,7 @@
   "files.recoverFailed": "保存されていない作業を復元できませんでした: {error}",
   "files.renderEmpty": "レンダリング結果が空でした。",
   "files.repaired": "{name} はディスク上で破損していましたが、エラー訂正によって修復されました。保存すると正常なコピーが書き込まれます。",
+  "files.replace.ask": "{name} は既に存在します。置き換えますか？",
   "files.saveFailed": "{path} を保存できませんでした: {error}",
   "files.saved": "{name} を保存しました",
   "files.showInFolder": "フォルダーで表示",

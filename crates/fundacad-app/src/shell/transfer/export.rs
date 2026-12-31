@@ -233,7 +233,11 @@ impl Shell {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let Some(path) = pick.await else { return };
-            let path = with_ext(&path.to_string_lossy(), settings.format);
+            let typed = path;
+            let path = with_ext(&typed.to_string_lossy(), settings.format);
+            if !crate::files::may_replace(&typed, Path::new(&path), cx).await {
+                return;
+            }
             let colors = colors.as_ref().map(|(palette, body_colors)| Colors { palette, body_colors });
             let fields = export_fields(&settings, &scope, &start, flat.as_ref(), &path, colors);
             let client = link.client.clone();

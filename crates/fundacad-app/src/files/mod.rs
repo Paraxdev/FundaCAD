@@ -19,6 +19,9 @@ mod inline_geometry;
 #[path = "open_again_tests.rs"]
 mod open_again_tests;
 pub(crate) mod open_notice;
+#[cfg(test)]
+#[path = "save_target_tests.rs"]
+mod save_target_tests;
 pub mod recent;
 #[cfg(test)]
 #[path = "document_file_tests.rs"]
@@ -764,6 +767,34 @@ pub fn open_on_branch(files: Entity<Files>, path: PathBuf, name: String, window:
 
 /// Where the person wants the document, the readable or the binary format offered first.
 async fn ask_target(files: &Entity<Files>, binary: bool, cx: &mut AsyncWindowContext) -> Option<PathBuf> {
+    loop {
+        let (typed, ext) = ask_place(files, binary, cx).await?;
+        // A Linux dialog hands a typed name back as it is.
+        let path = with_doc_ext(typed.clone(), ext);
+        if may_replace(&typed, &path, cx).await {
+            return Some(path);
+        }
+    }
+}
+
+/// Whether a save may go to `path`. The dialog asked about a file at `typed` itself, one that is only met once the
+/// extension left out was added is asked about here.
+pub(crate) async fn may_replace(typed: &Path, path: &Path, cx: &mut AsyncWindowContext) -> bool {
+    if typed == path || !path.exists() {
+        return true;
+    }
+    let question = tr!("files.replace.ask", name = drop::file_name(path));
+    let choices = vec![Choice::danger(t("prefs.language.replace")).icon("save"), Choice::plain(t("common.cancel"))];
+    let Ok(answer) = cx.update(|window, cx| overlay::confirm(window, cx, question, choices)) else { return false };
+    answer.recv().await.ok().flatten() == Some(0)
+}
+
+/// The name typed or picked in the save dialog, and the extension it offered first.
+async fn ask_place(
+    files: &Entity<Files>,
+    binary: bool,
+    cx: &mut AsyncWindowContext,
+) -> Option<(PathBuf, &'static str)> {
     let (dialog, name, dir) = cx
         .update(|window, cx| {
             let f = files.read(cx);
@@ -783,8 +814,14 @@ async fn ask_target(files: &Entity<Files>, binary: bool, cx: &mut AsyncWindowCon
     if let Some(dir) = dir {
         dialog = dialog.set_directory(dir);
     }
-    // A Linux dialog hands a typed name back as it is.
-    Some(with_doc_ext(dialog.save_file().await?.path().to_path_buf(), formats[0].1))
+    #[cfg(test)]
+    let typed = {
+        drop(dialog);
+        dialog::scripted_save().await?
+    };
+    #[cfg(not(test))]
+    let typed = dialog.save_file().await?.path().to_path_buf();
+    Some((typed, formats[0].1))
 }
 
 /// What to do about a save at `path` that would leave sections out.

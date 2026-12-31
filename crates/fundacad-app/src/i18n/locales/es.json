@@ -721,6 +721,7 @@
   "files.recoverFailed": "No se pudo recuperar el trabajo sin guardar: {error}",
   "files.renderEmpty": "El renderizado volvió vacío.",
   "files.repaired": "{name} estaba dañado en el disco y su corrección de errores lo reparó. Guarde para escribir una copia limpia.",
+  "files.replace.ask": "{name} ya existe. ¿Reemplazarlo?",
   "files.saveFailed": "No se pudo guardar {path}: {error}",
   "files.saved": "{name} guardado",
   "files.showInFolder": "Mostrar en la carpeta",

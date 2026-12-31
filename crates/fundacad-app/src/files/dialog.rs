@@ -13,6 +13,23 @@ pub fn file_dialog(_window: &gpui::Window) -> picker::AsyncFileDialog {
     picker::AsyncFileDialog::default()
 }
 
+#[cfg(test)]
+thread_local!(static SAVES: std::cell::RefCell<Option<async_channel::Receiver<std::path::PathBuf>>> = const { std::cell::RefCell::new(None) });
+
+/// Tests never open the system's dialog, what is sent here is what the person picks in the save dialogs to come.
+#[cfg(test)]
+pub fn script_saves() -> async_channel::Sender<std::path::PathBuf> {
+    let (tx, rx) = async_channel::unbounded();
+    SAVES.set(Some(rx));
+    tx
+}
+
+#[cfg(test)]
+pub async fn scripted_save() -> Option<std::path::PathBuf> {
+    let picks = SAVES.with_borrow(Clone::clone)?;
+    picks.recv().await.ok()
+}
+
 /// Android's picker has no title, no start folder and no filter by extension. Callers check what was picked.
 #[cfg(target_os = "android")]
 mod picker {

@@ -721,6 +721,7 @@
   "files.recoverFailed": "Impossible de récupérer le travail non enregistré : {error}",
   "files.renderEmpty": "Le rendu est revenu vide.",
   "files.repaired": "{name} était endommagé sur le disque et sa correction d'erreurs l'a réparé. Enregistrez pour écrire une copie saine.",
+  "files.replace.ask": "{name} existe déjà. Le remplacer ?",
   "files.saveFailed": "Impossible d'enregistrer {path} : {error}",
   "files.saved": "{name} enregistré",
   "files.showInFolder": "Afficher dans le dossier",

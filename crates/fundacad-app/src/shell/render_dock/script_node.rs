@@ -272,16 +272,19 @@ fn save(window: &mut Window, cx: &mut App) {
         .set_title(t_("shader.script.save"))
         .add_filter(t_("shader.script.filter"), &[EXT])
         .set_file_name(format!("{name}.{EXT}"));
-    cx.spawn(async move |cx| {
+    let write = async move |cx: &mut AsyncWindowContext| {
         let Some(picked) = dialog.save_file().await else { return };
         let path = with_ext(picked.path().to_path_buf());
+        if !crate::files::may_replace(picked.path(), &path, cx).await {
+            return;
+        }
         let at = path.clone();
         let written = cx.background_spawn(async move { std::fs::write(&at, source) }).await;
         if let Err(e) = written {
-            cx.update(|cx| failed("files.writeFailed", &path, &e, cx));
+            let _ = cx.update(|_, cx| failed("files.writeFailed", &path, &e, cx));
         }
-    })
-    .detach();
+    };
+    window.spawn(cx, write).detach();
 }
 
 /// Whether the node being written is still there in the document it was opened in.
