@@ -229,6 +229,7 @@ fn a_linear_arrow_for_another_axis_spaces_the_copies_one_body_length_along_it() 
 fn split_draft_and_face_offset_get_one_normal_arrow_unless_bound() {
     assert_eq!(kind(&json!({"type": "split", "plane": "XY"})), Some(Kind::Split));
     assert_eq!(kind(&json!({"type": "split", "planeId": "dp", "offset": 2})), None);
+    assert_eq!(kind(&json!({"type": "split", "cutters": [{"sketch": "s1"}]})), None);
     assert_eq!(kind(&json!({"type": "draft", "angle": 3})), Some(Kind::Draft));
     assert_eq!(kind(&json!({"type": "offsetFace", "distance": "t"})), None);
     assert!(Kind::OffsetFace.along_normal() && !Kind::Move.along_normal());
@@ -596,6 +597,15 @@ fn a_ribs_arrow_carries_half_the_thickness_when_centred_and_all_of_it_on_a_side(
     let to = |f: &Value, travel: f64| pushed(Kind::Rib, f, 0.0, travel, 1.0, false)["thickness"].as_f64().unwrap();
     assert_eq!((to(&f, 1.6), to(&side, 1.6)), (8.0, 7.0));
     assert_eq!((to(&f, -40.0), to(&side, -40.0)), (1.0, 1.0), "never thinner than a step");
+}
+
+#[test]
+fn a_pipes_arrow_carries_its_radius_and_changes_its_diameter() {
+    let f = json!({"type": "pipe", "path": "s1", "diameter": 12.0});
+    assert_eq!((kind(&f), along(Kind::Pipe, &f, 0.0)), (Some(Kind::Pipe), 6.0));
+    assert_eq!(kind(&json!({"type": "pipe", "diameter": 12.0, "edges": []})), None, "no path yet, nowhere to stand");
+    let to = |travel: f64| pushed(Kind::Pipe, &f, 0.0, travel, 1.0, false)["diameter"].as_f64().unwrap();
+    assert_eq!((to(1.6), to(-40.0)), (15.0, 1.0), "never thinner than a step");
 }
 
 #[test]

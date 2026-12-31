@@ -398,6 +398,12 @@ impl Viewport {
             let pick = match arm.kind {
                 PickKind::Edge if arm.field == "axisRef" => edge.or_else(|| face.clone()),
                 PickKind::Edge => edge.or_else(|| self.path_curve(position)),
+                _ if arm == crate::tools::cutters::CUTTERS => match self.picking.filter {
+                    Filter::Bodies => body,
+                    _ => {
+                        self.plane_pick(position).or_else(|| self.sketch_curve_pick(position)).or_else(|| face.clone())
+                    }
+                },
                 PickKind::Face if self.arm_takes_plane() => self.plane_pick(position).or_else(|| face.clone()),
                 PickKind::Face | PickKind::Point => face.clone(),
                 PickKind::Body => body,

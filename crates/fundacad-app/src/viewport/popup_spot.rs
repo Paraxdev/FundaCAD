@@ -133,9 +133,10 @@ pub fn fit_x(anchor: f32, dx: f32, w: f32, left: f32, right: f32) -> f32 {
 
 /// The tools whose click on the view commits, as FundaCAD 1's "click to commit" and "click to apply", and the clean
 /// click off the handles that ends moveTool.ts, planeOffsetTool.ts and datumPoseTool.ts.
-const CLICK_COMMITS: [&str; 17] = [
+const CLICK_COMMITS: [&str; 18] = [
     "extrude",
     "rib",
+    "pipe",
     "thread",
     "press-pull",
     "shell",
@@ -237,10 +238,10 @@ impl Viewport {
         if let Some(h) = self.blend_handle_frame() {
             return Some((self.to_screen(h.anchor)?, [CURSOR, CURSOR]));
         }
-        let rib = f.get("type").and_then(Value::as_str) == Some("rib");
-        let root = || self.gizmo.root(gizmo::Kind::Rib, &run.feature, f).or_else(|| tools::rib::frame(self.doc()?, f));
-        if let Some((o, n)) = rib.then(root).flatten() {
-            let at = o + n * gizmo::along(gizmo::Kind::Rib, f, 0.0) as f32;
+        let wall = gizmo::kind(f).filter(|k| matches!(k, gizmo::Kind::Rib | gizmo::Kind::Pipe));
+        let root = |k| Some((k, self.gizmo.root(k, &run.feature, f).or_else(|| self.normal_frame(k, f))?));
+        if let Some((kind, (o, n))) = wall.and_then(root) {
+            let at = o + n * gizmo::along(kind, f, 0.0) as f32;
             return Some((self.to_screen(at)?, [28., 28.]));
         }
         if let Some(j) = self.joint_frame() {

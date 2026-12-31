@@ -312,6 +312,7 @@ pub fn reopen(f: &Value) -> Option<(&'static str, Vec<Target>, Option<Target>)> 
         "emboss" => ("tool.emboss", vec![EMBOSS_PROFILE, super::starters::face_text::FACE], None),
         "fillSurface" => ("tool.fillSurface", vec![EDGES], Some(EDGES)),
         "hole" if has("face") && !has("sketch") => ("tool.hole", vec![HOLE_FACE, HOLE_POINTS], Some(HOLE_POINTS)),
+        "pipe" => ("tool.pipe", Vec::new(), None),
         "datumPlane" => ("tool.datumPlane", if has("through") { Vec::new() } else { vec![PLANE] }, None),
         _ => return None,
     })
@@ -368,7 +369,7 @@ pub fn placed(doc: &mut Doc, id: &str, target: Target, value: Value) -> Result<V
         f.insert("regions".into(), json!([point]));
         return Ok(json!(sketch));
     }
-    if takes_plane(doc, id, target.field) {
+    if takes_plane(doc, id, target.field) && !target.many {
         return Ok(plane_placed(doc, id, value));
     }
     if ty(doc, id) == "joint" {
@@ -429,7 +430,7 @@ pub fn placed(doc: &mut Doc, id: &str, target: Target, value: Value) -> Result<V
 
 /// Whether a click on a drawn plane fills `field`, a datum plane's own plane.
 pub fn takes_plane(doc: &Doc, id: &str, field: &str) -> bool {
-    ty(doc, id) == "datumPlane" && field == PLANE.field
+    ty(doc, id) == "datumPlane" && field == PLANE.field || ty(doc, id) == "split" && field == "cutters"
 }
 
 /// A face keeps its selector beside the plane, which after_pick writes from the face. A world plane is the plane, a
@@ -516,7 +517,7 @@ pub fn after_pick(doc: &mut Doc, id: &str, field: &str, pick: &Pick) {
                 f.remove("taper");
             }
         }
-        (_, "patternPath", "edges") => {
+        (_, "patternPath" | "pipe", "edges") => {
             if let Ok(f) = super::feature_mut(doc, id) {
                 f.remove("path");
             }
@@ -544,7 +545,7 @@ pub fn short(doc: &Doc, id: &str) -> Option<String> {
         "loft" if entries(doc, id, "profiles").len() < 2 => Some(t("tool.build.twoProfiles")),
         "sweep" if super::empty(feature(doc, id)?, "path") => Some(t("tool.build.needPath")),
         "thread" => super::thread::short(feature(doc, id)?),
-        "patternPath" if super::along::unset(feature(doc, id)?) => Some(t("tool.pattern.needPath")),
+        "patternPath" | "pipe" if super::along::unset(feature(doc, id)?) => Some(t("tool.pattern.needPath")),
         _ => None,
     }
 }

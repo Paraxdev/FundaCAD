@@ -278,10 +278,11 @@ impl RebuildCache {
         // rewrites its blob under a new name (1097 blobs, 438 MB on a big part).
         if source == Source::Ram && start > 0 {
             if let Some((_, snap)) = &resume {
+                let numbering = keys::Numbering::of(&snap.id_events);
                 for b in &snap.bodies {
                     let key = match self.stored.get(&b.id) {
                         Some((ident, key)) if *ident == b.identity() => key.clone(),
-                        _ => keys::blob_key(&keys[start - 1], &b.id),
+                        _ => keys::blob_key(&keys[start - 1], &numbering, &b.id),
                     };
                     modified.insert(b.id.clone(), (b.identity(), key));
                 }
@@ -319,6 +320,7 @@ impl RebuildCache {
                 watch,
                 keys: &keys,
                 modified,
+                numbering: keys::Numbering::default(),
                 acc_ms: 0.0,
                 budget_ms: self.budget_ms,
                 written: 0,
@@ -485,7 +487,9 @@ impl RebuildCache {
         if self.ring_keys.get(..keys.len()) != Some(&keys[..]) {
             return None;
         }
-        self.ring.get(last)?.as_ref().map(|s| s.bodies.clone())
+        let snap = self.ring.get(last)?.as_ref()?;
+        let doc = CadDocument::from_value_lenient(raw).ok()?;
+        builder::ids_resumable(&doc, snap).then(|| snap.bodies.clone())
     }
 
     /// The viewport payloads of a rebuild's bodies, reusing what either tier holds.

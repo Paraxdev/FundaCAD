@@ -53,7 +53,7 @@ fn patternable(f: &Value) -> bool {
         f.get("mode").and_then(Value::as_str).filter(|m| *m != "auto").or(f.get("operation").and_then(Value::as_str));
     match f.get("type").and_then(Value::as_str) {
         Some("hole" | "rib") => true,
-        Some("extrude" | "revolve" | "sweep" | "loft" | "press-pull") => matches!(op, Some("cut" | "join")),
+        Some("extrude" | "revolve" | "sweep" | "pipe" | "loft" | "press-pull") => matches!(op, Some("cut" | "join")),
         Some("patternRect" | "patternLinear" | "patternCircular" | "patternPath") => !tools::empty(f, "features"),
         _ => false,
     }

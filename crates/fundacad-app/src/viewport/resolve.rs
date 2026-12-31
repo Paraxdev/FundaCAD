@@ -12,7 +12,12 @@ use super::scene::Scene;
 use crate::selection::Pick;
 
 pub fn resolve(scene: &Scene, lines: &[edges::Lines], entry: &Value) -> Option<Pick> {
-    if let Some(id) = entry.as_str() {
+    if let Some(pick) = crate::tools::cutters::drawn(entry) {
+        return Some(pick);
+    }
+    let entry = crate::tools::joint::face_of(entry);
+    let whole = || entry.get("body").filter(|_| entry.get("kind").is_none())?.as_str();
+    if let Some(id) = entry.as_str().or_else(whole) {
         return scene.body_index(id).map(|_| Pick::Body { body: id.into() });
     }
     let body = entry.get("body")?.as_str()?;

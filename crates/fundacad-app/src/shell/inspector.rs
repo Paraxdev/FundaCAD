@@ -191,6 +191,7 @@ impl Shell {
         let live: &[&str] = match f.get("type").and_then(Value::as_str) {
             Some("extrude") if !thin => &["distance", "taper"],
             Some("rib") => &["thickness"],
+            Some("pipe") => &["diameter"],
             _ => return None,
         };
         let n = self.open_number(key, cx)?;

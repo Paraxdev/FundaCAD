@@ -466,6 +466,7 @@ const CAPS: &[(&str, &[Kind], usize)] = &[
     ("extrude", &[Kind::Area, Kind::Face], 1),
     ("revolve", &[Kind::Area], 1),
     ("sweep", &[Kind::Area], 1),
+    ("pipe", &[Kind::Edge], 1),
     ("loft", &[Kind::Area], 2),
     ("move", &[Kind::Body, Kind::Area], 1),
     ("pattern-linear", &[Kind::Body, Kind::Face], 1),

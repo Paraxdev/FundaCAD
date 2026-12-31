@@ -114,3 +114,17 @@ fn a_body_built_on_the_moved_sketch_is_not_moved_twice() {
     assert_eq!(not_built_on(&part(), &["s".into()], named.clone()), ["b2"]);
     assert_eq!(not_built_on(&part(), &["other".into()], named), ["b1"]);
 }
+
+#[test]
+fn what_is_built_on_a_pipe_goes_along_with_its_path() {
+    let was = doc(json!([
+        {"id": "s", "type": "sketch", "plane": {"origin": [20.0, 5.0, 8.0], "normal": [0.6, 0.0, 0.8], "xdir": [0.8, 0.0, -0.6]},
+         "entities": [{"id": "l", "type": "line", "x1": 4.0, "y1": 2.0, "x2": 30.0, "y2": 2.0}], "constraints": []},
+        {"id": "pad", "type": "pipe", "path": "s", "diameter": 8.0, "operation": "new"},
+        {"id": "round", "type": "fillet", "radius": 1.0,
+         "edges": [{"kind": "edge", "by": "nearest", "body": "b1", "point": [23.2, 11.0, 5.6]}]},
+    ]));
+    let (_, now) = moving(&was, "s", json!({"dx": 3.0, "dy": -4.0, "dz": 5.0}));
+    near(&feature(&now, "round").unwrap()["edges"][0]["point"], DVec3::new(26.2, 7.0, 10.6));
+    assert_eq!(feature(&now, "pad"), feature(&was, "pad"));
+}

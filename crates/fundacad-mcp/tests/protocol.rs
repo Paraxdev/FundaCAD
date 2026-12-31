@@ -349,6 +349,106 @@ fn a_hole_repeats_along_a_path_sketch() {
     assert!(rs[8].text.contains("nope"), "{}", rs[8].text);
 }
 
+#[test]
+fn a_pipe_runs_along_a_path_sketch() {
+    let path = json!({"id": "sk1", "type": "sketch", "plane": "XY", "entities": [
+        {"type": "line", "id": "l", "x1": 0, "y1": 0, "x2": 40, "y2": 0},
+        {"type": "line", "id": "m", "x1": 40, "y1": 0, "x2": 40, "y2": 30}]});
+    let rs = drive(&[
+        ("feature_add", json!({"feature": path})),
+        ("param_set", json!({"name": "d", "expr": 8})),
+        (
+            "feature_add",
+            json!({"feature": {"id": "pi1", "type": "pipe", "path": "sk1", "diameter": "d",
+                                                "operation": "new"}}),
+        ),
+        ("build", json!({})),
+        ("feature_update", json!({"id": "pi1", "patch": {"thickness": 5}})),
+        ("build", json!({})),
+        ("feature_update", json!({"id": "pi1", "patch": {"path": "nope"}})),
+    ]);
+    // A slice of 16 pi mm2 times 70 mm of path.
+    assert!(rs[3].text.contains("vol 3518.58 mm3"), "{}", rs[3].text);
+    assert!(rs[5].text.contains("it has to be thinner than 4 mm"), "{}", rs[5].text);
+    assert!(rs[6].text.contains("nope"), "{}", rs[6].text);
+}
+
+#[test]
+fn a_sweep_twists_and_grows_along_its_path() {
+    let rs = drive(&[
+        (
+            "feature_add",
+            json!({"feature": {"id": "sk1", "type": "sketch", "plane": "XY", "entities": [
+            {"type": "circle", "id": "c", "x": 0, "y": 0, "radius": 6}]}}),
+        ),
+        (
+            "feature_add",
+            json!({"feature": {"id": "sk2", "type": "sketch", "plane": "XZ", "entities": [
+            {"type": "line", "id": "l", "x1": 0, "y1": 0, "x2": 0, "y2": 30}]}}),
+        ),
+        ("param_set", json!({"name": "k", "expr": 0.5})),
+        (
+            "feature_add",
+            json!({"feature": {"id": "sw1", "type": "sweep", "profile": "sk1", "path": "sk2",
+                                           "endScale": "k", "operation": "new"}}),
+        ),
+        ("build", json!({})),
+        ("feature_update", json!({"id": "sw1", "patch": {"twist": 40000}})),
+        ("build", json!({})),
+    ]);
+    // A cone from 6 to 3 mm, 30 high: 630 pi.
+    assert!(rs[4].text.contains("vol 1979.2 mm3"), "{}", rs[4].text);
+    assert!(rs[6].text.contains("twist must be at most 36000 degrees"), "{}", rs[6].text);
+}
+
+#[test]
+fn a_loft_holds_its_ends_straight() {
+    let circle = |id: &str, up: f64| {
+        json!({"feature": {"id": id, "type": "sketch",
+            "plane": {"origin": [0, 0, up], "normal": [0, 0, 1], "xdir": [1, 0, 0]},
+            "entities": [{"type": "circle", "id": "c", "x": 0, "y": 0, "radius": 6}]}})
+    };
+    let rs = drive(&[
+        ("feature_add", circle("sk1", 0.0)),
+        ("feature_add", circle("sk2", 20.0)),
+        ("param_set", json!({"name": "k", "expr": 0.7})),
+        (
+            "feature_add",
+            json!({"feature": {"id": "lo1", "type": "loft", "start": "straight", "startStrength": "k",
+            "end": "straight", "operation": "new",
+            "profiles": [{"sketch": "sk1", "region": [0, 0, 0]}, {"sketch": "sk2", "region": [0, 0, 20]}]}}),
+        ),
+        ("build", json!({})),
+        ("feature_update", json!({"id": "lo1", "patch": {"end": "tangent"}})),
+        ("build", json!({})),
+    ]);
+    // A cylinder, 6 round and 20 high: 720 pi.
+    assert!(rs[4].text.contains("vol 2261.95 mm3"), "{}", rs[4].text);
+    assert!(rs[6].text.contains("the end profile does not lie on a flat face"), "{}", rs[6].text);
+}
+
+#[test]
+fn a_split_cuts_with_a_sketch_and_a_plane_at_once() {
+    let rs = drive(&[
+        ("feature_add", json!({"feature": {"id": "bx1", "type": "box", "length": 40, "width": 30, "height": 20}})),
+        (
+            "feature_add",
+            json!({"feature": {"id": "sk1", "type": "sketch", "plane": "XY",
+                "entities": [{"type": "line", "id": "l", "x1": 5, "y1": -40, "x2": 5, "y2": 40}]}}),
+        ),
+        (
+            "feature_add",
+            json!({"feature": {"id": "sp1", "type": "split", "keep": "both", "cutters": [{"sketch": "sk1"}]}}),
+        ),
+        ("build", json!({})),
+        ("feature_update", json!({"id": "sp1", "patch": {"cutters": [{"sketch": "sk1"}, {"plane": "XY"}]}})),
+        ("build", json!({})),
+    ]);
+    for (at, volume) in [(3, "vol 15000 mm3"), (3, "vol 9000 mm3"), (5, "vol 7500 mm3"), (5, "vol 4500 mm3")] {
+        assert!(rs[at].text.contains(volume), "{}", rs[at].text);
+    }
+}
+
 /// The build writes the tracked face's extent in, and the hole then rides the
 /// top of the box up when its height parameter grows.
 #[test]

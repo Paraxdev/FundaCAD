@@ -186,7 +186,7 @@ pub fn rows(doc: &Map<String, Value>, id: &str, issues: &[FeatureIssue]) -> Vec<
             ("mechanism", "drive") => options::mechanism_drive_choice(f),
             ("split", "plane") => options::modify::split_plane_choice(f, &all),
             ("revolve", "axis") => build_rows::revolve_axis_choice(doc, f, &all),
-            ("sweep" | "patternPath", "path") => build_rows::path_choice(f, &all),
+            ("sweep" | "patternPath" | "pipe", "path") => build_rows::path_choice(f, &all),
             ("textOnFace", "font") => options::font_choice(f),
             _ => options::datum_choice_row(ty, f, c.field, &all).unwrap_or_else(|| {
                 (
@@ -308,10 +308,10 @@ pub fn option_patch(doc: &Map<String, Value>, id: &str, field: &str, value: &Val
     if ty == "textOnFace" && field == "font" && s.is_empty() {
         patch = vec![(field.to_string(), None)];
     }
-    if matches!(ty, "sweep" | "patternPath") && field == "path" && s.is_empty() {
+    if matches!(ty, "sweep" | "patternPath" | "pipe") && field == "path" && s.is_empty() {
         return None;
     }
-    if ty == "patternPath" && field == "path" {
+    if matches!(ty, "patternPath" | "pipe") && field == "path" {
         patch.push(("edges".into(), None));
     }
     if ty == "patternPath" && field == "spread" && s == "distance" && f.get("spacing").is_none_or(Value::is_null) {
@@ -326,6 +326,12 @@ pub fn option_patch(doc: &Map<String, Value>, id: &str, field: &str, value: &Val
     let no_distance2 = f.get("distance2").is_none_or(Value::is_null);
     if ty == "chamfer" && field == "chamferType" && s == "twoDistance" && no_distance2 {
         patch.push(("distance2".into(), f.get("distance").cloned()));
+    }
+    if ty == "pipe" && field == "hollow" {
+        if bound(doc, id, "thickness") {
+            return None;
+        }
+        patch = options::hollow_patch(f, value == &Value::Bool(true));
     }
     if ty == "extrude" && field == "thin" {
         patch = options::thin_toggle_patch(f, value == &Value::Bool(true));

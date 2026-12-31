@@ -61,6 +61,8 @@ pub enum ChipSpec {
     Align,
     /// Text on Face's letter style, a press walks regular, bold, italic and both.
     Style,
+    /// A pipe's bore, on while it has a wall thickness.
+    Hollow,
     /// Split's side to keep, a press walks both, top and bottom.
     Keep,
 }
@@ -87,6 +89,7 @@ pub fn spec(ty: &str) -> Option<(&'static [FieldSpec], Option<ChipSpec>)> {
         "offsetFace" => (const { &[f("distance", Key("field.distance"), None)] }, None),
         "thicken" => (const { &[f("thickness", Key("field.thickness"), None)] }, Some(ChipSpec::Symmetric)),
         "rib" => (const { &[f("thickness", Key("field.thickness"), None)] }, Some(ChipSpec::WallSide)),
+        "pipe" => (const { &[f("diameter", Key("field.outerDiameter"), None)] }, Some(ChipSpec::Hollow)),
         "thread" => (
             const { &[f("pitch", Key("field.pitch"), None), f("length", Key("field.length"), None)] },
             Some(ChipSpec::Hand),
@@ -266,6 +269,7 @@ pub fn chip_face(chip: ChipSpec, f: &Value) -> (String, bool) {
             };
             (word, style != "regular")
         }
+        ChipSpec::Hollow => (i18n::t("field.hollow"), hollow(f)),
         ChipSpec::Keep => {
             let keep = f.get("keep").and_then(Value::as_str).unwrap_or("both");
             let word = match keep {
@@ -276,6 +280,10 @@ pub fn chip_face(chip: ChipSpec, f: &Value) -> (String, bool) {
             (i18n::t(word), keep != "both")
         }
     }
+}
+
+fn hollow(f: &Value) -> bool {
+    f.get("thickness").is_some_and(|v| !v.is_null())
 }
 
 /// The order a press of the side switch walks.
@@ -363,6 +371,7 @@ pub fn chip_press(chip: ChipSpec, f: &Value) -> Option<(&'static str, Value)> {
         ChipSpec::Engrave => ("operation", json!(if engraved(f) { "join" } else { "cut" })),
         ChipSpec::Align => ("align", json!(after(f, "align", &ALIGNS, "center"))),
         ChipSpec::Style => ("style", json!(after(f, "style", &crate::shell::text_fonts::STYLES, "regular"))),
+        ChipSpec::Hollow => ("hollow", json!(!hollow(f))),
         ChipSpec::Keep => ("keep", json!(after(f, "keep", &KEEPS, "both"))),
     })
 }
@@ -406,8 +415,9 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
             i18n::t("tool.datum.offsetFrom")
         }
         ("datumPlane", _) => i18n::t("tool.datum.planeFrom"),
-        ("split", _) => i18n::t("tool.split.cutBy"),
-        ("patternPath", PickKind::Edge) => {
+        ("split", _) if arm.field == "cutters" => i18n::t("tool.split.cutWith"),
+        ("split", PickKind::Plane) => i18n::t("tool.split.cutBy"),
+        ("patternPath" | "pipe", PickKind::Edge) => {
             tr!("tool.pattern.pickPath", touch = if crate::ui::touch_prompt() { "yes" } else { "no" })
         }
         ("joint", _) if arm.field == "to" => i18n::t("tool.joint.pickTo"),
@@ -475,6 +485,7 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
         }
         "move" | "duplicate" => tr!("tool.move.bodyIdle", resize = ty(f) == "move"),
         "rib" => i18n::t("tool.rib.prompt"),
+        "pipe" => i18n::t("tool.pipe.prompt"),
         "split" => tr!("tool.offsetFace.prompt", many = "no", n = 0, drag = "yes", q = "distance", sym = "none"),
         "joint" => i18n::t("tool.joint.prompt"),
         "mechanism" => match crate::tools::mechanism::drive_of(f)?.0 {

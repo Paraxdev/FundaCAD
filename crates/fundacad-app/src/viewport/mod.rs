@@ -153,6 +153,9 @@ mod pick;
 mod pick_color;
 mod pick_scope;
 pub mod pictures;
+#[cfg(test)]
+#[path = "pipe_tool_tests.rs"]
+mod pipe_tool_tests;
 pub mod placing;
 pub mod plugin_view;
 pub mod point_pick;
@@ -1593,7 +1596,9 @@ impl Viewport {
             return bare;
         }
         if let Some(arm) = self.arm() {
+            let cuts = arm == crate::tools::cutters::CUTTERS && self.picking.filter == crate::selection::Filter::Bodies;
             return match arm.kind {
+                _ if cuts => Some(whole_body),
                 crate::selection::PickKind::Body => Some(whole_body),
                 crate::selection::PickKind::Edge if arm.field == "axisRef" => bare,
                 crate::selection::PickKind::Edge => None,

@@ -19,6 +19,8 @@ mod hole;
 mod repick;
 #[path = "sketch_move_flow_tests.rs"]
 mod sketch_move;
+#[path = "split_flow_tests.rs"]
+mod split;
 
 const ORIGIN: [f64; 3] = [10.0, -20.0, 30.0];
 

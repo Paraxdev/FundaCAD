@@ -113,6 +113,7 @@ fn read_file(path: &Path, blob_dir: &Path) -> Result<(Doc, Read), String> {
     let Ok(Value::Object(mut doc)) = serde_json::from_str::<Value>(&file.document) else {
         return Err(format!("{} is not a document", path.display()));
     };
+    fundacad_core::body_ids::settle_opened(&mut doc);
     fundacad_core::migrate::migrate(&mut doc).map_err(|_| too_new(path))?;
     let carried = file.carried.into_iter().map(|c| (c.clone(), sections.join(format!("{}.bin", c.hash)))).collect();
     let repaired = file.report.repaired_shards > 0 || file.report.used_backup_index;

@@ -5,7 +5,7 @@ import math
 from shapely.geometry import Point, Polygon
 
 from engine import Scene, Solid, box, cyl, frags_of, iso, loft, prism, ring, shade, stroke, union_frags, visible
-from kit import arrow3, pipe, rounded, turn
+from kit import arrow3, hoop, pipe, rounded, turn
 from solids import split, subtract
 
 GREY, MADE, LIGHT = "body", "changed", "full"
@@ -65,6 +65,21 @@ def sweep():
     s = Scene().solid(frags_of(box(-5, -5, -1.2, 10, 10, 1.2), 0), GREY)
     s.solid(pipe(path, r, 1, 28), MADE)
     return s.solid(arrow3((R + 2.6, 0, lead + R), (R + 11, 0, lead + R), 0.65, src=2), LIGHT)
+
+
+def tube():
+    """An elbow of a hollow pipe, both of its open ends turned to the eye."""
+    R, r, bore, far = 6.5, 4.2, 2.7, 13
+    bend = [(R - R * math.cos(t), 0, R - R * math.sin(t)) for t in (math.pi / 2 * i / 14 for i in range(15))]
+    wall = pipe([(0, 0, far), *bend, (far, 0, 0)], r, 0, 28)
+    for f in wall:
+        if max(f.n) > 0.999 and abs(f.d - far) < 1e-6:
+            f.region = f.region.difference(Point(0, 0).buffer(bore))
+    s = Scene().solid(wall, MADE, group="tube")
+    for k, axis in enumerate(((0, 0, 1), (1, 0, 0)), 1):
+        ends = (tuple(a * d for a in axis) for d in (far - 6, far))
+        s.solid(frags_of(loft(*(hoop(p, axis, bore, 32)[0] for p in ends)), k, flip=True), MADE, concave=True, group="tube")
+    return s
 
 
 def lofted():
@@ -319,6 +334,7 @@ def build():
         "app/extrude": extrude(),
         "app/revolve": revolve(),
         "app/sweep": sweep(),
+        "app/pipe": tube(),
         "app/loft": lofted(),
         "app/rib": rib(),
         "app/fillet": edge("fillet"),

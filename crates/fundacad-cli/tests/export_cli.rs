@@ -90,6 +90,27 @@ fn a_document_exports_to_3mf_and_bodies_pick_what_goes_in() {
 }
 
 #[test]
+fn a_join_keeps_its_target_id_unless_the_file_is_older_than_the_id_map() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let out = dir.join("joined.step");
+    let mut exports = |version: u32| {
+        let doc = document(
+            dir,
+            serde_json::json!({"version": version, "features": [
+                {"id": "a", "type": "box", "length": 10, "width": 10, "height": 10, "operation": "new"},
+                {"id": "b", "type": "sphere", "radius": 7, "operation": "join", "targets": ["body1"]},
+                {"id": "m", "type": "move", "bodies": ["body1"], "dx": 30},
+            ]}),
+        );
+        engine(dir, &[doc.to_str().unwrap(), "--out", out.to_str().unwrap(), "--bodies", "body1"])
+    };
+    ok(&exports(10));
+    let old = exports(9);
+    assert!(!old.status.success(), "the join of a file from before the map is body2");
+}
+
+#[test]
 fn an_unknown_format_and_a_failed_rebuild_exit_nonzero_with_one_line() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

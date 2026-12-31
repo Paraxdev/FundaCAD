@@ -10,9 +10,11 @@ pub mod carry;
 #[cfg(test)]
 #[path = "carry_tests.rs"]
 mod carry_tests;
+pub mod cutters;
 pub mod freeform;
 pub mod joint;
 pub mod mechanism;
+pub mod pipe;
 pub mod rib;
 pub mod run;
 pub mod sketch_move;

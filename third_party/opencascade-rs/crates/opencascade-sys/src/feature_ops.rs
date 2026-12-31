@@ -15,6 +15,29 @@ mod inner {
         pub fn fo_length(s: &TopoDS_Shape) -> f64;
         pub fn fo_loft(sections: &TopoDS_Shape, ruled: bool) -> Result<UniquePtr<TopoDS_Shape>>;
         pub fn fo_sweep(profile: &TopoDS_Shape, path: &TopoDS_Shape) -> Result<UniquePtr<TopoDS_Shape>>;
+        pub fn fo_loft_ends(
+            sections: &TopoDS_Shape,
+            how: &[f64],
+            folds: &mut bool,
+        ) -> Result<UniquePtr<TopoDS_Shape>>;
+        pub fn fo_sweep_rows(
+            profile: &TopoDS_Shape,
+            rows: &[f64],
+            at: &[f64],
+            joints: &[usize],
+        ) -> Result<UniquePtr<TopoDS_Shape>>;
+        pub fn fo_edge_part(edge: &TopoDS_Shape, from: f64, to: f64) -> Result<UniquePtr<TopoDS_Shape>>;
+        pub fn fo_corner_arc(
+            first: &TopoDS_Shape,
+            second: &TopoDS_Shape,
+            px: f64,
+            py: f64,
+            pz: f64,
+            nx: f64,
+            ny: f64,
+            nz: f64,
+            radius: f64,
+        ) -> Result<UniquePtr<TopoDS_Shape>>;
         pub fn fo_axial_extent(
             s: &TopoDS_Shape,
             ox: f64,

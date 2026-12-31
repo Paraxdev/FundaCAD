@@ -31,6 +31,7 @@ fn each_tool_shows_fc1s_fields() {
     assert_eq!(names("patternLinear"), Some(vec!["spacing", "count"]));
     assert_eq!(names("patternCircular"), Some(vec!["angle", "count"]));
     assert_eq!(names("patternPath"), Some(vec!["spacing", "count"]));
+    assert_eq!(names("pipe"), Some(vec!["diameter"]));
     assert_eq!(names("mirror"), None);
     let (shell, _) = spec("shell").unwrap();
     assert_eq!(shell[0].label, Label::Key("field.thickness"));
@@ -51,6 +52,15 @@ fn symmetric_flips() {
     let f = json!({"type": "extrude", "symmetric": true});
     assert!(chip_face(ChipSpec::Symmetric, &f).1);
     assert_eq!(chip_press(ChipSpec::Symmetric, &f), Some(("symmetric", json!(false))));
+}
+
+#[test]
+fn a_pipes_switch_is_lit_while_it_has_a_wall() {
+    let solid = json!({"type": "pipe", "diameter": 8});
+    assert_eq!(chip_press(ChipSpec::Hollow, &solid), Some(("hollow", json!(true))));
+    let tube = json!({"type": "pipe", "diameter": 8, "thickness": 1.5});
+    assert!(chip_face(ChipSpec::Hollow, &tube).1 && !chip_face(ChipSpec::Hollow, &solid).1);
+    assert_eq!(chip_press(ChipSpec::Hollow, &tube), Some(("hollow", json!(false))));
 }
 
 #[test]

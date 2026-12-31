@@ -290,7 +290,7 @@ pub struct Ctx {
     /// The bodies this feature moved rigidly, for face provenance to follow.
     /// Only a mechanism fills it; the rebuild clears it before each feature.
     pub rigid_moves: Vec<RigidMove>,
-    ids: BodyIds,
+    pub(crate) ids: BodyIds,
     face_fps: owners::FaceFps,
     volumes: HashMap<(u64, u64), f64>,
 }
@@ -839,7 +839,7 @@ fn with_python_defaults(raw: &Value) -> Option<Value> {
     let obj = raw.as_object()?;
     let t = obj.get("type")?.as_str()?;
     let defaults: &[(&str, Value)] = match t {
-        "extrude" | "sweep" => &[("operation", json!("new"))][..],
+        "extrude" | "sweep" | "pipe" => &[("operation", json!("new"))][..],
         "scale" => &[("factor", json!(1))][..],
         "revolve" => &[("axis", json!("Z")), ("angle", json!(360))][..],
         "removeBody" => &[("bodies", json!([]))][..],

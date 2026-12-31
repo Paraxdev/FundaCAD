@@ -10,7 +10,7 @@ use fundacad_core::body_ids::Event;
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 
-use super::keys::blob_key;
+use super::keys::{blob_key, Numbering};
 use super::store::{Checkpoint, GeomStore, ManifestEntry};
 use crate::builder::{owners, Body, FeatureError, ImportedMeta, Owners, PlaneRecord, Snapshot, State, Watch};
 
@@ -51,6 +51,7 @@ pub struct Persist<'a> {
     pub watch: &'a dyn Watch,
     pub keys: &'a [String],
     pub modified: Modified,
+    pub numbering: Numbering,
     pub acc_ms: f64,
     pub budget_ms: f64,
     pub written: usize,
@@ -61,10 +62,11 @@ impl Persist<'_> {
     /// `_persist_tick`: a body whose shape changed is keyed by this feature,
     /// and a checkpoint lands once a budget of replay time has built up.
     pub fn tick(&mut self, index: usize, state: &State<'_>, elapsed: Duration) {
+        let numbering = self.numbering.follow(state.ctx.ids.events());
         for b in &state.ctx.bodies {
             let stale = self.modified.get(&b.id).map_or(true, |(ident, _)| *ident != b.identity());
             if stale {
-                self.modified.insert(b.id.clone(), (b.identity(), blob_key(&self.keys[index], &b.id)));
+                self.modified.insert(b.id.clone(), (b.identity(), blob_key(&self.keys[index], numbering, &b.id)));
             }
         }
         self.acc_ms += elapsed.as_secs_f64() * 1000.0;
@@ -86,12 +88,13 @@ impl Persist<'_> {
         let mut fps = Vec::new();
         let mut owners = Map::new();
         let mut face_owners = Map::new();
+        let numbering = Numbering::of(&snap.id_events);
         let keys: Vec<String> = snap
             .bodies
             .iter()
             .map(|b| match self.modified.get(&b.id) {
                 Some((ident, key)) if *ident == b.identity() => key.clone(),
-                _ => blob_key(chain_key, &b.id),
+                _ => blob_key(chain_key, &numbering, &b.id),
             })
             .collect();
         // Each blob is synced to disk on its own, so an import of thousands of parts writes them side by side.

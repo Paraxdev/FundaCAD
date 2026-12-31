@@ -56,7 +56,12 @@ pub const MODEL: &[Group] = &[
         items: &[
             one("extrude", "tool.extrude", "extrude"),
             one("revolve", "tool.revolve", "revolve"),
-            one("sweep", "tool.sweep", "sweep"),
+            Item::Family {
+                id: "sweep-pipe",
+                label: "tool.family.sweepPipe",
+                glyph: "sweep",
+                children: &[tool("sweep", "tool.sweep", "sweep"), tool("pipe", "tool.pipe", "pipe")],
+            },
             one("loft", "tool.loft", "loft"),
             Item::Family {
                 id: "rib-web",

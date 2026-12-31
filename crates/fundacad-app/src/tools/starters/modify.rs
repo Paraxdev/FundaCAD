@@ -75,8 +75,8 @@ pub fn thicken(_: &Doc, s: &Selection) -> Result<Start, String> {
     on_one_body(f, s)
 }
 
-/// The first plane picked cuts: a flat face as its plane, a world plane by name, a datum plane by id, else XY. The
-/// bodies it reaches are split, the active body when none is picked.
+/// The first plane picked cuts: a flat face as its plane, a world plane by name, a datum plane by id, else a sketch
+/// along its lines, else XY. The bodies it reaches are split, the active body when none is picked.
 pub fn split(_: &Doc, s: &Selection) -> Result<Start, String> {
     let mut f = json!({"type": "split", "plane": "XY", "keep": "both", "groupSides": true});
     let cut = s.picks.iter().find(|p| matches!(p, Pick::Face { .. } | Pick::Plane { .. }));
@@ -87,7 +87,13 @@ pub fn split(_: &Doc, s: &Selection) -> Result<Start, String> {
             f.as_object_mut().expect("an object").remove("plane");
             f["planeId"] = json!(id);
         }
-        _ => {}
+        _ => {
+            let sketch = s.picks.iter().find(|p| matches!(p, Pick::Sketch { .. } | Pick::Area { .. }));
+            if let Some(cutter) = sketch.and_then(crate::tools::cutters::entry) {
+                f.as_object_mut().expect("an object").remove("plane");
+                f["cutters"] = json!([cutter]);
+            }
+        }
     }
     start(with_bodies(f, bodies(s)), Vec::new())
 }

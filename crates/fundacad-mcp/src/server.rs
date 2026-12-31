@@ -851,6 +851,7 @@ impl FundaCad {
         let mut st = self.state.lock().await;
         st.doc = doc;
         st.unread_sections = unread;
+        fundacad_core::body_ids::settle_opened(&mut st.doc);
         model::fill_defaults(&mut st.doc);
         st.path = Some(path.clone());
         st.invalidate();

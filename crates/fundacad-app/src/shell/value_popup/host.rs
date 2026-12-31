@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::*;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use super::tools::{self as spec, ChipSpec};
 use super::{Act, Field, ValuePopup};
@@ -45,7 +45,8 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut Contex
 /// The running feature's type when it takes the popup.
 pub fn popup_type(f: &Value) -> Option<&str> {
     let ty = f.get("type").and_then(Value::as_str)?;
-    if ty == "thread" && f.as_object().is_some_and(crate::tools::thread::standard::standard) {
+    let shown_as = |test: fn(&Map<String, Value>) -> bool| f.as_object().is_some_and(test);
+    if ty == "thread" && shown_as(crate::tools::thread::standard::standard) || shown_as(crate::tools::cutters::only) {
         return None;
     }
     spec::spec(ty).map(|_| ty)

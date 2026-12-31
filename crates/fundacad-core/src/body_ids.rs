@@ -143,6 +143,17 @@ pub fn ensure_map(doc: &mut serde_json::Map<String, Value>) -> bool {
     true
 }
 
+/// Settles how a document read from a file numbers its bodies when it has no `bodyIds`. Every app that wrote
+/// version 10 wrote the map too, so there a script left it out and the document numbers as a new one. An older
+/// one gets a null, which keeps a save before its first build from reading as the former.
+pub fn settle_opened(doc: &mut serde_json::Map<String, Value>) {
+    if doc.contains_key("bodyIds") {
+        return;
+    }
+    let scripted = crate::migrate::version_of(doc) >= 10;
+    doc.insert("bodyIds".into(), if scripted { Value::Object(serde_json::Map::new()) } else { Value::Null });
+}
+
 /// Drops every record of `feature_id` from a `bodyIds` map, true when any went.
 pub fn forget_feature(map: &mut serde_json::Map<String, Value>, feature_id: &str) -> bool {
     let n = map.len();

@@ -568,7 +568,7 @@ pub fn combine(
                     kernel::serial_bool_known(b.shape(), &[&solid], BoolKind::Common, &[before_signed, prism_signed])?;
                 let after_signed = after_signed.unwrap_or_else(|| signed_vol(&newshape));
                 let after = after_signed.abs();
-                if after < noop_eps(before_signed.abs()) {
+                if after < noop_eps(before_signed.abs().min(prism_vol)) {
                     return Err(Fail::msg("Intersect would leave the body empty, the profile doesn't overlap it."));
                 }
                 results.push((i, newshape, after_signed));
@@ -681,14 +681,14 @@ pub fn do_boolean(ctx: &mut Ctx, f: &BooleanFeature) -> FResult {
         tool_vol = tools.iter().map(|&t| kernel::volume_precise(ctx.bodies[t].shape()).abs()).sum();
     }
     let after = shape_signed.abs();
-    let eps = noop_eps(before);
     if kind == BoolKind::Cut && after >= before - noop_eps(tool_vol.min(before)) {
         return Err(Fail::msg(format!("{label} removed nothing, no tool body overlaps the one being kept.")));
     }
-    if kind == BoolKind::Cut && after < eps {
+    if kind == BoolKind::Cut && after < noop_eps(before) {
         return Err(Fail::msg(format!("{label} would remove the whole body, the tools cover all of it.")));
     }
-    if kind == BoolKind::Common && after < eps {
+    let smallest = tool_signed.iter().map(|v| v.abs()).fold(before, f64::min);
+    if kind == BoolKind::Common && after < noop_eps(smallest) {
         return Err(Fail::msg(format!("{label} would leave nothing, the tools don't overlap the body.")));
     }
     let result = if kind == BoolKind::Fuse { kernel::unify_body_known(&shape, shape_signed) } else { shape.clone() };

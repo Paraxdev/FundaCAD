@@ -87,6 +87,8 @@ const THIN_SIDES: &[Opt] = &[
 ];
 const RIB_SIDES: &[Opt] =
     &[("center", "field.option.centered"), ("inside", "field.option.inside"), ("outside", "field.option.outside")];
+const LOFT_ENDS: &[Opt] =
+    &[("free", "field.option.free"), ("straight", "field.option.straight"), ("tangent", "tool.tangent")];
 const HOLE_SIZE_OPTIONS: &[Opt] = &{
     let mut out = [("", ""); HOLE_SIZES.len()];
     let mut i = 0;
@@ -180,7 +182,15 @@ pub fn choice_fields(ty: &str) -> &'static [ChoiceField] {
                 ]
             }
         }
-        "loft" => const { &[choice("operation", "field.operation", BOOLEAN_OPS, "new")] },
+        "loft" => {
+            const {
+                &[
+                    choice("operation", "field.operation", BOOLEAN_OPS, "new"),
+                    choice("start", "field.start", LOFT_ENDS, "free"),
+                    choice("end", "field.end", LOFT_ENDS, "free"),
+                ]
+            }
+        }
         // The builder has no sweep intersect.
         "sweep" => {
             const {
@@ -194,6 +204,9 @@ pub fn choice_fields(ty: &str) -> &'static [ChoiceField] {
                     choice("path", "field.path", &[], ""),
                 ]
             }
+        }
+        "pipe" => {
+            const { &[choice("operation", "field.operation", BOOLEAN_OPS, "new"), choice("path", "field.path", &[], "")] }
         }
         "thicken" => {
             const {
@@ -342,6 +355,7 @@ pub fn toggle_fields(ty: &str) -> &'static [ToggleField] {
         "thicken" => const { &[toggle("symmetric", "field.symmetric", false)] },
         "emboss" => const { &[toggle("flip", "shell.section.flip", false)] },
         "rib" => const { &[toggle("flip", "field.flipDirection", false)] },
+        "pipe" => const { &[toggle("hollow", "field.hollow", false)] },
         "patternPath" => const { &[toggle("reverse", "field.flipDirection", false)] },
         "move" | "duplicate" => modify::COPY,
         "fillet" | "chamfer" => const { &[toggle("tangentEdges", "field.includeTangentEdges", true)] },
@@ -413,6 +427,9 @@ pub fn field_applies(ty: &str, field: &str, v: &Map<String, Value>) -> bool {
         ("hole", _) => hole::field_applies(field, v),
         ("patternPath", "spacing") => crate::tools::along::stepped(v),
         ("extrude", _) => extrude_field_applies(field, v),
+        ("loft", "startStrength") => or(v, "start", "free") != "free",
+        ("loft", "endStrength") => or(v, "end", "free") != "free",
+        ("pipe", "thickness") => present(v, "thickness"),
         ("press-pull", "upToOffset") => present(v, "upTo") || present(v, "upToPlane") || present(v, "upToPoint"),
         ("mechanism", "offset" | "angle") => drive_field(v) == Some(field),
         // The tool writes followTangent only for a round face with tangent neighbours, absent means nothing to act on.
@@ -463,6 +480,9 @@ pub fn choice_value(ty: &str, f: &Map<String, Value>, c: &ChoiceField) -> String
 pub fn toggle_value(f: &Map<String, Value>, t: &ToggleField) -> bool {
     if t.field == "copy" {
         return modify::is_copy(f);
+    }
+    if t.field == "hollow" {
+        return present(f, "thickness");
     }
     f.get(t.field).and_then(Value::as_bool).unwrap_or(t.fallback)
 }
@@ -634,6 +654,12 @@ pub fn thin_toggle_patch(f: &Map<String, Value>, on: bool) -> Patch {
         patch.push(("thickness".into(), Some(Value::from(2))));
     }
     patch
+}
+
+/// A pipe is hollow while it has a wall thickness, a new wall is a tenth of its diameter.
+pub fn hollow_patch(f: &Map<String, Value>, on: bool) -> Patch {
+    let wall = f.get("diameter").and_then(Value::as_f64).map_or(1.0, |d| (d * 100.0).round() / 1000.0);
+    vec![("thickness".into(), on.then(|| f.get("thickness").cloned().unwrap_or_else(|| Value::from(wall))))]
 }
 
 /// A mirror naming bodies keeps its plane as `{name}`: older builds read a bare one as a mirror of the active body.

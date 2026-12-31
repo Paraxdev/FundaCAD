@@ -988,6 +988,36 @@ pub fn loft(sections: &[Shape]) -> KResult<Shape> {
     )
 }
 
+/// What a loft does at one of its ends, with its reach as a share of the way to the next section.
+#[derive(Clone, Copy, PartialEq)]
+pub enum LoftHold {
+    Free,
+    Straight(f64),
+    Tangent(f64),
+}
+
+/// A smooth loft held at its ends, `None` when the skin would fold over itself.
+pub fn loft_held(sections: &[Shape], ends: [LoftHold; 2]) -> KResult<Option<Shape>> {
+    let c = compound(sections);
+    let [a, b] = ends.map(|e| match e {
+        LoftHold::Free => [0.0, 0.0],
+        LoftHold::Straight(s) => [1.0, s],
+        LoftHold::Tangent(s) => [2.0, s],
+    });
+    let how = [a[0], a[1], b[0], b[1]];
+    let mut folds = false;
+    let made = run(
+        "BSplCLib::Interpolate (loft)",
+        || format!("sections=[{}], ends={how:?}", sections.iter().map(describe).collect::<Vec<_>>().join("; ")),
+        || fo::fo_loft_ends(c.raw(), &how, &mut folds),
+    );
+    if folds {
+        Ok(None)
+    } else {
+        made.map(Some)
+    }
+}
+
 /// build123d `sweep` with `Transition.RIGHT` and no Frenet frame.
 pub fn sweep(profile: &Shape, path: &Shape) -> KResult<Shape> {
     run(
@@ -995,6 +1025,42 @@ pub fn sweep(profile: &Shape, path: &Shape) -> KResult<Shape> {
         || format!("profile={}, path={}", describe(profile), describe(path)),
         || fo::fo_sweep(profile.raw(), path.raw()),
     )
+}
+
+/// `profile` carried through `rows`, each a similarity as three rows of four numbers, at the heights `at`. The skin
+/// starts anew at every row in `joints`, the first and the last among them.
+pub fn sweep_rows(profile: &Shape, rows: &[[f64; 12]], at: &[f64], joints: &[usize]) -> KResult<Shape> {
+    run(
+        "BSplCLib::Interpolate (sweep)",
+        || format!("profile={}, rows={}, joints={joints:?}", describe(profile), rows.len()),
+        || fo::fo_sweep_rows(profile.raw(), rows.as_flattened(), at, joints),
+    )
+}
+
+/// The part of an edge between two fractions of its length.
+pub fn edge_part(edge: &Shape, from: f64, to: f64) -> KResult<Shape> {
+    run(
+        "BRepBuilderAPI_MakeEdge (part)",
+        || format!("edge={}, from={from}, to={to}", describe(edge)),
+        || fo::fo_edge_part(edge.raw(), from, to),
+    )
+}
+
+/// The first edge, the arc of `radius` that rounds the corner at `p` and the second edge, both edges in the plane of
+/// `normal`.
+pub fn corner_arc(first: &Shape, second: &Shape, p: [f64; 3], normal: [f64; 3], radius: f64) -> KResult<Vec<Shape>> {
+    run(
+        "ChFi2d_FilletAPI",
+        || {
+            format!(
+                "first={}, second={}, p={p:?}, normal={normal:?}, radius={radius}",
+                describe(first),
+                describe(second)
+            )
+        },
+        || fo::fo_corner_arc(first.raw(), second.raw(), p[0], p[1], p[2], normal[0], normal[1], normal[2], radius),
+    )
+    .map(|c| children(&c))
 }
 
 /// `(zmin, zmax)` of the shape in a frame at `origin` whose z is `dir`.

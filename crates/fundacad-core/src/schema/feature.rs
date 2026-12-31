@@ -92,6 +92,10 @@ open_enum! {
     pub enum PathOrientation { Follow = "follow", Keep = "keep" }
 }
 open_enum! {
+    /// How a loft leaves a profile at its end: `straight` out of the profile, `tangent` to the face it lies on.
+    pub enum LoftEnd { Free = "free", Straight = "straight", Tangent = "tangent" }
+}
+open_enum! {
     pub enum SplitKeep { Top = "top", Bottom = "bottom", Both = "both" }
 }
 
@@ -328,6 +332,13 @@ feature_struct!(Loft {
     #[serde(default, skip_serializing_if = "Option::is_none")] profiles: Option<Vec<LoftProfile>>,
     /// The legacy whole-sketch form of `profiles`.
     #[serde(default, skip_serializing_if = "Option::is_none")] sketches: Option<Vec<String>>,
+    /// At the first profile, absent means free.
+    #[serde(default, skip_serializing_if = "Option::is_none")] start: Option<LoftEnd>,
+    /// How far `start` reaches as a share of the way to the next profile. Absent means 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")] start_strength: Option<Num>,
+    /// At the last profile, absent means free.
+    #[serde(default, skip_serializing_if = "Option::is_none")] end: Option<LoftEnd>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] end_strength: Option<Num>,
     #[serde(default, skip_serializing_if = "Option::is_none")] operation: Option<Operation>,
     #[serde(default, skip_serializing_if = "Option::is_none")] targets: Option<Vec<String>>,
 });
@@ -337,9 +348,28 @@ feature_struct!(Sweep {
     /// World point inside the chosen area. Without it, sweep the whole sketch.
     #[serde(default, skip_serializing_if = "Option::is_none")] region: Option<Vec3>,
     path: String,
+    /// Degrees the profile turns about the path up to its end, right handed about the way it runs. Absent means 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")] twist: Option<Num>,
+    /// The profile's size at the end of the path, as a factor. Absent means 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")] end_scale: Option<Num>,
     operation: Operation,
     #[serde(default, skip_serializing_if = "Option::is_none")] targets: Option<Vec<String>>,
 });
+
+feature_struct!(
+    /// A round tube along a sketch's curves (`path`) or a chain of model edges (`edges`), `diameter` across its outside.
+    Pipe {
+        #[serde(default, skip_serializing_if = "Option::is_none")] path: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] edges: Option<OneOrMany<Selector>>,
+        diameter: Num,
+        /// The wall. Absent means solid.
+        #[serde(default, skip_serializing_if = "Option::is_none")] thickness: Option<Num>,
+        /// Of the pipe's middle line at a sharp corner. Absent or 0 leaves the corner mitered.
+        #[serde(default, skip_serializing_if = "Option::is_none")] bend_radius: Option<Num>,
+        operation: Operation,
+        #[serde(default, skip_serializing_if = "Option::is_none")] targets: Option<Vec<String>>,
+    }
+);
 
 feature_struct!(
     /// The reference (`planeId`, else `face`, else `plane`) shifted by `shiftX`, `shiftY` and `offset` along its own
@@ -507,11 +537,27 @@ feature_struct!(
     }
 );
 
+/// One more thing a split cuts with. Read by its key, a face by its selector.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum SplitCutter {
+    /// XY, XZ, YZ or a datum plane's id.
+    Plane { plane: String },
+    /// Every curve of the sketch, run along its normal.
+    Sketch { sketch: String },
+    /// The skin of a body, which stays.
+    Body { body: String },
+    /// The whole surface the face lies on.
+    Face { face: Selector },
+}
+
 feature_struct!(Split {
     #[serde(default, skip_serializing_if = "Option::is_none")] plane: Option<PlaneSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")] plane_id: Option<String>,
     /// Moves the plane along its normal, absent is 0.
     #[serde(default, skip_serializing_if = "Option::is_none")] offset: Option<Num>,
+    /// These cut together with the plane, which may then be absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")] cutters: Option<Vec<SplitCutter>>,
     keep: SplitKeep,
     #[serde(default, skip_serializing_if = "Option::is_none")] body: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")] bodies: Option<Vec<String>>,
@@ -817,6 +863,7 @@ tagged_enum! {
         Loft(Loft) = "loft",
         Rib(Rib) = "rib",
         Sweep(Sweep) = "sweep",
+        Pipe(Pipe) = "pipe",
         DatumPlane(DatumPlane) = "datumPlane",
         DatumPoint(DatumPoint) = "datumPoint",
         DatumAxis(DatumAxis) = "datumAxis",
@@ -869,6 +916,7 @@ macro_rules! each_known {
             Feature::Loft($f) => $e,
             Feature::Rib($f) => $e,
             Feature::Sweep($f) => $e,
+            Feature::Pipe($f) => $e,
             Feature::DatumPlane($f) => $e,
             Feature::DatumPoint($f) => $e,
             Feature::DatumAxis($f) => $e,

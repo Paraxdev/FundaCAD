@@ -251,6 +251,54 @@ fn a_path_pattern_shows_its_spacing_only_at_a_fixed_distance_and_a_sketch_replac
 }
 
 #[test]
+fn a_pipe_shows_its_wall_only_while_hollow() {
+    let mut d = doc(json!([
+        { "id": "s1", "type": "sketch" },
+        { "id": "p", "type": "pipe", "diameter": 24, "edges": [{ "kind": "edge" }] },
+    ]));
+    let r = rows(&d, "p", &[]);
+    assert!(number(&r, "thickness").is_none());
+    assert_eq!(number(&r, "bendRadius").unwrap().value, Some(0.));
+    assert!(value_problem("p", number(&r, "diameter").unwrap().rule, 0.).is_some());
+    set_option(&mut d, "p", "hollow", &json!(true)).unwrap();
+    assert_eq!(number(&rows(&d, "p", &[]), "thickness").unwrap().value, Some(2.4));
+    set_option(&mut d, "p", "path", &json!("s1")).unwrap();
+    assert_eq!((&feature(&d, "p")["path"], feature(&d, "p").get("edges")), (&json!("s1"), None));
+    set_option(&mut d, "p", "hollow", &json!(false)).unwrap();
+    assert_eq!(feature(&d, "p").get("thickness"), None);
+}
+
+#[test]
+fn a_loft_end_shows_its_strength_only_while_it_is_held() {
+    let mut d = doc(json!([{ "id": "l", "type": "loft", "profiles": [], "operation": "new" }]));
+    let r = rows(&d, "l", &[]);
+    assert!(number(&r, "startStrength").is_none() && number(&r, "endStrength").is_none());
+    set_option(&mut d, "l", "end", &json!("tangent")).unwrap();
+    let r = rows(&d, "l", &[]);
+    assert!(number(&r, "startStrength").is_none());
+    let strength = number(&r, "endStrength").unwrap();
+    assert_eq!(strength.value, Some(1.));
+    for (v, fits) in [(0., false), (0.2, true), (10., true), (10.5, false)] {
+        assert_eq!(value_problem("s", strength.rule, v).is_none(), fits, "{v}");
+    }
+}
+
+#[test]
+fn a_sweep_writes_its_twist_and_end_scale_only_away_from_plain() {
+    let mut d = doc(json!([{ "id": "w", "type": "sweep", "profile": "a", "path": "b", "operation": "new" }]));
+    let field = |key: &str| Target::Field { feature: "w".into(), key: key.into() };
+    let shown = |d: &Map<String, Value>, key| number(&rows(d, "w", &[]), key).unwrap().value;
+    assert_eq!((shown(&d, "twist"), shown(&d, "endScale")), (Some(0.), Some(1.)));
+    set_number(&mut d, &field("twist"), -90.).unwrap();
+    set_number(&mut d, &field("endScale"), 0.5).unwrap();
+    assert_eq!((shown(&d, "twist"), shown(&d, "endScale")), (Some(-90.), Some(0.5)));
+    assert!(value_problem("s", number(&rows(&d, "w", &[]), "endScale").unwrap().rule, 0.).is_some());
+    set_number(&mut d, &field("twist"), 0.).unwrap();
+    set_number(&mut d, &field("endScale"), 1.).unwrap();
+    assert_eq!((feature(&d, "w").get("twist"), feature(&d, "w").get("endScale")), (None, None));
+}
+
+#[test]
 fn choose_one_and_a_picked_point_write_nothing() {
     let d = doc(json!([{ "id": "e", "type": "extrude", "startType": "plane", "startPlane": "XZ" }]));
     assert_eq!(option_patch(&d, "e", "startPlane", &json!("")), None);
