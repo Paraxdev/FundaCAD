@@ -1,6 +1,6 @@
 # Surface Texture
 
-Surface Texture puts a pattern on a face or a body as real shape, so your slicer receives what you see. It is on by default, under Modify on the rail.
+Surface Texture puts a pattern on a face or a body as real shape, so your slicer receives what you see. Once [installed](index.md#install-one), it is under Modify on the rail.
 
 ![A cylinder with a knurled side and the Texture card beside it](../img/texture-grip.png)
 

@@ -1,6 +1,6 @@
 # 3D Printing Toolbox
 
-This plugin collects the usual fixes for shapes that are hard to print, as tools under Print on the rail. It is on by default.
+This plugin collects the usual fixes for shapes that are hard to print, as tools under Print on the rail. [Install it](index.md#install-one) first.
 
 <!-- shot: teardrop-hole | sideways hole before and after Teardrop -->
 
