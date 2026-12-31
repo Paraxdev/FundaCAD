@@ -221,6 +221,7 @@ pub fn open(
     cx: &mut App,
 ) {
     let Some((g, _)) = shader_editor::graph_of(vp, material, cx) else { return };
+    let at = (window.from_area_at(at.0), at.1);
     let groups = tiles(&g, &what, "");
     let sizes: Vec<_> = groups.iter().map(|(_, t)| t.len()).collect();
     let all: Vec<Tile> = groups.into_iter().flat_map(|(_, t)| t).collect();

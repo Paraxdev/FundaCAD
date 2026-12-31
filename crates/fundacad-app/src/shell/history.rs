@@ -340,7 +340,9 @@ impl Shell {
             .when(fc && grouping.is_none(), |d| {
                 d.on_mouse_down(
                     MouseButton::Right,
-                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_menu(&menu_key, ev.position, cx)),
+                    cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                        this.open_menu(&menu_key, window.from_area_at(ev.position), cx)
+                    }),
                 )
                 .tooltip(crate::ui::tooltip::text(tip))
                 .when(renaming.is_none(), |d| {

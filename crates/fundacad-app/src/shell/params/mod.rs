@@ -446,16 +446,19 @@ impl Render for ParamsPanel {
         let Some(fade) = fade.filter(|_| self.open || !hosted) else { return div().into_any_element() };
         self.refresh(window, cx);
         self.ensure_fields(window, cx);
-        let size = window.viewport_size();
-        let window_w = super::stage_w(window);
+        // Placed in the window's pixels, drawn in its own.
+        let z = window.area_zoom();
+        let height = window.viewport_size().height * z;
+        let window_w = super::stage_w(window) * z;
         let card = if super::inspect::shown(self.viewport.read(cx)) { place::card_w(window_w) } else { 0. };
         let stage_h = match compact::on() {
             true => super::sheets::stage_h(),
-            false => (size.height - super::status::reach()) / px(1.) - super::titlebar::HEIGHT - layout::bar(),
+            false => (height - super::status::reach()).as_f32() - super::titlebar::HEIGHT - layout::bar(),
         };
         let place::Place { left, top, w: width, most } = place::place(window_w, stage_h, card, place::card_h());
+        let room = px((stage_h - top - FLOAT_GAP).max(0.) / z);
+        let [left, top, width, most] = [left, top, width, most].map(|v| v / z);
         let width = if hosted { layout::width(Part::Parameters) } else { width };
-        let room = px((stage_h - top - FLOAT_GAP).max(0.));
         let t = cx.theme().clone();
         let t = &t;
         let head = div()
@@ -493,7 +496,7 @@ impl Render for ParamsPanel {
             .map(|d| match compact::on() {
                 true => d.max_h(room),
                 false if hosted => layout::fitted(Part::Parameters, d),
-                false => d.max_h((size.height * 0.7).min(room)),
+                false => d.max_h((height * 0.7 / z).min(room)),
             })
             .p(px(S_4))
             .child(layout::handle(Part::Parameters, head))

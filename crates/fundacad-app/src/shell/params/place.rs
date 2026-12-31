@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 
-use crate::shell::layout::{self, left_clear, right_clear, Part};
+use crate::shell::layout::{self, left_clear, right_clear, Area, Part};
 use crate::theme::{FLOAT_GAP, S_2};
 
 /// Past the Items card and the rail with its labels, both as wide as they come.
@@ -27,7 +27,8 @@ thread_local! {
 
 /// The inspect card's width in a window `window_w` wide, left of the view controls and clear of the rail labels.
 pub fn card_w(window_w: f32) -> f32 {
-    (window_w - left_clear() - right_clear()).clamp(CARD_LEAST, CARD_W)
+    let z = layout::zoom(Area::Panels);
+    (window_w - left_clear() - right_clear()).clamp(CARD_LEAST * z, CARD_W * z)
 }
 
 /// The inspect card's height as last painted, so the panel can take the shelf under it. Returns whether it changed.
@@ -55,7 +56,8 @@ pub fn place(window_w: f32, stage_h: f32, card: f32, card_h: Option<f32>) -> Pla
         let w = (window_w - 2. * S_2).min(MAX_W);
         return Place { left: (window_w - w) / 2., top: S_2, w, most: w };
     }
-    let (left_clear, right_clear, max_w) = (left_clear(), right_clear(), layout::width(Part::Parameters));
+    let z = layout::zoom(Area::Panels);
+    let (left_clear, right_clear, max_w) = (left_clear(), right_clear(), layout::width(Part::Parameters) * z);
     let beside = right_clear + if card > 0. { card + FLOAT_GAP } else { 0. };
     let mut spans = vec![(FLOAT_GAP, window_w - left_clear - beside)];
     if let (true, Some(h)) = (card > 0., card_h) {
@@ -65,11 +67,11 @@ pub fn place(window_w: f32, stage_h: f32, card: f32, card_h: Option<f32>) -> Pla
         }
     }
     let widest = spans.iter().copied().fold(spans[0], |w, s| if s.1 > w.1 { s } else { w });
-    let (top, free) = spans.into_iter().find(|s| s.1 >= MIN_W.min(max_w)).unwrap_or(widest);
-    let w = free.clamp(LEAST_W, max_w).min(window_w - 2. * FLOAT_GAP).max(0.);
+    let (top, free) = spans.into_iter().find(|s| s.1 >= (MIN_W * z).min(max_w)).unwrap_or(widest);
+    let w = free.clamp(LEAST_W * z, max_w).min(window_w - 2. * FLOAT_GAP).max(0.);
     let centre = left_clear + free / 2.;
     let left = (centre - w / 2.).min(window_w - FLOAT_GAP - w).max(FLOAT_GAP);
-    Place { left, top, w, most: free.max(LEAST_W) }
+    Place { left, top, w, most: free.max(LEAST_W * z) }
 }
 
 #[cfg(test)]

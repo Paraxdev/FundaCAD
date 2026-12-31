@@ -8,8 +8,8 @@ use gpui::*;
 
 use super::super::value_popup::room::{self, Side};
 use super::{
-    alone, change, edge, most, now, place, rail, save, shown, width, Edge, Layout, Part, Place, RailAt, BARE_RAIL_ROOM,
-    CONTROLS_ROOM, LEAST_H, LIVE, WINDOW_W,
+    afloat, bare_rail, change, edge, most, now, place, rail, save, scaled, shown, width, zoom, Area, Edge, Layout,
+    Part, Place, RailAt, CONTROLS_ROOM, LEAST_H, LIVE, WINDOW_W,
 };
 use crate::i18n;
 use crate::overlay::{MenuItem, MenuRow};
@@ -80,7 +80,7 @@ thread_local! {
 
 fn note(cell: &'static std::thread::LocalKey<Cell<[Bounds<Pixels>; 7]>>, part: Part) -> Canvas<()> {
     let record = move |b: Bounds<Pixels>, window: &mut Window, _: &mut App| {
-        let mut all = cell.get();
+        let (mut all, b) = (cell.get(), window.from_area(b));
         if std::mem::replace(&mut all[part as usize], b) != b {
             cell.set(all);
             window.on_next_frame(|window, _| window.refresh());
@@ -102,7 +102,7 @@ pub(in crate::shell) fn measure_stage() -> Canvas<()> {
 /// How wide and how high the stage is.
 pub(super) fn stage() -> (f32, f32) {
     let s = STAGE.get().size;
-    match s.width > px(0.) {
+    match s.width > Pixels::ZERO {
         true => (s.width.as_f32(), s.height.as_f32()),
         false => (WINDOW_W.get(), 2. * FLOAT_H),
     }
@@ -115,7 +115,7 @@ fn others(side: Place, part: Part) -> Vec<Part> {
 
 /// What the other panels docked at `side` take, with the gap after them.
 fn taken(side: Place, part: Part) -> f32 {
-    let w = others(side, part).into_iter().map(alone).fold(0., f32::max);
+    let w = others(side, part).into_iter().map(super::taken).fold(0., f32::max);
     if w > 0. {
         w + FLOAT_GAP
     } else {
@@ -126,7 +126,7 @@ fn taken(side: Place, part: Part) -> f32 {
 /// Where the free part of the stage begins and ends for a floating `part`, between the docked panels, the rail and the
 /// view controls.
 fn free(part: Part) -> (f32, f32) {
-    let beside = |on: RailAt| if rail() == on { BARE_RAIL_ROOM } else { 0. };
+    let beside = |on: RailAt| if rail() == on { bare_rail() } else { 0. };
     // The rail keeps a gap to the empty column.
     let left = taken(Place::Left, part).max(if rail() == RailAt::Left { FLOAT_GAP } else { 0. });
     let right = taken(Place::Right, part) + beside(RailAt::Right) + CONTROLS_ROOM;
@@ -151,9 +151,9 @@ struct Rect {
     most_h: f32,
 }
 
-/// The height somebody gave a floating panel, or one that has none of its own.
+/// The height somebody gave a floating panel, or one that has none of its own, in the pixels of the panels.
 fn height(part: Part) -> Option<f32> {
-    let most = (stage().1 - 2. * FLOAT_GAP).max(LEAST_H);
+    let most = ((stage().1 - 2. * FLOAT_GAP) / zoom(Area::Panels)).max(LEAST_H);
     now().spot(part).height.or(part.fills().then_some(FLOAT_H)).map(|h| h.min(most))
 }
 
@@ -175,7 +175,8 @@ fn first_at(part: Part, w: f32, stage_w: f32) -> (f32, f32) {
 
 fn rect(part: Part) -> Rect {
     let (stage_w, stage_h) = stage();
-    let (w, h) = (width(part), height(part));
+    let z = zoom(Area::Panels);
+    let (w, h) = (width(part) * z, height(part).map(|h| h * z));
     let tall = h.unwrap_or(match CARDS.get()[part as usize].size.height.as_f32() {
         0. => FLOAT_H,
         seen => seen,
@@ -219,8 +220,9 @@ pub(in crate::shell) fn column(
         return None;
     }
     let full = here.iter().any(|(p, _)| p.fills()) || first.is_none();
+    let z = zoom(Area::Panels);
     // Each keeps to its share of the height, what one leaves goes to the one that fills.
-    let share = (stage().1 - FLOAT_GAP) / n.max(1) as f32 - FLOAT_GAP;
+    let share = ((stage().1 - FLOAT_GAP) / n.max(1) as f32 - FLOAT_GAP) / z;
     let cells = here.into_iter().map(|(p, el)| {
         let name = format!("docked-{}", p.key());
         let cell = div().debug_selector(move || name).relative().flex().flex_col().min_h_0();
@@ -235,8 +237,10 @@ pub(in crate::shell) fn column(
         let at = if side == Place::Left { Edge::Right } else { Edge::Left };
         edge(p, at, width(p), most(p), cx)
     });
-    let column = div().relative().max_h_full().flex().flex_col().gap(px(FLOAT_GAP));
-    Some(column.when(full, |d| d.h_full()).children(cells).children(more).children(edge))
+    let cells = div().min_h_0().flex().flex_col().gap(px(FLOAT_GAP / z)).children(cells).children(more);
+    let cells = scaled(Area::Panels, cells.when(full, |d| d.flex_1()));
+    let column = div().relative().max_h_full().flex().flex_col().when(full, |d| d.h_full());
+    Some(column.child(cells).children(edge))
 }
 
 fn float_key(part: Part) -> &'static str {
@@ -272,7 +276,8 @@ fn float(part: Part, el: AnyElement, cx: &App) -> AnyElement {
             window.on_next_frame(|window, _| window.refresh());
         }
     };
-    let edges = [Edge::Left, Edge::Right, Edge::Bottom, Edge::Corner].map(|e| edge(part, e, w, most(part), cx));
+    let edges = [Edge::Left, Edge::Right, Edge::Bottom, Edge::Corner];
+    let edges = edges.map(|e| edge(part, e, width(part), most(part), cx));
     div()
         .id(key)
         .debug_selector(move || key.into())
@@ -291,29 +296,33 @@ fn float(part: Part, el: AnyElement, cx: &App) -> AnyElement {
             });
             window.refresh();
         })
-        .child(fitted(part, div()).flex().flex_col().child(el))
+        .child(scaled(Area::Panels, fitted(part, div()).flex().flex_col().child(el)))
         .child(canvas(measure, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
         .child(note(&CARDS, part))
         .children(edges)
         .into_any_element()
 }
 
-/// The top left corner a floating `part` has now, and its height.
+/// The top left corner a floating `part` has now, and its height in the pixels of the panels.
 pub(super) fn floating(part: Part) -> ((f32, f32), f32) {
     let r = rect(part);
-    ((r.x, r.y), CARDS.get()[part as usize].size.height.as_f32())
+    ((r.x, r.y), CARDS.get()[part as usize].size.height.as_f32() / zoom(Area::Panels))
 }
 
-fn carry(what: What, ev: &MouseDownEvent) {
+fn carry(what: What, ev: &MouseDownEvent, window: &Window) {
+    let from = window.from_area_at(ev.position);
     let (origin, height) = match what {
         What::Panel(p) if place(p).is_some() => {
             let b = CARDS.get()[p as usize];
             (b.origin, b.size.height.as_f32())
         }
-        What::Panel(p) => (HEADS.get()[p as usize].origin - point(px(S_4), px(S_4)), FLOAT_H),
-        What::Rail => (ev.position, 0.),
+        What::Panel(p) => {
+            let pad = px(S_4 * zoom(Area::Panels));
+            (HEADS.get()[p as usize].origin - point(pad, pad), FLOAT_H)
+        }
+        What::Rail => (from, 0.),
     };
-    MOVE.set(Some(Move { what, from: ev.position, grab: ev.position - origin, height, to: None }));
+    MOVE.set(Some(Move { what, from, grab: from - origin, height, to: None }));
 }
 
 fn carried(what: What) -> bool {
@@ -333,7 +342,7 @@ pub(crate) fn handle(part: Part, head: Div) -> AnyElement {
         .child(note(&HEADS, part))
         .child(super::super::tool_float::touch_drag())
         .on_mouse_down(MouseButton::Left, move |ev, window, _| {
-            carry(What::Panel(part), ev);
+            carry(What::Panel(part), ev, window);
             window.refresh();
         })
         .on_mouse_down(MouseButton::Right, move |ev, window, cx| {
@@ -375,7 +384,7 @@ pub(in crate::shell) fn rail_grip(t: &Theme, tile: f32, cx: &App) -> AnyElement 
         .on_mouse_down(MouseButton::Left, |ev, window, cx| {
             window.prevent_default();
             cx.stop_propagation();
-            carry(What::Rail, ev);
+            carry(What::Rail, ev, window);
         })
         .on_mouse_down(MouseButton::Right, |ev, window, cx| {
             cx.stop_propagation();
@@ -458,10 +467,10 @@ fn land(m: &Move, at: Point<Pixels>) -> Drop {
     Drop::Dock(side, others(side, part).iter().filter(|p| middle(p) < y).count())
 }
 
-/// How wide `part` would be over the view.
+/// What `part` would take over the view.
 fn width_afloat(part: Part) -> f32 {
     let w = now().spots[part as usize].width.unwrap_or(part.default_width());
-    w.min((stage().0 - 2. * FLOAT_GAP).max(LEAST_H))
+    w.min(afloat()) * zoom(Area::Panels)
 }
 
 /// Where what is being carried would land, over the whole stage.
@@ -476,22 +485,24 @@ pub(in crate::shell) fn ghost(t: &Theme) -> Option<AnyElement> {
         (What::Panel(p), Drop::Float(x, y)) => (x, y, width_afloat(p), m.height.min(tall), "layout.to.float"),
         (What::Panel(p), Drop::Dock(side, i)) => {
             let beside = if p == Part::Render { vec![] } else { others(side, p) };
-            let w = beside.iter().copied().chain([p]).map(alone).fold(0., f32::max);
+            let w = beside.iter().copied().chain([p]).map(super::taken).fold(0., f32::max);
             let h = (tall + FLOAT_GAP) / (beside.len() + 1) as f32 - FLOAT_GAP;
             let y = FLOAT_GAP + i as f32 * (h + FLOAT_GAP);
             let label = if side == Place::Left { "layout.to.left" } else { "layout.to.right" };
             (at_side(side, FLOAT_GAP, w), y, w, h, label)
         }
         (_, Drop::Rail(RailAt::Top)) => {
-            (FLOAT_GAP, FLOAT_GAP, stage_w - 2. * FLOAT_GAP, RAIL_BAR - FLOAT_GAP, "layout.to.top")
+            let h = RAIL_BAR * zoom(Area::Rail) - FLOAT_GAP;
+            (FLOAT_GAP, FLOAT_GAP, stage_w - 2. * FLOAT_GAP, h, "layout.to.top")
         }
         (_, Drop::Rail(at)) => {
             let (side, label) = match at {
                 RailAt::Right => (Place::Right, "layout.to.right"),
                 _ => (Place::Left, "layout.to.left"),
             };
-            let x = FLOAT_GAP + now().at_side(side, shown).into_iter().map(|p| width(p) + FLOAT_GAP).fold(0., f32::max);
-            (at_side(side, x, RAIL_TILE), FLOAT_GAP, RAIL_TILE, tall, label)
+            let docked = now().at_side(side, shown).into_iter().map(|p| super::taken(p) + FLOAT_GAP);
+            let (x, w) = (FLOAT_GAP + docked.fold(0., f32::max), RAIL_TILE * zoom(Area::Rail));
+            (at_side(side, x, w), FLOAT_GAP, w, tall, label)
         }
         (What::Rail, _) => return None,
     };

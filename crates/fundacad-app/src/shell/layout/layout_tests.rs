@@ -62,6 +62,11 @@ fn a_field_that_does_not_read_leaves_the_others_as_they_were_saved() {
     assert_eq!(Layout::read(&l.write()), l);
     assert_eq!(Layout::read(&json!("nonsense")), Layout::default());
     assert_eq!(Layout::default().write(), json!({}));
+
+    let l = Layout::read(&json!({"scale": {"rail": 1.25, "panels": "big", "values": 40, "later": 2}}));
+    assert_eq!(l.scale, [Some(1.25), None, Some(2.)]);
+    assert_eq!(l.write(), json!({"scale": {"rail": 1.25, "values": 2.0}}));
+    assert_eq!(Layout::read(&json!({"scale": {"values": 0}})).scale, [None, None, Some(0.75)]);
 }
 
 #[test]

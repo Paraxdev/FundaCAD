@@ -685,11 +685,13 @@ impl Render for StressPanel {
             true => (0., layout::width(Part::Stress), 0.),
             false => layout::beside(Part::Stress, super::stage_w(window)),
         };
-        let size = window.viewport_size();
+        // Placed in the window's pixels, drawn in its own.
+        let z = window.area_zoom();
         // Below the view cube, as FundaCAD 1's panel sits under its cube.
         let top = super::view_cube::MARGIN + super::view_cube::size() + FLOAT_GAP;
         let above = super::titlebar::HEIGHT + layout::bar() + top + FLOAT_GAP;
-        let room = (size.height - super::status::reach()) / px(1.) - above;
+        let room = (window.viewport_size().height * z - super::status::reach()).as_f32() - above;
+        let (top, room) = (top / z, room / z);
 
         let head = div()
             .flex()

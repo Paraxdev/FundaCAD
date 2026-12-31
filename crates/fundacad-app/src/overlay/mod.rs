@@ -254,10 +254,11 @@ pub fn press(window: &mut Window, cx: &mut App, key: &str) {
     }
 }
 
-/// A right click menu at `position`, in window coordinates.
+/// A right click menu at `position`, a point of the area being drawn or acted on.
 pub fn open_menu(window: &mut Window, cx: &mut App, position: Point<Pixels>, rows: Vec<MenuRow>) {
     let Some(overlay) = handle(cx) else { return };
-    overlay.update(cx, |o, cx| o.open_menu(menu::OpenMenu::new(rows, menu::At::Point(position)), window, cx));
+    let at = menu::At::Point(window.from_area_at(position));
+    overlay.update(cx, |o, cx| o.open_menu(menu::OpenMenu::new(rows, at), window, cx));
 }
 
 /// A menu at `position` that tells `on_active` which row is lit, as the edge choice lights the edge a row names.
@@ -269,7 +270,7 @@ pub fn open_menu_lit(
     on_active: menu::OnActive,
 ) {
     let Some(overlay) = handle(cx) else { return };
-    let mut menu = menu::OpenMenu::new(rows, menu::At::Point(position));
+    let mut menu = menu::OpenMenu::new(rows, menu::At::Point(window.from_area_at(position)));
     menu.on_active = Some(on_active);
     overlay.update(cx, |o, cx| o.open_menu(menu, window, cx));
 }

@@ -79,7 +79,7 @@ use crate::document::{self, Document, Target};
 use crate::theme::{self, ActiveTheme as _, FLOAT_GAP, S_1, UI_FONT};
 use crate::ui::frost_flush;
 use crate::viewport::Viewport;
-use layout::{Part, Place, RailAt};
+use layout::{Area, Part, Place, RailAt};
 pub use params::OpenParameters;
 use regions::{Panel, Region};
 pub(crate) use transfer::logic::append_features;
@@ -136,10 +136,10 @@ pub struct Shell {
     _system: Subscription,
 }
 
-/// The stage's width: the window's, less what the Render dock takes beside it.
+/// The stage's width, the window's less what the Render dock takes beside it, in the pixels of the area being drawn.
 pub fn stage_w(window: &Window) -> f32 {
     let safe = crate::ui::compact::now().safe;
-    window.viewport_size().width / px(1.) - render_dock::reserved() - safe.left - safe.right
+    window.viewport_size().width.as_f32() - (render_dock::reserved() + safe.left + safe.right) / window.area_zoom()
 }
 
 /// What the Render dock takes off the window's left and right edge.
@@ -666,6 +666,7 @@ impl Render for Shell {
             if layout::place(Part::Render) == Some(Place::Float) {
                 panels.extend(dock.take().map(|el| (Part::Render, el)));
             }
+            let rail = layout::scaled(Area::Rail, rail);
             let (mut rail_left, mut rail_right) = (None, None);
             match layout::rail() {
                 RailAt::Left => rail_left = Some(rail),
@@ -759,7 +760,7 @@ impl Render for Shell {
                                 .right(relative(1.))
                                 .w(px(w + FLOAT_GAP))
                                 .pr(gap)
-                                .child(c)
+                                .child(layout::scaled(Area::Panels, c))
                                 .child(
                                     canvas(
                                         move |bounds, window, _| {
@@ -785,6 +786,7 @@ impl Render for Shell {
             [left.into_any_element(), right.into_any_element()].into_iter().chain(floats).collect()
         };
         let aside = layout::hosted(Part::Parameters);
+        let dock = dock.map(|d| layout::scaled(Area::Panels, d));
         let (dock_left, dock) = match layout::place(Part::Render) {
             Some(Place::Left) => (dock, None),
             _ => (None, dock),
@@ -935,11 +937,19 @@ impl Render for Shell {
                             .children(popup)
                             .children(actions)
                             .children(notice)
-                            .children((!aside).then(|| self.params.clone()))
-                            .children(stress::view(cx).filter(|_| !layout::hosted(Part::Stress)))
+                            .children((!aside).then(|| layout::scaled(Area::Panels, self.params.clone())))
+                            .children(
+                                stress::view(cx)
+                                    .filter(|_| !layout::hosted(Part::Stress))
+                                    .map(|v| layout::scaled(Area::Panels, v)),
+                            )
                             .children(self.shader_editor(t, cx))
                             .children(crate::plugins::views(cx))
-                            .children(crate::plugins::panel(cx).filter(|_| !layout::hosted(Part::Plugins)))
+                            .children(
+                                crate::plugins::panel(cx)
+                                    .filter(|_| !layout::hosted(Part::Plugins))
+                                    .map(|v| layout::scaled(Area::Panels, v)),
+                            )
                             .child(layout::measure_stage())
                             .children(layout::ghost(t))
                             .children(safe_banner::view(t))

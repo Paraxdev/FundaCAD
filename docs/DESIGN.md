@@ -713,6 +713,10 @@ document. It holds only what differs from the default, and a field that does not
   saved place stays. A value box and the running tool's card draw above it.
 - The tool rail stands left with its labels, right without them, or on top as a bar of its own height
   (`tokens::RAIL_BAR`), which every panel starts below.
+- The tool rail, the panels and the value boxes each have a size of their own from 75 to 200 percent, on top of the
+  interface size. `layout::scaled` draws a part of the workspace at it: inside, everything counts in the pixels of that
+  area, what it takes off the stage counts in the window's, and `layout::zoom` turns one into the other.
+- The panels stay smaller than picked where they would leave no view between them.
 - A stage with less than 360 between Items and History opens them one at a time, both closed at first and again as a
   sketch begins or ends. What was open in a wide one is kept and comes back with it.
 - `layout::saved`: Reset layout puts the default back, Save layout keeps the present one under a name. Both, and the

@@ -21,6 +21,7 @@ use crate::home::background::{self as home_bg, Background as HomeBg};
 use crate::i18n::{t, tr};
 use crate::motion::{self, mix, Transition};
 use crate::overlay::{self, Choice, NoticeTime, Toast, NOTICE_TIME_KEY};
+use crate::shell::layout::{self, Area};
 use crate::shell::render_dock::{slider, slider_frac, slider_value};
 use crate::theme::{self, custom, ActiveTheme as _, Contrast, Rgb, Theme};
 use crate::ui::button::{Button, Size, Variant};
@@ -353,6 +354,24 @@ impl PrefsWindow {
             super::set_size(s, w, cx);
             cx.refresh_windows();
         });
+        let scale = |id, name: &str, area| {
+            let scales = layout::SCALES.into_iter().map(|s| (s, format!("{s}%"))).collect();
+            let pick = select(id, scales, &layout::scale(area), move |s, _, cx| {
+                layout::set_scale(area, s);
+                cx.refresh_windows();
+            });
+            let label = div().flex_1().min_w_0().child(t(name));
+            div().flex().items_center().gap(px(S_2)).child(label).child(pick)
+        };
+        let scales = (!crate::ui::compact::on()).then(|| {
+            wide(
+                PrefsCard::new("pc-scale", t("prefs.scale.title"))
+                    .hint(t("prefs.scale.hint"))
+                    .child(scale("prefs-scale-rail", "layout.rail", Area::Rail))
+                    .child(scale("prefs-scale-panels", "prefs.scale.panels", Area::Panels))
+                    .child(scale("prefs-scale-values", "prefs.scale.values", Area::Values)),
+            )
+        });
         let home_now = home_bg::get();
         let pick_home = cx.listener(|this, b: &HomeBg, w, cx| this.pick_home_background(*b, w, cx));
         let home = seg("prefs-home-background", HomeBg::ALL.map(|b| (b, b.label())), home_now, move |b, w, cx| {
@@ -381,8 +400,9 @@ impl PrefsWindow {
                     .control(size)
                     .hint(tr!("prefs.size.hint", keys = t("prefs.size.keys"))),
             ),
-            self.language_card(t_, cx),
         ];
+        cards.extend(scales);
+        cards.push(self.language_card(t_, cx));
         let pad = seg(
             "prefs-number-pad",
             [(0, t("prefs.pad.auto")), (1, t("prefs.pad.always")), (2, t("prefs.pad.never"))],

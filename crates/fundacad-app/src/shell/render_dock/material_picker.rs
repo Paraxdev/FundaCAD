@@ -95,6 +95,7 @@ pub fn open(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let at = window.from_area_at(at);
     let library = material::library(vp.read(cx).doc());
     let groups = offers(&library, own, "");
     let sizes: Vec<_> = groups.iter().map(|(_, of)| of.len()).collect();

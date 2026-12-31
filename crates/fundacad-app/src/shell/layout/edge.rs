@@ -5,7 +5,7 @@ use std::cell::Cell;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::{change, column_of, host, now, place, Layout, Part, Place, LEAST_H, LIVE};
+use super::{change, column_of, host, now, place, zoom, Area, Layout, Part, Place, LEAST_H, LIVE};
 use crate::commands::TYPES_AHEAD;
 use crate::i18n::tr;
 use crate::theme::{ActiveTheme as _, FLOAT_GAP, FLOAT_RADIUS, R_PILL, S_1};
@@ -67,6 +67,7 @@ impl Edge {
 struct Held {
     part: Part,
     edge: Edge,
+    /// In the window's pixels, the sizes in those of the panels.
     from: Point<Pixels>,
     width: f32,
     most: f32,
@@ -84,7 +85,7 @@ impl Held {
         Self { part, edge, from, width, most, corner, height }
     }
 
-    /// The panel's sizes in `l` once the pointer went `by`.
+    /// The panel's sizes in `l` once the pointer went `by` in the pixels of the panels.
     fn size(&self, l: &mut Layout, by: Point<Pixels>) {
         let (x, y) = (by.x.as_f32(), by.y.as_f32());
         if matches!(self.edge, Edge::Bottom | Edge::Corner) {
@@ -101,7 +102,7 @@ impl Held {
         if place(self.part) == Some(Place::Float) {
             let now = l.spots[self.part as usize].width.unwrap_or(self.part.default_width());
             let left = if self.edge == Edge::Left { self.width - now } else { 0. };
-            l.spots[self.part.seat() as usize].at = Some((self.corner.0 + left, self.corner.1));
+            l.spots[self.part.seat() as usize].at = Some((self.corner.0 + left * zoom(Area::Panels), self.corner.1));
         }
     }
 }
@@ -192,7 +193,7 @@ pub(crate) fn edge(part: Part, edge: Edge, width: f32, most: f32, cx: &App) -> A
                 HELD.set(None);
                 reset(part, edge);
             } else {
-                HELD.set(Some(Held::new(part, edge, ev.position, width, most)));
+                HELD.set(Some(Held::new(part, edge, window.from_area_at(ev.position), width, most)));
             }
             window.refresh();
         });
@@ -251,7 +252,7 @@ pub(in crate::shell) fn listen() -> impl IntoElement {
             let Some(h) = HELD.get().filter(|_| phase == DispatchPhase::Capture) else { return };
             if e.pressed_button == Some(MouseButton::Left) {
                 let mut l = now();
-                h.size(&mut l, e.position - h.from);
+                h.size(&mut l, (e.position - h.from).map(|v| v / zoom(Area::Panels)));
                 LIVE.set(Some(l));
             } else {
                 let_go();

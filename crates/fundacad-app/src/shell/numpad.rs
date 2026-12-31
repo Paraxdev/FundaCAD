@@ -212,7 +212,7 @@ pub(crate) fn bind<E: InteractiveElement>(el: E, input: &Entity<InputState>, kin
             dimension: None,
             bare: 1.,
             kind,
-            at: ev.position,
+            at: window.from_area_at(ev.position),
         }));
         PAGE.set(0);
         hold_virtual_keyboard(true);
@@ -241,7 +241,7 @@ pub(super) fn walked(input: &Entity<InputState>, kind: Kind, window: &Window, cx
             dimension: None,
             bare: 1.,
             kind,
-            at: input.read(cx).input_bounds().center(),
+            at: input.read(cx).input_bounds().center().map(|v| v * super::layout::zoom(super::layout::Area::Values)),
         }));
         hold_virtual_keyboard(true);
     }
@@ -262,6 +262,7 @@ fn scratch(
     if !wanted(mode(), last_pointer()) {
         return false;
     }
+    let at = w.from_area_at(at);
     let input = cx.new(|cx| InputState::new(w, cx));
     input.update(cx, |i, cx| {
         i.set_value(value.trim_end_matches('|').to_string(), w, cx);

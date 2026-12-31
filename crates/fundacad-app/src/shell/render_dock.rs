@@ -886,7 +886,8 @@ impl Shell {
             return None;
         }
         let (width, at) = (layout::width(Part::Render), layout::place(Part::Render));
-        RESERVED.set(if at.is_some_and(|at| at != Place::Float) { width + S_3 } else { 0. });
+        let beside = (width + S_3) * layout::zoom(layout::Area::Panels);
+        RESERVED.set(if at.is_some_and(|at| at != Place::Float) { beside } else { 0. });
         let now = tab_now(cx);
         let tabs = Tab::ALL.map(|tab| {
             let on = tab == now;

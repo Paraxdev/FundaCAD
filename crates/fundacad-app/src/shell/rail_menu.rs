@@ -11,7 +11,7 @@ use std::time::Instant;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::layout::{self, RailAt};
+use super::layout::{self, Area, RailAt};
 use super::rail::model::{self, Effect, Entry, Family, Hold, HoldEvent, Mode, Style, Tool};
 use super::rail::{self, Button, COMPACT_GAP, COMPACT_TILE, GAP, SEP, SHADOW_ROOM};
 use super::value_popup::room::{self, Side};
@@ -75,13 +75,14 @@ pub(super) struct RailState {
 }
 
 impl RailState {
+    /// Where the rail ends in the window, whose own spots all count in the pixels of its area.
     pub(super) fn right_edge(&self) -> Option<Pixels> {
-        self.rail.get().map(|b| b.right())
+        self.rail.get().map(|b| b.right() * layout::zoom(Area::Rail))
     }
 
     /// The height of the tile whose press just started a tool, None for one started by key.
     pub(super) fn take_pressed(&self) -> Option<Pixels> {
-        self.pressed_at.take().filter(|(_, at)| at.elapsed().as_secs() < 2).map(|(y, _)| y)
+        self.pressed_at.take().filter(|(_, at)| at.elapsed().as_secs() < 2).map(|(y, _)| y * layout::zoom(Area::Rail))
     }
 
     /// A tool in a flyout starts at the tile the flyout hangs off, one picked by a hold at its family's.
@@ -440,7 +441,7 @@ impl Shell {
                 cx.background_executor().timer(model::HOVER_GRACE).await;
                 let _ = this.update_in(cx, |s, window, cx| {
                     let Some(at) = s.rail.left else { return };
-                    let inside = s.hover_inside(window.mouse_position());
+                    let inside = s.hover_inside(window.mouse_position().map(|v| v / layout::zoom(Area::Rail)));
                     let now = Instant::now().max(at + model::HOVER_GRACE);
                     if model::hover_step(s.rail.by_hover, inside, Some(at), now).1 {
                         s.rail_cancel(cx);
@@ -845,12 +846,12 @@ impl Shell {
                     if flat {
                         // A wheel turns up and down, and the bar runs sideways.
                         let by = e.delta.pixel_delta(window.line_height());
-                        if e.starts_touch_along(true, list.max_offset().x > px(0.)) {
+                        if e.starts_touch_along(true, list.max_offset().x > Pixels::ZERO) {
                             window.prevent_default();
                         }
                         let mut at = list.offset();
                         let by = if by.x.abs() > by.y.abs() { by.x } else { by.y };
-                        let x = (at.x + by).clamp(-list.max_offset().x, px(0.));
+                        let x = (at.x + by).clamp(-list.max_offset().x, Pixels::ZERO);
                         if x != at.x {
                             at.x = x;
                             list.set_offset(at);
@@ -895,7 +896,7 @@ impl Shell {
         let anchor = self.rail.tiles.borrow().iter().find(|(k, _)| *k == id).map(|(_, b)| b.origin);
         let side = layout::rail();
         let size = if compact { COMPACT_TILE } else { RAIL_TILE };
-        let win = window.viewport_size();
+        let win = window.viewport_size().map(|v| v / layout::zoom(Area::Rail));
         // Under a bar the flyout has what is left of the window.
         let rail = self.rail.rail.get().map(|b| match side {
             RailAt::Top => {
@@ -904,7 +905,7 @@ impl Shell {
             }
             _ => b,
         });
-        let rail_h = rail.map_or(window.viewport_size().height / px(1.), |b| b.size.height / px(1.));
+        let rail_h = rail.map_or(win.height.as_f32(), |b| b.size.height.as_f32());
         let cards = model::cards(&family.items);
         let cols = model::pack(&cards.iter().map(|c| c.len()).collect::<Vec<_>>(), model::flyout_rows(rail_h));
         let col_h = |col: &Vec<(usize, usize, usize)>| {
@@ -912,7 +913,7 @@ impl Shell {
         };
         let tallest = cols.iter().map(col_h).fold(0f32, f32::max);
         let top = match (anchor, rail) {
-            (Some(a), Some(r)) => ((a.y - r.origin.y) / px(1.)).min(rail_h - tallest).max(0.),
+            (Some(a), Some(r)) => (a.y - r.origin.y).as_f32().min(rail_h - tallest).max(0.),
             _ => 0.,
         };
         let across = self.rail.fly.get().map_or(0., |b| b.size.width.as_f32());
@@ -1078,7 +1079,7 @@ impl Shell {
             RailAt::Right => true,
             RailAt::Top => row.right() + px(SUB_ROOM) > window_w,
         };
-        let right = (fly.right() - row.left()) / px(1.) + edge + 6.;
+        let right = (fly.right() - row.left()).as_f32() + edge + 6.;
         let column = div()
             .absolute()
             .map(|d| if back { d.right(px(right)) } else { d.left(px(left)) })

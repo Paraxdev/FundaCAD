@@ -102,7 +102,7 @@ pub fn rail_left() -> Option<f32> {
 pub fn measure_box(key: &'static str, side: Side) -> Canvas<()> {
     canvas(
         move |b, window, _| {
-            if set_box(key, side, Some(b)) {
+            if set_box(key, side, Some(window.from_area(b))) {
                 window.on_next_frame(|window, _| window.refresh());
             }
         },
@@ -202,7 +202,7 @@ pub fn size() -> (f32, f32) {
 pub fn measure(set: fn(Bounds<Pixels>) -> bool) -> Canvas<()> {
     canvas(
         move |b, window, _| {
-            if set(b) {
+            if set(window.from_area(b)) {
                 window.refresh();
             }
         },

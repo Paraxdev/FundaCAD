@@ -230,7 +230,7 @@ impl Shell {
             Some((body, row, words)) => {
                 let pick = self.viewport.read(cx).row_pick(body.as_ref().map(|b| b.id.as_str()), &row);
                 let opened = self.viewport.read(cx).opened();
-                self.step.lit = Some(Lit { row, body, pointer: window.mouse_position(), opened });
+                self.step.lit = Some(Lit { row, body, pointer: window.from_area_at(window.mouse_position()), opened });
                 self.viewport.update(cx, |v, cx| {
                     v.light(pick, cx);
                     v.say(words, cx);

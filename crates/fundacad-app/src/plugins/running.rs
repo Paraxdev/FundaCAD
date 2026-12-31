@@ -933,7 +933,7 @@ impl Render for PanelHost {
 /// card, where the stress panel stands, nearer the edge when the window is too narrow for both. In the corner over a
 /// `sheet`, which covers those.
 pub fn panel_place(stage_w: f32, sheet: bool) -> (f32, f32, f32, f32) {
-    use crate::shell::layout::{beside, width, Part::Plugins};
+    use crate::shell::layout::{beside, width, zoom, Area, Part::Plugins};
     use crate::shell::view_cube::{MARGIN, SIZE};
     use crate::theme::FLOAT_GAP;
     if sheet {
@@ -941,7 +941,7 @@ pub fn panel_place(stage_w: f32, sheet: bool) -> (f32, f32, f32, f32) {
         return (FLOAT_GAP, FLOAT_GAP, width(Plugins).min(most), most);
     }
     let (right, width, most) = beside(Plugins, stage_w);
-    (MARGIN + SIZE + FLOAT_GAP, right, width, most)
+    ((MARGIN + SIZE + FLOAT_GAP) / zoom(Area::Panels), right, width, most)
 }
 
 /// A press of a button that places: on the picked face at once, or else in the hand until the next click in the view.
@@ -1006,7 +1006,8 @@ fn panel(stage_w: f32, window_h: f32, cx: &mut App) -> Option<AnyElement> {
         false => panel_place(stage_w, sheet::host::is_open(cx)),
     };
     let title = tree.label.as_deref().map_or_else(|| r.name.borrow().clone(), |k| r.text(k));
-    let foot = crate::shell::status::reach() / px(1.) + layout::bar();
+    let z = layout::zoom(layout::Area::Panels);
+    let foot = (crate::shell::status::reach().as_f32() + layout::bar()) / z;
     let tall = !hosted && !crate::ui::compact::on() && window_h - top - foot >= PIN_H && scrolls(&tree);
     let body = surface_element(&r, &surface, &tree, (tall, crate::ui::compact::card_w(width)), &t, cx);
     let close = crate::ui::icon_button(
@@ -1037,7 +1038,7 @@ fn panel(stage_w: f32, window_h: f32, cx: &mut App) -> Option<AnyElement> {
             .absolute()
             .top(px(top))
             .right(px(right))
-            .bottom(crate::shell::status::reach() + px(FLOAT_GAP))
+            .bottom(crate::shell::status::reach() / z + px(FLOAT_GAP))
             .w(px(width))
             .flex()
             .flex_col(),

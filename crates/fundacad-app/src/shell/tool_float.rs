@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::layout::{self, RailAt};
+use super::layout::{self, Area, RailAt};
 use super::tool_place::{choose, Ask, Steady, MODEL_COST};
 use super::value_popup::room::{self, Side};
 use super::Shell;
@@ -218,7 +218,7 @@ impl Shell {
                 if ev.click_count >= 2 {
                     state.reset();
                 } else {
-                    state.from.set(Some(ev.position - state.displayed.get()));
+                    state.from.set(Some(w.from_area_at(ev.position) - state.displayed.get()));
                     state.moved.set(false);
                 }
                 w.refresh();
@@ -239,7 +239,7 @@ impl Shell {
             state.preferred.set(saved_place(key));
         }
         let mut size = state.bounds.get().size;
-        size.width = px(super::items::WIDTH);
+        size.width = px(super::items::WIDTH * layout::zoom(Area::Panels));
         let mut rest = true;
         let at = match (state.preferred.get(), state.auto.get()) {
             (Some(p), _) => place(view.size, size, rail, p),
@@ -320,7 +320,7 @@ impl Shell {
             .w(size.width)
             .max_h((view.size.height - px(2. * FLOAT_GAP)).max(px(64.)))
             .when(size.height >= view.size.height - px(2. * FLOAT_GAP), |d| d.overflow_y_scroll())
-            .child(card)
+            .child(layout::scaled(Area::Panels, card))
             .child(footprint.absolute().inset_0())
             .into_any_element()
     }

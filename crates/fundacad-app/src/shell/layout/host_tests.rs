@@ -132,6 +132,51 @@ fn the_tool_rail_goes_right_or_on_top_and_opens_its_tools_there() {
     assert_eq!(seen(cx, "docked-items").top(), cube.top() + px(crate::ui::tokens::RAIL_BAR));
 }
 
+#[test]
+fn larger_panels_drag_and_land_where_the_pointer_is() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    settle(cx);
+    let (items, search) = (seen(cx, "docked-items"), seen(cx, "rail:search"));
+    arrange(cx, json!({"scale": {"panels": 1.5, "rail": 1.25}}));
+    let large = seen(cx, "docked-items");
+    assert_eq!((large.origin, large.size.width), (items.origin, items.size.width * 1.5));
+    assert_eq!(large.bottom(), items.bottom(), "it still fills the height");
+    let tile = seen(cx, "rail:search");
+    assert_eq!((tile.size.width, tile.left()), (search.size.width * 1.25, large.right() + px(FLOAT_GAP)));
+
+    let edge = seen(cx, "edge-items-right");
+    assert_eq!(edge.left(), large.right());
+    drag(cx, edge.center(), point(px(30.), px(0.)));
+    let_go(cx, edge.center() + point(px(30.), px(0.)));
+    assert_eq!(seen(cx, "docked-items").right(), large.right() + px(30.), "the edge stays under the pointer");
+    assert_eq!(super::width(Part::Items), Part::Items.default_width() + 20.);
+
+    let grip = seen(cx, "panel-head-history").center();
+    let by = point(px(-500.), px(300.));
+    drag(cx, grip, by);
+    let ghost = seen(cx, "layout-ghost");
+    let_go(cx, grip + by);
+    let card = seen(cx, "float-history");
+    assert_eq!((card.origin, card.size.width), (ghost.origin, ghost.size.width));
+    assert_eq!(seen(cx, "panel-head-history").center(), grip + by);
+    let corner = card.bottom_right();
+    drag(cx, corner, point(px(60.), px(150.)));
+    let_go(cx, corner + point(px(60.), px(150.)));
+    let sized = seen(cx, "float-history");
+    assert_eq!((sized.origin, sized.size), (card.origin, card.size + size(px(60.), px(150.))));
+
+    let head = seen(cx, "panel-head-history").center();
+    cx.simulate_mouse_down(head, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(head, MouseButton::Right, Modifiers::none());
+    settle(cx);
+    cx.simulate_keystrokes("down enter");
+    settle(cx);
+    assert_eq!(place(Part::History), Some(Place::Left));
+    arrange(cx, json!({}));
+    assert_eq!((seen(cx, "docked-items"), seen(cx, "rail:search")), (items, search));
+}
+
 /// Whatever is saved, every panel's header and every tool can be reached and no docked place is covered.
 #[test]
 fn no_arrangement_puts_anything_out_of_reach() {
@@ -140,13 +185,14 @@ fn no_arrangement_puts_anything_out_of_reach() {
     cx.update(|w, cx| w.dispatch_action(Box::new(crate::shell::OpenParameters), cx));
     settle(cx);
     let places = ["left", "right", "float"];
-    for (w, h) in [(1600., 1100.), (1100., 650.)] {
+    for (w, h, rail_z, z) in [(1600., 1100., 1., 1.), (1100., 650., 1., 1.), (1700., 900., 1.25, 1.75)] {
         cx.simulate_resize(size(px(w), px(h)));
         for rail in ["left", "right", "top"] {
             for i in 0..27 {
                 let spot = |at: usize| json!({"place": places[at], "at": [9000, 9000], "height": 4000, "width": 9000});
                 let saved = json!({
-                    "rail": rail, "items": spot(i % 3), "history": spot(i / 3 % 3), "parameters": spot(i / 9)
+                    "rail": rail, "items": spot(i % 3), "history": spot(i / 3 % 3), "parameters": spot(i / 9),
+                    "scale": {"rail": rail_z, "panels": z}
                 });
                 arrange(cx, saved.clone());
                 assert!(hosted(Part::Parameters));

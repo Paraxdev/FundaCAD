@@ -155,6 +155,7 @@ pub fn frost(radius: f32, outset: f32) -> Canvas<()> {
             // A list draws only part of a card it cuts off, so only that part is blurred.
             let bounds = bounds.intersect(&window.content_mask().bounds);
             if alpha > 0. && !bounds.is_empty() {
+                let (bounds, radius) = (window.from_area(bounds), radius * window.area_zoom());
                 FROSTS.with_borrow_mut(|f| f.push(Frost { bounds, radius, alpha }));
             }
         },
