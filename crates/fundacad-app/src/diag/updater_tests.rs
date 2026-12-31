@@ -55,3 +55,36 @@ fn the_page_says_when_it_last_checked_and_what_it_does() {
     assert_eq!(phase_text(&Phase::Downloading(50, 200)).as_deref(), Some("Downloading the update, 25%"));
     assert_eq!(phase_text(&Phase::Downloading(5, NO_SIZE)).as_deref(), Some("Downloading the update…"));
 }
+
+#[gpui::test]
+fn work_done_while_an_update_installs_is_asked_about_before_the_restart(cx: &mut gpui::TestAppContext) {
+    use crate::overlay::{asking, press, toasts};
+    let Some((_files, viewport, cx)) = crate::shell::test_app::open(cx, None) else { return };
+    cx.update(|window, cx| super::set_home(window.window_handle(), cx));
+    let asked = cx.update(|_, cx| super::work(cx));
+    let edit = |d: &mut fundacad_client::Doc| {
+        d.insert("parameters".into(), serde_json::json!({ "width": 12.5 }));
+        Ok(())
+    };
+    cx.update(|_, cx| viewport.update(cx, |v, cx| v.edit(edit, cx)).unwrap());
+    cx.run_until_parked();
+    let started = std::rc::Rc::new(std::cell::Cell::new(false));
+    let start = started.clone();
+    cx.update(|_, cx| {
+        cx.spawn(async move |cx| {
+            let start = move || {
+                start.set(true);
+                Ok(())
+            };
+            super::restart(asked, start, cx).await;
+        })
+        .detach();
+    });
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| asking(cx)).is_some() && !started.get(), "the restart took the new work with it");
+    cx.update(|window, cx| press(window, cx, "escape"));
+    cx.run_until_parked();
+    assert!(!started.get());
+    let said = cx.update(|_, cx| toasts(cx));
+    assert!(said.iter().any(|t| t.contains("The update is installed")), "{said:?}");
+}
