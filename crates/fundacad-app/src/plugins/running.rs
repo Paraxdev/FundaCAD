@@ -17,6 +17,8 @@ use serde_json::{Map, Value};
 
 use std::sync::{Arc, Mutex};
 
+use super::calls::{self, CANCELLED};
+use super::ledger::{self, lock};
 use super::logic::{Broker, Event, Insert, Logic, Outbox, Reply, Save, Setup, UiEvent};
 use super::sheet;
 use super::ui_tree::{self, draw, Strings};
@@ -37,6 +39,16 @@ fn tool_of(v: &crate::viewport::Viewport) -> Option<String> {
     f.get("type")?.as_str().map(str::to_owned)
 }
 
+fn snapshot(v: &crate::viewport::Viewport, cx: &App) -> Snapshot {
+    Snapshot {
+        doc: v.doc().cloned(),
+        selection: v.selection().picks.iter().filter_map(crate::selection::Pick::selector).collect(),
+        placement: v.selected_placement().map(|p| p.json()),
+        tool: tool_of(v),
+        info: info(v, cx),
+    }
+}
+
 pub(super) fn viewport(cx: &App) -> Option<Entity<crate::viewport::Viewport>> {
     cx.try_global::<HostViewport>()?.0.upgrade()
 }
@@ -51,13 +63,38 @@ pub struct Snapshot {
     pub placement: Option<Value>,
     /// The feature type of the tool running in the view, picking nothing.
     pub tool: Option<String>,
+    pub info: Info,
+}
+
+/// What doc.info tells of the open document.
+#[derive(Clone, Default, serde::Serialize)]
+pub struct Info {
+    pub name: String,
+    /// Another number once another document is open.
+    pub open: u64,
+    pub bodies: Vec<Body>,
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct Body {
+    pub id: String,
+    pub hidden: bool,
+}
+
+fn info(v: &crate::viewport::Viewport, cx: &App) -> Info {
+    let shown = v.shown_bodies();
+    let body =
+        |b: &Arc<crate::viewport::scene::Body>| Body { id: b.id.clone(), hidden: !shown.iter().any(|s| s.id == b.id) };
+    Info {
+        name: calls::export::document_name(v.doc(), cx),
+        open: v.opened(),
+        bodies: v.bodies().iter().map(body).collect(),
+    }
 }
 
 pub struct OpenDocument(pub Arc<Mutex<Snapshot>>);
 
-const NO_DOCUMENT: &str = "no document is open";
-/// The reply body of a shape.insert or file.save the person cancelled, which the logic leaves unsaid.
-const CANCELLED: &str = "cancelled";
+pub(super) const NO_DOCUMENT: &str = "no document is open";
 /// Outlines kept for a plugin's sheet, the oldest dropped first.
 const OUTLINES: usize = 16;
 /// Where the document keeps what plugins store in it, by plugin id.
@@ -86,6 +123,11 @@ impl Broker for OpenDocument {
     fn selection_placement(&mut self) -> Result<Option<String>, String> {
         let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
         Ok(s.placement.as_ref().map(Value::to_string))
+    }
+    fn doc_info(&mut self) -> Result<String, String> {
+        let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        s.doc.as_ref().ok_or(NO_DOCUMENT)?;
+        serde_json::to_string(&s.info).map_err(|e| e.to_string())
     }
     fn doc_data(&mut self, id: &str) -> Result<Option<String>, String> {
         let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -144,6 +186,8 @@ pub struct Running {
     /// What the plugin last asked the view to draw while its tool runs.
     overlay: RefCell<Option<Rc<super::view_hook::Overlay>>>,
     outlines: RefCell<sheet::Outlines>,
+    ledger: ledger::Shared,
+    pub(super) calls: calls::Calls,
 }
 
 impl Running {
@@ -152,7 +196,14 @@ impl Running {
         self.logic.borrow_mut()
     }
 
-    fn new(id: String, logic: Logic, dir: PathBuf, strings: Strings, doc: Arc<Mutex<Snapshot>>) -> Running {
+    fn new(
+        id: String,
+        logic: Logic,
+        dir: PathBuf,
+        strings: Strings,
+        doc: Arc<Mutex<Snapshot>>,
+        ledger: ledger::Shared,
+    ) -> Running {
         Running {
             name: RefCell::new(id_name(&id)),
             labels: RefCell::default(),
@@ -170,25 +221,39 @@ impl Running {
             mover: Cell::new(false),
             overlay: RefCell::default(),
             outlines: RefCell::default(),
+            ledger,
+            calls: calls::Calls::default(),
+        }
+    }
+
+    pub(super) fn ledger(&self) -> &ledger::Shared {
+        &self.ledger
+    }
+
+    pub(super) fn calls(&self) -> &calls::Calls {
+        &self.calls
+    }
+
+    pub(super) fn name(&self) -> String {
+        self.name.borrow().clone()
+    }
+
+    /// Keeps the bytes of a reply until the plugin takes them.
+    pub(super) fn keep_bytes(&self, request: u64, bytes: Vec<u8>) {
+        if let Some(l) = self.logic.borrow_mut().as_mut() {
+            l.keep_bytes(request, bytes);
         }
     }
 
     /// Takes the document as it stands, for the call about to run.
     fn see(&self, cx: &App) {
-        let (doc, selection, placement, tool) = viewport(cx).map_or((None, Vec::new(), None, None), |v| {
-            let v = v.read(cx);
-            let picks = v.selection().picks.iter().filter_map(crate::selection::Pick::selector).collect();
-            (v.doc().cloned(), picks, v.selected_placement().map(|p| p.json()), tool_of(v))
-        });
-        *self.doc.lock().unwrap_or_else(|e| e.into_inner()) = Snapshot { doc, selection, placement, tool };
+        let seen = viewport(cx).map(|v| snapshot(v.read(cx), cx)).unwrap_or_default();
+        *self.doc.lock().unwrap_or_else(|e| e.into_inner()) = seen;
     }
 
     /// `see` from inside the view, which cannot be read through the app while it is being updated.
-    pub(super) fn see_view(&self, v: &crate::viewport::Viewport) {
-        let picks = v.selection().picks.iter().filter_map(crate::selection::Pick::selector).collect();
-        let placement = v.selected_placement().map(|p| p.json());
-        *self.doc.lock().unwrap_or_else(|e| e.into_inner()) =
-            Snapshot { doc: v.doc().cloned(), selection: picks, placement, tool: tool_of(v) };
+    pub(super) fn see_view(&self, v: &crate::viewport::Viewport, cx: &App) {
+        *self.doc.lock().unwrap_or_else(|e| e.into_inner()) = snapshot(v, cx);
     }
 
     /// A view event, under the view's budget.
@@ -226,6 +291,7 @@ impl Running {
     }
 
     fn stop(&self) {
+        self.calls.stop();
         let logic = self.logic.borrow_mut().take();
         if let Some(mut l) = logic {
             l.deactivate();
@@ -318,13 +384,16 @@ pub fn forget_settings(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn start_one(f: &Found) -> Result<Running, String> {
+fn start_one(f: &Found, cx: &mut App) -> Result<Running, String> {
     let doc = Arc::new(Mutex::new(Snapshot::default()));
     let bytes = logic_bytes(f)?;
     let Some(dir) = &f.dir else { return Err("no logic.wasm".into()) };
     let id = f.manifest.id.clone();
+    let ledger = ledger::of(&id, cx);
     let setup = Setup {
         id: id.clone(),
+        hosts: f.manifest.hosts.clone(),
+        ledger: ledger.clone(),
         grants: f.manifest.grants.iter().cloned().collect(),
         assets: Some(dir.join("assets")).filter(|d| d.is_dir()),
         settings: settings_file(&id),
@@ -334,7 +403,7 @@ fn start_one(f: &Found) -> Result<Running, String> {
     let mut logic = Logic::load(&bytes, setup)?;
     let lang = crate::i18n::language();
     logic.activate(&lang)?;
-    let mut r = Running::new(id, logic, dir.clone(), Strings::read(dir, &lang), doc);
+    let mut r = Running::new(id, logic, dir.clone(), Strings::read(dir, &lang), doc, ledger);
     r.generators = f.manifest.shape_generators.iter().cloned().collect();
     r.name = RefCell::new(f.manifest.name_in(&lang).to_owned());
     r.feature_types = f.manifest.feature_types.clone();
@@ -391,7 +460,7 @@ pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
         if keep.iter().any(|r| manifest::same_id(&r.id, &f.manifest.id)) {
             continue;
         }
-        match start_one(f) {
+        match start_one(f, cx) {
             Ok(r) => started.push(Rc::new(r)),
             Err(why) => {
                 log::warn!("plugin {}: its logic did not start: {why}", f.manifest.id);
@@ -546,6 +615,12 @@ fn apply(r: &Rc<Running>, mut out: Outbox, cx: &mut App) {
     for save in out.saves {
         save_file(r, save, cx);
     }
+    for call in out.calls {
+        calls::run(r, call, cx);
+    }
+    for request in out.cancels {
+        calls::cancel(r, request, cx);
+    }
     if let Some(sheet) = out.sheet {
         sheet::host::asked(&r.id, sheet, cx);
     }
@@ -581,7 +656,7 @@ fn keep_data(r: &Running, value: Option<Value>, label: &str, cx: &mut App) {
     }
 }
 
-fn answer(weak: &Weak<Running>, request: u64, result: Result<String, String>, cx: &mut App) {
+pub(super) fn answer(weak: &Weak<Running>, request: u64, result: Result<String, String>, cx: &mut App) {
     let Some(r) = live(weak) else { return };
     let (ok, body) = match result {
         Ok(body) => (true, body),
@@ -634,6 +709,7 @@ fn save_file(r: &Rc<Running>, save: Save, cx: &mut App) {
     let weak = Rc::downgrade(r);
     let window = cx.active_window().or_else(|| cx.windows().first().copied());
     let Save { request, name, bytes } = save;
+    let (ledger, size) = (r.ledger.clone(), bytes.len() as u64);
     // The window is held by the click that led here, so the dialog waits for the next turn.
     cx.spawn(async move |cx| {
         let ext = name.rsplit('.').next().unwrap_or_default().to_owned();
@@ -648,7 +724,9 @@ fn save_file(r: &Rc<Running>, save: Save, cx: &mut App) {
                 let path = file.path().to_path_buf();
                 let saved = path.file_name().map_or(name, |n| n.to_string_lossy().into_owned());
                 let write = cx.background_spawn(async move { std::fs::write(&path, bytes) });
-                write.await.map(|()| saved).map_err(|e| e.to_string())
+                let result = write.await.map(|()| saved.clone()).map_err(|e| e.to_string());
+                lock(&ledger).did(ledger::DID_SAVE, &saved, result.is_ok(), 0, size);
+                result
             }
         };
         cx.update(|cx| answer(&weak, request, result, cx));
@@ -1033,7 +1111,9 @@ fn panel(stage_w: f32, window_h: f32, cx: &mut App) -> Option<AnyElement> {
     };
     // The rail's labels on a phone and a white page would show through the wash other cards have.
     let card = crate::ui::solid_card(&t).bg(t.float_bg_solid.opaque());
-    Some(place.child(card.max_h_full().min_h_0().p(px(S_4)).gap(px(S_2)).child(head).child(scroll)).into_any_element())
+    let jobs = calls::show::jobs(&r, "panel", &t);
+    let card = card.max_h_full().min_h_0().p(px(S_4)).gap(px(S_2)).child(head).child(scroll).children(jobs);
+    Some(place.child(card).into_any_element())
 }
 
 /// The open panel's surface and tree, for tests.
@@ -1085,7 +1165,7 @@ fn start_tool(r: &Running, ty: &str, cx: &mut App) {
     }
 }
 
-fn live(weak: &Weak<Running>) -> Option<Rc<Running>> {
+pub(super) fn live(weak: &Weak<Running>) -> Option<Rc<Running>> {
     weak.upgrade().filter(|r| !r.stopped())
 }
 

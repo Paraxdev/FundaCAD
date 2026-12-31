@@ -137,6 +137,8 @@ fn load_with(grants: &[&str], placement: Option<Value>, doc: Value) -> Logic {
         settings: None,
         broker: Box::new(Picked(placement, doc)),
         generators: BTreeSet::from(["fastener".to_owned()]),
+        hosts: Vec::new(),
+        ledger: Default::default(),
     };
     let mut l = Logic::load(screws_logic(), setup).unwrap();
     l.activate("en").unwrap();

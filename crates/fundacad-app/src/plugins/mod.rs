@@ -3,6 +3,7 @@
 //! the bundled ones are ported to Rust and a third party plugin's manifest and geometry still load.
 
 pub mod browse;
+mod calls;
 pub mod catalog;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod device_tick;
@@ -14,6 +15,7 @@ pub mod gamepad;
 #[cfg(test)]
 mod gears;
 pub mod icons;
+mod ledger;
 pub mod logic;
 pub mod manager;
 pub mod manifest;

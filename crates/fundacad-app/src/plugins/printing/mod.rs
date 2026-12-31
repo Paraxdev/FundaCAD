@@ -3,12 +3,12 @@
 //! in FundaCAD 1.
 
 mod camera;
-mod client;
+pub(super) mod client;
 mod mapping;
-mod net;
-mod presets;
+pub(super) mod net;
+pub(super) mod presets;
 pub(crate) mod project;
-mod slicer;
+pub(super) mod slicer;
 
 #[cfg(test)]
 #[path = "list_layout_tests.rs"]

@@ -163,6 +163,7 @@ fn a_resend_of_the_same_file_focuses_the_slicer_it_started_while_open() {
     assert_eq!(s.next(model, orca), Next::Focus(7));
     assert_eq!(s.next(model, bambu), Next::Launch, "another slicer opens its own window");
     assert_eq!(s.next(Path::new("C:/s/Lid.3mf"), orca), Next::Launch);
+    let mut s = Sessions::default();
     s.started(model.into(), orca.into(), FakeChild(8, false));
     assert_eq!(s.next(model, orca), Next::Launch, "a closed slicer is started again");
 }

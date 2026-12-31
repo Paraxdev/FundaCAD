@@ -9,7 +9,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::package::{self, Candidate, Trust};
-use super::{icons, Found, Manifest};
+use super::{calls, icons, ledger, Found, Manifest};
 use crate::commands::Group;
 use crate::files::dialog::file_dialog;
 use crate::i18n::{self, t, tr, Label};
@@ -133,6 +133,11 @@ fn accept(cx: &mut App) {
     let name = display_name(&c.manifest);
     match package::install(&c) {
         Ok(_) => {
+            // Nothing says that this one is by the author of the one the person trusted before.
+            if c.replaces.is_some() && !matches!(c.trust, Trust::Official | Trust::Known { .. }) {
+                let ledger = ledger::of(&c.manifest.id, cx);
+                ledger::lock(&ledger).ask_again();
+            }
             super::rescan(cx, None);
             super::rebuild_steps(&c.manifest.id, cx);
             let key = if c.replaces.is_some() { "plugins.toast.updated" } else { "plugins.toast.installed" };
@@ -168,6 +173,7 @@ pub(super) fn remove(dir: PathBuf, id: String, name: String, window: &mut Window
             let _ = cx.update(|_, cx| match package::uninstall(&dir) {
                 Ok(()) => {
                     super::rescan(cx, Some(&id));
+                    ledger::forget(&id, cx);
                     if picked == 1 {
                         if let Err(e) = super::reset_settings(cx, &id) {
                             overlay::toast(
@@ -273,6 +279,7 @@ fn uses(t_: &Theme, m: &Manifest, can_head: String, core: bool) -> Div {
         .children(bullets(t_, can_head, can))
         .children(bullets(t_, t("plugins.itCannot"), cannot))
         .child(caption(t_, note))
+        .when(!core && ledger::asks(m), |d| d.child(caption(t_, t("plugins.sandbox.asks"))))
 }
 
 /// A pill switch, on to the right.
@@ -379,6 +386,7 @@ fn row(t_: &Theme, f: &Found, last: bool, cx: &mut App) -> AnyElement {
     let state = [tr!("plugins.version", version = m.version.clone()), origin];
     let uses_label = if showing { t("plugins.uses.hide") } else { t("plugins.uses.show") };
     let flip = id.clone();
+    let jobs = super::running::running(cx, &id).and_then(|r| calls::show::jobs(&r, "prefs", t_));
     let toggle_uses = Button::new(rid("uses"), uses_label).variant(Variant::Link).on_click(move |_, _, cx| {
         let p = cx.default_global::<Page>();
         p.showing = if showing { None } else { Some(flip.clone()) };
@@ -397,6 +405,7 @@ fn row(t_: &Theme, f: &Found, last: bool, cx: &mut App) -> AnyElement {
         .child(head)
         .child(state)
         .children(f.problem.clone().map(|p| text(t_, FS_MICRO).text_color(t_.warn).child(p)))
+        .children(jobs)
         .when(showing, |d| {
             d.child(uses(t_, m, t("plugins.itCan"), f.native).children(f.engine_part().map(|p| caption(t_, p))))
         })

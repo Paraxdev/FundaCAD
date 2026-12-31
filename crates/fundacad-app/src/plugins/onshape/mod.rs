@@ -9,11 +9,11 @@ mod fake;
 #[cfg(test)]
 #[path = "import_tests.rs"]
 mod import_tests;
-mod keystore;
+pub(super) mod keystore;
 mod sign;
 mod translate;
 mod url;
-mod web;
+pub(super) mod web;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};

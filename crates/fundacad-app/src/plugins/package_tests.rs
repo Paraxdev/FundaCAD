@@ -90,7 +90,7 @@ fn a_manifest_needs_the_format_and_a_host_api_this_build_offers() {
     assert!(ok(&base("1", "1")).is_ok());
     assert!(ok(&base("2", "1.0")).is_err());
     assert!(ok(&base("1", "2.0")).is_err());
-    assert!(ok(&base("1", "1.7")).is_err());
+    assert!(ok(&base("1", "1.8")).is_err());
     assert!(ok(r#"{"hostApi":"1.0","id":"A.B","name":"x","version":"1","kind":"panel","grants":[]}"#).is_err());
     let missing = manifest("A.B", "1");
     assert!(ok(&missing).unwrap_err().contains("geometry.wasm"));
@@ -386,6 +386,8 @@ fn texture_installs_as_a_package_and_its_command_starts_the_texture_tool() {
         settings: None,
         broker: Box::new(super::super::logic::NoDocument),
         generators: Default::default(),
+        hosts: Vec::new(),
+        ledger: Default::default(),
     };
     let mut logic = Logic::load(&std::fs::read(to.join("logic.wasm")).unwrap(), setup).unwrap();
     logic.activate("en").unwrap();

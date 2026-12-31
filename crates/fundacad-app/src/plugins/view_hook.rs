@@ -600,7 +600,7 @@ impl PackageView {
         if value.get("camera").is_some_and(|c| !c.is_null()) {
             self.camera.set(v.view_camera());
         }
-        r.see_view(v);
+        r.see_view(v, cx);
         let e = UiEvent { surface: "view".into(), node: String::new(), action: phase.into(), value: value.to_string() };
         let Some((result, mut out)) = r.view_event(&Event::Ui(e)) else { return false };
         let id = value["feature"]["id"].as_str().unwrap_or_default().to_owned();
