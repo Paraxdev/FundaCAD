@@ -724,6 +724,7 @@
   "files.replace.ask": "{name} は既に存在します。置き換えますか？",
   "files.saveFailed": "{path} を保存できませんでした: {error}",
   "files.saved": "{name} を保存しました",
+  "files.savedWithoutGeometry": "保存しましたが、{names} のジオメトリがこのセッションから失われているため、ファイルはそれなしで開きます。もう一度インポートしてから保存してください。",
   "files.showInFolder": "フォルダーで表示",
   "files.startedWhileRead": "{name} は開かれませんでした。読み込み中に別のドキュメントが開始されました。",
   "files.startedWhileSaving": "保存の確認中に別のドキュメントが開かれたため、{name} は保存されませんでした。",

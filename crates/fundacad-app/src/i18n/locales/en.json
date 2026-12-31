@@ -724,6 +724,7 @@
   "files.replace.ask": "{name} already exists. Replace it?",
   "files.saveFailed": "Couldn't save {path}: {error}",
   "files.saved": "Saved {name}",
+  "files.savedWithoutGeometry": "Saved, but the geometry of {names} is gone from this session, so the file opens without it. Import it again, then save.",
   "files.showInFolder": "Show in Folder",
   "files.startedWhileRead": "{name} was not opened, another document was started while it was read.",
   "files.startedWhileSaving": "{name} was not saved, another document was opened while the save was still asking.",

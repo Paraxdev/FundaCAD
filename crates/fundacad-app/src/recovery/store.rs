@@ -109,6 +109,10 @@ pub fn write_slot(
 ) -> Result<(), String> {
     let tmp = tmp_path(dir, id);
     let binary = !carried.is_empty() || envelope.source.as_deref().is_some_and(is_binary_doc_path);
+    let lost = crate::files::bring_back(doc, blob_dir, carried, envelope.source.as_deref());
+    if !lost.is_empty() {
+        log::warn!("autosaved without the geometry of {}", lost.join(", "));
+    }
     crate::files::write_as(&tmp, binary, doc, blob_dir, carried)?;
     if stop.load(Ordering::SeqCst) {
         let _ = std::fs::remove_file(&tmp);

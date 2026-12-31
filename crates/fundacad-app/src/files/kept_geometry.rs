@@ -1,0 +1,69 @@
+//! The imported geometry and pictures of the open document sit in its session's temp folder, which a cleaner can empty
+//! while the document is open. The file it was last saved to still has them.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use fundacad_client::Doc;
+use fundacad_format::container::open_document_full;
+use fundacad_format::fnda::Carried;
+use serde_json::Value;
+
+use crate::i18n::t;
+use crate::refimage;
+use crate::viewport::{panorama, pictures};
+
+/// The geometry an import cannot be built without.
+fn geometry(f: &Value) -> Option<String> {
+    let geom = f.get("geom")?.as_str().filter(|_| f["type"] == "import")?;
+    refimage::is_hash(geom).then(|| geom.to_owned())
+}
+
+/// Every blob `doc` names, with the name of what needs it.
+fn needed(doc: &Doc) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for f in crate::tools::features(doc) {
+        if let (Some(hash), Some(id)) = (geometry(f), f["id"].as_str()) {
+            out.entry(hash).or_insert_with(|| crate::timeline::labels::name_of(doc, id));
+        }
+    }
+    let objects = doc.get("versions").and_then(|v| v["objects"].as_object());
+    for text in objects.into_iter().flat_map(|o| o.values()).filter_map(Value::as_str).filter(|s| s.contains("geom")) {
+        if let Some(hash) = serde_json::from_str(text).ok().as_ref().and_then(geometry) {
+            out.entry(hash).or_insert_with(|| t("files.browserSave.earlierImport"));
+        }
+    }
+    for r in refimage::list(doc) {
+        out.entry(r.image).or_insert(r.name);
+    }
+    if let Some(hash) = doc.get(panorama::KEY).and_then(|e| e["hdr"]["image"].as_str()) {
+        out.entry(hash.to_owned()).or_insert_with(|| t("render.environment.label"));
+    }
+    let materials = doc.get("materials").and_then(Value::as_object).into_iter().flat_map(|m| m.values());
+    for hash in pictures::named(materials) {
+        out.entry(hash).or_insert_with(|| t("shader.node.picture"));
+    }
+    out.retain(|hash, _| refimage::is_hash(hash));
+    out
+}
+
+/// Unpacks what `doc` needs and `dir` lost from the file `from` again, before a save writes over it. The names of what
+/// is in neither.
+pub fn bring_back(doc: &Doc, dir: Option<&Path>, carried: &[(Carried, PathBuf)], from: Option<&Path>) -> Vec<String> {
+    let Some(dir) = dir else { return Vec::new() };
+    let mut needed = needed(doc);
+    let mut gone = || {
+        needed.retain(|hash, _| !refimage::blob_path(dir, hash).is_file());
+        !needed.is_empty()
+    };
+    let missing = gone() || carried.iter().any(|(_, p)| !p.is_file());
+    if let Some(from) = from.filter(|p| missing && p.is_file()) {
+        if let Err(e) = open_document_full(from, dir, Some(&dir.join("sections"))) {
+            log::warn!("the geometry lost from {} is not in {}: {e}", dir.display(), from.display());
+        }
+        gone();
+    }
+    let mut names: Vec<String> = needed.into_values().collect();
+    names.dedup();
+    names
+}

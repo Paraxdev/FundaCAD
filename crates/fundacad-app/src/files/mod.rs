@@ -15,6 +15,7 @@ mod drop_window_tests;
 #[path = "import_as_new_tests.rs"]
 mod import_as_new_tests;
 mod inline_geometry;
+mod kept_geometry;
 #[cfg(test)]
 #[path = "open_again_tests.rs"]
 mod open_again_tests;
@@ -22,6 +23,7 @@ pub(crate) mod open_notice;
 #[cfg(test)]
 #[path = "save_target_tests.rs"]
 mod save_target_tests;
+pub use kept_geometry::bring_back;
 pub mod recent;
 #[cfg(test)]
 #[path = "document_file_tests.rs"]
@@ -535,8 +537,13 @@ impl Files {
         let binary = is_binary_doc_path(&path);
         let carried = viewport.read_beside().map_or(&[][..], |r| &r.carried);
         let left_out = !binary && !carried.is_empty();
+        let lost = bring_back(&doc, viewport.blob_dir(), carried, self.path.as_deref());
         match write_as(&path, binary, &doc, viewport.blob_dir(), carried) {
             Ok(()) => {
+                if !lost.is_empty() {
+                    let line = tr!("files.savedWithoutGeometry", names = lost.join(", "));
+                    overlay::toast(cx, Toast::warning(line).lasting(Duration::from_secs(60)));
+                }
                 recent::note(cx, &path);
                 self.take_picture(path.clone(), crate::home::thumbs::stamp(&path), cx);
                 self.mark_saved(Some(path), window, cx);
