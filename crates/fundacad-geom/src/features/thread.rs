@@ -210,7 +210,8 @@ pub fn handle(ctx: &mut Ctx, f: &Thread) -> FResult {
     // A long helical tool nearly parallel to the face defeats the kernel, reporting success with nothing or half
     // changed, so the sweep is cut a turn or two per tool and the first split that changes the right volume is kept.
     // A join is fused whole first: tools a turn long touch end to end, and the fuse refuses those seams.
-    let strategies: &[(f64, f64)] = match (cut, lo < a) {
+    // The last cut starts below the run out, so it needs that end open all the way.
+    let strategies: &[(f64, f64)] = match (cut, below >= lead + width) {
         (false, _) => &[(f64::INFINITY, 0.0), (1.0, 0.0), (2.0, 0.0)],
         (true, true) => &[(1.0, 0.0), (2.0, 0.0), (2.0, 0.37)],
         (true, false) => &[(1.0, 0.0), (2.0, 0.0)],
