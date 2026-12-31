@@ -262,6 +262,7 @@ pub mod wear;
 mod wear_map;
 mod wire;
 
+pub use highlight::SELECT as USUAL_SELECT;
 pub use sketching::{install as install_sketch, LitBy, CURVE, LOOSE_OPEN};
 pub use views::View;
 
@@ -422,6 +423,8 @@ pub(crate) struct ViewWindow {
     /// Counts every tool started.
     runs: u64,
     background: [u8; 3],
+    /// The color of everything picked when the theme or the person chose one, None for each part's usual one.
+    select: Option<u32>,
     frosted: Vec<Frost>,
     pub fps: fps::FpsMeter,
     /// The camera and scene the last counted frame drew: GPUI paints the viewport on every window frame, a caret
@@ -460,6 +463,7 @@ impl ViewWindow {
             opened: 0,
             runs: 0,
             background: [23, 26, 31],
+            select: None,
             frosted: Vec::new(),
             fps: fps::FpsMeter::default(),
             fps_drew: None,
@@ -1571,9 +1575,10 @@ impl Viewport {
             sketches: Vec::new(),
             // As FC1, whose sketch view dims the model, so its depth no longer hides the other shown sketches.
             sketches_on_top: self.sketch.is_some(),
-            ref_images: self.ref_quads(accent),
+            ref_images: self.ref_quads(self.win.select.unwrap_or(accent)),
             stress: self.stress_draw(),
             accent,
+            select: self.win.select,
             materials: finishes.iter().map(|f| material::gpu(f.as_ref())).collect(),
             face_materials: faces
                 .iter()
@@ -1844,7 +1849,7 @@ impl Viewport {
             DevicePixels((bounds.size.width.as_f32() * drawn).round() as i32),
             DevicePixels((bounds.size.height.as_f32() * drawn).round() as i32),
         );
-        overlay.sketches = self.profile_triangles(accent);
+        overlay.sketches = self.profile_triangles(self.win.select.unwrap_or(accent));
         overlay.sketches.extend(self.outline_triangles(accent, error));
         overlay.sketches.extend(self.mirror_face_mark(pick_line));
         if self.renderer().is_none() {
@@ -2561,12 +2566,15 @@ impl Render for Viewport {
                         let (picked, hover) = (Hsla::from(t.accent), Hsla::from(t.accent_hot));
                         let bg = Hsla::from(t.bg);
                         let t_error = t.error;
-                        let hex = |c: crate::theme::Rgb| c.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
-                        let [accent, error, pick_line, ink] = [t.accent, t.error, t.pick_line, t.text].map(hex);
+                        let [accent, error, pick_line, ink] =
+                            [t.accent, t.error, t.pick_line, t.text].map(crate::theme::Rgb::number);
+                        let select = t.select.map(crate::theme::Rgb::number);
+                        let sculpted = select.map_or(picked, |c| gpui::rgb(c).into());
                         let dragging = cx.has_active_drag();
                         let reduce = cx.reduce_motion();
                         entity.update(cx, |this, cx| {
                             let began = std::time::Instant::now();
+                            this.win.select = select;
                             if std::mem::take(&mut this.repick)
                                 && !dragging
                                 && window.is_window_active()
@@ -2620,7 +2628,7 @@ impl Render for Viewport {
                             this.paint_carry(bounds, dragging, hover, window);
                             this.paint_area(bounds, picked, window);
                             this.paint_point_pick([picked, hover, bg], window);
-                            this.paint_freeform([picked, hover, bg], window);
+                            this.paint_freeform([sculpted, hover, bg], window);
                             this.paint_section([picked, hover, bg], window);
                             this.paint_len([picked, hover, bg], window);
                             this.paint_hooks(window);

@@ -10,12 +10,13 @@ mod tests;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use gpui::App;
 
+use crate::engine::limits::{self, Limit};
 use crate::i18n::{t, tr};
 
 pub const MARKER: &str = "launch-pending";
@@ -202,10 +203,27 @@ struct Session {
     pending: Mutex<Option<Pending>>,
     /// What the answer Reset settings did, until the window can say so.
     reset: Mutex<Option<Result<PathBuf, String>>>,
+    /// The limits this start took back, until the window can say so.
+    limits: Mutex<Vec<Limit>>,
 }
 
 static SESSION: OnceLock<Session> = OnceLock::new();
 static LEAVING: AtomicBool = AtomicBool::new(false);
+/// Counts the waits for `EARLY`, only the latest one says the start went well.
+static WAIT: AtomicU64 = AtomicU64::new(0);
+
+/// After `ended` bad starts in a row, a change of the limits that was never proven is undone before anything is asked.
+fn take_limits_back(dir: &Path, ended: u32) -> Vec<Limit> {
+    if ended < THRESHOLD {
+        return Vec::new();
+    }
+    let back = limits::take_back(dir);
+    if !back.is_empty() {
+        let ids: Vec<_> = back.iter().map(|l| l.id()).collect();
+        log::warn!("[safe-mode] {ended} bad starts in a row after a change of the limits, reset: {}", ids.join(", "));
+    }
+    back
+}
 
 /// Decides before any window exists, and counts a normal start as pending. A safe session keeps the count, so closing
 /// it and starting again asks again instead of failing twice more.
@@ -215,7 +233,15 @@ pub fn start() {
     let env = std::env::var(ENV).ok();
     let (missed, crashed) = dir.as_deref().map_or((0, 0), |d| (misses(d), crashes(d)));
     let mut reset = None;
-    let reason = match (decide(missed, crashed, flag, env.as_deref()), &dir) {
+    let mut decided = decide(missed, crashed, flag, env.as_deref());
+    let mut back = Vec::new();
+    if let (Some(d), Start::Normal | Start::Ask(_)) = (&dir, decided) {
+        back = take_limits_back(d, missed.saturating_add(crashed));
+        if !back.is_empty() {
+            decided = Start::Normal;
+        }
+    }
+    let reason = match (decided, &dir) {
         (Start::Safe(r), _) => Some(r),
         (Start::Ask(why), Some(d)) => {
             let answer = can_ask().then(|| ask::ask(d, why, dialog)).flatten();
@@ -246,7 +272,13 @@ pub fn start() {
         },
         (None, None) => {}
     }
-    let _ = SESSION.set(Session { reason, dir, pending: Mutex::new(pending), reset: Mutex::new(reset) });
+    let _ = SESSION.set(Session {
+        reason,
+        dir,
+        pending: Mutex::new(pending),
+        reset: Mutex::new(reset),
+        limits: Mutex::new(back),
+    });
 }
 
 /// Android has no dialog before the app, and nobody answers a shot run.
@@ -273,28 +305,66 @@ pub fn mounted(cx: &mut App) {
         p.mount();
     }
     cx.on_app_quit(|_| {
-        went_well();
+        went_well(false);
         std::future::ready(())
     })
     .detach();
+    wait(cx);
+}
+
+/// A changed limit is on trial like a start: an end within `EARLY` of it counts as a crash.
+pub fn limits_changed(cx: &mut App) {
+    let Some(Session { reason: None, dir: Some(dir), pending, .. }) = SESSION.get() else { return };
+    let mut pending = pending.lock().unwrap_or_else(PoisonError::into_inner);
+    if pending.is_none() {
+        match begin(dir) {
+            Ok((_, mut p)) => {
+                p.mount();
+                *pending = Some(p);
+            }
+            Err(e) => log::warn!("[safe-mode] could not count this change in {}: {e}", dir.display()),
+        }
+    }
+    wait(cx);
+}
+
+fn wait(cx: &mut App) {
+    let mine = WAIT.fetch_add(1, Ordering::SeqCst) + 1;
     cx.spawn(async move |cx| {
         cx.background_executor().timer(EARLY).await;
-        went_well();
+        if WAIT.load(Ordering::SeqCst) == mine {
+            went_well(true);
+        }
     })
     .detach();
 }
 
-fn went_well() {
+fn went_well(lasted: bool) {
     let Some(Session { dir: Some(dir), pending, .. }) = SESSION.get() else { return };
     if let Some(p) = pending.lock().unwrap_or_else(PoisonError::into_inner).take() {
-        p.finish();
-        cleared(dir);
+        settle(dir, p, lasted);
+    }
+}
+
+/// A quit within `EARLY` is no crash, but says nothing about a limit changed just before it.
+fn settle(dir: &Path, pending: Pending, lasted: bool) {
+    pending.finish();
+    cleared(dir);
+    if lasted {
+        limits::proven();
     }
 }
 
 /// What the reset picked before the start did, once.
 pub fn take_reset() -> Option<Result<PathBuf, String>> {
     SESSION.get()?.reset.lock().unwrap_or_else(PoisonError::into_inner).take()
+}
+
+/// The limits this start took back, once.
+pub fn take_limits() -> Vec<Limit> {
+    SESSION
+        .get()
+        .map_or_else(Vec::new, |s| std::mem::take(&mut *s.limits.lock().unwrap_or_else(PoisonError::into_inner)))
 }
 
 /// The banner's Restart normally: a new process without this session's switch or variable, and a cleared count. The

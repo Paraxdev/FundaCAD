@@ -1,0 +1,40 @@
+/* name: Solarized Light */
+:root {
+  color-scheme: light;
+
+  /* Window and panels */
+  --bg: #fdf6e3;
+  --panel: #eee8d5;
+  --panel-2: #e3ddc7;
+  --raised: #ffffff;
+  --raised-2: #f5efdc;
+  --line: #d6cfb4;
+  --line-strong: #657b83;
+
+  /* Behind the model */
+  --viewport-bg: #eee8d5;
+
+  /* Text */
+  --text: #073642;
+  --text-dim: #3a4f55;
+  --text-mute: #4d6165;
+
+  /* Buttons and highlights */
+  --accent: #25669b;
+  --accent-hot: #173f5f;
+  --accent-tint: rgba(37, 102, 155, 0.14);
+  --accent-tint-2: rgba(37, 102, 155, 0.24);
+  --on-accent: #fdf6e3;
+
+  /* Messages */
+  --ok: #1c6b65;
+  --warn: #7a5d00;
+  --error: #8a1f1d;
+  --error-tint: rgba(220, 50, 47, 0.14);
+
+  /* Marks and axes in the 3D view */
+  --pick-line: #d33682;
+  --axis-x: #dc322f;
+  --axis-y: #738400;
+  --axis-z: #2381c4;
+}

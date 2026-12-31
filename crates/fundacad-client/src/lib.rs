@@ -142,6 +142,7 @@ enum Cmd {
     CancelBuild,
     Fit(FitAsk),
     Hurry,
+    Env(Vec<(&'static str, Option<String>)>),
     KillWorker,
     BodyIds(Sender<Option<Value>>),
     Shutdown,
@@ -258,6 +259,7 @@ impl Client {
             lone: false,
             opening: false,
             fresh: false,
+            renew: false,
         };
         let driver = std::thread::Builder::new().name("engine-link".into()).spawn(move || d.run(rx));
         let driver = match driver {
@@ -364,6 +366,12 @@ impl Client {
     /// `revision` built. It runs once the engine rests, any edit drops it, and [`Event::Fit`] brings the answer.
     pub fn find_fit(&self, revision: u64, doc: Doc, feature_id: &str) {
         self.send(Cmd::Fit(FitAsk { revision, doc: doc::built(&doc).into_owned(), feature_id: feature_id.to_owned() }));
+    }
+
+    /// Sets the worker's environment under each name, None for what this process has. A running worker is replaced once
+    /// it rests, so no answer is lost.
+    pub fn set_env(&self, env: Vec<(&'static str, Option<String>)>) {
+        self.send(Cmd::Env(env));
     }
 
     /// Kills the worker as a crash would, for tests and the harness.
@@ -511,6 +519,8 @@ struct Driver {
     opening: bool,
     /// The next rebuild sent is a computeAll.
     fresh: bool,
+    /// The environment changed under the running worker.
+    renew: bool,
 }
 
 impl Driver {
@@ -645,6 +655,14 @@ impl Driver {
                 self.fit_at = Some(Instant::now() + REFINE_AFTER);
             }
             Cmd::Hurry => self.hurry = self.flight.is_some(),
+            Cmd::Env(env) => {
+                let now = |name: &str| self.cmd.env.iter().find(|(k, _)| k == name).and_then(|(_, v)| v.to_str());
+                if env.iter().any(|(name, v)| now(name) != v.as_deref()) {
+                    self.cmd.env.retain(|(k, _)| env.iter().all(|(name, _)| k != name));
+                    self.cmd.env.extend(env.into_iter().filter_map(|(name, v)| Some((name.into(), v?.into()))));
+                    self.renew = self.worker.is_some();
+                }
+            }
             Cmd::KillWorker => {
                 if let Some(w) = self.worker.as_mut() {
                     w.kill();
@@ -801,6 +819,9 @@ impl Driver {
 
     /// Sends the next rebuild when the worker is free and the document moved.
     fn pump(&mut self) {
+        if self.renew && self.flight.is_none() && self.fitting.is_none() && self.requests.is_empty() {
+            self.renew_worker();
+        }
         if self.dirty {
             self.supersede();
         }
@@ -1242,7 +1263,16 @@ impl Driver {
         self.restart_delay = (self.restart_delay * 2).min(RESTART_CEILING);
     }
 
+    fn renew_worker(&mut self) {
+        if let Some(w) = self.worker.take() {
+            w.reap();
+            self.held = None;
+            self.start_worker();
+        }
+    }
+
     fn start_worker(&mut self) {
+        self.renew = false;
         self.generation += 1;
         match Worker::spawn(&self.cmd, self.generation, self.tx.clone()) {
             Ok(mut w) => {

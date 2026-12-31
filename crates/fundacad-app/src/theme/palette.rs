@@ -1,5 +1,5 @@
 //! The colour half of the theme: the palette tokens of src/styles/_tokens.scss and the shipped palettes of
-//! src/ui/theme.ts. A palette that leaves a token out falls back to Noir, as the CSS falls back to :root.
+//! src/ui/theme.ts. A theme file that leaves a token out takes it from Noir or Light, whichever is its mode's.
 
 use super::color::Rgb;
 
@@ -31,6 +31,8 @@ pub struct Palette {
     pub accent_tint: Rgb,
     pub accent_tint_2: Rgb,
     pub on_accent: Rgb,
+    /// What is picked in the 3D view, FundaCAD's own mix of colors unless set.
+    pub select: Option<Rgb>,
     pub ok: Rgb,
     pub warn: Rgb,
     pub error: Rgb,
@@ -50,6 +52,12 @@ pub struct Palette {
     pub sketch_snap: Rgb,
     pub sketch_preview: Rgb,
     pub sketch_fill: Rgb,
+}
+
+enum Slot<'a> {
+    Set(&'a mut Rgb),
+    /// Drawn from other tokens while it is None.
+    Derived(&'a mut Option<Rgb>),
 }
 
 const fn h(v: u32) -> Rgb {
@@ -79,6 +87,7 @@ pub const NOIR: Palette = Palette {
     accent_tint: a(75, 249, 188, 0.14),
     accent_tint_2: a(75, 249, 188, 0.24),
     on_accent: h(0x00140d),
+    select: None,
     ok: h(0x17c99a),
     warn: h(0xffab2e),
     error: h(0xff5c5c),
@@ -100,20 +109,7 @@ pub const NOIR: Palette = Palette {
     sketch_fill: h(0x3a7bd5),
 };
 
-/// Noir's shell with another accent, its tints at the same alphas.
-const fn noir_tint(accent: u32, accent_hot: u32, on_accent: u32) -> Palette {
-    let (r, g, b) = ((accent >> 16) as u8, (accent >> 8) as u8, accent as u8);
-    Palette {
-        accent: h(accent),
-        accent_hot: h(accent_hot),
-        accent_tint: a(r, g, b, 0.14),
-        accent_tint_2: a(r, g, b, 0.24),
-        on_accent: h(on_accent),
-        ..NOIR
-    }
-}
-
-/// Sketch colours on paper, shared by Light and Solarized Light.
+/// Sketch colours on paper.
 const PAPER_SKETCH: Palette = Palette {
     sketch_free: h(0x1f62c9),
     sketch_defined: h(0x1d1b26),
@@ -226,59 +222,6 @@ const HIGH_CONTRAST_LIGHT: Palette = Palette {
     ..NOIR
 };
 
-const DRACULA: Palette = Palette {
-    bg: h(0x282a36),
-    panel: h(0x2b2d3a),
-    panel_2: h(0x343746),
-    raised: h(0x3d4052),
-    raised_2: h(0x454858),
-    viewport_bg: h(0x1e1f29),
-    line: h(0x44475a),
-    line_strong: h(0x808db5),
-    text: h(0xf8f8f2),
-    text_dim: h(0xd6d4da),
-    text_mute: h(0xb5bac7),
-    accent: h(0xbd93f9),
-    accent_hot: h(0xd6acff),
-    accent_tint: a(189, 147, 249, 0.14),
-    accent_tint_2: a(189, 147, 249, 0.24),
-    on_accent: h(0x1b0f2e),
-    ok: h(0x50fa7b),
-    warn: h(0xf6b168),
-    error: h(0xff7676),
-    error_tint: a(255, 85, 85, 0.14),
-    pick_line: h(0xff79c6),
-    ..NOIR
-};
-
-const SOLARIZED_LIGHT: Palette = Palette {
-    bg: h(0xfdf6e3),
-    panel: h(0xeee8d5),
-    panel_2: h(0xe3ddc7),
-    raised: h(0xffffff),
-    raised_2: h(0xf5efdc),
-    viewport_bg: h(0xeee8d5),
-    line: h(0xd6cfb4),
-    line_strong: h(0x657b83),
-    text: h(0x073642),
-    text_dim: h(0x3a4f55),
-    text_mute: h(0x4d6165),
-    accent: h(0x25669b),
-    accent_hot: h(0x173f5f),
-    accent_tint: a(37, 102, 155, 0.14),
-    accent_tint_2: a(37, 102, 155, 0.24),
-    on_accent: h(0xfdf6e3),
-    ok: h(0x1c6b65),
-    warn: h(0x7a5d00),
-    error: h(0x8a1f1d),
-    error_tint: a(220, 50, 47, 0.14),
-    pick_line: h(0xd33682),
-    axis_x: h(0xdc322f),
-    axis_y: h(0x738400),
-    axis_z: h(0x2381c4),
-    ..PAPER_SKETCH
-};
-
 // Simulation checked so no two signal colours collapse under protanopia, deuteranopia or tritanopia, see theme.ts.
 const COLORBLIND_SAFE: Palette = Palette {
     bg: h(0x0e1116),
@@ -364,53 +307,11 @@ pub const SHIPPED: &[Shipped] = &[
         palette: HIGH_CONTRAST_LIGHT,
     },
     Shipped {
-        id: "dracula",
-        label_key: "prefs.theme.name.dracula",
-        label: "Dracula",
-        mode: Mode::Dark,
-        palette: DRACULA,
-    },
-    Shipped {
-        id: "solarized-light",
-        label_key: "prefs.theme.name.solarizedLight",
-        label: "Solarized Light",
-        mode: Mode::Light,
-        palette: SOLARIZED_LIGHT,
-    },
-    Shipped {
         id: "colorblind-safe",
         label_key: "prefs.theme.name.colourBlindSafe",
         label: "Color-Blind Safe",
         mode: Mode::Dark,
         palette: COLORBLIND_SAFE,
-    },
-    Shipped {
-        id: "noir-lavender",
-        label_key: "prefs.theme.name.noirLavender",
-        label: "Noir Lavender",
-        mode: Mode::Dark,
-        palette: noir_tint(0x9a9ff0, 0xbcc0f7, 0x0c0d26),
-    },
-    Shipped {
-        id: "noir-blue",
-        label_key: "prefs.theme.name.noirBlue",
-        label: "Noir Blue",
-        mode: Mode::Dark,
-        palette: noir_tint(0x3fa9f5, 0x7ecbff, 0x001522),
-    },
-    Shipped {
-        id: "noir-red",
-        label_key: "prefs.theme.name.noirRed",
-        label: "Noir Red",
-        mode: Mode::Dark,
-        palette: noir_tint(0xff4d6d, 0xff8098, 0x2a0008),
-    },
-    Shipped {
-        id: "noir-orange",
-        label_key: "prefs.theme.name.noirOrange",
-        label: "Noir Orange",
-        mode: Mode::Dark,
-        palette: noir_tint(0xff8a3d, 0xffb374, 0x2b1200),
     },
 ];
 
@@ -419,67 +320,80 @@ pub fn shipped(id: &str) -> Option<&'static Shipped> {
 }
 
 impl Palette {
+    /// Every token by its CSS name, in the order a theme file lists them.
+    fn slots(&mut self) -> [(&'static str, Slot<'_>); 38] {
+        [
+            ("--bg", Slot::Set(&mut self.bg)),
+            ("--panel", Slot::Set(&mut self.panel)),
+            ("--panel-2", Slot::Set(&mut self.panel_2)),
+            ("--raised", Slot::Set(&mut self.raised)),
+            ("--raised-2", Slot::Set(&mut self.raised_2)),
+            ("--viewport-bg", Slot::Set(&mut self.viewport_bg)),
+            ("--line", Slot::Set(&mut self.line)),
+            ("--line-strong", Slot::Set(&mut self.line_strong)),
+            ("--text", Slot::Set(&mut self.text)),
+            ("--text-dim", Slot::Set(&mut self.text_dim)),
+            ("--text-mute", Slot::Set(&mut self.text_mute)),
+            ("--text-faint", Slot::Derived(&mut self.text_faint)),
+            ("--control-edge", Slot::Derived(&mut self.control_edge)),
+            ("--accent", Slot::Set(&mut self.accent)),
+            ("--accent-hot", Slot::Set(&mut self.accent_hot)),
+            ("--accent-tint", Slot::Set(&mut self.accent_tint)),
+            ("--accent-tint-2", Slot::Set(&mut self.accent_tint_2)),
+            ("--on-accent", Slot::Set(&mut self.on_accent)),
+            ("--select", Slot::Derived(&mut self.select)),
+            ("--ok", Slot::Set(&mut self.ok)),
+            ("--warn", Slot::Set(&mut self.warn)),
+            ("--error", Slot::Set(&mut self.error)),
+            ("--error-tint", Slot::Set(&mut self.error_tint)),
+            ("--pick-line", Slot::Set(&mut self.pick_line)),
+            ("--axis-x", Slot::Set(&mut self.axis_x)),
+            ("--axis-y", Slot::Set(&mut self.axis_y)),
+            ("--axis-z", Slot::Set(&mut self.axis_z)),
+            ("--sketch-free", Slot::Set(&mut self.sketch_free)),
+            ("--sketch-defined", Slot::Set(&mut self.sketch_defined)),
+            ("--sketch-construction", Slot::Set(&mut self.sketch_construction)),
+            ("--sketch-projected", Slot::Set(&mut self.sketch_projected)),
+            ("--sketch-projected-stale", Slot::Set(&mut self.sketch_projected_stale)),
+            ("--sketch-loose-open", Slot::Set(&mut self.sketch_loose_open)),
+            ("--sketch-loose-untied", Slot::Set(&mut self.sketch_loose_untied)),
+            ("--sketch-aid", Slot::Set(&mut self.sketch_aid)),
+            ("--sketch-snap", Slot::Set(&mut self.sketch_snap)),
+            ("--sketch-preview", Slot::Set(&mut self.sketch_preview)),
+            ("--sketch-fill", Slot::Set(&mut self.sketch_fill)),
+        ]
+    }
+
     /// Sets one token by its CSS name, as an uploaded palette file names it. False for a name that is not a palette
     /// token (the retired `--accent-glow`, the legacy `--accent-blue`) or a value that is not a colour.
-    #[allow(dead_code)]
     pub fn set_css(&mut self, name: &str, value: &str) -> bool {
         let Some(c) = Rgb::parse(value) else { return false };
-        let slot = match name.trim().to_ascii_lowercase().as_str() {
-            "--bg" => &mut self.bg,
-            "--panel" => &mut self.panel,
-            "--panel-2" => &mut self.panel_2,
-            "--raised" => &mut self.raised,
-            "--raised-2" => &mut self.raised_2,
-            "--viewport-bg" => &mut self.viewport_bg,
-            "--line" => &mut self.line,
-            "--line-strong" => &mut self.line_strong,
-            "--text" => &mut self.text,
-            "--text-dim" => &mut self.text_dim,
-            "--text-mute" => &mut self.text_mute,
-            "--text-faint" => {
-                self.text_faint = Some(c);
-                return true;
-            }
-            "--control-edge" => {
-                self.control_edge = Some(c);
-                return true;
-            }
-            "--accent" => &mut self.accent,
-            "--accent-hot" => &mut self.accent_hot,
-            "--accent-tint" => &mut self.accent_tint,
-            "--accent-tint-2" => &mut self.accent_tint_2,
-            "--on-accent" => &mut self.on_accent,
-            "--ok" => &mut self.ok,
-            "--warn" => &mut self.warn,
-            "--error" => &mut self.error,
-            "--error-tint" => &mut self.error_tint,
-            "--pick-line" => &mut self.pick_line,
-            "--axis-x" => &mut self.axis_x,
-            "--axis-y" => &mut self.axis_y,
-            "--axis-z" => &mut self.axis_z,
-            "--sketch-free" => &mut self.sketch_free,
-            "--sketch-defined" => &mut self.sketch_defined,
-            "--sketch-construction" => &mut self.sketch_construction,
-            "--sketch-projected" => &mut self.sketch_projected,
-            "--sketch-projected-stale" => &mut self.sketch_projected_stale,
-            "--sketch-loose-open" => &mut self.sketch_loose_open,
-            "--sketch-loose-untied" => &mut self.sketch_loose_untied,
-            "--sketch-aid" => &mut self.sketch_aid,
-            "--sketch-snap" => &mut self.sketch_snap,
-            "--sketch-preview" => &mut self.sketch_preview,
-            "--sketch-fill" => &mut self.sketch_fill,
-            _ => return false,
-        };
-        *slot = c;
+        let name = name.trim().to_ascii_lowercase();
+        match self.slots().into_iter().find(|(n, _)| *n == name) {
+            Some((_, Slot::Set(slot))) => *slot = c,
+            Some((_, Slot::Derived(slot))) => *slot = Some(c),
+            None => return false,
+        }
         true
     }
 
-    /// Noir with the tokens a palette file sets, and how many it set.
-    #[allow(dead_code)]
-    pub fn from_css<'a>(tokens: impl IntoIterator<Item = (&'a str, &'a str)>) -> (Palette, usize) {
-        let mut p = NOIR;
-        let n = tokens.into_iter().filter(|(k, v)| p.set_css(k, v)).count();
-        (p, n)
+    pub fn known(name: &str) -> bool {
+        { NOIR }.slots().iter().any(|(n, _)| *n == name)
+    }
+
+    /// Every token that is set, with its color.
+    pub fn tokens(mut self) -> Vec<(&'static str, Rgb)> {
+        let set = |(n, s)| match s {
+            Slot::Set(c) => Some((n, *c)),
+            Slot::Derived(c) => c.map(|c| (n, c)),
+        };
+        self.slots().into_iter().filter_map(set).collect()
+    }
+
+    /// This palette with the tokens a file sets, and how many it set.
+    pub fn with_css<'a>(mut self, tokens: impl IntoIterator<Item = (&'a str, &'a str)>) -> (Palette, usize) {
+        let n = tokens.into_iter().filter(|(k, v)| self.set_css(k, v)).count();
+        (self, n)
     }
 }
 
@@ -495,16 +409,8 @@ mod tests {
     }
 
     #[test]
-    fn noir_tints_keep_the_shell() {
-        let blue = shipped("noir-blue").unwrap().palette;
-        assert_eq!(blue.panel, NOIR.panel);
-        assert_eq!(blue.accent, Rgb::hex(0x3fa9f5));
-        assert_eq!(blue.accent_tint, Rgb::rgba(0x3f, 0xa9, 0xf5, 0.14));
-    }
-
-    #[test]
     fn a_file_overrides_only_what_it_names() {
-        let (p, n) = Palette::from_css([
+        let (p, n) = NOIR.with_css([
             ("--bg", "#141414"),
             ("--ACCENT", " #f0982d "),
             ("--accent-glow", "#fff"),

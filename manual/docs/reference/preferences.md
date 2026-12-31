@@ -49,9 +49,37 @@ Numbers follow the language. In Deutsch, Français and Español a comma is the d
 
 ## Themes
 
-Theme colors the whole app. FundaCAD Noir is the default, with four tints of it. FundaCAD Light, Dracula and Solarized Light are there too, High Contrast Dark and Light for strong contrast, and Color-Blind Safe, whose colors stay apart for every common kind of color blindness. System follows your computer's light, dark and contrast settings.
+Theme colors the whole app. FundaCAD Noir is the default. FundaCAD Light, High Contrast Dark, High Contrast Light and Color-Blind Safe are there too. The colors of Color-Blind Safe stay apart for every common kind of color blindness. System follows your computer's light, dark and contrast settings.
 
-Upload theme… adds your own from a JSON file of colors, such as `--bg` and `--accent`, in hex or rgb(). If its text is hard to read somewhere, the page names the color pairs that fall short.
+Two colors are yours to pick on top of any theme. Pick one of the swatches, or any color with the last one:
+
+1. **Accent** colors buttons, highlights and everything switched on. When the color would be hard to read on the theme, FundaCAD makes it a little lighter or darker.
+2. **Selection color** colors the faces, edges, bodies and sketch lines you select in the 3D view.
+
+Both stay when you change the theme. **Follow theme** goes back to the theme's own color.
+
+### Your own theme
+
+A theme is a `.css` file with one color per line:
+
+```css
+/* name: Harbor */
+:root {
+  color-scheme: dark;
+  --bg: #10181f;
+  --panel: #17222c;
+  --text: #e8f0f5;
+  --accent: #5cc8ff;
+}
+```
+
+1. **Export theme…** writes the theme in use with all its colors. Change the values and keep the names.
+2. **Import theme…** adds the file. Any color you leave out comes from FundaCAD Noir, or from FundaCAD Light when the file says `color-scheme: light`. Values are hex or `rgb()`.
+3. **Remove** asks first, then takes the theme away again.
+
+FundaCAD only reads the colors it knows and runs nothing in the file. A line it cannot read stops the import, and the message names the line and what is wrong with it. A theme with too little contrast still works, and the page names the color pairs that fall short, the worst first. Theme files in `.json` from older versions import too.
+
+[Dracula](https://github.com/Paraxdev/fundacad/blob/main/crates/fundacad-app/src/theme/ready/dracula.css) and [Solarized Light](https://github.com/Paraxdev/fundacad/blob/main/crates/fundacad-app/src/theme/ready/solarized-light.css) used to be in the list and are ready files now. If you used one of them, it is still there.
 
 ## Updates
 
@@ -74,4 +102,19 @@ Reset settings… at the end of Appearance puts every setting back, your shortcu
 
 ## Experimental
 
-Experimental raises the limits FundaCAD keeps for stability, mostly those of [Path traced](../render/view-modes.md): samples, bounces and the denoiser. Log level sets how much the [log](../start/install.md#where-fundacad-keeps-its-files) and the console show. These can make FundaCAD unstable or crash it, Reset to defaults puts every one back.
+Experimental raises the limits FundaCAD keeps for stability. The limits of [Path traced](../render/view-modes.md), such as samples per pixel, bounces of each kind and firefly clamps, are in the path tracer's own panel, and a button opens it.
+
+| Limit | Default | From | To |
+| --- | --- | --- | --- |
+| Triangles in an editable import | 150000 | 1000 | 5000000 |
+| Faces in a mesh import | 60000 | 1000 | 1000000 |
+| Import file size in MB, four times as much for STEP, IGES, BREP and FreeCAD files | 256 | 1 | 4096 |
+| Rebuild time limit in seconds | 60 | 10 | 3600 |
+| Undo steps | 200 | 10 | 2000 |
+| Rebuild cache in GB | Auto | 1 | 500 |
+
+A limit is stored when you press Enter or leave its field. A value outside the range is not taken, and the card says which numbers are. The engine of each open document takes a new limit as soon as it is idle, and the document is then built once in full with the next change. When FundaCAD ends unexpectedly twice in a row after a limit was changed, the next start puts these limits back at their defaults and names them.
+
+Log level sets how much goes into the [log](../start/install.md#where-fundacad-keeps-its-files).
+
+These can make FundaCAD unstable or crash it. Reset on the Limits card puts all six back, and so does Reset settings on the Appearance page, which names the changed ones before it does.

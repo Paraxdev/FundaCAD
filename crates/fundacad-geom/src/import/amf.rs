@@ -62,7 +62,7 @@ fn mm_per(unit: &str) -> Result<f64, String> {
 }
 
 pub fn read_amf(data: Vec<u8>) -> Result<(Vec<MeshObject>, Vec<String>), String> {
-    let xml = xml_of(data, super::MAX_IMPORT_FILE_BYTES)?;
+    let xml = xml_of(data, super::limits::current().file_bytes)?;
     let mut reader = quick_xml::Reader::from_str(&xml);
     let mut scale = 1.0;
     let mut path: Vec<String> = Vec::new();

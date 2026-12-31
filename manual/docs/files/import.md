@@ -47,7 +47,7 @@ A part that stays open comes in as a surface. Its import step in the History not
 
 A reference scan is for looking and measuring. You can snap to it, but you cannot edit it or use it in a boolean.
 
-To work on it as a solid, reduce the mesh in a mesh program first, below 150,000 triangles and with fewer of them on curved areas.
+To work on it as a solid, reduce the mesh in a mesh program first, below 150,000 triangles and with fewer of them on curved areas, or raise the limit under [Preferences, Experimental](../reference/preferences.md#experimental).
 
 ## DXF and SVG
 

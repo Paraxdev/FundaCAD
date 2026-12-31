@@ -7,9 +7,9 @@ use std::path::Path;
 use opencascade::primitives::Shape;
 
 use super::blobstore::BlobStore;
-use super::mesh::{self, MAX_IMPORT_TRIANGLES};
 use super::scene::{self, Material, Mesh, Picture, Pictures, Scene, BARE};
 use super::Imported;
+use super::{limits, mesh};
 
 const MAX_LIBRARY_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -308,7 +308,7 @@ pub fn read_obj(path: &Path, store: &BlobStore) -> Result<Imported, String> {
     out.materials = library(&texts, &read.materials, &mut pictures, &mut out.notes);
     out.notes.extend(pictures.note());
     let solid = |pos: &[f64], idx: &[u32]| {
-        if (idx.len() / 3) as u64 <= MAX_IMPORT_TRIANGLES {
+        if (idx.len() / 3) as u64 <= limits::current().triangles {
             return mesh::editable(pos, idx);
         }
         super::scan::admit((idx.len() / 3) as u64)?;

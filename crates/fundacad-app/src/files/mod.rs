@@ -979,6 +979,13 @@ fn save_filters(binary: bool, typed: bool) -> (&'static str, Vec<(String, Vec<&'
     (exts[0], filters)
 }
 
+/// `name` without what a file name cannot hold on any system, empty when nothing is left.
+pub(crate) fn safe_name(name: &str) -> String {
+    let safe: String =
+        name.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { ' ' } else { c }).collect();
+    safe.split_whitespace().collect::<Vec<_>>().join(" ").trim_end_matches('.').to_string()
+}
+
 /// What to do about a save at `path` that would leave sections out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Leave {

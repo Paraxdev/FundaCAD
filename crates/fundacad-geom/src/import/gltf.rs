@@ -252,7 +252,7 @@ fn buffer_bytes(uri: &str, dir: &Path, budget: &mut u64) -> Result<Vec<u8>, Stri
     if len > *budget {
         return Err(format!(
             "this glTF's buffers are too large to import (limit {} MiB)",
-            super::MAX_IMPORT_FILE_BYTES / (1024 * 1024)
+            super::limits::current().file_bytes / (1024 * 1024)
         ));
     }
     *budget -= len;
@@ -265,7 +265,7 @@ pub fn load_gltf(path: &Path) -> Result<(Value, Vec<Cow<'static, [u8]>>), String
     let json: Value =
         serde_json::from_slice(&text).map_err(|_| "couldn't read this glTF file, it is not glTF JSON".to_string())?;
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let mut budget = super::MAX_IMPORT_FILE_BYTES;
+    let mut budget = super::limits::current().file_bytes;
     let mut buffers = Vec::new();
     for b in json.get("buffers").and_then(Value::as_array).into_iter().flatten() {
         let uri = b

@@ -1,7 +1,5 @@
 use fundacad_client::Doc;
 
-const LIMIT: usize = 200;
-
 struct Step {
     /// The document as it was before the step.
     doc: Doc,
@@ -31,6 +29,10 @@ struct Mark {
     redo: Vec<Step>,
 }
 
+fn limit() -> usize {
+    crate::engine::limits::Limit::UndoSteps.current() as usize
+}
+
 impl UndoStack {
     /// The document changed from `before`. A `key` equal to the open one folds the change into the last step.
     pub fn record(&mut self, before: Doc, key: Option<String>, label: Option<String>) {
@@ -38,9 +40,8 @@ impl UndoStack {
             return;
         }
         let own = self.mark.as_ref().map_or(0, |m| m.done);
-        if self.done.len() - own == LIMIT {
-            self.done.remove(own);
-        }
+        let over = (self.done.len() - own).saturating_sub(limit() - 1);
+        self.done.drain(own..own + over);
         self.done.push(Step { doc: before, key: key.clone(), label });
         let mut undone = std::mem::take(&mut self.undone);
         let below = self.mark.as_mut().map_or(0, |m| std::mem::take(&mut m.undone));
@@ -60,7 +61,7 @@ impl UndoStack {
 
     pub fn release(&mut self) {
         self.mark = None;
-        self.done.drain(..self.done.len().saturating_sub(LIMIT));
+        self.done.drain(..self.done.len().saturating_sub(limit()));
         self.dropped = None;
     }
 

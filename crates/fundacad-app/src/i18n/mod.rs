@@ -440,9 +440,7 @@ impl Global for Switched {}
 fn changed(cx: &mut App) {
     cx.set_global(Switched);
     crate::plugins::language_changed(cx);
-    if cfg!(target_os = "macos") {
-        crate::shell::mac_menu::relabel(cx);
-    }
+    crate::shell::mac_menu::soon(cx);
     cx.refresh_windows();
 }
 

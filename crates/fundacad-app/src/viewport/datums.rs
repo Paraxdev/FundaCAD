@@ -123,13 +123,14 @@ impl Viewport {
             return (out, 0, on_top);
         }
         let half = self.datum_half();
+        let picked = self.win.select.unwrap_or(LIT);
         let view = draw::View::new(&self.win.camera, self.win.bounds.size.height.as_f32());
         for m in &marks {
             let lit = self.lit_datum(m.id());
             match m {
                 Mark::Plane { plane, .. } => {
                     let c = geom::square(half).map(|q| plane.to_3d(q).as_vec3());
-                    let color = if lit { LIT } else { PLANE };
+                    let color = if lit { picked } else { PLANE };
                     draw::quad(&mut out, c, draw::linear(color, if lit { 0.22 } else { 0.1 }));
                     let (width, edge) = (if lit { 2.0 } else { 1.0 }, draw::linear(color, 0.8));
                     // originTiles.ts draws the rim after the bodies (renderOrder 952) and the fill before them.
@@ -139,11 +140,11 @@ impl Viewport {
                 }
                 Mark::Axis { origin, dir, .. } => {
                     let (a, b) = ((*origin - *dir * half).as_vec3(), (*origin + *dir * half).as_vec3());
-                    let color = draw::linear(if lit { LIT } else { AXIS }, 0.9);
+                    let color = draw::linear(if lit { picked } else { AXIS }, 0.9);
                     draw::dashed(&mut rest, &view, a, b, if lit { 2.5 } else { 1.5 }, 8.0, 4.0, color);
                 }
                 Mark::Point { at, .. } => {
-                    let color = draw::linear(if lit { LIT } else { POINT }, 0.95);
+                    let color = draw::linear(if lit { picked } else { POINT }, 0.95);
                     draw::disc(&mut rest, &view, at.as_vec3(), if lit { 5.0 } else { 3.5 }, color);
                 }
             }

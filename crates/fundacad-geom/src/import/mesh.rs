@@ -9,6 +9,7 @@ use opencascade::mesh_access::MeshAccess;
 use opencascade::mesh_import::{self as occ, FaceFacts, PlanarRebuild};
 use opencascade::primitives::Shape;
 
+use super::limits;
 use super::threemf_place as place;
 use crate::export::pyfmt::thousands;
 use crate::kernel::{self, Kind};
@@ -17,7 +18,6 @@ use crate::mesh::{self, MeshParams};
 pub const MAX_IMPORT_TRIANGLES: u64 = 150_000;
 pub const MAX_IMPORT_TOTAL_FACES: usize = 60_000;
 pub const MAX_IMPORT_SCAN_BYTES: u64 = 64 * 1024 * 1024;
-pub const MAX_IMPORT_FACET_DIRECTIONS: usize = 20_000;
 pub const GLB_MM_AS_UNITS_ABOVE: f64 = 10_000.0;
 
 pub fn mm_per_unit_name(unit: &str) -> Result<f64, String> {
@@ -89,7 +89,7 @@ pub fn peek_triangle_count(path: &Path, fmt: &str) -> Result<Option<u64>, String
 }
 
 fn declared_triangles(path: &Path, fmt: &str) -> Option<u64> {
-    let cap = MAX_IMPORT_TRIANGLES;
+    let cap = limits::current().triangles;
     match fmt {
         "stl" => {
             let mut head = [0u8; 84];
@@ -141,7 +141,7 @@ pub fn too_dense_error(ntri: u64) -> String {
         "This mesh has ~{} triangles, too dense to import as an editable model (limit ~{}). \
          It's almost certainly an organic/scanned model; reduce it first, or import a STEP / clean CAD mesh.",
         thousands(ntri as usize),
-        thousands(MAX_IMPORT_TRIANGLES as usize)
+        thousands(limits::current().triangles as usize)
     )
 }
 
@@ -475,7 +475,7 @@ impl From<Unfit> for String {
 
 fn facet_gate(directions: Option<usize>) -> Result<(), Unfit> {
     match directions {
-        Some(nn) if nn > MAX_IMPORT_FACET_DIRECTIONS => Err(Unfit::Dense(format!(
+        Some(nn) if nn > limits::current().directions() => Err(Unfit::Dense(format!(
             "This mesh is curved/organic ({} distinct facet directions, a clean CAD part has a few hundred at most), \
              so it cannot reduce to an editable model. FundaCAD edits prismatic CAD models; import a STEP or a flat-faced part.",
             thousands(nn)
@@ -503,14 +503,14 @@ fn finish_mesh(shapes: Vec<Shape>) -> Result<Shape, Unfit> {
 fn face_budget(bodies: &[Shape]) -> Result<(), Unfit> {
     let per_body: Vec<usize> = bodies.iter().map(|b| kernel::count(b, Kind::Face)).collect();
     let total: usize = per_body.iter().sum();
-    if total > MAX_IMPORT_TOTAL_FACES {
+    if total > limits::current().faces {
         return Err(Unfit::Dense(format!(
             "This mesh is too dense to import ({} faces across {} {}, the limit is {}). \
              Decimate or retopologize it first (fewer triangles), then import.",
             thousands(total),
             thousands(per_body.len()),
             if per_body.len() == 1 { "body" } else { "bodies" },
-            thousands(MAX_IMPORT_TOTAL_FACES)
+            thousands(limits::current().faces)
         )));
     }
     Ok(())
@@ -633,7 +633,7 @@ pub(super) fn list_parts(
 /// Each object on its own, behind the density gates, in the order given.
 pub fn object_shapes(objs: &[MeshObject]) -> Result<Vec<Shape>, Unfit> {
     let ntri: u64 = objs.iter().map(|o| (o.idx.len() / 3) as u64).sum();
-    if ntri > MAX_IMPORT_TRIANGLES {
+    if ntri > limits::current().triangles {
         return Err(Unfit::Dense(too_dense_error(ntri)));
     }
     let mut soups = Vec::with_capacity(objs.len());
@@ -683,7 +683,7 @@ pub fn read_stl(path: &Path) -> Result<Shape, String> {
 pub(super) fn import_stl(path: &Path) -> Result<super::Imported, String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
     let (pos, idx) = stl_triangles(&data)?;
-    if (idx.len() / 3) as u64 > MAX_IMPORT_TRIANGLES {
+    if (idx.len() / 3) as u64 > limits::current().triangles {
         drop(data);
         return dense_part(&pos, &idx);
     }
@@ -710,7 +710,7 @@ fn dense_part(pos: &[f64], idx: &[u32]) -> Result<super::Imported, String> {
 pub fn read_3mf(path: &Path) -> Result<super::Imported, String> {
     let objs = threemf_meshes(path)?;
     let ntri = objs.iter().map(|o| (o.idx.len() / 3) as u64).sum();
-    if ntri > MAX_IMPORT_TRIANGLES {
+    if ntri > limits::current().triangles {
         super::scan::admit(ntri)?;
         return super::scan::scan_objects(objs);
     }
