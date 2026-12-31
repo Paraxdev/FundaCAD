@@ -65,6 +65,12 @@ impl Shell {
         cx.notify();
     }
 
+    fn drop_history_after_items(&mut self, cx: &mut Context<Self>) {
+        if self.items.selection.keys.is_empty() {
+            self.drop_history_picks(cx);
+        }
+    }
+
     /// True when the Items tree has the keys and a picked row, whether or not that row can be deleted.
     fn delete_items_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let keys = self.items.selection.keys.clone();
@@ -77,11 +83,13 @@ impl Shell {
             if !lights.is_empty() {
                 self.act(items::Act::DeleteLights(None), window, cx);
             }
+            self.drop_history_after_items(cx);
         } else {
-            self.ask_delete_items(keys, lights, window, cx);
-        }
-        if self.items.selection.keys.is_empty() {
-            self.drop_history_picks(cx);
+            let delete = move |s: &mut Self, cx: &mut Context<Self>| {
+                s.delete_rows_of_items(keys, lights, cx);
+                s.drop_history_after_items(cx);
+            };
+            self.ask_delete(&steps, delete, window, cx);
         }
         cx.notify();
         true

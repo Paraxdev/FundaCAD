@@ -34,7 +34,7 @@ fn question(doc: &fundacad_client::Doc, gone: &[String]) -> Option<String> {
 impl Shell {
     /// `delete` at once when no step left needs one of the `steps`, else once the person has agreed to what it takes
     /// along.
-    fn ask_delete(
+    pub(super) fn ask_delete(
         &mut self,
         steps: &[String],
         delete: impl FnOnce(&mut Shell, &mut Context<Shell>) + 'static,
@@ -64,14 +64,8 @@ impl Shell {
         self.ask_delete(&targets.clone(), move |s, cx| s.delete_rows(targets, cx), window, cx);
     }
 
-    pub(super) fn ask_delete_items(
-        &mut self,
-        keys: Vec<String>,
-        lights: Vec<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn ask_delete_items(&mut self, keys: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
         let (steps, ..) = crate::items::delete_targets(&keys);
-        self.ask_delete(&steps, move |s, cx| s.delete_rows_of_items(keys, lights, cx), window, cx);
+        self.ask_delete(&steps, move |s, cx| s.delete_rows_of_items(keys, Vec::new(), cx), window, cx);
     }
 }

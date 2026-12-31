@@ -541,7 +541,7 @@ impl Shell {
                 let label = tr!("items.undo.moveElement", name = name);
                 self.element_edit(label, move |d| items::set_element_parent(d, &id, to.as_deref()), cx);
             }
-            Act::Delete(keys) => self.ask_delete_items(keys, Vec::new(), window, cx),
+            Act::Delete(keys) => self.ask_delete_items(keys, window, cx),
             Act::ExportSketch(id, format) => {
                 let sources = self.source.as_ref().map(super::transfer::logic::flat_sources).unwrap_or_default();
                 let found =
