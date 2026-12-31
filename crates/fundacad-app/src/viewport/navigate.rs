@@ -121,7 +121,7 @@ impl Viewport {
         Some(held)
     }
 
-    pub(super) fn view_size(&self) -> Vec2 {
+    pub(crate) fn view_size(&self) -> Vec2 {
         let s = self.win.bounds.size;
         Vec2::new(s.width.as_f32().max(1.0), s.height.as_f32().max(1.0))
     }

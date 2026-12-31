@@ -650,6 +650,9 @@ impl Shell {
 
     /// Gives the keys back once a form's or the settings card's row took its value, so the next Enter keeps the step.
     pub(in crate::shell) fn form_entered(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if key == crate::shell::view_controls::screenshot::NAME {
+            return self.add_shot_preset(window, cx);
+        }
         if self.inspector_problem(key).is_some() {
             return;
         }

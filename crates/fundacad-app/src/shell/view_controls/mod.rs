@@ -8,6 +8,7 @@ pub mod capture;
 mod capture_tests;
 #[cfg(test)]
 mod retry_tests;
+pub(super) mod screenshot;
 #[cfg(test)]
 #[path = "popover_tests.rs"]
 mod tests;
@@ -45,6 +46,7 @@ pub(super) enum Pop {
     Grid,
     Views,
     Display,
+    Screenshot,
 }
 
 impl Pop {
@@ -54,6 +56,7 @@ impl Pop {
             Pop::Grid => "grid",
             Pop::Views => "views",
             Pop::Display => "display",
+            Pop::Screenshot => "screenshot",
         }
     }
 }
@@ -67,6 +70,7 @@ pub(super) struct State {
     pub(super) history_hidden: bool,
     pub(super) items_hidden: bool,
     saving: std::rc::Rc<std::cell::Cell<bool>>,
+    shot: screenshot::State,
     pub(super) sheets: Sheets,
 }
 
@@ -190,6 +194,17 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         v.update(cx, |v, cx| {
             edit_display(v, |d| d.overlays.set(OverlayKind::References, !d.overlays.kind(OverlayKind::References)), cx)
         })
+    });
+}
+
+/// Screenshot options has no key of its own, the command opens the options a held Screenshot button does.
+pub(super) fn install_options(shell: WeakEntity<Shell>, cx: &mut App) {
+    let label = Label::Key("viewControls.screenshot.options");
+    register(cx, "screenshot-options", label, Group::View, move |_, cx| {
+        let _ = shell.update(cx, |s, cx| {
+            s.view_ctl.toggle(Pop::Screenshot, Instant::now());
+            cx.notify();
+        });
     });
 }
 
@@ -336,6 +351,11 @@ impl Shell {
             Pop::Display,
             open(Pop::Display).then(|| self.display_rows(t, cx)),
         );
+        let shot = anchored(
+            self.screenshot_button(t, cx).into_any_element(),
+            Pop::Screenshot,
+            open(Pop::Screenshot).then(|| self.screenshot_rows(t, window, cx)),
+        );
         let reset = column_button(t, "view-reset", format!("{} (Shift+Home)", tr!("viewControls.resetCamera")), false)
             .on_click(|_, window, cx| commands::run("reset-camera", window, cx));
 
@@ -365,12 +385,7 @@ impl Shell {
             .child(
                 group()
                     .child(display)
-                    .child(
-                        column_button(t, "camera", tr!("viewControls.screenshot"), self.view_ctl.saving.get())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                capture::screenshot(&this.viewport, this.view_ctl.saving.clone(), window, cx)
-                            })),
-                    )
+                    .child(shot)
                     .child(
                         column_button(t, "versions", tr!("viewControls.versions"), false)
                             .on_click(|_, _, cx| capture::versions(cx)),

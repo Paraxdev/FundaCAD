@@ -1634,6 +1634,7 @@ impl Renderer {
             height: extent.height,
             row,
             bgra: matches!(self.format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb),
+            white: None,
         }
     }
 
@@ -3229,9 +3230,16 @@ pub struct Picture {
     pub height: u32,
     row: u32,
     bgra: bool,
+    /// The same picture over white where this one is over black, for one with nothing behind it.
+    white: Option<Box<Picture>>,
 }
 
 impl Picture {
+    pub(super) fn over_white(mut self, white: Picture) -> Self {
+        self.white = Some(Box::new(white));
+        self
+    }
+
     /// Waits for the GPU and returns the picture as RGBA rows, None when the device failed.
     pub fn read(self) -> Option<Vec<u8>> {
         let slice = self.buffer.slice(..);
@@ -3244,7 +3252,10 @@ impl Picture {
         let rgba =
             super::thumbnail::unpad(&slice.get_mapped_range().ok()?, self.row, self.width, self.height, self.bgra);
         self.buffer.unmap();
-        Some(rgba)
+        match self.white {
+            Some(white) => Some(super::thumbnail::see_through(&rgba, &white.read()?)),
+            None => Some(rgba),
+        }
     }
 }
 

@@ -57,6 +57,18 @@ fn unpad_drops_the_padding_and_swaps_bgra() {
 }
 
 #[test]
+fn what_differs_between_black_and_white_ground_is_see_through() {
+    let half = |ground: u8| (f32::from(ground) * 0.5 + 100. * 0.5) as u8;
+    let black = [10, 20, 30, 255, 0, 0, 0, 255, half(0), half(0), half(0), 255, 0, 0, 0, 255];
+    let white = [10, 20, 30, 255, 255, 255, 255, 255, half(255), half(255), half(255), 255, 1, 1, 1, 255];
+    let got = see_through(&black, &white);
+    assert_eq!(got[..8], [10, 20, 30, 255, 0, 0, 0, 0], "a solid pixel stays and bare ground is gone");
+    let [r, _, _, a] = got[8..12] else { unreachable!() };
+    assert!(r.abs_diff(100) <= 1 && a.abs_diff(128) <= 1, "half covered with a gray of 100: {r} {a}");
+    assert_eq!(got[12..], [0, 0, 0, 255], "a shadow's black that only wavers is solid");
+}
+
+#[test]
 fn a_still_shrinks_to_fit_the_texture_the_readback_and_the_pixel_budget() {
     let big = (u32::MAX, u64::MAX);
     assert_eq!(still_size(1000., 500., 2., big), Some((2000, 1000)));
