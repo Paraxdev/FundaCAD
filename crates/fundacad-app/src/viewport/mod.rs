@@ -1305,6 +1305,7 @@ impl Viewport {
                     self.build_stopped(revision, cx);
                     self.reach_stopped(revision);
                     self.len_stopped(revision);
+                    self.pull_stopped(revision, cx);
                     self.stream_drop(Some(revision));
                 }
             }
