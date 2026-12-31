@@ -25,6 +25,8 @@ mod raw_window;
 mod scale;
 mod text;
 mod touch;
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+mod touchpad;
 #[cfg(target_os = "android")]
 mod window;
 

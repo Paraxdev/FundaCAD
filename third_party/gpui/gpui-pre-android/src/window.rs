@@ -33,7 +33,7 @@ use crate::{
     display, java,
     keyboard::Keyboard,
     keys,
-    mouse::{Mouse, TipMotion},
+    mouse::{Mouse, PadMotion, TipMotion},
     platform::{EDGES, FONT, appearance_of},
     raw_window::RawWindow,
     text::{self, Edit},
@@ -243,6 +243,28 @@ impl WindowShared {
     fn handle_mouse(&self, event: &MotionEvent<'_>, modifiers: Modifiers) {
         let Some(pointer) = event.pointers().next() else { return };
         let at = self.place(pointer.x(), pointer.y());
+        let buttons = event.button_state().0;
+        let on_pad = self.mouse.borrow().on_pad();
+        let pad = match event.action() {
+            MotionAction::Down if buttons == 0 && pointer.tool_type() == ToolType::Finger => Some(PadMotion::Down),
+            MotionAction::Move | MotionAction::PointerDown | MotionAction::PointerUp if on_pad => Some(PadMotion::Move),
+            MotionAction::Up if on_pad => Some(PadMotion::Up),
+            _ if on_pad => Some(PadMotion::Cancel),
+            _ => None,
+        };
+        if let Some(motion) = pad {
+            if matches!(motion, PadMotion::Down) {
+                self.pointer.set(at);
+            }
+            let fingers: Vec<_> = event.pointers().map(|p| self.place(p.x(), p.y())).collect();
+            let events = self.mouse.borrow_mut().pad(motion, &fingers, modifiers, self.now());
+            for event in events {
+                self.dispatch(event);
+            }
+            if !matches!(motion, PadMotion::Cancel) || event.action() == MotionAction::Cancel {
+                return;
+            }
+        }
         self.pointer.set(at);
         let events = {
             let mut mouse = self.mouse.borrow_mut();
@@ -255,7 +277,6 @@ impl WindowShared {
                 MotionAction::HoverExit if event.button_state().0 != 0 => return,
                 MotionAction::HoverExit => vec![mouse.left(modifiers)],
                 MotionAction::Up | MotionAction::Cancel => mouse.at(at, 0, modifiers, self.now()),
-                // Some touchpads report a tap as a press with no button.
                 MotionAction::Down => mouse.at(at, event.button_state().0.max(1), modifiers, self.now()),
                 _ => mouse.at(at, event.button_state().0, modifiers, self.now()),
             }

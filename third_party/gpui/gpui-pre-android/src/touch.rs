@@ -13,7 +13,7 @@ use gpui::{
     TouchId, TouchPhase,
 };
 
-const SLOP: f32 = 8.;
+pub(crate) const SLOP: f32 = 8.;
 const LONG_PRESS: Duration = Duration::from_millis(450);
 const PINCH_SLOP: f32 = 12.;
 const MULTI_TAP: Duration = Duration::from_millis(400);
@@ -101,7 +101,7 @@ impl Default for Fingers {
     }
 }
 
-fn length(d: Point<Pixels>) -> f32 {
+pub(crate) fn length(d: Point<Pixels>) -> f32 {
     d.x.as_f32().hypot(d.y.as_f32())
 }
 
