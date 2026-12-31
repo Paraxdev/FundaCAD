@@ -3,10 +3,10 @@
 Takes the manual's pictures again from `pictures.toml`. For each entry it starts FundaCAD with settings of its own, opens a small document, runs the entry's steps, saves the window and cuts the crop out of it. It needs a build with the `shot` feature, an engine and Pillow.
 
 ```sh
-cargo build -p fundacad-app --features shot
-python manual/tools/capture/capture.py --app target/debug/fundacad-app.exe --list
-python manual/tools/capture/capture.py --app target/debug/fundacad-app.exe --only history-steps,items-groups
-python manual/tools/capture/capture.py --app target/debug/fundacad-app.exe --only history-steps --whole --out shots
+cargo build --manifest-path crates/fundacad-app/Cargo.toml --features shot
+python manual/tools/capture/capture.py --app crates/fundacad-app/target/debug/fundacad-app.exe --list
+python manual/tools/capture/capture.py --app crates/fundacad-app/target/debug/fundacad-app.exe --only history-steps,items-groups
+python manual/tools/capture/capture.py --app crates/fundacad-app/target/debug/fundacad-app.exe --only history-steps --whole --out shots
 ```
 
 Pictures go over the files in `manual/docs/img` unless `--out` names a folder. Look at each one before you commit it.

@@ -1,6 +1,6 @@
 """Takes the pictures in the manual again from pictures.toml, see README.md.
 
-python manual/tools/capture/capture.py --app target/debug/fundacad-app.exe --only history-steps
+python manual/tools/capture/capture.py --app crates/fundacad-app/target/debug/fundacad-app.exe --only history-steps
 """
 import argparse
 import json
