@@ -300,7 +300,7 @@ fn tick(cx: &mut App) {
     if let Some(status) = live.host.as_mut().and_then(host::Host::exited) {
         live.stop();
         // It ends itself over a stalled job, and the next tick starts another.
-        live.failed = status.code() != Some(fundacad_engine::EXIT_BREACH);
+        live.failed = status.code() != Some(fundacad_client::EXIT_BREACH);
         log::warn!("the live engine exited, {status}, sharing the open document again: {}", !live.failed);
         cx.refresh_windows();
         return;
