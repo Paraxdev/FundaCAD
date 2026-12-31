@@ -969,3 +969,23 @@ fn a_slot_offsets_to_either_side_and_is_refused_only_when_nothing_is_left() {
         }
     }
 }
+
+#[test]
+fn a_corner_the_user_joined_is_cut_as_one_that_snapped() {
+    for (tool, size, x) in [(Tool::Chamfer, "5", 15.0), (Tool::Fillet, "2", 18.0)] {
+        let mut e = editor(json!([
+            {"id": "a", "type": "line", "x1": 0, "y1": 0, "x2": 20, "y2": 0},
+            {"id": "b", "type": "line", "x1": 20, "y1": 0, "x2": 20, "y2": 20}
+        ]));
+        e.constraints.push(json!({"type": "coincident", "e1": "b", "p1": 0, "e2": "a", "p2": 1}));
+        e.resolve(false);
+        e.arm(tool);
+        e.click(p(10.0, 0.0), PPM);
+        e.click(p(20.0, 10.0), PPM);
+        e.entry_key(size, Some(size));
+        assert!(e.entry_key("enter", None).is_some());
+        let at = |i: usize, k: &str| e.entities[i][k].as_f64().unwrap();
+        assert!((at(0, "x2") - x).abs() < 1e-6 && (at(1, "y1") - (20.0 - x)).abs() < 1e-6, "{:?}", e.entities);
+        assert!(!e.constraints.iter().any(|c| c["type"] == "coincident"));
+    }
+}

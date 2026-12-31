@@ -281,7 +281,8 @@ impl Editor {
     }
 
     /// Snap joins the edit of `changed` pulled apart, dropped rather than snapped back, FundaCAD 1's
-    /// dropSeparatedJoins. A coincident the user applied stays.
+    /// dropSeparatedJoins. A coincident the user applied stays, but for the one between two changed shapes, whose
+    /// corner the edit cut away.
     fn drop_separated_joins(&mut self, changed: &[&str]) {
         let now = super::solve::resolve(&self.entities, &self.params);
         let after: Vec<Entity> = self
@@ -302,8 +303,10 @@ impl Editor {
         };
         let gap = |es: &[Entity], c: &Value| Some(at(es, &c["e1"], &c["p1"])?.distance(at(es, &c["e2"], &c["p2"])?));
         let before = &self.solved.entities;
+        let changes = |e: &Value| e.as_str().is_some_and(|id| changed.contains(&id));
         self.constraints.retain(|c| {
-            if c["type"] != "coincident" || c["snap"] != true {
+            let cut = changes(&c["e1"]) && changes(&c["e2"]) && c["e1"] != c["e2"];
+            if c["type"] != "coincident" || c["snap"] != true && !cut {
                 return true;
             }
             !matches!((gap(before, c), gap(&after, c)), (Some(g0), Some(g1)) if g0 <= APART && g1 > APART)
