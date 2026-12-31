@@ -71,6 +71,7 @@ enum Key {
     Nu,
     Yield,
     Density,
+    Elongation,
     Size,
 }
 
@@ -498,7 +499,7 @@ impl StressPanel {
         }
         self.edit(
             move |s| {
-                s.body = body;
+                s.set_body(body);
                 match target {
                     Target::Support(id) => {
                         s.supports.iter_mut().filter(|x| x.id == id).for_each(|x| x.faces = faces.clone())
@@ -531,6 +532,7 @@ impl StressPanel {
             Key::Nu => shown_num(s.custom.nu),
             Key::Yield => shown_num(s.custom.yield_),
             Key::Density => shown_num(s.custom.density),
+            Key::Elongation => s.custom.elongation.map_or(String::new(), shown_num),
             Key::Size => s.size.map_or(String::new(), shown_num),
         }
     }
@@ -559,6 +561,7 @@ impl StressPanel {
                     Key::Nu => s.custom.nu = v,
                     Key::Yield => s.custom.yield_ = v,
                     Key::Density => s.custom.density = v,
+                    Key::Elongation => s.custom.elongation = (!text.trim().is_empty()).then_some(v),
                     Key::Size => s.size = (!text.trim().is_empty()).then_some(v),
                 }
             },
@@ -589,7 +592,7 @@ impl StressPanel {
             self.fields.insert(key.clone(), Field { input, _events: events });
         }
         let input = self.fields[&key].input.clone();
-        let bad = self.key_text(&key).is_empty() && key != Key::Size && !input.read(cx).value().trim().is_empty();
+        let bad = self.key_text(&key).is_empty() && !input.read(cx).value().trim().is_empty();
         let (fill, edge) = field::well(t, if bad { Check::Error } else { Check::Fine }, 0.);
         div()
             .flex()

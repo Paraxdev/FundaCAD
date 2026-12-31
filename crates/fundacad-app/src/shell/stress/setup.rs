@@ -4,8 +4,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::model::{
-    face_count_label, preset, Axis, Direction, LoadKind, Setup, SupportKind, CUSTOM, GRAVITY_COLOR, LOAD_COLOR,
-    MATERIALS,
+    face_count_label, made_label, material_label, materials, preset, Axis, Direction, Layers, LoadKind, Setup,
+    SupportKind, GRAVITY_COLOR, LOAD_COLOR,
 };
 use super::{caption, Key, StressPanel, Target};
 use crate::i18n::{t as tx, tr};
@@ -16,6 +16,7 @@ use crate::shell::view_controls::units::display_round;
 use crate::shell::view_controls::widgets;
 use crate::theme::{Theme, FS_SMALL, R_MD, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::ui::{compact, icon, icon_button, text};
+use fundacad_core::stress_materials::{Made, StressMaterial, BRITTLE};
 
 const LABEL_W: f32 = 92.;
 const NUM_W: f32 = 72.;
@@ -46,6 +47,23 @@ fn item(t: &Theme) -> Div {
 
 fn n(v: f64) -> String {
     format!("{}", display_round(v))
+}
+
+/// A preset's figures in one line.
+fn figures(m: &StressMaterial) -> String {
+    let kind = match m.strength {
+        None => "none",
+        Some(_) if m.elongation < BRITTLE => "breaks",
+        Some(_) => "yields",
+    };
+    tr!(
+        "stress.setup.figures",
+        e = n(m.e),
+        nu = m.nu.to_string(),
+        kind = kind,
+        strength = n(m.strength.unwrap_or(0.)),
+        density = n(m.density),
+    )
 }
 
 impl StressPanel {
@@ -91,6 +109,7 @@ impl StressPanel {
         let mut col = div().flex().flex_col().gap(px(S_2));
 
         col = col.child(self.body_row(t, &s, cx));
+        col = col.child(self.material(t, &s, window, cx));
 
         col = col.child(caption(t, &tx("stress.setup.supports"), Some(s.supports.len())));
         let many = s.supports.len() > 1;
@@ -142,9 +161,6 @@ impl StressPanel {
 
         col = col.child(self.weight_row(t, &s, cx));
 
-        col = col.child(caption(t, &tx("stress.setup.material"), None));
-        col = col.child(self.material(t, &s, window, cx));
-
         let open = self.more_open;
         col = col.child(
             div()
@@ -188,7 +204,7 @@ impl StressPanel {
             options.push((Some(b.clone()), tr!("stress.setup.bodyGone", body = b).into(), false));
         }
         let pick = self
-            .select(t, "stress-body", options, Some(s.body.clone()), !self.running, cx, |s, b| s.body = b)
+            .select(t, "stress-body", options, Some(s.body.clone()), !self.running, cx, |s, b| s.set_body(b))
             .flex_1()
             .min_w_0();
         labelled(t, &tx("stress.setup.body")).child(pick)
@@ -377,54 +393,86 @@ impl StressPanel {
             .when(on, |d| d.child(direction))
     }
 
+    /// How the part is made, then what it is made of, and for a printed one which way its layers stack.
     fn material(&mut self, t: &Theme, s: &Setup, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let names =
-            MATERIALS.iter().map(|m| m.name).chain([CUSTOM]).map(|m| (m.to_string(), super::model::material_label(m)));
-        let pick = self
-            .select(t, "stress-material", opts(names), Some(s.material.clone()), true, cx, |s, m| s.material = m)
+        let made = s.made_shown();
+        let ways = self
+            .select(t, "stress-made", opts(Made::ALL.map(|m| (m, made_label(m)))), made, true, cx, |s, m| s.set_made(m))
             .flex_1()
             .min_w_0();
-        let mut col = div().flex().flex_col().gap(px(S_1)).child(labelled(t, &tx("stress.setup.material")).child(pick));
+        let pick = self
+            .select(
+                t,
+                "stress-material",
+                opts(materials(made).into_iter().map(|m| (m.to_string(), material_label(m)))),
+                Some(s.material.clone()),
+                made.is_some(),
+                cx,
+                move |s, m| {
+                    s.made = made;
+                    s.material = m;
+                },
+            )
+            .flex_1()
+            .min_w_0();
+        let mut col = div()
+            .flex()
+            .flex_col()
+            .gap(px(S_1))
+            .child(labelled(t, &tx("stress.setup.made")).child(ways))
+            .child(labelled(t, &tx("stress.setup.material")).child(pick));
         match preset(&s.material) {
-            Some(p) => {
-                col = col.child(text(t, FS_SMALL).text_color(t.text_mute).child(crate::i18n::t_with(
-                    "stress.setup.materialLine",
-                    &[
-                        ("e", n(p.e).into()),
-                        ("nu", p.nu.to_string().into()),
-                        ("yield", n(p.yield_).into()),
-                        ("density", n(p.density).into()),
-                    ],
-                )));
-            }
+            Some(p) => col = col.child(text(t, FS_SMALL).text_color(t.text_mute).child(figures(p))),
             None => {
-                col = col
-                    .child(labelled(t, "E").child(self.field(t, Key::E, Some("MPa"), NUM_W, window, cx)))
-                    .child(labelled(t, &tx("stress.setup.poisson")).child(self.field(
-                        t,
-                        Key::Nu,
-                        None,
-                        NUM_W,
-                        window,
-                        cx,
-                    )))
-                    .child(labelled(t, &tx("stress.setup.yield")).child(self.field(
-                        t,
-                        Key::Yield,
-                        Some("MPa"),
-                        NUM_W,
-                        window,
-                        cx,
-                    )))
-                    .child(labelled(t, &tx("stress.setup.density")).child(self.field(
-                        t,
-                        Key::Density,
-                        Some("g/cm\u{b3}"),
-                        NUM_W,
-                        window,
-                        cx,
-                    )));
+                for (key, label, unit) in [
+                    (Key::E, tx("stress.setup.stiffness"), Some("MPa")),
+                    (Key::Nu, tx("stress.setup.poisson"), None),
+                    (Key::Yield, tx("stress.setup.strength"), Some("MPa")),
+                    (Key::Elongation, tx("stress.setup.elongation"), Some("%")),
+                    (Key::Density, tx("stress.setup.density"), Some("g/cm\u{b3}")),
+                ] {
+                    let tip = match key {
+                        Key::Yield => Some("stress.setup.strengthTip"),
+                        Key::Elongation => Some("stress.setup.elongationTip"),
+                        _ => None,
+                    };
+                    let id = format!("stress-own-{key:?}");
+                    let row = labelled(t, &label).child(self.field(t, key, unit, NUM_W, window, cx)).id(id);
+                    col = col.child(match tip {
+                        Some(tip) => row.tooltip(crate::ui::tooltip::text(tx(tip))),
+                        None => row,
+                    });
+                }
             }
+        }
+        if made == Some(Made::Printed) {
+            let on = s.layered();
+            let toggle = widgets::toggle(t, "stress-layers", tx("stress.setup.layers"), on, true)
+                .tooltip(crate::ui::tooltip::text(tx("stress.setup.layersTip")))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.edit(
+                        |s| {
+                            s.made = Some(Made::Printed);
+                            s.layers.on = !on;
+                        },
+                        cx,
+                    );
+                }));
+            let way = self
+                .select(
+                    t,
+                    "stress-layers-way",
+                    opts(Layers::WAYS.map(|a| (a, a.label()))),
+                    s.layers.direction,
+                    true,
+                    cx,
+                    |s, a| s.layers.direction = Some(a),
+                )
+                .w(px(KIND_W))
+                .tooltip(crate::ui::tooltip::text(tx("stress.setup.layersWay")));
+            col = col.child(
+                div().flex().items_center().gap(px(S_2)).child(toggle.flex_1().ml(px(-S_2))).when(on, |d| d.child(way)),
+            );
         }
         col
     }
