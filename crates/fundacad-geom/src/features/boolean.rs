@@ -239,15 +239,22 @@ fn sliced_cut(before: f64, attempts: impl IntoIterator<Item = Option<Slicing>>) 
     }
     match (best, refused) {
         (Some((shape, attempt, pieces, _)), refused) => Ok(Some(SlicedCut {
-            shape,
             attempt,
             pieces,
             doubtful: !agreed && (ran >= 2 || refused.is_some()),
-            confirmed: agreed,
+            confirmed: agreed && whole(&shape),
+            shape,
         })),
         (None, Some(e)) if ran == 0 => Err(e),
         _ => Ok(None),
     }
+}
+
+/// Two slicings can remove the same volume while the kept one carries a skin of no volume on its own seam.
+fn whole(shape: &Shape) -> bool {
+    crate::bench::phase("sliced_cut_check", || {
+        crate::soundness::of(shape).fault().is_none() && shape.is_valid().unwrap_or(false)
+    })
 }
 
 /// `retried_in_slices` with the slicing and the boolean handed in, and the
