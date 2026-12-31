@@ -329,10 +329,12 @@ impl Viewport {
         let was_open = self.sketch.take().is_some();
         self.undo.release();
         if let Some(id) = divides {
-            let label = tr!("step.label.add", step = i18n::t("feature.divideFace"));
-            if let Err(why) = self.edit_step(None, Some(label), move |d| sketch::divide::add(d, &id), cx) {
+            // The curve that crosses the face divides it, undoing that curve undoes both.
+            self.undo.join_last("divide");
+            if let Err(why) = self.edit_step(Some("divide".into()), None, move |d| sketch::divide::add(d, &id), cx) {
                 self.say(why, cx);
             }
+            self.undo.close();
         }
         self.adopt_import_colors();
         self.flat_pending = false;

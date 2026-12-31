@@ -74,6 +74,13 @@ impl UndoStack {
         self.open.as_deref()
     }
 
+    /// Lets the next change under `key` join the last step, whatever made it.
+    pub fn join_last(&mut self, key: &str) {
+        self.undone.truncate(self.mark.as_ref().map_or(0, |m| m.undone));
+        self.dropped = None;
+        self.open = Some(key.to_string());
+    }
+
     /// Ends the merge window.
     pub fn close(&mut self) {
         self.open = None;

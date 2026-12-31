@@ -56,15 +56,16 @@ fn a_line_across_a_face_divides_it_when_its_sketch_finishes(app: &mut TestAppCon
     leave(&v, cx);
     assert_eq!(steps(&v, cx), ["sketch"]);
     edit(cx);
+    let before = features(&v, cx);
     draw(&v, cx, line("long", 45.0));
-    let drawn = features(&v, cx);
     leave(&v, cx);
     assert_eq!((steps(&v, cx), faces(&v, cx)), (vec!["sketch".into(), "imprint".into()], 7));
 
     undo(&v, cx);
-    assert_eq!((features(&v, cx), faces(&v, cx)), (drawn, 6), "one step back");
+    assert_eq!((features(&v, cx), faces(&v, cx)), (before, 6), "the line and its division go back together");
     cx.update(|_, cx| v.update(cx, |v, cx| v.redo(cx)));
     settled(&v, cx);
+    assert_eq!((steps(&v, cx), faces(&v, cx)), (vec!["sketch".into(), "imprint".into()], 7));
     edit(cx);
     draw(&v, cx, json!({"id": "more", "type": "line", "x1": 1.0, "y1": -40.0, "x2": 1.0, "y2": 40.0}));
     leave(&v, cx);
