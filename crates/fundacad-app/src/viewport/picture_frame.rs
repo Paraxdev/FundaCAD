@@ -115,6 +115,19 @@ pub fn whole(view: (f32, f32), picture: Size) -> Size {
     (side(view.0, picture.0), side(view.1, picture.1))
 }
 
+/// The parts of the line `from` to `to` outside `covers`.
+fn uncovered(from: f32, to: f32, mut covers: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
+    covers.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut at, mut out) = (from, Vec::new());
+    for (start, end) in covers.into_iter().chain([(to, to)]) {
+        if start.min(to) > at {
+            out.push((at, start.min(to)));
+        }
+        at = at.max(end);
+    }
+    out
+}
+
 impl Viewport {
     /// The size asked for, None while the picture takes the view's shape.
     pub fn picture_wanted(&self) -> Option<Size> {
@@ -169,11 +182,25 @@ impl Viewport {
         }
         let light = (r * 3 + g * 6 + b) / 10 > 127;
         let line = Hsla::from(rgb(if light { 0 } else { 0xffffff })).opacity(VEIL);
+        // The panels are glass and blur only what the renderer draws, so a line painted here would show through them.
+        let panels: Vec<[f32; 4]> = (self.win.frosted.iter())
+            .map(|f| {
+                let (a, b) = (f.bounds.origin - view.origin, f.bounds.bottom_right() - view.origin);
+                [a.x, a.y, b.x, b.y].map(|v| v.as_f32())
+            })
+            .collect();
         let l = BORDER;
-        for (x0, y0, x1, y1) in
-            [(x0, y0, x1, y0 + l), (x0, y1 - l, x1, y1), (x0, y0 + l, x0 + l, y1 - l), (x1 - l, y0 + l, x1, y1 - l)]
-        {
-            window.paint_quad(fill(place(x0, y0, x1, y1), line));
+        for y in [y0, y1 - l] {
+            let covers = panels.iter().filter(|p| p[1] < y + l && p[3] > y).map(|p| (p[0], p[2])).collect();
+            for (a, b) in uncovered(x0, x1, covers) {
+                window.paint_quad(fill(place(a, y, b, y + l), line));
+            }
+        }
+        for x in [x0, x1 - l] {
+            let covers = panels.iter().filter(|p| p[0] < x + l && p[2] > x).map(|p| (p[1], p[3])).collect();
+            for (a, b) in uncovered(y0 + l, y1 - l, covers) {
+                window.paint_quad(fill(place(x, a, x + l, b), line));
+            }
         }
     }
 }
