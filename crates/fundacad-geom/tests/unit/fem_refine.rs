@@ -314,7 +314,7 @@ fn a_refined_mesh_still_solves_a_patch_test_exactly() {
         mesh: &r.mesh,
         supports: vec![],
         body_force: None,
-        material: Material { e: 3500.0, nu: 0.0 },
+        material: Material::Isotropic { e: 3500.0, nu: 0.0 },
         fixed: vec![0],
         loads: vec![Load { faces: vec![1], kind: LoadKind::Force(axis.map(|v| v * force)) }],
     };

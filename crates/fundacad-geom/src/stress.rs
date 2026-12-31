@@ -1612,7 +1612,7 @@ fn analyse(
         held: &held,
         spots: &spots,
         labels: &labels,
-        material: solve::Material { e: material.e, nu: material.nu },
+        material: solve::Material::Isotropic { e: material.e, nu: material.nu },
         weight: gravity.zip(density).map(|(g, d)| body_force(d, g)),
         volume,
         memory_cap: if finer_asked { limits.finer_memory_cap } else { limits.memory_cap },
@@ -1672,7 +1672,7 @@ fn analyse(
             break;
         }
         // Fine is chosen to look closer, so it solves every pass its budget allows.
-        if refine == Refine::Standard && adapt::settled(split_reach(&cur, &r.mesh, setup.material.e)) {
+        if refine == Refine::Standard && adapt::settled(split_reach(&cur, &r.mesh, setup.material.stiffest())) {
             stop = "settled";
             break;
         }
