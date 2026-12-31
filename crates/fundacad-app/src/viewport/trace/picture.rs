@@ -35,6 +35,11 @@ pub fn traced_size(w: f32, h: f32, scale: f32, buffer_limit: u64) -> Option<(u32
     None
 }
 
+/// Whether a picture of this size can be traced with buffers of `buffer_limit` bytes.
+pub fn fits((w, h): (u32, u32), buffer_limit: u64) -> bool {
+    u64::from(w) * u64::from(h) <= PICTURE_PIXELS && fundacad_tracer::picture_refusal(w, h, buffer_limit).is_none()
+}
+
 /// The finished picture, sRGB RGBA rows top first.
 #[derive(Clone)]
 pub struct Shot {
@@ -63,6 +68,8 @@ pub struct Request {
     pub id: u64,
     pub width: u32,
     pub height: u32,
+    /// How much of the view's height it holds.
+    pub share: f32,
     pub limits: Limits,
 }
 
@@ -76,8 +83,8 @@ pub fn seeded(limits: Limits, random: u64) -> Limits {
     Limits { seed, ..limits }
 }
 
-/// Starts a picture on the tracer thread, returning its id.
-pub fn start(width: u32, height: u32, limits: Limits) -> u64 {
+/// Starts a picture of the middle `share` of the view's height on the tracer thread, returning its id.
+pub fn start((width, height): (u32, u32), share: f32, limits: Limits) -> u64 {
     let limits = seeded(limits, RandomState::new().build_hasher().finish());
     let samples = limits.sample_cap.max(1);
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -85,7 +92,7 @@ pub fn start(width: u32, height: u32, limits: Limits) -> u64 {
     let w = worker();
     *w.shared.picture.lock().unwrap_or_else(|p| p.into_inner()) =
         Some(Status { id, phase: Phase::Tracing { samples: 0, total: samples } });
-    w.send(Cmd::Picture(Request { id, width, height, limits }));
+    w.send(Cmd::Picture(Request { id, width, height, share, limits }));
     id
 }
 

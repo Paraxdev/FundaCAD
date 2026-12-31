@@ -58,9 +58,11 @@ A straight-on view has no lens, so neither setting does anything there.
 ## Save a picture
 
 1. Frame the view as you want it.
-2. Under Picture, pick a size from 1× to 4× the view. The line below gives the size in pixels.
+2. Under Picture, pick a Shape. View takes the shape of the view, at 1× to 4× its size. 1:1, 4:3, 4:5, 16:9 and 9:16 take a size in pixels, the height follows the width you type. For any other shape, type the height too.
 3. For a traced picture, switch the view to Path traced (Z), see [View modes](view-modes.md). Once the picture starts clearing, Path traced and Samples show under Picture. Leave Path traced on and pick Samples: 64, 256 or 1024.
 4. For a plain picture, stay in Realtime or Matcap, or turn Path traced off. Edge lines adds the outlines, and Reference images keeps your reference images in, when the model has some.
 5. Press Save picture… and choose where the file goes.
+
+With a shape other than View, the view dims what the picture leaves out. The same frame counts for Matcap, Realtime and Path traced, and the size stays set for your next model. A picture too large for this computer is saved smaller in the same shape, the line under Size says so.
 
 While it traces, the button reads Cancel render and a bar under it counts the samples, press the button again (Enter or Space), or Escape anywhere in the Camera tab, to cancel. While the picture is being saved the button reads Saving picture… and waits. The grid, the origin arrows and the sketch planes are always left out.

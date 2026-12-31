@@ -1556,6 +1556,18 @@ impl Renderer {
     }
 
     pub fn picture(&mut self, scene: &Scene, camera: &Camera, overlay: &Overlay, size: Size<DevicePixels>) -> Picture {
+        self.picture_middle(scene, camera, overlay, size, size)
+    }
+
+    /// The middle `part` of the picture drawn at `size`.
+    pub fn picture_middle(
+        &mut self,
+        scene: &Scene,
+        camera: &Camera,
+        overlay: &Overlay,
+        size: Size<DevicePixels>,
+        part: Size<DevicePixels>,
+    ) -> Picture {
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_SRC;
@@ -1590,17 +1602,23 @@ impl Renderer {
         self.selection = selection;
         self.drawn = None;
         self.selected_stale = true;
-        self.read_out(&texture)
+        self.read_out(&texture, part)
     }
 
     /// The live frame as it stands.
     #[cfg(test)]
     pub(crate) fn shown(&self) -> Picture {
-        self.read_out(self.targets.as_ref().expect("a frame was drawn").resolve.texture())
+        let shown = self.targets.as_ref().expect("a frame was drawn").resolve.texture();
+        let whole = shown.size();
+        self.read_out(shown, gpui::size(DevicePixels(whole.width as i32), DevicePixels(whole.height as i32)))
     }
 
-    fn read_out(&self, texture: &wgpu::Texture) -> Picture {
-        let extent = texture.size();
+    fn read_out(&self, texture: &wgpu::Texture, part: Size<DevicePixels>) -> Picture {
+        let whole = texture.size();
+        let side = |part: DevicePixels, whole: u32| (part.0.max(1) as u32).min(whole);
+        let (width, height) = (side(part.width, whole.width), side(part.height, whole.height));
+        let extent = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+        let origin = wgpu::Origin3d { x: (whole.width - width) / 2, y: (whole.height - height) / 2, z: 0 };
         let row = super::thumbnail::padded_row(extent.width);
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("picture readback"),
@@ -1610,12 +1628,7 @@ impl Renderer {
         });
         let mut encoder = self.device.create_command_encoder(&Default::default());
         encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
+            wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin, aspect: wgpu::TextureAspect::All },
             wgpu::TexelCopyBufferInfo {
                 buffer: &buffer,
                 layout: wgpu::TexelCopyBufferLayout {

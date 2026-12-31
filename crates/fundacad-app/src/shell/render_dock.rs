@@ -18,6 +18,7 @@ mod node_selection;
 #[cfg(test)]
 mod panel_tests;
 pub(crate) mod picture_node;
+mod picture_rows;
 pub(super) mod previews;
 mod printed;
 pub(crate) mod ramp_editor;
@@ -413,10 +414,10 @@ fn trace_not_ready(cx: &mut App) {
 
 const PICTURE_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
-fn start_traced((w, h): (u32, u32), path: std::path::PathBuf, cx: &mut App) {
+fn start_traced(size: (u32, u32), share: f32, path: std::path::PathBuf, cx: &mut App) {
     let picture = limits::current(Side::Picture);
     let samples = picture.sample_cap;
-    let id = traced::start(w, h, picture);
+    let id = traced::start(size, share, picture);
     dock_state(cx).job = Some(Job { id, done: 0, total: samples, denoising: false });
     cx.refresh_windows();
     cx.spawn(async move |cx| loop {
@@ -471,7 +472,7 @@ fn save_picture(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) 
         return;
     }
     if wanted && path_traced(viewport, cx) {
-        if viewport.read(cx).traced_size(f32::from(scale)).is_none() {
+        if viewport.read(cx).picture_size(f32::from(scale), true).is_none() {
             return trace_not_ready(cx);
         }
         // The path is asked for first, so a dismissed dialog cannot throw away a long trace.
@@ -483,8 +484,9 @@ fn save_picture(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) 
             cx.refresh_windows();
             let Some(path) = picked else { return };
             let scale = dock_state(cx).scale;
-            match v.read(cx).traced_size(f32::from(scale)) {
-                Some(size) => start_traced(size, path, cx),
+            let share = v.read(cx).picture_share();
+            match v.read(cx).picture_size(f32::from(scale), true) {
+                Some(size) => start_traced(size, share, path, cx),
                 None => trace_not_ready(cx),
             }
         });
@@ -503,8 +505,9 @@ fn save_picture(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) 
 #[cfg(feature = "shot")]
 pub fn picture_for_shot(viewport: &Entity<Viewport>, path: std::path::PathBuf, scale: f32, cx: &mut App) {
     if path_traced(viewport, cx) {
-        return match viewport.read(cx).traced_size(scale) {
-            Some(size) => start_traced(size, path, cx),
+        let share = viewport.read(cx).picture_share();
+        return match viewport.read(cx).picture_size(scale, true) {
+            Some(size) => start_traced(size, share, path, cx),
             None => log::error!("shot: the tracer is not ready"),
         };
     }
@@ -1138,10 +1141,9 @@ impl Shell {
             }
         });
         let state = cx.try_global::<DockState>();
-        let (scale, edges, references, saving) =
-            state.map_or((2, false, false, false), |s| (s.scale, s.edges, s.references, s.saving));
+        let (edges, references, saving) =
+            state.map_or((false, false, false), |s| (s.edges, s.references, s.saving));
         let (wanted, job) = state.map_or((true, None), |s| (s.traced, s.job));
-        let traced_size = self.viewport.read(cx).traced_size(f32::from(scale));
         let can_trace = path_traced(&self.viewport, cx) || job.is_some();
         let traced = (wanted && can_trace) || job.is_some();
         let edge_toggle =
@@ -1161,20 +1163,6 @@ impl Shell {
             )
         });
         let idle = job.is_none();
-        let scales = [1u8, 2, 3, 4].map(|s| {
-            chip(t, ("rd-scale", s as usize), format!("{s}×"), s == scale, idle).when(idle, |c| {
-                c.on_click(move |_, _, cx| {
-                    dock_state(cx).scale = s;
-                    cx.refresh_windows();
-                })
-            })
-        });
-        let size = match traced_size.filter(|_| traced) {
-            Some(size) => size,
-            None => self.viewport.read(cx).still_size(f32::from(scale)).unwrap_or_default(),
-        };
-        let pixels =
-            crate::i18n::t_with("render.camera.pixels", &[("size", crate::i18n::Arg::Text(shot_size_text(size)))]);
         let traced_toggle = can_trace.then(|| {
             widgets::toggle(t, "rd-traced", t_("render.camera.pathTraced"), wanted, idle).mx(-px(S_2)).when(idle, |d| {
                 d.on_click(|_, _, cx| {
@@ -1202,7 +1190,7 @@ impl Shell {
         } else {
             save.on_click(move |_, window, cx| save_picture(&v, window, cx))
         };
-        let mut picture = vec![chips(scales).into_any_element(), hint(t, pixels).into_any_element()];
+        let mut picture = picture_rows::rows(t, &self.viewport, traced, idle, cx);
         picture.extend(traced_toggle.map(IntoElement::into_any_element));
         if !traced {
             picture.push(edge_toggle.into_any_element());

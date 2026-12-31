@@ -155,6 +155,7 @@ mod path_pattern_tests;
 mod pick;
 mod pick_color;
 mod pick_scope;
+pub mod picture_frame;
 pub mod pictures;
 #[cfg(test)]
 #[path = "pipe_tool_tests.rs"]
@@ -1835,6 +1836,7 @@ impl Viewport {
         }
         self.paint_sketch(accent, ink, window);
         self.paint_sketch_gizmo(window);
+        self.paint_picture_frame(window);
         self.paint_lights(accent, window);
         self.paint_key_aim(window);
         had_backend != self.win.backend
