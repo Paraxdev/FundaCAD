@@ -500,7 +500,7 @@ impl Shell {
         }
     }
 
-    fn refresh_links(&mut self, ids: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::shell) fn refresh_links(&mut self, ids: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(link) = self.transfer_link(cx) else { return };
         let Some(doc) = self.viewport.read(cx).doc() else { return };
         let targets: Vec<(String, String)> =
