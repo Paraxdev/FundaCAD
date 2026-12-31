@@ -719,7 +719,7 @@ impl Walker<'_> {
             return;
         }
         let s = [e.f(41, 1.0), e.f(42, 1.0), e.f(43, 1.0)];
-        let head = mul(&mul(&mul(m, &translate(e.p(10))), &ocs(e.normal())), &rot_z(e.f(50, 0.0).to_radians()));
+        let head = mul(&mul(&mul(m, &ocs(e.normal())), &translate(e.p(10))), &rot_z(e.f(50, 0.0).to_radians()));
         let tail = mul(&scale(s), &translate(block.base.map(|x| -x)));
         let (cols, rows) = (count(e.i(70, 1)).max(1), count(e.i(71, 1)).max(1));
         let cells = rows.checked_mul(cols).map_or(u64::MAX, |n| u64::try_from(n).unwrap_or(u64::MAX));
