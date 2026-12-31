@@ -35,6 +35,15 @@ fn an_area_between_crossing_lines_is_kept_beside_a_circle() {
     assert!((got - want).abs() < 1e-3, "{got}, not {want}");
 }
 
+#[test]
+fn an_area_between_crossing_lines_is_kept_beside_text() {
+    let letter = json!({"type": "text", "id": "t", "text": "F", "height": 10, "x": 40, "y": 0, "angle": 0});
+    let mut both = number_sign();
+    both.push(letter.clone());
+    let (got, alone) = (raised(json!(both)), raised(json!([letter])));
+    assert!((got - alone - 160.0).abs() < 1e-3, "{got}, the letter is {alone}");
+}
+
 /// A stray line across a closed shape encloses nothing by itself.
 #[test]
 fn a_stray_line_over_a_closed_shape_adds_nothing() {

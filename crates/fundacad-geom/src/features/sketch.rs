@@ -806,9 +806,11 @@ pub fn build(ctx: &Ctx, f: &SketchFeature, followed: Option<Placement>) -> FResu
         open = rest;
     }
     let cells = if all_edges.is_empty() { Vec::new() } else { kernel::subdivide(&all_edges) };
-    // Lines that cross without sharing their ends enclose an area too, and it counts where no closed shape lies.
+    // Lines that cross without sharing their ends enclose an area too, and it counts where no closed shape
+    // lies. A sketch of nothing but lines takes every cell further down.
     let mut crossed = Vec::new();
-    if !faces.is_empty() && !open.is_empty() {
+    let closed = !faces.is_empty() || !text_local.is_empty();
+    if closed && !open.is_empty() {
         let areas = kernel::subdivide(&open);
         if !areas.is_empty() {
             let inside = cells_by_depth(&cells, &areas, &all_edges, |n| n > 0);
