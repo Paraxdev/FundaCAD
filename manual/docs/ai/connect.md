@@ -14,7 +14,7 @@ An AI assistant can build and check parts in FundaCAD, on your open document or 
 
 ## Work on the open document
 
-An assistant can see and change the document in your window at first. To allow less, choose something else under Live document, or turn off Let AI assistants reach this window:
+At first an assistant cannot see the document in your window, it works on files of its own. To share the document, turn on Let AI assistants reach this window on the same page and choose under Live document:
 
 | Choice | What the assistant can do |
 | --- | --- |
