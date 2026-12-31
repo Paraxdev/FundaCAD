@@ -11,6 +11,7 @@ mod loft_cut_volume;
 mod pipe;
 mod rib_web;
 mod sweep_region;
+mod sweep_turn;
 mod thin_extrude;
 mod thread_edges;
 mod thread_feature;

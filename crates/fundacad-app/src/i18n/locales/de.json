@@ -412,6 +412,8 @@
   "field.outerDiameter": "Außendurchmesser",
   "field.bendRadius": "Biegeradius",
   "field.hollow": "Hohl",
+  "field.twist": "Verdrehung",
+  "field.endScale": "Endskalierung",
   "field.direction": "Richtung",
   "field.distance": "Abstand",
   "field.distance2": "Abstand 2",

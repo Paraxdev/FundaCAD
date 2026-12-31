@@ -412,6 +412,8 @@
   "field.outerDiameter": "Diamètre extérieur",
   "field.bendRadius": "Rayon de cintrage",
   "field.hollow": "Creux",
+  "field.twist": "Torsion",
+  "field.endScale": "Échelle finale",
   "field.direction": "Direction",
   "field.distance": "Distance",
   "field.distance2": "Distance 2",

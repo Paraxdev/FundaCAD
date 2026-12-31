@@ -997,6 +997,16 @@ pub fn sweep(profile: &Shape, path: &Shape) -> KResult<Shape> {
     )
 }
 
+/// `profile` carried through `rows`, each a similarity as three rows of four numbers, at the heights `at`. The skin
+/// starts anew at every row in `joints`, the first and the last among them.
+pub fn sweep_rows(profile: &Shape, rows: &[[f64; 12]], at: &[f64], joints: &[usize]) -> KResult<Shape> {
+    run(
+        "BSplCLib::Interpolate (sweep)",
+        || format!("profile={}, rows={}, joints={joints:?}", describe(profile), rows.len()),
+        || fo::fo_sweep_rows(profile.raw(), rows.as_flattened(), at, joints),
+    )
+}
+
 /// The part of an edge between two fractions of its length.
 pub fn edge_part(edge: &Shape, from: f64, to: f64) -> KResult<Shape> {
     run(

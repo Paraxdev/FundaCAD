@@ -412,6 +412,8 @@
   "field.outerDiameter": "外径",
   "field.bendRadius": "曲げ半径",
   "field.hollow": "中空",
+  "field.twist": "ねじり",
+  "field.endScale": "終端の倍率",
   "field.direction": "方向",
   "field.distance": "距離",
   "field.distance2": "距離 2",

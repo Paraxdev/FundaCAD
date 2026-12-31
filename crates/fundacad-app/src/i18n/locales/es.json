@@ -412,6 +412,8 @@
   "field.outerDiameter": "Diámetro exterior",
   "field.bendRadius": "Radio de curvatura",
   "field.hollow": "Hueco",
+  "field.twist": "Torsión",
+  "field.endScale": "Escala final",
   "field.direction": "Dirección",
   "field.distance": "Distancia",
   "field.distance2": "Distancia 2",

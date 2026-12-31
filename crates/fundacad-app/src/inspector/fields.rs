@@ -78,6 +78,7 @@ fn table(ty: &str) -> Option<Fields> {
         "offsetFace" => &[("distance", "field.distance", L)],
         "thicken" => &[("thickness", "field.thickness", L)],
         "rib" => &[("thickness", "field.thickness", L), ("depth", "field.ribDepth", L)],
+        "sweep" => &[("twist", "field.twist", A), ("endScale", "field.endScale", C)],
         "pipe" => &[
             ("diameter", "field.outerDiameter", L),
             ("thickness", "properties.wallThickness", L),
@@ -271,13 +272,16 @@ pub fn absent_value(ty: &str, field: &str) -> Option<f64> {
     if let Some(k) = crate::plugins::features::kind(ty) {
         return k.absent(field);
     }
-    if (ty, field) == ("emboss", "scale") {
+    if matches!((ty, field), ("emboss", "scale") | ("sweep", "endScale")) {
         return Some(1.);
     }
     let pose = ty == "datumPlane" && matches!(field, "offset" | "tiltX" | "tiltY" | "spin" | "shiftX" | "shiftY");
     let absent =
         matches!((ty, field), ("emboss", "angle") | ("fillet", "profile") | ("split", "offset") | ("rib", "depth"))
-            || matches!((ty, field), ("patternPath", "startOffset" | "endOffset") | ("pipe", "bendRadius"));
+            || matches!(
+                (ty, field),
+                ("patternPath", "startOffset" | "endOffset") | ("pipe", "bendRadius") | ("sweep", "twist")
+            );
     (absent || pose).then_some(0.)
 }
 
@@ -342,6 +346,7 @@ pub fn value_rule(ty: &str, field: &str) -> Rule {
             | ("rib", "thickness")
             | ("patternPath", "spacing")
             | ("pipe", "diameter" | "thickness")
+            | ("sweep", "endScale")
     );
     if matches!((ty, field), ("rib", "depth") | ("patternPath", "startOffset" | "endOffset") | ("pipe", "bendRadius")) {
         return Rule { at_least: Some(0.), ..Rule::default() };

@@ -46,6 +46,7 @@ pub const FEATURE_NUM_FIELDS: &[(&str, &[(&str, FieldKind)])] = &[
     ("sphere", &[("radius", Length)]),
     ("torus", &[("majorRadius", Length), ("minorRadius", Length)]),
     ("shell", &[("thickness", Length)]),
+    ("sweep", &[("twist", Angle), ("endScale", Count)]),
     ("pipe", &[("diameter", Length), ("thickness", Length), ("bendRadius", Length)]),
     ("rib", &[("thickness", Length), ("depth", Length)]),
     ("offsetFace", &[("distance", Length)]),

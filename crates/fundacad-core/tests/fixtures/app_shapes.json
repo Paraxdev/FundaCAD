@@ -87,7 +87,7 @@
         { "id": "f8", "type": "revolve", "sketch": "f1", "axis": { "origin": [0, 0, 0], "dir": [0, 1, 0] }, "axisEdge": { "kind": "edge", "by": "tangentChain", "seed": { "mid": [0, 0, 0], "dir": [0, 1, 0] } }, "angle": 360, "pitch": 1.5, "operation": "join", "targets": ["body1"], "regions": [[2, 2, 0]] },
         { "id": "f8b", "type": "revolve", "sketch": "f1", "axis": "X", "angle": 90 },
         { "id": "f9", "type": "loft", "profiles": [{ "sketch": "f1", "region": [0, 0, 0] }], "sketches": ["f1"], "operation": "new", "targets": [] },
-        { "id": "f10", "type": "sweep", "profile": "f1", "path": "f1", "operation": "cut", "targets": ["body1"] },
+        { "id": "f10", "type": "sweep", "profile": "f1", "path": "f1", "twist": "d", "endScale": 0.5, "operation": "cut", "targets": ["body1"] },
         { "id": "f51", "type": "pipe", "path": "f1", "diameter": "d", "thickness": 1.5, "bendRadius": 18, "operation": "cut", "targets": ["body1"] },
         { "id": "f52", "type": "pipe", "edges": [{ "kind": "edge", "by": "nearest", "point": [1, 0, 0], "body": "body1" }], "diameter": 8, "operation": "new" },
         { "id": "f11", "type": "datumPlane", "plane": { "origin": [0, 0, 5], "normal": [0, 0, 1], "xdir": [1, 0, 0] }, "offset": 2, "name": "Top", "face": { "kind": "face", "by": "match", "fp": { "centroid": [0, 0, 5], "normal": [0, 0, 1] } }, "at": [0, 0, 5] },

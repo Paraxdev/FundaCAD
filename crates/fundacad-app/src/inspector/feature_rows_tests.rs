@@ -269,6 +269,21 @@ fn a_pipe_shows_its_wall_only_while_hollow() {
 }
 
 #[test]
+fn a_sweep_writes_its_twist_and_end_scale_only_away_from_plain() {
+    let mut d = doc(json!([{ "id": "w", "type": "sweep", "profile": "a", "path": "b", "operation": "new" }]));
+    let field = |key: &str| Target::Field { feature: "w".into(), key: key.into() };
+    let shown = |d: &Map<String, Value>, key| number(&rows(d, "w", &[]), key).unwrap().value;
+    assert_eq!((shown(&d, "twist"), shown(&d, "endScale")), (Some(0.), Some(1.)));
+    set_number(&mut d, &field("twist"), -90.).unwrap();
+    set_number(&mut d, &field("endScale"), 0.5).unwrap();
+    assert_eq!((shown(&d, "twist"), shown(&d, "endScale")), (Some(-90.), Some(0.5)));
+    assert!(value_problem("s", number(&rows(&d, "w", &[]), "endScale").unwrap().rule, 0.).is_some());
+    set_number(&mut d, &field("twist"), 0.).unwrap();
+    set_number(&mut d, &field("endScale"), 1.).unwrap();
+    assert_eq!((feature(&d, "w").get("twist"), feature(&d, "w").get("endScale")), (None, None));
+}
+
+#[test]
 fn choose_one_and_a_picked_point_write_nothing() {
     let d = doc(json!([{ "id": "e", "type": "extrude", "startType": "plane", "startPlane": "XZ" }]));
     assert_eq!(option_patch(&d, "e", "startPlane", &json!("")), None);

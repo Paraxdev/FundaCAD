@@ -2,7 +2,7 @@
 
 use fundacad_core::schema::{Loft, Sweep};
 
-use super::{combine, sketch};
+use super::{combine, sketch, sweep_turn};
 use crate::builder::{Ctx, FResult, Fail};
 use crate::kernel;
 
@@ -52,6 +52,9 @@ pub fn sweep(ctx: &mut Ctx, f: &Sweep) -> FResult {
     let Some(path) = sketch::require(ctx, &f.path, "sweep")?.wire.clone() else {
         return Err(Fail::msg("sweep path sketch has no curve to follow"));
     };
-    let solid = kernel::sweep(&profile, &path)?;
+    let solid = match sweep_turn::turn_of(ctx, f)? {
+        Some(turn) => sweep_turn::sweep(&profile, &entry.plane, &path, turn)?,
+        None => kernel::sweep(&profile, &path)?,
+    };
     combine(ctx, &f.id, solid, Some(&f.operation), f.targets.as_deref(), None, None)
 }

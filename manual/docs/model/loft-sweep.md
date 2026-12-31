@@ -20,6 +20,13 @@ Clicking a profile again drops it. A ring keeps its hole, so two rings loft into
 
 If a sketch contains several closed areas, click inside the one you want. Picking the whole sketch in Items uses the entire sketch. If a later edit removes the selected area, pick the profile again.
 
+The step's settings can shape the sweep along its way:
+
+1. **Twist** turns the profile about the path, in degrees over the whole path. A negative value turns the other way.
+2. **End scale** sizes the profile at the end of the path. 0.5 ends at half the size, 1 keeps it.
+
+Both need an open path without sharp corners, and a profile that stands at one end of it. The step names the place where a bend is too tight for the profile.
+
 The step's Operation row joins a loft or sweep to a body, or cuts it away.
 
 ## Pipe

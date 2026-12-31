@@ -412,6 +412,8 @@
   "field.outerDiameter": "Outer diameter",
   "field.bendRadius": "Bend radius",
   "field.hollow": "Hollow",
+  "field.twist": "Twist",
+  "field.endScale": "End scale",
   "field.direction": "Direction",
   "field.distance": "Distance",
   "field.distance2": "Distance 2",

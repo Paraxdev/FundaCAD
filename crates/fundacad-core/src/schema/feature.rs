@@ -337,6 +337,10 @@ feature_struct!(Sweep {
     /// World point inside the chosen area. Without it, sweep the whole sketch.
     #[serde(default, skip_serializing_if = "Option::is_none")] region: Option<Vec3>,
     path: String,
+    /// Degrees the profile turns about the path up to its end, right handed about the way it runs. Absent means 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")] twist: Option<Num>,
+    /// The profile's size at the end of the path, as a factor. Absent means 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")] end_scale: Option<Num>,
     operation: Operation,
     #[serde(default, skip_serializing_if = "Option::is_none")] targets: Option<Vec<String>>,
 });

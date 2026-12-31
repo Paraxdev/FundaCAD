@@ -36,6 +36,16 @@ impl Leg {
         let d = DVec3::from_array(d);
         Some((DVec3::from_array(p), if self.reversed { -d } else { d }))
     }
+
+    pub fn is_line(&self) -> bool {
+        sa::edge_probe(&self.edge).is_some_and(|p| p.curve == sa::CurveType::Line)
+    }
+
+    /// How far the leg turns from end to end, read at `n` steps.
+    pub fn turned(&self, n: usize) -> f64 {
+        let along: Vec<DVec3> = (0..=n).filter_map(|k| Some(self.at(k as f64 / n as f64)?.1)).collect();
+        along.windows(2).map(|w| w[0].angle_between(w[1])).sum()
+    }
 }
 
 pub(super) struct Path {
@@ -144,8 +154,7 @@ impl Path {
             if self.closed { (from / self.length).floor() as i64..=(to / self.length).floor() as i64 } else { 0..=0 };
         for round in rounds {
             for leg in &self.legs {
-                let line = sa::edge_probe(&leg.edge).is_some_and(|p| p.curve == sa::CurveType::Line);
-                let n = if line { per_line } else { FRAMES_PER_EDGE };
+                let n = if leg.is_line() { per_line } else { FRAMES_PER_EDGE };
                 let base = round as f64 * self.length + leg.from;
                 out.extend((0..n).map(|k| base + leg.length * k as f64 / n as f64).filter(|s| *s > from && *s < to));
             }

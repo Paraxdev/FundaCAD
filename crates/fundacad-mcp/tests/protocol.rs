@@ -373,6 +373,34 @@ fn a_pipe_runs_along_a_path_sketch() {
     assert!(rs[6].text.contains("nope"), "{}", rs[6].text);
 }
 
+#[test]
+fn a_sweep_twists_and_grows_along_its_path() {
+    let rs = drive(&[
+        (
+            "feature_add",
+            json!({"feature": {"id": "sk1", "type": "sketch", "plane": "XY", "entities": [
+            {"type": "circle", "id": "c", "x": 0, "y": 0, "radius": 6}]}}),
+        ),
+        (
+            "feature_add",
+            json!({"feature": {"id": "sk2", "type": "sketch", "plane": "XZ", "entities": [
+            {"type": "line", "id": "l", "x1": 0, "y1": 0, "x2": 0, "y2": 30}]}}),
+        ),
+        ("param_set", json!({"name": "k", "expr": 0.5})),
+        (
+            "feature_add",
+            json!({"feature": {"id": "sw1", "type": "sweep", "profile": "sk1", "path": "sk2",
+                                           "endScale": "k", "operation": "new"}}),
+        ),
+        ("build", json!({})),
+        ("feature_update", json!({"id": "sw1", "patch": {"twist": 40000}})),
+        ("build", json!({})),
+    ]);
+    // A cone from 6 to 3 mm, 30 high: 630 pi.
+    assert!(rs[4].text.contains("vol 1979.2 mm3"), "{}", rs[4].text);
+    assert!(rs[6].text.contains("twist must be at most 36000 degrees"), "{}", rs[6].text);
+}
+
 /// The build writes the tracked face's extent in, and the hole then rides the
 /// top of the box up when its height parameter grows.
 #[test]

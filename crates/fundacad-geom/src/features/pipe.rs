@@ -42,10 +42,6 @@ impl Corner {
     }
 }
 
-fn is_line(edge: &Shape) -> bool {
-    sa::edge_probe(edge).is_some_and(|p| p.curve == sa::CurveType::Line)
-}
-
 fn lost() -> Fail {
     Fail::msg("Pipe: the path has a point without a direction, redraw its curves.")
 }
@@ -90,7 +86,7 @@ fn travelled(path: &Path) -> Vec<Shape> {
 
 /// The path with every corner rounded.
 fn bent(path: Path, corners: &[Corner], radius: f64) -> FResult<Path> {
-    let straight = |c: &Corner| is_line(&path.legs[before(&path, c)].edge) && is_line(&path.legs[c.next].edge);
+    let straight = |c: &Corner| path.legs[before(&path, c)].is_line() && path.legs[c.next].is_line();
     for (i, leg) in path.legs.iter().enumerate() {
         let ends = corners.iter().filter(|c| (c.next == i || before(&path, c) == i) && straight(c));
         let need: f64 = ends.map(Corner::setback).sum();
@@ -170,7 +166,7 @@ fn fits(path: &Path, corners: &[Corner], radius: f64) -> FResult {
         }
         // A miter on either end takes its side of the pipe's skin, the two may not meet.
         let miters: DVec3 = held(path, corners, i).into_iter().sum();
-        if is_line(&leg.edge) && miters.length() * radius > leg.length * (1.0 + 1e-9) {
+        if leg.is_line() && miters.length() * radius > leg.length * (1.0 + 1e-9) {
             return Err(Fail::msg(format!(
                 "Pipe: the line of {} at {} is too short for the corners on its ends at this diameter.",
                 mm(leg.length),
@@ -211,7 +207,7 @@ impl Line {
             closed: path.closed,
         };
         for (i, leg) in path.legs.iter().enumerate() {
-            let floor = if is_line(&leg.edge) { 1.0 } else { 64.0 };
+            let floor = if leg.is_line() { 1.0 } else { 64.0 };
             let n = (leg.length / radius * STEPS).ceil().clamp(floor, 20_000.0) as usize;
             for k in 0..=n {
                 let (p, t) = leg.at(k as f64 / n as f64).ok_or_else(lost)?;
@@ -333,7 +329,7 @@ fn tube(path: &Path, spine: &Shape, radius: f64) -> FResult<Shape> {
     // The middle line carries the slice's middle, so a pipe that nowhere folds is as big as a straight one.
     let want = PI * radius * radius * path.length;
     let solids = kernel::subshapes(&made, Kind::Solid);
-    let slack = if path.legs.iter().all(|l| is_line(&l.edge)) { 1e-4 } else { 2e-2 };
+    let slack = if path.legs.iter().all(|l| l.is_line()) { 1e-4 } else { 2e-2 };
     match solids.as_slice() {
         [one] if (kernel::volume_precise(one) - want).abs() < want * slack => Ok(one.clone()),
         _ => Err(failed()),
