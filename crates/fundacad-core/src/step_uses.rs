@@ -120,13 +120,16 @@ pub fn dependents(doc: &Doc, gone: &[String]) -> Vec<String> {
 
 /// `dependents` and what builds on those in turn: every step that loses something it needs.
 pub fn affected(doc: &Doc, gone: &[String]) -> Vec<String> {
-    let mut lost = gone.to_vec();
-    loop {
-        let more = dependents(doc, &lost);
-        if more.is_empty() {
-            break;
+    let used = uses(doc);
+    let mut lost: HashSet<&str> = gone.iter().map(String::as_str).collect();
+    let mut before = 0;
+    while lost.len() > before {
+        before = lost.len();
+        for (id, u) in steps(doc).map(id).zip(&used) {
+            if u.iter().any(|g| lost.contains(g.as_str())) {
+                lost.insert(id);
+            }
         }
-        lost.extend(more);
     }
-    steps(doc).map(id).filter(|id| lost[gone.len()..].iter().any(|l| l == id)).map(str::to_owned).collect()
+    steps(doc).map(id).filter(|id| lost.contains(id) && !gone.iter().any(|g| g == id)).map(str::to_owned).collect()
 }

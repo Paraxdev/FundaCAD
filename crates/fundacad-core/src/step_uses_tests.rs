@@ -92,4 +92,20 @@ fn a_loss_goes_down_the_whole_chain_and_no_further() {
     assert_eq!(affected(&d, &ids(&["a", "b", "d"])), ids(&["e"]), "what goes too is not named");
     assert_eq!(affected(&d, &ids(&["f", "e"])), Vec::<String>::new());
     assert_eq!(affected(&d, &[]), Vec::<String>::new());
+
+    let backward = json!([{"id": "z", "type": "patternLinear", "features": ["y"]},
+        {"id": "y", "type": "patternLinear", "features": ["x"]}, {"id": "x", "type": "box"}]);
+    assert_eq!(affected(&doc(backward, json!({})), &ids(&["x"])), ids(&["z", "y"]), "whatever the order");
+}
+
+#[test]
+fn a_long_chain_is_read_once() {
+    let step = |i: usize| match i {
+        0 => json!({"id": "f0", "type": "box"}),
+        i => json!({"id": format!("f{i}"), "type": "patternLinear", "features": [format!("f{}", i - 1)]}),
+    };
+    let d = doc((0..3000).map(step).collect(), json!({}));
+    let began = std::time::Instant::now();
+    assert_eq!(affected(&d, &ids(&["f0"])).len(), 2999);
+    assert!(began.elapsed().as_secs() < 5, "{:?}", began.elapsed());
 }
