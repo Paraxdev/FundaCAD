@@ -331,6 +331,22 @@ impl Run {
         std::mem::replace(&mut self.before, edit.before)
     }
 
+    /// Takes the last edit made beside this run out of `doc` again, `was` what `take_beside` handed out for it.
+    /// Features stay, as the running step is among them.
+    pub fn drop_beside(&mut self, doc: &mut Doc, was: Doc) {
+        let edited = std::mem::replace(&mut self.before, was);
+        let keys: std::collections::BTreeSet<&String> = edited.keys().chain(self.before.keys()).collect();
+        for k in keys {
+            if matches!(k.as_str(), "features" | "rollback" | "bodyIds") || edited.get(k) == self.before.get(k) {
+                continue;
+            }
+            match self.before.get(k) {
+                Some(v) => doc.insert(k.clone(), v.clone()),
+                None => doc.remove(k),
+            };
+        }
+    }
+
     /// OK checks the needed targets are there and gives back the step to record, Cancel restores the document.
     pub fn finish(&mut self, doc: &mut Doc, ok: bool) -> Result<Option<(Doc, String)>, String> {
         if ok {

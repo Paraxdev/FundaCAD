@@ -1012,8 +1012,16 @@ impl Viewport {
         };
         let Some(before) = self.undo.take_open(&key) else { return false };
         let Some(session) = self.session.as_mut() else { return false };
+        let back = match self.tool.as_mut() {
+            Some(t) => {
+                let mut now = session.doc.clone();
+                t.drop_beside(&mut now, before);
+                now
+            }
+            None => before,
+        };
         if let Err(why) = session.edit(move |d| {
-            d.clone_from(&before);
+            d.clone_from(&back);
             Ok(())
         }) {
             log::info!("the canceled drag did not go back: {why}");

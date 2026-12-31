@@ -285,6 +285,32 @@ fn what_is_changed_beside_a_running_tool_outlives_its_cancel_as_a_step_of_its_ow
 }
 
 #[gpui::test]
+fn a_panel_drag_given_up_beside_a_running_tool_leaves_the_tool_its_step(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    let state = |v: &Viewport| {
+        let d = v.doc().unwrap();
+        (d.contains_key("customMaterials"), crate::tools::features(d).len())
+    };
+    begin_box(&v, cx);
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            for rough in [0.2, 0.7] {
+                let drag = move |d: &mut crate::tools::Doc| {
+                    d.insert("customMaterials".into(), json!([{"id": "m1", "roughness": rough}]));
+                    Ok(())
+                };
+                v.edit_step(Some("material:m1:roughness".into()), None, drag, cx).unwrap();
+            }
+            assert_eq!(state(v), (true, 1));
+            assert!(v.revert_step("material:", cx));
+            assert_eq!(state(v), (false, 1), "only the drag goes back");
+            v.finish(false, cx);
+            assert_eq!(state(v), (false, 0), "Cancel does not bring the drag back");
+        })
+    });
+}
+
+#[gpui::test]
 fn a_sketch_is_refused_while_a_tool_runs_and_ends_an_ambient_move(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     cx.update(|_, cx| v.update(cx, |v, _| (v.win.camera.yaw, v.win.camera.pitch) = (0.6, 0.5)));
