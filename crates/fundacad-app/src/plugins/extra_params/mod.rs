@@ -321,7 +321,7 @@ impl Tune {
         }
         if let Some(doc) = self.viewport.read(cx).doc() {
             if let Err(e) = fundacad_core::params::edit::check_expr(doc, None, &expr) {
-                self.refused = Some(format!("{expr}: {e}"));
+                self.refused = Some(format!("{expr}: {}", i18n::sentences::parameter_problem(e)));
                 cx.notify();
                 return;
             }

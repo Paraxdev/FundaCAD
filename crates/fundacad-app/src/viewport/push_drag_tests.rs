@@ -463,11 +463,11 @@ fn a_face_the_engine_refuses_stays_put_and_says_why(app: &mut TestAppContext) {
     let to = b.hold(&end, -2.0);
     b.built();
     let line = b.act(|v, _| super::readout(v.push.as_ref().unwrap(), v.doc()));
-    assert!(line.contains("one loop"), "the readout says it while it is held, {line}");
+    assert!(line.contains("on its own it goes up to"), "the readout says it while it is held, {line}");
     b.drop_at(to);
     b.built();
     let said = b.act(|v, _| v.said.clone()).unwrap_or_default();
-    assert!(said.starts_with("The face stayed where it was: ") && said.contains("one loop"), "{said}");
+    assert!(said.starts_with("The face stayed where it was: ") && said.contains("on its own it goes up to"), "{said}");
     assert_eq!(b.doc(), before);
     assert_eq!(b.errors(), Vec::<String>::new());
     assert!(!b.act(|v, _| v.can_undo() || v.push.is_some() || v.chip.is_some()));
@@ -487,7 +487,7 @@ fn a_drag_past_what_builds_goes_back_to_the_last_size_that_did(app: &mut TestApp
     b.built();
     let said = b.act(|v, _| v.said.clone()).unwrap_or_default();
     assert!(
-        said.starts_with("The face went back to where it last built: ") && said.contains("cuts the body"),
+        said.starts_with("The face went back to where it last built: ") && said.contains("the body falls apart"),
         "{said}"
     );
     assert_eq!(b.feature("pp1")["distance"].as_f64(), Some(good));

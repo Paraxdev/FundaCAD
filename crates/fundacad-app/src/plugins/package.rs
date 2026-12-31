@@ -169,24 +169,26 @@ pub fn host_api_ok(v: &str) -> bool {
 
 /// The manifest, with the package's own rules on top of the plugin's.
 pub fn check_manifest(entries: &BTreeMap<String, Vec<u8>>) -> Result<Manifest, String> {
-    let bytes = entries.get("manifest.json").ok_or("it has no manifest.json")?;
+    let bytes = entries.get("manifest.json").ok_or_else(|| t("plugins.manifest.none"))?;
     let text = std::str::from_utf8(bytes).map_err(|_| "manifest.json is not UTF-8".to_owned())?;
     let m = Manifest::parse(text)?;
-    let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(super::manifest::unreadable)?;
     match v.get("format").and_then(Value::as_u64) {
         Some(FORMAT) => {}
-        Some(n) => return Err(format!("package format {n} is newer than this FundaCAD reads")),
-        None => return Err("manifest.json has no format".into()),
+        Some(n) => return Err(tr!("plugins.manifest.newerFormat", format = n)),
+        None => return Err(tr!("plugins.manifest.missing", field = "format")),
     }
-    let api = v.get("hostApi").and_then(Value::as_str).ok_or("manifest.json has no hostApi")?;
+    let api =
+        v.get("hostApi").and_then(Value::as_str).ok_or_else(|| tr!("plugins.manifest.missing", field = "hostApi"))?;
     if !host_api_ok(api) {
-        return Err(format!("it needs host API {api}, this FundaCAD offers {}.{}", HOST_API.0, HOST_API.1));
+        let offered = format!("{}.{}", HOST_API.0, HOST_API.1);
+        return Err(tr!("plugins.manifest.hostApi", api = api, offered = offered));
     }
     for (key, path) in [("geometryWasm", m.geometry_wasm.as_deref()), ("logic", m.logic.as_deref())] {
         let Some(path) = path else { continue };
-        let wasm = entries.get(path).ok_or(format!("{key} names {path}, which is not in the package"))?;
+        let wasm = entries.get(path).ok_or_else(|| tr!("plugins.manifest.fileMissing", field = key, path = path))?;
         if !wasm.starts_with(b"\0asm") {
-            return Err(format!("{path} is not WebAssembly"));
+            return Err(tr!("plugins.manifest.notWasm", path = path));
         }
     }
     if let Some(path) = m.logic.as_deref() {

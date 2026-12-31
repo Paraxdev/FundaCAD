@@ -71,7 +71,7 @@ pub fn known() -> Rc<Known> {
 
 /// Only the bare lengths in a formula need conversion. A multiplier such as the 2 in width * 2 stays unitless.
 pub(super) fn in_mm(text: &str, bare: f64, known: &Known) -> Result<String, String> {
-    let source = parse_expr(text).map_err(|e| e.message)?;
+    let source = parse_expr(text).map_err(|e| i18n::sentences::parameter_problem(e.message))?;
     let named = known.values();
     let dim = |name: &str| known.dimension(name, Kind::Length);
     let value = |e: &Expr| eval_node(e, &named[..]).ok();

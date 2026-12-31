@@ -11,7 +11,7 @@ fn cam(yaw: f32, pitch: f32) -> Camera {
 fn the_home_view_shows_front_right_and_top() {
     let cube = layout(rotation(&Camera::default()));
     let mut seen: Vec<Side> = cube.labels.iter().map(|l| l.0).collect();
-    seen.sort_by_key(|s| s.label());
+    seen.sort_by_key(|s| s.command());
     assert_eq!(seen, vec![Side::Front, Side::Right, Side::Top]);
 }
 
@@ -71,4 +71,24 @@ fn a_face_menu_sets_the_side_from_a_face_and_resets_only_a_redefined_side() {
     let redefined = menu(true);
     assert_eq!(redefined[0], plain[0]);
     assert_eq!(redefined[1], (plain[1].0.clone(), false));
+}
+
+#[test]
+fn a_german_cube_reads_vorne_and_a_long_word_fits_its_plate() {
+    crate::i18n::speak("de");
+    assert_eq!(Side::Front.label(), "VORNE");
+    crate::i18n::speak("es");
+    let word = Side::Back.label();
+    assert_eq!(word, "POSTERIOR");
+    let mut app = crate::shell::test_app::with_real_letters();
+    let window = app.add_window(|_, _| gpui::Empty);
+    let straight = super::label_room(rotation(&cam(-std::f32::consts::FRAC_PI_2, 0.)), Side::Front);
+    let turned = super::label_room(rotation(&Camera::default()), Side::Right);
+    assert!(turned < straight && turned > straight / 2., "{turned} {straight}");
+    let sizes = [("TOP", straight), (word.as_str(), straight), ("RECHTS", turned)];
+    let [short, long, side] =
+        window.update(&mut app, |_, w, _| sizes.map(|(word, room)| super::label_size(word, 1., room, w))).unwrap();
+    assert_eq!(short, 11.);
+    assert!((5. ..9.).contains(&long), "{long}");
+    assert!((6. ..10.).contains(&side), "{side}");
 }

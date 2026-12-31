@@ -155,23 +155,43 @@ fn a_refusal_names_rows_as_the_panel_does() {
 #[test]
 fn warnings_read_in_plain_words() {
     assert_eq!(
-        plain_warning("the peak stress is where a fixed support ends, so it reads high"),
-        "The peak is where a fixed support ends. Stress there grows as the mesh gets finer, so read the color a little away from it."
+        plain_warning("the peak stress is where a fixed face ends, stress at a sharp inside corner"),
+        "The peak is where a fixed face ends. Stress there grows as the mesh gets finer, so read the color a little away from it."
     );
     assert_eq!(
-        plain_warning("3 of the 12 faces got no elements, they are narrower"),
-        "3 of the 12 faces are narrower than the mesh and hold nothing. Set a smaller Mesh size under More options."
+        plain_warning("3 of the fixed faces got no elements, they are narrower"),
+        "3 of the fixed faces are too narrow for the mesh and hold nothing. Set a smaller Mesh size under More options."
     );
     assert_eq!(
         plain_warning("spot 1 of load 1 (loads[0]) (radius 0.5 mm) is smaller than the elements"),
-        "Spot 1 of Load 1 is smaller than the mesh, so the stress right at it is rough. Make it larger, or set a smaller Mesh size."
+        "Spot 1 of Load 1 is tiny next to the mesh, so the stress right at it is rough. Set a smaller Mesh size under More options."
     );
     assert_eq!(
         plain_warning("load 2 (loads[1]) is only on fixed faces"),
         "Load 2 is only on fixed faces, so it does nothing to the part."
     );
     assert!(plain_warning("printed parts are weaker across their layers than these").starts_with("A printed part"));
+    assert_eq!(
+        plain_warning(
+            "the peak stress moved by 12% with the last refinement, so it may not have settled yet, allowing more elements reads it more closely"
+        ),
+        "The peak moved by 12% with the last pass, so it may not have settled yet."
+    );
     assert_eq!(plain_warning("something new happened"), "Something new happened.");
+}
+
+#[test]
+fn a_warning_leaves_no_english_word_in_another_language() {
+    crate::i18n::speak("de");
+    assert_eq!(
+        plain_warning("2 of the held faces got no elements, they are narrower than the element size and hold nothing"),
+        "2 der gehaltenen Flächen sind zu schmal für das Netz und halten nichts. Stellen Sie unter „Weitere Optionen“ eine kleinere Netzgröße ein."
+    );
+    assert!(plain_warning("the peak stress is where a slider face ends, stress at").contains("eine gleitende Fläche"));
+    assert!(plain_warning(
+        "spot 2 of support 1 (supports[0]) (radius 0.500 mm) is smaller than the elements (2.000 mm)"
+    )
+    .starts_with("Stelle 2 von Halterung 1 ist winzig"));
 }
 
 #[test]

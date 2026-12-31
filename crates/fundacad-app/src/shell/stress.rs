@@ -10,6 +10,7 @@ mod look_tests;
 mod model;
 mod pins;
 mod probe;
+mod refusals;
 mod results;
 mod rim;
 mod save;
@@ -41,7 +42,8 @@ use crate::ui::field::{self, Check};
 use crate::ui::{compact, icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use model::{FaceSet, Setup};
-use verdict::{format_result, panel_message, sentence, ResultView};
+use refusals::refusal;
+use verdict::{format_result, sentence, ResultView};
 
 /// _stress.scss `.stress-panel` width.
 pub(super) const PANEL_W: f32 = 340.;
@@ -437,7 +439,7 @@ impl StressPanel {
             Ok(m) => match m.get("error") {
                 Some(e) => {
                     let msg = e.get("message").and_then(Value::as_str).map_or(e.to_string(), str::to_string);
-                    self.error = Some(sentence(&panel_message(&msg)));
+                    self.error = Some(refusal(&msg));
                     self.show_step(Step::Setup, cx);
                 }
                 None => {
@@ -452,7 +454,7 @@ impl StressPanel {
             },
             Err(r) if r.cancelled => {}
             Err(r) => {
-                self.error = Some(sentence(&panel_message(&r.message)));
+                self.error = Some(refusal(&r.message));
                 self.show_step(Step::Setup, cx);
             }
         }

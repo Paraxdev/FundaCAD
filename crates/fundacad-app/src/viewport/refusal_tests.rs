@@ -2,7 +2,7 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 
 use super::{plain, MISSES, REASONS};
-use crate::i18n::t;
+use crate::i18n::{t, tr};
 use crate::shell::test_app::{open, wait};
 use crate::tools::Doc;
 use crate::viewport::Viewport;
@@ -70,6 +70,27 @@ fn the_engines_sentences_come_out_in_the_readers_words() {
     let wall = "Shell failed with a wall of 12.5mm, this is usually thicker than it can be. [RuntimeError]";
     assert_eq!(plain(wall), "A wall of 12.5 mm does not fit inside this body, make it thinner");
     assert_eq!(plain("Fillet failed on f3: the faces do not meet"), "Fillet failed on f3: the faces do not meet");
+    let blend = "Fillet failed on Body 1: at 12mm the fillet does not fit the edge through (1, 2, 3), it would run into the fillet on the neighboring edge. It fits up to 4.5mm, so try that or a smaller value.";
+    assert_eq!(plain(blend), "Radius too large for the faces around this edge, it fits up to 4.5 mm");
+    let away = "Pipe: a wall of 3 mm leaves no hole in a pipe 5 mm wide, it has to be thinner than 2.5 mm.";
+    assert_eq!(plain(away), "The wall leaves no hole, it must be thinner than 2.5 mm");
+    crate::i18n::speak("de");
+    let smooth = "can't chamfer here, 2 of the 3 selected edges are already smooth. The faces meet tangentially.";
+    assert_eq!(plain(smooth), tr!("tool.fillet.smooth", kind = "chamfer", n = 2));
+    assert_eq!(plain(away), "Die Wand lässt kein Loch, sie muss dünner als 2,5 mm sein");
+}
+
+/// A sentence that lost its place in the table would show the wrong reason, so each one finds its own line.
+#[test]
+fn every_known_sentence_is_said_by_its_own_line() {
+    for (shape, key) in REASONS {
+        let mut sentence = shape.to_owned();
+        while let Some((head, tail)) = sentence.split_once('{') {
+            sentence = format!("{head}7{}", tail.split_once('}').unwrap().1);
+        }
+        let own = crate::i18n::sentences::said(&[(shape, key)], &sentence);
+        assert_eq!(Some(plain(&sentence)), own, "{shape}");
+    }
 }
 
 #[gpui::test]

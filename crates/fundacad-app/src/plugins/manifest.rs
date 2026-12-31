@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::i18n::{t, tr};
+
 pub const KINDS: [&str; 4] = ["builtin", "process", "panel", "compute"];
 pub const GRANTS: [&str; 13] = [
     "document.read",
@@ -86,9 +88,9 @@ fn strings(v: &Value, key: &str) -> Result<Vec<String>, String> {
         None => Ok(Vec::new()),
         Some(Value::Array(a)) => a
             .iter()
-            .map(|x| x.as_str().map(str::to_owned).ok_or(format!("{key} holds a value that is not text")))
+            .map(|x| x.as_str().map(str::to_owned).ok_or_else(|| tr!("plugins.manifest.notText", field = key)))
             .collect(),
-        Some(_) => Err(format!("{key} is not a list")),
+        Some(_) => Err(tr!("plugins.manifest.notList", field = key)),
     }
 }
 
@@ -97,10 +99,14 @@ fn tokens(v: &Value, key: &str) -> Result<Vec<String>, String> {
     let list = strings(v, key)?;
     for (i, t) in list.iter().enumerate() {
         if t.is_empty() {
-            return Err(format!("{key} holds an empty text"));
+            return Err(tr!("plugins.manifest.emptyEntry", field = key));
         }
         if list[..i].contains(t) {
-            return Err(format!("{key} names {t:?} twice"));
+            return Err(match key {
+                "grants" => tr!("plugins.manifest.grantTwice", grant = t),
+                "featureTypes" => tr!("plugins.manifest.typeTwice", value = t),
+                _ => tr!("plugins.manifest.twice", field = key, value = t),
+            });
         }
     }
     Ok(list)
@@ -146,53 +152,63 @@ fn translations(v: Option<&Value>) -> BTreeMap<String, Translation> {
 fn text(v: &Value, key: &str) -> Result<String, String> {
     match v.get(key) {
         Some(Value::String(s)) if !s.trim().is_empty() => Ok(s.clone()),
-        Some(_) => Err(format!("{key} is not text")),
-        None => Err(format!("it has no {key}")),
+        Some(Value::String(_)) if key == "name" => Err(t("plugins.manifest.emptyName")),
+        Some(Value::String(_)) => Err(tr!("plugins.manifest.emptyEntry", field = key)),
+        Some(_) => Err(tr!("plugins.manifest.notText", field = key)),
+        None => Err(match key {
+            "name" => t("plugins.manifest.noName"),
+            "version" => t("plugins.manifest.noVersion"),
+            _ => tr!("plugins.manifest.missing", field = key),
+        }),
     }
+}
+
+pub fn unreadable(e: serde_json::Error) -> String {
+    tr!("plugins.manifest.notJson", line = e.line(), column = e.column())
 }
 
 impl Manifest {
     pub fn parse(json: &str) -> Result<Manifest, String> {
-        let v: Value = serde_json::from_str(json.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
+        let v: Value = serde_json::from_str(json.trim_start_matches('\u{feff}')).map_err(unreadable)?;
         if !v.is_object() {
-            return Err("it is not a JSON object".into());
+            return Err(t("plugins.manifest.notObject"));
         }
         let id = text(&v, "id")?;
         if !id_ok(&id) {
-            return Err(format!("{id:?} is not a plugin id, it reads Publisher.Name"));
+            return Err(tr!("plugins.manifest.notId", value = id));
         }
         // A package has no kind, every plugin of one runs in the sandbox.
         let kind =
             if v.get("kind").is_none() && v.get("format").is_some() { "package".to_owned() } else { text(&v, "kind")? };
         if kind != "package" && !KINDS.contains(&kind.as_str()) {
-            return Err(format!("{kind:?} is not a plugin kind"));
+            return Err(tr!("plugins.manifest.notKind", value = kind));
         }
         if !v.get("grants").is_some_and(Value::is_array) {
-            return Err("grants is not a list".into());
+            return Err(tr!("plugins.manifest.notList", field = "grants"));
         }
         let grants = tokens(&v, "grants")?;
         if let Some(g) = grants.iter().find(|g| !GRANTS.contains(&g.as_str())) {
-            return Err(format!("{g:?} is not a grant"));
+            return Err(tr!("plugins.manifest.unknownGrant", value = g));
         }
         let enabled_by_default = match v.get("enabledByDefault") {
             None => true,
             Some(Value::Bool(b)) => *b,
-            Some(_) => return Err("enabledByDefault is not true or false".into()),
+            Some(_) => return Err(tr!("plugins.manifest.notBoolean", field = "enabledByDefault")),
         };
         let former_ids = tokens(&v, "formerIds")?;
         if former_ids.contains(&id) {
-            return Err("formerIds names the plugin's own id".into());
+            return Err(t("plugins.manifest.formerIsCurrent"));
         }
         let hosts = strings(&v, "hosts")?;
         if let Some(h) = hosts.iter().find(|h| !host_ok(h)) {
-            return Err(format!("{h:?} is not a host name"));
+            return Err(tr!("plugins.manifest.notHost", value = h));
         }
         let network = grants.iter().any(|g| g == "network");
         if network && hosts.is_empty() {
-            return Err("it asks for network but names no hosts".into());
+            return Err(t("plugins.manifest.networkNoHosts"));
         }
         if !network && !hosts.is_empty() {
-            return Err("it names hosts but does not ask for network".into());
+            return Err(t("plugins.manifest.hostsNoNetwork"));
         }
         Ok(Manifest {
             name: text(&v, "name")?,

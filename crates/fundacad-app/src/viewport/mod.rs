@@ -173,7 +173,7 @@ mod reach;
 pub mod refimages;
 mod reflect;
 mod refract;
-mod refusal;
+pub(crate) mod refusal;
 mod relief;
 mod renderer;
 pub mod repick;
@@ -1286,7 +1286,7 @@ impl Viewport {
                     self.carry.landing = None;
                     self.freeform_built(revision);
                     self.blend_reply(revision, None, cx);
-                    self.len_failed(revision, &message, cx);
+                    self.len_failed(revision, &refusal::plain(&message), cx);
                     if feature_id.is_none() || feature_id != self.depth_pending(revision) {
                         log::warn!("{message}");
                         if let Some(id) = &feature_id {
@@ -1296,7 +1296,7 @@ impl Viewport {
                     } else {
                         self.depth_hush(revision, message.clone());
                     }
-                    self.push_refused(revision, message, cx);
+                    self.push_refused(revision, refusal::plain(&message), cx);
                 }
                 Event::WorkerRestarted { cause, .. } => {
                     self.stop_asked = None;

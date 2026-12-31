@@ -386,11 +386,11 @@ impl Viewport {
                 let reply = match answer {
                     Ok(m) => match m.get("error") {
                         Some(e) => Asked::Failed(
-                            e.get("message").and_then(Value::as_str).map_or(e.to_string(), str::to_string),
+                            e.get("message").and_then(Value::as_str).map_or(e.to_string(), super::refusal::plain),
                         ),
                         None => Asked::Done(m),
                     },
-                    Err(r) => Asked::Failed(r.message),
+                    Err(r) => Asked::Failed(super::refusal::plain(&r.message)),
                 };
                 v.inspect.asked = Some((card, reply));
                 cx.notify();

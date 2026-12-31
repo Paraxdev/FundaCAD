@@ -297,7 +297,7 @@ impl Viewport {
         tool.let_go = true;
         if let Some((_, message)) = tool.hushed.take().filter(|(revision, _)| *revision >= session.sent) {
             super::issues::failed(&mut self.issues, &tool.feature, &message);
-            self.message = Some(message);
+            self.message = Some(super::refusal::plain(&message));
         }
         cx.notify();
     }

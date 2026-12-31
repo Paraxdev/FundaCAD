@@ -6,6 +6,7 @@ use fundacad_client::Doc;
 use fundacad_core::params::edit;
 
 use super::rows::Rows;
+use crate::i18n::sentences::parameter_problem;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Col {
@@ -96,7 +97,7 @@ impl Notes {
                     self.preview.insert(key.clone(), v);
                 }
                 Err(why) => {
-                    self.problems.insert(key.clone(), why);
+                    self.problems.insert(key.clone(), parameter_problem(why));
                 }
             },
             _ => {}
@@ -127,6 +128,7 @@ impl Notes {
 
     /// Keeps the refusal of a change where the user sees it, or clears it once the change went through.
     pub fn settle(&mut self, change: &Change, result: Result<(), String>) {
+        let result = result.map_err(parameter_problem);
         let key = match change {
             Change::Rename { from, .. } => Key::Row(from.clone(), Col::Name),
             Change::Expr { name, .. } => Key::Row(name.clone(), Col::Expr),
