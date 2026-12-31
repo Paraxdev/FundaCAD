@@ -332,7 +332,13 @@ impl Host {
         self.prepares = prepares;
         // A resized picture is blank, as in FundaCAD 1's syncCanvas.
         let held = latest.as_ref().filter(|f| (hold || prepares) && (f.width, f.height) == (w, h));
-        let up = frame.as_ref().is_some_and(|f| f.samples > 0) || (self.shown.on && held.is_some());
+        let rested = now - self.moved_at.max(self.edited_at);
+        let ready = |f: &Frame| {
+            // Tracing through a move shows each picture as it comes, and one that is up stays.
+            let fewer = hold || self.shown.on;
+            f.samples > 0 && (fewer || state::clean(f.samples, f.denoised || f.settled, rested))
+        };
+        let up = frame.as_ref().is_some_and(|f| ready(f)) || (self.shown.on && held.is_some());
         self.shown.tracing(now, up, hold, still_ms);
         let fading = self.shown.opacity(now) < 1.0 || now - self.swapped_at < state::CROSSFADE_MS;
         let finished = frame.as_ref().is_some_and(|f| f.settled) && s == TraceState::Done;

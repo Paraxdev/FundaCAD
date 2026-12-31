@@ -96,3 +96,14 @@ fn a_trace_prepares_from_a_missing_kernel_to_its_first_sample() {
     assert!(!p.step(3, &both, 1, false), "built once");
     assert!(!p.step(4, &plain, 1, true), "a picture under way holds the new bodies back");
 }
+
+#[test]
+fn realtime_stands_until_the_traced_picture_is_clean_or_took_too_long() {
+    assert!(!clean(0, false, 1e6));
+    assert!(!clean(1, false, 400.0));
+    assert!(!clean(CLEAN_SAMPLES - 1, false, CLEAN_WAIT_MS - 1.0));
+    assert!(clean(CLEAN_SAMPLES, false, 0.0));
+    assert!(clean(1, false, CLEAN_WAIT_MS));
+    // A cap under the count, or an early denoise.
+    assert!(clean(4, true, 0.0));
+}
