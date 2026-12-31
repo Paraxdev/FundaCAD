@@ -525,3 +525,18 @@ fn a_cancelled_build_ends_the_pull_that_waited_for_it(app: &mut TestAppContext) 
     b.act(|v, cx| v.undo(cx));
     assert_eq!(b.doc(), before);
 }
+
+#[gpui::test]
+fn a_face_let_go_beside_the_view_ends_its_pull(app: &mut TestAppContext) {
+    let Some(mut b) = bench(app, bored()) else { return };
+    let before = b.doc();
+    let top = b.find(|s| s.shape == Shape::Flat && s.normal.z > 0.8);
+    b.hold(&top, 3.0);
+    let beside = b.act(|v, _| v.win.bounds.origin) - point(px(4.), px(4.));
+    b.drop_at(beside);
+    b.built();
+    assert!(b.act(|v, _| v.push.is_none() && v.picking.pressed.is_none()));
+    assert_ne!(b.doc(), before);
+    b.act(|v, cx| v.undo(cx));
+    assert_eq!(b.doc(), before);
+}

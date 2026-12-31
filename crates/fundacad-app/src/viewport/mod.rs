@@ -2033,6 +2033,20 @@ impl Viewport {
                 }
             }
         }
+        self.let_go(cx);
+        cx.notify();
+    }
+
+    /// A release beside the view ends a pull as one over it does, and clicks nothing.
+    fn release_out(&mut self, cx: &mut Context<Self>) {
+        self.next_pull_release();
+        self.picking.edge_press = None;
+        self.picking.pressed = None;
+        self.picking.double = false;
+        self.let_go(cx);
+    }
+
+    fn let_go(&mut self, cx: &mut Context<Self>) {
         self.blend_release(cx);
         if let Some(p) = self.push.as_mut().filter(|p| !p.released) {
             p.released = true;
@@ -2057,8 +2071,8 @@ impl Viewport {
             if settled {
                 self.push_settle(cx);
             }
+            cx.notify();
         }
-        cx.notify();
     }
 
     fn mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
@@ -2380,6 +2394,8 @@ impl Render for Viewport {
                     this.ref_release();
                     this.sketch_release(w, cx);
                     this.area_end(cx);
+                    this.release_out(cx);
+                    this.blend_ask(w, cx);
                 }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, w, cx| {
