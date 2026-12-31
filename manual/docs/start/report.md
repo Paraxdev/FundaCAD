@@ -23,9 +23,8 @@ Opening an issue needs a GitHub account, and nothing leaves your computer until 
 
 1. the version, your system and whether safe mode is on;
 2. your description;
-3. the last errors and warnings;
-4. the end of the app log, unless you untick it;
-5. the crash report of the last run, if there is one and it is ticked.
+3. the last errors and warnings and the end of the app log, unless you untick the log;
+4. the crash report of the last run, if there is one and it is ticked.
 
 User names and file paths are hidden. Your document is never in the report. If the problem needs it, put the `.funda` file in a `.zip` and drag it into the issue yourself.
 
