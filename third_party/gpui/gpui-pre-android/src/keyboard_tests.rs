@@ -1,4 +1,14 @@
-use super::Keyboard;
+use super::{Composing, Keyboard};
+
+#[test]
+fn another_field_starts_the_input_method_over() {
+    let mut composing = Composing::default();
+    assert!(composing.moves_to(Some("width")));
+    assert!(!composing.moves_to(Some("width")), "typing goes on in the same field");
+    assert!(composing.moves_to(Some("height")));
+    assert!(!composing.moves_to(None));
+    assert!(composing.moves_to(Some("height")), "the text it kept has been settled in between");
+}
 
 #[test]
 fn a_field_shows_it_and_leaving_hides_it() {

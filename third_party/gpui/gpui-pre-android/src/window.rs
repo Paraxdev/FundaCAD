@@ -20,8 +20,8 @@ use android_activity::{
 use anyhow::{Context as _, Result};
 use futures::channel::oneshot;
 use gpui::{
-    Bounds, Capslock, DevicePixels, DispatchEventResult, Edges, FrameRequestSource, GpuSpecs, Modifiers, Pixels,
-    PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton,
+    Bounds, Capslock, DevicePixels, DispatchEventResult, Edges, FocusId, FrameRequestSource, GpuSpecs, Modifiers,
+    Pixels, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton,
     PromptLevel, RequestFrameOptions, Scene, Size, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
     WindowInsets, WindowVisibility, point, px,
 };
@@ -31,7 +31,7 @@ use raw_window_handle as rwh;
 use crate::{
     callback_slot::CallbackSlot,
     display, java,
-    keyboard::Keyboard,
+    keyboard::{Composing, Keyboard},
     keys,
     mouse::{Mouse, PadMotion, TipMotion},
     platform::{EDGES, FONT, appearance_of},
@@ -63,6 +63,7 @@ pub(crate) struct WindowShared {
     started: Instant,
     input_handler: CallbackSlot<PlatformInputHandler>,
     keyboard: RefCell<Keyboard>,
+    composing: RefCell<Composing<FocusId>>,
     frame_wanted: Cell<bool>,
     force_next_frame: Cell<bool>,
     request_frame: CallbackSlot<Box<dyn FnMut(RequestFrameOptions)>>,
@@ -113,6 +114,7 @@ impl WindowShared {
             mouse: RefCell::default(),
             started: Instant::now(),
             keyboard: RefCell::default(),
+            composing: RefCell::default(),
             input_handler: CallbackSlot::default(),
             frame_wanted: Cell::new(true),
             force_next_frame: Cell::new(false),
@@ -384,7 +386,11 @@ impl WindowShared {
     }
 
     pub(crate) fn sync_keyboard(&self) {
-        let field = self.input_handler.with(|_| ()).is_some() && !gpui::virtual_keyboard_held();
+        let handler = self.input_handler.with(|handler| handler.focus_id()).filter(|_| !gpui::virtual_keyboard_held());
+        if self.composing.borrow_mut().moves_to(handler.flatten()) {
+            java::restart_keyboard(&self.app);
+        }
+        let field = handler.is_some();
         if let Some(shown) = self.keyboard.borrow_mut().sync(field, self.covered.get() != 0) {
             java::show_keyboard(&self.app, shown);
         }

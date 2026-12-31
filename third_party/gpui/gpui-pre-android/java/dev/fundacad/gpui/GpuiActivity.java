@@ -226,6 +226,10 @@ public class GpuiActivity extends NativeActivity {
         runOnUiThread(() -> manager().hideSoftInputFromWindow(keyboard.getWindowToken(), 0));
     }
 
+    public void restartKeyboard() {
+        runOnUiThread(() -> manager().restartInput(keyboard));
+    }
+
     private InputMethodManager manager() {
         return (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
     }

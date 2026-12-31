@@ -166,7 +166,15 @@ pub(crate) fn call_with_text(app: &AndroidApp, method: &'static jni::strings::JN
 }
 
 pub(crate) fn show_keyboard(app: &AndroidApp, shown: bool) {
-    let method = if shown { jni_str!("showKeyboard") } else { jni_str!("hideKeyboard") };
+    ask_keyboard(app, if shown { jni_str!("showKeyboard") } else { jni_str!("hideKeyboard") });
+}
+
+/// Drops what the input method is composing.
+pub(crate) fn restart_keyboard(app: &AndroidApp) {
+    ask_keyboard(app, jni_str!("restartKeyboard"));
+}
+
+fn ask_keyboard(app: &AndroidApp, method: &'static jni::strings::JNIStr) {
     with_activity(app, "asking for the keyboard", |env, activity| {
         env.call_method(activity, method, jni_sig!(() -> void), &[])?;
         Ok(())
