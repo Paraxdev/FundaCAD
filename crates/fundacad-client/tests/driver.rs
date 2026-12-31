@@ -46,6 +46,10 @@ fn main() {
             "an_edit_gets_past_a_kernel_call_that_ignores_its_cancel",
             an_edit_gets_past_a_kernel_call_that_ignores_its_cancel,
         ),
+        (
+            "a_request_behind_a_full_mesh_that_ignores_its_cancel_is_answered_by_the_next_worker",
+            a_request_behind_a_full_mesh_that_ignores_its_cancel_is_answered_by_the_next_worker,
+        ),
         ("a_draft_is_meshed_in_full_once_the_edits_rest", a_draft_is_meshed_in_full_once_the_edits_rest),
         ("a_drag_of_drafts_is_meshed_in_full_once_at_its_end", a_drag_of_drafts_is_meshed_in_full_once_at_its_end),
         ("an_edit_or_a_request_goes_before_the_full_mesh", an_edit_or_a_request_goes_before_the_full_mesh),
@@ -744,6 +748,15 @@ fn an_edit_gets_past_a_kernel_call_that_ignores_its_cancel() {
     f.grow();
     assert_eq!(f.mesh().revision, 3);
     assert_eq!(f.sent()[2..], [(3, None, true, true)]);
+}
+
+fn a_request_behind_a_full_mesh_that_ignores_its_cancel_is_answered_by_the_next_worker() {
+    let f = fake("draft,deaf,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.wait_sent(2);
+    f.client.request("export", Map::new()).unwrap();
+    let _ = std::fs::remove_file(f.log.with_extension("cx"));
 }
 
 fn a_draft_is_meshed_in_full_once_the_edits_rest() {

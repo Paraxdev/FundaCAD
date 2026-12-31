@@ -145,6 +145,13 @@ enum Cmd {
     Shutdown,
 }
 
+/// A one-shot request as it was sent, for a new worker when it only waited behind the job that cost the last one.
+struct Waiting {
+    n: u64,
+    text: String,
+    reply: Sender<Answer>,
+}
+
 struct FitAsk {
     revision: u64,
     doc: Doc,
@@ -429,7 +436,7 @@ struct Driver {
     crashed_on: Option<u64>,
     cache: BodyCache,
     next_id: u64,
-    requests: HashMap<String, Sender<Answer>>,
+    requests: HashMap<String, Waiting>,
     /// The jobs asked to stop that did not answer yet, each with when the worker is given up over it.
     cancelled: HashMap<String, Instant>,
     /// How long a rebuild has taken lately, from send to the last frame.
@@ -638,9 +645,9 @@ impl Driver {
         fields.insert("op".into(), json!(op));
         fields.insert("id".into(), json!(id));
         let text = serde_json::to_string(&fields).expect("a JSON map serializes");
-        match worker.send(text) {
+        match worker.send(text.clone()) {
             Ok(()) => {
-                self.requests.insert(id, reply);
+                self.requests.insert(id, Waiting { n: self.next_id, text, reply });
             }
             Err(e) => {
                 let _ = reply.send(Err(refused(format!("the engine did not take the request: {e}"))));
@@ -649,6 +656,11 @@ impl Driver {
     }
 
     fn cancel_requests(&mut self) {
+        if self.worker.is_none() {
+            for (_, r) in self.requests.drain() {
+                let _ = r.reply.send(Err(Refused { message: "cancelled".into(), cancelled: true }));
+            }
+        }
         let targets: Vec<String> = self.requests.keys().cloned().collect();
         for target in targets {
             self.send_cancel(target, STOP_GRACE);
@@ -697,7 +709,7 @@ impl Driver {
             Ok(v) => v,
             Err(e) => {
                 if let Some(r) = self.requests.remove(id) {
-                    let _ = r.send(Err(refused(format!("unreadable reply: {e}"))));
+                    let _ = r.reply.send(Err(refused(format!("unreadable reply: {e}"))));
                 }
                 return;
             }
@@ -723,7 +735,7 @@ impl Driver {
                 cancelled: v.get("cancelled").and_then(Value::as_bool) == Some(true),
             })
         };
-        let _ = r.send(answer);
+        let _ = r.reply.send(answer);
     }
 
     /// Sends the next rebuild when the worker is free and the document moved.
@@ -1138,9 +1150,14 @@ impl Driver {
         if self.fitting.take().is_some() || cancelled.keys().any(|id| id.starts_with("ft")) {
             self.fit = None;
         }
-        for (id, r) in self.requests.drain() {
+        for (id, r) in std::mem::take(&mut self.requests) {
+            let stopped = cancelled.contains_key(&id);
+            if cause.is_some() && !stopped {
+                self.requests.insert(id, r);
+                continue;
+            }
             let message = "the geometry kernel stopped while working on this".to_owned();
-            let _ = r.send(Err(Refused { message, cancelled: cancelled.contains_key(&id) }));
+            let _ = r.reply.send(Err(Refused { message, cancelled: stopped }));
         }
         if let Some(f) = self.flight.take().filter(|f| !f.refine || f.stopped.is_some()) {
             if self.crashed_on == Some(f.revision) && f.stopped.is_none() {
@@ -1166,11 +1183,19 @@ impl Driver {
     fn start_worker(&mut self) {
         self.generation += 1;
         match Worker::spawn(&self.cmd, self.generation, self.tx.clone()) {
-            Ok(w) => {
+            Ok(mut w) => {
+                let mut waiting: Vec<&Waiting> = self.requests.values().collect();
+                waiting.sort_by_key(|r| r.n);
+                for r in waiting {
+                    let _ = w.send(r.text.clone());
+                }
                 self.worker = Some(w);
                 self.worker_started = Instant::now();
             }
             Err(e) => {
+                for (_, r) in self.requests.drain() {
+                    let _ = r.reply.send(Err(refused("the engine did not start again")));
+                }
                 self.emit(Event::WorkerStartFailed(e.to_string()));
                 self.restart_at = Some(Instant::now() + self.restart_delay);
                 self.restart_delay = (self.restart_delay * 2).min(RESTART_CEILING);
