@@ -180,7 +180,11 @@ impl Pointers {
             note_pointer(PointerKind::Touch);
             match act {
                 Act::Down(id, at) => fingers.down(id, at, now, send),
-                Act::Moved(moves) => fingers.moved(&moves, now, send),
+                Act::Moved(moves) => {
+                    fingers.moved(&moves, now, send);
+                    // A screen that reports faster than the timer runs would put its tick off until the finger lifts.
+                    fingers.tick(now, send);
+                }
                 Act::Up(id, at) => fingers.up(id, at, now, send),
                 Act::Cancel => fingers.cancel(now, send),
                 Act::Tick => fingers.tick(now, send),

@@ -302,6 +302,18 @@ fn a_resting_finger_is_the_right_button_and_a_late_message_is_no_rest() {
 }
 
 #[test]
+fn a_resting_finger_that_keeps_reporting_opens_the_menu_before_it_lifts() {
+    let mut glass = Glass::new((0, 0), 1.);
+    let log = seen(false, |send| {
+        glass.down(10, (50., 50.), send);
+        for k in 0..40 {
+            glass.moved(&[(10, (50. + (k % 2) as f32, 50.))], send);
+        }
+    });
+    assert_eq!(log, ["right down 50,50 x1", "right up 50,50"]);
+}
+
+#[test]
 fn messages_within_an_event_wait_for_it() {
     let mut glass = Glass::new((0, 0), 1.);
     glass.down(10, (50., 50.), &mut |_| false);
