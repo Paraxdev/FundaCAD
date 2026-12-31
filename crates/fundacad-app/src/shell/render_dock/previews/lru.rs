@@ -62,6 +62,11 @@ impl<K: Eq + Hash + Clone, V> Lru<K, V> {
         self.map.remove(&old).map(|v| (old, v))
     }
 
+    pub fn remove(&mut self, key: &K) -> Option<V> {
+        self.order.retain(|k| k != key);
+        self.map.remove(key)
+    }
+
     #[cfg(test)]
     fn order(&self) -> Vec<&K> {
         self.order.iter().collect()

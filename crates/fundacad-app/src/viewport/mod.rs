@@ -228,6 +228,7 @@ mod sketch_start;
 mod sketch_text;
 pub use sketch_text::Fonts;
 mod sketching;
+pub(crate) mod stage;
 #[cfg(test)]
 #[path = "status_tests.rs"]
 mod status_tests;

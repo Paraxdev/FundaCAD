@@ -175,6 +175,33 @@ pub fn environment() -> Environment {
     rooms::environment(Room::Studio)
 }
 
+/// What a material is shown on: the mesh [`mesh`] gives for `key`, its turn in radians and how high its middle stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Subject {
+    pub key: &'static str,
+    pub turn: f32,
+    pub height: f32,
+}
+
+pub fn subject(m: &PageMaterial) -> Subject {
+    if fundacad_tracer::wear::reach(&m.graph) == [0.0; 2] {
+        Subject { key: BALL_KEY, turn: 0.0, height: CENTRE[2] }
+    } else {
+        Subject { key: BOX_KEY, turn: BOX_TURN, height: BOX_HALF[2] }
+    }
+}
+
+pub fn mesh(key: &str) -> Mesh {
+    match key {
+        BALL_KEY => ball(),
+        BOX_KEY => soft_box(BOX_HALF, BOX_ROUND),
+        _ => sweep(),
+    }
+}
+
+/// The id the material's body goes by, whatever its shape, which its graph's random numbers come from.
+pub const SUBJECT_ID: &str = BALL_KEY;
+
 fn at(t: [f32; 3]) -> [f32; 16] {
     [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, t[0], t[1], t[2], 1.0]
 }
@@ -190,16 +217,12 @@ pub fn floor_material() -> PageMaterial {
 }
 
 pub fn bodies(m: PageMaterial) -> Vec<BodyDesc> {
-    let (key, matrix) = if fundacad_tracer::wear::reach(&m.graph) == [0.0; 2] {
-        (BALL_KEY, at(CENTRE))
-    } else {
-        let (s, c) = BOX_TURN.sin_cos();
-        let mut turned = at([CENTRE[0], CENTRE[1], BOX_HALF[2]]);
-        (turned[0], turned[1], turned[4], turned[5]) = (c, s, -s, c);
-        (BOX_KEY, turned)
-    };
+    let shown = subject(&m);
+    let (s, c) = shown.turn.sin_cos();
+    let mut matrix = at([CENTRE[0], CENTRE[1], shown.height]);
+    (matrix[0], matrix[1], matrix[4], matrix[5]) = (c, s, -s, c);
     vec![
-        BodyDesc { id: BALL_KEY.into(), key: key.into(), matrix, materials: vec![m], ..Default::default() },
+        BodyDesc { id: SUBJECT_ID.into(), key: shown.key.into(), matrix, materials: vec![m], ..Default::default() },
         BodyDesc {
             id: SWEEP_KEY.into(),
             key: SWEEP_KEY.into(),
@@ -218,12 +241,7 @@ pub fn stage(t: &mut Tracer, m: PageMaterial, (w, h): (u32, u32)) {
     t.resize(w, h);
     t.set_pictures(&crate::viewport::pictures::atlas(std::iter::once(m.graph.as_slice())));
     for key in t.set_bodies(bodies(m)) {
-        let mesh = match key.as_str() {
-            BALL_KEY => ball(),
-            BOX_KEY => soft_box(BOX_HALF, BOX_ROUND),
-            _ => sweep(),
-        };
-        t.add_mesh(&key, mesh);
+        t.add_mesh(&key, mesh(&key));
     }
     t.apply();
 }
