@@ -1571,19 +1571,21 @@ impl Editor {
         self.entities.retain(|e| !e.get("id").and_then(Value::as_str).is_some_and(|id| ids.iter().any(|i| i == id)));
         for id in &ids {
             self.drop_constraints_on(id);
-            self.pattern_source_became(id, &[]);
         }
+        self.pattern_sources_became(&ids, &[]);
         self.resolve(false);
         Some(label)
     }
 
-    /// The patterns copying the shape `id` copy `pieces` in its place, and one left with nothing to copy goes too.
-    fn pattern_source_became(&mut self, id: &str, pieces: &[String]) {
+    /// The patterns copying the shapes `ids` copy `pieces` in their place, and one left with nothing to copy goes too.
+    fn pattern_sources_became(&mut self, ids: &[String], pieces: &[String]) {
         let before = self.patterns.len();
         self.patterns.retain_mut(|p| {
             let Some(sources) = p.get_mut("sources").and_then(Value::as_array_mut) else { return true };
-            let Some(at) = sources.iter().position(|s| s == id) else { return true };
-            sources.splice(at..=at, pieces.iter().map(|p| json!(p)));
+            let ours = |s: &Value| ids.iter().any(|id| s == id);
+            let Some(at) = sources.iter().position(ours) else { return true };
+            sources.retain(|s| !ours(s));
+            sources.splice(at..at, pieces.iter().map(|p| json!(p)));
             !sources.is_empty()
         });
         let gone = before - self.patterns.len();

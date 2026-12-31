@@ -265,7 +265,7 @@ impl Editor {
         let added: Vec<Value> = self.entities.drain(n..).collect();
         let ids: Vec<String> = added.iter().filter_map(|e| Some(e.get("id")?.as_str()?.to_string())).collect();
         self.entities.splice(at..at, added);
-        self.pattern_source_became(id, &ids);
+        self.pattern_sources_became(&[id.to_string()], &ids);
     }
 
     /// The geometry of `id` set to `shape`'s, its id, construction and other keys kept.

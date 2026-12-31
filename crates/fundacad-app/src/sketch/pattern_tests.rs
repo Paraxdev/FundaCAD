@@ -466,6 +466,12 @@ fn a_pattern_goes_with_its_last_source_and_a_new_shape_inherits_nothing() {
     e.selected = vec!["r".into()];
     assert!(e.delete_shapes().is_some());
     assert!(e.patterns.is_empty());
+
+    let mut e = editor();
+    e.patterns = vec![row("pattern1", &["c"]), row("pattern2", &["r"])];
+    e.selected = vec!["c".into(), "r".into()];
+    assert!(e.delete_shapes().is_some());
+    assert_eq!(e.notice, Some(tr!("sketch.mode.patternsRemoved", n = 2)));
 }
 
 #[test]
