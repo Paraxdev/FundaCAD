@@ -49,7 +49,7 @@ Posts to screw a lid or a circuit board onto, each with the hole its fastener ne
 1. Pick Screw Boss under Print.
 2. Click the flat floor inside the box. Under a closed lid, press G over it and choose it from the list.
 3. Click the lid too if the posts reach up to it. They end at its underside, and the lid gets a hole over each one.
-4. Choose Heat-set insert or Self-tapping screw, and the Size.
+4. Under Hole for, choose Insert for a heat-set insert or Screw for a self-tapping screw, and the Size.
 5. Press Enter.
 
 There is a post in every corner, as far from both walls as Distance from the walls says. To place them yourself:
