@@ -767,21 +767,32 @@ async fn ask_target(files: &Entity<Files>, binary: bool, cx: &mut AsyncWindowCon
             (file_dialog(window), f.name(), save_dir(f.path.as_deref(), f.save_folder.as_deref()))
         })
         .ok()?;
-    let mut formats = [("files.filter.documentJson", DOC_EXT), ("files.filter.documentBinary", BINARY_DOC_EXT)];
-    if binary {
-        formats.reverse();
-    }
-    let mut dialog = dialog
-        .set_title(Label::Command("command.saveAs").text().to_string())
-        .set_file_name(format!("{name}.{}", formats[0].1));
-    for (label, ext) in formats {
-        dialog = dialog.add_filter(t(label), &[ext]);
+    let (ext, filters) = save_filters(binary, cfg!(target_os = "linux"));
+    let mut dialog =
+        dialog.set_title(Label::Command("command.saveAs").text().to_string()).set_file_name(format!("{name}.{ext}"));
+    for (label, exts) in filters {
+        dialog = dialog.add_filter(label, &exts);
     }
     if let Some(dir) = dir {
         dialog = dialog.set_directory(dir);
     }
     // A Linux dialog hands a typed name back as it is.
-    Some(with_doc_ext(dialog.save_file().await?.path().to_path_buf(), formats[0].1))
+    Some(with_doc_ext(dialog.save_file().await?.path().to_path_buf(), ext))
+}
+
+/// The extension Save As proposes, and its formats. A `typed` dialog, as Linux has, neither puts the picked format's
+/// extension on the name nor says which was picked, so there one entry names both extensions.
+fn save_filters(binary: bool, typed: bool) -> (&'static str, Vec<(String, Vec<&'static str>)>) {
+    let mut formats = [("files.filter.documentJson", DOC_EXT), ("files.filter.documentBinary", BINARY_DOC_EXT)];
+    if binary {
+        formats.reverse();
+    }
+    let exts = formats.map(|(_, ext)| ext);
+    let filters = match typed {
+        true => vec![(format!("{} (.{}, .{})", t("files.filter.document"), exts[0], exts[1]), exts.to_vec())],
+        false => formats.map(|(label, ext)| (t(label), vec![ext])).to_vec(),
+    };
+    (exts[0], filters)
 }
 
 /// What to do about a save at `path` that would leave sections out.

@@ -276,6 +276,20 @@ fn a_copy_opened_at_a_version_is_clean_and_saves_beside_the_original() {
 }
 
 #[test]
+fn a_dialog_that_does_not_say_which_format_was_picked_offers_them_as_one() {
+    crate::i18n::speak("en");
+    let (ext, filters) = super::save_filters(true, false);
+    assert_eq!(
+        (ext, filters.iter().map(|f| f.1.clone()).collect::<Vec<_>>()),
+        ("fundab", vec![vec!["fundab"], vec!["funda"]])
+    );
+    assert_eq!(
+        super::save_filters(false, true),
+        ("funda", vec![("FundaCAD Document (.funda, .fundab)".to_string(), vec!["funda", "fundab"])])
+    );
+}
+
+#[test]
 fn open_offers_cad_files_and_routes_a_step_to_an_import() {
     use fundacad_client::transfer::files::{route_dropped_name, DropAction};
     let offered = super::openable();
