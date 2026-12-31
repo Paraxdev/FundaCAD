@@ -324,6 +324,8 @@ struct State {
     path: Option<PathBuf>,
     /// The app's document `path` and `unread_sections` are of, None while they are the private copy's.
     session: Option<Value>,
+    /// What the app showed before a `doc_open` here, so an undo of that is told from an edit of the opened document.
+    replaced: Option<Doc>,
     link: Arc<EngineLink>,
     /// Set while working on the document a running app has open; None means the document here is private.
     live: Option<LiveLink>,
@@ -461,6 +463,7 @@ impl FundaCad {
                 mesh: Arc::default(),
                 built_for: None,
                 reported: None,
+                replaced: None,
                 app_build: None,
                 app_pid: None,
                 unread_sections: Vec::new(),
@@ -831,6 +834,11 @@ impl FundaCad {
             st.change_stands = false;
             st.doc = pulled.unwrap_or_else(model::new_document);
             model::fill_defaults(&mut st.doc);
+            if st.replaced.as_ref() == Some(&st.doc) {
+                st.replaced = None;
+                st.path = None;
+                st.unread_sections.clear();
+            }
             // No invalidate: `view` checks the cached mesh against the document in hand anyway,
             // and dropping it on every pull would make each live build then view rebuild twice.
             st.before()
@@ -878,6 +886,9 @@ impl FundaCad {
         }
         match pushed {
             Ok(rev) => {
+                if name == "doc_open" {
+                    self.state.lock().await.replaced = Some(before.doc);
+                }
                 Ok(Ok(CallToolResponse::Complete(append(result, &format!("\n(applied in FundaCAD, revision {rev})")))))
             }
             Err(e) => {

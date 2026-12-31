@@ -445,6 +445,30 @@ async fn a_bare_save_after_the_app_opened_another_document_leaves_the_first_file
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_bare_save_after_the_user_undid_a_doc_open_leaves_the_opened_file_alone() {
+    let engine = RealEngine::start();
+    let mut host = Host::new(engine.socket().await);
+    host.session = Some("doc-a".into());
+    host.tick().await;
+    let mine = host.doc.clone();
+    let dir = tempfile::Builder::new().prefix("live-undone-open-").tempdir().unwrap();
+    let theirs = dir.path().join("theirs.funda");
+    let bytes = serde_json::to_vec(&a_document(3, "theirs")).unwrap();
+    std::fs::write(&theirs, &bytes).unwrap();
+
+    let mcp = Mcp::start(&engine.mcp_env("auto", true), dir.path());
+    let open = json!({"path": theirs.to_string_lossy()});
+    let (mcp, opened) = while_pumping(mcp, &mut host, "doc_open", open, 3.0).await;
+    assert!(!opened.is_error, "{}", opened.text);
+
+    host.doc = mine;
+    host.rev += 1;
+    let (_mcp, bare) = while_pumping(mcp, &mut host, "doc_save", json!({}), 3.0).await;
+    assert!(bare.is_error && bare.text.contains("No path given"), "{}", bare.text);
+    assert_eq!(std::fs::read(&theirs).unwrap(), bytes);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_edit_follows_the_app_to_the_engine_it_started_after_a_stall_but_not_to_another_document() {
     let dir = tempfile::Builder::new().prefix("live-restart-").tempdir().unwrap();
     let start = |session: &'static str| async {
