@@ -63,12 +63,9 @@ pub fn with_ext(path: &str, format: ExportFormat) -> String {
     }
 }
 
-/// Adds features at the end of the history.
+/// Adds features at the rollback marker, the end of the history without one.
 pub fn append_features(doc: &mut Doc, features: &[Value]) -> Result<(), String> {
-    let list = doc.entry("features").or_insert_with(|| Value::Array(Vec::new()));
-    let list = list.as_array_mut().ok_or("the document's features are not a list")?;
-    list.extend(features.iter().cloned());
-    Ok(())
+    features.iter().try_for_each(|f| crate::tools::insert(doc, f.clone()))
 }
 
 /// The file a linked import reads from.

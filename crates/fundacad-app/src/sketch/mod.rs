@@ -462,7 +462,7 @@ fn ids(vals: &[Value]) -> Vec<&str> {
     vals.iter().filter_map(|v| v.get("id").and_then(Value::as_str)).collect()
 }
 
-/// A new sketch feature on `plane` (a named plane or a plane def), appended to the document. Its id. A `face`
+/// A new sketch feature on `plane` (a named plane or a plane def), at the rollback marker. Its id. A `face`
 /// selector and `at` point in a plane def move onto the feature, so the sketch follows that face as in FC1.
 pub fn add_sketch(doc: &mut Map<String, Value>, mut plane: Value) -> Result<String, String> {
     let follow: Vec<(&str, Value)> =
@@ -474,7 +474,7 @@ pub fn add_sketch(doc: &mut Map<String, Value>, mut plane: Value) -> Result<Stri
     for (k, v) in follow {
         f[k] = v;
     }
-    fs.push(f);
+    crate::tools::insert(doc, f)?;
     Ok(id)
 }
 
@@ -1745,7 +1745,7 @@ fn add_feature(doc: &mut Map<String, Value>, ty: &str, mut f: Value) -> Result<S
     word[..1].make_ascii_uppercase();
     f["id"] = json!(id);
     f["name"] = json!(format!("{word} {n}"));
-    fs.push(f);
+    crate::tools::insert(doc, f)?;
     Ok(id)
 }
 
