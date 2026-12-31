@@ -111,3 +111,11 @@ fn a_blend_that_runs_past_a_face_is_said_with_the_size_that_fits() {
          fits."
     );
 }
+
+#[test]
+fn an_option_of_a_newer_build_is_named_in_the_apps_words() {
+    let result = json!({"diagnostics": [{"feature_id": "f1", "code": "unknownOption", "lossy": false,
+        "reason": "this FundaCAD does not know the value \"G4\" of \"continuity\" and builds with G1 instead"}]});
+    let issues = of_result(result.as_object().unwrap());
+    assert_eq!(issues[0].message, tr!("feature.note.unknownOption", value = "G4"));
+}
