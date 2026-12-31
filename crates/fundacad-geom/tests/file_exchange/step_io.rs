@@ -8,7 +8,7 @@ use fundacad_isolated_test::isolated_test as test;
 use opencascade::primitives::Shape;
 use opencascade::xcaf;
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -260,6 +260,15 @@ fn placed_box(at: f64) -> Shape {
     kernel::mirrored(&kernel::make_box(10.0, 20.0, 5.0).unwrap(), [at, 7.0, 3.0], [1.0, 2.0, 0.0]).unwrap()
 }
 
+fn paint_first_face(path: &Path) {
+    let text = std::fs::read_to_string(path).unwrap();
+    let context = text.split("SHAPE_REPRESENTATION('").nth(1).unwrap();
+    let context = context.split(");").next().unwrap().rsplit('#').next().unwrap();
+    let paint = YELLOW_FACE.replace("CONTEXT", context).replace("PAINTED", &id_of(&text, "ADVANCED_FACE"));
+    let (body, _) = text.rsplit_once("ENDSEC;").unwrap();
+    std::fs::write(path, format!("{body}{paint}ENDSEC;\nEND-ISO-10303-21;\n")).unwrap();
+}
+
 #[test]
 fn a_lone_step_part_keeps_its_painted_faces() {
     let dir = scratch("painted");
@@ -269,14 +278,30 @@ fn a_lone_step_part_keeps_its_painted_faces() {
     w.add(&placed_box(40.0), None, Some("Bracket"), None).unwrap();
     w.write(None, &path).unwrap();
     drop(w);
-    let text = std::fs::read_to_string(&path).unwrap();
-    let context = text.split("ADVANCED_BREP_SHAPE_REPRESENTATION(").nth(1).unwrap();
-    let context = context.split(");").next().unwrap().rsplit('#').next().unwrap();
-    let paint = YELLOW_FACE.replace("CONTEXT", context).replace("PAINTED", &id_of(&text, "ADVANCED_FACE"));
-    let (body, _) = text.rsplit_once("ENDSEC;").unwrap();
-    std::fs::write(&path, format!("{body}{paint}ENDSEC;\nEND-ISO-10303-21;\n")).unwrap();
+    paint_first_face(&path);
     let reply = import::import_geometry(path.to_str().unwrap(), "step", &store).unwrap();
     assert_eq!(reply["nodes"], json!([{"name": "plate", "parent": null}]), "a one body file is named by the import");
+    let colors = fundacad_core::face_colors::decode_value(Some(&reply["parts"][0]["faceColors"]), 6);
+    assert_eq!(colors.iter().flatten().collect::<Vec<_>>(), ["#ffff00"], "{colors:?}");
+}
+
+#[test]
+fn a_painted_step_part_keeps_the_surface_beside_its_solid() {
+    let dir = scratch("painted-loose");
+    let store = BlobStore::open(dir.join("blobs")).unwrap();
+    let path = dir.join("plate.step");
+    let sheet = kernel::subshapes(&placed_box(90.0), Kind::Face).swap_remove(0);
+    let mut w = xcaf::StepWriter::new().unwrap();
+    w.add(&kernel::compound([&placed_box(40.0), &sheet]), None, Some("Bracket"), None).unwrap();
+    w.write(None, &path).unwrap();
+    drop(w);
+    paint_first_face(&path);
+    let asm = xcaf::read_step_assembly(&path).unwrap();
+    assert!(!asm.is_assembly && asm.nodes.len() == 1, "the file holds one plain part");
+    let reply = import::import_geometry(path.to_str().unwrap(), "step", &store).unwrap();
+    let parts: Vec<(&Value, &Value)> =
+        reply["parts"].as_array().unwrap().iter().map(|p| (&p["node"], &p["faces"])).collect();
+    assert_eq!(parts, [(&json!(0), &json!(6)), (&json!(0), &json!(1))]);
     let colors = fundacad_core::face_colors::decode_value(Some(&reply["parts"][0]["faceColors"]), 6);
     assert_eq!(colors.iter().flatten().collect::<Vec<_>>(), ["#ffff00"], "{colors:?}");
 }

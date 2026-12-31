@@ -31,7 +31,7 @@ use fundacad_core::face_colors;
 use fundacad_engine::error_result;
 use fundacad_protocol::JobResult;
 use opencascade::primitives::Shape;
-use opencascade::xcaf::{self, StepAssembly, StepNote};
+use opencascade::xcaf::{self, StepAssembly, StepLeaf, StepNote};
 use serde_json::{json, Map, Value};
 
 use crate::kernel::{self, Kind};
@@ -333,9 +333,29 @@ pub fn read_xbf(path: &Path) -> Result<Imported, String> {
     non_empty(from_assembly(asm))
 }
 
-fn from_assembly(asm: StepAssembly) -> Imported {
+/// The reader names only the solids of a part that has some, the surfaces and wires beside them join here.
+fn add_loose_geometry(asm: &mut StepAssembly) {
+    for (node, root) in asm.roots.iter().enumerate() {
+        let (solid, loose): (Vec<Shape>, Vec<Shape>) =
+            kernel::children(root).into_iter().partition(|c| kernel::count(c, Kind::Solid) > 0);
+        if !solid.is_empty() {
+            asm.leaves.extend(loose.into_iter().map(|shape| StepLeaf {
+                node,
+                shape,
+                face_colors: None,
+                solid_color: None,
+                product: None,
+            }));
+        }
+    }
+}
+
+fn from_assembly(mut asm: StepAssembly) -> Imported {
     stage::report(stage::BUILD, -1, -1);
     if asm.is_assembly || asm.roots.len() > 1 || asm.leaves.iter().any(|l| l.face_colors.is_some()) {
+        if !asm.is_assembly {
+            add_loose_geometry(&mut asm);
+        }
         return crate::bench::phase("assembly_payload", || assembly_payload(&asm));
     }
     let color = asm.leaves.first().and_then(|l| l.solid_color).or_else(|| asm.nodes.first().and_then(|n| n.color));
