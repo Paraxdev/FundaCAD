@@ -1162,7 +1162,7 @@ note: left out of the file, because this build cannot read them and a .funda has
 
     #[tool(
         name = "feature_remove",
-        description = "Delete a feature from the timeline. The reply names the later steps that need it.",
+        description = "Delete a feature from the timeline.",
         input_schema = crate::tools::feature_remove(),
         annotations(read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
