@@ -116,10 +116,6 @@ mod face_tools_tests;
 #[cfg(test)]
 #[path = "finger_tests.rs"]
 pub(crate) mod finger_tests;
-/// Android's finger recognizer, so tests here send what a real finger sends.
-#[cfg(test)]
-#[path = "../../../../third_party/gpui/gpui-pre-android/src/touch.rs"]
-pub(crate) mod fingers;
 mod ground;
 mod highlight;
 mod hole_spots;

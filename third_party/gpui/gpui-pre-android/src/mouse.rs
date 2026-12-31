@@ -8,10 +8,8 @@ use std::time::Duration;
 
 use gpui::{
     Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point,
-    ScrollDelta, ScrollEvent, point,
+    ScrollDelta, ScrollEvent, fingers::Clicks, point,
 };
-
-use crate::touch::Clicks;
 
 /// Android's button bits, in the order they are pressed and released here.
 const BUTTONS: [(u32, MouseButton); 3] = [(1, MouseButton::Left), (2, MouseButton::Right), (4, MouseButton::Middle)];
@@ -104,7 +102,7 @@ impl Mouse {
     }
 
     pub(crate) fn left(&self, modifiers: Modifiers) -> PlatformInput {
-        crate::touch::exit(modifiers)
+        gpui::fingers::exit(modifiers)
     }
 
     pub(crate) fn held(&self) -> bool {

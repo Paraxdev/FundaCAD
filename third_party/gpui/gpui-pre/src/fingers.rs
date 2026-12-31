@@ -1,13 +1,14 @@
+// Modified by FundaCAD: new, shared by gpui-pre-android and gpui-pre-windows.
 //! Fingers as pointer input. A tap is a click, a still finger the right button, one moving finger a left drag or a
 //! scroll, two fingers the pan and pinch of a touchpad, three a scroll with Shift held.
 
 #[cfg(test)]
-#[path = "touch_tests.rs"]
+#[path = "fingers_tests.rs"]
 mod tests;
 
 use std::time::Duration;
 
-use gpui::{
+use crate::{
     point, px, LongPressEvent, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
     PinchEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, ScrollSource, TouchDragEvent, TouchEvent,
     TouchId, TouchPhase,
@@ -23,18 +24,20 @@ const GLIDE: Duration = Duration::from_secs(4);
 
 /// What GPUI made of an event.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Answer {
+pub struct Answer {
+    /// It was taken, with `prevent_default`.
     pub claimed: bool,
 }
 
 /// Counts presses that follow each other closely in time and place.
 #[derive(Default)]
-pub(crate) struct Clicks {
+pub struct Clicks {
     last: Option<(Point<Pixels>, Duration, usize)>,
 }
 
 impl Clicks {
-    pub(crate) fn next(&mut self, at: Point<Pixels>, now: Duration) -> usize {
+    /// How many presses in a row the one at `at` makes.
+    pub fn next(&mut self, at: Point<Pixels>, now: Duration) -> usize {
         let count = match self.last {
             Some((p, t, n)) if now.saturating_sub(t) <= MULTI_TAP && length(at - p) <= MULTI_TAP_SLOP => n + 1,
             _ => 1,
@@ -87,8 +90,8 @@ enum State {
     Done,
 }
 
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
-pub(crate) struct Fingers {
+/// The fingers on one window, and the events GPUI gets for them.
+pub struct Fingers {
     state: State,
     down: Vec<(u64, Point<Pixels>)>,
     clicks: Clicks,
@@ -128,7 +131,7 @@ fn release(button: MouseButton, position: Point<Pixels>, click_count: usize) -> 
 }
 
 /// The pointer goes far off the window, or the next frame would light what the finger was on again.
-pub(crate) fn exit(modifiers: Modifiers) -> PlatformInput {
+pub fn exit(modifiers: Modifiers) -> PlatformInput {
     PlatformInput::MouseExited(MouseExitEvent { position: point(px(-1e4), px(-1e4)), pressed_button: None, modifiers })
 }
 
@@ -166,9 +169,9 @@ fn pinch(phase: TouchPhase, position: Point<Pixels>, delta: f32) -> PlatformInpu
     PlatformInput::Pinch(PinchEvent { position, delta, modifiers: Modifiers::default(), phase })
 }
 
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 impl Fingers {
-    pub(crate) fn down(
+    /// A finger comes down.
+    pub fn down(
         &mut self,
         id: u64,
         at: Point<Pixels>,
@@ -213,11 +216,13 @@ impl Fingers {
         }
     }
 
-    pub(crate) fn tracks(&self, id: u64) -> bool {
+    /// Whether finger `id` is part of what runs.
+    pub fn tracks(&self, id: u64) -> bool {
         self.down.iter().any(|(i, _)| *i == id)
     }
 
-    pub(crate) fn touching(&self) -> bool {
+    /// Whether any finger is down.
+    pub fn touching(&self) -> bool {
         !self.down.is_empty()
     }
 
@@ -232,7 +237,7 @@ impl Fingers {
     }
 
     /// Every finger that moved in one report of the screen, so two fingers count as one step.
-    pub(crate) fn moved(
+    pub fn moved(
         &mut self,
         moves: &[(u64, Point<Pixels>)],
         now: Duration,
@@ -289,7 +294,8 @@ impl Fingers {
         }
     }
 
-    pub(crate) fn up(
+    /// A finger lifts.
+    pub fn up(
         &mut self,
         id: u64,
         at: Point<Pixels>,
@@ -331,21 +337,22 @@ impl Fingers {
     }
 
     /// The system took the fingers away, for a gesture of its own or because the window went.
-    pub(crate) fn cancel(&mut self, now: Duration, send: &mut dyn FnMut(PlatformInput) -> Answer) {
+    pub fn cancel(&mut self, now: Duration, send: &mut dyn FnMut(PlatformInput) -> Answer) {
         self.finish(false, now, send);
         self.down.clear();
         self.state = State::Idle;
     }
 
     /// How long until a still finger is a long press.
-    pub(crate) fn due(&self, now: Duration) -> Option<Duration> {
+    pub fn due(&self, now: Duration) -> Option<Duration> {
         match self.state {
             State::Waiting { since, .. } => Some((since + LONG_PRESS).saturating_sub(now)),
             _ => None,
         }
     }
 
-    pub(crate) fn tick(&mut self, now: Duration, send: &mut dyn FnMut(PlatformInput) -> Answer) {
+    /// Makes a finger that rested long enough a long press.
+    pub fn tick(&mut self, now: Duration, send: &mut dyn FnMut(PlatformInput) -> Answer) {
         if let State::Waiting { id, start, since, glide } = self.state {
             if now.saturating_sub(since) >= LONG_PRESS {
                 if glide {

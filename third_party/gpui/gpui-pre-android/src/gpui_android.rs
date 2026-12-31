@@ -24,7 +24,6 @@ mod platform;
 mod raw_window;
 mod scale;
 mod text;
-mod touch;
 #[cfg(target_os = "android")]
 mod window;
 

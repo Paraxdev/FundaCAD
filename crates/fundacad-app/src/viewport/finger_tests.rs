@@ -1,19 +1,23 @@
 use std::time::Duration;
 
 use glam::Vec3;
+use gpui::fingers::{Answer, Fingers};
 use gpui::{
     point, px, Entity, Modifiers, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
     TouchDragEvent, TouchPhase, VisualTestContext,
 };
 use serde_json::{json, Value};
 
-use super::fingers::{Answer, Fingers};
 use super::{Nav, Viewport};
 use crate::prefs::direct_edit::DirectEdit;
 use crate::selection::Pick;
 use crate::shell::test_app::{open, wait};
 
-/// Android's recognizer wired to a test window as its window wires it.
+/// GPUI has no test job of its own, so the recognizer's own tests run here.
+#[path = "../../../../third_party/gpui/gpui-pre/src/fingers_tests.rs"]
+mod recognizer;
+
+/// The recognizer of Android and Windows wired to a test window as its window wires it.
 pub(crate) struct Hand {
     /// Whether the last press read as a finger's, when a text field asks for the keyboard.
     pub touched: bool,

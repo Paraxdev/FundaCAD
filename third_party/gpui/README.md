@@ -7,7 +7,7 @@ pulls them in through `[patch.crates-io]`. The `examples` folder and its `[[exam
 | Crate | File | Change |
 |---|---|---|
 | gpui-pre | src/window.rs | `Window::paint_external_texture` paints an app rendered texture as a polychrome sprite, with clip, corner radii and opacity; drop shadows pass the casting element's bounds and corner radii so the shader paints them only outside it; a drop shadow's corners grow with its spread, as in CSS |
-| gpui-pre | src/window.rs | `Window::set_ui_zoom` scales the UI as a browser's page zoom: the scale factor is multiplied and the viewport, mouse position, mouse, scroll, pinch and file drop events and the IME position are divided or multiplied to match; touch gestures are not scaled |
+| gpui-pre | src/window.rs | `Window::set_ui_zoom` scales the UI as a browser's page zoom: the scale factor is multiplied and the viewport, mouse position, mouse, scroll, pinch and file drop events and the IME position are divided or multiplied to match; touch and long press events scale too |
 | gpui-pre | src/elements/zoom.rs, src/elements/mod.rs, src/elements/div.rs, src/window.rs, src/taffy.rs, src/platform.rs, src/interactive.rs, src/gestures.rs | `zoomed(factor, child)` lays out and paints one part of the window at a size of its own: inside it pixels, rem, text, mouse events and hitboxes count in the area's pixels, `Window::area_zoom`, `from_area` and `from_area_at` turn them into the window's |
 | gpui-pre | src/window.rs, src/elements/div.rs | `Window::set_press_reach`: a control takes a left press in at least that width and height, also where it is drawn smaller, the nearer of two controls takes one between them, and the event's position moves onto it |
 | gpui-pre | src/window.rs, src/elements/div.rs | `Window::reveal_focus` scrolls the containers around the focused field until it shows, for an on screen keyboard that takes most of the window |
@@ -17,6 +17,7 @@ pulls them in through `[patch.crates-io]`. The `examples` folder and its `[[exam
 | gpui-pre | src/scene.rs, src/window.rs, src/style.rs, src/styled.rs | `CornerShape` (`Auto`, `Squircle`): `Style::corner_shape`, set by `Styled::squircle()`, goes through `Window::paint_shaped_quad` (`PaintQuad` is unchanged, gpui-base builds it) to `Quad` in the second byte of the border style word (`BorderStyle` is a byte now, `Quad` keeps its size) and to `Shadow` in its last word; `paint_drop_shadows` and `paint_inset_shadows` take it |
 | gpui-pre | src/app.rs, src/window.rs | `KeystrokeEvent::is_held` tells keystroke interceptors that a held key repeats |
 | gpui-pre | src/pointer.rs, src/gpui.rs, src/window.rs | new: `last_pointer` tells a mouse press from a finger's or a pen's, and `hold_virtual_keyboard` keeps the virtual keyboard shut while the app shows keys of its own |
+| gpui-pre | src/fingers.rs, src/gpui.rs | new: `Fingers` makes taps, drags, scrolls, pans, pinches and long presses of the fingers on a window, for gpui-pre-android and gpui-pre-windows |
 | gpui-pre | src/debug_overlay.rs | its quads carry `CornerShape::Auto` |
 | gpui-pre | src/app.rs, src/platform.rs | `App::on_quit_request` and `App::cancel_quit`: the app is asked before macOS ends it and may answer later |
 | gpui-pre | src/app/test_context.rs, src/platform/test/platform.rs | `simulate_quit_request` and `quit_answer` test the same |
@@ -61,9 +62,10 @@ GPUI's window, input and life cycle on Android, written for FundaCAD and pulled 
 dependency. GPUI itself has no Android part. `callback_slot`, `clipboard`, `dispatcher`, `display`, `keys`, `platform`,
 `raw_window` and `window` are adapted from `gpui_platform_android` of [pgpui](https://github.com/tridtsatx/pgpui)
 (crate pgpui-platform-android 0.3.0-pled.2, commit d7d2171815432f78a69e7899ccc296265662659c), Apache-2.0, which is in
-`gpui-pre-android/LICENSE-APACHE`. Its touch, text, mouse and file parts and the Java half are FundaCAD's own, under the
-same license. Three others were looked at and not used: gpui-pre-mobile (its source is AGPL now), parallax-android (a
-large Java embedding of its own) and gpui-android (Android views behind GPUI's names, not GPUI).
+`gpui-pre-android/LICENSE-APACHE`. Its text, mouse and file parts and the Java half are FundaCAD's own, under the same
+license, and so is the recognizer in `gpui-pre/src/fingers.rs`. Three others were looked at and not used:
+gpui-pre-mobile (its source is AGPL now), parallax-android (a large Java embedding of its own) and gpui-android (Android
+views behind GPUI's names, not GPUI).
 
 - `java/dev/fundacad/gpui` holds the activity (a `NativeActivity`), the file picker and the provider that lends a file to
   another app. `packaging/fc2/android/build-apk.sh` compiles them with the app.

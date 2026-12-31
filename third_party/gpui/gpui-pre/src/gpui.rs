@@ -1,4 +1,4 @@
-// Modified by FundaCAD: `queue` on Android too.
+// Modified by FundaCAD: `queue` on Android too, `pointer` and `fingers`.
 #![doc = include_str!("../README.md")]
 #![warn(missing_docs)]
 #![allow(clippy::type_complexity)] // Not useful, GPUI makes heavy use of callbacks
@@ -22,6 +22,7 @@ pub extern crate subsecond;
 extern crate self as gpui;
 
 pub mod colors;
+pub mod fingers;
 pub mod prelude;
 pub mod profiler;
 
