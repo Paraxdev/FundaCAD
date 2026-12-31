@@ -9,6 +9,7 @@ mod section;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::tool_card::settle_ambient;
 use super::Shell;
 use crate::commands::{register, Group};
 use crate::i18n::{self, tr, Label};
@@ -113,6 +114,10 @@ fn explode(viewport: &Entity<Viewport>, cx: &mut App) {
     }
     if v.section_blocked() {
         return toast(cx, &i18n::t("shell.section.blockedTip"));
+    }
+    settle_ambient(viewport, None, cx);
+    if viewport.read(cx).running().is_some() {
+        return;
     }
     viewport.update(cx, |v, cx| {
         v.explode(cx);

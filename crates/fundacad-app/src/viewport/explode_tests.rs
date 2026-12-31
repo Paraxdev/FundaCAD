@@ -2,8 +2,10 @@ use std::sync::Arc;
 
 use glam::Vec3;
 use gpui::{Entity, TestAppContext, VisualTestContext};
+use serde_json::json;
 
 use super::*;
+use crate::shell::test_app::open;
 use crate::viewport::scene::tests::block;
 use crate::viewport::scene::Body;
 use crate::viewport::section_tool::tests::{act, click, mounted, on};
@@ -82,6 +84,27 @@ fn the_parts_come_back_together_with_the_view_and_the_model_never_moved(app: &mu
     on(&v, cx, |v| {
         assert!(v.apart().is_empty() && v.inspecting().card.is_none());
         assert!(same_view(&v.heading_camera(), &before.2));
+    });
+}
+
+#[gpui::test]
+fn the_parts_stay_apart_when_a_gizmo_move_was_still_open(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let step = json!({"id": "move1", "type": "move", "bodies": ["a"], "dx": 3.0});
+    cx.update(|window, cx| {
+        v.update(cx, |v, cx| {
+            let add = move |d: &mut crate::tools::Doc| crate::tools::insert(d, step.clone());
+            v.begin_tool("Move".into(), "Add Move".into(), "move1".into(), Vec::new(), add, cx).unwrap();
+            v.mark_ambient(true);
+            v.built = row();
+            v.show(&row());
+        });
+        crate::commands::run("explode", window, cx);
+        v.update(cx, |v, _| {
+            v.tick(true);
+            assert!(v.tool.is_none() && v.exploded().is_some());
+            assert_eq!(v.doc().unwrap()["features"][0]["id"], "move1");
+        });
     });
 }
 
