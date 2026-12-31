@@ -17,6 +17,10 @@ use crate::shell::test_app::{open, wait};
 #[path = "../../../../third_party/gpui/gpui-pre/src/fingers_tests.rs"]
 mod recognizer;
 
+#[cfg(windows)]
+#[path = "windows_finger_tests.rs"]
+mod on_windows;
+
 /// The recognizer of Android and Windows wired to a test window as its window wires it.
 pub(crate) struct Hand {
     /// Whether the last press read as a finger's, when a text field asks for the keyboard.

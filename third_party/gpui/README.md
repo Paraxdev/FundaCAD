@@ -45,8 +45,9 @@ pulls them in through `[patch.crates-io]`. The `examples` folder and its `[[exam
 | gpui-pre-windows | src/win_renderer.rs | new: windows draw through gpui-pre-wgpu, `FUNDA_GPUI_RENDERER=dx` keeps DirectX 11 |
 | gpui-pre-windows | src/window.rs | uses `WinRenderer`; no `WS_EX_NOREDIRECTIONBITMAP` with wgpu, since Vulkan and GL cannot present without it |
 | gpui-pre-windows | src/window.rs | a normal window opened with `focus: false` goes to the bottom of the z-order before it is shown, so it never covers the active window |
-| gpui-pre-windows | src/events.rs | a press says whether a mouse, a finger or a pen made it |
-| gpui-pre-windows | src/gpui_windows.rs | wires `win_renderer` in |
+| gpui-pre-windows | src/events.rs | a press says whether a mouse, a finger or a pen made it; the pointer messages of fingers go to `Pointers` and not to Windows, which would make mouse messages of them |
+| gpui-pre-windows | src/pointer.rs, src/window.rs | new: `Pointers` turns the pointer messages of one window into `Fingers`; Windows draws no ripple under a finger; `FUNDA_TOUCH=0` leaves fingers to Windows as before |
+| gpui-pre-windows | src/gpui_windows.rs | wires `win_renderer` and `pointer` in |
 | gpui-pre-windows | src/shaders.hlsl | drop shadows are clipped to outside the casting element, as in CSS; the dashed border check reads only the border style word's low byte |
 
 Each changed file says so on its first line (`Modified by FundaCAD:`), as Apache 2.0 section 4(b) asks.
