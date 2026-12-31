@@ -4,6 +4,7 @@
 
 mod arrows;
 mod drag;
+mod lit;
 #[cfg(test)]
 #[path = "stress_look_tests.rs"]
 mod look_tests;
@@ -71,6 +72,7 @@ enum Key {
     Nu,
     Yield,
     Density,
+    Elongation,
     Size,
 }
 
@@ -109,6 +111,8 @@ pub struct StressPanel {
     pins: Vec<probe::Pin>,
     /// The row a click on the body places a spot for.
     placing: Option<Target>,
+    /// The row under the pointer, whose places light up in the view.
+    lit: Option<Target>,
     /// Edited since the setup was read or saved, and the save waiting for the edits to stop.
     dirty: bool,
     save_task: Option<Task<()>>,
@@ -284,6 +288,7 @@ impl StressPanel {
             pins: Vec::new(),
             glyphs_for: None,
             placing: None,
+            lit: None,
             dirty: false,
             save_task: None,
             save_refused: false,
@@ -317,6 +322,8 @@ impl StressPanel {
         self.open = false;
         self.probe = false;
         self.placing = None;
+        self.lit = None;
+        self.sync_lit(cx);
         self.sync_view(cx);
         cx.notify();
     }
@@ -329,6 +336,8 @@ impl StressPanel {
             self.set_animate(false, cx);
         }
         self.step = step;
+        self.lit = None;
+        self.sync_lit(cx);
         cx.notify();
     }
 
@@ -354,11 +363,13 @@ impl StressPanel {
         self.arrow = None;
         self.placing = None;
         if other_doc {
+            self.lit = None;
             self.forget_results();
         }
         self.loaded = saved;
         self.opened = opened;
         self.fields.clear();
+        self.sync_lit(cx);
     }
 
     /// What a run of the last document left, which holds its model.
@@ -387,12 +398,9 @@ impl StressPanel {
             self.error = None;
             self.schedule_save(cx);
             self.sync_marks(cx);
+            self.sync_lit(cx);
             cx.notify();
         }
-    }
-
-    fn ready(&self) -> bool {
-        self.setup.as_ref().is_some_and(|s| s.request().is_ok())
     }
 
     fn run(&mut self, cx: &mut Context<Self>) {
@@ -502,7 +510,7 @@ impl StressPanel {
         }
         self.edit(
             move |s| {
-                s.body = body;
+                s.set_body(body);
                 match target {
                     Target::Support(id) => {
                         s.supports.iter_mut().filter(|x| x.id == id).for_each(|x| x.faces = faces.clone())
@@ -535,6 +543,7 @@ impl StressPanel {
             Key::Nu => shown_num(s.custom.nu),
             Key::Yield => shown_num(s.custom.yield_),
             Key::Density => shown_num(s.custom.density),
+            Key::Elongation => s.custom.elongation.map_or(String::new(), shown_num),
             Key::Size => s.size.map_or(String::new(), shown_num),
         }
     }
@@ -563,6 +572,7 @@ impl StressPanel {
                     Key::Nu => s.custom.nu = v,
                     Key::Yield => s.custom.yield_ = v,
                     Key::Density => s.custom.density = v,
+                    Key::Elongation => s.custom.elongation = (!text.trim().is_empty()).then_some(v),
                     Key::Size => s.size = (!text.trim().is_empty()).then_some(v),
                 }
             },
@@ -593,7 +603,7 @@ impl StressPanel {
             self.fields.insert(key.clone(), Field { input, _events: events });
         }
         let input = self.fields[&key].input.clone();
-        let bad = self.key_text(&key).is_empty() && key != Key::Size && !input.read(cx).value().trim().is_empty();
+        let bad = self.key_text(&key).is_empty() && !input.read(cx).value().trim().is_empty();
         let (fill, edge) = field::well(t, if bad { Check::Error } else { Check::Fine }, 0.);
         div()
             .flex()
@@ -623,7 +633,12 @@ impl StressPanel {
             .children(unit.map(|u| text(t, FS_SMALL).text_color(t.text_mute).child(u.to_string())))
     }
 
+    /// What stands in the way of a Run, else what to do next.
     fn hint(&self) -> String {
+        let setting_up = !self.probe && self.placing.is_none() && self.step == Step::Setup;
+        if let Some(Err(why)) = self.setup.as_ref().filter(|_| setting_up).map(Setup::request) {
+            return sentence(&why);
+        }
         i18n::t(if self.probe {
             "stress.frame.hintProbe"
         } else if self.placing.is_some() {
@@ -631,8 +646,7 @@ impl StressPanel {
         } else {
             match self.step {
                 Step::Results if self.result.is_some() => "stress.frame.hintResults",
-                _ if self.ready() => "stress.frame.hintReady",
-                _ => "stress.frame.hintSetup",
+                _ => "stress.frame.hintReady",
             }
         })
     }
@@ -753,7 +767,10 @@ impl Render for StressPanel {
             .child(layout::handle(Part::Stress, head))
             .child(tabs)
             .child(div().id("stress-body").flex().flex_col().min_h_0().overflow_y_scroll().child(body))
-            .child(text(t, FS_SMALL).text_color(t.text_mute).child(self.hint()))
+            .child(match self.error.as_ref().filter(|_| self.step == Step::Setup) {
+                Some(e) => text(t, FS_SMALL).text_color(t.error.mix(0.6, t.text)).child(e.clone()),
+                None => text(t, FS_SMALL).text_color(t.text_mute).child(self.hint()),
+            })
             .children(foot);
         let region = super::regions::Region::Panel(super::regions::Panel::Stress);
         let card = super::regions::around(region, glass_in("stress-in", card).into_any_element(), window, cx);

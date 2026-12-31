@@ -334,7 +334,7 @@ environment, is left alone.
 | `build` | rebuild, and say what came out and what failed. After the first build it lists only the bodies that changed; `full` lists them all, one row per body. A feature of a type this build does not know (a file from a newer FundaCAD) reads `SKIPPED (id): unknown feature type: X, kept in the document but not built`, and like a failure it sets isError |
 | `interference` | which bodies overlap and by how much, and which come closer than a clearance, once or at every step of a parameter (`sweep`). A body that is not a closed solid is named as not checked, with why. Changes nothing |
 | `section` | cut the bodies with a plane: the outline as closed loops of points, and area, centroid, second moments, section modulus and polar moment for beam checks |
-| `stress` | a linear static stress analysis of one body: hold faces (`fixed`, or `supports` that are fixed, pinned or slider), load others with a force or a pressure, add its weight with `gravity`, pick a material, and get the peak von Mises stress and where, the largest deflection, the safety factor against yield, the load balance with the reaction at each support, warnings, and a PNG colored by stress. Changes nothing |
+| `stress` | a linear static stress analysis of one body: hold faces (`fixed`, or `supports` that are fixed, pinned or slider), load others with a force or a pressure, add its weight with `gravity`, say how it is `made`, of what `material` and how its `layers` stack, and get a verdict (how safe, where it gives first and how), the peak von Mises stress and where, the largest deflection, the safety factor, the load balance with the reaction at each support, warnings, and a PNG colored by stress. Changes nothing |
 | `printability` | what would go wrong printing the parts on an FDM printer: overhangs past 45 deg, walls under two nozzle widths, floors under two layers, gaps that would fuse, long bridges and open shells, each with its face and a `view` focus. As modeled or laid flat as `export` would. Changes nothing |
 | `inspect` | exact volume, area, bbox, and every face and edge with a ready-made selector |
 | `measure` | exact measurements on the B-rep. One thing (`a`): a face's surface, area, outward normal, radius and axis; an edge's length, direction, circle and arc; a body's volume, area and size. Two (`a`, `b`): the minimum distance with both closest points, the gap between parallel planar faces (a wall), center to center or axis to axis distance (a hole pitch), and the angle between planes, straight edges and axes. A thing is a face or edge selector from `inspect` with its `body`, `{body, face: n}` or `{body, edge: n}` (inspect's F and E numbers, for the current build only), a body id or name, or `{point: [x, y, z]}`; `want` narrows it to `distance`, `angle` or `centers`. Text in mm and degrees to 3 places, then a `raw:` line with the unrounded reply. Changes nothing |
@@ -436,10 +436,22 @@ face split for it first. A spot smaller than the elements is taken as about
 one of them, with a warning, and one that is nowhere near the body is refused.
 
 `gravity: true` pulls with 9.81 m/s2 along -Z, or give `[gx, gy, gz]` in m/s2.
-It needs the material's density in g/cm3: the presets carry one (PLA 1.24,
-PETG 1.27, ABS 1.04, ASA 1.07, PA12 nylon 1.01, PC 1.20, aluminum 6061-T6
-2.70, steel S235 7.85) and a material of your own takes `density`. With gravity
+It needs the material's density in g/cm3: the presets carry one and a material
+of your own takes `density`. With gravity
 on, `loads` may be left out. `[0, 0, 0]` pulls nowhere and counts as no gravity.
+
+`made` is `printed`, `resin`, `molded` or `metal`, and `material` a preset made
+that way or your own `{E, nu, yield, ultimate, elongation, density, name}`. The
+tool's schema names the presets, how each can be made, its figures and their source are in
+`crates/fundacad-core/src/stress_materials.rs`. For a printed part `layers` is the
+direction its layers stack in, `[0, 0, 1]` when it prints as it stands: the part is
+then weaker and a little softer across them. Leave it out for one even material.
+
+The second line of the summary is the verdict the app's panel gives: `holds, about
+3.2x safe`, or `likely to split between layers`, `snap` or `bend for good` with the
+place. Bending is judged against 1.5x, snapping and splitting against 2x. A
+material that stretches less than 10 % before it breaks snaps. TPU and the
+flexible resin have no strength to judge by, so only their deflection counts.
 
 The summary adds a `weight` line when gravity is on, and the reaction at each
 support, in the order `fixed` then `supports`, when there is more than one.

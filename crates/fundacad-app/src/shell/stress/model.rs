@@ -5,6 +5,7 @@
 #[path = "model_tests.rs"]
 mod tests;
 
+use fundacad_core::stress_materials::{find, made_as, Made, StressMaterial};
 use serde_json::{json, Map, Value};
 
 use crate::i18n::{t, tr};
@@ -29,37 +30,34 @@ pub mod defaults {
     pub const RADIUS: f64 = 5.;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Preset {
-    pub name: &'static str,
-    pub e: f64,
-    pub nu: f64,
-    pub yield_: f64,
-    pub density: f64,
+pub fn preset(name: &str) -> Option<&'static StressMaterial> {
+    find(name).filter(|_| name != CUSTOM)
 }
 
-/// The engine's presets, by the names a study stores. Note: the engine answers "aluminum 6061-T6", the study keeps the
-/// old spelling so earlier versions read it.
-pub const MATERIALS: [Preset; 8] = [
-    Preset { name: "PLA", e: 3500., nu: 0.36, yield_: 50., density: 1.24 },
-    Preset { name: "PETG", e: 2100., nu: 0.38, yield_: 50., density: 1.27 },
-    Preset { name: "ABS", e: 2200., nu: 0.35, yield_: 40., density: 1.04 },
-    Preset { name: "ASA", e: 2200., nu: 0.35, yield_: 45., density: 1.07 },
-    Preset { name: "PA12 nylon", e: 1700., nu: 0.40, yield_: 45., density: 1.01 },
-    Preset { name: "PC", e: 2400., nu: 0.37, yield_: 60., density: 1.20 },
-    Preset { name: "aluminium 6061-T6", e: 69000., nu: 0.33, yield_: 275., density: 2.70 },
-    Preset { name: "steel S235", e: 210000., nu: 0.30, yield_: 235., density: 7.85 },
-];
-
-pub fn preset(name: &str) -> Option<&'static Preset> {
-    MATERIALS.iter().find(|m| m.name == stored_name(name))
-}
-
-fn stored_name(name: &str) -> &str {
-    match name {
+/// Note: the engine answers "aluminum 6061-T6", the study keeps the old spelling so earlier versions read it.
+pub fn stored_name(name: &str) -> &str {
+    match find(name).map_or(name, |m| m.name) {
         "aluminum 6061-T6" => "aluminium 6061-T6",
         other => other,
     }
+}
+
+/// The materials to pick from for a part made as `made`, as a study stores them.
+pub fn materials(made: Option<Made>) -> Vec<&'static str> {
+    let fits = |m: Made| made_as(m).map(|x| stored_name(x.name));
+    match made {
+        Some(m) => fits(m).chain([CUSTOM]).collect(),
+        None => vec![CUSTOM],
+    }
+}
+
+/// Printed first, as before a study said how the part is made.
+fn made_of(name: &str) -> Option<Made> {
+    preset(name).and_then(|m| m.made.first().copied())
+}
+
+pub fn made_label(made: Made) -> String {
+    t(&format!("stress.made.{}", made.word()))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -291,6 +289,21 @@ pub struct CustomMaterial {
     pub nu: f64,
     pub yield_: f64,
     pub density: f64,
+    /// Elongation at break in %, None while it is not known. NaN while its field does not read as a number.
+    pub elongation: Option<f64>,
+}
+
+/// The layers of a printed part.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Layers {
+    pub on: bool,
+    /// Which way they stack, None until it is picked.
+    pub direction: Option<Axis>,
+}
+
+impl Layers {
+    /// The ways to pick from, as an upside down stack is the same one.
+    pub const WAYS: [Axis; 3] = [Axis::PosZ, Axis::PosX, Axis::PosY];
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -299,6 +312,9 @@ pub struct Setup {
     pub supports: Vec<Support>,
     pub loads: Vec<Load>,
     pub gravity: Gravity,
+    /// None in a study from before it was asked, which runs as it did then.
+    pub made: Option<Made>,
+    pub layers: Layers,
     /// A preset's name or [`CUSTOM`].
     pub material: String,
     pub custom: CustomMaterial,
@@ -371,12 +387,15 @@ impl Setup {
             supports: vec![new_support(1)],
             loads: vec![new_load(1)],
             gravity: Gravity { on: false, direction: Axis::NegZ },
+            made: Some(Made::Printed),
+            layers: Layers { on: true, direction: None },
             material: defaults::MATERIAL.to_string(),
             custom: CustomMaterial {
                 e: defaults::E,
                 nu: defaults::NU,
                 yield_: defaults::YIELD,
                 density: defaults::DENSITY,
+                elongation: None,
             },
             size: None,
         }
@@ -416,6 +435,7 @@ impl Setup {
         unique_ids(&mut loads, |l| &mut l.id);
         let g = study.get("gravity");
         let c = study.get("custom");
+        let layers = study.get("layers");
         Setup {
             body: study.get("body").and_then(Value::as_str).map(str::to_string),
             supports,
@@ -428,6 +448,11 @@ impl Setup {
                     .and_then(Axis::of)
                     .unwrap_or(Axis::NegZ),
             },
+            made: study.get("made").and_then(Value::as_str).and_then(Made::of),
+            layers: Layers {
+                on: layers.and_then(|l| l.get("on")).and_then(Value::as_bool).unwrap_or(false),
+                direction: layers.and_then(|l| l.get("direction")).and_then(Value::as_str).and_then(Axis::of),
+            },
             material: stored_name(study.get("material").and_then(Value::as_str).unwrap_or(defaults::MATERIAL))
                 .to_string(),
             custom: CustomMaterial {
@@ -435,6 +460,7 @@ impl Setup {
                 nu: num(c.and_then(|c| c.get("nu")), base.custom.nu),
                 yield_: num(c.and_then(|c| c.get("yield")), base.custom.yield_),
                 density: num(c.and_then(|c| c.get("density")), base.custom.density),
+                elongation: c.and_then(|c| c.get("elongation")).and_then(Value::as_f64).filter(|e| *e > 0.),
             },
             size: study.get("size").and_then(Value::as_f64).filter(|s| s.is_finite() && *s > 0.),
         }
@@ -486,7 +512,7 @@ impl Setup {
                 Value::Object(m)
             })
             .collect();
-        json!({
+        let mut study = json!({
             "body": self.body,
             "supports": supports,
             "loads": loads,
@@ -499,7 +525,41 @@ impl Setup {
                 "density": kept(self.custom.density, defaults::DENSITY),
             },
             "size": self.size.filter(|s| s.is_finite() && *s > 0.),
-        })
+        });
+        if let Some(e) = self.custom.elongation.filter(|e| e.is_finite() && *e > 0.) {
+            study["custom"]["elongation"] = json!(e);
+        }
+        if let Some(made) = self.made {
+            study["made"] = json!(made.word());
+            study["layers"] = json!({"on": self.layers.on, "direction": self.layers.direction.map(Axis::word)});
+        }
+        study
+    }
+
+    /// How the part is made, for a study that does not say from its material.
+    pub fn made_shown(&self) -> Option<Made> {
+        self.made.or_else(|| made_of(&self.material))
+    }
+
+    /// A material made that way comes with it when the one picked is not.
+    pub fn set_made(&mut self, made: Made) {
+        self.made = Some(made);
+        let have = materials(Some(made));
+        if !have.contains(&self.material.as_str()) {
+            self.material = have[0].to_string();
+        }
+    }
+
+    /// The layers lie in the body, so another body asks for their way again.
+    pub fn set_body(&mut self, body: Option<String>) {
+        if self.body.is_some() && self.body != body {
+            self.layers.direction = None;
+        }
+        self.body = body;
+    }
+
+    pub fn layered(&self) -> bool {
+        self.made == Some(Made::Printed) && self.layers.on
     }
 
     pub fn next_support_id(&self) -> u32 {
@@ -540,6 +600,7 @@ impl Setup {
             gravity = if self.gravity.on { "on" } else { "off" },
             direction = self.gravity.direction.word(),
             material = material_label(&self.material),
+            layers = self.layers.direction.filter(|_| self.layered()).map_or("off", Axis::word),
         )
     }
 
@@ -603,9 +664,15 @@ impl Setup {
                 if self.gravity.on && !density {
                     return Err(t("stress.request.density"));
                 }
+                if c.elongation.is_some_and(|e| !(e.is_finite() && e > 0.)) {
+                    return Err(t("stress.request.elongation"));
+                }
                 let mut m = json!({"E": c.e, "nu": c.nu, "yield": c.yield_, "name": CUSTOM});
                 if density {
                     m["density"] = json!(c.density);
+                }
+                if let Some(e) = c.elongation {
+                    m["elongation"] = json!(e);
                 }
                 m
             }
@@ -617,6 +684,13 @@ impl Setup {
         out.insert("supports".into(), Value::Array(supports));
         out.insert("loads".into(), Value::Array(loads));
         out.insert("material".into(), material);
+        if let Some(made) = self.made {
+            out.insert("made".into(), json!(made.word()));
+        }
+        if self.layered() {
+            let way = self.layers.direction.ok_or_else(|| t("stress.request.layers"))?;
+            out.insert("layers".into(), json!(way.vec()));
+        }
         if self.gravity.on {
             out.insert("gravity".into(), json!(gravity_vector(self.gravity.direction)));
         }
@@ -646,6 +720,12 @@ impl Owner {
 pub fn material_label(name: &str) -> String {
     match stored_name(name) {
         CUSTOM => t("stress.material.custom"),
+        "standard resin" => t("stress.material.resin"),
+        "tough resin" => t("stress.material.toughResin"),
+        "ABS-like resin" => t("stress.material.absResin"),
+        "flexible resin" => t("stress.material.flexibleResin"),
+        "stainless steel 304" => t("stress.material.stainless"),
+        "brass CW614N" => t("stress.material.brass"),
         "aluminium 6061-T6" => t("stress.material.aluminium"),
         "steel S235" => t("stress.material.steel"),
         "PA12 nylon" => t("stress.material.pa12"),

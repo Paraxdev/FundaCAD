@@ -1,6 +1,7 @@
 //! Each tool's argument schema, written by hand because the descriptions are the tool: an agent
 //! decides what to send from them, so they stay word for word those of the Python server.
 
+use fundacad_core::stress_materials::MATERIALS;
 use rmcp::model::JsonObject;
 use serde_json::{json, Value};
 
@@ -344,6 +345,13 @@ pub fn stress() -> JsonObject {
                      "description": "in MPa (N per square mm), pushing into the faces along \
                                      their inward normal"}
     }});
+    let names: Vec<&str> = MATERIALS.iter().map(|m| m.name).collect();
+    let material = format!(
+        "a preset by name (default PLA): {}; or your own {{E, nu, yield, ultimate, elongation, density, name}}: E and \
+         the strengths in MPa, elongation at break in % (under 10 it snaps), density in g/cm3. Without a strength there \
+         is no safety factor, without density no gravity",
+        names.join(", ")
+    );
     object(
         json!({
             "body": {"type": "string",
@@ -378,17 +386,16 @@ pub fn stress() -> JsonObject {
             "loads": {"anyOf": [{"type": "array", "items": load}, {"type": "object"}],
                       "description": "what pushes on the part, each {faces, force} or {faces, \
                                       pressure}, never both, with `spots` in place of `faces` \
-                                      for a place with no face of its own. One load without a \
-                                      list is taken \
-                                      too. A load only on fixed faces does nothing to the part. \
+                                      for a place with no face of its own. A load only on fixed \
+                                      faces does nothing to the part. \
                                       May be left out when `gravity` is on"},
             "material": {"type": ["string", "object"],
-                         "description": "a preset by name (default PLA): PLA, PETG, ABS, ASA, \
-                                         PA12 nylon, PC, aluminum 6061-T6, steel S235; or \
-                                         your own {E, nu, yield, density, name} with E and \
-                                         yield in MPa, nu the Poisson's ratio and density in \
-                                         g/cm3. Without yield there is no safety factor, \
-                                         without density no gravity"},
+                         "description": material},
+            "made": {"type": "string", "enum": ["printed", "resin", "molded", "metal"],
+                     "description": "must fit the material. Ask when unclear"},
+            "layers": {"type": "array", "items": {"type": "number"},
+                       "description": "[x, y, z], the way a printed part's layers stack, [0, 0, 1] when it \
+                                       prints as it stands. Leave out for one even material"},
             "size": {"type": "number",
                      "description": "element size in mm (default: from the part's \
                                      volume and thickness). Smaller is finer and slower"},

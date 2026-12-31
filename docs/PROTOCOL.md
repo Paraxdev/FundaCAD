@@ -568,7 +568,9 @@ same request gives the same answer every time.
     { "faces": [ /* ... */ ], "pressure": 0.5 },                  // MPa, pushing into the faces
     { "spots": [ { "at": [12, 0, 3.5], "radius": 4 } ], "force": [0, 0, -50] }  // no face of its own
   ],
-  "material": "PLA",     // optional, default PLA; a preset or {"E", "nu", "yield", "density", "name"}
+  "material": "PLA",     // optional, default PLA; a preset or {"E", "nu", "yield", "ultimate", "elongation", "density", "name"}
+  "made": "printed",     // optional, "printed" | "resin" | "molded" | "metal"
+  "layers": [0, 0, 1],   // optional, the direction a printed part's layers stack in
   "size": 1.5,           // optional, starting element size in mm
   "maxElements": 30000,  // optional, default 30000, at most 80000, a ceiling for every pass
   "refine": "standard",  // optional, "off" | "standard" (default) | "fine"
@@ -620,14 +622,22 @@ same request gives the same answer every time.
   minus its outward normal), since the volume mesh rounds sharp edges over within
   about one element; on a curved face it follows the surface, scaled to the face's
   tessellated area. A face with curved edges reads a fraction of a percent small.
-- Material presets, names case-insensitive (E and yield in MPa): `PLA` (3500, 0.36,
-  50), `PETG` (2100, 0.38, 50), `ABS` (2200, 0.35, 40), `ASA` (2200, 0.35, 45),
-  `PA12 nylon` (also `PA12`, `nylon`; 1700, 0.40, 45), `PC` (2400, 0.37, 60),
-  `aluminum 6061-T6` (also `aluminum`, `aluminium`, `aluminium 6061-T6`; 69000, 0.33, 275) and
-  `steel S235` (also `steel`; 210000, 0.30, 235). Their densities in g/cm3: PLA 1.24,
-  PETG 1.27, ABS 1.04, ASA 1.07, PA12 nylon 1.01, PC 1.20, aluminum 2.70, steel 7.85.
-  A custom material needs `E` and `nu`; without `yield` the reply's `safetyFactor` is
-  null, and without `density` there is no gravity.
+- Material presets, names case-insensitive, are the table in
+  `crates/fundacad-core/src/stress_materials.rs`, each with the ways it is made, its
+  figures, the share of its strength and stiffness it keeps across printed layers, and
+  the source of them. A custom material needs `E` and `nu`; `yield` is judged before
+  `ultimate`, without either the reply's `safetyFactor` is null, and without `density`
+  there is no gravity. `elongation` is the elongation at break in %.
+- `made` must fit a preset, and is refused with the presets that do. Only a printed part
+  takes `layers`, which alone means `"made": "printed"`. With it the material is
+  transversely isotropic about that direction, softer and weaker across the layers. Without
+  `made` and `layers` a study is solved and judged as before either existed.
+- The part is judged for each way it can give, and the one nearest its margin is the answer.
+  `yield`: the peak von Mises stress against the strength, margin 1.5. `snap`, in place of
+  `yield` for a material with an `elongation` under 10: the larger of the von Mises stress
+  and the largest pull against the strength, margin 2. `split`, with `layers`: the pull
+  across the layers and the shear along them, `sqrt(p^2 + 3 s^2)` with pressing taken as no
+  pull, against the strength across the layers, margin 2.
 - `refine`: every mode first solves the mesh `off` solves. `standard` then estimates the
   stress error of each element, splits the elements where it is high and solves once more,
   within `maxElements` and about twice the first solve's time, unless the stress gaps of
@@ -671,7 +681,11 @@ Reply:
             "stop": "passes" },
   "maxVonMises": { "value": 31.2, "at": [x,y,z], "face": 4 },   // face null when the peak is inside
   "maxDisplacement": { "value": 0.84, "at": [x,y,z], "vector": [dx,dy,dz] },
-  "safetyFactor": 1.6,                 // yield / peak von Mises
+  "made": "printed",                   // only when the request or the material says
+  "layers": { "normal": [0, 0, 1], "strength": 0.63, "stiffness": 0.94 },  // only with `layers`
+  "safetyFactor": 1.6,                 // strength / stress of `failure`
+  "failure": { "mode": "split", "at": [x,y,z], "face": 4, "stress": 19.7, "strength": 31.5, "needs": 2 },
+                                      // mode "yield" | "snap" | "split"; null when nothing is judged
   "applied": [0, 0, -20.1], "reaction": [0, 0, 20.1],   // N; they balance
   "weight": [0, 0, -0.1],             // N, gravity's pull, part of `applied`; null without
   "reactions": [[0, 0, 12], [0, 0, 8.1]],   // N, one per support: `fixed` (when given),
@@ -691,7 +705,7 @@ Reply:
   `unrefinable` (nothing left to split); older engines omit it.
 - `maxVonMises.face` is the face index (the `i` of `inspect`, the mesh `faceIds`) the
   peak lies on: of the boundary triangles touching it, the face with the most area.
-- `safetyFactor` is null when the material has no `yield` or nothing is stressed.
+- `safetyFactor` is null when the material has no strength or nothing is stressed.
 - `material.density` is null when the material has none.
 - `reactions` splits the reaction among the supports: a node two supports share gives
   each the part along the directions it holds, or all of it to a fixed one.

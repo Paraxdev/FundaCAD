@@ -1,11 +1,11 @@
 use serde_json::json;
 
-use super::{legend_ends, value_range, Colours, Deform, Drawn};
+use super::{legend_marks, value_range, Colours, Deform, Drawn};
 
 #[test]
 fn the_legend_reads_a_tiny_minimum_as_zero() {
-    assert_eq!(legend_ends((0.004, 15.17)), ["0".to_string(), "15.17".to_string()]);
-    assert_eq!(legend_ends((2.5, 15.17)), ["2.5".to_string(), "15.17".to_string()]);
+    assert_eq!(legend_marks((0.004, 15.17)), ["0", "3.8", "7.59", "11.4", "15.17"].map(String::from));
+    assert_eq!(legend_marks((2.5, 15.17))[0], "2.5");
 }
 
 #[test]

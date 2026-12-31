@@ -14,5 +14,6 @@ pub mod params;
 pub mod qos;
 pub mod schema;
 pub mod step_uses;
+pub mod stress_materials;
 
 pub use schema::CadDocument;

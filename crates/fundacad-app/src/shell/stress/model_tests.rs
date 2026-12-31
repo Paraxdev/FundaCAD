@@ -10,9 +10,10 @@ fn nearest() -> Value {
     json!({"kind": "face", "by": "nearest", "point": [1, 2, 3], "body": "body1"})
 }
 
-/// A cantilever: fixed at -X, pushed down at +X.
+/// A cantilever printed standing up: fixed at -X, pushed down at +X.
 fn bar() -> Setup {
     let mut s = Setup::new(Some("body1".into()));
+    s.layers.direction = Some(Axis::PosZ);
     s.supports[0].faces = FaceSet::of_selectors(vec![face([-1., 0., 0.])]);
     s.loads[0].faces = FaceSet::of_selectors(vec![face([1., 0., 0.])]);
     s.loads[0].direction = Direction::Axis(Axis::NegZ);
@@ -44,6 +45,7 @@ fn a_new_setup_has_one_fixed_support_and_one_force_into_the_face() {
     assert_eq!(s.loads[0].direction, Direction::Into);
     assert_eq!(s.loads[0].force, defaults::FORCE);
     assert_eq!(s.material, "PLA");
+    assert_eq!((s.made, s.layers), (Some(Made::Printed), Layers { on: true, direction: None }));
     assert!(!s.gravity.on);
     assert_eq!(s.size, None);
 }
@@ -77,6 +79,56 @@ fn a_saved_study_round_trips() {
     assert_eq!(s.loads[0].force, 30.);
     assert!(s.gravity.on);
     assert_eq!(s.to_study(), study);
+}
+
+#[test]
+fn a_study_from_before_the_making_was_asked_runs_as_it_did() {
+    let s = Setup::from_study(&wall_bracket());
+    assert_eq!((s.made, s.made_shown()), (None, Some(Made::Printed)));
+    assert!(!s.layered());
+    let r = s.request().unwrap();
+    assert_eq!(r["material"], json!("PLA"));
+    assert!(r.get("made").is_none() && r.get("layers").is_none(), "{r:?}");
+}
+
+#[test]
+fn the_making_and_the_layers_are_saved_with_the_study() {
+    let mut s = bar();
+    s.custom.elongation = Some(4.);
+    let study = s.to_study();
+    assert_eq!(study["made"], json!("printed"));
+    assert_eq!(study["layers"], json!({"on": true, "direction": "+Z"}));
+    assert_eq!(Setup::from_study(&study), s);
+}
+
+#[test]
+fn the_making_comes_first_and_brings_a_material_that_fits() {
+    let mut s = bar();
+    s.material = "PETG".into();
+    s.set_made(Made::Molded);
+    assert_eq!(s.material, "PETG", "a material made both ways stays");
+    s.set_made(Made::Metal);
+    let metals = materials(Some(Made::Metal));
+    assert_eq!(s.material, metals[0]);
+    assert_eq!(metals.last(), Some(&CUSTOM));
+    assert!(!metals.contains(&"PLA"));
+    assert_eq!(s.request().unwrap().get("layers"), None, "only a printed part has layers");
+    s.material = CUSTOM.into();
+    s.set_made(Made::Resin);
+    assert_eq!(s.material, CUSTOM);
+}
+
+#[test]
+fn layer_lines_need_a_way_and_another_body_asks_for_it_again() {
+    let mut s = bar();
+    let r = s.request().unwrap();
+    assert_eq!((&r["made"], &r["layers"]), (&json!("printed"), &json!([0., 0., 1.])));
+    s.set_body(Some("body1".into()));
+    assert_eq!(s.layers.direction, Some(Axis::PosZ));
+    s.set_body(Some("body2".into()));
+    assert_eq!(s.request().unwrap_err(), "Pick which way the layers stack, or turn off Layer lines.");
+    s.layers.on = false;
+    assert_eq!(s.request().unwrap().get("layers"), None);
 }
 
 #[test]
@@ -164,6 +216,8 @@ fn own_weight_alone_is_a_study_and_drops_the_untouched_load() {
     s.supports[0].faces = FaceSet::of_selectors(vec![face([0., 0., -1.])]);
     assert_eq!(s.request().unwrap_err(), "The load has no faces yet, place it on the body or use selected faces.");
     s.gravity = Gravity { on: true, direction: Axis::PosX };
+    assert_eq!(s.request().unwrap_err(), "Pick which way the layers stack, or turn off Layer lines.");
+    s.layers.on = false;
     let r = s.request().unwrap();
     assert_eq!(r["loads"], json!([]));
     assert_eq!(r["gravity"], json!([GRAVITY, 0., 0.]));
@@ -205,12 +259,19 @@ fn a_spot_holds_only_on_a_fixed_support() {
 fn a_custom_material_is_checked_and_sent_whole() {
     let mut s = bar();
     s.material = CUSTOM.into();
-    s.custom = CustomMaterial { e: 1000., nu: 0.3, yield_: 20., density: f64::NAN };
+    s.custom = CustomMaterial { e: 1000., nu: 0.3, yield_: 20., density: f64::NAN, elongation: None };
     assert_eq!(s.request().unwrap()["material"], json!({"E": 1000., "nu": 0.3, "yield": 20., "name": "Custom"}));
     s.gravity.on = true;
     assert_eq!(s.request().unwrap_err(), "Own weight needs the material's density in g/cm3.");
     s.custom.density = 1.1;
     assert_eq!(s.request().unwrap()["material"]["density"], json!(1.1));
+    s.custom.elongation = Some(f64::NAN);
+    assert_eq!(
+        s.request().unwrap_err(),
+        "The elongation at break must be above 0 %, or blank when you do not know it."
+    );
+    s.custom.elongation = Some(3.);
+    assert_eq!(s.request().unwrap()["material"]["elongation"], json!(3.));
     s.custom.nu = 0.5;
     assert_eq!(s.request().unwrap_err(), "Poisson's ratio must be from 0 to below 0.5.");
     s.material = "unobtainium".into();
@@ -218,10 +279,17 @@ fn a_custom_material_is_checked_and_sent_whole() {
 }
 
 #[test]
-fn every_preset_is_one_the_engine_knows() {
-    let names: Vec<&str> = MATERIALS.iter().map(|m| m.name).collect();
-    assert_eq!(names, ["PLA", "PETG", "ABS", "ASA", "PA12 nylon", "PC", "aluminium 6061-T6", "steel S235"]);
-    assert_eq!(preset("PC").map(|p| p.yield_), Some(60.));
+fn every_material_on_offer_has_figures_and_a_name() {
+    for made in Made::ALL {
+        assert!(!made_label(made).starts_with("stress."), "{made:?}");
+        for name in materials(Some(made)).into_iter().filter(|n| *n != CUSTOM) {
+            assert!(preset(name).is_some(), "{name}");
+            assert_eq!(stored_name(name), name);
+            assert!(!material_label(name).starts_with("stress."), "{name}");
+        }
+    }
+    let old = ["PLA", "PETG", "ABS", "ASA", "PA12 nylon", "PC", "aluminium 6061-T6", "steel S235"];
+    assert!(old.iter().all(|n| preset(n).is_some_and(|p| p.strength.is_some())));
 }
 
 #[test]
@@ -247,6 +315,8 @@ fn the_face_count_reads_faces_and_spots() {
 #[test]
 fn the_summary_names_rows_weight_and_material() {
     let mut s = bar();
+    assert_eq!(s.summary(), "1 support, 1 load, PLA, layers +Z");
+    s.layers.on = false;
     assert_eq!(s.summary(), "1 support, 1 load, PLA");
     s.add_load();
     s.gravity.on = true;

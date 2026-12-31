@@ -9,7 +9,7 @@ use gpui::{
 };
 use serde_json::json;
 
-use super::model::Setup;
+use super::model::{FaceSet, Setup, SupportKind};
 use super::{verdict, view, Step, StressPanel};
 use crate::commands;
 use crate::i18n::Label;
@@ -254,4 +254,62 @@ fn the_result_buttons_stay_inside_the_panel_in_any_language() {
         }
     }
     assert!(bad.is_empty(), "{bad:#?}");
+}
+
+#[test]
+fn the_row_under_the_pointer_lights_its_faces_and_the_hint_names_what_is_missing() {
+    let mut app = TestAppContext::single();
+    let (panel, _, cx) = results(&mut app);
+    cx.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            let body = fundacad_client::Body {
+                id: "body1".into(),
+                positions: vec![0., 0., 0., 1., 0., 0., 1., 1., 0.],
+                indices: vec![0, 1, 2],
+                face_ids: vec![0],
+                ..Default::default()
+            };
+            p.viewport.update(cx, |v, _| v.show_only(std::sync::Arc::new(body)));
+            let mut s = Setup::new(Some("body1".into()));
+            let face = json!({"by": "nearest", "point": [0.7, 0.3, 0]});
+            s.supports[0].faces = FaceSet::of_selectors(vec![face]);
+            p.setup = Some(s);
+            p.step = Step::Setup;
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    let lit = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| panel.read(cx).viewport.read(cx).stress_lit().map(|l| (l.triangles.len(), l.color)))
+    };
+    let over = |cx: &mut VisualTestContext, name: &'static str| {
+        let at = cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} not drawn")).center();
+        cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+        cx.run_until_parked();
+    };
+    assert_eq!(lit(cx), None);
+    over(cx, "stress-support-1");
+    assert_eq!(lit(cx), Some((1, SupportKind::Fixed.color())));
+    over(cx, "stress-load-1");
+    assert_eq!(lit(cx), None, "the load has no faces yet");
+    over(cx, "stress-support-1");
+    let hint = |cx: &mut VisualTestContext| cx.update(|_, cx| panel.read(cx).hint());
+    assert_eq!(hint(cx), "The load has no faces yet, place it on the body or use selected faces.");
+    let setup = cx.update(|_, cx| panel.read(cx).setup.clone());
+    cx.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.loaded = Some(json!({}));
+            p.load(cx);
+        })
+    });
+    assert_eq!(lit(cx), None, "the setup an undo brings back has no faces");
+    cx.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.setup = setup;
+            p.sync_lit(cx);
+        })
+    });
+    assert!(lit(cx).is_some());
+    cx.update(|_, cx| panel.update(cx, |p, cx| p.close(cx)));
+    assert_eq!(lit(cx), None);
 }

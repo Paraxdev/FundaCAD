@@ -20,9 +20,12 @@ fn a_well_formed_request_passes_through_and_draws_by_default() {
         "size": 2.5,
         "maxElements": 20000,
         "refine": "fine",
+        "made": "printed",
+        "layers": [0, 0, 1],
     })))
     .expect("a good request");
     assert_eq!(r.payload["refine"], json!("fine"));
+    assert_eq!((&r.payload["made"], &r.payload["layers"]), (&json!("printed"), &json!([0, 0, 1])));
     assert!(r.image);
     assert_eq!(r.payload["loads"].as_array().map(Vec::len), Some(1));
     assert_eq!(r.payload["maxElements"], json!(20000));
@@ -71,6 +74,11 @@ fn malformed_arguments_are_named() {
         .contains("`loads[0].force` is three numbers"));
     assert!(refused(json!({"loads": [{"faces": [face([1.0, 0.0, 0.0])], "push": 1}]})).contains("takes no 'push'"));
     assert!(refused(json!({"material": {"E": 2300}})).contains("`material.nu`"));
+    let brittle = json!({"material": {"E": 2300, "nu": 0.3, "elongation": -4}});
+    assert!(refused(brittle).contains("`material.elongation` is the elongation at break in % above 0, got -4"));
+    assert!(refused(json!({"made": "wood"})).contains("`made` is printed, resin, molded or metal, got \"wood\""));
+    assert!(refused(json!({"layers": [0, 0, 0]})).contains("`layers` is [x, y, z]"));
+    assert!(refused(json!({"layers": "up"})).contains("`layers` is [x, y, z]"));
     assert!(refused(json!({"material": 7})).contains("`material` is a preset name"));
     assert!(refused(json!({"size": 0})).contains("`size`"));
     assert!(refused(json!({"maxElements": 1.5})).contains("`maxElements`"));
@@ -120,6 +128,45 @@ fn the_report_names_the_peaks_the_balance_and_the_warnings() {
     assert!(text.contains(&format!("refined in 2 passes down to 0.64 mm, {settled}, smallest")), "{text}");
     refined["mesh"]["stop"] = json!("passes");
     assert!(!report(&refined, &["fixed".to_string()]).contains(settled));
+}
+
+#[test]
+fn the_report_opens_with_the_verdict_the_app_gives() {
+    let with = |sf: f64, how: Value| {
+        let r = json!({
+            "body": "body1",
+            "material": {"name": "PLA", "E": 3500.0, "nu": 0.36, "yield": 50.0},
+            "layers": {"normal": [0.0, 0.0, 1.0], "strength": 0.5, "stiffness": 0.9},
+            "safetyFactor": sf, "failure": how,
+        });
+        report(&r, &["fixed".to_string()])
+    };
+    let split =
+        json!({"mode": "split", "at": [0.0, 5.0, 2.0], "face": 3, "stress": 62.5, "strength": 25.0, "needs": 2.0});
+    let text = with(0.4, split.clone());
+    assert!(
+        text.starts_with("Stress in body1, PLA (E 3500 MPa, nu 0.36, yield 50 MPa, layers along (0, 0, 1)):\n"),
+        "{text}"
+    );
+    let line = "likely to split between layers at (0, 5, 2) on face 3, the load is about 2.5x what it can take there";
+    assert_eq!(text.lines().nth(1), Some(line), "{text}");
+    assert!(
+        text.contains("safety factor 0.4 against splitting between layers (25 MPa strength / 62.5 MPa there), BELOW 1"),
+        "{text}"
+    );
+    let close = with(1.68, split);
+    assert!(
+        close.contains("holds, about 1.6x safe, keep about 2x, too much load would split between layers at"),
+        "{close}"
+    );
+    let yields =
+        json!({"mode": "yield", "at": [0.0, 5.0, 2.0], "face": null, "stress": 15.0, "strength": 50.0, "needs": 1.5});
+    let text = with(3.333, yields);
+    assert!(
+        text.contains("holds, about 3.3x safe, too much load would bend for good at (0, 5, 2), inside the body"),
+        "{text}"
+    );
+    assert!(text.contains("safety factor 3.333 against yield (yield / peak von Mises)"), "{text}");
 }
 
 #[test]

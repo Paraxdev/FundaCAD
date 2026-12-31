@@ -11,8 +11,46 @@ use super::model::{SupportKind, Vec3};
 use crate::i18n::{t, t_with, tr, Arg};
 use crate::shell::view_controls::units::{display_round, fmt_length, Unit};
 
-/// A printed or moulded part is kept at about 1.5 times what it takes before it counts as safe.
+/// What a part that bends first is kept at before it counts as safe, for a reply that does not say.
 pub const SAFE_MARGIN: f64 = 1.5;
+
+/// How the part gives way, by the engine's word for it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Way {
+    #[default]
+    Bend,
+    Snap,
+    Split,
+}
+
+impl Way {
+    fn of(word: &str) -> Way {
+        match word {
+            "snap" => Way::Snap,
+            "split" => Way::Split,
+            _ => Way::Bend,
+        }
+    }
+
+    fn arg(self) -> Arg {
+        Arg::from(match self {
+            Way::Bend => "bend",
+            Way::Snap => "snap",
+            Way::Split => "split",
+        })
+    }
+}
+
+/// What a verdict is told from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Told {
+    pub safety: Option<f64>,
+    pub way: Way,
+    pub place: Option<PeakPlace>,
+    pub margin: f64,
+    /// Whether there was a strength to judge by.
+    pub judged: bool,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
@@ -101,11 +139,13 @@ fn yes(b: bool) -> Arg {
 }
 
 /// `marked` while the weakest spot's pin shows in the view.
-pub fn verdict(sf: Option<f64>, place: Option<PeakPlace>, margin: f64, marked: bool) -> Verdict {
-    let Some(sf) = sf.filter(|s| !s.is_nan()) else {
-        return Verdict { level: Level::None, headline: t("stress.verdict.none"), detail: None };
+pub fn verdict(told: Told, marked: bool) -> Verdict {
+    let Told { safety, way, place, margin, judged } = told;
+    let Some(sf) = safety.filter(|s| !s.is_nan()) else {
+        let key = if judged { "stress.verdict.none" } else { "stress.verdict.unjudged" };
+        return Verdict { level: Level::None, headline: t(key), detail: None };
     };
-    let where_ = [("place", Arg::from(place_word(place))), ("marked", yes(marked))];
+    let where_ = [("place", Arg::from(place_word(place))), ("marked", yes(marked)), ("way", way.arg())];
     if sf < 1. {
         let (over, pct, f) = match overload(sf) {
             Over::Pct(p) => ("pct", p, 0.),
@@ -121,7 +161,12 @@ pub fn verdict(sf: Option<f64>, place: Option<PeakPlace>, margin: f64, marked: b
         };
     }
     let safe = factor(sf, true);
-    let detail = (place.is_some() || marked).then(|| t_with("stress.verdict.holdDetail", &where_));
+    let more = t_with("stress.verdict.moreLoad", &where_);
+    let detail = match place.is_some() || marked {
+        true => tr!("stress.verdict.said", headline = t_with("stress.verdict.holdDetail", &where_), detail = more),
+        false => more,
+    };
+    let detail = Some(detail);
     let keep = sf < margin;
     let headline = t_with(
         "stress.verdict.holds",
@@ -137,18 +182,14 @@ pub fn verdict(sf: Option<f64>, place: Option<PeakPlace>, margin: f64, marked: b
 }
 
 /// The weakest spot's pin in the view.
-pub fn weak_spot_label(sf: Option<f64>) -> String {
+pub fn weak_spot_label(sf: Option<f64>, way: Way) -> String {
     let Some(sf) = sf.filter(|s| s.is_finite()) else { return tr!("stress.verdict.weakSpot", kind = "none") };
-    let (kind, over, value) = if sf >= 1. {
-        let f = factor(sf, true);
-        ("safe", f.is_none(), f.unwrap_or(0.))
-    } else {
-        match overload(sf) {
-            Over::Pct(p) => ("pct", false, p),
-            Over::Factor(f) => ("factor", f.is_none(), f.unwrap_or(0.)),
-        }
-    };
-    tr!("stress.verdict.weakSpot", kind = kind, more = if over { "yes" } else { "no" }, value = value)
+    if sf < 1. {
+        return t_with("stress.verdict.gives", &[("way", way.arg())]);
+    }
+    let f = factor(sf, true);
+    let more = if f.is_none() { "yes" } else { "no" };
+    tr!("stress.verdict.weakSpot", kind = "safe", more = more, value = f.unwrap_or(0.))
 }
 
 /// A probe's readout: stress in MPa, deflection in the display unit.
@@ -167,12 +208,12 @@ pub fn deflection_note(max_mm: Option<f64>, unit: Unit, scale: Option<f64>) -> O
         None => ("none", 0.),
         Some(s) if s == 0. => ("hidden", 0.),
         Some(s) if s == 1. => ("true", 1.),
-        Some(s) => ("larger", tidy_sig(s, 2)),
+        Some(s) => (if s < 1. { "smaller" } else { "larger" }, tidy_sig(s, 2)),
     };
     Some(tr!("stress.verdict.bend", length = fmt_length(max, unit), drawn = drawn, scale = s))
 }
 
-fn tidy_sig(v: f64, digits: usize) -> f64 {
+pub fn tidy_sig(v: f64, digits: usize) -> f64 {
     format!("{v:.*e}", digits.saturating_sub(1)).parse::<f64>().unwrap_or(v) + 0.
 }
 
@@ -186,8 +227,7 @@ pub struct ResultView {
     pub warnings: Vec<String>,
     /// Below 1 the part is expected to yield.
     pub yields: bool,
-    pub safety: Option<f64>,
-    pub peak_place: Option<PeakPlace>,
+    pub told: Told,
     /// mm.
     pub max_deflection: Option<f64>,
     /// The engine's reply and the support kinds sent, so the panel can read it again in another language or unit.
@@ -220,6 +260,11 @@ fn point(p: Vec3, unit: Unit) -> String {
 /// FundaCAD 1's formatStressResult. `supports` are the kinds sent, in order, the order of the engine's reactions.
 pub fn format_result(r: &Map<String, Value>, unit: Unit, supports: &[SupportKind]) -> ResultView {
     let sf = r.get("safetyFactor").and_then(Value::as_f64);
+    let failure = r.get("failure").filter(|f| f.is_object());
+    let how = |k: &str| failure.and_then(|f| f.get(k));
+    let mat = r.get("material");
+    let strength = |k: &str| mat.and_then(|m| m.get(k)).and_then(Value::as_f64);
+    let judged = strength("yield").or(strength("ultimate")).is_some() || mat.is_none();
     let num = |a: &str, b: &str| r.get(a).and_then(|v| v.get(b)).and_then(Value::as_f64);
     let peak = num("maxVonMises", "value");
     let deflection = num("maxDisplacement", "value");
@@ -227,7 +272,8 @@ pub fn format_result(r: &Map<String, Value>, unit: Unit, supports: &[SupportKind
         t("stress.result.safetyFactor"),
         match sf.filter(|s| s.is_finite()) {
             Some(s) => n(s),
-            None => t("stress.result.noStress"),
+            None if judged => t("stress.result.noStress"),
+            None => t("stress.result.noStrength"),
         },
     )];
     if let Some(p) = peak {
@@ -237,7 +283,6 @@ pub fn format_result(r: &Map<String, Value>, unit: Unit, supports: &[SupportKind
         rows.push((t("stress.result.maxDeflection"), fmt_length(d, unit)));
     }
     let mut details = Vec::new();
-    let mat = r.get("material");
     if let Some(name) = mat.and_then(|m| m.get("name")).and_then(Value::as_str) {
         details.push((t("stress.setup.material"), super::model::material_label(name)));
     }
@@ -247,8 +292,11 @@ pub fn format_result(r: &Map<String, Value>, unit: Unit, supports: &[SupportKind
     if let Some(at) = v3(r.get("maxDisplacement").and_then(|m| m.get("at"))) {
         details.push((t("stress.result.deflectionAt"), point(at, unit)));
     }
-    if let Some(y) = mat.and_then(|m| m.get("yield")).and_then(Value::as_f64) {
-        details.push((t("stress.setup.yield"), format!("{} MPa", n(y))));
+    if let Some(y) = strength("yield").or(strength("ultimate")) {
+        details.push((t("stress.setup.strength"), format!("{} MPa", n(y))));
+    }
+    if let Some(s) = r.get("layers").and_then(|l| l.get("strength")).and_then(Value::as_f64) {
+        details.push((t("stress.result.acrossLayers"), format!("{} %", n(s * 100.))));
     }
     if let Some(w) = v3(r.get("weight")) {
         details.push((t("stress.result.weight"), force(w)));
@@ -297,8 +345,13 @@ pub fn format_result(r: &Map<String, Value>, unit: Unit, supports: &[SupportKind
         details,
         warnings,
         yields: sf.is_some_and(|s| s < 1.),
-        safety: sf,
-        peak_place: peak_place(&engine),
+        told: Told {
+            safety: sf,
+            way: how("mode").and_then(Value::as_str).map_or(Way::Bend, Way::of),
+            place: peak_place(&engine),
+            margin: how("needs").and_then(Value::as_f64).unwrap_or(SAFE_MARGIN),
+            judged,
+        },
         max_deflection: deflection,
         reply: r.clone(),
         kinds: supports.to_vec(),
@@ -443,6 +496,9 @@ pub fn plain_warning(w: &str) -> String {
                 return tr!("stress.warning.smallSpot", spot = panel_message(spot));
             }
         }
+    }
+    if w.starts_with("the refinement stopped after ") {
+        return t("stress.warn.unrefined");
     }
     if w.starts_with("printed parts are weaker across their layers") {
         return t("stress.warn.printed");

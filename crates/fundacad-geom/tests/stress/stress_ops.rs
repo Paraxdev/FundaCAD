@@ -18,20 +18,20 @@ fn json_of(r: JobResult) -> Value {
 }
 
 /// A 100 x 10 x 10 bar along x from x = 0 to 100 (the box is centred, so it is moved).
-fn bar() -> Value {
+pub(super) fn bar() -> Value {
     json!({"features": [
         {"id": "b", "type": "box", "length": 100, "width": 10, "height": 10},
         {"id": "m", "type": "move", "dx": 50, "bodies": ["body1"]},
     ]})
 }
 
-fn face(dir: [f64; 3]) -> Value {
+pub(super) fn face(dir: [f64; 3]) -> Value {
     json!({"kind": "face", "by": "normal", "dir": dir})
 }
 
 /// The product stops refining before a pass it expects to end past a minute, which an unoptimised build on a slow
 /// runner reaches after one pass, so these tests lift the limit to check refinement the same on every machine.
-fn run(req: Value) -> Value {
+pub(super) fn run(req: Value) -> Value {
     run_within(req, f64::INFINITY)
 }
 
@@ -40,7 +40,7 @@ fn run_within(req: Value, refine_seconds: f64) -> Value {
     json_of(stress_result_with(&m, &NoWatch, &StressLimits { refine_seconds, ..Default::default() }))
 }
 
-fn cantilever(material: Value, size: f64) -> Value {
+pub(super) fn cantilever(material: Value, size: f64) -> Value {
     json!({
         "document": bar(), "body": "body1",
         "fixed": [face([-1.0, 0.0, 0.0])],
@@ -49,7 +49,7 @@ fn cantilever(material: Value, size: f64) -> Value {
     })
 }
 
-fn num(v: &Value) -> f64 {
+pub(super) fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or_else(|| panic!("not a number: {v}"))
 }
 
@@ -57,7 +57,7 @@ fn vec3(v: &Value) -> [f64; 3] {
     std::array::from_fn(|k| num(&v[k]))
 }
 
-fn error_of(v: &Value) -> String {
+pub(super) fn error_of(v: &Value) -> String {
     v["error"]["message"].as_str().unwrap_or_else(|| panic!("expected an error: {v}")).to_string()
 }
 
@@ -306,7 +306,7 @@ fn the_op_answers_over_the_protocol() {
     assert!(r["error"].get("feature_id").is_none(), "{r}");
 }
 
-fn warnings_of(r: &Value) -> String {
+pub(super) fn warnings_of(r: &Value) -> String {
     assert!(r.get("error").is_none(), "{r}");
     r["warnings"].to_string()
 }
@@ -735,7 +735,7 @@ fn a_peak_where_a_slider_face_ends_is_warned_about() {
     );
 }
 
-fn with(mut req: Value, extra: Value) -> Value {
+pub(super) fn with(mut req: Value, extra: Value) -> Value {
     for (k, v) in extra.as_object().unwrap() {
         req[k] = v.clone();
     }

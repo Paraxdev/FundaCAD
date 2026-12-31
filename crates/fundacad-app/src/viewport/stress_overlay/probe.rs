@@ -228,6 +228,7 @@ impl Viewport {
                 window.paint_path(path, color);
             }
         };
+        self.paint_stress_lit(bounds, window);
         let glyphs = self.win.display.shows(OverlayKind::Stress);
         for s in p.spots.iter().filter(|_| glyphs) {
             stroke(
