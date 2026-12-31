@@ -9,7 +9,11 @@ mod session_file_tests;
 #[cfg(test)]
 #[path = "state_tests.rs"]
 mod state_tests;
+#[cfg(test)]
+#[path = "take_tests.rs"]
+mod take_tests;
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use gpui::*;
@@ -267,6 +271,10 @@ fn tick(cx: &mut App) {
         let mine = *gate.lock().unwrap_or_else(|p| p.into_inner());
         std::thread::spawn(move || {
             let started = live_engine().map(crate::plugins::worker).and_then(|engine| {
+                let engine = match blob_store() {
+                    Some(dir) => engine.env("FUNDACAD_BLOB_DIR", dir),
+                    None => engine,
+                };
                 let file = session_file::path().ok_or("the system names no folder for its session file")?;
                 host::Host::start(engine, file, shared, &gate, mine)
             });
@@ -316,7 +324,7 @@ fn tick(cx: &mut App) {
     };
     let current = doc_id(cx);
     for p in proposals {
-        take(p, mode, current.as_deref(), &viewport, cx);
+        take(p, mode, current.as_deref(), blob_store().as_deref(), &viewport, cx);
     }
     let title = files.read(cx).name().to_string();
     let fresh = match (viewport.read(cx).doc(), doc_id(cx)) {
@@ -344,6 +352,7 @@ fn take(
     p: Map<String, Value>,
     mode: Mode,
     current: Option<&str>,
+    store: Option<&Path>,
     viewport: &Entity<crate::viewport::Viewport>,
     cx: &mut App,
 ) {
@@ -351,6 +360,18 @@ fn take(
     let same_doc = current.is_some() && p.get("doc").and_then(Value::as_str) == current;
     let busy = viewport.read(cx).busy();
     let refused = refusal(mode, same_doc, busy, p.get("document"));
+    let lost = || {
+        let doc = p.get("document")?.as_object()?;
+        let v = viewport.read(cx);
+        let names = crate::files::take_in(doc, v.doc(), v.blob_dir()?, store);
+        (!names.is_empty()).then(|| {
+            format!(
+                "the geometry of {} is not in this computer's store, nothing was applied; import it again and retry",
+                names.join(", ")
+            )
+        })
+    };
+    let refused = refused.or_else(lost);
     let edited = match refused {
         Some(why) => Err(why),
         None => {
@@ -379,6 +400,12 @@ fn take(
         Ok(_) => state.applied(&id),
         Err(why) => state.refused(&id, &why),
     }
+}
+
+/// Where the live engine puts what an assistant imports, the store fundacad-mcp's own engine uses too.
+fn blob_store() -> Option<PathBuf> {
+    let set = std::env::var_os("FUNDACAD_BLOB_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
+    set.or_else(|| Some(settings::config_dir()?.join("blobs")))
 }
 
 /// The portable exe is its own engine, a split build runs the sibling `fundacad-engine`.

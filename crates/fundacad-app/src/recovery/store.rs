@@ -109,6 +109,10 @@ pub fn write_slot(
 ) -> Result<(), String> {
     let tmp = tmp_path(dir, id);
     let binary = !carried.is_empty() || envelope.source.as_deref().is_some_and(is_binary_doc_path);
+    let lost = crate::files::bring_back(doc, blob_dir, carried, envelope.source.as_deref());
+    if !lost.is_empty() {
+        log::warn!("autosaved without the geometry of {}", lost.join(", "));
+    }
     crate::files::write_as(&tmp, binary, doc, blob_dir, carried)?;
     if stop.load(Ordering::SeqCst) {
         let _ = std::fs::remove_file(&tmp);
@@ -161,13 +165,17 @@ pub fn leftovers(dir: &Path, own: Option<&str>) -> Vec<Leftover> {
 /// an envelope or a document without the other.
 pub fn sweep(dir: &Path, own: Option<&str>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
-    let mut ids: Vec<String> = entries
-        .filter_map(Result::ok)
-        .filter_map(|e| {
-            let name = e.file_name().into_string().ok()?;
+    let names: Vec<String> = entries.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
+    // A document is written to a sibling first, `<id>.tmp.funda.tmp-` and a number, so that name can be left as well.
+    let half = |name: &str| name.split_once(TMP).map(|(id, _)| id.to_owned());
+    let mut ids: Vec<String> = names
+        .iter()
+        .filter_map(|name| {
+            if let Some(id) = half(name) {
+                return Some(id);
+            }
             let id = name
-                .strip_suffix(TMP)
-                .or_else(|| name.strip_suffix(META_TMP))
+                .strip_suffix(META_TMP)
                 .or_else(|| name.strip_suffix(".funda"))
                 .or_else(|| name.strip_suffix(".json"))
                 .or_else(|| name.strip_suffix(".lock"))?;
@@ -180,7 +188,9 @@ pub fn sweep(dir: &Path, own: Option<&str>) {
         if Some(id.as_str()) == own || alive(dir, &id) {
             continue;
         }
-        let _ = std::fs::remove_file(tmp_path(dir, &id));
+        for name in names.iter().filter(|n| half(n).as_ref() == Some(&id)) {
+            let _ = std::fs::remove_file(dir.join(name));
+        }
         let _ = std::fs::remove_file(meta_tmp_path(dir, &id));
         if !(meta_path(dir, &id).is_file() && doc_path(dir, &id).is_file()) {
             remove_snapshot(dir, &id);

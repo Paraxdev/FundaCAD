@@ -8,6 +8,7 @@ mod tests;
 
 use std::sync::Arc;
 
+use fundacad_core::body_ids::same_but_map;
 use serde_json::{json, Value};
 
 use super::sketch_move::{self, Moved};
@@ -55,6 +56,13 @@ pub struct Run {
     pub followed: Option<Value>,
     /// The feature as it stood when `offer` armed a pick it does not need, any other edit to it ends the pick.
     offered: Option<Value>,
+}
+
+/// An edit made while a tool runs that is not the tool's: the documents with it in, and the user's rollback marker.
+pub struct Beside {
+    pub now: Doc,
+    before: Doc,
+    marker: Option<Value>,
 }
 
 /// "edge" or "edges", the word a prompt uses for what a field takes.
@@ -292,6 +300,53 @@ impl Run {
         ))
     }
 
+    /// The edit `f` of `doc`, when it leaves this run's step alone and so has to outlive a Cancel. None for an edit of
+    /// the step itself.
+    pub fn beside(&self, doc: &Doc, f: impl Fn(&mut Doc) -> Result<(), String>) -> Option<Beside> {
+        let mut now = doc.clone();
+        let marker = self.user_marker(doc);
+        let rolled = marker.as_ref() != doc.get("rollback");
+        restore(&mut now, marker);
+        f(&mut now).ok()?;
+        let marker = now.get("rollback").cloned();
+        if rolled {
+            self.roll_back(&mut now, &marker);
+        }
+        // Note: `f` may count on finding the step, which `before` lacks while it is new.
+        let alone = |a: &Doc, b: &Doc| feature(a, &self.feature) == feature(b, &self.feature);
+        if !alone(&now, doc) {
+            return None;
+        }
+        let mut before = self.before.clone();
+        f(&mut before).ok()?;
+        fundacad_core::body_ids::settle_edit(&self.before, &mut before);
+        (alone(&before, &self.before) && before != self.before).then_some(Beside { now, before, marker })
+    }
+
+    /// Takes the edit into what Cancel puts back, and hands out what was there before it.
+    pub fn take_beside(&mut self, edit: Beside) -> Doc {
+        for held in [&mut self.held, &mut self.origin].into_iter().flatten() {
+            held.clone_from(&edit.marker);
+        }
+        std::mem::replace(&mut self.before, edit.before)
+    }
+
+    /// Takes the last edit made beside this run out of `doc` again, `was` what `take_beside` handed out for it.
+    /// Features stay, as the running step is among them.
+    pub fn drop_beside(&mut self, doc: &mut Doc, was: Doc) {
+        let edited = std::mem::replace(&mut self.before, was);
+        let keys: std::collections::BTreeSet<&String> = edited.keys().chain(self.before.keys()).collect();
+        for k in keys {
+            if matches!(k.as_str(), "features" | "rollback" | "bodyIds") || edited.get(k) == self.before.get(k) {
+                continue;
+            }
+            match self.before.get(k) {
+                Some(v) => doc.insert(k.clone(), v.clone()),
+                None => doc.remove(k),
+            };
+        }
+    }
+
     /// OK checks the needed targets are there and gives back the step to record, Cancel restores the document.
     pub fn finish(&mut self, doc: &mut Doc, ok: bool) -> Result<Option<(Doc, String)>, String> {
         if ok {
@@ -305,9 +360,9 @@ impl Run {
             return Ok(None);
         }
         sketch_move::strip(doc, &self.before, &self.feature);
-        if *doc != self.before {
+        if !same_but_map(doc, &self.before) {
             super::joint::drop_zeros(doc, &self.feature);
         }
-        Ok((*doc != self.before).then(|| (self.before.clone(), self.label.clone())))
+        Ok((!same_but_map(doc, &self.before)).then(|| (self.before.clone(), self.label.clone())))
     }
 }

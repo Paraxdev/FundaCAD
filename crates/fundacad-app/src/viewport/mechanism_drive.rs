@@ -1,6 +1,7 @@
 //! Driving a mechanism, FundaCAD 1's mechanismTool.ts: the joint tool's arrow along a slider drive's axis, or its dial
 //! about a revolute one.
 
+use fundacad_core::body_ids::same_but_map;
 use glam::DVec3;
 use gpui::Context;
 
@@ -92,6 +93,6 @@ impl Viewport {
         let before = &self.tool.as_ref()?.before;
         let mut opened = before.clone();
         mechanism::set_drive(&mut opened, &d.feature, d.field, d.unset?, None).ok()?;
-        (opened == *self.doc()?).then_some(before)
+        same_but_map(&opened, self.doc()?).then_some(before)
     }
 }

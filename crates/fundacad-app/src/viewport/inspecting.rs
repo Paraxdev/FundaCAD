@@ -201,7 +201,9 @@ impl Viewport {
     /// added step that has no depth yet.
     pub fn doc_for_save(&self) -> Option<std::borrow::Cow<'_, Map<String, Value>>> {
         if let Some(d) = self.blend_unedited().or_else(|| self.drive_unedited()) {
-            return Some(section::for_save(d, self.inspect.section.as_ref()));
+            let mut d = d.clone();
+            fundacad_core::body_ids::settle_edit(self.doc()?, &mut d);
+            return Some(std::borrow::Cow::Owned(section::for_save(&d, self.inspect.section.as_ref()).into_owned()));
         }
         if let Some(d) = self.without_empty_depth() {
             return Some(std::borrow::Cow::Owned(section::for_save(&d, self.inspect.section.as_ref()).into_owned()));
@@ -211,6 +213,17 @@ impl Viewport {
             return Some(section::for_save(doc, self.inspect.section.as_ref()));
         };
         Some(std::borrow::Cow::Owned(section::for_save(&held, self.inspect.section.as_ref()).into_owned()))
+    }
+
+    /// Puts the document as a save writes it into the fields of an export while an edit runs, since the engine's own
+    /// copy may be rolled back to before the edited step.
+    pub fn export_whole(&self, fields: &mut Map<String, Value>) {
+        if self.tool.is_none() && self.blend.is_none() {
+            return;
+        }
+        if let Some(doc) = self.doc_for_save() {
+            fields.insert("document".into(), Value::Object(doc.into_owned()));
+        }
     }
 
     fn body_eyes(&self) -> std::collections::BTreeMap<String, bool> {

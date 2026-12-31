@@ -178,6 +178,9 @@ fn sweep_deletes_what_gone_apps_left_half_and_keeps_whole_or_running_slots() {
     std::fs::write(dir.join("6-6.funda"), "{}").unwrap();
     std::fs::write(dir.join("7-7.tmp.funda"), "{").unwrap();
     std::fs::write(dir.join("8-8.json.tmp"), "{").unwrap();
+    std::fs::write(dir.join("3-3.tmp.funda.tmp-31-7"), "{").unwrap();
+    std::fs::write(dir.join("9-9.lock"), "").unwrap();
+    std::fs::write(dir.join("9-9.tmp.funda.tmp-9f04"), "{").unwrap();
     std::fs::write(dir.join("notes.txt"), "kept").unwrap();
     sweep(&dir, Some("1-1"));
     assert_eq!(listing(&dir), ["1-1.lock", "2-2.lock", "2-2.tmp.funda", "3-3.funda", "3-3.json", "notes.txt"]);
@@ -190,6 +193,7 @@ mod app {
     use std::path::Path;
 
     use gpui::{AppContext as _, SharedString, TestAppContext, VisualTestContext};
+    use serde_json::json;
 
     use super::super::{adopt, give_up, install_in, store, Current};
     use super::{doc, envelope, temp};
@@ -356,6 +360,49 @@ mod app {
         let left = names(&dir);
         assert_eq!(left.len(), 1, "{left:?}");
         assert!(left[0].ends_with(".lock") && !left[0].starts_with("64-2"), "{left:?}");
+        cx.update(|_, cx| give_up(cx));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn a_snapshot_taken_during_a_pick_keeps_the_marker_the_user_set(app: &mut TestAppContext) {
+        use crate::selection::PickKind;
+        use crate::tools::Target;
+        let Some((files, v, cx)) = crate::shell::test_app::open(app, None) else { return };
+        let dir = temp("during-a-pick");
+        let mut two = doc(5.0);
+        two["features"] = json!([
+            {"id": "s1", "type": "sketch", "plane": "XY", "entities": [{"id": "c1", "type": "circle", "x": 0, "y": 0, "radius": 6}]},
+            {"id": "f1", "type": "extrude", "sketch": "s1", "distance": 4.5},
+            {"id": "b3", "type": "box", "length": 12.5, "width": 5.0, "height": 4},
+        ]);
+        cx.update(|window, cx| {
+            v.update(cx, |v, cx| v.open_doc(two, cx)).unwrap();
+            install_in(dir.clone(), &v, &files, window, cx);
+        });
+        let a = autosave(cx);
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                let longer = |d: &mut fundacad_client::Doc| {
+                    d["features"][2]["length"] = json!(21.5);
+                    Ok(())
+                };
+                v.edit(longer, cx).unwrap();
+                assert!(v.open_tool_step("f1", cx));
+                v.set_arm(Some(Target { field: "upTo", kind: PickKind::Face, many: false }), cx);
+                assert_eq!(v.doc().unwrap()["rollback"], json!(1), "the pick shows the model before the step");
+            });
+        });
+        crate::shell::test_app::wait("the change", cx, |cx| files.read(cx).dirty());
+        a.update(cx, |a, cx| {
+            let long_ago = std::time::Instant::now().checked_sub(super::super::MAX);
+            (a.clock.last_edit, a.clock.oldest_unwritten) = (long_ago, long_ago);
+            a.tick(cx);
+        });
+        let own = cx.update(|_, cx| a.read(cx).own.as_ref().unwrap().id().to_owned());
+        crate::shell::test_app::wait("the snapshot", cx, |_| dir.join(format!("{own}.json")).is_file());
+        let kept = super::read_doc(&dir.join(format!("{own}.funda")));
+        assert_eq!((kept.get("rollback"), &kept["features"][2]["length"]), (None, &json!(21.5)));
         cx.update(|_, cx| give_up(cx));
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -142,7 +142,7 @@ fn a_session_does_not_merge_into_a_step_from_before_it() {
 }
 
 #[test]
-fn the_mark_moves_down_as_the_limit_drops_old_steps() {
+fn a_session_at_the_limit_still_stops_undo_at_its_start() {
     let mut u = UndoStack::default();
     for v in 0..LIMIT as i64 {
         u.record(doc(v), None, None);
@@ -230,4 +230,27 @@ fn a_canceled_session_leaves_the_steps_from_before_it() {
     assert!(!u.can_redo());
     assert_eq!(u.undo(doc(1)), Some(doc(0)));
     assert!(!u.can_undo());
+}
+
+#[test]
+fn a_canceled_session_brings_back_the_redo_and_the_steps_from_before_it() {
+    let mut u = UndoStack::default();
+    for v in 0..LIMIT as i64 {
+        u.record(doc(v), None, None);
+    }
+    let now = u.undo(doc(LIMIT as i64)).unwrap();
+    u.hold();
+    for v in 0..LIMIT as i64 + 5 {
+        u.record(doc(1000 + v), None, None);
+    }
+    assert!(!u.can_redo());
+    u.rewind();
+    assert!(!u.can_undo() && !u.can_redo(), "the session still runs");
+    u.release();
+    assert_eq!(u.redo(now), Some(doc(LIMIT as i64)));
+    let mut left = 0;
+    while u.undo(doc(0)).is_some() {
+        left += 1;
+    }
+    assert_eq!(left, LIMIT, "the session pushed older steps out");
 }

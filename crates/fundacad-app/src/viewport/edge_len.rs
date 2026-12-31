@@ -10,6 +10,7 @@ mod tests;
 mod shell_tests;
 
 use fundacad_client::Doc;
+use fundacad_core::body_ids::same_but_map;
 use glam::{Vec2, Vec3};
 use gpui::*;
 
@@ -716,7 +717,7 @@ impl Viewport {
                 if let Some(c) = self.chip.as_mut() {
                     c.value = value;
                 }
-                if self.chip.as_ref().is_some_and(|c| c.before == *doc) {
+                if self.chip.as_ref().is_some_and(|c| same_but_map(&c.before, &doc)) {
                     self.chip = None;
                     self.undo.take_open(&check.key);
                 }

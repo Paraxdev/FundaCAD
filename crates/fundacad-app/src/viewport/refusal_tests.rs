@@ -1,3 +1,4 @@
+use fundacad_core::body_ids::same_but_map;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 
@@ -91,7 +92,7 @@ fn an_ok_the_build_refuses_opens_its_tool_again_and_says_why(app: &mut TestAppCo
         assert!(!can_undo(&v, cx), "no step is made");
         cx.simulate_input("7");
         finish(&v, cx, false);
-        assert_eq!(doc(&v, cx), box_and(step), "{field}: Cancel leaves the document as it was");
+        assert!(same_but_map(&doc(&v, cx), &box_and(step)), "{field}: Cancel leaves the document as it was");
     }
 }
 
@@ -107,7 +108,7 @@ fn a_refused_step_is_taken_once_its_value_builds(app: &mut TestAppContext) {
     assert_eq!(doc(&v, cx)["features"][1]["thickness"], json!(3));
     cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
     settled(&v, cx);
-    assert_eq!(doc(&v, cx), box_and(step), "one step back");
+    assert!(same_but_map(&doc(&v, cx), &box_and(step)), "one step back");
     assert!(!can_undo(&v, cx));
 }
 

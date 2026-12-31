@@ -27,6 +27,8 @@ pub struct UndoStack {
 struct Mark {
     done: usize,
     undone: usize,
+    /// The redo from before the session, once a step in it dropped the list.
+    redo: Vec<Step>,
 }
 
 impl UndoStack {
@@ -35,35 +37,42 @@ impl UndoStack {
         if key.is_some() && key == self.open && !self.done.is_empty() {
             return;
         }
-        if self.done.len() == LIMIT {
-            self.done.remove(0);
-            if let Some(m) = &mut self.mark {
-                m.done = m.done.saturating_sub(1);
-            }
+        let own = self.mark.as_ref().map_or(0, |m| m.done);
+        if self.done.len() - own == LIMIT {
+            self.done.remove(own);
         }
         self.done.push(Step { doc: before, key: key.clone(), label });
+        let mut undone = std::mem::take(&mut self.undone);
         let below = self.mark.as_mut().map_or(0, |m| std::mem::take(&mut m.undone));
-        self.dropped = Some((std::mem::take(&mut self.undone), below));
+        if let Some(m) = self.mark.as_mut().filter(|_| below > 0) {
+            m.redo = undone.drain(..below).collect();
+        }
+        self.dropped = Some((undone, below));
         self.open = key;
     }
 
     /// Starts a session undo cannot leave.
     pub fn hold(&mut self) {
-        self.mark = Some(Mark { done: self.done.len(), undone: self.undone.len() });
+        self.mark = Some(Mark { done: self.done.len(), undone: self.undone.len(), redo: Vec::new() });
         self.dropped = None;
         self.open = None;
     }
 
     pub fn release(&mut self) {
         self.mark = None;
+        self.done.drain(..self.done.len().saturating_sub(LIMIT));
         self.dropped = None;
     }
 
     /// Drops every step since `hold`, for a session given up.
     pub fn rewind(&mut self) {
-        if let Some(m) = &self.mark {
+        if let Some(m) = &mut self.mark {
             self.done.truncate(m.done);
             self.undone.truncate(m.undone);
+            if !m.redo.is_empty() {
+                self.undone = std::mem::take(&mut m.redo);
+                m.undone = self.undone.len();
+            }
         }
         self.dropped = None;
         self.open = None;
@@ -94,7 +103,8 @@ impl UndoStack {
     fn bring_back_redo(&mut self) {
         if let Some((undone, below)) = self.dropped.take() {
             self.undone = undone;
-            if let Some(m) = &mut self.mark {
+            if let Some(m) = self.mark.as_mut().filter(|_| below > 0) {
+                self.undone.splice(0..0, std::mem::take(&mut m.redo));
                 m.undone = below;
             }
         }
@@ -104,7 +114,8 @@ impl UndoStack {
     /// then changed nothing.
     pub fn amend(&mut self, key: &str, gone: bool, f: impl Fn(&mut Doc)) {
         let Some(at) = self.done.iter().rposition(|s| s.key.as_deref() == Some(key)) else { return };
-        self.done[at + 1..].iter_mut().chain(&mut self.undone).for_each(|s| f(&mut s.doc));
+        let outside = self.mark.iter_mut().flat_map(|m| &mut m.redo);
+        self.done[at + 1..].iter_mut().chain(&mut self.undone).chain(outside).for_each(|s| f(&mut s.doc));
         if !gone {
             return;
         }

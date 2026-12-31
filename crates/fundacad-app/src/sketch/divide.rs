@@ -29,15 +29,16 @@ impl Editor {
     }
 }
 
-/// Whether finishing the sketch `id` may divide its face: nothing was built after it yet, a division neither.
+/// Whether finishing the sketch `id` may divide its face: nothing was built after it yet, and nothing the rollback
+/// marker holds back uses it, a division neither.
 pub fn is_last(doc: &Map<String, Value>, id: &str) -> bool {
-    let last = doc.get("features").and_then(Value::as_array).and_then(|fs| fs.last());
-    last.is_some_and(|f| f["id"] == id)
+    let all = crate::tools::features(doc);
+    let at = doc.get("rollback").and_then(Value::as_u64).map_or(all.len(), |r| all.len().min(r as usize));
+    let (built, later) = all.split_at(at);
+    built.last().is_some_and(|f| f["id"] == id) && later.iter().all(|f| f["sketch"] != id)
 }
 
 pub fn add(doc: &mut Map<String, Value>, sketch: &str) -> Result<(), String> {
     let id = fresh_id("imprint", &crate::tools::taken_ids(doc));
-    let fs = doc.get_mut("features").and_then(Value::as_array_mut).ok_or("features is not a list")?;
-    fs.push(json!({"id": id, "type": "imprint", "sketch": sketch}));
-    Ok(())
+    crate::tools::insert(doc, json!({"id": id, "type": "imprint", "sketch": sketch}))
 }

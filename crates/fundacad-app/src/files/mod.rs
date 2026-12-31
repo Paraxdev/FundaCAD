@@ -3,6 +3,9 @@
 #[cfg(test)]
 #[path = "binary_document_tests.rs"]
 mod binary_document_tests;
+#[cfg(test)]
+#[path = "body_ids_tests.rs"]
+mod body_ids_tests;
 pub mod dialog;
 pub mod drop;
 #[cfg(test)]
@@ -12,10 +15,15 @@ mod drop_window_tests;
 #[path = "import_as_new_tests.rs"]
 mod import_as_new_tests;
 mod inline_geometry;
+mod kept_geometry;
 #[cfg(test)]
 #[path = "open_again_tests.rs"]
 mod open_again_tests;
 pub(crate) mod open_notice;
+#[cfg(test)]
+#[path = "save_target_tests.rs"]
+mod save_target_tests;
+pub use kept_geometry::{bring_back, take_in};
 pub mod recent;
 #[cfg(test)]
 #[path = "document_file_tests.rs"]
@@ -208,7 +216,7 @@ pub fn open_recent_path(path: PathBuf, window: &mut Window, cx: &mut App) {
 /// Whether what is shown differs from what was last read or written. An STL is never dirty, it cannot be saved.
 pub fn is_dirty(doc: Option<&Doc>, saved: Option<&Doc>) -> bool {
     match (doc, saved) {
-        (Some(doc), Some(saved)) => doc != saved,
+        (Some(doc), Some(saved)) => !fundacad_core::body_ids::same_but_map(doc, saved),
         (Some(_), None) => true,
         (None, _) => false,
     }
@@ -529,8 +537,13 @@ impl Files {
         let binary = is_binary_doc_path(&path);
         let carried = viewport.read_beside().map_or(&[][..], |r| &r.carried);
         let left_out = !binary && !carried.is_empty();
+        let lost = bring_back(&doc, viewport.blob_dir(), carried, self.path.as_deref());
         match write_as(&path, binary, &doc, viewport.blob_dir(), carried) {
             Ok(()) => {
+                if !lost.is_empty() {
+                    let line = tr!("files.savedWithoutGeometry", names = lost.join(", "));
+                    overlay::toast(cx, Toast::warning(line).lasting(Duration::from_secs(60)));
+                }
                 recent::note(cx, &path);
                 self.take_picture(path.clone(), crate::home::thumbs::stamp(&path), cx);
                 self.mark_saved(Some(path), window, cx);
@@ -761,6 +774,34 @@ pub fn open_on_branch(files: Entity<Files>, path: PathBuf, name: String, window:
 
 /// Where the person wants the document, the readable or the binary format offered first.
 async fn ask_target(files: &Entity<Files>, binary: bool, cx: &mut AsyncWindowContext) -> Option<PathBuf> {
+    loop {
+        let (typed, ext) = ask_place(files, binary, cx).await?;
+        // A Linux dialog hands a typed name back as it is.
+        let path = with_doc_ext(typed.clone(), ext);
+        if may_replace(&typed, &path, cx).await {
+            return Some(path);
+        }
+    }
+}
+
+/// Whether a save may go to `path`. The dialog asked about a file at `typed` itself, one that is only met once the
+/// extension left out was added is asked about here.
+pub(crate) async fn may_replace(typed: &Path, path: &Path, cx: &mut AsyncWindowContext) -> bool {
+    if typed == path || !path.exists() {
+        return true;
+    }
+    let question = tr!("files.replace.ask", name = drop::file_name(path));
+    let choices = vec![Choice::danger(t("prefs.language.replace")).icon("save"), Choice::plain(t("common.cancel"))];
+    let Ok(answer) = cx.update(|window, cx| overlay::confirm(window, cx, question, choices)) else { return false };
+    answer.recv().await.ok().flatten() == Some(0)
+}
+
+/// The name typed or picked in the save dialog, and the extension it offered first.
+async fn ask_place(
+    files: &Entity<Files>,
+    binary: bool,
+    cx: &mut AsyncWindowContext,
+) -> Option<(PathBuf, &'static str)> {
     let (dialog, name, dir) = cx
         .update(|window, cx| {
             let f = files.read(cx);
@@ -780,8 +821,14 @@ async fn ask_target(files: &Entity<Files>, binary: bool, cx: &mut AsyncWindowCon
     if let Some(dir) = dir {
         dialog = dialog.set_directory(dir);
     }
-    // A Linux dialog hands a typed name back as it is.
-    Some(with_doc_ext(dialog.save_file().await?.path().to_path_buf(), formats[0].1))
+    #[cfg(test)]
+    let typed = {
+        drop(dialog);
+        dialog::scripted_save().await?
+    };
+    #[cfg(not(test))]
+    let typed = dialog.save_file().await?.path().to_path_buf();
+    Some((typed, formats[0].1))
 }
 
 /// What to do about a save at `path` that would leave sections out.
@@ -817,6 +864,14 @@ async fn ask_leaving(files: &Entity<Files>, path: &Path, cx: &mut AsyncWindowCon
 
 /// Saves, through Save As when the document has no file of its own yet that a save writes. True once it is written.
 pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut AsyncWindowContext) -> bool {
+    let opened = |cx: &mut AsyncWindowContext| {
+        cx.update(|_, cx| {
+            let f = files.read(cx);
+            (f.viewport.read(cx).opened(), f.name())
+        })
+        .ok()
+    };
+    let started = opened(cx);
     let Ok((path, carries, savable)) = cx.update(|_, cx| {
         let f = files.read(cx);
         let v = f.viewport.read(cx);
@@ -844,6 +899,11 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
             Leave::Stay => return false,
         }
     };
+    if opened(cx).map(|(n, _)| n) != started.as_ref().map(|(n, _)| *n) {
+        let name = started.map(|(_, name)| name.to_string()).unwrap_or_default();
+        let _ = cx.update(|_, cx| overlay::toast(cx, Toast::warning(tr!("files.startedWhileSaving", name = name))));
+        return false;
+    }
     cx.update(|window, cx| files.update(cx, |f, cx| f.write_now(target, window, cx))).unwrap_or(false)
 }
 

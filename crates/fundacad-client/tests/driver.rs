@@ -115,7 +115,7 @@ fn fake_worker(script: &str, log: &PathBuf) {
         let ok = json!({"id": id, "ok": true, "result": {
             "bodies": [{"id": "body1", "etag": format!("e{}", req["revision"]),
                         "positions": [0, 0, 0, 1, 0, 0, 0, 1, 0], "indices": [0, 1, 2]}],
-            "bodyIds": {"f1": "body1"},
+            "bodyIds": {"f1:0": "body1"},
         }});
         let reply = match action {
             "crash" => {
@@ -147,7 +147,7 @@ fn fake_worker(script: &str, log: &PathBuf) {
                     std::thread::sleep(Duration::from_millis(400));
                 }
                 let tri = |n: &str| json!({"id": n, "etag": n, "positions": [3, 1, 2, 5, 1.5, 2, 3.5, 4, 2.5], "indices": [0, 1, 2]});
-                let head = json!({"bodyIds": {"f1": "b1"}, "manifest": [{"id": "b1"}, {"id": "b2"}, {"id": "b3"}]});
+                let head = json!({"bodyIds": {"f1:0": "b1"}, "manifest": [{"id": "b1"}, {"id": "b2"}, {"id": "b3"}]});
                 let frames = [
                     (0, false, head),
                     (1, false, json!({"bodies": [tri("b1"), tri("b2")]})),

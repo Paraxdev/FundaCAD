@@ -1,7 +1,7 @@
 //! Stable body ids. The document's `bodyIds` map remembers each id against the feature and index that made it, so
 //! disabling, failing or reordering a feature leaves other ids alone. Without the map, bodies number by position.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
 use serde_json::Value;
@@ -159,4 +159,76 @@ pub fn forget_feature(map: &mut serde_json::Map<String, Value>, feature_id: &str
     let n = map.len();
     map.retain(|k, _| !is_feature_key(k, feature_id));
     map.len() != n
+}
+
+/// The feature a `bodyIds` key belongs to, `<id>:<n>` or `<id>/<node>` for a part of an imported assembly.
+pub fn maker(key: &str) -> Option<&str> {
+    key.split_once('/').or_else(|| key.rsplit_once(':')).map(|(f, _)| f)
+}
+
+/// Whether two documents differ in nothing but the map, which builds write and no person edits.
+pub fn same_but_map(a: &serde_json::Map<String, Value>, b: &serde_json::Map<String, Value>) -> bool {
+    let n = |d: &serde_json::Map<String, Value>| d.len() - usize::from(d.contains_key("bodyIds"));
+    n(a) == n(b) && a.iter().all(|(k, v)| k == "bodyIds" || b.get(k) == Some(v))
+}
+
+fn by_id(features: &[Value]) -> HashMap<&str, &Value> {
+    features.iter().filter_map(|f| Some((f.get("id")?.as_str()?, f))).collect()
+}
+
+fn features(doc: &serde_json::Map<String, Value>) -> &[Value] {
+    doc.get("features").and_then(Value::as_array).map_or(&[], Vec::as_slice)
+}
+
+/// Takes `known`, the map a build of the features `then` answered, into `doc`, which may have been edited since.
+/// Records of a feature that is gone or joins other targets now stay as `doc` has them.
+pub fn learn(doc: &mut serde_json::Map<String, Value>, known: &serde_json::Map<String, Value>, then: &[Value]) {
+    take(doc, known, then, true);
+}
+
+fn take(
+    doc: &mut serde_json::Map<String, Value>,
+    known: &serde_json::Map<String, Value>,
+    then: &[Value],
+    replace: bool,
+) {
+    let then = by_id(then);
+    let alike: HashSet<&str> = by_id(features(doc))
+        .into_iter()
+        .filter(|(id, now)| then.get(id).is_some_and(|was| join_targets(was) == join_targets(now)))
+        .map(|(id, _)| id)
+        .collect();
+    let held = doc.get("bodyIds").and_then(Value::as_object);
+    let news: Vec<(String, Value)> = known
+        .iter()
+        .filter(|(k, _)| maker(k).is_some_and(|f| alike.contains(f)))
+        .filter(|(k, v)| match held.and_then(|h| h.get(*k)) {
+            Some(own) => replace && own != *v,
+            None => true,
+        })
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    if news.is_empty() {
+        return;
+    }
+    ensure_map(doc);
+    if let Some(map) = doc.get_mut("bodyIds").and_then(Value::as_object_mut) {
+        map.extend(news);
+    }
+}
+
+/// Settles the map after an edit from `before`. A document put back whole brings an older map along, so what was
+/// learned since is added to it, and a feature that joins other targets now loses the record it had before.
+pub fn settle_edit(before: &serde_json::Map<String, Value>, doc: &mut serde_json::Map<String, Value>) {
+    let Some(known) = before.get("bodyIds").and_then(Value::as_object) else { return };
+    let was = by_id(features(before));
+    let stale: HashSet<String> = by_id(features(doc))
+        .into_iter()
+        .filter(|(id, now)| join_went_stale(was.get(id).copied(), now))
+        .map(|(id, _)| id.to_owned())
+        .collect();
+    if let Some(map) = doc.get_mut("bodyIds").and_then(Value::as_object_mut).filter(|_| !stale.is_empty()) {
+        map.retain(|k, v| known.get(k) != Some(v) || !stale.iter().any(|f| is_feature_key(k, f)));
+    }
+    take(doc, known, features(before), false);
 }

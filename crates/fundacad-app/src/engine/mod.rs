@@ -80,11 +80,13 @@ impl Session {
     ) -> Result<Option<u64>, String> {
         let signed = self.signed.clone();
         let f = Arc::new(move |d: &mut Doc| {
+            let before = d.clone();
             f(d)?;
             if let Some(s) = &signed {
                 s.apply(d);
             }
             crate::tools::thread::keep_groove(d);
+            fundacad_core::body_ids::settle_edit(&before, d);
             Ok(())
         });
         let before = self.doc.clone();
@@ -99,6 +101,13 @@ impl Session {
             Err(_) => self.doc = before,
         }
         edited
+    }
+
+    /// Takes over the body ids the builds recorded, which a save must hold and no person edited.
+    pub fn learn_ids(&mut self) {
+        if let Some(ids) = self.client.body_ids() {
+            self.doc.insert("bodyIds".into(), ids);
+        }
     }
 }
 

@@ -268,6 +268,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use fundacad_client::{Doc, Event, Mesh as EngineMesh};
+use fundacad_core::body_ids::same_but_map;
 use glam::{Vec2, Vec3};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
@@ -945,6 +946,26 @@ impl Viewport {
         f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
         cx: &mut Context<Self>,
     ) -> Result<Option<u64>, String> {
+        self.edit_beside(true, key, label, f, cx)
+    }
+
+    /// `edit` of what the running tool writes beside its own step, which goes with the tool when it is cancelled.
+    pub(super) fn edit_in_tool(
+        &mut self,
+        f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
+        cx: &mut Context<Self>,
+    ) -> Result<Option<u64>, String> {
+        self.edit_beside(false, None, None, f, cx)
+    }
+
+    fn edit_beside(
+        &mut self,
+        beside: bool,
+        key: Option<String>,
+        label: Option<String>,
+        f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
+        cx: &mut Context<Self>,
+    ) -> Result<Option<u64>, String> {
         self.said = None;
         if self.push.as_ref().is_some_and(|p| !p.released) {
             return Err(i18n::t("viewport.pushing"));
@@ -956,8 +977,13 @@ impl Viewport {
         let session = self.session.as_mut().ok_or_else(|| i18n::t("files.openDocumentFirst"))?;
         let before = session.doc.clone();
         let moved = self.tool.as_ref().and_then(|t| t.moved.clone());
+        let aside = self.tool.as_ref().filter(|_| beside).and_then(|t| t.beside(&before, &f));
+        let now = aside.as_ref().map(|a| a.now.clone());
         let edited = session.edit(move |d| {
-            f(d)?;
+            match &now {
+                Some(now) => d.clone_from(now),
+                None => f(d)?,
+            }
             if let Some(m) = &moved {
                 m.apply(d);
             }
@@ -965,9 +991,11 @@ impl Viewport {
         })?;
         if edited.is_some() {
             self.win.changes += 1;
-            // A running tool's edits are one step, recorded when it finishes.
-            if self.tool.is_none() {
-                self.undo.record(before, key, label);
+            // A running tool's own edits are one step, recorded when it finishes.
+            match (self.tool.as_mut(), aside) {
+                (None, _) => self.undo.record(before, key, label),
+                (Some(t), Some(aside)) => self.undo.record(t.take_beside(aside), key, label),
+                (Some(_), None) => {}
             }
             self.settle_tool(cx);
             self.gizmo_settle_copy(cx);
@@ -994,8 +1022,16 @@ impl Viewport {
         };
         let Some(before) = self.undo.take_open(&key) else { return false };
         let Some(session) = self.session.as_mut() else { return false };
+        let back = match self.tool.as_mut() {
+            Some(t) => {
+                let mut now = session.doc.clone();
+                t.drop_beside(&mut now, before);
+                now
+            }
+            None => before,
+        };
         if let Err(why) = session.edit(move |d| {
-            d.clone_from(&before);
+            d.clone_from(&back);
             Ok(())
         }) {
             log::info!("the canceled drag did not go back: {why}");
@@ -1261,9 +1297,11 @@ impl Viewport {
         let Some(session) = &self.session else { return };
         let events: Vec<Event> = session.events.try_iter().collect();
         let mut latest: Option<Arc<EngineMesh>> = None;
+        let mut ids_moved = false;
         for event in events {
             match event {
                 Event::Mesh(mesh) => {
+                    ids_moved |= mesh.result.contains_key("bodyIds");
                     self.build_seen.built = self.build_seen.built.max(Some(mesh.revision));
                     self.build_settled(mesh.revision, mesh.computed_all);
                     self.issues = issues::of_result(&mesh.result);
@@ -1322,6 +1360,9 @@ impl Viewport {
                     self.stream_drop(Some(revision));
                 }
             }
+        }
+        if let Some(session) = self.session.as_mut().filter(|_| ids_moved) {
+            session.learn_ids();
         }
         if let Some(mesh) = latest.filter(|m| !self.stream_hold(m, cx)) {
             self.apply_mesh(mesh, cx);
@@ -2070,7 +2111,7 @@ impl Viewport {
                 at: p.anchor + p.axis * p.grip.travel(p.value),
             };
             let settled = p.settled();
-            let dragged = self.session.as_ref().is_some_and(|s| s.doc != p.before);
+            let dragged = self.session.as_ref().is_some_and(|s| !same_but_map(&s.doc, &p.before));
             if dragged {
                 self.undo.record(p.before.clone(), Some(p.key.clone()), None);
             }

@@ -458,9 +458,12 @@ pub(super) fn export(vp: &Entity<Viewport>, only: Option<(Vec<String>, String)>,
         .set_title(t_("render.mat.exportTitle"))
         .add_filter(t_("files.filter.materials"), &[material::LIBRARY_FILE_EXT])
         .set_file_name(export_name(&name));
-    cx.spawn(async move |cx| {
+    let write = async move |cx: &mut AsyncWindowContext| {
         let Some(picked) = dialog.save_file().await else { return };
         let path = with_library_ext(picked.path().to_path_buf());
+        if !crate::files::may_replace(picked.path(), &path, cx).await {
+            return;
+        }
         let at = path.clone();
         let written = cx
             .background_spawn(async move {
@@ -473,10 +476,10 @@ pub(super) fn export(vp: &Entity<Viewport>, only: Option<(Vec<String>, String)>,
             .await;
         if let Err(e) = written {
             let why = tr!("files.writeFailed", path = path.display().to_string(), error = e.to_string());
-            let _ = cx.update(|cx| overlay::toast(cx, Toast::error(why)));
+            let _ = cx.update(|_, cx| overlay::toast(cx, Toast::error(why)));
         }
-    })
-    .detach();
+    };
+    window.spawn(cx, write).detach();
 }
 
 /// The panel's words for why a library file read short.

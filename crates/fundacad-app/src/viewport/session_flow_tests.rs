@@ -1,3 +1,4 @@
+use fundacad_core::body_ids::same_but_map;
 use glam::{DVec3, Vec3};
 use gpui::{
     point, px, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, TestAppContext,
@@ -341,7 +342,9 @@ fn an_extrude_let_go_with_no_depth_says_so_and_is_not_saved(app: &mut TestAppCon
         cx.update(|_, cx| {
             let v = v.read(cx);
             let doc = v.doc_for_save().unwrap()["features"].clone();
-            assert_eq!(v.without_empty_depth(), (doc == was).then(|| opened.clone()));
+            let without = v.without_empty_depth();
+            assert_eq!(without.is_some(), doc == was);
+            assert!(without.is_none_or(|d| same_but_map(&d, &opened)));
             doc
         })
     };
@@ -422,6 +425,7 @@ fn edits_beside_an_extrude_with_no_depth_are_saved(app: &mut TestAppContext) {
     kept.insert("parameters".into(), json!({"wall": "4"}));
     kept["features"].as_array_mut().unwrap().push(late);
     let (file, recovered, _) = saved(cx);
+    kept.insert("bodyIds".into(), file["bodyIds"].clone());
     assert_eq!((&file, recovered.as_ref()), (&kept, Some(&kept)));
 
     add(cx, json!({"id": "user", "type": "shell", "thickness": 1.0, "faces": [], "of": id}));

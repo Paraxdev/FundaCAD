@@ -99,15 +99,19 @@ pub struct Tool {
     pub start: fn(&Doc, &Selection) -> Result<Start, String>,
 }
 
-/// The ids a new step may not take. History retains parameter definitions after a deletion, and a new step must not
-/// inherit their targets.
+/// The ids a new step may not take. A deleted step stays in the parameter targets, the tables of what is shown and the
+/// map of the bodies it made, and a new step must not inherit any of them.
 pub fn taken_ids(doc: &Doc) -> Vec<&str> {
     let defs = doc.get("paramDefs").and_then(Value::as_object).into_iter().flat_map(|d| d.values());
     let targets = defs.filter_map(|def| {
         let target = def.get("target")?;
         target.get("feature").or_else(|| target.get("sketch"))?.as_str()
     });
-    features(doc).iter().filter_map(|f| f.get("id").and_then(Value::as_str)).chain(targets).collect()
+    let table = |key: &str| doc.get(key).and_then(Value::as_object).into_iter().flat_map(|t| t.keys());
+    let shown = ["sketchVisibility", "planeVisibility"].into_iter().flat_map(table).map(String::as_str);
+    let makers = table("bodyIds").filter_map(|k| fundacad_core::body_ids::maker(k));
+    let own = features(doc).iter().filter_map(|f| f.get("id").and_then(Value::as_str));
+    own.chain(targets).chain(shown).chain(makers).collect()
 }
 
 /// `f1`, `f2`, as FundaCAD 1's store.nextId: the count plus one, then up past any taken.
