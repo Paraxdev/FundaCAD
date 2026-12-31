@@ -1099,7 +1099,7 @@
     "ry": 0,
     "rz": 0
    },
-   "notes": "The rotation (X, then Y, then Z, about the WORLD origin) is applied BEFORE the translation, so to turn a part about its own center, build it at the origin, rotate, then translate in the same move. A listed body that no longer exists is skipped with a warning. box, cylinder, cone, sphere and torus are always centered on the origin, so this (or a joint) is how they are placed."
+   "notes": "The rotation (Z first, then Y, then X, about the WORLD origin) is applied BEFORE the translation, so to turn a part about its own center, build it at the origin, rotate, then translate in the same move. A listed body that no longer exists is skipped with a warning. box, cylinder, cone, sphere and torus are always centered on the origin, so this (or a joint) is how they are placed."
   },
   "duplicate": {
    "summary": "Copy bodies and place the copies, leaving the originals in place.",
