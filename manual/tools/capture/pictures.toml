@@ -45,7 +45,7 @@ document = "examples/templates/wall-bracket.funda"
 steps = ["toggle-items", "fit", "wait:600"]
 crop = [1288, 44, 296, 322]
 alt = "The History card of a wall bracket with one row for each step"
-uses = ["model/timeline"]
+uses = ["model/timeline", "model/history-and-edits"]
 
 [[picture]]
 file = "manual/docs/img/items-groups.png"

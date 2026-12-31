@@ -35,7 +35,7 @@ nav = [
     ] },
     { "Construct" = ["model/construct.md"] },
     { "Organize" = ["model/items.md", "model/picking.md", "model/view-controls.md"] },
-    { "History" = ["model/timeline.md", "model/suppress.md"] },
+    { "History" = ["model/timeline.md", "model/suppress.md", "model/history-and-edits.md"] },
     { "Parameters" = ["model/parameters.md", "model/expressions.md"] },
   ] },
   { "Inspect" = [
