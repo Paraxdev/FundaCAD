@@ -130,3 +130,22 @@ fn an_edge_through_the_inside_of_a_face_touches_it() {
     let above = edge_probe(vec![Vec3::new(5.0, 2.0, 4.0), Vec3::new(5.0, 2.0, 10.0)]).unwrap();
     assert!((closest(&plate, &above).d - 4.0).abs() < 1e-5);
 }
+
+#[test]
+fn a_face_or_an_edge_all_the_way_round_gives_no_angle() {
+    let tube = |at: Vec3| {
+        let ring = |k: u32, z: f32| {
+            at + Vec3::from((glam::Vec2::from_angle(k as f32 * std::f32::consts::TAU / 48.0) * 3.0, z))
+        };
+        let sides = (0..48).flat_map(|k| {
+            let [a, b, c, d] = [ring(k, 0.0), ring(k + 1, 0.0), ring(k + 1, 9.0), ring(k, 9.0)];
+            [[a, b, c], [a, c, d]]
+        });
+        (face_probe(sides.collect()).unwrap(), edge_probe((0..=48).map(|k| ring(k, 0.0)).collect()).unwrap())
+    };
+    let ((a, ea), (b, eb)) = (tube(Vec3::ZERO), tube(Vec3::new(20.1, 0.3, 0.0)));
+    for (x, y) in [(&a, &b), (&ea, &eb)] {
+        let r = rows(Some(x), Some(y));
+        assert!(!r.iter().any(|(k, _)| k == "Angle"), "{r:?}");
+    }
+}

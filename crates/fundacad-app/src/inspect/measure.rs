@@ -41,6 +41,14 @@ pub fn face_triangles(body: &SceneBody, face: u32) -> Vec<[Vec3; 3]> {
         .collect()
 }
 
+/// The direction of a sum of `total` in length, none where it cancels out but for rounding.
+fn way(sum: Vec3, total: f32) -> Vec3 {
+    if sum.length() < total * 1e-3 {
+        return Vec3::ZERO;
+    }
+    sum.normalize_or_zero()
+}
+
 pub fn face_probe(tris: Vec<[Vec3; 3]>) -> Option<Probe> {
     let (mut area, mut centre, mut normal) = (0.0f32, Vec3::ZERO, Vec3::ZERO);
     for [a, b, c] in &tris {
@@ -50,7 +58,7 @@ pub fn face_probe(tris: Vec<[Vec3; 3]>) -> Option<Probe> {
         centre += (*a + *b + *c) / 3.0 * w;
         normal += n;
     }
-    (area > 0.0).then(|| Probe::Face { point: centre / area, dir: normal.normalize_or_zero(), area, tris })
+    (area > 0.0).then(|| Probe::Face { point: centre / area, dir: way(normal, 2.0 * area), area, tris })
 }
 
 /// The point halfway along a polyline by length.
@@ -103,9 +111,9 @@ pub fn edge_probe(line: Vec<Vec3>) -> Option<Probe> {
     if line.len() < 2 {
         return None;
     }
-    let length = line.windows(2).map(|w| w[0].distance(w[1])).sum();
+    let length: f32 = line.windows(2).map(|w| w[0].distance(w[1])).sum();
     let point = halfway(&line)?;
-    let dir = (line[line.len() - 1] - line[0]).normalize_or_zero();
+    let dir = way(line[line.len() - 1] - line[0], length);
     Some(Probe::Edge { point, dir, length, line })
 }
 
