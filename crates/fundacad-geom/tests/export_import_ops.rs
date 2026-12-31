@@ -192,6 +192,20 @@ fn an_export_over_a_file_leaves_the_old_bytes_alone_until_it_is_whole() {
 }
 
 #[test]
+fn a_failed_export_of_separate_bodies_does_not_block_the_next_one() {
+    let c = Client::new();
+    let dir = scratch("separate-again");
+    let path = p(&dir, "parts.stl");
+    let export = |format: &str| {
+        c.call(json!({"id": 1, "op": "export", "document": two_bodies(), "format": format, "path": path,
+            "separate": true}))
+    };
+    assert_eq!(export("nope")["error"]["message"], "unknown export format: nope");
+    let r = export("stl");
+    assert_eq!(r["result"]["paths"].as_array().map(Vec::len), Some(2), "{r}");
+}
+
+#[test]
 fn step_round_trips_through_export_and_import() {
     blob_dir();
     let c = Client::new();

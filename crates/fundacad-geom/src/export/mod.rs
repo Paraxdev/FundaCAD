@@ -451,6 +451,11 @@ fn export_inner(
             }
             Err(e) => return Err(Failure(format!("could not create {base}: {e}"))),
         }
+        let write = |ex: &mut Exporter<'_>, b: &ExportBody<'_>, p: &str| {
+            ex.one_body(b, Path::new(p)).inspect_err(|_| {
+                let _ = std::fs::remove_dir_all(&outdir);
+            })
+        };
         let mut written = Vec::new();
         let mut used = std::collections::HashSet::new();
         for b in bodies {
@@ -463,7 +468,7 @@ fn export_inner(
             }
             used.insert(cand.to_lowercase());
             let p = format!("{}{}{cand}{ext}", base, std::path::MAIN_SEPARATOR);
-            ex.one_body(b, Path::new(&p))?;
+            write(ex, b, &p)?;
             written.push(Value::String(p));
         }
         out.insert("path".into(), Value::String(base.to_string()));
