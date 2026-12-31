@@ -171,6 +171,18 @@ fn a_blob_name_that_is_not_a_hash_is_not_read() {
 }
 
 #[test]
+fn each_built_in_room_has_a_picture_of_its_own() {
+    let mean = |i: &image::RgbaImage| i.pixels().map(|p| u32::from(p.0[1])).sum::<u32>() / (i.width() * i.height());
+    let all = Room::ALL.map(room_thumbnail);
+    for (i, a) in all.iter().enumerate() {
+        assert_eq!(a.dimensions(), (THUMB_WIDTH, THUMB_WIDTH / 2));
+        assert!(all[i + 1..].iter().all(|b| a != b), "{:?} looks like another room", Room::ALL[i]);
+    }
+    let of = |r: Room| mean(&all[Room::ALL.iter().position(|a| *a == r).unwrap()]);
+    assert!(of(Room::Bright) > of(Room::Dusk) + 60, "{} and {}", of(Room::Bright), of(Room::Dusk));
+}
+
+#[test]
 fn a_thumbnail_shows_the_picture_and_not_one_colour() {
     let t = thumbnail(&gradient(1024, 512));
     assert_eq!(t.dimensions(), (THUMB_WIDTH, THUMB_WIDTH / 2));

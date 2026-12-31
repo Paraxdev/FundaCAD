@@ -93,6 +93,29 @@ fn dragging_rotation_turns_a_room_up_to_its_end_and_back() {
 }
 
 #[test]
+fn undo_takes_back_a_rotation_of_a_built_in_room() {
+    if no_engine() {
+        return;
+    }
+    let (mut app, vp) = row_window();
+    let (_, cx) = app.add_window_view(|_, _| Row(vp.clone()));
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(crate::files::new_document(), cx)).unwrap());
+    let start = room_turn(&vp, cx);
+    drag(cx, 0.5, 0.6);
+    let first = room_turn(&vp, cx);
+    drag(cx, 0.6, 0.7);
+    let second = room_turn(&vp, cx);
+    assert!(second > first && first > start, "{start} then {first} then {second}");
+    let mut step = |undo: bool| {
+        cx.update(|_, cx| vp.update(cx, |v, cx| if undo { v.undo(cx) } else { v.redo(cx) }));
+        cx.run_until_parked();
+        room_turn(&vp, cx)
+    };
+    assert_eq!([step(true), step(true), step(true)], [first, start, start]);
+    assert_eq!([step(false), step(false), step(false)], [first, second, second]);
+}
+
+#[test]
 fn dragging_rotation_turns_a_panorama_one_undo_step_a_drag() {
     if no_engine() {
         return;

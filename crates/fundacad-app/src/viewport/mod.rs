@@ -1113,6 +1113,12 @@ impl Viewport {
             self.say(i18n::t(key), cx);
             return;
         }
+        if at_start || self.session.is_none() {
+            return;
+        }
+        if let Some(turn) = self.undo.swap_turn(undo, self.win.display.trace.turn) {
+            self.show_room_turn(turn, cx);
+        }
         let Some(session) = self.session.as_mut() else { return };
         let label = self.undo.label(undo, &session.doc);
         let taken = if undo { self.undo.undo(session.doc.clone()) } else { self.undo.redo(session.doc.clone()) };
