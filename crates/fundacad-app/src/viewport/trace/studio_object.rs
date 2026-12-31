@@ -12,6 +12,11 @@ const STEP: f32 = 1.0 / 2048.0;
 
 /// About the origin, 10 mm to every side, standing on z = -10.
 pub fn mesh() -> Mesh {
+    // A shape under trial, so the material sheet can show it without a rebuild.
+    #[cfg(test)]
+    if let Some(path) = std::env::var_os("PREVIEW_OBJECT") {
+        return unpack(&std::fs::read(path).unwrap()).unwrap();
+    }
     unpack(PACKED).expect("the shipped preview object")
 }
 
