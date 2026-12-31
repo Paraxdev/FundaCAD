@@ -436,12 +436,13 @@ impl PrefsWindow {
     }
 
     fn viewport(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let backgrounds = Background::ALL.map(|b| (b, t(&format!("prefs.background.{}", b.id()))));
+        let backgrounds =
+            Background::ALL.into_iter().map(|b| (b, t(&format!("prefs.background.{}", b.id())))).collect();
         let background = {
             // The open document may say for itself whether its environment shows.
             let v = crate::files::current(cx).map(|f| f.read(cx).viewport().clone());
             let now = v.as_ref().map_or_else(super::background, |v| v.read(cx).backdrop());
-            seg("prefs-background", backgrounds, now, move |b, _, cx| match &v {
+            select("prefs-background", backgrounds, &now, move |b, _, cx| match &v {
                 Some(v) => v.update(cx, |v, cx| v.choose_backdrop(b, cx)),
                 None => super::set_background(b, cx),
             })
