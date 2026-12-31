@@ -138,3 +138,93 @@ fn a_step_broken_before_can_still_be_changed(app: &mut TestAppContext) {
     assert!(!open_tool(&v, cx));
     assert_eq!(doc(&v, cx)["features"][1]["thickness"], json!(40));
 }
+
+/// A rounded corner and a 3 mm chamfer along the top edge there, which a corner of 2 mm is too tight for.
+fn corner_and_rim(radius: f64) -> Doc {
+    let edge = |x: f64, z: f64| json!([{"kind": "edge", "by": "nearest", "point": [x, 12.0, z], "body": "body1"}]);
+    let mut doc = box_and(json!({"id": "f2", "type": "fillet", "radius": radius, "edges": edge(15.0, 0.0)}));
+    let rim = json!({"id": "f3", "type": "chamfer", "distance": 3.0, "edges": edge(14.0, 10.0)});
+    doc["features"].as_array_mut().unwrap().push(rim);
+    doc
+}
+
+fn load(v: &Entity<Viewport>, cx: &mut VisualTestContext, doc: Doc) {
+    cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    settled(v, cx);
+}
+
+fn begin(v: &Entity<Viewport>, cx: &mut VisualTestContext) {
+    let begun = cx.update(|_, cx| {
+        v.update(cx, |v, cx| v.begin_tool("Step".into(), "Edit Step".into(), "f2".into(), Vec::new(), |_| Ok(()), cx))
+    });
+    assert_eq!(begun, Ok(()));
+    settled(v, cx);
+}
+
+#[gpui::test]
+fn a_value_that_breaks_a_later_step_is_refused_with_its_name(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    load(&v, cx, corner_and_rim(4.0));
+    begin(&v, cx);
+    assert_eq!(refusal(&v, cx), None);
+    enter(&v, cx, "2");
+    let why = refusal(&v, cx).expect("the chamfer no longer fits the corner");
+    assert!(why.starts_with("Chamfer 1 fails with this value: "), "{why}");
+    finish(&v, cx, true);
+    assert!(open_tool(&v, cx), "OK keeps the tool open");
+    assert!(!can_undo(&v, cx));
+    enter(&v, cx, "5");
+    assert!(!open_tool(&v, cx));
+    assert_eq!(doc(&v, cx)["features"][1]["radius"], json!(5));
+    cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+    settled(&v, cx);
+    assert_eq!(doc(&v, cx), corner_and_rim(4.0), "one step back");
+}
+
+#[gpui::test]
+fn a_later_step_that_failed_before_does_not_hold_the_tool(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    load(&v, cx, corner_and_rim(2.0));
+    begin(&v, cx);
+    enter(&v, cx, "2.5");
+    assert!(!open_tool(&v, cx));
+    assert_eq!(doc(&v, cx)["features"][1]["radius"], json!(2.5));
+}
+
+#[gpui::test]
+fn a_size_opened_from_history_goes_back_when_it_breaks_a_later_step(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    load(&v, cx, corner_and_rim(4.0));
+    assert!(cx.update(|w, cx| v.update(cx, |v, cx| v.open_blend_step("f2", w, cx))));
+    settled(&v, cx);
+    cx.simulate_keystrokes("2 enter");
+    settled(&v, cx);
+    settled(&v, cx);
+    let said = cx.update(|_, cx| v.read(cx).step_said()).unwrap_or_default();
+    assert!(said.starts_with("Chamfer 1 fails with this value: "), "{said}");
+    assert_eq!(doc(&v, cx), corner_and_rim(4.0));
+    assert!(!can_undo(&v, cx));
+}
+
+#[gpui::test]
+fn a_value_written_in_history_names_the_later_step_it_breaks_until_the_next_edit(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    load(&v, cx, corner_and_rim(4.0));
+    let write = |v: &Entity<Viewport>, cx: &mut VisualTestContext, r: f64| {
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                let failing = v.failing();
+                let set = move |d: &mut Doc| {
+                    d["features"][1]["radius"] = json!(r);
+                    Ok(())
+                };
+                let revision = v.edit_step(None, None, set, cx).unwrap().unwrap();
+                v.watch_value("f2".into(), revision, failing);
+            })
+        });
+        settled(v, cx);
+        cx.update(|_, cx| v.read(cx).value_refusal("f2"))
+    };
+    assert!(write(&v, cx, 2.0).is_some_and(|w| w.starts_with("Chamfer 1 fails with this value: ")));
+    assert_eq!(write(&v, cx, 5.0), None);
+}

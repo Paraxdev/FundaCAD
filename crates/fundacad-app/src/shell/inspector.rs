@@ -97,6 +97,9 @@ impl Shell {
             Some(doc) => model::rows(doc, &f.id, v.feature_issues()),
             None => f.params.iter().map(param_row).collect(),
         };
+        if let Some(text) = v.value_refusal(&f.id) {
+            rows.insert(0, Row::Note { text, warning: false });
+        }
         super::text_fonts::rows(&mut rows, v.fonts());
         Some((f.id.clone(), rows))
     }
@@ -327,7 +330,8 @@ impl Shell {
             cx.notify();
             return true;
         }
-        let step = self.open_rows(cx).map(|(id, _)| crate::timeline::labels::name_of(&self.timeline.doc, &id));
+        let id = self.open_rows(cx).map(|(id, _)| id);
+        let step = id.as_ref().map(|id| crate::timeline::labels::name_of(&self.timeline.doc, id));
         let label = step.map(|s| tr!("sketch.name.of", label = &n.label, subject = s));
         let (adjusted, value) = super::offset_total::untotal(target.clone(), value, self.offset_thickness(cx));
         let (adjusted, value) = super::radial_size::unsize(adjusted, value, self.radial_size(cx));
@@ -356,7 +360,12 @@ impl Shell {
                     *noted.lock().unwrap_or_else(|e| e.into_inner()) = names;
                     Ok(())
                 };
-                let r = v.edit_step(None, label, set, cx).map(|_| ());
+                let failing = v.failing();
+                let r = v.edit_step(None, label, set, cx).map(|revision| {
+                    if let Some((revision, id)) = revision.zip(id.clone()) {
+                        v.watch_value(id, revision, failing);
+                    }
+                });
                 let names = std::mem::take(&mut *let_go.lock().unwrap_or_else(|e| e.into_inner()));
                 if let Some(line) = crate::sketch::solve::let_go_line(&names) {
                     v.say(line, cx);
