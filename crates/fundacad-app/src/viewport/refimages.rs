@@ -379,7 +379,7 @@ impl Viewport {
     fn ref_restore(&mut self, before: fundacad_client::Doc, cx: &mut Context<Self>) {
         let Some(session) = self.session.as_mut() else { return };
         if let Err(why) = session.edit(move |d| {
-            d.clone_from(&before);
+            crate::home::versions::put_back(d, &before);
             Ok(())
         }) {
             log::info!("the reference image did not go back: {why}");

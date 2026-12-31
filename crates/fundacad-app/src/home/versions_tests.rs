@@ -127,3 +127,98 @@ fn switching_branch_brings_back_its_newest_version() {
     assert!(switch_branch(&mut d, "gone").unwrap_err().contains("no branch called gone"));
     assert_eq!(current_branch(&d), "Wide");
 }
+
+fn obj(v: Value) -> Doc {
+    v.as_object().unwrap().clone()
+}
+
+fn part() -> Doc {
+    obj(json!({
+        "version": fundacad_core::schema::DOCUMENT_VERSION,
+        "parameters": { "w": 5 },
+        "paramDefs": { "w": { "expr": "5", "value": 5, "unit": "mm" } },
+        "features": [{ "id": "f1", "type": "box", "width": 10.0 }, { "id": "f2", "type": "fillet" }],
+        "bodyIds": {}
+    }))
+}
+
+#[test]
+fn the_store_names_its_objects_as_the_first_app_does() {
+    // From FundaCAD 1's contentHash and JSON.stringify.
+    for (text, hash) in [
+        ("", "811c9dc5010001930"),
+        (r#"{"id":"f1","type":"box"}"#, "b5f40f1abce1cb5f18"),
+        ("Größe 🔩", "18d59cf865e59da38"),
+    ] {
+        assert_eq!(content_hash(text), hash);
+    }
+    let numbers = json!([1.0, 0.1, 1e-7, 1.5e21, -0.0, 123456789.25, 1e20, 7, "a\"b"]);
+    assert_eq!(js_text(&numbers), r#"[1,0.1,1e-7,1.5e+21,0,123456789.25,100000000000000000000,7,"a\"b"]"#);
+}
+
+#[test]
+fn a_saved_version_comes_back_whole_and_a_second_save_without_a_change_adds_none() {
+    let mut d = part();
+    assert_eq!(commit(&mut d, "First", 100), Ok(true));
+    assert_eq!(commit(&mut d, "Again", 200), Ok(false));
+    d.insert("bodyIds".into(), json!({ "f1": ["body1"] }));
+    d.insert("sectionView".into(), json!({ "on": true }));
+    assert_eq!(commit(&mut d, "Built", 250), Ok(false), "what a build or the view writes is no change");
+
+    d["features"].as_array_mut().unwrap()[0]["width"] = json!(12);
+    d["features"].as_array_mut().unwrap().push(json!({ "id": "f3", "type": "shell" }));
+    d["paramDefs"]["w"]["expr"] = json!("6");
+    let since = changes_since(&d).unwrap();
+    assert_eq!((since.added.as_slice(), since.changed.as_slice()), (&["f3".to_string()][..], &["f1".to_string()][..]));
+    assert!(since.settings && !since.order && since.removed.is_empty());
+    assert_eq!(commit(&mut d, "", 300), Ok(true));
+
+    let s = live_summary(&d);
+    let log = branch_log(&s, "main");
+    assert_eq!(log.iter().map(|v| (v.message.as_str(), v.time)).collect::<Vec<_>>(), [("", 300.), ("First", 100.)]);
+    let first = log[1].id.clone();
+    assert_eq!(changes_in(&d, &log[0].id, Some(&first)).0, since);
+    restore(&mut d, &first).unwrap();
+    assert_eq!(js_text(&d["features"]), js_text(&part()["features"]));
+    assert_eq!(d["features"][0]["width"].as_f64(), Some(10.));
+}
+
+#[test]
+fn a_branch_starts_at_the_version_it_is_named_from_and_keeps_its_own_versions() {
+    let mut d = part();
+    commit(&mut d, "First", 100).unwrap();
+    let first = live_summary(&d).versions[0].id.clone();
+    d["features"].as_array_mut().unwrap().pop();
+    commit(&mut d, "Second", 200).unwrap();
+
+    let s = live_summary(&d);
+    assert_eq!(branch_name(&s, "  round  lid "), Ok("round-lid".into()));
+    assert!(branch_name(&s, " ").is_err() && branch_name(&s, "main").unwrap_err().contains("main"));
+    start_branch(&mut d, "round-lid", &first).unwrap();
+    assert_eq!(feature_ids(&d), ["f1", "f2"]);
+    d["features"].as_array_mut().unwrap().swap(0, 1);
+    assert!(changes_since(&d).unwrap().order);
+    commit(&mut d, "Turned", 300).unwrap();
+    let s = live_summary(&d);
+    let told = |b: &str| branch_log(&s, b).iter().map(|v| v.message.clone()).collect::<Vec<_>>();
+    assert_eq!(
+        (told("round-lid"), told("main")),
+        (vec!["Turned".into(), "First".into()], vec!["Second".into(), "First".into()])
+    );
+    assert!(start_branch(&mut d, "x", "nowhere").is_err() && !branch_names(&live_summary(&d)).contains(&"x".into()));
+}
+
+#[test]
+fn a_newer_apps_history_is_left_as_it_is() {
+    let mut d = part();
+    let later = json!({ "format": 9, "packs": ["AAAA"], "versions": { "v1": {} } });
+    d.insert(REPO.into(), later.clone());
+    assert!(unread(&d));
+    assert!(commit(&mut d, "Mine", 100).is_err());
+    assert_eq!(d[REPO], later);
+    for empty in [json!(null), json!({}), json!({ "objects": {}, "versions": [], "branches": {}, "current": "main" })] {
+        d.insert(REPO.into(), empty);
+        assert!(!unread(&d));
+    }
+    assert_eq!(commit(&mut d, "Mine", 100), Ok(true));
+}

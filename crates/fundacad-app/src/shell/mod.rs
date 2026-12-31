@@ -436,6 +436,7 @@ impl Shell {
         self.ensure_ref_fields(window, cx);
         self.ensure_light_fields(window, cx);
         self.ensure_screenshot_fields(window, cx);
+        self.ensure_versions(window, cx);
         let Some(open) = self.open_step() else { return };
         let wanted: Vec<(String, String)> = self.doc.features[open]
             .params
@@ -484,6 +485,7 @@ impl Shell {
             || self.param_commit(key, window, cx)
             || self.dim_commit(key, cx)
             || self.screenshot_commit(key, cx)
+            || key.starts_with("version:")
         {
             return;
         }

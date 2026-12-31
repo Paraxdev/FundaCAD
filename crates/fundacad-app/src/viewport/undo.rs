@@ -1,5 +1,7 @@
 use fundacad_client::Doc;
 
+use crate::home::versions::{carry_history, lighten};
+
 const LIMIT: usize = 200;
 
 struct Step {
@@ -31,7 +33,7 @@ struct Mark {
 
 impl UndoStack {
     /// The document changed from `before`. A `key` equal to the open one folds the change into the last step.
-    pub fn record(&mut self, before: Doc, key: Option<String>, label: Option<String>) {
+    pub fn record(&mut self, mut before: Doc, key: Option<String>, label: Option<String>) {
         if key.is_some() && key == self.open && !self.done.is_empty() {
             return;
         }
@@ -41,6 +43,7 @@ impl UndoStack {
                 m.done = m.done.saturating_sub(1);
             }
         }
+        lighten(&mut before);
         self.done.push(Step { doc: before, key: key.clone(), label });
         let below = self.mark.as_mut().map_or(0, |m| std::mem::take(&mut m.undone));
         self.dropped = Some((std::mem::take(&mut self.undone), below));
@@ -80,7 +83,7 @@ impl UndoStack {
     }
 
     /// Drops the step still open under `key` and gives back the document from before it, for a gesture cancelled
-    /// midway. None when no step is open under that key.
+    /// midway. None when no step is open under that key. It has no saved versions, see `carry_history`.
     pub fn take_open(&mut self, key: &str) -> Option<Doc> {
         if self.open.as_deref() != Some(key) {
             return None;
@@ -119,26 +122,32 @@ impl UndoStack {
     }
 
     /// The document to go back to, given the one shown now.
-    pub fn undo(&mut self, now: Doc) -> Option<Doc> {
+    pub fn undo(&mut self, mut now: Doc) -> Option<Doc> {
         if !self.can_undo() {
             return None;
         }
         let step = self.done.pop()?;
         self.dropped = None;
+        let mut doc = step.doc;
+        carry_history(&mut doc, &now);
+        lighten(&mut now);
         self.undone.push(Step { doc: now, key: step.key, label: step.label });
         self.open = None;
-        Some(step.doc)
+        Some(doc)
     }
 
-    pub fn redo(&mut self, now: Doc) -> Option<Doc> {
+    pub fn redo(&mut self, mut now: Doc) -> Option<Doc> {
         if !self.can_redo() {
             return None;
         }
         let step = self.undone.pop()?;
         self.dropped = None;
+        let mut doc = step.doc;
+        carry_history(&mut doc, &now);
+        lighten(&mut now);
         self.done.push(Step { doc: now, key: step.key, label: step.label });
         self.open = None;
-        Some(step.doc)
+        Some(doc)
     }
 
     /// The words of the step an undo or a redo would take, given the document shown now, as "Fillet 2".

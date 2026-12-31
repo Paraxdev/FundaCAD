@@ -16,6 +16,7 @@ use fundacad_protocol::{message_id, Message};
 use mesh::{Assembly, BodyCache, ReplyError, Step};
 use serde_json::{json, Map, Value};
 use std::any::Any;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{self, ErrorKind, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -333,7 +334,7 @@ impl Client {
     /// Searches the size a refused blend fits, for a document that is no longer the open one: `doc` is what
     /// `revision` built. It runs once the engine rests, any edit drops it, and [`Event::Fit`] brings the answer.
     pub fn find_fit(&self, revision: u64, doc: Doc, feature_id: &str) {
-        self.send(Cmd::Fit(FitAsk { revision, doc: doc::built(&doc).into_owned(), feature_id: feature_id.to_owned() }));
+        self.send(Cmd::Fit(FitAsk { revision, doc: doc::sent(&doc::built(&doc)), feature_id: feature_id.to_owned() }));
     }
 
     /// Kills the worker as a crash would, for tests and the harness.
@@ -612,7 +613,8 @@ impl Driver {
                 return;
             };
             let flat = fields.contains_key("sketch") || fields.contains_key("face");
-            let sent = if flat { d.clone() } else { doc::built(d).into_owned() };
+            let built = if flat { Cow::Borrowed(d) } else { doc::built(d) };
+            let sent = doc::sent(&built);
             fields.insert("document".into(), Value::Object(sent));
         }
         self.pause_refine();
@@ -749,7 +751,7 @@ impl Driver {
                 req.insert("ops".into(), ops);
             }
             None => {
-                req.insert("document".into(), Value::Object(doc.clone()));
+                req.insert("document".into(), Value::Object(doc::sent(doc)));
                 req.insert("revision".into(), json!(self.revision));
             }
         }

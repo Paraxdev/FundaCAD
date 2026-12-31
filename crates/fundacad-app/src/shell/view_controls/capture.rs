@@ -1,4 +1,4 @@
-//! The column's Screenshot and Versions buttons, FundaCAD 1's ViewportControls screenshot() and VersionsPanel.
+//! The column's Screenshot button, FundaCAD 1's ViewportControls screenshot().
 
 use std::path::{Path, PathBuf};
 
@@ -133,12 +133,4 @@ pub fn write_png(
         let _ = cx.update(|cx| done(written, cx));
     })
     .detach();
-}
-
-/// Home's versions drawer for the open document, which needs a file to keep its versions in.
-pub fn versions(cx: &mut App) {
-    match document_path(cx) {
-        Some(path) => crate::home::show_versions(cx, path),
-        None => overlay::toast(cx, Toast::info(tr!("viewControls.versions.none"))),
-    }
 }

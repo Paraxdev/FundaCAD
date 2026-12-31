@@ -235,13 +235,6 @@ pub fn card_when(now: u64, opened_at: Option<u64>, edited_at: Option<u64>) -> St
     }
 }
 
-/// Home with the versions drawer of the document at `path`, the viewport's Versions button.
-pub fn show_versions(cx: &mut App, path: PathBuf) {
-    set(cx, true);
-    let name = list::display_name(&path);
-    drawer::show(cx, path, name, true);
-}
-
 pub fn set(cx: &mut App, shown: bool) {
     if cx.has_global::<State>() {
         let s = cx.global_mut::<State>();
@@ -474,7 +467,7 @@ pub fn edited_line(now: u64, at: u64) -> String {
 }
 
 /// How long ago, or the date once it is a week back.
-fn when(now: u64, at: u64) -> String {
+pub fn when(now: u64, at: u64) -> String {
     ago(now, at).1
 }
 
@@ -1265,7 +1258,7 @@ fn doc_card(t: &Theme, i: usize, e: &Entry, pic: Option<Arc<Image>>, now: u64, p
                                 .tooltip(crate::ui::tooltip::text(i18n::t("home.card.versions")))
                                 .on_click(move |_, _, cx| {
                                     cx.stop_propagation();
-                                    drawer::show(cx, drawer_path.clone(), drawer_name.clone(), false);
+                                    drawer::show(cx, drawer_path.clone(), drawer_name.clone());
                                 }),
                         )
                         .claim(keys),
@@ -1290,7 +1283,7 @@ fn doc_menu(path: PathBuf, name: &str, missing: bool, in_folder: bool) -> Vec<cr
     if !missing {
         let name = name.to_string();
         rows.push(MenuRow::Item(MenuItem::call(i18n::t("home.menu.versions"), move |_, cx| {
-            drawer::show(cx, versions.clone(), name.clone(), false)
+            drawer::show(cx, versions.clone(), name.clone())
         })));
     }
     if !in_folder {

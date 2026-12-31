@@ -654,6 +654,9 @@ impl Shell {
         if key == crate::shell::view_controls::screenshot::NAME {
             return self.add_shot_preset(window, cx);
         }
+        if key.starts_with("version:") {
+            return self.version_entered(key, window, cx);
+        }
         if self.inspector_problem(key).is_some() {
             return;
         }
