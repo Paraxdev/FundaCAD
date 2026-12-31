@@ -204,7 +204,9 @@ fn an_export_goes_to_the_place_it_was_made_for() {
 #[test]
 fn a_start_drops_only_copies_that_nothing_needs() {
     let phone = Phone::new("prune", b"one");
-    let path = phone.pick();
+    let mesh = "content://cloud/lid.STL";
+    phone.cloud.holds.lock().unwrap().insert(mesh.into(), b"one".into());
+    let path = phone.originals.take("b2", mesh).unwrap();
     phone.originals.resume(std::slice::from_ref(&path));
     assert!(path.is_file(), "it is in the recent list");
     phone.refuse(Some("offline"));
@@ -213,9 +215,19 @@ fn a_start_drops_only_copies_that_nothing_needs() {
     assert!(path.is_file(), "nobody else has it");
     phone.refuse(None);
     phone.originals.resume(&[]);
-    assert_eq!(phone.original(), b"mine");
+    assert_eq!(phone.cloud.holds.lock().unwrap()[mesh], b"mine");
     assert_eq!(std::fs::read_dir(&phone.root).unwrap().count(), 0);
-    assert_eq!(*phone.cloud.released.lock().unwrap(), [URI]);
+    assert_eq!(*phone.cloud.released.lock().unwrap(), [mesh]);
+}
+
+#[test]
+fn a_start_keeps_what_a_document_can_name_by_its_path() {
+    let phone = Phone::new("named", b"a linked part");
+    let picture = "content://cloud/bumps.png";
+    phone.cloud.holds.lock().unwrap().insert(picture.into(), b"pixels".into());
+    let kept = [phone.pick(), phone.originals.take("b2", picture).unwrap()];
+    phone.originals.resume(&[]);
+    assert_eq!(kept.map(|p| text(&p)), ["a linked part", "pixels"]);
 }
 
 #[test]

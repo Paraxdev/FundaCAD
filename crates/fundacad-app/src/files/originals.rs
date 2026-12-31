@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use fundacad_client::transfer::files::IMPORT_EXTS;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -76,6 +77,13 @@ fn hash(path: &Path) -> Result<String, String> {
     let mut hasher = Sha256::new();
     std::io::copy(&mut file, &mut hasher).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Whether a file like `name` is read or written once. A document can name any other by its path: a picture on a face,
+/// a linked document.
+fn passes_through(name: &str) -> bool {
+    let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    IMPORT_EXTS.contains(&ext.as_str()) || ["zip", "pdf", "gcode"].contains(&ext.as_str())
 }
 
 /// Whether `part` is the start of `whole`, as a copy cut off by the end of the app leaves it.
@@ -291,8 +299,8 @@ impl Originals {
         }
     }
 
-    /// Watches every folder, sends what an ended app left unsent and drops the copies that are the same as their
-    /// original and not in `used`.
+    /// Watches every folder, sends what an ended app left unsent and drops the copies nothing needs: the same as
+    /// their original, not in `used` and of a kind that only passes through.
     pub fn resume(&self, used: &[PathBuf]) {
         let Ok(entries) = std::fs::read_dir(&self.root) else { return };
         let names = entries.flatten().filter_map(|e| e.file_name().into_string().ok());
@@ -309,6 +317,7 @@ impl Originals {
                 }
             }
             let spare = !link.unsent
+                && passes_through(&link.name)
                 && !used.iter().any(|u| u.starts_with(&dir))
                 && (!copy.exists() || hash(&copy).ok().is_some_and(|h| link.same == Some(h)));
             if spare {
