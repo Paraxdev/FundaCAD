@@ -319,6 +319,29 @@ impl Exporter<'_> {
         Ok(())
     }
 
+    fn all(&mut self, bodies: &[ExportBody<'_>], path: &Path) -> Result<(), Failure> {
+        match self.format.as_str() {
+            "glb" => self.glb(bodies, path)?,
+            project3mf::FORMAT => self.project(bodies, path)?,
+            "stl" | "3mf" => self.merged(bodies, path)?,
+            "step" => {
+                let stem = path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "Model".into());
+                if let Some(tree) = step::build_export_tree(self.document, bodies, &stem) {
+                    step::write_tree(&tree, path)?;
+                } else {
+                    let all = crate::kernel::compound(bodies.iter().map(|b| b.shape));
+                    step::write_shape(&all, path)?;
+                }
+            }
+            other => return Err(Failure(format!("unknown export format: {other}"))),
+        }
+        Ok(())
+    }
+
     fn one_body(&mut self, b: &ExportBody<'_>, path: &Path) -> Result<(), Failure> {
         match self.format.as_str() {
             "glb" => self.glb(std::slice::from_ref(b), path),
@@ -391,6 +414,18 @@ pub fn export_bodies(
     }
 }
 
+/// `write` gets a path in a fresh folder beside `path`, and what it wrote there replaces the old file only once it is
+/// whole. The file name stays the same, a format may write it into the file.
+fn whole(path: &Path, write: impl FnOnce(&Path) -> Result<(), Failure>) -> Result<(), Failure> {
+    let failed = |e: &dyn std::fmt::Display| Failure(format!("could not write {}: {e}", path.display()));
+    let name = path.file_name().ok_or_else(|| failed(&"the path names no file"))?;
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let stage = tempfile::Builder::new().prefix(".fundacad-export-").tempdir_in(parent).map_err(|e| failed(&e))?;
+    let staged = stage.path().join(name);
+    write(&staged).map_err(|Failure(m)| Failure(m.replace(&*staged.to_string_lossy(), &path.to_string_lossy())))?;
+    std::fs::rename(&staged, path).map_err(|e| failed(&e))
+}
+
 fn export_inner(
     ex: &mut Exporter<'_>,
     bodies: &[ExportBody<'_>],
@@ -439,27 +474,9 @@ fn export_inner(
         let Some(tgt) = bodies.iter().find(|b| b.id == id) else {
             return Err(Failure(format!("body '{id}' not found to export")));
         };
-        ex.one_body(tgt, Path::new(path))?;
+        whole(Path::new(path), |path| ex.one_body(tgt, path))?;
     } else {
-        match ex.format.as_str() {
-            "glb" => ex.glb(bodies, Path::new(path))?,
-            project3mf::FORMAT => ex.project(bodies, Path::new(path))?,
-            "stl" | "3mf" => ex.merged(bodies, Path::new(path))?,
-            "step" => {
-                let stem = Path::new(path)
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "Model".into());
-                if let Some(tree) = step::build_export_tree(ex.document, bodies, &stem) {
-                    step::write_tree(&tree, Path::new(path))?;
-                } else {
-                    let all = crate::kernel::compound(bodies.iter().map(|b| b.shape));
-                    step::write_shape(&all, Path::new(path))?;
-                }
-            }
-            other => return Err(Failure(format!("unknown export format: {other}"))),
-        }
+        whole(Path::new(path), |path| ex.all(bodies, path))?;
     }
     out.insert("path".into(), Value::String(path.to_string()));
     Ok(out)
