@@ -58,6 +58,11 @@ impl Phone {
         Self { cloud, originals, root, heard }
     }
 
+    /// The next start of the app.
+    fn start(&self, used: &[PathBuf]) {
+        Originals::new(self.root.clone(), Box::new(self.cloud.clone()), Box::new(|_| {})).resume(used);
+    }
+
     pub fn pick(&self) -> PathBuf {
         self.originals.take("a1", URI).unwrap()
     }
@@ -207,14 +212,16 @@ fn a_start_drops_only_copies_that_nothing_needs() {
     let mesh = "content://cloud/lid.STL";
     phone.cloud.holds.lock().unwrap().insert(mesh.into(), b"one".into());
     let path = phone.originals.take("b2", mesh).unwrap();
-    phone.originals.resume(std::slice::from_ref(&path));
+    phone.start(std::slice::from_ref(&path));
     assert!(path.is_file(), "it is in the recent list");
+    phone.originals.resume(&[]);
+    assert!(path.is_file(), "it was picked before the start was through");
     phone.refuse(Some("offline"));
     let _ = phone.save(&path, b"mine");
-    phone.originals.resume(&[]);
+    phone.start(&[]);
     assert!(path.is_file(), "nobody else has it");
     phone.refuse(None);
-    phone.originals.resume(&[]);
+    phone.start(&[]);
     assert_eq!(phone.cloud.holds.lock().unwrap()[mesh], b"mine");
     assert_eq!(std::fs::read_dir(&phone.root).unwrap().count(), 0);
     assert_eq!(*phone.cloud.released.lock().unwrap(), [mesh]);
@@ -226,7 +233,7 @@ fn a_start_keeps_what_a_document_can_name_by_its_path() {
     let picture = "content://cloud/bumps.png";
     phone.cloud.holds.lock().unwrap().insert(picture.into(), b"pixels".into());
     let kept = [phone.pick(), phone.originals.take("b2", picture).unwrap()];
-    phone.originals.resume(&[]);
+    phone.start(&[]);
     assert_eq!(kept.map(|p| text(&p)), ["a linked part", "pixels"]);
 }
 

@@ -2,7 +2,7 @@
 //! it saves there goes back to the original. A small file beside the folder says where the original is and what was
 //! the same in both places last, so a change on either side is never written over unseen.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -70,6 +70,8 @@ pub struct Originals {
     place: Box<dyn Place>,
     hear: Hear,
     turns: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// The folders picked since the app started.
+    picked: Mutex<HashSet<String>>,
 }
 
 fn hash(path: &Path) -> Result<String, String> {
@@ -98,7 +100,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl Originals {
     pub fn new(root: PathBuf, place: Box<dyn Place>, hear: Hear) -> Self {
-        Self { root, place, hear, turns: Mutex::default() }
+        Self { root, place, hear, turns: Mutex::default(), picked: Mutex::default() }
     }
 
     fn link_path(&self, folder: &str) -> PathBuf {
@@ -137,6 +139,7 @@ impl Originals {
     pub fn take(&self, folder: &str, uri: &str) -> Option<PathBuf> {
         let turn = self.turn(folder);
         let _turn = lock(&turn);
+        lock(&self.picked).insert(folder.to_owned());
         let dir = self.root.join(folder);
         let name = self.place.name(uri);
         let mut link = match self.link(folder) {
@@ -300,7 +303,7 @@ impl Originals {
     }
 
     /// Watches every folder, sends what an ended app left unsent and drops the copies nothing needs: the same as
-    /// their original, not in `used` and of a kind that only passes through.
+    /// their original, not in `used`, not picked meanwhile and of a kind that only passes through.
     pub fn resume(&self, used: &[PathBuf]) {
         let Ok(entries) = std::fs::read_dir(&self.root) else { return };
         let names = entries.flatten().filter_map(|e| e.file_name().into_string().ok());
@@ -318,6 +321,7 @@ impl Originals {
             }
             let spare = !link.unsent
                 && passes_through(&link.name)
+                && !lock(&self.picked).contains(&folder)
                 && !used.iter().any(|u| u.starts_with(&dir))
                 && (!copy.exists() || hash(&copy).ok().is_some_and(|h| link.same == Some(h)));
             if spare {
