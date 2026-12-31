@@ -4927,6 +4927,7 @@
   "plugins.did.startFailed": "{target} did not start",
   "plugins.did.allow": "You allowed {target}",
   "plugins.did.refuse": "You did not allow {target}",
+  "plugins.did.forget": "Deleted the key {target}",
   "plugins.did.save": "Saved {target}",
   "plugins.did.export": "Exported {target}",
   "plugins.record.title": "What it did",

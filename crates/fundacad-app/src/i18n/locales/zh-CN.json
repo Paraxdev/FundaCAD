@@ -4927,6 +4927,7 @@
   "plugins.did.startFailed": "{target} 未能启动",
   "plugins.did.allow": "您允许了 {target}",
   "plugins.did.refuse": "您未允许 {target}",
+  "plugins.did.forget": "删除了密钥 {target}",
   "plugins.did.save": "保存了 {target}",
   "plugins.did.export": "导出了 {target}",
   "plugins.record.title": "它做过的事",

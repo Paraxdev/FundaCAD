@@ -55,6 +55,11 @@ fn a_line_names_the_program_and_the_size_and_never_the_path() {
     l.did(DID_REQUEST, "192.168.1.20", false, 1500, 2_400_000);
     let lines: Vec<String> = l.record().iter().map(line).collect();
     assert_eq!(lines, ["Started my slicer", "A request to 192.168.1.20 failed"]);
+    let key = crate::plugins::ledger::Key { label: "Token".into(), origin: "https://api.example.com".into() };
+    l.keep_key("token", Some(key));
+    l.keep_key("token", None);
+    let lines: Vec<String> = l.record()[2..].iter().map(line).collect();
+    assert_eq!(lines, ["You allowed token, https://api.example.com", "Deleted the key token, https://api.example.com"]);
     let d = &l.record()[1];
     assert!(numbers(d, d.at).starts_with("2.4 MB \u{b7} 1.5 s"), "{}", numbers(d, d.at));
     assert_eq!([size(999), size(1500), size(999_600)], ["999 B", "2 KB", "1.0 MB"]);

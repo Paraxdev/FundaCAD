@@ -4927,6 +4927,7 @@
   "plugins.did.startFailed": "{target} は起動しませんでした",
   "plugins.did.allow": "{target} を許可しました",
   "plugins.did.refuse": "{target} を許可しませんでした",
+  "plugins.did.forget": "鍵 {target} を削除しました",
   "plugins.did.save": "{target} を保存",
   "plugins.did.export": "{target} をエクスポート",
   "plugins.record.title": "実行した内容",

@@ -4927,6 +4927,7 @@
   "plugins.did.startFailed": "{target} ne s'est pas lancé",
   "plugins.did.allow": "Vous avez autorisé {target}",
   "plugins.did.refuse": "Vous n'avez pas autorisé {target}",
+  "plugins.did.forget": "Clé {target} supprimée",
   "plugins.did.save": "A enregistré {target}",
   "plugins.did.export": "A exporté {target}",
   "plugins.record.title": "Ce qu'elle a fait",

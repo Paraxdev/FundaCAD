@@ -725,7 +725,9 @@ fn save_file(r: &Rc<Running>, save: Save, cx: &mut App) {
                 let saved = path.file_name().map_or(name, |n| n.to_string_lossy().into_owned());
                 let write = cx.background_spawn(async move { std::fs::write(&path, bytes) });
                 let result = write.await.map(|()| saved.clone()).map_err(|e| e.to_string());
-                lock(&ledger).did(ledger::DID_SAVE, &saved, result.is_ok(), 0, size);
+                if result.is_ok() {
+                    lock(&ledger).did(ledger::DID_SAVE, &saved, true, 0, size);
+                }
                 result
             }
         };

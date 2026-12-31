@@ -4927,6 +4927,7 @@
   "plugins.did.startFailed": "{target} no se inició",
   "plugins.did.allow": "Usted permitió {target}",
   "plugins.did.refuse": "Usted no permitió {target}",
+  "plugins.did.forget": "Se eliminó la clave {target}",
   "plugins.did.save": "Guardó {target}",
   "plugins.did.export": "Exportó {target}",
   "plugins.record.title": "Lo que ha hecho",

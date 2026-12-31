@@ -4927,6 +4927,7 @@
   "plugins.did.startFailed": "{target} wurde nicht gestartet",
   "plugins.did.allow": "Sie haben {target} erlaubt",
   "plugins.did.refuse": "Sie haben {target} nicht erlaubt",
+  "plugins.did.forget": "Schlüssel {target} gelöscht",
   "plugins.did.save": "{target} gespeichert",
   "plugins.did.export": "{target} exportiert",
   "plugins.record.title": "Was es getan hat",

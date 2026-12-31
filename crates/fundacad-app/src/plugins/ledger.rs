@@ -76,6 +76,7 @@ pub const DID_EXPORT: &str = "export";
 pub const DID_SAVE: &str = "save";
 pub const DID_ALLOW: &str = "allow";
 pub const DID_REFUSE: &str = "refuse";
+pub const DID_FORGET: &str = "forget";
 
 #[derive(Debug, Default)]
 pub struct Ledger {
@@ -190,7 +191,7 @@ impl Ledger {
     /// Notes that the keychain holds key `name`, None once it is forgotten.
     pub fn keep_key(&mut self, name: &str, key: Option<Key>) {
         let Some(origin) = key.as_ref().or(self.access.keys.get(name)).map(|k| k.origin.clone()) else { return };
-        let what = if key.is_some() { DID_ALLOW } else { DID_REFUSE };
+        let what = if key.is_some() { DID_ALLOW } else { DID_FORGET };
         match key {
             Some(key) => {
                 self.lost.remove(SECRETS);

@@ -160,6 +160,7 @@ pub fn line(d: &Deed) -> String {
         (ledger::DID_START, false) => tr!("plugins.did.startFailed", target = &target),
         (ledger::DID_ALLOW, _) => tr!("plugins.did.allow", target = &target),
         (ledger::DID_REFUSE, _) => tr!("plugins.did.refuse", target = &target),
+        (ledger::DID_FORGET, _) => tr!("plugins.did.forget", target = &target),
         (ledger::DID_SAVE, _) => tr!("plugins.did.save", target = &target),
         _ => tr!("plugins.did.export", target = &target),
     }
