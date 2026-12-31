@@ -4,6 +4,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
+use fundacad_core::stress_materials::{self, Layers, Made, BRITTLE, TYPICAL_LAYERS};
 use fundacad_engine::error_result;
 use fundacad_protocol::JobResult;
 use opencascade::mesh_access::MeshAccess;
@@ -13,6 +14,7 @@ use serde_json::{json, Map, Value};
 use crate::builder::{Fail, FeatureError, Watch};
 use crate::export;
 use crate::fem::adapt::{self, Refine};
+use crate::fem::elastic::{across, hardest_pull};
 use crate::fem::refine::{self, RefineOptions};
 use crate::fem::solve::{self, Axis, Hold, Load, LoadKind, Problem, SlideFace, Solution, SolveError, Support};
 use crate::fem::tetmesh::{self, MeshError, ThinWall};
@@ -102,64 +104,53 @@ const FACTOR_BEATS: Duration = Duration::from_secs(600);
 /// Standard gravity in m/s2, what `gravity: true` pulls with along -Z.
 pub const STANDARD_GRAVITY: f64 = 9.81;
 
-/// A material for the analysis: Young's modulus and yield strength in MPa, density in g/cm3.
+/// What a part is kept at before it counts as safe where it bends first, and where it breaks with no warning.
+const BENDS_NEEDS: f64 = 1.5;
+const BREAKS_NEEDS: f64 = 2.0;
+
+/// A material for the analysis: Young's modulus and strengths in MPa, density in g/cm3, elongation at break in %.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Material {
     pub name: String,
     pub e: f64,
     pub nu: f64,
     pub yield_strength: Option<f64>,
+    pub ultimate: Option<f64>,
     pub density: Option<f64>,
+    pub elongation: Option<f64>,
+    pub layers: Layers,
+    /// The ways a preset is made, none for a material the request spelled out.
+    made: &'static [Made],
     /// Usually 3D printed, so weaker across its layers than these bulk values say.
     pub printed: bool,
 }
 
-/// (name, other spellings, E, nu, yield, density, printed). The app mirrors the names and
-/// values.
-#[allow(clippy::type_complexity)]
-const PRESETS: [(&str, &[&str], f64, f64, f64, f64, bool); 8] = [
-    ("PLA", &[], 3500.0, 0.36, 50.0, 1.24, true),
-    ("PETG", &[], 2100.0, 0.38, 50.0, 1.27, true),
-    ("ABS", &[], 2200.0, 0.35, 40.0, 1.04, true),
-    ("ASA", &[], 2200.0, 0.35, 45.0, 1.07, true),
-    ("PA12 nylon", &["PA12", "nylon", "PA"], 1700.0, 0.40, 45.0, 1.01, true),
-    ("PC", &["polycarbonate"], 2400.0, 0.37, 60.0, 1.20, true),
-    (
-        "aluminum 6061-T6",
-        &["aluminum", "aluminium", "aluminium 6061-T6", "6061", "6061-T6"],
-        69000.0,
-        0.33,
-        275.0,
-        2.70,
-        false,
-    ),
-    ("steel S235", &["steel", "S235"], 210000.0, 0.30, 235.0, 7.85, false),
-];
-
 /// The preset called `name`, ignoring case.
 pub fn preset(name: &str) -> Option<Material> {
-    let want = name.trim().to_lowercase();
-    PRESETS.iter().find(|(n, alt, ..)| n.to_lowercase() == want || alt.iter().any(|a| a.to_lowercase() == want)).map(
-        |&(n, _, e, nu, y, density, printed)| Material {
-            name: n.to_string(),
-            e,
-            nu,
-            yield_strength: Some(y),
-            density: Some(density),
-            printed,
-        },
-    )
+    stress_materials::find(name).map(|m| Material {
+        name: m.name.to_string(),
+        e: m.e,
+        nu: m.nu,
+        yield_strength: m.strength,
+        ultimate: None,
+        density: Some(m.density),
+        elongation: Some(m.elongation),
+        layers: m.layers,
+        made: m.made,
+        printed: m.made.contains(&Made::Printed),
+    })
 }
 
-fn preset_names() -> String {
-    PRESETS.iter().map(|p| p.0).collect::<Vec<_>>().join(", ")
+fn names<'a>(of: impl Iterator<Item = &'a stress_materials::StressMaterial>) -> String {
+    of.map(|m| m.name).collect::<Vec<_>>().join(", ")
 }
 
 fn material_of(v: Option<&Value>) -> Result<Material, String> {
     match v {
         None | Some(Value::Null) => Ok(preset("PLA").expect("PLA is a preset")),
         Some(Value::String(s)) => preset(s).ok_or_else(|| {
-            format!("there is no material called '{s}', the presets are {}, or give {{E, nu, yield}}", preset_names())
+            let have = names(stress_materials::MATERIALS.iter());
+            format!("there is no material called '{s}', the presets are {have}, or give {{E, nu, yield}}")
         }),
         Some(Value::Object(m)) => {
             let num = |k: &str| m.get(k).and_then(Value::as_f64);
@@ -171,26 +162,121 @@ fn material_of(v: Option<&Value>) -> Result<Material, String> {
             if !(nu.is_finite() && nu > -1.0 && nu < 0.5) {
                 return Err(format!("the material's nu must be between -1 and 0.5, got {nu}"));
             }
-            let yield_strength = match m.get("yield") {
-                None | Some(Value::Null) => None,
-                Some(y) => match y.as_f64() {
-                    Some(y) if y.is_finite() && y > 0.0 => Some(y),
-                    _ => return Err(format!("the material's yield must be a number above 0 MPa, got {y}")),
-                },
-            };
-            let density = match m.get("density") {
-                None | Some(Value::Null) => None,
-                Some(d) => match d.as_f64() {
-                    Some(d) if d.is_finite() && d > 0.0 => Some(d),
-                    _ => return Err(format!("the material's density must be a number above 0 g/cm3, got {d}")),
+            let above_zero = |k: &str, unit: &str| match m.get(k) {
+                None | Some(Value::Null) => Ok(None),
+                Some(v) => match v.as_f64() {
+                    Some(x) if x.is_finite() && x > 0.0 => Ok(Some(x)),
+                    _ => Err(format!("the material's {k} must be a number above 0 {unit}, got {v}")),
                 },
             };
             let name = m.get("name").and_then(Value::as_str).unwrap_or("custom").to_string();
-            // Polymers sit far below metals; a custom one is most likely printed too.
-            Ok(Material { name, e, nu, yield_strength, density, printed: e < 20_000.0 })
+            Ok(Material {
+                name,
+                e,
+                nu,
+                yield_strength: above_zero("yield", "MPa")?,
+                ultimate: above_zero("ultimate", "MPa")?,
+                density: above_zero("density", "g/cm3")?,
+                elongation: above_zero("elongation", "%")?,
+                layers: TYPICAL_LAYERS,
+                made: &[],
+                // Polymers sit far below metals; a custom one is most likely printed too.
+                printed: e < 20_000.0,
+            })
         }
         Some(other) => Err(format!("material must be a preset name or {{E, nu, yield}}, got {other}")),
     }
+}
+
+/// How the part is made and the way its layers stack, a unit vector. Neither for a request that names neither and a
+/// material that may be printed or molded, which is judged as it was before requests said so.
+type Making = (Option<Made>, Option<[f64; 3]>);
+
+fn making_of(req: &Map<String, Value>, material: &Material) -> Result<Making, String> {
+    let given = match req.get("made") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_str()
+                .and_then(Made::of)
+                .ok_or_else(|| format!("made must be printed, resin, molded or metal, got {v}"))?,
+        ),
+    };
+    let layers = match req.get("layers") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            vec3_of(v)
+                .map(unit)
+                .filter(|n| (dot(*n, *n) - 1.0).abs() < 1e-6)
+                .ok_or_else(|| format!("layers must be [x, y, z], the direction the layers stack in, got {v}"))?,
+        ),
+    };
+    if let (Some(made), true) = (given.filter(|m| *m != Made::Printed), layers.is_some()) {
+        return Err(format!(
+            "only a part printed in layers has layer lines, this one is made as {}, leave layers out or set made to printed",
+            made.word()
+        ));
+    }
+    let given = given.or(layers.map(|_| Made::Printed));
+    if let Some(made) = given.filter(|m| !material.made.is_empty() && !material.made.contains(m)) {
+        let unnamed = req.get("material").is_none_or(Value::is_null);
+        let why = if unnamed { "name the material".to_string() } else { format!("{} does not fit", material.name) };
+        return Err(format!(
+            "{why}, a part made as {} takes {}, or give {{E, nu, yield}}",
+            made.word(),
+            names(stress_materials::made_as(made))
+        ));
+    }
+    Ok((given.or(material.made.first().copied().filter(|m| *m != Made::Printed)), layers))
+}
+
+/// Which way the part gives first.
+struct Failure {
+    /// "yield" bends for good, "snap" breaks with no warning, "split" comes apart between two layers.
+    mode: &'static str,
+    node: u32,
+    stress: f64,
+    strength: f64,
+    needs: f64,
+}
+
+impl Failure {
+    fn safety(&self) -> f64 {
+        self.strength / self.stress
+    }
+}
+
+/// None without a strength to judge by or without any stress.
+fn judge(sol: &Solution, material: &Material, (made, layers): Making) -> Option<Failure> {
+    let strength = material.yield_strength.or(material.ultimate)?;
+    // A plastic preset is only judged brittle once the request says how the part is made, so a study from before
+    // keeps its answer.
+    let brittle = material.elongation.is_some_and(|e| e < BRITTLE) && (made.is_some() || material.made.is_empty());
+    let worst = |of: &dyn Fn(usize) -> f64| {
+        (0..sol.stress.len()).map(|n| (n, of(n))).fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a })
+    };
+    let mut ways = Vec::new();
+    if brittle {
+        let (node, stress) = worst(&|n| sol.von_mises[n].max(hardest_pull(&sol.stress[n])));
+        ways.push(Failure { mode: "snap", node: node as u32, stress, strength, needs: BREAKS_NEEDS });
+    } else {
+        ways.push(Failure {
+            mode: "yield",
+            node: sol.max_von_mises_node,
+            stress: sol.max_von_mises,
+            strength,
+            needs: BENDS_NEEDS,
+        });
+    }
+    if let Some(normal) = layers {
+        // Pressing the layers together does not part them, shear along them does.
+        let (node, stress) = worst(&|n| {
+            let (pull, shear) = across(&sol.stress[n], normal);
+            pull.max(0.0).hypot(3f64.sqrt() * shear)
+        });
+        let strength = strength * material.layers.strength;
+        ways.push(Failure { mode: "split", node: node as u32, stress, strength, needs: BREAKS_NEEDS });
+    }
+    ways.into_iter().filter(|f| f.stress > 0.0).min_by(|a, b| (a.safety() / a.needs).total_cmp(&(b.safety() / b.needs)))
 }
 
 fn positive(req: &Map<String, Value>, key: &str) -> Result<Option<f64>, String> {
@@ -1403,6 +1489,7 @@ fn analyse(
     limits: &StressLimits,
 ) -> Result<Map<String, Value>, Refusal> {
     let material = material_of(req.get("material"))?;
+    let making = making_of(req, &material)?;
     let gravity = gravity_of(req.get("gravity"))?;
     let density = match (gravity, material.density) {
         (None, _) => None,
@@ -1612,7 +1699,10 @@ fn analyse(
         held: &held,
         spots: &spots,
         labels: &labels,
-        material: solve::Material::Isotropic { e: material.e, nu: material.nu },
+        material: match making.1 {
+            Some(normal) => solve::Material::layered(material.e, material.nu, material.layers.stiffness, normal),
+            None => solve::Material::Isotropic { e: material.e, nu: material.nu },
+        },
         weight: gravity.zip(density).map(|(g, d)| body_force(d, g)),
         volume,
         memory_cap: if finer_asked { limits.finer_memory_cap } else { limits.memory_cap },
@@ -1704,12 +1794,20 @@ fn analyse(
         ));
     }
     let peak = sol.max_von_mises;
+    let place_of = |node: u32| {
+        let mut place = peak_place(solved, &sol, node, &held);
+        if let Some(s) = &spotted {
+            place.face = place.face.map(|f| s.face(f));
+        }
+        place
+    };
     let peak_at = sol.nodes[sol.max_von_mises_node as usize];
-    let mut place = peak_place(solved, &sol, sol.max_von_mises_node, &held);
-    if let Some(s) = &spotted {
-        place.face = place.face.map(|f| s.face(f));
-    }
-    let at_inside_corner = corners.iter().any(|s| segment_distance(peak_at, s) <= CORNER_REACH * h0);
+    let failure = judge(&sol, &material, making);
+    // Where the part gives, which without a strength is where the stress peaks.
+    let weakest = failure.as_ref().map_or(sol.max_von_mises_node, |f| f.node);
+    let weakest_at = sol.nodes[weakest as usize];
+    let place = place_of(weakest);
+    let at_inside_corner = corners.iter().any(|s| segment_distance(weakest_at, s) <= CORNER_REACH * h0);
     let rough = peak > 0.0 && (at_inside_corner || place.support_edge.is_some());
     if rough {
         let spot = match place.support_edge {
@@ -1763,7 +1861,7 @@ fn analyse(
             ));
         }
     }
-    if material.printed {
+    if material.printed && making.1.is_none() && making.0.is_none_or(|m| m == Made::Printed) {
         warnings.push(
             "printed parts are weaker across their layers than these bulk values, often by half, so keep a margin when the load pulls the layers apart"
                 .into(),
@@ -1777,7 +1875,17 @@ fn analyse(
     let mut mat = json!({"name": material.name, "E": material.e, "nu": material.nu});
     mat["yield"] = material.yield_strength.map_or(Value::Null, |y| json!(y));
     mat["density"] = material.density.map_or(Value::Null, |d| json!(d));
+    if let Some(u) = material.ultimate {
+        mat["ultimate"] = json!(u);
+    }
     out.insert("material".into(), mat);
+    if let Some(made) = making.0 {
+        out.insert("made".into(), json!(made.word()));
+    }
+    if let Some(normal) = making.1 {
+        let Layers { strength, stiffness } = material.layers;
+        out.insert("layers".into(), json!({"normal": r3(normal), "strength": strength, "stiffness": stiffness}));
+    }
     out.insert(
         "mesh".into(),
         json!({
@@ -1790,7 +1898,10 @@ fn analyse(
             "stop": stop,
         }),
     );
-    out.insert("maxVonMises".into(), json!({"value": r6(peak), "at": r3(peak_at), "face": place.face}));
+    out.insert(
+        "maxVonMises".into(),
+        json!({"value": r6(peak), "at": r3(peak_at), "face": place_of(sol.max_von_mises_node).face}),
+    );
     out.insert(
         "maxDisplacement".into(),
         json!({
@@ -1799,8 +1910,18 @@ fn analyse(
             "vector": r3(sol.displacement[disp_node]),
         }),
     );
-    let safety = material.yield_strength.filter(|_| peak > 0.0).map(|y| y / peak);
-    out.insert("safetyFactor".into(), safety.map_or(Value::Null, |s| r6(s)));
+    out.insert("safetyFactor".into(), failure.as_ref().map_or(Value::Null, |f| r6(f.safety())));
+    let how = failure.map(|f| {
+        json!({
+            "mode": f.mode,
+            "at": r3(weakest_at),
+            "face": place.face,
+            "stress": r6(f.stress),
+            "strength": r6(f.strength),
+            "needs": f.needs,
+        })
+    });
+    out.insert("failure".into(), how.unwrap_or(Value::Null));
     out.insert("applied".into(), r3(sol.applied));
     out.insert("weight".into(), sol.weight.map_or(Value::Null, r3));
     out.insert("reaction".into(), r3(sol.reaction));
