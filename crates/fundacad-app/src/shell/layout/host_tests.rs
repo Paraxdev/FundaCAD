@@ -232,6 +232,23 @@ fn opening_the_render_settings_makes_a_middling_window_narrow_at_once() {
     assert_eq!((first, shown(cx)), ([false, false], [false, false]));
 }
 
+#[test]
+fn the_number_pad_leaves_a_field_of_a_larger_panel_free() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    cx.update(|w, cx| {
+        crate::shell::numpad::set_mode(1, cx);
+        w.dispatch_action(Box::new(crate::shell::OpenParameters), cx);
+    });
+    arrange(cx, json!({"parameters": {"place": "right"}, "scale": {"panels": 2}}));
+    let field = seen(cx, "param-field:NewExpr").center();
+    assert!(field.x > px(800.) && field.x < px(1600.), "at the right: {field:?}");
+    cx.simulate_click(field, Modifiers::none());
+    settle(cx);
+    assert!(seen(cx, "number-pad").right() < field.x, "the pad stands at the other side");
+    cx.update(|_, cx| crate::shell::numpad::set_mode(0, cx));
+}
+
 /// Whatever is saved, every panel's header and every tool can be reached and no docked place is covered.
 #[test]
 fn no_arrangement_puts_anything_out_of_reach() {

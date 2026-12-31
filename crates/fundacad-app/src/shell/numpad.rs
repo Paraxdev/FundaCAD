@@ -108,7 +108,10 @@ struct Target {
     dimension: Option<sketch::Dimension>,
     bare: f64,
     kind: Kind,
+    /// Where a draft was asked for, in the window.
     at: Point<Pixels>,
+    /// The size of the area the field is in.
+    zoom: f32,
 }
 thread_local! {
  static TARGET: RefCell<Option<Target>> = const { RefCell::new(None) };
@@ -213,6 +216,7 @@ pub(crate) fn bind<E: InteractiveElement>(el: E, input: &Entity<InputState>, kin
             bare: 1.,
             kind,
             at: window.from_area_at(ev.position),
+            zoom: window.area_zoom(),
         }));
         PAGE.set(0);
         hold_virtual_keyboard(true);
@@ -241,7 +245,8 @@ pub(super) fn walked(input: &Entity<InputState>, kind: Kind, window: &Window, cx
             dimension: None,
             bare: 1.,
             kind,
-            at: input.read(cx).input_bounds().center().map(|v| v * super::layout::zoom(super::layout::Area::Values)),
+            at: Point::default(),
+            zoom: super::layout::zoom(super::layout::Area::Values),
         }));
         hold_virtual_keyboard(true);
     }
@@ -278,7 +283,15 @@ fn scratch(
         "rad" => 180. / std::f64::consts::PI,
         _ => 1.,
     };
-    TARGET.set(Some(Target { input: input.downgrade(), scratch: Some(input), dimension, bare, kind: kind(unit), at }));
+    TARGET.set(Some(Target {
+        input: input.downgrade(),
+        scratch: Some(input),
+        dimension,
+        bare,
+        kind: kind(unit),
+        at,
+        zoom: 1.,
+    }));
     PAGE.set(0);
     hold_virtual_keyboard(true);
     w.dismiss_virtual_keyboard();
@@ -520,7 +533,7 @@ pub(super) fn view(t: &Theme, step: f64, window: &mut Window, cx: &mut App) -> O
             _ => format!("{}{}", crate::prefs::units::display_round(n), target.kind.unit()),
         },
     );
-    let at = if target.scratch.is_some() { target.at } else { state.input_bounds().center() };
+    let at = if target.scratch.is_some() { target.at } else { state.input_bounds().center().map(|v| v * target.zoom) };
     let saved = POSITION
         .get()
         .or_else(|| crate::settings::read::<[f32; 2]>("numberPadPosition").map(|[x, y]| point(px(x), px(y))));
