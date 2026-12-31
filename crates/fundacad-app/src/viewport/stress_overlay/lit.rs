@@ -74,8 +74,8 @@ impl Viewport {
             for t in &lit.triangles {
                 let (Some(a), Some(b), Some(c)) = (at(t[0]), at(t[1]), at(t[2])) else { continue };
                 // Only what faces the eye, counterclockwise with y down reading as negative.
-                let turn =
-                    (b.x - a.x) / px(1.) * ((c.y - a.y) / px(1.)) - (b.y - a.y) / px(1.) * ((c.x - a.x) / px(1.));
+                let (u, v) = (b - a, c - a);
+                let turn = u.x.as_f32() * v.y.as_f32() - u.y.as_f32() * v.x.as_f32();
                 if turn < 0. {
                     wash.move_to(a);
                     wash.line_to(b);
