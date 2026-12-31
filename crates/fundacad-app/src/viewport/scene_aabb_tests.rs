@@ -52,7 +52,8 @@ fn reading_the_scene_box_does_not_walk_the_vertices() {
     let mut scene = Scene::default();
     scene.set(&(0..3).map(slanted).collect::<Vec<_>>());
     let built = scene.aabb();
-    let stray = Vertex { position: [9000.5, -7000.25, 3000.75], normal: [0.0, 0.0, 1.0], face: 0, lift: 0.0 };
+    let stray =
+        Vertex { position: [9000.5, -7000.25, 3000.75], normal: [0.0, 0.0, 1.0], face: 0, lift: 0.0, uv: [1e30; 2] };
     scene.bodies[1].vertices.push(stray);
     assert_eq!(scene.aabb(), built);
 }

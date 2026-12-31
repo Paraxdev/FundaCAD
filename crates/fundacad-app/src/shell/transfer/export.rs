@@ -308,7 +308,7 @@ pub(super) fn shown_colors(
     start: &ExportStart,
     every: &[&str],
 ) -> (Value, Value) {
-    let max = if format == ExportFormat::Glb { usize::MAX } else { project::MAX_FILAMENTS };
+    let max = if format.takes_looks() { usize::MAX } else { project::MAX_FILAMENTS };
     match scope {
         BodyScope::Body(id) => project::colors(doc, &[id], max),
         BodyScope::Selected | BodyScope::SelectedSeparate => {

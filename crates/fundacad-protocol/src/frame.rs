@@ -147,12 +147,14 @@ fn pack_bodies<'a>(bodies: &'a [WireBody], p: &mut Packer<'a>) -> Vec<Value> {
             WireBody::Full(b) => {
                 let mut nb = b.fields.clone();
                 nb.insert("positions".into(), p.take(BufSrc::F32(&b.positions)));
-                match &b.normals {
-                    Some(n) => {
-                        nb.insert("normals".into(), p.take(BufSrc::F32(n)));
-                    }
-                    None => {
-                        nb.shift_remove("normals");
+                for (key, list) in [("normals", &b.normals), ("uvs", &b.uvs)] {
+                    match list {
+                        Some(n) => {
+                            nb.insert(key.into(), p.take(BufSrc::F32(n)));
+                        }
+                        None => {
+                            nb.shift_remove(key);
+                        }
                     }
                 }
                 nb.insert("indices".into(), p.take(BufSrc::U32(&b.indices)));
@@ -408,7 +410,7 @@ pub fn decode_frame(bytes: &[u8]) -> Result<Value, String> {
     };
     for body in result.get_mut("bodies").and_then(Value::as_array_mut).into_iter().flatten() {
         let Some(b) = body.as_object_mut() else { continue };
-        for key in ["positions", "normals", "indices", "faceIds"] {
+        for key in ["positions", "normals", "uvs", "indices", "faceIds"] {
             if let Some(vals) = b.get(key).and_then(&mut take) {
                 b.insert(key.into(), Value::Array(vals));
             }

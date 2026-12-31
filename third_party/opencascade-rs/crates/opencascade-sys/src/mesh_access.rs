@@ -39,6 +39,7 @@ mod inner {
             nodes: &mut Vec<f64>,
             tris: &mut Vec<i32>,
             normals: &mut Vec<f64>,
+            uvs: &mut Vec<f32>,
         ) -> bool;
 
         pub fn mesh_access_edge_splits(m: &MeshAccess, out: &mut Vec<f64>, uneven: &mut i32) -> bool;

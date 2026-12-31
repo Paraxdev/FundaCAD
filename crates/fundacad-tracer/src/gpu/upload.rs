@@ -241,6 +241,8 @@ pub(super) struct Shading {
     pub(super) offsets: HashMap<String, [u32; 4]>,
     /// Where the edges of each mesh whose material wears start in `pos`, ahead of the vertices.
     pub(super) worn: BTreeMap<String, u32>,
+    /// One more than where the texture coordinates of each mesh that has them start in `pos`, two to a row.
+    pub(super) coords: HashMap<String, u32>,
 }
 
 impl Tracer {
@@ -255,11 +257,20 @@ impl Tracer {
             (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
         let mut offsets = HashMap::new();
         let mut worn = BTreeMap::new();
+        let mut coords = HashMap::new();
         for key in self.wearing() {
             let Some(m) = self.scene.mesh(&key) else { continue };
             let rows = wear::field(m.base());
             worn.insert(key, (pos.len() / 4) as u32);
             pos.extend(rows.into_iter().flatten());
+            nrm.resize(pos.len(), 0.0);
+            cols.resize(pos.len() / 4, u32::MAX);
+        }
+        for (key, m, _) in self.scene.meshes() {
+            let Some(uvs) = m.uvs.as_ref().filter(|u| u.len() == m.positions.len()) else { continue };
+            coords.insert(key.to_string(), (pos.len() / 4) as u32 + 1);
+            pos.extend(uvs.iter().flatten().copied());
+            pos.resize(pos.len().next_multiple_of(4), 0.0);
             nrm.resize(pos.len(), 0.0);
             cols.resize(pos.len() / 4, u32::MAX);
         }
@@ -310,6 +321,7 @@ impl Tracer {
             order: buffer(d, q, bytes(&order), u),
             offsets,
             worn,
+            coords,
         };
         self.bind = None;
     }
@@ -350,6 +362,7 @@ impl Tracer {
             }
             let mut row = pack_inst(&inst.xf, off, base, body.len() as u32);
             row.extra[2] |= inst.body.render_bits();
+            row.coords[0] = self.shading.coords.get(&inst.body.key).copied().unwrap_or(0);
             if body.iter().any(|m| m.light_power() > 0.0) {
                 if let Some(mesh) = self.scene.mesh(&inst.body.key) {
                     let first = emitting.len() as u32;

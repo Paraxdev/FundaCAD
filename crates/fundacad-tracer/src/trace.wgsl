@@ -65,10 +65,8 @@ struct Inst {
   base: vec4u,
   // node base, material count, flags (bit 0 relief, bit 1 emitters), emitter table offset
   extra: vec4u,
-  // axis xyz, pitch
-  relief0: vec4f,
-  // origin, depth, tint jitter, cavity
-  relief1: vec4f,
+  // x: one more than the row of pos its texture coordinates start at, 0 for none
+  coords: vec4u,
 }
 struct Mat {
   base: vec4f, emission: vec4f, pbr: vec4f, attenuation: vec4f, coat: vec4f, specular: vec4f, sheen: vec4f,
@@ -1000,7 +998,7 @@ fn graph_op(i: u32) -> vec4f {
 }
 fn graph_edge(i: u32) -> vec4f { return pos[i]; }
 // The graph of the material a ray along `d` met, its normal in the world.
-fn graph_hit(m: Mat, it: Inst, sf: Surf, d: vec3f) -> GraphOut {
+fn graph_hit(m: Mat, it: Inst, sf: Surf, d: vec3f, ib: u32, bary: vec2f) -> GraphOut {
   g_base = bitcast<u32>(m.graph.x);
   g_it = it;
   let q = w2o(it, sf.p) + sf.low;
@@ -1008,6 +1006,7 @@ fn graph_hit(m: Mat, it: Inst, sf: Surf, d: vec3f) -> GraphOut {
   let qn = normalize(ns.x * it.o2w0.xyz + ns.y * it.o2w1.xyz + ns.z * it.o2w2.xyz);
   let qv = -normalize(vec3f(dot(it.w2o0.xyz, d), dot(it.w2o1.xyz, d), dot(it.w2o2.xyz, d)));
   if (G_EDGES && m.graph.z + m.graph.w > 0.0) { graph_wear(q, qn, u32(m.graph.y) - 1u, m.graph.zw); }
+  graph_carried(it, ib, bary);
   var go = graph_surface(q, qn, qv);
   let gn = normalize(go.normal.x * it.w2o0.xyz + go.normal.y * it.w2o1.xyz + go.normal.z * it.w2o2.xyz);
   go.normal = vec4f(select(ns, gn, dot(gn, sf.ng) > 0.0), 1.0);
@@ -1467,7 +1466,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
     var roughness = m.pbr.y;
     graph_went(h.t);
     if (m.graph.y > 0.0) {
-      let go = graph_hit(m, it, sf, d);
+      let go = graph_hit(m, it, sf, d, ib, h.bary);
       albedo = mix(albedo, go.base.rgb, go.base.w);
       roughness = mix(roughness, go.rough.x, go.rough.y);
       metal = mix(metal, go.metal.x, go.metal.y);

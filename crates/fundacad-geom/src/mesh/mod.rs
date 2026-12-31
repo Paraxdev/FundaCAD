@@ -215,6 +215,7 @@ fn body_payload_for(
     let mut b = FullBody {
         positions: tess.positions.iter().map(|&v| v as f32).collect(),
         normals: tess.normals.as_ref().map(|n| n.iter().map(|&v| v as f32).collect()),
+        uvs: tess.uvs,
         indices: tess.indices,
         face_ids: tess.face_ids,
         edges: lines
@@ -247,6 +248,9 @@ fn body_payload_for(
     }
     if b.normals.is_some() {
         payload.insert("normals".into(), Value::Null);
+    }
+    if b.uvs.is_some() {
+        payload.insert("uvs".into(), Value::Null);
     }
     let failed = claims.failures();
     if !failed.is_empty() {
@@ -484,6 +488,9 @@ pub fn etag_with(body: &FullBody, passes: Option<&str>) -> String {
         normals.len(),
         &mut normals.iter().map(|v| v.to_le_bytes()),
     );
+    if let Some(uvs) = &body.uvs {
+        section(b"uvs", uvs.len(), &mut uvs.iter().map(|v| v.to_le_bytes()));
+    }
     section(b"indices", body.indices.len(), &mut body.indices.iter().map(|v| v.to_le_bytes()));
     section(b"faceIds", body.face_ids.len(), &mut body.face_ids.iter().map(|v| v.to_le_bytes()));
     for e in &body.edges {

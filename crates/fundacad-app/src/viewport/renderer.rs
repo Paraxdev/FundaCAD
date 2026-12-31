@@ -1128,6 +1128,7 @@ impl Renderer {
     pub fn new(context: &WgpuContext, context_generation: u64, texture_index: u32) -> Self {
         let gpu = (context.device.clone(), context.queue.clone());
         let float = super::shadow::float_targets(&context.adapter);
+        super::panorama::set_card_side(context.device.limits().max_texture_dimension_2d);
         Self::on(gpu, float, context.color_texture_format(), context_generation, texture_index)
     }
 
@@ -1954,8 +1955,10 @@ impl Renderer {
                     .map(|b| (b, fundacad_tracer::wear::reach(p.used())))
                 {
                     Some((b, [outer, inner])) if outer + inner > 0.0 => {
-                        // The wear map keeps only the look, so a graph that drives more runs in the scene itself.
-                        let number = if p.drives() { 0.0 } else { super::wear_map::number(edge_revision, slot) };
+                        // The wear map keeps only the look, so a graph that drives more, or shows a picture by the
+                        // body's own coordinates, runs in the scene itself.
+                        let number =
+                            if p.drives() || p.carried() { 0.0 } else { super::wear_map::number(edge_revision, slot) };
                         [b as f32, outer, inner, number]
                     }
                     _ => [0.0; 4],

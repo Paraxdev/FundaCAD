@@ -6,11 +6,13 @@
 mod tests;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use fundacad_core::face_colors::decode_value;
 use gpui::Context;
 use serde_json::{json, Map, Value};
 
+use super::import_looks::Looks;
 use super::material::{self, as_hex, Doc, Finish};
 use super::material_groups::GROUP_KEY;
 use super::scene::Body;
@@ -255,7 +257,7 @@ fn dress(doc: &mut Doc, picks: &[(String, Pick)], words: &Words) {
     material::settle_library(doc);
 }
 
-fn object<'a>(doc: &'a mut Doc, key: &str) -> &'a mut Map<String, Value> {
+pub(super) fn object<'a>(doc: &'a mut Doc, key: &str) -> &'a mut Map<String, Value> {
     let held = doc.entry(key).or_insert_with(|| json!({}));
     if !held.is_object() {
         *held = json!({});
@@ -263,7 +265,7 @@ fn object<'a>(doc: &'a mut Doc, key: &str) -> &'a mut Map<String, Value> {
     held.as_object_mut().expect("just made")
 }
 
-fn drop_faces(doc: &mut Doc, gone: impl Fn(&str, &Value) -> bool) {
+pub(super) fn drop_faces(doc: &mut Doc, gone: impl Fn(&str, &Value) -> bool) {
     let mut keys = HashSet::new();
     if let Some(map) = doc.get_mut(material::FACE_KEY).and_then(Value::as_object_mut) {
         map.retain(|k, v| {
@@ -323,7 +325,12 @@ struct Waiting {
     geom: Option<Value>,
     /// Its undo step.
     key: String,
+    /// The materials of a mesh file, worn in place of its colors.
+    looks: Option<Looks>,
 }
+
+/// What a build's bodies get put on.
+type Dressing = Arc<dyn Fn(&mut Doc) + Send + Sync>;
 
 impl Waiting {
     fn is(&self, f: &Value) -> bool {
@@ -340,13 +347,21 @@ pub struct ImportColors {
 
 impl Viewport {
     /// Appends what an import gave as one undo step, its colors put on in the same step once the build holds them.
-    pub fn add_imported(&mut self, features: Vec<Value>, cx: &mut Context<Self>) -> Result<Option<u64>, String> {
-        let colored =
-            |f: &&Value| f["type"] == "import" && ["color", "parts", "nodes"].iter().any(|k| f.get(*k).is_some());
+    pub fn add_imported(
+        &mut self,
+        features: Vec<Value>,
+        looks: Option<Looks>,
+        cx: &mut Context<Self>,
+    ) -> Result<Option<u64>, String> {
+        let colored = |f: &&Value| {
+            let holds = || ["color", "parts", "nodes"].iter().any(|k| f.get(*k).is_some());
+            f["type"] == "import" && (looks.is_some() || holds())
+        };
         let waiting = features.iter().find(colored).map(|f| Waiting {
             feature: f["id"].as_str().unwrap_or_default().to_string(),
             geom: f.get("geom").cloned(),
             key: format!("import {} {}", f["id"], f["geom"]),
+            looks: looks.clone(),
         });
         let key = waiting.as_ref().map(|w| w.key.clone());
         let added = self.edit_step(key, None, move |d| crate::shell::append_features(d, &features), cx)?;
@@ -370,21 +385,30 @@ impl Viewport {
         for w in waiting {
             let Some(session) = self.session.as_mut() else { return };
             let trees = Trees::only(&session.doc, |f| w.is(f));
-            let came: Vec<&std::sync::Arc<Body>> = self.built.iter().filter(|b| trees.home(b).is_some()).collect();
+            let came: Vec<&Arc<Body>> = self.built.iter().filter(|b| trees.home(b).is_some()).collect();
             if came.is_empty() {
                 self.import_colors.waiting.push(w);
                 continue;
             }
-            let picks: Vec<(String, Pick)> =
-                came.into_iter().filter_map(|b| Some((b.id.clone(), found(&trees, b)?.pick(Source::Bodies)))).collect();
-            if picks.is_empty() {
-                continue;
-            }
             let words = Words::now();
-            let put = (picks.clone(), words.clone());
+            let put: Dressing = match w.looks.clone() {
+                Some(looks) => {
+                    let bodies: Vec<_> = came.into_iter().map(|b| (b.id.clone(), b.face_owners.len())).collect();
+                    Arc::new(move |d| looks.put(d, &bodies, &words.group))
+                }
+                None => {
+                    let pick = |b: &Arc<Body>| Some((b.id.clone(), found(&trees, b)?.pick(Source::Bodies)));
+                    let picks: Vec<(String, Pick)> = came.into_iter().filter_map(pick).collect();
+                    if picks.is_empty() {
+                        continue;
+                    }
+                    Arc::new(move |d| dress(d, &picks, &words))
+                }
+            };
+            let puts = put.clone();
             let edited = session.edit_as(
                 move |d| {
-                    dress(d, &put.0, &put.1);
+                    puts(d);
                     Ok(())
                 },
                 true,
@@ -396,7 +420,7 @@ impl Viewport {
                     self.import_colors.late += 1;
                     self.undo.amend(&w.key, false, |d| {
                         if features(d).any(|f| w.is(f)) {
-                            dress(d, &picks, &words);
+                            put(d);
                         }
                     });
                 }

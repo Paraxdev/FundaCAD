@@ -6,6 +6,7 @@ use glam::Vec3;
 use gpui_wgpu::wgpu;
 
 pub use fundacad_client::Body;
+use fundacad_client::NO_UV;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
@@ -15,11 +16,13 @@ pub struct Vertex {
     pub face: u32,
     /// How far a material's Displacement moved it along its normal, in mm.
     pub lift: f32,
+    /// Its place on the body's own texture coordinates, 1e30 where it has none.
+    pub uv: [f32; 2],
 }
 
 impl Vertex {
-    pub const ATTRIBUTES: [wgpu::VertexAttribute; 4] =
-        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32, 5 => Float32];
+    pub const ATTRIBUTES: [wgpu::VertexAttribute; 5] =
+        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32, 5 => Float32, 6 => Float32x2];
 
     pub fn position(&self) -> Vec3 {
         Vec3::from(self.position)
@@ -42,6 +45,10 @@ fn split(b: &Body, lifts: &[f32]) -> (Vec<Vertex>, Vec<u32>) {
             Vec3::new(n[i], n[i + 1], n[i + 2])
         })
     };
+    let uv = |v: u32| {
+        let i = v as usize * 2;
+        b.uvs.as_ref().and_then(|t| Some([*t.get(i)?, *t.get(i + 1)?])).unwrap_or([NO_UV; 2])
+    };
     let mut split: HashMap<(u32, u32), u32> = HashMap::new();
     let mut vertices = Vec::with_capacity(b.positions.len() / 3);
     let mut indices = Vec::with_capacity(b.indices.len());
@@ -51,7 +58,8 @@ fn split(b: &Body, lifts: &[f32]) -> (Vec<Vertex>, Vec<u32>) {
         for &v in tri {
             let index = *split.entry((v, face)).or_insert_with(|| {
                 let lift = lifts.get(v as usize).copied().unwrap_or(0.0);
-                vertices.push(Vertex { position: at(v).into(), normal: given(v).unwrap_or(flat).into(), face, lift });
+                let (position, normal) = (at(v).into(), given(v).unwrap_or(flat).into());
+                vertices.push(Vertex { position, normal, face, lift, uv: uv(v) });
                 vertices.len() as u32 - 1
             });
             indices.push(index);

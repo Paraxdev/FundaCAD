@@ -1,6 +1,7 @@
 //! The `import` op, with the STEP product tree walk over `opencascade::xcaf`.
 
 pub mod amf;
+mod blend;
 pub mod blobstore;
 pub mod canonical;
 pub mod dxf;
@@ -10,12 +11,15 @@ pub mod gltf;
 pub mod heal2d;
 pub mod ifc;
 pub mod mesh;
+pub mod obj;
 pub mod off;
 pub mod packed;
+pub mod packed_mesh;
 mod planar_solid;
 pub mod ply;
 pub mod rhino;
 pub mod scan;
+pub mod scene;
 pub mod stage;
 pub mod step_refs;
 pub mod svg;
@@ -275,6 +279,15 @@ fn push_note(fields: &mut Map<String, Value>, text: String) {
     }
 }
 
+/// The objects of a scene file with what its reader had to say.
+fn noted(objs: Vec<mesh::MeshObject>, notes: Vec<String>) -> Result<Imported, String> {
+    let mut imported = mesh::finish_objects(objs)?;
+    for n in notes {
+        push_note(&mut imported.fields, n);
+    }
+    Ok(outward(imported))
+}
+
 /// The refusal of a file past its format's size cap, with the way through.
 pub fn too_large_message(fmt: &str, size: u64) -> String {
     // Binary STL is about 50 bytes a triangle, smaller only than the text formats.
@@ -282,7 +295,7 @@ pub fn too_large_message(fmt: &str, size: u64) -> String {
         "obj" | "off" | "vrml" | "x3d" | "amf" => {
             " Export the model as binary STL, often several times smaller, or decimate the mesh first."
         }
-        "stl" | "3mf" | "glb" | "gltf" | "ply" | "fbx" | "3ds" => {
+        "stl" | "3mf" | "glb" | "gltf" | "ply" | "fbx" | "3ds" | "blend" => {
             " Decimate the mesh in the app that made it and export it again."
         }
         "step" | "stp" | "stpz" | "iges" | "igs" | "brep" | "xbf" | "fcstd" => {
@@ -435,7 +448,7 @@ pub fn import_geometry_in(
     }
     fundacad_engine::sysmem::refuse_if_memory_is_short(size, None)?;
     stage::report(stage::READ, -1, -1);
-    if !matches!(fmt.as_str(), "step" | "stp" | "stpz" | "vrml" | "x3d") && is_gzip(p) {
+    if !matches!(fmt.as_str(), "step" | "stp" | "stpz" | "vrml" | "x3d" | "blend") && is_gzip(p) {
         return Err(format!(
             "this {} file is gzip compressed, only STEP, VRML and X3D import compressed. Unpack it and import the file inside.",
             fmt.to_uppercase()
@@ -462,40 +475,26 @@ pub fn import_geometry_in(
                 scan::admit(ntri)?;
             }
             if fmt == "obj" {
-                outward(mesh::read_obj(p)?)
+                obj::read_obj(p, store)?
             } else if fmt == "stl" {
                 outward(mesh::import_stl(p)?)
             } else if peek.is_some() {
                 let (pos, idx) = mesh::read_triangles(p, &fmt)?;
-                let ntri = (idx.len() / 3) as u64;
-                match scan::route(ntri) {
-                    scan::Route::Scan => {
-                        scan::admit(ntri)?;
-                        scan::scan_imported(&pos, &idx)?
-                    }
-                    scan::Route::Refused(why) => return Err(why),
-                    scan::Route::Editable => {
-                        outward(Imported { shape: mesh::sew_triangles(&pos, &idx)?, fields: Map::new() })
-                    }
-                }
+                outward(mesh::sew_or_scan(&pos, &idx)?)
             } else {
                 outward(mesh::read_3mf(p)?)
             }
         }
         "glb" => {
-            let mut imported = mesh::read_glb(p, mm_per_unit)?;
-            if let Some(c) = std::fs::read(p).ok().and_then(|d| mesh::glb_dominant_color(&d)) {
-                imported.fields.insert("color".into(), json!(c));
-            }
-            outward(imported)
+            let data = std::fs::read(p).map_err(|e| e.to_string())?;
+            let (json, bin) = gltf::split_glb(&data)?;
+            mesh::read_gltf(&json, &[std::borrow::Cow::Borrowed(bin)], mm_per_unit, p, store)?
         }
         "gltf" => {
-            let (mut imported, color) = mesh::read_gltf(p, mm_per_unit)?;
-            if let Some(c) = color {
-                imported.fields.insert("color".into(), json!(c));
-            }
-            outward(imported)
+            let (json, buffers) = gltf::load_gltf(p)?;
+            mesh::read_gltf(&json, &buffers, mm_per_unit, p, store)?
         }
+        "blend" => blend::read_blend(p, store)?,
         "ply" | "off" => {
             let data = std::fs::read(p).map_err(|e| e.to_string())?;
             let obj =
@@ -506,27 +505,15 @@ pub fn import_geometry_in(
             let text = text_maybe_gzipped(std::fs::read(p).map_err(|e| e.to_string())?)?;
             let (objs, notes) =
                 if fmt == "vrml" { x3d::read_vrml(&text, mm_per_unit)? } else { x3d::read_x3d(&text, mm_per_unit)? };
-            let mut imported = mesh::finish_objects(objs)?;
-            if !notes.is_empty() {
-                imported.fields.insert("notes".into(), json!(notes));
-            }
-            outward(imported)
+            noted(objs, notes)?
         }
         "amf" => {
             let (objs, notes) = amf::read_amf(std::fs::read(p).map_err(|e| e.to_string())?)?;
-            let mut imported = mesh::finish_objects(objs)?;
-            if !notes.is_empty() {
-                imported.fields.insert("notes".into(), json!(notes));
-            }
-            outward(imported)
+            noted(objs, notes)?
         }
         "fbx" => {
             let (objs, notes) = fbx::read_fbx(&std::fs::read(p).map_err(|e| e.to_string())?)?;
-            let mut imported = mesh::finish_objects(objs)?;
-            if !notes.is_empty() {
-                imported.fields.insert("notes".into(), json!(notes));
-            }
-            outward(imported)
+            noted(objs, notes)?
         }
         "3ds" => outward(mesh::finish_objects(threeds::read_3ds(&std::fs::read(p).map_err(|e| e.to_string())?)?)?),
         "dxf" => return import_dxf(p, store),
@@ -607,7 +594,10 @@ fn import_svg(p: &Path) -> Result<Map<String, Value>, String> {
 
 fn store_imported(mut imported: Imported, p: &Path, store: &BlobStore) -> Result<Map<String, Value>, String> {
     stage::report(stage::STORE, -1, -1);
-    let bytes = crate::bench::phase("to_bin", || xcaf::to_bin_v3(&imported.shape)).map_err(|e| {
+    let scan = imported.fields.contains_key("scan");
+    let packed = scan.then(|| crate::bench::phase("pack", || packed_mesh::pack(&imported.shape))).flatten();
+    let stored = || crate::bench::phase("to_bin", || xcaf::to_bin_v3(&imported.shape));
+    let bytes = packed.map_or_else(stored, Ok).map_err(|e| {
         format!(
             "could not store the imported geometry ({e}). Check free disk space and permissions on the FundaCAD data directory."
         )

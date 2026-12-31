@@ -278,7 +278,13 @@ fn a_carried_box_holds_every_carried_corner() {
 }
 
 fn vertex(face: u32) -> crate::viewport::scene::Vertex {
-    crate::viewport::scene::Vertex { position: [4.5, -1.25, 7.0], normal: [0.0, 0.6, 0.8], face, lift: 0.0 }
+    crate::viewport::scene::Vertex {
+        position: [4.5, -1.25, 7.0],
+        normal: [0.0, 0.6, 0.8],
+        face,
+        lift: 0.0,
+        uv: [1e30; 2],
+    }
 }
 
 #[test]

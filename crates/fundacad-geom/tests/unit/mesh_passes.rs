@@ -9,6 +9,7 @@ fn a_displaced_face_lands_in_order_under_its_own_id() {
         indices: vec![0, 1, 2],
         face_ids: vec![0],
         normals: Some(vec![0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0]),
+        uvs: None,
     };
     let m = FaceMesh {
         positions: vec![0.0, 0.0, 2.0, 1.0, 0.0, 2.0, 0.0, 1.0, 2.0, 1.0, 1.0, 2.0],

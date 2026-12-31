@@ -87,16 +87,43 @@ fn luminance(c: [f32; 3]) -> f32 {
     0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 }
 
+/// `of` for every row of `wide` items, on every core, its answers in row order.
+fn by_rows<T: Send, R: Send>(data: &mut [T], wide: usize, of: impl Fn(usize, &mut [T]) -> R + Sync) -> Vec<R> {
+    let rows = data.len() / wide.max(1);
+    let part = rows.div_ceil(std::thread::available_parallelism().map_or(4, |n| n.get())).max(1);
+    std::thread::scope(|s| {
+        let parts: Vec<_> = data
+            .chunks_mut(part * wide.max(1))
+            .enumerate()
+            .map(|(k, rows)| {
+                let of = &of;
+                let run = move || rows.chunks_mut(wide).enumerate().map(|(r, row)| of(k * part + r, row)).collect();
+                s.spawn(run)
+            })
+            .collect();
+        parts
+            .into_iter()
+            .flat_map(|p| -> Vec<R> { p.join().unwrap_or_else(|e| std::panic::resume_unwind(e)) })
+            .collect()
+    })
+}
+
 impl Environment {
     /// An image from linear RGB, row 0 first.
-    pub fn from_rgb(key: &str, width: u32, height: u32, up: Up, f: impl Fn(u32, u32) -> [f32; 3]) -> Environment {
-        let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-        for row in 0..height {
-            for col in 0..width {
-                let c = f(col, row);
-                rgba.extend([f32_to_f16(c[0]), f32_to_f16(c[1]), f32_to_f16(c[2]), f32_to_f16(1.0)]);
+    pub fn from_rgb(
+        key: &str,
+        width: u32,
+        height: u32,
+        up: Up,
+        f: impl Fn(u32, u32) -> [f32; 3] + Sync,
+    ) -> Environment {
+        let mut rgba = vec![f32_to_f16(1.0); (width * height * 4) as usize];
+        by_rows(&mut rgba, width as usize * 4, |row, out| {
+            for (col, px) in out.chunks_exact_mut(4).enumerate() {
+                let c = f(col as u32, row as u32);
+                (0..3).for_each(|k| px[k] = f32_to_f16(c[k]));
             }
-        }
+        });
         Environment { key: key.into(), width, height, up, rgba }
     }
 
@@ -148,12 +175,9 @@ impl Environment {
         let marginal = HEADER_VEC4S * 4;
         let conditional = marginal + h;
         let mut f = vec![0f32; conditional + w * h];
-        let mut rows = vec![0f64; h];
-        let mut radiance = 0f64;
-        let mut up = 0f64;
-        for r in 0..h {
+        let sums = by_rows(&mut f[conditional..], w, |r, out| {
             let sin = self.row_theta(r as u32).sin() as f64;
-            let mut acc = 0f64;
+            let (mut acc, mut radiance, mut up) = (0f64, 0f64, 0f64);
             let mut lums = vec![0f64; w];
             for c in 0..w {
                 let l = luminance(self.texel(c as u32, r as u32)).max(0.0) as f64;
@@ -167,11 +191,14 @@ impl Environment {
             let mut run = 0f64;
             for c in 0..w {
                 run += if acc > 0.0 { lums[c] } else { 1.0 };
-                f[conditional + r * w + c] = (run / if acc > 0.0 { acc } else { w as f64 }) as f32;
+                out[c] = (run / if acc > 0.0 { acc } else { w as f64 }) as f32;
             }
-            f[conditional + r * w + w - 1] = 1.0;
-            rows[r] = acc * sin;
-        }
+            out[w - 1] = 1.0;
+            (acc * sin, radiance, up)
+        });
+        let rows: Vec<f64> = sums.iter().map(|s| s.0).collect();
+        let radiance: f64 = sums.iter().map(|s| s.1).sum();
+        let up: f64 = sums.iter().map(|s| s.2).sum();
         let total: f64 = rows.iter().sum();
         let mut run = 0f64;
         for r in 0..h {

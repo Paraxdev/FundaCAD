@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use fundacad_geom::import::{self, blobstore::BlobStore, dxf, gltf, mesh, off, ply, scan, svg, x3d};
+use fundacad_geom::import::{self, blobstore::BlobStore, dxf, gltf, off, ply, scan, svg, x3d};
 use serde_json::{json, Value};
 
 #[path = "support/threemf.rs"]
@@ -365,7 +365,7 @@ fn a_large_svg_drawn_once_is_not_held_to_the_reuse_budget() {
 #[test]
 fn an_obj_face_fanning_past_the_scan_cap_is_refused() {
     let text = format!("v 0 0 0\nf {}\n", "1 ".repeat(10_000_003));
-    assert_eq!(mesh::obj_triangles(&text).err(), Some(scan::too_dense_for_a_scan(10_000_001)));
+    assert_eq!(import::obj::obj_triangles(&text).err(), Some(scan::too_dense_for_a_scan(10_000_001)));
 }
 
 #[test]

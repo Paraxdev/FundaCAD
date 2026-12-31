@@ -22,10 +22,15 @@ pub struct FullBody {
     pub fields: Map<String, Value>,
     pub positions: Vec<f32>,
     pub normals: Option<Vec<f32>>,
+    /// Two texture coordinates per vertex, `NO_UV` where a face of the body has none.
+    pub uvs: Option<Vec<f32>>,
     pub indices: Vec<u32>,
     pub face_ids: Vec<u32>,
     pub edges: Vec<Edge>,
 }
+
+/// Stands for "no texture coordinates here", a value that survives being interpolated on the graphics card.
+pub const NO_UV: f32 = 1e30;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum WireBody {
@@ -57,8 +62,8 @@ pub(crate) const U32: &str = "u32";
 impl FullBody {
     /// About what this body takes on the wire, its buffers and owner keys.
     pub fn wire_size(&self) -> usize {
-        let mut n =
-            self.positions.len() + self.indices.len() + self.face_ids.len() + self.normals.as_ref().map_or(0, Vec::len);
+        let listed: usize = [&self.normals, &self.uvs].into_iter().flatten().map(Vec::len).sum();
+        let mut n = self.positions.len() + self.indices.len() + self.face_ids.len() + listed;
         for e in &self.edges {
             n += 3 * e.points.len() + 1;
         }
@@ -84,12 +89,14 @@ impl FullBody {
         let floats = |v: &[f32]| Value::Array(v.iter().map(|x| f32_value(*x)).collect());
         let mut m = self.fields.clone();
         m.insert("positions".into(), floats(&self.positions));
-        match &self.normals {
-            Some(n) => {
-                m.insert("normals".into(), floats(n));
-            }
-            None => {
-                m.shift_remove("normals");
+        for (key, list) in [("normals", &self.normals), ("uvs", &self.uvs)] {
+            match list {
+                Some(n) => {
+                    m.insert(key.into(), floats(n));
+                }
+                None => {
+                    m.shift_remove(key);
+                }
             }
         }
         m.insert("indices".into(), self.indices.iter().copied().map(Value::from).collect());

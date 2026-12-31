@@ -227,7 +227,7 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
     if (PHOTON_GRAPHS) {
       graph_went(h.t);
       if (m.graph.y > 0.0 && (m.pbr.z > 0.0 || (flags & DRIVEN_GLASS) != 0u)) {
-        let go = graph_hit(m, it, sf, d);
+        let go = graph_hit(m, it, sf, d, it.base.y + h.prim * 3u, h.bary);
         painted = go.base;
         m.pbr.x = mix(m.pbr.x, go.metal.x, go.metal.y);
         m.pbr.y = mix(m.pbr.y, go.rough.x, go.rough.y);

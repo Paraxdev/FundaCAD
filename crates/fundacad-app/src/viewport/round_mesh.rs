@@ -9,7 +9,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fundacad_client::{Body, Edges};
+use fundacad_client::{Body, Edges, NO_UV};
 use glam::{DVec2, DVec3, Vec3};
 
 use super::scene::{SceneBody, Vertex};
@@ -574,6 +574,7 @@ impl Base {
                     normal: n.as_vec3().into(),
                     face: id,
                     lift: 0.0,
+                    uv: [NO_UV; 2],
                 });
             }
             self.gaps.insert(id, gaps);
@@ -1040,7 +1041,8 @@ impl Mesh {
     }
 
     fn point(&mut self, p: DVec3, n: DVec3, face: u32) -> u32 {
-        self.vertices.push(Vertex { position: p.as_vec3().into(), normal: n.as_vec3().into(), face, lift: 0.0 });
+        let (position, normal) = (p.as_vec3().into(), n.as_vec3().into());
+        self.vertices.push(Vertex { position, normal, face, lift: 0.0, uv: [NO_UV; 2] });
         self.vertices.len() as u32 - 1
     }
 
@@ -1121,6 +1123,7 @@ impl Mesh {
             etag: String::new(),
             positions: self.vertices.iter().flat_map(|v| v.position).collect(),
             normals: Some(self.vertices.iter().flat_map(|v| v.normal).collect()),
+            uvs: None,
             face_ids: self.indices.chunks_exact(3).map(|t| self.vertices[t[0] as usize].face).collect(),
             indices: self.indices.clone(),
             face_owners,

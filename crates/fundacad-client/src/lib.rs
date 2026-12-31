@@ -8,7 +8,7 @@ mod worker;
 
 pub use doc::{builds_same, built, set_param};
 pub use fundacad_engine::EXIT_BREACH;
-pub use fundacad_protocol::{build_phase, OWNER_ENV, OWNER_STDIN};
+pub use fundacad_protocol::{body::NO_UV, build_phase, OWNER_ENV, OWNER_STDIN};
 pub use mesh::{Body, Edges, Mesh, Timing};
 pub use worker::WorkerCommand;
 

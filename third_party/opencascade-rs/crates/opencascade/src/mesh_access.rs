@@ -40,6 +40,8 @@ pub struct FaceTriangulation {
     pub nodes: Vec<f64>,
     pub triangles: Vec<i32>,
     pub normals: Vec<f64>,
+    /// Two texture coordinates per node, only of a face without a surface.
+    pub uvs: Vec<f32>,
 }
 
 /// Where the stored mesh of a shape does not meet along its edges.
@@ -164,6 +166,7 @@ impl MeshAccess {
             &mut t.nodes,
             &mut t.triangles,
             &mut t.normals,
+            &mut t.uvs,
         )
         .then_some(t)
     }

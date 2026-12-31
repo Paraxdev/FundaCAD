@@ -50,6 +50,7 @@ struct LayerIn {
   @location(1) normal: vec3<f32>,
   @location(2) @interpolate(flat) medium: u32,
   @location(3) lift: vec3<f32>,
+  @location(4) uv: vec2<f32>,
 }
 
 @vertex
@@ -58,11 +59,12 @@ fn vs_glass_layer(
   @location(1) normal: vec3<f32>,
   @location(3) mask: f32,
   @location(5) lift: f32,
+  @location(6) uv: vec2<f32>,
   @builtin(instance_index) medium: u32,
 ) -> LayerIn {
   let world = placed(position + body.offset.xyz * mask);
   let n = vec3<f32>(dot(body.place[0].xyz, normal), dot(body.place[1].xyz, normal), dot(body.place[2].xyz, normal));
-  return LayerIn(u.view_proj * vec4<f32>(world, 1.0), world, n, medium, n * lift);
+  return LayerIn(u.view_proj * vec4<f32>(world, 1.0), world, n, medium, n * lift, uv);
 }
 
 struct LayerOut {
@@ -110,6 +112,7 @@ fn fs_glass_skin(in: LayerIn, @builtin(front_facing) front: bool) -> SkinOut {
   let foot = print_foot(in.world);
   g_foot = graph_foot(in.world);
   g_lift = in.lift;
+  graph_carried(in.world, in.normal, in.uv);
   let l = glass_layer(in, front);
   let s = surface_at(in.world, normalize(in.normal), to_eye(in.world), foot);
   let c = vec3<u32>(round(sqrt(clamp(s.base * s.cavity, vec3<f32>(0.0), vec3<f32>(1.0))) * 255.0));

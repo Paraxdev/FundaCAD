@@ -108,13 +108,24 @@ pub fn write_as(
     if doc.get("version").and_then(Value::as_u64).is_some_and(|v| v > u64::from(current)) {
         doc.insert("version".into(), json!(current));
     }
-    let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
     let blobs = blob_dir.map(|dir| geometry_in(&doc, dir)).unwrap_or_default();
+    if blobs.values().any(|p| is_packed_mesh(p)) {
+        doc.insert("version".into(), json!(fundacad_core::schema::PACKED_MESH_VERSION));
+    }
+    let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
     if binary {
         container::write_container(path, &text, &blobs, &BTreeMap::new(), carried, "FundaCAD 2").map(|_| ())
     } else {
         json_doc::write_json_document(path, &text, &blobs)
     }
+}
+
+fn is_packed_mesh(blob: &Path) -> bool {
+    use std::io::Read;
+    let magic = fundacad_core::schema::PACKED_MESH_MAGIC;
+    let mut head = Vec::new();
+    let read = std::fs::File::open(blob).and_then(|f| f.take(magic.len() as u64).read_to_end(&mut head));
+    read.is_ok() && head == magic
 }
 
 /// Every geometry hash the document names that has a blob in `dir`.

@@ -1,4 +1,4 @@
-//! Dense meshes kept as read-only reference scans: one face that holds only
+//! Dense and curved meshes kept as read-only reference scans: one face that holds only
 //! the file's triangles, never sewn, never in a boolean.
 
 use std::collections::HashMap;
@@ -15,6 +15,9 @@ pub const MAX_SCAN_TRIANGLES: u64 = 10_000_000;
 /// Peak bytes a scan import holds per triangle: the parsed f64 soup, the weld
 /// map, the triangulation and its BinTools copy.
 pub const SCAN_BYTES_PER_TRIANGLE: u64 = 160;
+
+pub const REFERENCE_NOTE: &str = "This mesh is too curved or detailed to edit as a solid, so it came in as a \
+    reference mesh. You can place, measure, color and render it, joins, cuts and fillets leave it as it is";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Route {
@@ -114,9 +117,14 @@ pub fn scan_objects(objs: Vec<MeshObject>) -> Result<super::Imported, String> {
 }
 
 pub fn scan_imported(pos: &[f64], idx: &[u32]) -> Result<super::Imported, String> {
-    let shape = scan_shape(pos, idx)?;
+    Ok(reference(scan_shape(pos, idx)?, idx.len() / 3, REFERENCE_NOTE))
+}
+
+/// The answer for a scan, `note` saying why it is one.
+pub fn reference(shape: Shape, triangles: usize, note: &str) -> super::Imported {
     let mut fields = Map::new();
     fields.insert("scan".into(), json!(true));
-    fields.insert("triangles".into(), json!(idx.len() / 3));
-    Ok(super::Imported { shape, fields })
+    fields.insert("triangles".into(), json!(triangles));
+    super::push_note(&mut fields, note.into());
+    super::Imported { shape, fields }
 }

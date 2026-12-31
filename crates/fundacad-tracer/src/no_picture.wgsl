@@ -5,6 +5,7 @@ const G_REGS: u32 = 12u;
 
 fn graph_start() {}
 fn graph_went(t: f32) {}
+fn graph_carried(it: Inst, ib: u32, bary: vec2f) {}
 
 fn g_picture(p: vec3f, n: vec3f, k: vec4f, id: i32, s: vec4f, center: vec3f, half: vec3f) -> vec4f {
   return vec4f(0.0);

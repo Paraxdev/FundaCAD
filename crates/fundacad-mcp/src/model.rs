@@ -15,6 +15,8 @@ mod tests;
 pub type Doc = Map<String, Value>;
 
 pub const FORMAT_VERSION: i64 = fundacad_core::schema::DOCUMENT_VERSION as i64;
+/// A file with packed reference meshes says so with this one.
+pub const READS_UP_TO: i64 = fundacad_core::schema::PACKED_MESH_VERSION as i64;
 
 /// An edit that would leave the document unbuildable, refused before anything is written.
 #[derive(Debug, Clone)]
@@ -64,7 +66,7 @@ pub fn unknown_feature_types(doc: &Doc) -> Vec<(String, usize)> {
 /// Types are named by their ids, as `feature_add` and `schema` take them.
 pub fn newer_file_note(doc: &Doc) -> Option<String> {
     let stamp = doc.get("version").and_then(Value::as_i64).unwrap_or(1);
-    let newer = stamp > FORMAT_VERSION;
+    let newer = stamp > READS_UP_TO;
     let unknown = unknown_feature_types(doc);
     let total: usize = unknown.iter().map(|(_, c)| c).sum();
     let names = unknown
@@ -78,7 +80,7 @@ pub fn newer_file_note(doc: &Doc) -> Option<String> {
     let count = if one { "1 feature".to_owned() } else { format!("{total} features") };
     if newer {
         let head = format!(
-            "this file is from a newer version of FundaCAD (document version {stamp}, this build reads up to {FORMAT_VERSION})."
+            "this file is from a newer version of FundaCAD (document version {stamp}, this build reads up to {READS_UP_TO})."
         );
         if total == 0 {
             return Some(format!("{head} Anything this version does not know is kept and saved with the file."));

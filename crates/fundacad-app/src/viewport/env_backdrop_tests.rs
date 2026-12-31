@@ -273,7 +273,7 @@ fn an_imported_hdr_changes_the_light_and_the_backdrop_alike_in_both_views() {
     let dir = std::env::temp_dir().join("fundacad-env-blobs");
     std::fs::create_dir_all(&dir).unwrap();
     let file = panorama::encode(&picture()).unwrap();
-    let got = import_bytes(&file, &dir).expect("imports");
+    let got = import_bytes(&file, &dir, panorama::MAX_WIDTH).expect("imports");
     let id = id_of(&got.hash);
     hold(id, got.pano);
     let (_, device, queue) = devices().remove(0);

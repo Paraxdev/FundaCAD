@@ -591,11 +591,31 @@ fn graph_foot(world: vec3<f32>) -> f32 {
 // How far a Displacement moved the point, which the graph reads where the surface was.
 var<private> g_lift: vec3<f32>;
 
+// How the body's own coordinates grow along the surface in the world, graph_at hands them on in the graph's space.
+var<private> world_uv_x: vec3<f32>;
+var<private> world_uv_y: vec3<f32>;
+
+fn graph_carried(world: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>) {
+  let n = normalize(normal);
+  let px = dpdx(world);
+  let py = dpdy(world);
+  let ux = dpdx(uv);
+  let uy = dpdy(uv);
+  let rx = cross(py, n);
+  let ry = cross(n, px);
+  let det = dot(px, rx);
+  g_uv = uv;
+  let k = select(0.0, 1.0 / det, abs(det) > 1e-20 && abs(uv.x) < G_BARE);
+  world_uv_x = (ux.x * rx + uy.x * ry) * k;
+  world_uv_y = (ux.y * rx + uy.y * ry) * k;
+}
+
 // Readies the graph for the point, first in each entry point. A moved surface can turn a side to the eye that its own
 // normal turns away, so there the normal leans until both agree.
 fn drawn(given: Varying) -> Varying {
   g_foot = graph_foot(given.world);
   g_lift = given.lift;
+  graph_carried(given.world, given.normal, given.uv);
   let g = cross(dpdx(given.world), dpdy(given.world));
   if (body.fade.w < 0.5) {
     return given;
@@ -641,6 +661,8 @@ fn graph_at(place: vec3<f32>, n: vec3<f32>, v: vec3<f32>, edges: bool) -> GraphA
   // None near, also while the body's edges are still read.
   g_outer_a.w = -1.0;
   g_inner_a.w = -1.0;
+  g_uv_x = world_uv_x;
+  g_uv_y = world_uv_y;
   if (body.wear.y + body.wear.z > 0.0) {
     let a = body.place[0].xyz;
     let b = body.place[1].xyz;
@@ -649,6 +671,8 @@ fn graph_at(place: vec3<f32>, n: vec3<f32>, v: vec3<f32>, edges: bool) -> GraphA
     at.p = at.back * (world - vec3<f32>(body.place[0].w, body.place[1].w, body.place[2].w));
     at.n = normalize(a * n.x + b * n.y + c * n.z);
     at.v = normalize(at.back * v);
+    g_uv_x = a * world_uv_x.x + b * world_uv_x.y + c * world_uv_x.z;
+    g_uv_y = a * world_uv_y.x + b * world_uv_y.y + c * world_uv_y.z;
     if (edges) {
       graph_wear(at.p, at.n, u32(body.wear.x), body.wear.yz);
     }

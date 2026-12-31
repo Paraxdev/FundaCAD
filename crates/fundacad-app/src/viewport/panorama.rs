@@ -1,4 +1,4 @@
-//! Imported panoramas, FundaCAD 1's environmentImport.ts: an .hdr or .exr equirect kept at most STORED_WIDTH wide as
+//! Imported panoramas, FundaCAD 1's environmentImport.ts: an .hdr or .exr equirect kept at most MAX_WIDTH wide as
 //! a Radiance file in the blob store, which a save embeds. The document names it under `environment` with FundaCAD 1's
 //! docEnvironment.ts fields, and a FundaCAD 1 document's inline panorama is read too.
 
@@ -8,6 +8,7 @@ mod tests;
 
 use std::io::Read;
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
 use fundacad_client::Doc;
@@ -18,8 +19,8 @@ use std::f32::consts::PI;
 use super::trace::rooms::{self, Room};
 
 pub const KEY: &str = "environment";
-/// FundaCAD 1's hdrStoredWidth.
-pub const STORED_WIDTH: u32 = 2048;
+/// The widest one kept, on a graphics card whose textures go that far.
+pub const MAX_WIDTH: u32 = 8192;
 /// The copy the realtime light bakes from, studio_env.rs SIZE.
 pub const LIGHT_WIDTH: u32 = 512;
 pub const MAX_BYTES: u64 = 1 << 30;
@@ -30,6 +31,8 @@ pub const MIN_EXPOSURE: f32 = -4.0;
 pub const MAX_EXPOSURE: f32 = 4.0;
 const PREFIX: &str = "hdr:";
 const KEEP: usize = 3;
+/// The most texels all of those hold together, two of the widest.
+const KEEP_TEXELS: usize = (MAX_WIDTH as usize).pow(2);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pano {
@@ -173,9 +176,11 @@ pub fn fit(p: &Pano, width: u32) -> Pano {
     Pano { width, height, rgb }
 }
 
-/// The size it is kept at: no wider than STORED_WIDTH, and 2:1.
-pub fn stored_width(p: &Pano) -> u32 {
-    p.width.min(STORED_WIDTH)
+static CARD_SIDE: AtomicU32 = AtomicU32::new(MAX_WIDTH);
+
+/// The widest texture the graphics card takes, told once the viewport has one.
+pub fn set_card_side(side: u32) {
+    CARD_SIDE.store(side.clamp(2, MAX_WIDTH), Relaxed);
 }
 
 /// A Radiance file of the panorama, what the blob store keeps.
@@ -280,7 +285,8 @@ pub fn hold(id: u64, full: Pano) -> Arc<Held> {
     let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
     held.retain(|(i, _)| *i != id);
     held.push((id, h.clone()));
-    if held.len() > KEEP {
+    while held.len() > KEEP || held.len() > 1 && held.iter().map(|(_, h)| h.full.rgb.len()).sum::<usize>() > KEEP_TEXELS
+    {
         held.remove(0);
     }
     h
@@ -431,14 +437,15 @@ pub fn import(path: &Path, blob_dir: &Path) -> Result<Imported, Refusal> {
         return Err(Refusal::TooLarge);
     }
     let bytes = std::fs::read(path).map_err(|_| Refusal::Unreadable)?;
-    import_bytes(&bytes, blob_dir)
+    import_bytes(&bytes, blob_dir, CARD_SIDE.load(Relaxed))
 }
 
-pub fn import_bytes(bytes: &[u8], blob_dir: &Path) -> Result<Imported, Refusal> {
+/// Kept no wider than `most`, and 2:1.
+pub fn import_bytes(bytes: &[u8], blob_dir: &Path, most: u32) -> Result<Imported, Refusal> {
     let source = decode(bytes)?;
-    let width = stored_width(&source);
+    let width = source.width.min(most);
     let shrunk_from = (width < source.width).then_some((source.width, source.height));
-    let pano = fit(&source, width);
+    let pano = if (source.width, source.height * 2) == (width, width) { source } else { fit(&source, width) };
     let rgbe = encode(&pano)?;
     let hash = crate::refimage::store_blob(blob_dir, &rgbe).map_err(|_| Refusal::NotSaved)?;
     Ok(Imported { pano, hash, shrunk_from })

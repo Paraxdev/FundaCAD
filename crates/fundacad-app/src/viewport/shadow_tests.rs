@@ -170,7 +170,7 @@ fn lamp_shadows_bake_and_draw_on_a_real_device() {
                     if i & 2 == 0 { lo.y } else { hi.y },
                     if i & 4 == 0 { lo.z } else { hi.z },
                 ];
-                vertices.push(Vertex { position: p, normal: [0.0, 0.0, 1.0], face: 0, lift: 0.0 });
+                vertices.push(Vertex { position: p, normal: [0.0, 0.0, 1.0], face: 0, lift: 0.0, uv: [1e30; 2] });
             }
             for q in [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]] {
                 indices.extend([q[0], q[1], q[2], q[0], q[2], q[3]].map(|k| base + k));

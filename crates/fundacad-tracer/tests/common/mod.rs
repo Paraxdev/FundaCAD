@@ -318,7 +318,7 @@ fn unit(a: [f32; 3]) -> [f32; 3] {
 }
 
 /// An equirect `up` laid out, radiance from the direction of each texel's centre.
-pub fn env_of(key: &str, (w, h): (u32, u32), up: Up, f: impl Fn([f32; 3]) -> [f32; 3]) -> Environment {
+pub fn env_of(key: &str, (w, h): (u32, u32), up: Up, f: impl Fn([f32; 3]) -> [f32; 3] + Sync) -> Environment {
     Environment::from_rgb(key, w, h, up, |c, r| {
         f(direction(up, (c as f32 + 0.5) / w as f32, (r as f32 + 0.5) / h as f32))
     })

@@ -342,11 +342,16 @@ pub fn write_within(
     if encoded > max_text {
         return too_long(encoded, max_text);
     }
+    let packed = blobs.iter().any(|(_, d)| d.starts_with(fundacad_core::schema::PACKED_MESH_MAGIC));
     let mut geometry = Map::new();
     for (digest, data) in blobs {
         geometry.insert(digest, Value::String(base64::engine::general_purpose::STANDARD.encode(data)));
     }
     let embedded = geometry.len();
+    // An older document keeps its own version, the app still has its migrations to run on it.
+    if packed && body.get("version").and_then(Value::as_i64) == Some(crate::model::FORMAT_VERSION) {
+        body.insert("version".into(), Value::from(crate::model::READS_UP_TO));
+    }
     if embedded > 0 {
         body.insert(GEOMETRY_KEY.into(), Value::Object(geometry));
     }

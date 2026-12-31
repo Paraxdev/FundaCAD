@@ -407,7 +407,7 @@ fn add_import(
     if features.is_empty() {
         return Err(t("import.noGeometry"));
     }
-    vp.update(cx, |v, cx| v.add_imported(features, cx)).map(|_| ())
+    vp.update(cx, |v, cx| v.add_imported(features, None, cx)).map(|_| ())
 }
 
 /// Preferences, Plugins: FundaCAD 1's KeysSection, the card that forgets the keys.

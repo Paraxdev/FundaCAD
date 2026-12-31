@@ -155,6 +155,12 @@ open_enum! {
 /// src/document/migrate.ts (tests/registry.rs keeps the two equal).
 pub const DOCUMENT_VERSION: u32 = 10;
 
+/// The `version` of a saved document that holds a packed reference mesh, so a build that cannot read one says so.
+/// It is only ever in a file, a document that is open has `DOCUMENT_VERSION`.
+pub const PACKED_MESH_VERSION: u32 = 11;
+/// What the stored geometry of a packed mesh starts with.
+pub const PACKED_MESH_MAGIC: &[u8] = b"FundaCAD packed mesh 1\n";
+
 type Side<T> = Option<IndexMap<String, T>>;
 
 plain_struct!(
