@@ -498,3 +498,31 @@ async fn a_tie_reaches_the_app_although_another_feature_does_not_build() {
     assert_eq!(host.proposals.len(), 1, "the tie never reached the app: {}", out.text);
     assert_eq!(host.doc["features"][2]["constraints"].as_array().map(Vec::len), Some(4), "{}", host.doc["features"][2]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_edit_lets_the_next_call_through_and_never_reaches_the_app() {
+    let engine = RealEngine::start_with(&[("FUNDACAD_ENGINE_TEST_OPS", "1"), ("FUNDACAD_TEST_HOLD", "rebuild=20000")]);
+    let mut host = Host::new(engine.socket().await);
+    host.tick().await;
+
+    let mut mcp = Mcp::start(&engine.mcp_env("auto", true), &std::env::temp_dir());
+    let added = |id: &str| json!({"id": id, "type": "sphere", "radius": 4, "name": id});
+    let slow = json!({"ops": [{"op": "add", "feature": added("stopped")}], "build": true});
+    let after = json!({"feature": added("kept")});
+    let calls = tokio::task::spawn_blocking(move || {
+        mcp.ask("edit", slow);
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        mcp.cancel();
+        let asked = std::time::Instant::now();
+        let read = mcp.call("doc_get", json!({}));
+        let waited = asked.elapsed();
+        (mcp.call("feature_add", after), read, waited)
+    });
+    host.pump(12.0).await;
+    let (added, read, waited) = calls.await.expect("the tool call thread");
+
+    assert!(!read.is_error && !read.text.contains("stopped"), "{}", read.text);
+    assert!(waited < std::time::Duration::from_secs(5), "the next call waited {waited:?} for the stopped one");
+    assert!(!added.is_error, "{}", added.text);
+    assert_eq!(host.feature_names(), ["from-the-app", "kept"]);
+}

@@ -351,7 +351,38 @@ struct State {
     unread_sections: Vec<String>,
 }
 
+/// What a call that was refused or stopped puts back.
+struct Before {
+    doc: Doc,
+    path: Option<PathBuf>,
+    session: Option<Value>,
+    private_edits: bool,
+    private_file: Option<PathBuf>,
+    unread_sections: Vec<String>,
+}
+
 impl State {
+    fn before(&self) -> Before {
+        Before {
+            doc: self.doc.clone(),
+            path: self.path.clone(),
+            session: self.session.clone(),
+            private_edits: self.private_edits,
+            private_file: self.private_file.clone(),
+            unread_sections: self.unread_sections.clone(),
+        }
+    }
+
+    fn put_back(&mut self, before: Before) {
+        self.doc = before.doc;
+        self.path = before.path;
+        self.session = before.session;
+        self.private_edits = before.private_edits;
+        self.private_file = before.private_file;
+        self.unread_sections = before.unread_sections;
+        self.reported = None;
+    }
+
     fn invalidate(&mut self) {
         self.mesh = Arc::default();
         self.built_for = None;
@@ -756,9 +787,8 @@ impl FundaCad {
             model::fill_defaults(&mut st.doc);
             // No invalidate: `view` checks the cached mesh against the document in hand anyway,
             // and dropping it on every pull would make each live build then view rebuild twice.
-            (st.doc.clone(), st.path.clone(), st.unread_sections.clone())
+            st.before()
         };
-        let (before, path_before, unread_before) = before;
 
         let out = run.await;
         let Ok(CallToolResponse::Complete(result)) = out else {
@@ -772,7 +802,7 @@ impl FundaCad {
             if is_error(&result) && !st.change_stands {
                 return Ok(Ok(CallToolResponse::Complete(result)));
             }
-            (st.doc != before, st.doc.clone())
+            (st.doc != before.doc, st.doc.clone())
         };
         if !changed {
             return Ok(Ok(CallToolResponse::Complete(result))); // nothing to offer
@@ -782,7 +812,7 @@ impl FundaCad {
             let live = st.live.as_mut().expect("live checked above");
             let replaces = matches!(name, "doc_new" | "doc_open" | "doc_set");
             let edit = matches!(name, "material_set" | "material_remove" | "material_assign")
-                .then(|| materials_doc::live_edit(&before, &document));
+                .then(|| materials_doc::live_edit(&before.doc, &document));
             live.push(&link, &document, &edit_note(name, args), replaces, edit).await
         };
         match pushed {
@@ -793,10 +823,7 @@ impl FundaCad {
                 // Put back the edit the app never took, and a refused doc_open's path, or a bare doc_save writes
                 // the user's document over that file. A lost engine retries privately from the pulled document.
                 let mut st = self.state.lock().await;
-                st.doc = before;
-                st.path = path_before;
-                st.unread_sections = unread_before;
-                st.reported = None;
+                st.put_back(before);
                 if e.is_lost() {
                     return Err(e);
                 }
@@ -3569,6 +3596,8 @@ fn stem(source: &str) -> String {
     }
 }
 
+const STOPPED: &str = "This call was stopped before it was done, and nothing was changed.";
+
 #[rmcp::tool_handler(router = self.router)]
 impl ServerHandler for FundaCad {
     fn get_info(&self) -> ServerConfig {
@@ -3619,7 +3648,11 @@ impl ServerHandler for FundaCad {
             "doc_save" | "export" | "ui_do" => Some(self.writing.read().await),
             _ => None,
         };
-        let _turn = self.turn.lock().await;
+        let stopped = context.ct.clone();
+        let _turn = tokio::select! {
+            turn = self.turn.lock() => turn,
+            _ = stopped.cancelled() => return Ok(CallToolResponse::Complete(failure(STOPPED))),
+        };
         let name = request.name.to_string();
         if name == "ui_open" && self.leaving.load(std::sync::atomic::Ordering::SeqCst) {
             return Ok(CallToolResponse::Complete(failure("The client left, so no app is opened.")));
@@ -3643,7 +3676,25 @@ impl ServerHandler for FundaCad {
                  for it."
             ))));
         }
-        match (back, self.run_tool(&name, &args, request, context).await) {
+        let before = self.state.lock().await.before();
+        let run = self.run_tool(&name, &args, request, context);
+        let out = if name.starts_with("ui_") || matches!(name.as_str(), "doc_save" | "export") {
+            run.await // cut off halfway, these leave half a file or a window nobody holds
+        } else {
+            tokio::select! {
+                out = run => out,
+                _ = stopped.cancelled() => {
+                    let link = {
+                        let mut st = self.state.lock().await;
+                        st.put_back(before);
+                        st.link.clone()
+                    };
+                    link.hang_up().await;
+                    return Ok(CallToolResponse::Complete(failure(STOPPED)));
+                }
+            }
+        };
+        match (back, out) {
             (Some(note), Ok(CallToolResponse::Complete(result))) => {
                 Ok(CallToolResponse::Complete(append(result, &format!("\n({note})"))))
             }

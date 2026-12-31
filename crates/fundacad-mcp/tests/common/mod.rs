@@ -271,6 +271,12 @@ impl Mcp {
         self.send(&json!({"jsonrpc": "2.0", "id": self.next_id, "method": "tools/call", "params": call}).to_string());
     }
 
+    /// Stops the last call sent, as a host does when its user presses stop.
+    pub fn cancel(&mut self) {
+        let params = json!({"requestId": self.next_id, "reason": "stopped"});
+        self.send(&json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": params}).to_string());
+    }
+
     /// Closes the server's stdin, as a host that is leaving does.
     pub fn hang_up(&mut self) {
         self.child.stdin.take();
@@ -334,6 +340,10 @@ impl RealEngine {
     /// `grace` is how long the engine counts as still starting while no window has published; the other
     /// suites start it at 0 so a missing window answers at once.
     pub fn start_with_grace(grace: f64) -> RealEngine {
+        RealEngine::start_with(&[("FUNDACAD_ENGINE_START_GRACE_S", &grace.to_string())])
+    }
+
+    pub fn start_with(env: &[(&str, &str)]) -> RealEngine {
         for _ in 0..5 {
             let port = free_port();
             let token = format!("live-test-{port}");
@@ -343,7 +353,8 @@ impl RealEngine {
             cmd.arg("--ws")
                 .env("FUNDACAD_ENGINE_PORT", port.to_string())
                 .env("FUNDACAD_ENGINE_TOKEN", &token)
-                .env("FUNDACAD_ENGINE_START_GRACE_S", grace.to_string())
+                .env("FUNDACAD_ENGINE_START_GRACE_S", "0")
+                .envs(env.iter().copied())
                 // The engine of a test binary that is killed, or never drops this, goes with it.
                 .env(fundacad_protocol::OWNER_ENV, fundacad_protocol::OWNER_STDIN)
                 .stdin(Stdio::piped())

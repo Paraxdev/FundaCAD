@@ -586,6 +586,11 @@ impl EngineLink {
         self.state.lock().await.child.as_ref().and_then(Child::id)
     }
 
+    /// Drops the connection, which ends the jobs asked for on it and a change the app has not taken yet.
+    pub async fn hang_up(&self) {
+        self.state.lock().await.socket = None;
+    }
+
     pub async fn stop(&self) {
         let mut state = self.state.lock().await;
         if let Some(mut socket) = state.socket.take() {
