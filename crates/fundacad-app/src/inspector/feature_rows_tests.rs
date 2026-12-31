@@ -251,6 +251,24 @@ fn a_path_pattern_shows_its_spacing_only_at_a_fixed_distance_and_a_sketch_replac
 }
 
 #[test]
+fn a_pipe_shows_its_wall_only_while_hollow() {
+    let mut d = doc(json!([
+        { "id": "s1", "type": "sketch" },
+        { "id": "p", "type": "pipe", "diameter": 24, "edges": [{ "kind": "edge" }] },
+    ]));
+    let r = rows(&d, "p", &[]);
+    assert!(number(&r, "thickness").is_none());
+    assert_eq!(number(&r, "bendRadius").unwrap().value, Some(0.));
+    assert!(value_problem("p", number(&r, "diameter").unwrap().rule, 0.).is_some());
+    set_option(&mut d, "p", "hollow", &json!(true)).unwrap();
+    assert_eq!(number(&rows(&d, "p", &[]), "thickness").unwrap().value, Some(2.4));
+    set_option(&mut d, "p", "path", &json!("s1")).unwrap();
+    assert_eq!((&feature(&d, "p")["path"], feature(&d, "p").get("edges")), (&json!("s1"), None));
+    set_option(&mut d, "p", "hollow", &json!(false)).unwrap();
+    assert_eq!(feature(&d, "p").get("thickness"), None);
+}
+
+#[test]
 fn choose_one_and_a_picked_point_write_nothing() {
     let d = doc(json!([{ "id": "e", "type": "extrude", "startType": "plane", "startPlane": "XZ" }]));
     assert_eq!(option_patch(&d, "e", "startPlane", &json!("")), None);

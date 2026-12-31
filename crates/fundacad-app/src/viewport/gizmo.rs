@@ -72,13 +72,22 @@ pub enum Kind {
     Extrude,
     /// A rib or web's thickness, off the middle of its line.
     Rib,
+    /// A pipe's outer diameter, off the middle of its path.
+    Pipe,
 }
 
 impl Kind {
     pub fn along_normal(self) -> bool {
         matches!(
             self,
-            Kind::Split | Kind::Draft | Kind::OffsetFace | Kind::Shell | Kind::Datum | Kind::Extrude | Kind::Rib
+            Kind::Split
+                | Kind::Draft
+                | Kind::OffsetFace
+                | Kind::Shell
+                | Kind::Datum
+                | Kind::Extrude
+                | Kind::Rib
+                | Kind::Pipe
         )
     }
 }
@@ -272,6 +281,7 @@ pub fn kind(f: &Value) -> Option<Kind> {
         "emboss" => (Kind::OffsetFace, &["depth"]),
         "shell" => (Kind::Shell, &["thickness"]),
         "rib" if f.get("sketch").is_some_and(Value::is_string) => (Kind::Rib, &["thickness"]),
+        "pipe" if !tools::along::unset(f) => (Kind::Pipe, &["diameter"]),
         "extrude" if f.get("thin") != Some(&Value::Bool(true)) && f.get("sketch").is_some_and(Value::is_string) => {
             (Kind::Extrude, &["distance", "taper"])
         }
@@ -581,6 +591,7 @@ pub fn along(kind: Kind, f: &Value, lever: f32) -> f64 {
         Kind::OffsetFace | Kind::Extrude => num(f, push_key(f)),
         Kind::Draft => draft_delta(num(f, "angle"), lever),
         Kind::Rib => num(f, "thickness") * rib_share(f),
+        Kind::Pipe => num(f, "diameter") / 2.0,
         _ => 0.0,
     }
 }
@@ -620,6 +631,7 @@ pub fn pushed(kind: Kind, start: &Value, lever: f32, travel: f64, step: f64, fin
             let v = snap(num(start, "thickness") + travel / rib_share(start), step);
             f["thickness"] = json!(v.max(step));
         }
+        Kind::Pipe => f["diameter"] = json!(snap(num(start, "diameter") + 2.0 * travel, step).max(step)),
         // extrudeTool.ts drags the depth free, kept to a thousandth as buildFeature writes it.
         Kind::Extrude => f["distance"] = json!(((num(start, "distance") + travel) * 1000.0).round() / 1000.0 + 0.0),
         Kind::Datum => f["offset"] = json!(snap(num(start, "offset") + travel, step)),
@@ -747,6 +759,7 @@ pub fn frame_key(kind: Kind, f: &Value) -> String {
         Kind::Split => format!("{} {} {}", get("plane"), get("bodies"), get("body")),
         Kind::Datum => format!("{} {} {}", get("plane"), get("shiftX"), get("shiftY")),
         Kind::Extrude => format!("{} {}", get("sketch"), get("regions")),
+        Kind::Pipe => format!("{} {}", get("path"), get("edges")),
         Kind::Rib => format!("{} {} {} {}", get("sketch"), get("curves"), get("kind"), get("side")),
         _ => first_face(f).map_or_else(String::new, Value::to_string),
     }
@@ -816,6 +829,7 @@ fn handle_field(kind: Kind, handle: Handle) -> Option<&'static str> {
         (Kind::Datum, Handle::Push(_)) => Some("offset"),
         (Kind::Datum, Handle::Ring(k)) => Some(datum::TURNS[k]),
         (Kind::Extrude, Handle::Taper) => Some("taper"),
+        (Kind::Pipe, Handle::Push(_)) => Some("diameter"),
         _ => None,
     }
 }
@@ -881,7 +895,7 @@ impl Viewport {
     }
 
     /// Where a normal arrow starts at the value 0 and which way it points.
-    fn normal_frame(&self, kind: Kind, f: &Value) -> Option<(Vec3, Vec3)> {
+    pub(super) fn normal_frame(&self, kind: Kind, f: &Value) -> Option<(Vec3, Vec3)> {
         if kind == Kind::Datum {
             return datum_frame(f);
         }
@@ -890,6 +904,12 @@ impl Viewport {
         }
         if kind == Kind::Rib {
             return tools::rib::frame(self.doc()?, f);
+        }
+        if kind == Kind::Pipe {
+            return match f.get("path").and_then(Value::as_str) {
+                Some(sketch) => tools::pipe::sketch_frame(self.doc()?, sketch),
+                None => tools::pipe::edge_frame(&self.picked_line(f.get("edges")?.as_array()?.first()?)?),
+            };
         }
         if kind == Kind::Split {
             let (o, n) = split_plane(f)?;
@@ -908,6 +928,18 @@ impl Viewport {
             },
         };
         Some((point, face_arrow(kind, normal.try_normalize()?)))
+    }
+
+    /// The points of the edge `selector` means, before the running tool changed its body.
+    fn picked_line(&self, selector: &Value) -> Option<Vec<Vec3>> {
+        const ON_IT: f32 = 0.05;
+        let (body, at) = (selector.get("body")?.as_str()?, vec3(selector.get("point"))?);
+        let lines = match self.before_model.as_deref() {
+            Some(m) => super::edges::polylines(m.iter().find(|b| b.id == body)?),
+            None => self.scene.bodies.get(self.scene.body_index(body)?)?.lines.to_vec(),
+        };
+        let near = lines.into_iter().map(|l| (super::resolve::line_distance(&l, at), l));
+        near.min_by(|a, b| a.0.total_cmp(&b.0)).filter(|(d, _)| *d < ON_IT).map(|(_, l)| l)
     }
 
     /// A draft face's height above the low side of its body along `axis`.

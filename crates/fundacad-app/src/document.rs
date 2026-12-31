@@ -168,6 +168,7 @@ pub(crate) fn built_in(f: &Map<String, Value>) -> Option<(&'static str, &'static
         "revolve" => ("revolve", "Revolve"),
         "loft" => ("loft", "Loft"),
         "sweep" => ("sweep", "Sweep"),
+        "pipe" => ("pipe", "Pipe"),
         "rib" if f.get("kind").and_then(Value::as_str) == Some("web") => ("web", "Web"),
         "rib" => ("rib", "Rib"),
         "datumPlane" => ("datumPlane", "Datum Plane"),

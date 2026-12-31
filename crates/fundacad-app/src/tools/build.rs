@@ -312,6 +312,7 @@ pub fn reopen(f: &Value) -> Option<(&'static str, Vec<Target>, Option<Target>)> 
         "emboss" => ("tool.emboss", vec![EMBOSS_PROFILE, super::starters::face_text::FACE], None),
         "fillSurface" => ("tool.fillSurface", vec![EDGES], Some(EDGES)),
         "hole" if has("face") && !has("sketch") => ("tool.hole", vec![HOLE_FACE, HOLE_POINTS], Some(HOLE_POINTS)),
+        "pipe" => ("tool.pipe", Vec::new(), None),
         "datumPlane" => ("tool.datumPlane", if has("through") { Vec::new() } else { vec![PLANE] }, None),
         _ => return None,
     })
@@ -516,7 +517,7 @@ pub fn after_pick(doc: &mut Doc, id: &str, field: &str, pick: &Pick) {
                 f.remove("taper");
             }
         }
-        (_, "patternPath", "edges") => {
+        (_, "patternPath" | "pipe", "edges") => {
             if let Ok(f) = super::feature_mut(doc, id) {
                 f.remove("path");
             }
@@ -544,7 +545,7 @@ pub fn short(doc: &Doc, id: &str) -> Option<String> {
         "loft" if entries(doc, id, "profiles").len() < 2 => Some(t("tool.build.twoProfiles")),
         "sweep" if super::empty(feature(doc, id)?, "path") => Some(t("tool.build.needPath")),
         "thread" => super::thread::short(feature(doc, id)?),
-        "patternPath" if super::along::unset(feature(doc, id)?) => Some(t("tool.pattern.needPath")),
+        "patternPath" | "pipe" if super::along::unset(feature(doc, id)?) => Some(t("tool.pattern.needPath")),
         _ => None,
     }
 }

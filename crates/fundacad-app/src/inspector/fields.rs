@@ -78,6 +78,11 @@ fn table(ty: &str) -> Option<Fields> {
         "offsetFace" => &[("distance", "field.distance", L)],
         "thicken" => &[("thickness", "field.thickness", L)],
         "rib" => &[("thickness", "field.thickness", L), ("depth", "field.ribDepth", L)],
+        "pipe" => &[
+            ("diameter", "field.outerDiameter", L),
+            ("thickness", "properties.wallThickness", L),
+            ("bendRadius", "field.bendRadius", L),
+        ],
         "draft" => &[("angle", "field.angle", A)],
         "thread" => &[
             ("pitch", "field.pitch", L),
@@ -272,7 +277,7 @@ pub fn absent_value(ty: &str, field: &str) -> Option<f64> {
     let pose = ty == "datumPlane" && matches!(field, "offset" | "tiltX" | "tiltY" | "spin" | "shiftX" | "shiftY");
     let absent =
         matches!((ty, field), ("emboss", "angle") | ("fillet", "profile") | ("split", "offset") | ("rib", "depth"))
-            || matches!((ty, field), ("patternPath", "startOffset" | "endOffset"));
+            || matches!((ty, field), ("patternPath", "startOffset" | "endOffset") | ("pipe", "bendRadius"));
     (absent || pose).then_some(0.)
 }
 
@@ -336,8 +341,9 @@ pub fn value_rule(ty: &str, field: &str) -> Rule {
             | ("scale", "factor" | "sx" | "sy" | "sz")
             | ("rib", "thickness")
             | ("patternPath", "spacing")
+            | ("pipe", "diameter" | "thickness")
     );
-    if matches!((ty, field), ("rib", "depth") | ("patternPath", "startOffset" | "endOffset")) {
+    if matches!((ty, field), ("rib", "depth") | ("patternPath", "startOffset" | "endOffset") | ("pipe", "bendRadius")) {
         return Rule { at_least: Some(0.), ..Rule::default() };
     }
     if (ty, field) == ("fillet", "profile") {

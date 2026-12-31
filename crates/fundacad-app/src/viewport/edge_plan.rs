@@ -354,7 +354,7 @@ impl Ask<'_> {
 
 fn makes_a_body(kind: &str, operation: Option<&str>) -> bool {
     match kind {
-        "extrude" | "revolve" | "sweep" | "loft" | "box" | "cylinder" | "cone" | "sphere" | "torus" => {
+        "extrude" | "revolve" | "sweep" | "pipe" | "loft" | "box" | "cylinder" | "cone" | "sphere" | "torus" => {
             operation.is_none_or(|o| o == "new")
         }
         "import" | "duplicate" | "mirror" | "split" | "separate" => true,

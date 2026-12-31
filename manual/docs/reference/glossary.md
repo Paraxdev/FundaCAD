@@ -78,6 +78,8 @@ Hover over an underlined word anywhere in the manual to see its meaning from thi
 
 **Pattern.** Repeated copies in a line, a grid, around an axis or along a path.
 
+**Pipe.** A round bar or tube along a path.
+
 **Press/Pull.** Moving a face in or out.
 
 **Revolve.** Spinning a profile around an axis.

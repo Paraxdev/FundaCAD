@@ -298,7 +298,7 @@ mod model {
     #[test]
     fn the_selection_offers_follow_its_winning_kind() {
         let edges = Counts { edge: 2, face: 1, ..Default::default() };
-        assert_eq!(offers(edges), vec!["fillet", "chamfer", "fill-surface"]);
+        assert_eq!(offers(edges), vec!["fillet", "chamfer", "pipe", "fill-surface"]);
         let bodies = Counts { body: 2, ..Default::default() };
         let o = offers(bodies);
         assert_eq!(&o[..2], &["fillet", "chamfer"]);

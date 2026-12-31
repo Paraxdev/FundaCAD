@@ -599,6 +599,15 @@ fn a_ribs_arrow_carries_half_the_thickness_when_centred_and_all_of_it_on_a_side(
 }
 
 #[test]
+fn a_pipes_arrow_carries_its_radius_and_changes_its_diameter() {
+    let f = json!({"type": "pipe", "path": "s1", "diameter": 12.0});
+    assert_eq!((kind(&f), along(Kind::Pipe, &f, 0.0)), (Some(Kind::Pipe), 6.0));
+    assert_eq!(kind(&json!({"type": "pipe", "diameter": 12.0, "edges": []})), None, "no path yet, nowhere to stand");
+    let to = |travel: f64| pushed(Kind::Pipe, &f, 0.0, travel, 1.0, false)["diameter"].as_f64().unwrap();
+    assert_eq!((to(1.6), to(-40.0)), (15.0, 1.0), "never thinner than a step");
+}
+
+#[test]
 fn emboss_depth_points_out_and_engrave_depth_points_in_with_positive_values() {
     let mut f = json!({"type": "emboss", "depth": 1.25, "operation": "join"});
     assert_eq!(kind(&f), Some(Kind::OffsetFace));

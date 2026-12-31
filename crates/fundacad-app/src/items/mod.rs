@@ -302,6 +302,7 @@ pub fn sketch_consumed(doc: &Map<String, Value>, id: &str) -> bool {
     features(doc).any(|f| match str_of(f, "type") {
         Some("extrude" | "revolve" | "rib" | "emboss") => is(f.get("sketch")),
         Some("sweep") => is(f.get("profile")) || is(f.get("path")),
+        Some("pipe") => is(f.get("path")),
         Some("loft") => {
             f.get("sketches").and_then(Value::as_array).is_some_and(|a| a.iter().any(|s| is(Some(s))))
                 || f.get("profiles").and_then(Value::as_array).is_some_and(|a| a.iter().any(|p| is(p.get("sketch"))))

@@ -153,6 +153,9 @@ mod pick;
 mod pick_color;
 mod pick_scope;
 pub mod pictures;
+#[cfg(test)]
+#[path = "pipe_tool_tests.rs"]
+mod pipe_tool_tests;
 pub mod placing;
 pub mod plugin_view;
 pub mod point_pick;

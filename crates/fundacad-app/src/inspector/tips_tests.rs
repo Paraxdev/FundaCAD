@@ -19,6 +19,7 @@ fn every_option_of_a_built_in_feature_is_explained_in_words() {
         "rib",
         "loft",
         "sweep",
+        "pipe",
         "thicken",
         "mirror",
         "split",

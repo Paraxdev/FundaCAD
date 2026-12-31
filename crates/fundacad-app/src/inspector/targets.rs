@@ -109,6 +109,7 @@ fn targets_of(ty: &str) -> &'static [TargetField] {
             }
         }
         "sweep" | "loft" => const { &[ACTS_ON] },
+        "pipe" => const { &[empty(EDGES, "selectionTarget.empty.none"), ACTS_ON] },
         "rib" => {
             const { &[empty(row("body", "selectionTarget.actsOn", TargetKind::Body), "selectionTarget.empty.reachedBody")] }
         }
