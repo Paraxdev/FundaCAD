@@ -11,6 +11,7 @@ mod cancelled_build;
 mod duplicate_ids;
 mod error_detail;
 mod face_owner_after_move;
+mod failed_step;
 mod fill_surface;
 mod freeform;
 mod hidden_targets;

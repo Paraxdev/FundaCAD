@@ -8,6 +8,7 @@ mod blend_many;
 mod blend_regrow;
 mod cached_part;
 mod keeps_blends;
+mod many_faces;
 mod neighbours;
 mod resize_face;
 mod resize_speed;
