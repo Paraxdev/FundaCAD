@@ -230,9 +230,13 @@ pub fn assembly_payload(asm: &StepAssembly) -> Imported {
 pub fn read_step(path: &Path) -> Result<Imported, String> {
     let scan = crate::bench::phase("step_refs", || step_refs::scan(path))?;
     let source = scan.repaired.as_ref().map_or(path, |r| r.path());
+    // Its own indicator, a poll on `progress` says the transfer has begun.
+    let reading = crate::cancel::progress_beating();
     let progress = crate::cancel::progress_beating();
     let asm = crate::bench::phase("step_read", || {
-        stage::sampling_xcaf_read(&progress, || xcaf::read_step_assembly_with(source, &progress.start()))
+        stage::sampling_xcaf_read(&progress, || {
+            xcaf::read_step_assembly_with(source, &reading.start(), &progress.start())
+        })
     })
     .map_err(|e| occt_message(&e))?;
     let mut imported = from_assembly(asm);
