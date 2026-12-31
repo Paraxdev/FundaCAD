@@ -18,7 +18,7 @@ use windows::{
     core::PCWSTR,
 };
 
-use crate::pointer::WindowScreen;
+use crate::pointer::{WindowScreen, with_keys};
 use crate::*;
 use gpui::*;
 
@@ -374,7 +374,7 @@ impl WindowsWindowInner {
             return self.wake_fingers(handle);
         };
         let due = pointers.run(&mut |input| fingers::Answer {
-            claimed: func(input).default_prevented,
+            claimed: func(with_keys(input, current_modifiers())).default_prevented,
         });
         self.state.callbacks.input.set(Some(func));
         unsafe {

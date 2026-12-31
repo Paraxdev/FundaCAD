@@ -1,10 +1,12 @@
-use gpui::{fingers::Answer, last_pointer, MouseButton, PlatformInput, PointerKind, ScrollDelta, TouchPhase};
+use gpui::{
+    fingers::Answer, last_pointer, Modifiers, MouseButton, PlatformInput, PointerKind, ScrollDelta, TouchPhase,
+};
 use windows::Win32::{
     Foundation::{HWND, POINT, RECT, WPARAM},
     UI::{Input::Pointer::*, WindowsAndMessaging::*},
 };
 
-use super::{Pointers, Screen};
+use super::{with_keys, Pointers, Screen};
 
 pub(crate) type Send<'a> = &'a mut dyn FnMut(PlatformInput) -> bool;
 
@@ -322,6 +324,31 @@ fn messages_within_an_event_wait_for_it() {
         Answer::default()
     });
     assert_eq!(log, ["left down 50,50 x1", "dialog", "left up 50,50", "left down 90,90 x1", "left up 90,90"]);
+}
+
+#[test]
+fn a_tap_with_ctrl_held_is_a_ctrl_click_and_two_fingers_still_pan() {
+    let mut glass = Glass::new((0, 0), 1.);
+    let (mut clicks, mut scrolls) = (Vec::new(), 0);
+    let mut send = |e| {
+        match with_keys(e, Modifiers::control()) {
+            PlatformInput::MouseDown(e) => clicks.push(e.modifiers),
+            PlatformInput::MouseUp(e) => clicks.push(e.modifiers),
+            PlatformInput::MouseExited(e) => assert!(e.modifiers.control, "the key is still held"),
+            PlatformInput::Scroll(e) => {
+                assert_eq!(e.modifiers, Modifiers::default());
+                scrolls += 1;
+            }
+            _ => {}
+        }
+        true
+    };
+    glass.down(10, (50., 50.), &mut send);
+    glass.up(10, (50., 50.), &mut send);
+    glass.down(11, (100., 100.), &mut send);
+    glass.down(12, (200., 100.), &mut send);
+    glass.moved(&[(11, (100., 130.)), (12, (200., 130.))], &mut send);
+    assert_eq!((clicks, scrolls), (vec![Modifiers::control(); 2], 2));
 }
 
 #[test]

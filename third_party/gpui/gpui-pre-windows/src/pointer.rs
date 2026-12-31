@@ -13,7 +13,7 @@ use std::{
 };
 
 use gpui::{
-    Pixels, PlatformInput, Point, PointerKind,
+    Modifiers, Pixels, PlatformInput, Point, PointerKind,
     fingers::{Answer, Fingers},
     note_pointer, recent_pen,
 };
@@ -294,6 +294,19 @@ impl Pointers {
         }
         self.pen_down.set(down);
     }
+}
+
+/// A finger counts with the keys held beside it, as the mouse does. A scroll keeps its own, where Shift means three
+/// fingers.
+pub fn with_keys(mut input: PlatformInput, held: Modifiers) -> PlatformInput {
+    match &mut input {
+        PlatformInput::MouseDown(e) => e.modifiers = held,
+        PlatformInput::MouseUp(e) => e.modifiers = held,
+        PlatformInput::MouseMove(e) => e.modifiers = held,
+        PlatformInput::MouseExited(e) => e.modifiers = held,
+        _ => {}
+    }
+    input
 }
 
 fn has(info: &POINTER_TOUCH_INFO, flag: POINTER_FLAGS) -> bool {

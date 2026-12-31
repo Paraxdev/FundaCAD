@@ -7,7 +7,7 @@ use gpui::{
     div, px, zoomed, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, PlatformInput, Point,
     Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, TestAppContext, VisualTestContext, Window,
 };
-use gpui_windows::pointer::{Pointers, Screen};
+use gpui_windows::pointer::{with_keys, Pointers, Screen};
 
 use super::{beside, boxing, camera, on_top, orbiting, pushing, show_box};
 use crate::prefs::direct_edit::DirectEdit;
