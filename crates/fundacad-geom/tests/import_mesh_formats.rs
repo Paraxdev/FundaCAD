@@ -925,6 +925,7 @@ fn a_mesh_leaves_as_glb_and_obj_with_the_materials_and_coordinates_it_came_with(
         assert_eq!(r["worn"], json!([[0, 1]]), "{fmt}");
         r
     };
+    write("out/my_box.mtl", b"someone else's");
     let slot = |slot: &str, mark, name: &str, lay: [Value; 4], repeat: &str, strength: f64| {
         let [offset, scale, turn, _] = lay;
         json!({"slot": slot, "image": image(mark), "name": name, "offset": offset, "scale": scale, "turn": turn,
@@ -976,6 +977,9 @@ fn a_mesh_leaves_as_glb_and_obj_with_the_materials_and_coordinates_it_came_with(
     for input in ["roughness", "metallic", "emission"] {
         into[input] = json!("both");
     }
+    let beside = |name: &str| std::fs::read(dir().join("out").join(name)).ok();
+    assert_eq!(beside("my_box.mtl").as_deref(), Some(&b"someone else's"[..]));
+    assert!(beside("my_box_2.mtl").is_some());
     for (fmt, glows) in [("glb", true), ("obj", false)] {
         let wood = &back(&apart, fmt)["materials"][0];
         assert_eq!((&wood["metalness"], &wood["roughness"]), (&json!(0.1), &json!(0.55)), "{fmt}");

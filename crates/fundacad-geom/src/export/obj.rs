@@ -50,14 +50,15 @@ impl Names {
     }
 }
 
-/// A file next to the model. Files of an earlier export of the same model are replaced, others keep their names.
-fn beside(path: &Path, tail: &str, replace: bool) -> PathBuf {
-    let stem = word(&path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
+/// A file next to the model at `home`. Files of an earlier export of the same model are replaced, others keep their
+/// names.
+fn beside(home: &Path, tail: &str, replace: bool) -> PathBuf {
+    let stem = word(&home.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
     let stem = stem.trim_start_matches('-');
-    let mut out = path.with_file_name(format!("{stem}{tail}"));
+    let mut out = home.with_file_name(format!("{stem}{tail}"));
     let mut i = 2;
     while !replace && out.exists() {
-        out = path.with_file_name(format!("{stem}_{i}{tail}"));
+        out = home.with_file_name(format!("{stem}_{i}{tail}"));
         i += 1;
     }
     out
@@ -81,15 +82,17 @@ fn three(v: [f64; 3]) -> String {
     v.map(six).join(" ")
 }
 
+/// Writes to `path` and the folder it is in, with the names the files can have beside `home`.
 pub fn write_file(
     parts: &[Part],
     library: &[Material],
     mm_per_unit: f64,
     read: &dyn Fn(&str) -> Option<Vec<u8>>,
     path: &Path,
+    home: &Path,
 ) -> io::Result<()> {
-    let replace = path.exists();
-    let mtl = beside(path, ".mtl", replace);
+    let replace = home.exists();
+    let mtl = beside(home, ".mtl", replace);
     let mut names = Names(HashSet::new());
     let named: Vec<String> = library.iter().map(|m| names.free(&m.name)).collect();
     let mut plain: IndexMap<String, String> = IndexMap::new();
@@ -156,7 +159,7 @@ pub fn write_file(
         normals += n;
     }
     out.flush()?;
-    let mut files = Files { path, replace, read, held: IndexMap::new() };
+    let mut files = Files { path, home, replace, read, held: IndexMap::new() };
     let mut text = String::from("# FundaCAD\n");
     for (m, name) in library.iter().zip(&named) {
         text += &material(m, name, &mut files)?;
@@ -165,12 +168,13 @@ pub fn write_file(
         let rgb = worn::rgb(&color.to_lowercase()).unwrap_or([0x80; 3]);
         text += &format!("\nnewmtl {name}\nKd {}\nillum 2\n", three(rgb.map(|c| f64::from(c) / 255.0)));
     }
-    std::fs::write(&mtl, text)
+    std::fs::write(path.with_file_name(bare(&mtl)), text)
 }
 
 /// The pictures written so far, by hash.
 struct Files<'a> {
     path: &'a Path,
+    home: &'a Path,
     replace: bool,
     read: &'a dyn Fn(&str) -> Option<Vec<u8>>,
     held: IndexMap<String, Option<String>>,
@@ -184,8 +188,8 @@ impl Files<'_> {
         let bytes = (self.read)(hash).and_then(|b| Some((worn::kind(&b)?.1, b)));
         let name = match bytes {
             Some((ending, bytes)) => {
-                let to = beside(self.path, &format!("_{}.{ending}", self.held.len() + 1), self.replace);
-                std::fs::write(&to, bytes)?;
+                let to = beside(self.home, &format!("_{}.{ending}", self.held.len() + 1), self.replace);
+                std::fs::write(self.path.with_file_name(bare(&to)), bytes)?;
                 Some(bare(&to))
             }
             None => None,
