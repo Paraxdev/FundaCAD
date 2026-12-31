@@ -177,6 +177,19 @@ fn a_cut_off_or_damaged_file_is_refused_or_read_and_never_breaks() {
 }
 
 #[test]
+fn a_table_of_structs_with_endless_names_is_refused() {
+    let file = |name: usize| {
+        let mut dna = b"SDNANAME\x01\0\0\0".to_vec();
+        dna.extend(vec![b'x'; name]);
+        dna.resize((dna.len() + 1).next_multiple_of(4), 0);
+        dna.extend(b"TYPE\x01\0\0\0int\0TLEN\x04\0\0\0STRC\x01\0\0\0\0\0\x01\0\0\0\0\0");
+        let block = |code: &[u8], len: usize| [code, &(len as u32).to_le_bytes(), &[0; 16]].concat();
+        File::read([b"BLENDER-v405", &block(b"DNA1", dna.len())[..], &dna, &block(b"ENDB", 0)].concat()).is_ok()
+    };
+    assert!(file(60) && !file(5000) && !file(5 << 20));
+}
+
+#[test]
 fn a_picture_outside_the_folder_of_the_file_is_not_followed() {
     let place = Place::new("outside");
     let png = b"\x89PNG\r\n\x1a\nnot much of one".to_vec();

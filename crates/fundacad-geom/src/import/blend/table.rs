@@ -8,6 +8,9 @@ use std::io::Read;
 /// What a packed file may unpack to.
 const MAX_UNPACKED: u64 = 1 << 30;
 const MAX_BLOCKS: usize = 8 << 20;
+/// Far past any table of structs, whose names are copied for every field that has one.
+const MAX_TABLE: usize = 4 << 20;
+const MAX_NAME: usize = 256;
 const BROKEN: &str = "could not read this .blend file, it is cut off or damaged";
 
 struct Field {
@@ -132,7 +135,7 @@ impl<'a> Cursor<'a> {
         let n = self.count(1)?;
         let mut one = || {
             let rest = self.data.get(self.at..)?;
-            let len = rest.iter().position(|&b| b == 0)?;
+            let len = rest.iter().take(MAX_NAME).position(|&b| b == 0)?;
             self.at += len + 1;
             Some(String::from_utf8_lossy(&rest[..len]).into_owned())
         };
@@ -213,7 +216,7 @@ impl File {
             owners: HashMap::new(),
         };
         file.scan(&data, from, format == b"01").ok_or(BROKEN)?;
-        let dna = file.blocks.iter().find(|b| &b.code == b"DNA1").ok_or(BROKEN)?;
+        let dna = file.blocks.iter().find(|b| &b.code == b"DNA1" && b.len <= MAX_TABLE).ok_or(BROKEN)?;
         let pointer = if wide { 8 } else { 4 };
         (file.types, file.structs) = table(&data[dna.at..dna.at + dna.len], pointer).ok_or(BROKEN)?;
         file.of_type = file.structs.iter().enumerate().map(|(i, s)| (s.kind, i)).collect();
