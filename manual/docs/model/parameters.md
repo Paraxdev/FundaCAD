@@ -6,7 +6,7 @@ A parameter is a number with a name. Make one called `width`, use it in three pl
 
 ## Add one
 
-1. Pick Parameters under Modify on the rail.
+1. Pick Parameters under Assemble on the rail.
 2. In the bottom row, type a name and an [expression](expressions.md), and pick mm, deg or unitless.
 3. Press + Add.
 
