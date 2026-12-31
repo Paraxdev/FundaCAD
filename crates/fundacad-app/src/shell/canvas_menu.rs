@@ -60,7 +60,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut
     });
     let v = viewport.downgrade();
     commands::set_enabled(cx, "select-other", move |cx| {
-        v.read_with(cx, |v, _| v.doc().is_some() && !v.sketching()).unwrap_or(false)
+        v.read_with(cx, |v, _| v.doc().is_some() && v.other_allowed()).unwrap_or(false)
     });
     register(cx, "hide-selected", Label::Key("items.more.hideSelected"), Group::View, move |w, cx| {
         let _ = shell.update(cx, |s, cx| s.hide_selected_bodies(w, cx));

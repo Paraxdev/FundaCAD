@@ -129,11 +129,12 @@ impl Viewport {
 
     /// Whether a right click goes to the running tool as this list, its own menus being closed meanwhile.
     pub(super) fn other_feeds_tool(&self) -> bool {
-        (self.waits_for_pick() || self.takes_more())
-            && self.sketch.is_none()
-            && self.freeform.is_none()
-            && self.cube_pick.is_none()
-            && !self.placing()
+        (self.waits_for_pick() || self.takes_more()) && self.other_allowed()
+    }
+
+    /// Whether a click on the model goes to the selection or to a tool that picks from it.
+    pub fn other_allowed(&self) -> bool {
+        self.sketch.is_none() && self.freeform.is_none() && self.cube_pick.is_none() && !self.placing()
     }
 
     /// Opens the list of what is under `position`.
@@ -156,6 +157,9 @@ impl Viewport {
 
     /// The list for the pointer, or without one over the view for the middle of it.
     pub fn offer_other_here(&mut self, cx: &mut Context<Self>) {
+        if self.refuse_step(cx) {
+            return;
+        }
         let b = self.win.bounds;
         let at = self.win.pointer.filter(|p| b.contains(p)).unwrap_or(b.center());
         self.offer_other(at, cx);

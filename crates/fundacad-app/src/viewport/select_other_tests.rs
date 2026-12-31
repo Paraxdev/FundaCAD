@@ -140,5 +140,13 @@ fn a_waiting_tool_is_offered_only_what_it_takes() {
             assert!(v.offer_found(at, cx));
             assert_eq!(names(v), want, "{kind:?}");
         }
+
+        v.picking.choice = None;
+        v.tool.as_mut().unwrap().arm = None;
+        v.offer_other_here(cx);
+        assert!(v.pick_choice().is_none(), "a tool that takes no pick keeps the selection as it is");
+        v.tool = None;
+        v.offer_other_here(cx);
+        assert!(v.pick_choice().is_some());
     });
 }
