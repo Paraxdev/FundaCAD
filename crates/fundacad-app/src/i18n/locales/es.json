@@ -726,6 +726,7 @@
   "files.saved": "{name} guardado",
   "files.showInFolder": "Mostrar en la carpeta",
   "files.startedWhileRead": "{name} no se abrió, se empezó otro documento mientras se leía.",
+  "files.startedWhileSaving": "{name} no se guardó, se abrió otro documento mientras el guardado aún preguntaba.",
   "files.unreadable": "Este archivo no es un documento de FundaCAD o está dañado: {reason}.",
   "files.unreadable.garbled": "su contenido está corrupto o cortado",
   "files.unreadable.geometryDamaged": "su geometría incrustada está dañada",

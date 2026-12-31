@@ -857,6 +857,14 @@ async fn ask_leaving(files: &Entity<Files>, path: &Path, cx: &mut AsyncWindowCon
 
 /// Saves, through Save As when the document has no file of its own yet that a save writes. True once it is written.
 pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut AsyncWindowContext) -> bool {
+    let opened = |cx: &mut AsyncWindowContext| {
+        cx.update(|_, cx| {
+            let f = files.read(cx);
+            (f.viewport.read(cx).opened(), f.name())
+        })
+        .ok()
+    };
+    let started = opened(cx);
     let Ok((path, carries, savable)) = cx.update(|_, cx| {
         let f = files.read(cx);
         let v = f.viewport.read(cx);
@@ -884,6 +892,11 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
             Leave::Stay => return false,
         }
     };
+    if opened(cx).map(|(n, _)| n) != started.as_ref().map(|(n, _)| *n) {
+        let name = started.map(|(_, name)| name.to_string()).unwrap_or_default();
+        let _ = cx.update(|_, cx| overlay::toast(cx, Toast::warning(tr!("files.startedWhileSaving", name = name))));
+        return false;
+    }
     cx.update(|window, cx| files.update(cx, |f, cx| f.write_now(target, window, cx))).unwrap_or(false)
 }
 
