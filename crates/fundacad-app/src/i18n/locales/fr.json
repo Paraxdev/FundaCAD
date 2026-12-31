@@ -91,6 +91,8 @@
   "command.resetCamera": "Réinitialiser la caméra",
   "command.save": "Enregistrer",
   "command.saveAs": "Enregistrer sous…",
+  "command.selectOther": "Sélectionner un autre élément",
+  "command.selectOther.none": "Rien à sélectionner sous le curseur",
   "command.selmode": "Basculer la sélection faces / corps",
   "command.shortcutHelp": "Raccourcis clavier…",
   "command.showAllBodies": "Afficher tous les corps",

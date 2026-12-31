@@ -91,6 +91,8 @@
   "command.resetCamera": "Kamera zurücksetzen",
   "command.save": "Speichern",
   "command.saveAs": "Speichern unter…",
+  "command.selectOther": "Andere auswählen",
+  "command.selectOther.none": "Unter dem Mauszeiger liegt nichts Auswählbares",
   "command.selmode": "Auswahl Flächen / Körper umschalten",
   "command.shortcutHelp": "Tastenkürzel…",
   "command.showAllBodies": "Alle Körper anzeigen",

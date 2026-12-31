@@ -91,6 +91,8 @@
   "command.resetCamera": "Reset Camera",
   "command.save": "Save",
   "command.saveAs": "Save As…",
+  "command.selectOther": "Select Other",
+  "command.selectOther.none": "Nothing to pick lies under the cursor",
   "command.selmode": "Toggle Faces / Bodies selection",
   "command.shortcutHelp": "Keyboard Shortcuts…",
   "command.showAllBodies": "Show All Bodies",

@@ -45,10 +45,12 @@ pub struct Picking {
     pub(super) first_click: Option<Point<Pixels>>,
     /// A box select being dragged.
     pub area: Option<super::area::Drag>,
-    /// Tied edges a click asked about, while their menu is open.
-    pub choice: Option<super::choice::EdgeChoice>,
+    /// What a menu offers to pick, while it is open.
+    pub choice: Option<super::choice::PickChoice>,
     /// The edge a menu or pick list row names, drawn over everything.
     pub lit_edge: Option<(usize, usize)>,
+    /// The outline of the face or body such a row names, drawn as `lit_edge` is.
+    pub(super) lit_through: Vec<Vec<Vec3>>,
     /// The plane the bracket keys light.
     pub lit_plane: Option<String>,
     /// Whether the face highlight is a row's, so clearing a row leaves another owner's highlight alone.
@@ -104,6 +106,7 @@ impl Picking {
         self.last_ray.set(None);
         self.choice = None;
         self.lit_edge = None;
+        self.lit_through = Vec::new();
         self.held_target = None;
         let before = self.selection.picks.clone();
         self.selection.retain_bodies(|id| scene.body_index(id).is_some());
@@ -497,24 +500,34 @@ impl Viewport {
         let (picked, hover) =
             (Hsla::from(gpui::rgb(super::highlight::SELECT)), Hsla::from(gpui::rgb(super::highlight::HOVER)));
         let project = self.screen();
-        let mut draw = |bi: usize, ei: usize, color: Hsla, width: f32| {
-            let Some(line) = self.picking.lines.get(bi).and_then(|l| l.get(ei)) else { return };
-            let pts: Vec<Point<Pixels>> = line
-                .iter()
-                .filter_map(|p| project(*p))
-                .map(|s| point(bounds.origin.x + px(s.x), bounds.origin.y + px(s.y)))
-                .collect();
-            if pts.len() < 2 {
-                return;
-            }
+        let mut stroke = |lines: &[Vec<Vec3>], color: Hsla, width: f32| {
             let mut path = PathBuilder::stroke(px(width));
-            path.move_to(pts[0]);
-            for p in &pts[1..] {
-                path.line_to(*p);
+            let mut drawn = false;
+            for line in lines {
+                let pts: Vec<Point<Pixels>> = line
+                    .iter()
+                    .filter_map(|p| project(*p))
+                    .map(|s| point(bounds.origin.x + px(s.x), bounds.origin.y + px(s.y)))
+                    .collect();
+                if pts.len() < 2 {
+                    continue;
+                }
+                drawn = true;
+                path.move_to(pts[0]);
+                for p in &pts[1..] {
+                    path.line_to(*p);
+                }
             }
-            if let Ok(path) = path.build() {
+            if let Some(path) = drawn.then(|| path.build().ok()).flatten() {
                 window.paint_path(path, color);
             }
+        };
+        if !self.picking.lit_through.is_empty() {
+            stroke(&self.picking.lit_through, hover, 2.0);
+        }
+        let mut draw = |bi: usize, ei: usize, color: Hsla, width: f32| {
+            let Some(line) = self.picking.lines.get(bi).and_then(|l| l.get(ei)) else { return };
+            stroke(std::slice::from_ref(line), color, width);
         };
         for p in self.shown_picks() {
             let Pick::Edge { body, edge, .. } = p else { continue };

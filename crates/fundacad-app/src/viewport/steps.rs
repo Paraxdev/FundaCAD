@@ -10,6 +10,7 @@ use crate::i18n::t;
 use crate::items::geometry::{GeomKind, GeomRow};
 use crate::overlay::{self, Toast};
 use crate::selection::{Mods, Pick, PickKind};
+use crate::tools::Target;
 
 /// Within about 2.5 degrees, as FundaCAD 1's standardViewOf.
 const STANDARD_COS: f32 = 0.999;
@@ -87,23 +88,25 @@ impl Viewport {
         }
     }
 
+    /// `pick` as the armed field takes it.
+    pub(super) fn arm_takes(&self, arm: Target, pick: Pick) -> Option<Pick> {
+        let kind = pick.kind();
+        let takes = match arm.kind {
+            PickKind::Edge => kind == PickKind::Edge || kind == PickKind::Face && arm.field == "axisRef",
+            PickKind::Face => kind == PickKind::Face || kind == PickKind::Plane && self.arm_takes_plane(),
+            PickKind::Plane => matches!(kind, PickKind::Face | PickKind::Plane),
+            PickKind::Point => kind == PickKind::Face,
+            PickKind::Body => return pick.body().map(|b| Pick::Body { body: b.to_string() }),
+            PickKind::Area | PickKind::Sketch => false,
+        };
+        takes.then_some(pick)
+    }
+
     /// Enter on a lit row, `add` for Space: what waits for a pick gets it, a plane starts a sketch, the rest is
     /// selected.
     pub fn take_step(&mut self, pick: Pick, add: bool, cx: &mut Context<Self>) {
         if let Some(arm) = self.arm() {
-            let face = matches!(pick, Pick::Face { .. });
-            let plane = matches!(pick, Pick::Plane { .. });
-            let pick = match arm.kind {
-                PickKind::Edge if face && arm.field != "axisRef" => None,
-                PickKind::Edge if plane => None,
-                PickKind::Face if plane && !self.arm_takes_plane() => None,
-                PickKind::Face | PickKind::Plane if !face && !plane => None,
-                PickKind::Point if !face => None,
-                PickKind::Body => pick.body().map(|b| Pick::Body { body: b.to_string() }),
-                PickKind::Area | PickKind::Sketch => None,
-                _ => Some(pick),
-            };
-            let Some(pick) = pick else {
+            let Some(pick) = self.arm_takes(arm, pick) else {
                 let words = self.prompt().unwrap_or_else(|| t("geometry.commands.pickWaiting"));
                 return overlay::toast(cx, Toast::info(words));
             };

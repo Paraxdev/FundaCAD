@@ -158,7 +158,7 @@ impl Shell {
         cx.observe_in(&viewport, window, |this, _, window, cx| {
             this.sync(window, cx);
             this.watch_build(cx);
-            if this.viewport.read(cx).edge_choice().is_none() {
+            if this.viewport.read(cx).pick_choice().is_none() {
                 crate::overlay::close_menu_lit(window, cx);
             }
             cx.notify();

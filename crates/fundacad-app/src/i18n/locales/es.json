@@ -91,6 +91,8 @@
   "command.resetCamera": "Restablecer la cámara",
   "command.save": "Guardar",
   "command.saveAs": "Guardar como…",
+  "command.selectOther": "Seleccionar otro",
+  "command.selectOther.none": "No hay nada que seleccionar bajo el cursor",
   "command.selmode": "Alternar selección de caras / cuerpos",
   "command.shortcutHelp": "Atajos de teclado…",
   "command.showAllBodies": "Mostrar todos los cuerpos",

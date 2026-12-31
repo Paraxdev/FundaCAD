@@ -91,6 +91,8 @@
   "command.resetCamera": "重置相机",
   "command.save": "保存",
   "command.saveAs": "另存为…",
+  "command.selectOther": "选择其他",
+  "command.selectOther.none": "光标下没有可选择的对象",
   "command.selmode": "切换面 / 实体选择",
   "command.shortcutHelp": "键盘快捷键…",
   "command.showAllBodies": "显示所有实体",

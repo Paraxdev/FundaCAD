@@ -28,7 +28,7 @@ use crate::overlay::{self, MenuItem, MenuRow};
 use crate::selection::Pick;
 use crate::viewport::lights::{self, Flag};
 use crate::viewport::{
-    CanvasClick, CanvasOpen, CanvasTarget, EdgeChoice, FreeChoice, ProfileExtrude, SketchMenu, Viewport,
+    CanvasClick, CanvasOpen, CanvasTarget, FreeChoice, PickChoice, ProfileExtrude, SketchMenu, Viewport,
 };
 
 const WORLD: [&str; 3] = ["XY", "XZ", "YZ"];
@@ -39,7 +39,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut
         sketch::open(&this.viewport, e, window, cx)
     })
     .detach();
-    cx.subscribe_in(viewport, window, |this, _, e: &EdgeChoice, window, cx| edge_choice(&this.viewport, e, window, cx))
+    cx.subscribe_in(viewport, window, |this, _, e: &PickChoice, window, cx| pick_choice(&this.viewport, e, window, cx))
         .detach();
     cx.subscribe_in(viewport, window, |this, _, e: &FreeChoice, window, cx| free_choice(&this.viewport, e, window, cx))
         .detach();
@@ -53,6 +53,14 @@ pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut
     let to_all = shell.clone();
     register(cx, "show-all-bodies", Label::Command("command.showAllBodies"), Group::View, move |w, cx| {
         let _ = to_all.update(cx, |s, cx| s.act(Act::ShowAll(Category::Bodies), w, cx));
+    });
+    let v = viewport.clone();
+    register(cx, "select-other", Label::Command("command.selectOther"), Group::View, move |_, cx| {
+        v.update(cx, |v, cx| v.offer_other_here(cx))
+    });
+    let v = viewport.downgrade();
+    commands::set_enabled(cx, "select-other", move |cx| {
+        v.read_with(cx, |v, _| v.doc().is_some() && !v.sketching()).unwrap_or(false)
     });
     register(cx, "hide-selected", Label::Key("items.more.hideSelected"), Group::View, move |w, cx| {
         let _ = shell.update(cx, |s, cx| s.hide_selected_bodies(w, cx));
@@ -75,12 +83,21 @@ impl Shell {
     }
 }
 
-/// The tied edges' menu, the edge a row names lit while the row is.
-fn edge_choice(v: &Entity<Viewport>, e: &EdgeChoice, window: &mut Window, cx: &mut App) {
+/// The menu of which one a pick meant, what a row names lit while the row is.
+fn pick_choice(v: &Entity<Viewport>, e: &PickChoice, window: &mut Window, cx: &mut App) {
     let rows = (0..e.rows.len())
         .map(|i| {
             let v = v.clone();
-            MenuRow::Item(MenuItem::call(e.rows[i].0.clone(), move |_, cx| v.update(cx, |v, cx| v.choose_edge(i, cx))))
+            let (label, pick) = &e.rows[i];
+            let item = MenuItem::call(label.clone(), move |window, cx| {
+                let add = window.modifiers().shift;
+                v.update(cx, |v, cx| v.choose(i, add, cx))
+            });
+            MenuRow::Item(match pick {
+                Pick::Edge { .. } => item.icon("edge"),
+                Pick::Face { .. } => item.icon("face"),
+                _ => item.icon("body"),
+            })
         })
         .collect();
     let lit = v.downgrade();
@@ -90,7 +107,7 @@ fn edge_choice(v: &Entity<Viewport>, e: &EdgeChoice, window: &mut Window, cx: &m
         e.at,
         rows,
         std::rc::Rc::new(move |row, cx| {
-            let _ = lit.update(cx, |v, cx| v.light_edge_choice(row, cx));
+            let _ = lit.update(cx, |v, cx| v.light_choice(row, cx));
         }),
     );
 }
@@ -276,6 +293,7 @@ impl Shell {
             command_on(cx, &v, "plane-angle", i18n::t("ctx.edge.planeAngle"), p()),
             MenuRow::Separator,
             self.measure_row(at, true, cx),
+            self.other_row(at, cx),
         ]
     }
 
@@ -299,6 +317,7 @@ impl Shell {
             sketch,
             self.measure_row(at, false, cx),
             MenuRow::Separator,
+            self.other_row(at, cx),
         ];
         let select = |key: &str, run: fn(&mut Viewport, &Pick, &mut Context<Viewport>)| {
             let (v, pick) = (v.clone(), pick.clone());
@@ -389,6 +408,8 @@ impl Shell {
         rows.push(command_on(cx, &v, "separate", i18n::t("tool.separate"), None));
         rows.push(command_on(cx, &v, "properties", i18n::t("tool.properties"), None));
         rows.push(MenuRow::Separator);
+        rows.push(self.other_row(at, cx));
+        rows.push(MenuRow::Separator);
         rows.extend(flag_rows(&v, body, cx));
         rows.push(MenuRow::Separator);
         let bodies = with_picked(&v, body, cx);
@@ -471,6 +492,15 @@ impl Shell {
             command(cx, "undo", Some(undo)),
             command(cx, "redo", Some(redo)),
         ]
+    }
+
+    fn other_row(&self, at: Point<Pixels>, cx: &App) -> MenuRow {
+        let v = self.viewport.clone();
+        let mut item = MenuItem::call(i18n::t("command.selectOther"), move |_, cx| {
+            v.update(cx, |v, cx| v.offer_other(at, cx));
+        });
+        item.hint = commands::hint(cx, "select-other");
+        MenuRow::Item(item)
     }
 
     fn measure_row(&self, at: Point<Pixels>, edge: bool, cx: &App) -> MenuRow {

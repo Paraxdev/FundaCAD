@@ -91,6 +91,8 @@
   "command.resetCamera": "カメラをリセット",
   "command.save": "保存",
   "command.saveAs": "名前を付けて保存…",
+  "command.selectOther": "重なりから選択",
+  "command.selectOther.none": "カーソルの下に選択できるものがありません",
   "command.selmode": "面 / ボディの選択を切り替え",
   "command.shortcutHelp": "キーボードショートカット…",
   "command.showAllBodies": "すべてのボディを表示",
