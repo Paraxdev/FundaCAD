@@ -522,7 +522,7 @@ impl Render for ShortcutsWindow {
             .flex()
             .items_center()
             .justify_center()
-            .bg(hsla(0., 0., 0., 0.45))
+            .bg(t_.scrim_flat)
             .occlude()
             .id("sc-scrim")
             .on_click(|_, w, cx| close(w, cx))

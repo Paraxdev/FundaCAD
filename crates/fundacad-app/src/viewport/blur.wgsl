@@ -76,14 +76,22 @@ fn vs_panel(
   return out;
 }
 
+fn g3_radius(corner_radius: f32, half_size: vec2<f32>) -> f32 {
+    let half = min(half_size.x, half_size.y);
+    if (abs(half_size.x - half_size.y) <= 1.0 && corner_radius >= half - 2.0) {
+        return corner_radius;
+    }
+    return min(corner_radius * 1.85, half);
+}
+
 @fragment
 fn fs_panel(in: Panel) -> @location(0) vec4<f32> {
   let half_size = in.rect.zw * 0.5;
-  let r = min(in.radius, min(half_size.x, half_size.y));
+  let r = g3_radius(min(in.radius, min(half_size.x, half_size.y)), half_size);
   let q = abs(in.clip.xy - (in.rect.xy + half_size)) - half_size + r;
   var d = max(q.x, q.y) - r;
   // Every frosted surface is a `.squircle()` element, so this is the corner of GPUI's quads at corner shape 1
-  // (squircle_corner_sdf in the fork's shaders.wgsl), squircle at any radius, and the frost fits its card.
+  // (g3_radius and squircle_corner_sdf in the fork's shaders.wgsl), and the frost fits its card.
   let o = max(q, vec2<f32>(0.0));
   let o2 = o * o;
   let n4 = o2.x * o2.x + o2.y * o2.y;
