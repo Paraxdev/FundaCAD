@@ -424,13 +424,6 @@ impl EngineLink {
     }
 
     async fn start(&self, state: &mut LinkState) -> io::Result<()> {
-        // A child that died (killed, crashed, reaped) left a port nothing listens
-        // on, and every call after it was refused until the host restarted us.
-        if let Some(child) = state.child.as_mut() {
-            if !matches!(child.try_wait(), Ok(None)) {
-                state.child = None;
-            }
-        }
         if self.attached || state.child.is_some() {
             return Ok(());
         }
@@ -543,6 +536,12 @@ impl EngineLink {
         request.insert("op".into(), json!(op));
         let request = Value::Object(request);
         for attempt in 0..2 {
+            // A child that ended, over a stalled job, a crash or a kill, left a socket to nobody and a port nothing
+            // listens on.
+            if state.child.as_mut().is_some_and(|c| !matches!(c.try_wait(), Ok(None))) {
+                state.child = None;
+                state.socket = None;
+            }
             if state.socket.is_none() {
                 self.start(&mut state).await?;
                 state.socket = Some(Socket::connect(self.port(), &self.token).await?);
@@ -585,6 +584,11 @@ impl EngineLink {
 
     pub async fn engine_pid(&self) -> Option<u32> {
         self.state.lock().await.child.as_ref().and_then(Child::id)
+    }
+
+    /// Drops the connection, which ends the jobs asked for on it and a change the app has not taken yet.
+    pub async fn hang_up(&self) {
+        self.state.lock().await.socket = None;
     }
 
     pub async fn stop(&self) {

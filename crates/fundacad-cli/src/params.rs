@@ -1,8 +1,5 @@
 //! Save a rebuilt parameter variant without overwriting an existing file.
 
-#[path = "params_sketch.rs"]
-mod sketch;
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
@@ -10,6 +7,7 @@ use std::process::ExitCode;
 
 use fundacad_core::params::edit;
 use fundacad_format::{container, json_doc};
+use fundacad_sketch::feature;
 use serde_json::Value;
 
 struct Args<'a> {
@@ -117,7 +115,7 @@ fn variant(args: &Args<'_>) -> Result<(), String> {
         let id = feature["id"].as_str().unwrap_or_default();
         if changed_sketches.contains(id) && feature["type"] == "sketch" {
             let name = id.to_owned();
-            sketch::solve(feature, &params).map_err(|why| format!("sketch {name}: {why}"))?;
+            feature::solve(feature, &params).map_err(|why| format!("sketch {name}: {why}"))?;
         }
     }
     let built = super::export::rebuild_saved(model)?;

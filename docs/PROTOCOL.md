@@ -203,8 +203,9 @@ Reply `result` is one of:
 - **Stalled worker**, one operation ran past the stall timeout (60 s of no build
   progress): the engine returns
   `{ "error": { "message": "one operation stalled for over N s, the geometry kernel was restarted; progress up to the last checkpoint is kept" } }`
-  and abandons the job thread, which keeps its wedged call and never takes another
-  job, while a fresh thread takes the queue. Ops with a bounded cost keep a wall clock
+  and then ends itself with exit code 75 when another process started it and starts it again (the app's worker, the
+  app's live engine and the one a private MCP session starts). An engine on `--ws` that nobody owns abandons the job
+  thread instead, which keeps its wedged call and never takes another job, while a fresh thread takes the queue. Ops with a bounded cost keep a wall clock
   instead (25 s, 180 s for `generateShape`) and answer
   `{ "error": { "message": "operation timed out, geometry too complex or degenerate" } }`.
 - **Crashed worker**: `{ "error": { "message": "the geometry kernel crashed on this operation" } }`.
@@ -1182,7 +1183,7 @@ and answered `{ "ok": false, "cancelled": true, ... }` at once, before the ack.
 Booleans, defeaturing and meshing stop inside the kernel call. The engine cannot
 interrupt the others, such as a blend or a sweep, so a cancel not
 honored within a grace period makes the app's supervisor kill and respawn the worker
-process (an engine on `--ws`, which nothing supervises, abandons its job thread instead); the operation it
+process (an engine on `--ws` times this itself and ends as for a stalled worker above); the operation it
 was running then answers `{ "ok": false, "cancelled": true, ... }` rather than the
 generic "the geometry kernel crashed on this operation" reply, so the caller can tell a
 deliberate cancel apart from a real crash.

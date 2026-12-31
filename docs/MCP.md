@@ -225,7 +225,7 @@ private copy and every `build` reply say so, naming both commits. In
 | value | what it does |
 | --- | --- |
 | `auto` (default) | live if a window is open, private if not |
-| `attach` | live, or refuse to start. For a host meant to work on the open document and nothing else, where falling back quietly would look like the edits are being ignored |
+| `attach` | live, or refuse to start, and refuse the calls on a document once the window is gone. For a host meant to work on the open document and nothing else, where falling back quietly would look like the edits are being ignored |
 | `standalone` | private, always, even with a window open |
 
 An explicit `FUNDACAD_ENGINE_TOKEN` (with `FUNDACAD_ENGINE_PORT`) in the
@@ -243,7 +243,8 @@ reads it and then does the thing that actually settles the question: dials that
 port with that token and pings. The file is a hint, it survives a crash, so a
 stale one costs one connect and is then ignored. An assistant that started
 before the app did asks again while the answer can still change, and switches
-to the open document once one appears.
+to the open document once one appears. Work it changed on its private copy
+meanwhile stays in hand until a `doc_save`, then it switches too.
 
 The token being on disk is a real change and is documented where it is written.
 It is written user-only, so anything that can read it can already read the user's

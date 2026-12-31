@@ -1,6 +1,6 @@
 //! Writes evaluated parameters into the feature fields they drive, the twin of `src/document/numFields.ts`. The app
 //! binds a field to a model parameter on first open, so the field only moves when its value is written back.
-//! Sketch targets are left out: the app re-solves a sketch after the write, which a headless edit would skip.
+//! `write_targets` leaves sketch targets out: a sketch wants a re-solve after the write, see `write_target`.
 
 use serde_json::{Map, Value};
 
@@ -363,6 +363,17 @@ pub fn target_resolves(features: &[Value], target: &Value) -> bool {
         }
         _ => sketch_spot(features, target).is_some(),
     }
+}
+
+/// What a target of any kind holds now.
+pub fn read_target<'a>(features: &'a [Value], target: &Value) -> Option<&'a Value> {
+    if target.get("kind").and_then(Value::as_str) == Some("feature") {
+        let id = target.get("feature")?.as_str()?;
+        let f = features.iter().find(|f| f.get("id").and_then(Value::as_str) == Some(id))?;
+        return read_field(f.as_object()?, target.get("field")?.as_str()?);
+    }
+    let (at, list, i, field) = sketch_spot(features, target)?;
+    features[at].get(list)?.get(i)?.get(&field)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

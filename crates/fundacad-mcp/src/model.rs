@@ -396,7 +396,7 @@ pub fn update_feature_noted(
     }
     let issues = recompute_parameters(&mut next);
     for (name, field, text) in &rebound {
-        if let Some(why) = issues.get(name).filter(|w| *w != DANGLING) {
+        if let Some(why) = issues.get(name).filter(|w| *w != DANGLING).or_else(|| issues.get(&sketch_issue(fid))) {
             return err(format!("{fid}: {field} follows parameter {name}, and {name} = '{text}': {why}"));
         }
     }
@@ -414,21 +414,24 @@ fn rebind_edited_fields(
     existing: &Value,
     out: &mut Map<String, Value>,
 ) -> (Vec<(String, String, String)>, Vec<String>) {
-    use fundacad_core::params::targets::{feature_target, feature_target_resolves, field_holder_mut, read_field};
+    use fundacad_core::params::targets::{feature_target_resolves, field_holder_mut, read_target, write_target};
     let mut rebound = Vec::new();
     let mut notes = Vec::new();
-    let Some(was) = existing.as_object() else {
-        return (rebound, notes);
-    };
+    let mut edited = [Value::Object(std::mem::take(out))];
     for (name, d) in &param_defs(doc) {
-        let Some((target, field)) = feature_target(d) else {
+        let Some(target) = d.get("target") else {
             continue;
         };
-        if target != fid {
+        let part = |key: &str| target.get(key).and_then(Value::as_str);
+        let of_feature = part("kind") == Some("feature");
+        if part(if of_feature { "feature" } else { "sketch" }) != Some(fid) {
             continue;
         }
-        let old = read_field(was, field).cloned();
-        let text = match read_field(out, field) {
+        let entry = part("constraint").or(part("entity")).or(part("pattern"));
+        let field = part("field").unwrap_or("value");
+        let field = &entry.map_or_else(|| field.to_owned(), |id| format!("{id} {field}"));
+        let old = read_target(std::slice::from_ref(existing), target).cloned();
+        let text = match read_target(&edited, target) {
             Some(new) if same_value(Some(new), old.as_ref()) => continue,
             Some(Value::Number(n)) => expr_text(&Value::Number(n.clone())),
             Some(Value::String(t)) => t.clone(),
@@ -436,7 +439,7 @@ fn rebind_edited_fields(
             None => {
                 // Removed, a field the app's table lists is written straight
                 // back, and any other one lets its binding go.
-                if old.is_some() && feature_target_resolves(&[Value::Object(out.clone())], fid, field) {
+                if old.is_some() && feature_target_resolves(&edited, fid, field) {
                     notes.push(format!(
                         "{field} follows parameter {name}, which writes it back, param_remove {name} first to take it off"
                     ));
@@ -446,11 +449,18 @@ fn rebind_edited_fields(
         };
         // The field keeps its number until the recompute writes the new one,
         // since a string there is not a number the binding can resolve to.
-        if let (Some(o), Some((holder, key))) = (old, field_holder_mut(out, field)) {
+        if !of_feature {
+            write_target(&mut edited, target, old.as_ref().and_then(Value::as_f64).unwrap_or(f64::NAN));
+        } else if let Some((o, (holder, key))) =
+            old.zip(edited[0].as_object_mut().and_then(|f| field_holder_mut(f, field)))
+        {
             holder.insert(key.to_owned(), o);
         }
         notes.push(format!("{field} follows parameter {name}, so {name} is now '{text}'"));
         rebound.push((name.clone(), field.to_owned(), text));
+    }
+    if let [Value::Object(f)] = &mut edited {
+        *out = std::mem::take(f);
     }
     (rebound, notes)
 }
@@ -625,6 +635,21 @@ pub fn remove_feature(doc: &mut Doc, fid: &str) -> Result<Value, DocumentError> 
     Ok(f)
 }
 
+/// A timeline position as an assistant may write it: 3, 3.0 or "3".
+pub fn position(key: &str, given: &Value) -> Result<i64, DocumentError> {
+    let whole = match given {
+        Value::String(s) => s.trim().parse().ok(),
+        v => v.as_i64().or_else(|| v.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64)),
+    };
+    whole
+        .ok_or_else(|| DocumentError(format!("`{key}` is a timeline position, a whole number, and {given} is not one")))
+}
+
+/// [`position`] where leaving it out is fine too.
+pub fn position_in(entry: &Map<String, Value>, key: &str) -> Result<Option<i64>, DocumentError> {
+    entry.get(key).filter(|v| !v.is_null()).map(|v| position(key, v)).transpose()
+}
+
 pub fn move_feature(doc: &mut Doc, fid: &str, to: i64) -> Result<Value, DocumentError> {
     let Some((i, _)) = find_feature(doc, fid) else {
         return err(missing_feature(doc, fid));
@@ -675,11 +700,12 @@ pub fn param_defs(doc: &Doc) -> Map<String, Value> {
 
 /// Recomputes the whole table. `expr` is stored as written, since storing 12.5 where `hub_d/2` was meant
 /// severs the link the moment hub_d changes.
-pub fn set_parameter(
+/// A unit or comment left out keeps the one the parameter had, a new parameter is in mm.
+pub fn set_parameter<'a>(
     doc: &mut Doc,
     name: &str,
     expr: &Value,
-    unit: &str,
+    unit: impl Into<Option<&'a str>>,
     comment: Option<&str>,
 ) -> Result<Value, DocumentError> {
     if !is_id(name) {
@@ -689,12 +715,14 @@ pub fn set_parameter(
         return err(format!("'{name}' is a reserved name (a function, unit or constant)"));
     }
     let text = expr_text(expr);
+    let was = doc.clone();
     let before = param_defs(doc).get(name).cloned();
+    let kept = |key: &str| before.as_ref().and_then(|b| b.get(key)).and_then(Value::as_str);
     let mut def = Map::new();
     def.insert("expr".into(), json!(text));
     def.insert("value".into(), json!(0.0));
-    def.insert("unit".into(), json!(unit));
-    if let Some(c) = comment.filter(|c| !c.is_empty()) {
+    def.insert("unit".into(), json!(unit.into().or_else(|| kept("unit")).unwrap_or("mm")));
+    if let Some(c) = comment.or_else(|| kept("comment")).filter(|c| !c.is_empty()) {
         def.insert("comment".into(), json!(c));
     }
     // How the app's parameters panel edits and files this parameter, not the agent's to lose by redefining it.
@@ -710,19 +738,16 @@ pub fn set_parameter(
     }
     param_defs_mut(doc).insert(name.into(), Value::Object(def));
     let issues = recompute_parameters(doc);
-    if let Some(why) = issues.get(name).filter(|w| *w != DANGLING) {
-        let why = why.clone();
-        // Put the table back exactly as it was: a refused edit that left a
-        // broken definition behind would break every LATER edit too.
-        match &before {
-            None => {
-                param_defs_mut(doc).remove(name);
-            }
-            Some(b) => {
-                param_defs_mut(doc).insert(name.into(), b.clone());
-            }
-        }
-        recompute_parameters(doc);
+    let refused = issues.get(name).filter(|w| *w != DANGLING).cloned().or_else(|| {
+        let mut stuck = issues.iter().filter(|(k, _)| k.starts_with(&sketch_issue(""))).peekable();
+        stuck.peek()?;
+        // One that was stuck before is not this edit's doing.
+        let known = recompute_parameters(&mut was.clone());
+        stuck.find(|(k, _)| !known.contains_key(*k)).map(|(k, why)| format!("{k}: {why}"))
+    });
+    if let Some(why) = refused {
+        // A refused edit that left a broken definition behind would break every LATER edit too.
+        *doc = was;
         return err(format!("{name} = {}: {why}", py_repr(&json!(text))));
     }
     Ok(param_defs(doc).get(name).cloned().unwrap_or(Value::Null))
@@ -940,9 +965,6 @@ pub fn recompute_parameters(doc: &mut Doc) -> BTreeMap<String, String> {
             }
         }
     }
-    // A field the app has bound moves only by this write; without it a parameter edit or an interference sweep
-    // rebuilds the pose the app last saved.
-    fundacad_core::params::targets::write_targets(doc);
     for name in dangling {
         issues.entry(name).or_insert_with(|| DANGLING.into());
     }
@@ -951,7 +973,50 @@ pub fn recompute_parameters(doc: &mut Doc) -> BTreeMap<String, String> {
         table.insert(k.clone(), json!(v));
     }
     doc.insert("parameters".into(), Value::Object(table));
+    issues.extend(write_bound_fields(doc));
     issues
+}
+
+/// A field the app has bound moves only by this write; without it a parameter edit or an interference sweep
+/// rebuilds the pose the app last saved. A sketch is solved again, and one that cannot take its new dimensions stays
+/// as it was, named in the reply as `sketch <id>`, which no parameter can be called.
+fn write_bound_fields(doc: &mut Doc) -> BTreeMap<String, String> {
+    use fundacad_core::params::targets::{read_target, write_target};
+    let mut issues = BTreeMap::new();
+    let defs = param_defs(doc);
+    let params = doc.get("parameters").cloned().unwrap_or_default();
+    let Some(features) = doc.get_mut("features").and_then(Value::as_array_mut) else {
+        return issues;
+    };
+    let mut before: BTreeMap<usize, Value> = BTreeMap::new();
+    for d in defs.values() {
+        let (Some(target), Some(value)) = (d.get("target"), d.get("value").and_then(Value::as_f64)) else {
+            continue;
+        };
+        let sketch = target.get("sketch").and_then(Value::as_str);
+        let moves = || read_target(features, target).is_some_and(|now| now.as_f64() != Some(value));
+        if let Some(at) = sketch.and_then(|id| features.iter().position(|f| str_field(f, "id") == Some(id))) {
+            if !before.contains_key(&at) && moves() {
+                before.insert(at, features[at].clone());
+            }
+        }
+        write_target(features, target, value);
+    }
+    for (at, was) in before {
+        let sketch = &mut features[at];
+        if *sketch == was {
+            continue;
+        }
+        if let Err(why) = fundacad_sketch::feature::solve(sketch, &params) {
+            issues.insert(sketch_issue(str_field(&was, "id").unwrap_or_default()), why);
+            *sketch = was;
+        }
+    }
+    issues
+}
+
+fn sketch_issue(id: &str) -> String {
+    format!("sketch {id}")
 }
 
 /// A feature field naming another feature, and what it must name, "" for any type.
@@ -1139,7 +1204,8 @@ pub fn validate(doc: &mut Doc) -> Vec<String> {
     }
 
     for (name, why) in param_issues {
-        problems.push(format!("parameter {name}: {why}"));
+        let what = if name.starts_with(&sketch_issue("")) { "" } else { "parameter " };
+        problems.push(format!("{what}{name}: {why}"));
     }
     problems.extend(press_pull_label_problems(doc, &feats));
 

@@ -1,12 +1,12 @@
-//! Solve a variant's changed sketch before the solid rebuild reads its coordinates.
+//! Solves a sketch as the document stores it, for an edit made without the app's sketcher.
 
 use fundacad_core::schema::sketch::SketchEntity;
-use fundacad_sketch::{
-    dimensions::size_turned, resolve_entities, soft, solve_keeping_axes, write_back, Constraint, Entity,
-};
 use serde_json::Value;
 
-pub(super) fn solve(feature: &mut Value, params: &Value) -> Result<(), String> {
+use crate::{dimensions::size_turned, resolve_entities, soft, solve_keeping_axes, write_back, Constraint, Entity};
+
+/// `params` is the document's evaluated table. After an error the feature may be left half written.
+pub fn solve(feature: &mut Value, params: &Value) -> Result<(), String> {
     let Some(raw_constraints) = feature.get("constraints") else { return Ok(()) };
     let relations = raw_constraints.as_array().cloned().unwrap_or_default();
     let constraints: Vec<Constraint> = serde_json::from_value(raw_constraints.clone()).map_err(|e| e.to_string())?;

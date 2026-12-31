@@ -103,6 +103,11 @@ impl State {
         doc_id != self.doc_id || self.shown.as_ref() != Some(doc)
     }
 
+    /// Whether `doc`, on screen now, is still the one published as `base`. The user may have changed it since.
+    fn holds(&self, base: Option<i64>, doc_id: &str, doc: &Doc) -> bool {
+        base == Some(self.revision) && !self.differs(doc_id, doc)
+    }
+
     /// The document on screen now. The revision moves whenever it differs from the last one published.
     pub fn show(&mut self, doc_id: &str, doc: &Doc, title: &str, can_edit: bool) {
         if doc_id != self.doc_id {
@@ -166,8 +171,9 @@ impl State {
     }
 }
 
-/// Why a proposal is not taken, None to take it. `same_doc` says it was made for the document open now.
-pub fn refusal(mode: Mode, same_doc: bool, busy: bool, document: Option<&Value>) -> Option<String> {
+/// Why a proposal is not taken, None to take it. `same_doc` says it was made for the document open now, `fresh`
+/// that this has not changed since.
+pub fn refusal(mode: Mode, same_doc: bool, fresh: bool, busy: bool, document: Option<&Value>) -> Option<String> {
     match mode {
         Mode::Off | Mode::Read => Some(
             "that FundaCAD window is sharing its document read-only, set live editing to \"Share, and allow edits\" \
@@ -179,6 +185,11 @@ pub fn refusal(mode: Mode, same_doc: bool, busy: bool, document: Option<&Value>)
              it again with doc_get and retry"
                 .into(),
         ),
+        _ if !fresh => Some(
+            "the document in the app changed before it took this edit, nothing was applied; read it again with \
+             doc_get and retry"
+                .into(),
+        ),
         _ if busy => Some("the FundaCAD window is busy with a tool or a sketch, try again when it is done".into()),
         _ if !document.is_some_and(Value::is_object) => Some("the proposal carried no document".into()),
         _ => None,
@@ -187,6 +198,7 @@ pub fn refusal(mode: Mode, same_doc: bool, busy: bool, document: Option<&Value>)
 
 const NO_DOCUMENT: &str = "no document is open in the FundaCAD window, nothing was applied";
 
+#[derive(Default)]
 struct Live {
     shared: Arc<host::Shared>,
     host: Option<host::Host>,
@@ -230,15 +242,7 @@ pub fn sharing(cx: &App) -> bool {
 }
 
 pub fn install(cx: &mut App) {
-    cx.set_global(Live {
-        shared: Arc::default(),
-        host: None,
-        starting: None,
-        generation: Arc::default(),
-        failed: false,
-        state: State::default(),
-        guests: Vec::new(),
-    });
+    cx.set_global(Live::default());
     cx.on_app_quit(|cx| {
         cx.global_mut::<Live>().stop();
         async {}
@@ -293,10 +297,11 @@ fn tick(cx: &mut App) {
             }
         }
     }
-    if live.host.as_mut().is_some_and(host::Host::exited) {
-        log::warn!("the live engine exited, the open document is no longer shared with assistants");
+    if let Some(status) = live.host.as_mut().and_then(host::Host::exited) {
         live.stop();
-        live.failed = true;
+        // It ends itself over a stalled job, and the next tick starts another.
+        live.failed = status.code() != Some(fundacad_engine::EXIT_BREACH);
+        log::warn!("the live engine exited, {status}, sharing the open document again: {}", !live.failed);
         cx.refresh_windows();
         return;
     }
@@ -358,8 +363,11 @@ fn take(
 ) {
     let id = p.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
     let same_doc = current.is_some() && p.get("doc").and_then(Value::as_str) == current;
-    let busy = viewport.read(cx).busy();
-    let refused = refusal(mode, same_doc, busy, p.get("document"));
+    let vp = viewport.read(cx);
+    let base = p.get("baseRevision").and_then(Value::as_i64);
+    let state = &cx.global::<Live>().state;
+    let fresh = current.zip(vp.doc()).is_some_and(|(id, doc)| state.holds(base, id, doc));
+    let refused = refusal(mode, same_doc, fresh, vp.busy(), p.get("document"));
     let lost = || {
         let doc = p.get("document")?.as_object()?;
         let v = viewport.read(cx);

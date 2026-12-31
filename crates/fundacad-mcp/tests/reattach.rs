@@ -403,3 +403,92 @@ fn the_server_looks_where_the_app_writes_and_never_in_fundacad_1s_folder() {
     assert_eq!(Some(session_file_path(None)), app_folder::session_file(&env, Some(folder)));
     assert!(!session_file_path(None).to_string_lossy().contains("dev.fundacad.app"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn saved_private_work_does_not_keep_the_assistant_from_the_app_that_came_back() {
+    let _serial = serial();
+    let app = sharing_engine();
+    let session = Session::published(&app);
+    let mut mcp = attached_process(&session.0);
+    assert!(mcp.call("doc_get", json!({})).text.contains("f1"));
+    let dir = tempfile::Builder::new().prefix("reattach-").tempdir().unwrap();
+    let file = dir.path().join("private.funda");
+
+    app.die();
+    let _ = std::fs::remove_file(&session.0);
+    let edited = mcp.call("param_set", json!({"name": "w", "expr": 10}));
+    assert!(edited.text.contains("private copy"), "{}", edited.text);
+
+    let again = sharing_engine();
+    std::fs::write(&session.0, json!({"port": again.port, "token": again.token, "pid": 77}).to_string())
+        .expect("a temp file");
+    std::thread::sleep(fundacad_mcp::server::REPROBE + Duration::from_millis(250));
+    // The control: work that is nowhere else yet stays in hand, and each edit says where it went.
+    let more = mcp.call("param_set", json!({"name": "h", "expr": 7}));
+    assert!(more.text.contains("private copy"), "an edit the open window never sees did not say so: {}", more.text);
+    assert!(mcp.call("doc_get", json!({})).text.contains("\"w\""), "unsaved work was dropped for the app's document");
+
+    let saved = mcp.call("doc_save", json!({"path": file.to_string_lossy()}));
+    assert!(!saved.is_error, "{}", saved.text);
+    std::thread::sleep(fundacad_mcp::server::REPROBE + Duration::from_millis(250));
+    let bytes = std::fs::read(&file).unwrap();
+
+    // Asked for before the assistant knows whose document this now is, so it is not applied to the user's.
+    let first = mcp.call("param_set", json!({"name": "d", "expr": 3}));
+    assert!(first.is_error && first.text.contains("open again"), "{}", first.text);
+    let back = mcp.call("doc_get", json!({}));
+    assert!(back.text.contains("f1"), "did not go back to the app after the save: {}", back.text);
+    let bare = mcp.call("doc_save", json!({}));
+    assert!(bare.is_error && bare.text.contains("No path given"), "{}", bare.text);
+    assert_eq!(std::fs::read(&file).unwrap(), bytes, "the app's document was written over the private file");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn attach_mode_refuses_once_the_app_is_gone_instead_of_going_private() {
+    let _serial = serial();
+    let app = sharing_engine();
+    let session = Session::published(&app);
+    let env = common::env(&[("FUNDACAD_MCP_MODE", "attach"), ("FUNDACAD_SESSION_FILE", &session.0.to_string_lossy())]);
+    let mut mcp = common::Mcp::start(&env, &std::env::temp_dir());
+    assert!(mcp.call("doc_get", json!({})).text.contains("f1"));
+
+    app.die();
+    let _ = std::fs::remove_file(&session.0);
+    for call in 0..2 {
+        let out = mcp.call("param_set", json!({"name": "w", "expr": 10}));
+        assert!(out.is_error && out.text.contains("attach"), "call {call} went to a private copy: {}", out.text);
+    }
+    assert!(!mcp.call("schema", json!({})).is_error);
+
+    let again = sharing_engine();
+    std::fs::write(&session.0, json!({"port": again.port, "token": again.token, "pid": 77}).to_string())
+        .expect("a temp file");
+    std::thread::sleep(fundacad_mcp::server::REPROBE + Duration::from_millis(250));
+    let back = mcp.call("doc_get", json!({}));
+    assert!(back.text.contains("f1"), "{}", back.text);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_private_engine_that_stalled_is_replaced_before_the_next_call() {
+    let _serial = serial();
+    let env = [("FUNDACAD_ENGINE_TEST_OPS", "1"), ("FUNDACAD_STALL_TIMEOUT", "2")];
+    std::env::set_var("FUNDACAD_ENGINE_CMD", common::engine_binary());
+    env.iter().for_each(|(k, v)| std::env::set_var(k, v));
+    let link = fundacad_mcp::link::EngineLink::private();
+    // Not resent on a lost connection, so it only answers when the link sees that the engine is gone.
+    let quick = json!({"seconds": 0});
+    let fine = link.call("testSleep", quick.clone()).await.expect("the engine answers");
+    let first = link.engine_pid().await;
+    let stalled = link.call("testSleep", json!({"seconds": 60, "deaf": true})).await.expect("the stall is answered");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let next = link.call("testSleep", quick).await;
+    let second = link.engine_pid().await;
+    link.stop().await;
+    env.iter().for_each(|(k, _)| std::env::remove_var(k));
+    std::env::remove_var("FUNDACAD_ENGINE_CMD");
+
+    assert_eq!(fine["ok"], json!(true), "{fine}");
+    assert!(stalled["error"]["message"].as_str().unwrap_or_default().contains("was restarted"), "{stalled}");
+    assert_eq!(next.expect("the call after a stall reaches an engine")["ok"], json!(true));
+    assert!(first.is_some() && second.is_some() && first != second, "still engine {first:?} after a stall");
+}
