@@ -537,6 +537,7 @@ pub fn own_finish(m: &Value) -> Option<Finish> {
 
 /// materials.ts isShiny over the fields drawn here, what lets the path tracer's bloom run below its threshold.
 pub fn is_shiny(f: &Finish) -> bool {
+    let f = f.averaged();
     f.emission_strength > 0.0
         || f.metallic >= 0.5
         || f.roughness < 0.3
