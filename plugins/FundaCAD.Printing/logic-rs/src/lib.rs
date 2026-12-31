@@ -33,8 +33,16 @@ pub struct Choices {
 
 #[derive(Clone, Debug)]
 enum Step {
-    Export(Choices),
-    Start { file: String, preset: bool },
+    /// The document sent, as another may be open by the time the export is written.
+    Export {
+        document: u64,
+        choices: Choices,
+    },
+    Start {
+        program: String,
+        file: String,
+        preset: bool,
+    },
 }
 
 #[derive(Default)]
@@ -57,8 +65,7 @@ impl State {
         self.sending.is_some()
     }
 
-    fn label(&self) -> String {
-        let id = self.choices.as_ref().map(|c| c.program.as_str()).unwrap_or_default();
+    fn label(&self, id: &str) -> String {
         self.programs.iter().find(|p| p.id == id).map(|p| p.label.clone()).unwrap_or_default()
     }
 
@@ -139,22 +146,23 @@ fn update() {
     let open = document().map(|d| d.open);
     let last = STATE.with_borrow(|s| s.last.clone()).filter(|(from, _)| Some(*from) == open);
     match last {
-        Some((_, choices)) => send(choices),
+        Some((document, choices)) => send(document, choices),
         None => show(),
     }
 }
 
-fn send(c: Choices) {
+fn send(document: u64, choices: Choices) {
     if STATE.with_borrow(State::sending) {
         return;
     }
-    let ask = json!({"format": "3mf-project", "name": c.name, "bodies": null, "hidden": c.hidden,
-                     "refinement": c.mesh, "preset": c.program});
+    let ask = json!({"format": "3mf-project", "name": choices.name, "bodies": null, "hidden": choices.hidden,
+                     "refinement": choices.mesh, "preset": choices.program});
     match host::doc_export(&ask.to_string()) {
         Ok(id) => {
             let label = STATE.with_borrow_mut(|s| {
-                s.sending = Some((id, Step::Export(c)));
-                s.label()
+                let label = s.label(&choices.program);
+                s.sending = Some((id, Step::Export { document, choices }));
+                label
             });
             told("slicer.exporting", &[("program", &label)], NoteTone::Info);
         }
@@ -163,12 +171,13 @@ fn send(c: Choices) {
 }
 
 fn press_send() {
-    let Some(c) = STATE.with_borrow(|s| s.choices.clone()).filter(|c| !c.program.is_empty()) else { return };
+    let (document, choices) = STATE.with_borrow(|s| (s.document, s.choices.clone()));
+    let Some(c) = choices.filter(|c| !c.program.is_empty()) else { return };
     let kept = json!({"program": c.program, "mesh": c.mesh, "hidden": c.hidden});
     if let Err(e) = host::settings_set(KEPT, &kept.to_string()) {
         host::log(&format!("the choices were not kept: {}", why(e)));
     }
-    send(c);
+    send(document, c);
 }
 
 fn programs(body: &str) -> Vec<Program> {
@@ -209,19 +218,25 @@ fn on_reply(r: Reply) {
             return None;
         }
         match &s.sending {
-            Some((id, _)) if *id == r.request => s.sending.take().map(|(_, step)| Ok((step, s.label()))),
+            Some((id, _)) if *id == r.request => s.sending.take().map(|(_, step)| {
+                let label = match &step {
+                    Step::Export { choices, .. } => s.label(&choices.program),
+                    Step::Start { program, .. } => s.label(program),
+                };
+                Ok((step, label))
+            }),
             _ => None,
         }
     });
     match step {
         None => {}
         Some(Err(reason)) => told("slicer.pickFailed", &[("reason", &reason)], NoteTone::Error),
-        Some(Ok((Step::Export(c), label))) => exported(c, &label, &r),
-        Some(Ok((Step::Start { file, preset }, label))) => started(&file, preset, &label, &r),
+        Some(Ok((Step::Export { document, choices }, label))) => exported(document, choices, &label, &r),
+        Some(Ok((Step::Start { file, preset, .. }, label))) => started(&file, preset, &label, &r),
     }
 }
 
-fn exported(c: Choices, label: &str, r: &Reply) {
+fn exported(document: u64, c: Choices, label: &str, r: &Reply) {
     if !r.ok {
         return match r.body.as_str() {
             "cancelled" => {}
@@ -234,8 +249,8 @@ fn exported(c: Choices, label: &str, r: &Reply) {
     let file = v["file"].as_str().unwrap_or_default().to_owned();
     match host::program_start(&c.program, &[ProgramArg::File(file.clone())], true) {
         Ok(id) => STATE.with_borrow_mut(|s| {
-            s.last = Some((s.document, c));
-            s.sending = Some((id, Step::Start { file, preset: v["preset"] == true }));
+            s.sending = Some((id, Step::Start { program: c.program.clone(), file, preset: v["preset"] == true }));
+            s.last = Some((document, c));
         }),
         Err(e) => told("slicer.launchFailed", &[("program", label), ("reason", &why(e))], NoteTone::Error),
     }
