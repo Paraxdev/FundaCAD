@@ -230,3 +230,57 @@ fn a_use_fan_out_is_refused_quickly() {
     assert!(err.contains("elements"), "{err}");
     assert!(t.elapsed().as_secs_f64() < 10.0, "{:?}", t.elapsed());
 }
+
+/// The box of every line of the one sketch `body` gives, in user units with Y down as the file has them.
+fn drawn(name: &str, body: &str) -> [f64; 4] {
+    let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">{body}</svg>"#);
+    let r = imported_text(name, &svg);
+    let lines = sketches(&r)[0]["entities"].as_array().unwrap();
+    let ends = |x: &str, y: &str| -> Vec<[f64; 2]> {
+        lines.iter().map(|e| [x, y].map(|k| e[k].as_f64().unwrap() / (25.4 / 96.0))).collect()
+    };
+    let points = [ends("x1", "y1"), ends("x2", "y2")].concat();
+    let side = |k: usize, f: fn(f64, f64) -> f64| points.iter().map(|p| p[k]).reduce(f).unwrap();
+    let up = [side(0, f64::min), side(1, f64::min), side(0, f64::max), side(1, f64::max)];
+    [up[0], 400.0 - up[3], up[2], 400.0 - up[1]].map(|v| (v * 1e6).round() / 1e6)
+}
+
+#[test]
+fn a_view_box_inside_the_drawing_fills_the_size_it_is_given() {
+    let full = r#"<rect x="-12" y="6" width="24" height="24"/>"#;
+    let symbol = |attrs: &str| format!(r#"<symbol id="s" viewBox="-12 6 24 24" {attrs}>{full}</symbol>"#);
+    let cases = [
+        (
+            "symbol",
+            symbol("") + r##"<use href="#s" x="30" y="50" width="100" height="100"/>"##,
+            [30.0, 50.0, 130.0, 150.0],
+        ),
+        (
+            "wide",
+            symbol("") + r##"<use href="#s" x="30" y="50" width="200" height="100"/>"##,
+            [80.0, 50.0, 180.0, 150.0],
+        ),
+        (
+            "stretched",
+            symbol(r#"preserveAspectRatio="none""#) + r##"<use href="#s" x="30" y="50" width="200" height="100"/>"##,
+            [30.0, 50.0, 230.0, 150.0],
+        ),
+        ("own_size", symbol("") + r##"<use href="#s"/>"##, [0.0, 0.0, 400.0, 400.0]),
+        (
+            "nested",
+            format!(r#"<svg x="10" y="20" width="25%" height="48" viewBox="-12 6 24 24">{full}</svg>"#),
+            [36.0, 20.0, 84.0, 68.0],
+        ),
+        (
+            "nested_twice",
+            format!(
+                r#"<svg x="10" y="20" width="200" height="200" viewBox="0 0 50 50"><svg x="5" width="50%" height="25" viewBox="-12 6 24 24">{full}</svg></svg>"#
+            ),
+            [30.0, 20.0, 130.0, 120.0],
+        ),
+        ("no_box", format!(r#"<svg x="40" y="20" width="100" height="100">{full}</svg>"#), [28.0, 26.0, 52.0, 50.0]),
+    ];
+    for (name, body, want) in cases {
+        assert_eq!(drawn(name, &body), want, "{name}");
+    }
+}

@@ -15,6 +15,7 @@ const MAX_USE_DEPTH: usize = 16;
 const MAX_ELEMENTS: usize = 200_000;
 // Path data parsed beyond what the file itself holds, which only <use> reuse can add.
 const MAX_REUSED_PATH_BYTES: usize = 64 << 20;
+const PX: f64 = 25.4 / 96.0;
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
 const INKSCAPE_NS: &str = "http://www.inkscape.org/namespaces/inkscape";
 
@@ -80,7 +81,7 @@ fn parse_transform(s: Option<&str>) -> Aff {
 
 fn unit_mm(u: LengthUnit) -> Option<f64> {
     Some(match u {
-        LengthUnit::None | LengthUnit::Px => 25.4 / 96.0,
+        LengthUnit::None | LengthUnit::Px => PX,
         LengthUnit::Pt => 25.4 / 72.0,
         LengthUnit::Pc => 25.4 / 6.0,
         LengthUnit::In => 25.4,
@@ -97,12 +98,17 @@ fn length_mm(s: Option<&str>) -> Option<f64> {
     Some(l.number * unit_mm(l.unit)?).filter(|v| *v > 0.0)
 }
 
-/// A length inside the drawing, in user units.
+/// A length inside the drawing in user units, a percentage taken from `whole`.
+fn length_in(n: Node, attr: &str, whole: Option<f64>) -> Option<f64> {
+    let l = n.attribute(attr)?.trim().parse::<Length>().ok()?;
+    match unit_mm(l.unit) {
+        Some(k) => Some(l.number * k / PX),
+        None => Some(l.number / 100.0 * whole?),
+    }
+}
+
 fn user(n: Node, attr: &str) -> f64 {
-    n.attribute(attr)
-        .and_then(|s| s.trim().parse::<Length>().ok())
-        .and_then(|l| unit_mm(l.unit).map(|k| l.number * k / (25.4 / 96.0)))
-        .unwrap_or(0.0)
+    length_in(n, attr, None).unwrap_or(0.0)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -196,6 +202,8 @@ struct Ctx<'a> {
     elements: usize,
     path_bytes: usize,
     path_cap: usize,
+    /// Width and height of the innermost viewport in user units, where the file tells them.
+    view: [Option<f64>; 2],
 }
 
 struct Group {
@@ -242,6 +250,48 @@ impl<'a> Ctx<'a> {
         s
     }
 
+    fn walk_children(
+        &mut self,
+        n: Node<'a, 'a>,
+        m: Aff,
+        style: &Style,
+        depth: usize,
+        out: &mut Group,
+    ) -> Result<(), String> {
+        for c in n.children() {
+            self.walk(c, m, style, depth, out)?;
+        }
+        Ok(())
+    }
+
+    /// The children of an `svg` or `symbol`, whose viewBox fills the size it gets, on the `use` first.
+    fn walk_viewport(
+        &mut self,
+        n: Node<'a, 'a>,
+        placed: Option<Node<'a, 'a>>,
+        m: Aff,
+        style: &Style,
+        depth: usize,
+        out: &mut Group,
+    ) -> Result<(), String> {
+        let outer = self.view;
+        let side = |k: usize, attr: &str| {
+            placed.and_then(|u| length_in(u, attr, outer[k])).or_else(|| length_in(n, attr, outer[k])).or(outer[k])
+        };
+        let given = [side(0, "width"), side(1, "height")];
+        if given.iter().flatten().any(|v| *v <= 0.0) {
+            return Ok(());
+        }
+        let (m, view) = match view_box(n) {
+            Some(vb) => (m.then(&fitted(n, &vb, sides(&vb, given, 1.0))), [Some(vb.w), Some(vb.h)]),
+            None => (m, given),
+        };
+        self.view = view;
+        self.walk_children(n, m, style, depth, out)?;
+        self.view = outer;
+        Ok(())
+    }
+
     fn walk(&mut self, n: Node<'a, 'a>, m: Aff, parent: &Style, depth: usize, out: &mut Group) -> Result<(), String> {
         if !n.is_element() || (n.tag_name().namespace().is_some_and(|ns| ns != SVG_NS)) {
             return Ok(());
@@ -278,16 +328,10 @@ impl<'a> Ctx<'a> {
         let style = self.style(n, parent);
         let m = m.then(&parse_transform(n.attribute("transform")));
         match tag {
-            "g" | "a" | "switch" => {
-                for c in n.children() {
-                    self.walk(c, m, &style, depth, out)?;
-                }
-            }
+            "g" | "a" | "switch" => self.walk_children(n, m, &style, depth, out)?,
             "svg" => {
                 let m = m.then(&Aff::translate(user(n, "x"), user(n, "y")));
-                for c in n.children() {
-                    self.walk(c, m, &style, depth, out)?;
-                }
+                self.walk_viewport(n, None, m, &style, depth, out)?;
             }
             "use" => {
                 if depth >= MAX_USE_DEPTH {
@@ -301,9 +345,7 @@ impl<'a> Ctx<'a> {
                 let m = m.then(&Aff::translate(user(n, "x"), user(n, "y")));
                 if target.tag_name().name() == "symbol" {
                     let style = self.style(target, &style);
-                    for c in target.children() {
-                        self.walk(c, m, &style, depth + 1, out)?;
-                    }
+                    self.walk_viewport(target, Some(n), m, &style, depth + 1, out)?;
                 } else {
                     self.walk(target, m, &style, depth + 1, out)?;
                 }
@@ -585,22 +627,23 @@ fn shape(n: Node, m: &Aff) -> Option<(Vec<Sub>, bool)> {
     })
 }
 
-/// The page's user units to mm, with Y flipped so the drawing stands upright.
-fn root_matrix(root: Node) -> Aff {
-    let vb = root.attribute("viewBox").and_then(|v| v.parse::<ViewBox>().ok()).filter(|v| v.w > 0.0 && v.h > 0.0);
-    let px = 25.4 / 96.0;
-    let (w, h) = (length_mm(root.attribute("width")), length_mm(root.attribute("height")));
-    let Some(vb) = vb else {
-        let h = h.unwrap_or(0.0);
-        return Aff([px, 0.0, 0.0, -px, 0.0, h]);
-    };
-    let (w, h) = match (w, h) {
-        (Some(w), Some(h)) => (w, h),
-        (Some(w), None) => (w, w * vb.h / vb.w),
-        (None, Some(h)) => (h * vb.w / vb.h, h),
-        (None, None) => (vb.w * px, vb.h * px),
-    };
-    let par = root.attribute("preserveAspectRatio").unwrap_or("xMidYMid meet");
+fn view_box(n: Node) -> Option<ViewBox> {
+    n.attribute("viewBox").and_then(|v| v.parse::<ViewBox>().ok()).filter(|v| v.w > 0.0 && v.h > 0.0)
+}
+
+/// The width and height a viewBox fills, a missing one following from the other.
+fn sides(vb: &ViewBox, given: [Option<f64>; 2], unit: f64) -> P {
+    match given {
+        [Some(w), Some(h)] => [w, h],
+        [Some(w), None] => [w, w * vb.h / vb.w],
+        [None, Some(h)] => [h * vb.w / vb.h, h],
+        [None, None] => [vb.w * unit, vb.h * unit],
+    }
+}
+
+/// The viewBox of `n` laid into `w` by `h` as its preserveAspectRatio asks.
+fn fitted(n: Node, vb: &ViewBox, [w, h]: P) -> Aff {
+    let par = n.attribute("preserveAspectRatio").unwrap_or("xMidYMid meet");
     let (mut sx, mut sy) = (w / vb.w, h / vb.h);
     let (mut tx, mut ty) = (0.0, 0.0);
     if !par.trim_start().starts_with("none") {
@@ -624,7 +667,17 @@ fn root_matrix(root: Node) -> Aff {
         sx = s;
         sy = s;
     }
-    Aff([sx, 0.0, 0.0, -sy, tx - sx * vb.x, h - ty + sy * vb.y])
+    Aff([sx, 0.0, 0.0, sy, tx - sx * vb.x, ty - sy * vb.y])
+}
+
+/// The page's user units to mm, with Y flipped so the drawing stands upright.
+fn root_matrix(root: Node) -> Aff {
+    let given = ["width", "height"].map(|a| length_mm(root.attribute(a)));
+    let Some(vb) = view_box(root) else {
+        return Aff([PX, 0.0, 0.0, -PX, 0.0, given[1].unwrap_or(0.0)]);
+    };
+    let page = sides(&vb, given, PX);
+    Aff([1.0, 0.0, 0.0, -1.0, 0.0, page[1]]).then(&fitted(root, &vb, page))
 }
 
 fn pt(p: P) -> Value {
@@ -707,6 +760,10 @@ pub fn read_svg(data: &[u8]) -> Result<SvgRead, String> {
         elements: 0,
         path_bytes: 0,
         path_cap: text.len().saturating_add(MAX_REUSED_PATH_BYTES),
+        view: match view_box(root) {
+            Some(vb) => [Some(vb.w), Some(vb.h)],
+            None => ["width", "height"].map(|a| length_mm(root.attribute(a)).map(|v| v / PX)),
+        },
     };
     let m = root_matrix(root);
     let base = Style { fill: Paint::Color("black".into()), evenodd: false, stroke: false, visible: true };
