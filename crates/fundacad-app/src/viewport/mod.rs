@@ -2524,7 +2524,6 @@ impl Render for Viewport {
                             this.paint_holes([picked, hover, bg], window);
                             this.paint_inspect(bounds, hover, window);
                             this.paint_stress(bounds, window);
-                            this.paint_stress_rims(bounds, window);
                             this.paint_blend(bounds, [picked, hover, Hsla::from(t_error), bg], window);
                             this.paint_guest(dragging, window, cx);
                             this.paint_carry(bounds, dragging, hover, window);

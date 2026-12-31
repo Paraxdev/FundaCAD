@@ -12,7 +12,7 @@ use super::rim::GRAB_R;
 use super::round_sig;
 use crate::i18n::tr;
 use crate::theme::Theme;
-use crate::viewport::Viewport;
+use crate::viewport::{OverlayKind, Viewport};
 
 /// The largest force a drag sets, N; past it the field takes a typed value.
 pub const FORCE_DRAG_MAX: f64 = 1e6;
@@ -177,6 +177,9 @@ impl Viewport {
     /// The force arrow whose grab ball is nearest `position`, within reach, and its root.
     fn arrow_under(&self, position: Point<Pixels>) -> Option<(usize, Vec3)> {
         let cursor = self.local(position);
+        if !self.win.display.shows(OverlayKind::Stress) {
+            return None;
+        }
         let project = self.screen();
         self.stress
             .arrows

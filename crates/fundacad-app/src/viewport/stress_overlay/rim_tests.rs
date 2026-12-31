@@ -3,7 +3,7 @@ use gpui::{point, px, size, AppContext as _, Bounds, Modifiers, MouseButton, Mou
 
 use super::{radius_at, radius_label, rim_at, rim_point, still_held, RimEvent, GRAB_R, SPOT_MIN};
 use crate::viewport::stress_overlay::probe::Spot;
-use crate::viewport::{Camera, Viewport};
+use crate::viewport::{Camera, OverlayKind, Viewport};
 
 fn spot(at: [f64; 3], radius: f64) -> Spot {
     Spot { at, normal: [0., 0., 1.], radius, color: 0x22aa44 }
@@ -99,6 +99,22 @@ fn leaving_the_view_takes_the_rim_hover_off() {
             v.rim_move(&moved(at, false), cx);
             v.stress_left(cx);
             assert!(!v.stress_rim_cursor());
+        })
+    });
+}
+
+#[test]
+fn a_hidden_rim_cannot_be_grabbed() {
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            let at = setup(v, cx);
+            v.win.display.overlays.set(OverlayKind::Stress, false);
+            assert!(!v.rim_move(&moved(at, false), cx) && !v.rim_press(at, cx));
+            v.win.display.overlays.set(OverlayKind::Stress, true);
+            assert!(v.rim_press(at, cx));
         })
     });
 }

@@ -443,6 +443,16 @@ impl Display {
     pub fn shows(&self, k: OverlayKind) -> bool {
         self.overlays.on && self.overlays.kind(k)
     }
+
+    /// Whether the open sketch's dimensions draw: the palette's switch and the overlay's.
+    pub fn sketch_dimensions(&self) -> bool {
+        self.sketch.dimensions && self.shows(OverlayKind::SketchLabels)
+    }
+
+    /// The constraint badges, which FundaCAD 1 hid with the dimensions.
+    pub fn sketch_marks(&self) -> bool {
+        self.sketch.constraints && self.shows(OverlayKind::SketchLabels)
+    }
 }
 
 // Note: motion.rs builds a Camera field by field and must not change here, so the mode the camera's projection

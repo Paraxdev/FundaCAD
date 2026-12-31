@@ -9,7 +9,7 @@ use super::probe::{pill, Mode, Spot};
 use super::round_sig;
 use crate::i18n::tr;
 use crate::theme::Theme;
-use crate::viewport::Viewport;
+use crate::viewport::{OverlayKind, Viewport};
 
 /// The ball drawn on the rim, px.
 pub const RIM_R: f32 = 5.;
@@ -91,6 +91,9 @@ impl Viewport {
     }
 
     fn rim_under(&self, position: Point<Pixels>) -> Option<usize> {
+        if !self.win.display.shows(OverlayKind::Stress) {
+            return None;
+        }
         rim_at(&self.rim_handles(), self.local(position))
     }
 

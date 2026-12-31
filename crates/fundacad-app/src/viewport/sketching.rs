@@ -656,7 +656,7 @@ impl Viewport {
                 None
             }
         };
-        if self.win.display.sketch.dimensions {
+        if self.win.display.sketch_dimensions() {
             self.open_dim(ask.key);
         }
         // Without a field nothing else would settle it, and the next click would replace it.
@@ -1125,7 +1125,7 @@ impl Viewport {
 
     /// The constraint glyphs the palette shows, each with its place in the window.
     fn glyphs_on_screen(&self) -> Vec<(Glyph, Point<Pixels>)> {
-        let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch.constraints) else { return Vec::new() };
+        let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch_marks()) else { return Vec::new() };
         let at = |id: &str, p: i64| e.fix_points(id).into_iter().find(|(k, _)| *k == p).map(|(_, q)| q);
         let k = label_size::scale();
         glyphs::constraint_glyphs(&e.solved.entities, &e.constraints, &e.solved.conflicts, &e.solved.over, &at)
@@ -1201,7 +1201,7 @@ impl Viewport {
     /// The open sketch's dimensions, each label moved along its dimension until it clears the constraint badges
     /// and the labels placed before it.
     fn placed_dims(&self) -> Vec<Placed> {
-        let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch.dimensions) else { return Vec::new() };
+        let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch_dimensions()) else { return Vec::new() };
         let mm_per_px = 1.0 / self.px_per_mm();
         let unit = crate::prefs::units::current();
         let scale = f64::from(label_size::scale());
@@ -1691,7 +1691,7 @@ impl Viewport {
             },
             Some((LitBy::Relation(i), _)) => self
                 .sketch_relations()
-                .filter(|_| self.win.display.sketch.constraints)
+                .filter(|_| self.win.display.sketch_marks())
                 .and_then(|(.., rows)| Some(rows.into_iter().nth(i)?.entities)),
             Some((LitBy::Dimension(slot), _)) => self.dimension_shapes(|r| r.slot == slot),
             Some((LitBy::Field, _)) => {
@@ -1705,7 +1705,7 @@ impl Viewport {
     }
 
     fn dimension_shapes(&self, is: impl Fn(&DimRow) -> bool) -> Option<Vec<String>> {
-        let e = self.sketch.as_ref().filter(|_| self.win.display.sketch.dimensions)?;
+        let e = self.sketch.as_ref().filter(|_| self.win.display.sketch_dimensions())?;
         Some(e.dim_rows().into_iter().find(|r| is(r))?.shapes)
     }
 
@@ -2019,7 +2019,7 @@ impl Viewport {
 
     /// The pattern badges with their place in the window, glyphs.ts patternGlyphs.
     fn pattern_badges_on_screen(&self) -> Vec<(String, Point<Pixels>, &'static str)> {
-        let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch.constraints) else { return Vec::new() };
+        let Some(e) = self.sketch.as_ref().filter(|_| self.win.display.sketch_marks()) else { return Vec::new() };
         e.pattern_badges()
             .into_iter()
             .filter_map(|(id, at, icon)| Some((id, self.to_screen(e.plane.to_3d(at).as_vec3())?, icon)))
