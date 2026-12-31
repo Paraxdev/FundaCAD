@@ -245,6 +245,46 @@ fn begin_box(v: &gpui::Entity<Viewport>, cx: &mut gpui::VisualTestContext) {
 }
 
 #[gpui::test]
+fn what_is_changed_beside_a_running_tool_outlives_its_cancel_as_a_step_of_its_own(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    let state = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| {
+            let d = v.read(cx).doc().unwrap();
+            let ids: Vec<String> = crate::tools::features(d).iter().map(|f| f["id"].as_str().unwrap().into()).collect();
+            (d.get("parameters").and_then(|p| p.get("wall")).cloned(), ids)
+        })
+    };
+    for ok in [false, true] {
+        begin_box(&v, cx);
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                let wall = |d: &mut crate::tools::Doc| {
+                    d.insert("parameters".into(), json!({"wall": 3.0}));
+                    Ok(())
+                };
+                v.edit(wall, cx).unwrap();
+                v.add_imported(vec![json!({"id": "i1", "type": "import", "name": "lid"})], cx).unwrap();
+                let deeper = json!({"id": "box1", "type": "box", "width": 12, "height": 7, "depth": 9});
+                v.edit(move |d| crate::tools::replace(d, "box1", deeper.clone()), cx).unwrap();
+                v.finish(ok, cx);
+            })
+        });
+        let (wall, ids) = state(cx);
+        assert_eq!(wall, Some(json!(3.0)), "OK {ok}");
+        assert_eq!((ids.contains(&"i1".into()), ids.contains(&"box1".into())), (true, ok));
+        let undo = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+            state(cx)
+        };
+        if ok {
+            assert_eq!(undo(cx), (Some(json!(3.0)), vec!["i1".into()]));
+        }
+        assert_eq!(undo(cx), (Some(json!(3.0)), vec![]));
+        assert_eq!(undo(cx), (None, vec![]));
+    }
+}
+
+#[gpui::test]
 fn a_sketch_is_refused_while_a_tool_runs_and_ends_an_ambient_move(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     cx.update(|_, cx| v.update(cx, |v, _| (v.win.camera.yaw, v.win.camera.pitch) = (0.6, 0.5)));

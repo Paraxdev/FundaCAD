@@ -936,6 +936,26 @@ impl Viewport {
         f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
         cx: &mut Context<Self>,
     ) -> Result<Option<u64>, String> {
+        self.edit_beside(true, key, label, f, cx)
+    }
+
+    /// `edit` of what the running tool writes beside its own step, which goes with the tool when it is cancelled.
+    pub(super) fn edit_in_tool(
+        &mut self,
+        f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
+        cx: &mut Context<Self>,
+    ) -> Result<Option<u64>, String> {
+        self.edit_beside(false, None, None, f, cx)
+    }
+
+    fn edit_beside(
+        &mut self,
+        beside: bool,
+        key: Option<String>,
+        label: Option<String>,
+        f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
+        cx: &mut Context<Self>,
+    ) -> Result<Option<u64>, String> {
         self.said = None;
         if self.push.as_ref().is_some_and(|p| !p.released) {
             return Err(i18n::t("viewport.pushing"));
@@ -947,8 +967,13 @@ impl Viewport {
         let session = self.session.as_mut().ok_or_else(|| i18n::t("files.openDocumentFirst"))?;
         let before = session.doc.clone();
         let moved = self.tool.as_ref().and_then(|t| t.moved.clone());
+        let aside = self.tool.as_ref().filter(|_| beside).and_then(|t| t.beside(&before, &f));
+        let now = aside.as_ref().map(|a| a.now.clone());
         let edited = session.edit(move |d| {
-            f(d)?;
+            match &now {
+                Some(now) => d.clone_from(now),
+                None => f(d)?,
+            }
             if let Some(m) = &moved {
                 m.apply(d);
             }
@@ -956,9 +981,11 @@ impl Viewport {
         })?;
         if edited.is_some() {
             self.win.changes += 1;
-            // A running tool's edits are one step, recorded when it finishes.
-            if self.tool.is_none() {
-                self.undo.record(before, key, label);
+            // A running tool's own edits are one step, recorded when it finishes.
+            match (self.tool.as_mut(), aside) {
+                (None, _) => self.undo.record(before, key, label),
+                (Some(t), Some(aside)) => self.undo.record(t.take_beside(aside), key, label),
+                (Some(_), None) => {}
             }
             self.settle_tool(cx);
             self.gizmo_settle_copy(cx);

@@ -58,6 +58,13 @@ pub struct Run {
     offered: Option<Value>,
 }
 
+/// An edit made while a tool runs that is not the tool's: the documents with it in, and the user's rollback marker.
+pub struct Beside {
+    pub now: Doc,
+    before: Doc,
+    marker: Option<Value>,
+}
+
 /// "edge" or "edges", the word a prompt uses for what a field takes.
 pub fn noun(kind: PickKind, many: bool) -> &'static str {
     match (kind, many) {
@@ -291,6 +298,37 @@ impl Run {
             "tool.target.pickFirst",
             &[("many", if t.many { "yes" } else { "no" }.into()), ("kind", noun(t.kind, false).into())],
         ))
+    }
+
+    /// The edit `f` of `doc`, when it leaves this run's step alone and so has to outlive a Cancel. None for an edit of
+    /// the step itself.
+    pub fn beside(&self, doc: &Doc, f: impl Fn(&mut Doc) -> Result<(), String>) -> Option<Beside> {
+        let mut now = doc.clone();
+        let marker = self.user_marker(doc);
+        let rolled = marker.as_ref() != doc.get("rollback");
+        restore(&mut now, marker);
+        f(&mut now).ok()?;
+        let marker = now.get("rollback").cloned();
+        if rolled {
+            self.roll_back(&mut now, &marker);
+        }
+        // Note: `f` may count on finding the step, which `before` lacks while it is new.
+        let alone = |a: &Doc, b: &Doc| feature(a, &self.feature) == feature(b, &self.feature);
+        if !alone(&now, doc) {
+            return None;
+        }
+        let mut before = self.before.clone();
+        f(&mut before).ok()?;
+        fundacad_core::body_ids::settle_edit(&self.before, &mut before);
+        (alone(&before, &self.before) && before != self.before).then_some(Beside { now, before, marker })
+    }
+
+    /// Takes the edit into what Cancel puts back, and hands out what was there before it.
+    pub fn take_beside(&mut self, edit: Beside) -> Doc {
+        for held in [&mut self.held, &mut self.origin].into_iter().flatten() {
+            held.clone_from(&edit.marker);
+        }
+        std::mem::replace(&mut self.before, edit.before)
     }
 
     /// OK checks the needed targets are there and gives back the step to record, Cancel restores the document.

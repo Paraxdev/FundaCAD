@@ -1310,7 +1310,7 @@ impl Viewport {
         if self.doc().map(|d| parts::factors(tools::feature(d, &sid))) == Some(s) {
             return;
         }
-        if let Err(e) = self.edit(move |d| parts::set_companion(d, &id, &sid, s, about), cx) {
+        if let Err(e) = self.edit_in_tool(move |d| parts::set_companion(d, &id, &sid, s, about), cx) {
             self.refuse(e, cx);
         }
     }
@@ -1347,7 +1347,7 @@ impl Viewport {
             return Ok(());
         }
         let (id, sid, about) = (tool.feature.clone(), r.id, r.about);
-        self.edit(move |d| parts::set_companion(d, &id, &sid, s, about), cx).map(|_| ())
+        self.edit_in_tool(move |d| parts::set_companion(d, &id, &sid, s, about), cx).map(|_| ())
     }
 
     /// pointSnap.ts under the origin dot: a corner, an edge middle or the face centre near the cursor, else the
