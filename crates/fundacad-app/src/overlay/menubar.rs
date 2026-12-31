@@ -112,6 +112,7 @@ pub fn menus(cx: &App) -> [Vec<MenuRow>; 4] {
         vec![
             item(cx, "shortcut-help"),
             item(cx, "manual"),
+            item(cx, "first-bracket"),
             MenuRow::Separator,
             item(cx, "report-problem").label_more(),
             item(cx, "suggest-idea"),

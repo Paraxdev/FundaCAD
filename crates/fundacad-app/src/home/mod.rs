@@ -570,6 +570,8 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
         .when(news, |d| d.child(news_card(t)))
         .when(fresh && query.is_empty() && !welcome_hidden, |d| d.child(welcome_block(t)));
     let shown_examples = matching_examples(&query);
+    let guided = matches_name(&i18n::current(), "home.firstBracket.name", &query);
+    let any_example = guided || !shown_examples.is_empty();
     if bin {
         let pics = pictures(&entries, cx);
         let tiles = entries.iter().zip(pics).enumerate().filter_map(|(i, (e, pic))| {
@@ -585,8 +587,8 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
             false => scroll.child(deleted_view::note(t)).child(grid().children(tiles)),
         };
     } else if fresh {
-        if !shown_examples.is_empty() {
-            scroll = scroll.child(section(t, i18n::t("home.startHere"))).child(examples(t, &shown_examples));
+        if any_example {
+            scroll = scroll.child(section(t, i18n::t("home.startHere"))).child(examples(t, guided, &shown_examples));
         }
     } else {
         if !entries.is_empty() {
@@ -612,7 +614,7 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
             });
             scroll = scroll.child(grid().children(cards));
         } else if has_docs {
-            if shown_examples.is_empty() {
+            if !any_example {
                 scroll = scroll.child(empty_line(t, i18n::t("home.empty.noMatch")));
             }
         } else if let (Some(dir), Some(l)) = (&folder, &listing) {
@@ -623,8 +625,8 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
             };
             scroll = scroll.child(empty_line(t, line));
         }
-        if !shown_examples.is_empty() {
-            scroll = scroll.child(section(t, i18n::t("home.examples"))).child(examples(t, &shown_examples));
+        if any_example {
+            scroll = scroll.child(section(t, i18n::t("home.examples"))).child(examples(t, guided, &shown_examples));
         }
     }
     if compact {
@@ -715,11 +717,12 @@ pub fn matching_examples(query: &str) -> Vec<usize> {
 }
 
 /// Matched by the name in `catalog`'s language or the English one.
+fn matches_name(catalog: &i18n::Catalog, key: &str, query: &str) -> bool {
+    list::matches_query(&catalog.text(key, &[]), query) || list::matches_query(&i18n::english(key, &[]), query)
+}
+
 fn examples_named(catalog: &i18n::Catalog, query: &str) -> Vec<usize> {
-    let hit = |i: &usize| {
-        let key = format!("home.example.{}.name", EXAMPLES[*i].key);
-        list::matches_query(&catalog.text(&key, &[]), query) || list::matches_query(&i18n::english(&key, &[]), query)
-    };
+    let hit = |i: &usize| matches_name(catalog, &format!("home.example.{}.name", EXAMPLES[*i].key), query);
     (0..EXAMPLES.len()).filter(hit).collect()
 }
 
@@ -1304,8 +1307,21 @@ fn doc_menu(path: PathBuf, name: &str, missing: bool, in_folder: bool) -> Vec<cr
     rows
 }
 
-fn examples(t: &Theme, shown: &[usize]) -> Div {
-    grid().children(shown.iter().map(|&i| {
+/// The guided bracket, which starts a document of its own.
+fn guided_card(t: &Theme) -> impl IntoElement {
+    let id = "home-first-bracket";
+    let el = card(t, id)
+        .w(px(card_w()))
+        .tooltip(crate::ui::tooltip::text(i18n::t("home.firstBracket.hint")))
+        .child(picture(t, "play"))
+        .child(card_line(t, FS_BODY).child(i18n::t("home.firstBracket.name")))
+        .child(card_line(t, FS_MICRO).child(i18n::t("home.firstBracket.caption")))
+        .on_click(run("first-bracket"));
+    reach::reached(id, el)
+}
+
+fn examples(t: &Theme, guided: bool, shown: &[usize]) -> Div {
+    grid().children(guided.then(|| guided_card(t))).children(shown.iter().map(|&i| {
         let ex = &EXAMPLES[i];
         let ready = ex.text.is_some();
         let hint = ex.line("hint");
