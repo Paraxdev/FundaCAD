@@ -19,7 +19,7 @@ use serde_json::{Map, Value};
 
 pub(super) use edge::{cancel, listen};
 pub(crate) use edge::{edge, Edge};
-pub(super) use host::{column, floats, ghost, measure_stage, rail_grip, Shown};
+pub(super) use host::{column, floating_low, floats, ghost, measure_stage, rail_grip, Shown};
 pub(crate) use host::{fitted, frame, handle};
 pub(super) use saved::{install, Dialog};
 pub(crate) use saved::{menu_rows, KEY as SAVED_KEY};
@@ -559,15 +559,6 @@ pub(crate) fn left_clear() -> f32 {
 /// What the panels at the right and the view controls take off the right of the stage.
 pub(crate) fn right_clear() -> f32 {
     FLOAT_GAP + side(Place::Right) + CONTROLS_ROOM + if rail() == RailAt::Right { bare_rail() } else { 0. }
-}
-
-/// What the rail takes at the right edge itself, nothing while a column of panels stands between them.
-pub(crate) fn edge_rail() -> f32 {
-    if rail() == RailAt::Right && side(Place::Right) == 0. {
-        bare_rail()
-    } else {
-        0.
-    }
 }
 
 /// The right inset, the width and the most width of a panel left of the right column in a stage `stage_w` wide, over

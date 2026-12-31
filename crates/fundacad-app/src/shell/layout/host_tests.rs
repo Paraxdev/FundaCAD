@@ -287,3 +287,29 @@ fn no_arrangement_puts_anything_out_of_reach() {
         }
     }
 }
+
+#[test]
+fn the_readouts_at_the_bottom_stay_off_every_panel() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    let floating = |x: f64| json!({"history": {"place": "float", "at": [x, 500], "height": 580}});
+    for saved in [
+        json!({}),
+        json!({"history": {"width": 640}, "items": {"width": 480}}),
+        json!({"history": {"place": "left"}, "items": {"place": "right"}, "rail": "right"}),
+        json!({"scale": {"panels": 1.5}}),
+        floating(420.),
+        floating(700.),
+        floating(1000.),
+    ] {
+        arrange(cx, saved.clone());
+        settle(cx);
+        let panels = ["docked-items", "docked-history", "float-history"].map(|id| cx.debug_bounds(id));
+        for id in ["rebuild-readout", "render-readout"] {
+            let pill = seen(cx, id);
+            assert!(inside(pill, 1600., 1100.) && pill.bottom() > px(1060.), "{id} {saved}: {pill:?}");
+            assert!(panels.iter().flatten().all(|p| apart(pill, *p)), "{id} {saved}: {pill:?} {panels:?}");
+        }
+        assert!(apart(seen(cx, "rebuild-readout"), seen(cx, "render-readout")), "{saved}");
+    }
+}
