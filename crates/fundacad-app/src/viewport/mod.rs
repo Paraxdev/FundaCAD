@@ -58,6 +58,7 @@ mod environment;
 mod face_follow;
 mod face_runs;
 mod face_sets;
+mod face_walk;
 #[cfg(test)]
 #[path = "floor_clip_tests.rs"]
 mod floor_clip_tests;
