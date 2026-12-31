@@ -837,11 +837,11 @@ fn a_mesh_leaves_as_glb_and_obj_with_the_materials_and_coordinates_it_came_with(
     let b = builder::rebuild(&typed, &doc, &NoWatch).unwrap_or_else(|_| panic!("cancelled"));
     assert!(b.errors.is_empty(), "{:?}", b.errors);
     let was = shown(&b.bodies[0].shape);
-    let back = |fmt: &str| {
+    let back = |doc: &Value, fmt: &str| {
         let to = dir().join(format!("out/my box.{fmt}"));
         let req = json!({"palette": [], "bodyColors": {}});
         let path = to.to_string_lossy();
-        let reply = fundacad_geom::export::export_built(req.as_object().unwrap(), &doc, fmt, &path, &b.bodies, &[]);
+        let reply = fundacad_geom::export::export_built(req.as_object().unwrap(), doc, fmt, &path, &b.bodies, &[]);
         assert_eq!((reply.get("error"), reply.get("warnings")), (None, None));
         let r = import_as(&to, fmt).unwrap();
         assert_eq!(r["worn"], json!([[0, 1]]), "{fmt}");
@@ -854,7 +854,7 @@ fn a_mesh_leaves_as_glb_and_obj_with_the_materials_and_coordinates_it_came_with(
     };
     let lain = || [json!([0.25, 0.0]), json!([2.0, 3.0]), json!(0.5), json!(null)];
     let flat = || [json!([0.0, 0.0]), json!([1.0, 1.0]), json!(0.0), json!(null)];
-    let glb = back("glb");
+    let glb = back(&doc, "glb");
     assert_eq!(
         glb["materials"],
         json!([
@@ -869,11 +869,11 @@ fn a_mesh_leaves_as_glb_and_obj_with_the_materials_and_coordinates_it_came_with(
     let same = |uv: [f32; 2], _| uv;
     assert_eq!(corners(&shown(&build(glb, "glb").bodies[0].shape), same), corners(&was, same));
 
-    let obj = back("obj");
+    let obj = back(&doc, "obj");
     assert_eq!(
         obj["materials"],
         json!([
-            {"name": "Old_Wood", "color": "#ff8040", "metalness": 1.0, "roughness": 0.5, "emissive": 0.5029,
+            {"name": "Old_Wood", "color": "#ff8040", "metalness": 0.1, "roughness": 0.5, "emissive": 0.5029,
                 "glow": "#ff0000", "ior": 1.5, "pictures": [
                 slot("baseColor", 3, "my_box_1.png", flat(), "tile", 1.0),
                 slot("normal", 5, "my_box_2.png", flat(), "tile", 0.25)]},
@@ -891,4 +891,16 @@ fn a_mesh_leaves_as_glb_and_obj_with_the_materials_and_coordinates_it_came_with(
         }
     };
     assert_eq!(corners(&shown(&build(obj, "obj").bodies[0].shape), same), corners(&was, laid));
+
+    let mut apart = doc.clone();
+    let nodes = apart["materials"][0]["surfaceGraph"]["nodes"].as_array_mut().unwrap();
+    let into = &mut nodes.iter_mut().find(|n| n["id"] == "bsdf").unwrap()["in"];
+    for input in ["roughness", "metallic", "emission"] {
+        into[input] = json!("both");
+    }
+    for (fmt, glows) in [("glb", true), ("obj", false)] {
+        let wood = &back(&apart, fmt)["materials"][0];
+        assert_eq!((&wood["metalness"], &wood["roughness"]), (&json!(0.1), &json!(0.55)), "{fmt}");
+        assert_eq!(wood["emissive"].as_f64().unwrap_or(0.0) > 0.0, glows, "{fmt}: {wood}");
+    }
 }

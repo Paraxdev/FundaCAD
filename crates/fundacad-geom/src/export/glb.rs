@@ -165,9 +165,17 @@ fn material(
     if let Some((_, info)) = picture(&["baseColor"]) {
         pbr.push(("baseColorTexture", Json::Obj(info)));
     }
-    pbr.push(("metallicFactor", Json::Float(unit("metalness", METALNESS))));
-    pbr.push(("roughnessFactor", Json::Float(unit("roughness", ROUGHNESS))));
-    if let Some((_, info)) = picture(&["metalRough"]) {
+    let packed = picture(&["metalRough"]);
+    let written: &[&str] = if packed.is_some() { &["metalRough"] } else { &[] };
+    for (factor, slot, key, plain) in [
+        ("metallicFactor", "metallic", "metalness", METALNESS),
+        ("roughnessFactor", "roughness", "roughness", ROUGHNESS),
+    ] {
+        let v = unit(key, plain);
+        let v = if worn::lost(m, slot, written) { v.min(plain) } else { v };
+        pbr.push((factor, Json::Float(v)));
+    }
+    if let Some((_, info)) = packed {
         pbr.push(("metallicRoughnessTexture", Json::Obj(info)));
     }
     let mut out = vec![("name", Json::Str(m.name.clone())), ("pbrMetallicRoughness", Json::Obj(pbr))];
@@ -186,9 +194,10 @@ fn material(
     };
     let light = worn::light(m);
     let top = light.into_iter().fold(0.0, f64::max);
-    if top > 0.0 {
+    let glow = if top > 0.0 { picture(&["emission"]) } else { None };
+    if top > 0.0 && (glow.is_some() || !worn::lost(m, "emission", &[])) {
         out.push(("emissiveFactor", floats(&light.map(|c| round6(c / top.max(1.0))))));
-        if let Some((_, info)) = picture(&["emission"]) {
+        if let Some((_, info)) = glow {
             out.push(("emissiveTexture", Json::Obj(info)));
         }
         if top > 1.0 {

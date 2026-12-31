@@ -196,18 +196,7 @@ impl Files<'_> {
 }
 
 fn material(m: &Material, name: &str, files: &mut Files<'_>) -> io::Result<String> {
-    let mut out = format!("\nnewmtl {name}\n");
-    let mut line = |key: &str, value: String| out.push_str(&format!("{key} {value}\n"));
-    let unit = |key: &str, default: f64| number(m, key, default).clamp(0.0, 1.0);
-    let rough = unit("roughness", ROUGHNESS);
-    line("Kd", three(worn::color(m).map(|c| f64::from(c) / 255.0)));
-    line("Ke", three(worn::light(m)));
-    line("Ns", six((2.0 / (rough * rough).max(1e-4) - 2.0).max(0.0)));
-    line("Pr", six(rough));
-    line("Pm", six(unit("metalness", METALNESS)));
-    line("Ni", six(number(m, "ior", 1.5).max(1.0)));
-    line("d", six(unit("opacity", 1.0)));
-    line("illum", "2".into());
+    let (mut maps, mut written) = (String::new(), Vec::new());
     let lie = laid(m);
     for p in m.pictures.iter().filter(|p| Some(placing(p)) == lie) {
         let key = match p.slot {
@@ -220,9 +209,25 @@ fn material(m: &Material, name: &str, files: &mut Files<'_>) -> io::Result<Strin
             _ => continue,
         };
         let Some(file) = files.put(&p.image)? else { continue };
+        written.push(p.slot);
         let clamp = if p.repeat == "once" { "-clamp on " } else { "" };
         let strength = if p.strength != 1.0 { format!("-bm {} ", six(p.strength)) } else { String::new() };
-        line(key, format!("{clamp}{strength}{file}"));
+        maps += &format!("{key} {clamp}{strength}{file}\n");
     }
-    Ok(out)
+    let mut out = format!("\nnewmtl {name}\n");
+    let mut line = |key: &str, value: String| out.push_str(&format!("{key} {value}\n"));
+    let unit = |key: &str, default: f64| number(m, key, default).clamp(0.0, 1.0);
+    let lost = |slot: &str| worn::lost(m, slot, &written);
+    let (rough, metal) = (unit("roughness", ROUGHNESS), unit("metalness", METALNESS));
+    let rough = if lost("roughness") { rough.min(ROUGHNESS) } else { rough };
+    let metal = if lost("metallic") { metal.min(METALNESS) } else { metal };
+    line("Kd", three(worn::color(m).map(|c| f64::from(c) / 255.0)));
+    line("Ke", three(if lost("emission") { [0.0; 3] } else { worn::light(m) }));
+    line("Ns", six((2.0 / (rough * rough).max(1e-4) - 2.0).max(0.0)));
+    line("Pr", six(rough));
+    line("Pm", six(metal));
+    line("Ni", six(number(m, "ior", 1.5).max(1.0)));
+    line("d", six(unit("opacity", 1.0)));
+    line("illum", "2".into());
+    Ok(out + &maps)
 }

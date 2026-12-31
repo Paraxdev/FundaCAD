@@ -58,6 +58,13 @@ pub fn color(m: &Material) -> [u8; 3] {
     m.fields.get("color").and_then(Value::as_str).and_then(rgb).unwrap_or([0x80; 3])
 }
 
+/// Whether a picture that sets what `slot` names is not among the `written` ones. The number next to it only scales
+/// the picture, so alone it says no more than the most there can be.
+pub fn lost(m: &Material, slot: &str, written: &[&str]) -> bool {
+    let drives = |p: &&Picture| p.slot == slot || (p.slot == "metalRough" && matches!(slot, "metallic" | "roughness"));
+    m.pictures.iter().find(drives).is_some_and(|p| !written.contains(&p.slot))
+}
+
 /// The linear light it gives off.
 pub fn light(m: &Material) -> [f64; 3] {
     let glow = m.fields.get("glow").and_then(Value::as_str).and_then(rgb).unwrap_or([0; 3]);
