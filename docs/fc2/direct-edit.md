@@ -60,4 +60,19 @@ A curved face tangent to the pushed face that no blend feature made, like the ro
 | Variable radius, G2 / G3 blends | Old press/pull, `regrow` covers G2 when picked with a wall | Read the law from the fillet feature |
 | Curved face move | Unchanged (`resize`) | Same ring logic around a resized face |
 | Drag preview | Moves only the flat cap until the rebuild lands | Preview from the rebuilt shape |
-| Move face (sideways) | Not yet | A `move-face` feature on the same take off and put back path |
+| Move face (sideways) | Not built, see below | Shear the rounds and bores around the face as well, then a `move-face` feature on that |
+
+## Moving a face sideways
+
+A face that slides in its own plane has to lean every wall around it. OCCT's draft does that one wall at a time, each about
+its far edge. Tried on a 20 mm cube with moves of 3 mm, 2.5 mm across and 13 mm:
+
+| Around the face | Result |
+|---|---|
+| Flat upright walls, also with a hole through them, shelled or with a square pocket in the face | Exact, the body stays valid with the same faces |
+| An upright chamfer, or a step under one side | Exact for the small moves, the draft does not build for the large one |
+| A wall that runs into a round at its foot | The draft refuses the wall |
+| A rounded upright edge, a ring of fillets, a round hole or a round body | No draft gives it, a cylinder leaned to one side is no cone |
+
+So only bodies without a round next to the face would move, and those are the ones a sketch or a box size already edits.
+The step waits until a leaned round can be made, for example as a ruled surface between its old foot and its moved rim.
