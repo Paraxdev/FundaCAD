@@ -409,11 +409,9 @@ impl ValuePopup {
                 .debug_selector(|| format!("{}:cancel", self.id))
                 .child(icon("close", end_icon, t.text_dim))
                 .map(|d| on_press(d, fingers, move |window, cx| cancel(window, cx)));
-        let (at, cap) = self
-            .placement
-            .as_ref()
-            .and_then(|state| state.read(cx).placed())
-            .unwrap_or_else(|| room::fit(self.at.unwrap_or(FALLBACK), self.beside, S_3));
+        let (at, cap) = self.placement.as_ref().and_then(|state| state.read(cx).placed()).unwrap_or_else(|| {
+            room::fit(self.at.unwrap_or(FALLBACK), self.beside, window.viewport_size().height.as_f32(), S_3)
+        });
         // Placed in the window's pixels, drawn in its own.
         let own_cap = cap.map(|c| c / layout::zoom(Area::Values));
         let row = div()

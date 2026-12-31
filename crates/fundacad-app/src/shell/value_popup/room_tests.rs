@@ -1,6 +1,6 @@
 use gpui::{px, Bounds};
 
-use super::{follow, over, place, Card, Foot, Room, Spot};
+use super::{fit, follow, over, place, set_box, set_rail_left, set_size, Card, Foot, Room, Side, Spot};
 
 const M: f32 = 12.;
 
@@ -158,4 +158,22 @@ fn a_popup_goes_over_the_buttons_and_the_sheet_under_it() {
     assert_eq!(over(Spot { y: 300., ..spot }, (222., 50.), 863., &[sheet], 12.), 300.);
     let high = at(0., 40., 412., 200.);
     assert_eq!(over(Spot { y: 90., ..spot }, (222., 50.), 863., &[high], 12.), 252., "under a sheet at the top");
+}
+
+#[test]
+fn a_popup_made_larger_keeps_off_the_help_at_the_bottom() {
+    let help = Bounds::new(gpui::point(px(488.), px(892.)), gpui::size(px(720.), px(60.)));
+    set_box("pill", Side::Middle, Some(help));
+    set_rail_left(1232.);
+    let top = |scale: u32| {
+        crate::shell::layout::set_scale(crate::shell::layout::Area::Values, scale);
+        let at = gpui::point(px(1400.), px(1100.));
+        let h = 36. * scale as f32 / 100.;
+        set_size(322., h, false);
+        (fit(at, Some((1400., 113., 276.)), 1000., M).0.y.as_f32(), h)
+    };
+    assert_eq!(top(100).0, 1100., "as before, the window holds it");
+    let (y, h) = top(150);
+    assert_eq!(y + h, 892. - M);
+    crate::shell::layout::set_scale(crate::shell::layout::Area::Values, 100);
 }

@@ -10,6 +10,8 @@ use std::cell::{Cell, RefCell};
 
 use gpui::{canvas, px, Bounds, Canvas, Pixels, Point, Styled as _};
 
+use crate::shell::layout::{zoom, Area};
+
 /// The narrowest room beside the inspect card the popup still wraps into, else it drops below the card.
 const MIN_BESIDE_CARD: f32 = 160.;
 
@@ -269,7 +271,13 @@ pub fn place(anchor: f32, dx: f32, y: f32, size: (f32, f32), natural: f32, room:
 
 /// `at` moved left of the model point when the box would reach under the view controls, the view cube or the inspect
 /// card, kept off the left panel and the rail's foot too, and the width it wraps at when no spot fits it on one row.
-pub fn fit(at: Point<Pixels>, beside: Option<(f32, f32, f32)>, margin: f32) -> (Point<Pixels>, Option<f32>) {
+/// Made larger it also keeps off the help at the bottom of a window `window_h` high.
+pub fn fit(
+    at: Point<Pixels>,
+    beside: Option<(f32, f32, f32)>,
+    window_h: f32,
+    margin: f32,
+) -> (Point<Pixels>, Option<f32>) {
     let (Some((anchor, dx, view)), Some(rail)) = (beside, RAIL_LEFT.get()) else { return (at, None) };
     let room = Room {
         left: view.max(PANEL_RIGHT.get()) + margin,
@@ -279,10 +287,14 @@ pub fn fit(at: Point<Pixels>, beside: Option<(f32, f32, f32)>, margin: f32) -> (
         foot: FOOT.get(),
     };
     let size = SIZE.get();
-    let mut s = place(anchor, dx, at.y.as_f32(), size, NATURAL.get(), room, margin);
+    let (larger, bottom) = (zoom(Area::Values) > 1., window_h - margin);
+    let y = if larger { at.y.as_f32().min(bottom - size.1) } else { at.y.as_f32() };
+    let mut s = place(anchor, dx, y, size, NATURAL.get(), room, margin);
     let now = crate::ui::compact::now();
     if now.on {
         s.y = over(s, size, now.h - now.safe.bottom - margin, &boxes(Side::Below), margin);
+    } else if larger {
+        s.y = over(s, size, bottom, &boxes(Side::Middle), margin);
     }
     (Point { x: px(s.x), y: px(s.y) }, s.cap)
 }
