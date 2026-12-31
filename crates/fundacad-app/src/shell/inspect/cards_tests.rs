@@ -7,7 +7,7 @@ use crate::shell::test_app;
 use crate::viewport::inspecting::Card;
 
 const LANGS: [&str; 6] = ["en", "de", "es", "fr", "ja", "zh-CN"];
-/// Window widths that give a card of 300, 240 and 180 px.
+/// Window widths that give a card of 300, 240 and 180 px, the last beside the render panel and Items.
 const WINDOWS: [(f32, f32); 3] = [(1440., 300.), (1080., 240.), (1000., 180.)];
 
 fn redraw(cx: &mut VisualTestContext) {
@@ -16,6 +16,11 @@ fn redraw(cx: &mut VisualTestContext) {
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
     }
+}
+
+fn run(command: &'static str, cx: &mut VisualTestContext) {
+    redraw(cx);
+    cx.update(|window, cx| crate::commands::run(command, window, cx));
 }
 
 fn holds(a: &Bounds<Pixels>, b: &Bounds<Pixels>) -> bool {
@@ -77,7 +82,12 @@ fn every_button_of_an_inspect_card_stays_inside_it_in_any_language() {
             })
         });
         for (window, wide) in WINDOWS {
+            let tight = wide == 180.;
             cx.simulate_resize(size(px(window), px(1400.)));
+            run(if tight { "workspace-render" } else { "workspace-model" }, cx);
+            if tight {
+                run("toggle-items", cx);
+            }
             for lang in LANGS {
                 crate::i18n::speak(lang);
                 redraw(cx);

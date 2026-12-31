@@ -17,7 +17,6 @@ pub(super) mod widgets;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::render_dock::{slider, slider_frac, slider_value};
