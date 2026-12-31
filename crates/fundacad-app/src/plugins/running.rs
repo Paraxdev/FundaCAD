@@ -82,9 +82,9 @@ pub struct Body {
 }
 
 fn info(v: &crate::viewport::Viewport, cx: &App) -> Info {
-    let shown = v.shown_bodies();
+    use crate::viewport::visible;
     let body =
-        |b: &Arc<crate::viewport::scene::Body>| Body { id: b.id.clone(), hidden: !shown.iter().any(|s| s.id == b.id) };
+        |b: &Arc<crate::viewport::scene::Body>| Body { id: b.id.clone(), hidden: visible::hidden(v.doc(), &b.id) };
     Info {
         name: calls::export::document_name(v.doc(), cx),
         open: v.opened(),

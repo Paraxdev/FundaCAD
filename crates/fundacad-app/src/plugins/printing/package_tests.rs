@@ -104,6 +104,9 @@ fn sending_starts_the_slicer_on_the_colored_project_and_again_on_the_same_file(a
         vp.update(cx, |v, cx| v.edit(hide, cx)).unwrap();
         crate::commands::run("update-in-slicer", window, cx);
     });
+    wait("the count of hidden bodies", cx, |cx| {
+        running::open_panel(cx).is_some_and(|(_, tree)| format!("{tree:?}").contains("hiddenCount"))
+    });
     wait("the second start", cx, |_| slicer.with_extension("args").is_file());
     assert_eq!(started_with(&slicer), args, "the same project again");
     let sent = project(&file);

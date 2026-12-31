@@ -248,7 +248,7 @@ mod undo;
 mod view_override;
 mod view_step;
 mod views;
-mod visible;
+pub(crate) mod visible;
 pub mod wear;
 mod wear_map;
 mod wire;
