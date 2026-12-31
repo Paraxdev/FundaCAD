@@ -26,11 +26,11 @@ const PLACES: [&str; 3] = ["freeform.x", "freeform.y", "freeform.z"];
 const DISTANCE: &str = "freeform.distance";
 const PICK: f32 = 120.0;
 const AXES: [&str; 3] = ["X", "Y", "Z"];
-const OPERATIONS: [(&str, &str); 4] = [
-    ("new", "field.option.newBody"),
-    ("join", "field.option.join"),
-    ("cut", "field.option.cut"),
-    ("intersect", "field.option.intersect"),
+const OPERATIONS: [(&str, &str, &str); 4] = [
+    ("new", "field.option.newBody", "field.optionTip.newBody"),
+    ("join", "field.option.join", "field.optionTip.join"),
+    ("cut", "field.option.cut", "field.optionTip.cut"),
+    ("intersect", "field.option.intersect", "field.optionTip.intersect"),
 ];
 
 fn row(id: &str, key: &str, label: String, kind: Kind, rule: Rule, value: f64) -> Row {
@@ -226,6 +226,12 @@ fn wide(id: &'static str, value: &'static str, options: &[(&'static str, String)
     all.full_width()
 }
 
+/// Two ways with what each of them means.
+fn either(id: &'static str, value: &'static str, options: [(&'static str, &str, &str); 2]) -> Segmented {
+    let all = Segmented::new(id, value);
+    options.iter().fold(all, |s, (v, label, tip)| s.option(*v, i18n::t(label)).tip_last(i18n::t(tip))).full_width()
+}
+
 impl Shell {
     pub(super) fn freeform_panel(
         &self,
@@ -294,12 +300,15 @@ impl Shell {
             this.viewport.update(cx, |v, cx| v.freeform_filter(filter, cx));
         });
         let kinds = wide("freeform-pick", v.filter.id(), &kinds).on_change(move |id, w, cx| set_filter(id, w, cx));
-        let sides = [("surface", i18n::t("freeform.on.surface")), ("cage", i18n::t("freeform.on.cage"))];
+        let sides = [
+            ("surface", "freeform.on.surface", "freeform.tip.onSurface"),
+            ("cage", "freeform.on.cage", "freeform.tip.onCage"),
+        ];
         let set_side = cx.listener(|this, id: &SharedString, _, cx| {
             let cage = id.as_ref() == "cage";
             this.viewport.update(cx, |v, cx| v.freeform_on_cage(cage, cx));
         });
-        let sides = wide("freeform-on", if v.on_cage { "cage" } else { "surface" }, &sides)
+        let sides = either("freeform-on", if v.on_cage { "cage" } else { "surface" }, sides)
             .on_change(move |id, w, cx| set_side(id, w, cx));
         let count = text(t, FS_SMALL).text_color(t.text_dim).child(picked(&v));
         let places = drawn(&PLACES, cx);
@@ -353,16 +362,19 @@ impl Shell {
         let mirror = div().id("freeform-mirror").flex().gap(px(S_1)).children(mirror);
         let mirror = mirror.tooltip(tooltip::text(i18n::t("freeform.tip.symmetry")));
         let result = v.closed.then(|| {
-            let kinds = [("solid", i18n::t("freeform.result.solid")), ("surface", i18n::t("freeform.result.surface"))];
+            let kinds = [
+                ("solid", "freeform.result.solid", "freeform.tip.solid"),
+                ("surface", "freeform.result.surface", "freeform.tip.surface"),
+            ];
             let set = cx.listener(|this, id: &SharedString, _, cx| {
                 let surface = id.as_ref() == "surface";
                 this.viewport.update(cx, |v, cx| v.freeform_set_surface(surface, cx));
             });
-            wide("freeform-result", if v.surface { "surface" } else { "solid" }, &kinds)
+            either("freeform-result", if v.surface { "surface" } else { "solid" }, kinds)
                 .on_change(move |id, w, cx| set(id, w, cx))
         });
         let operation = (v.closed && !v.surface).then(|| {
-            let all = OPERATIONS.map(|(op, label)| Choice::new(op, i18n::t(label))).to_vec();
+            let all = OPERATIONS.map(|(op, label, tip)| Choice::new(op, i18n::t(label)).hint(i18n::t(tip))).to_vec();
             let set = cx.listener(|this, op: &SharedString, _, cx| {
                 this.viewport.update(cx, |v, cx| v.freeform_set_operation(op, cx));
             });

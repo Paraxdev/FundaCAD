@@ -110,15 +110,16 @@ fn the_prompts_are_fc1s_lines() {
 #[test]
 fn total_says_what_it_does_on_hover_as_fc1s_toggle_title() {
     assert_eq!(
-        chip_tip(ChipSpec::Total, "offsetFace").as_deref(),
+        chip_tip(ChipSpec::Total, &json!({"type": "offsetFace"})).as_deref(),
         Some("Read and type the whole thickness to the opposite face instead of the change")
     );
     assert_eq!(
-        chip_tip(ChipSpec::Symmetric, "extrude").as_deref(),
+        chip_tip(ChipSpec::Symmetric, &json!({"type": "extrude"})).as_deref(),
         Some("Sweep both ways off the sketch plane, this depth each way (Alt+S)")
     );
-    assert_eq!(chip_tip(ChipSpec::Mode, "press-pull"), None);
-    assert_eq!(chip_tip(ChipSpec::Style, "textOnFace").as_deref(), Some("Style"));
+    assert_eq!(chip_tip(ChipSpec::Style, &json!({"type": "textOnFace"})).as_deref(), Some("Style"));
+    let cut = json!({"type": "press-pull", "mode": "cut"});
+    assert_eq!(chip_tip(ChipSpec::Mode, &cut).as_deref(), Some("Takes the shape out of the bodies it overlaps"));
     assert_eq!(chip_icon(ChipSpec::Symmetric), Some("symmetric"));
     let popup = super::ValuePopup::new("p").chip("A", false, |_, _| {}).chip("B", true, |_, _| {}).tip("why");
     assert_eq!(popup.chips[0].tip, None);
@@ -246,5 +247,18 @@ fn emboss_popup_edits_the_profile_without_letter_or_style_controls() {
     let f = json!({"type": "emboss", "depth": 2, "operation": "cut", "flip": true});
     assert_eq!(chip_press(ChipSpec::Engrave, &f), Some(("operation", json!("join"))));
     assert_eq!(chip_press(ChipSpec::Flip, &f), Some(("flip", json!(false))));
-    assert_eq!(chip_tip(ChipSpec::Flip, "emboss").as_deref(), Some("Mirror the sketch before rotating it"));
+    assert_eq!(chip_tip(ChipSpec::Flip, &f).as_deref(), Some("Mirror the sketch before rotating it"));
+}
+
+#[test]
+fn every_switch_of_a_value_box_explains_itself() {
+    let plain = [ChipSpec::Profile, ChipSpec::Continuity];
+    let types = ["extrude", "press-pull", "thicken", "rib", "thread", "emboss", "textOnFace", "fillet", "move"];
+    for ty in types.into_iter().chain(["duplicate", "split", "offsetFace"]) {
+        let f = json!({ "type": ty });
+        let first = spec(ty).and_then(|(_, chip)| chip);
+        for chip in first.into_iter().chain(super::tools::more_chips(ty).iter().copied()) {
+            assert!(plain.contains(&chip) || chip_tip(chip, &f).is_some(), "{ty} {chip:?}");
+        }
+    }
 }
