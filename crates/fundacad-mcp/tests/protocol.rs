@@ -401,6 +401,32 @@ fn a_sweep_twists_and_grows_along_its_path() {
     assert!(rs[6].text.contains("twist must be at most 36000 degrees"), "{}", rs[6].text);
 }
 
+#[test]
+fn a_loft_holds_its_ends_straight() {
+    let circle = |id: &str, up: f64| {
+        json!({"feature": {"id": id, "type": "sketch",
+            "plane": {"origin": [0, 0, up], "normal": [0, 0, 1], "xdir": [1, 0, 0]},
+            "entities": [{"type": "circle", "id": "c", "x": 0, "y": 0, "radius": 6}]}})
+    };
+    let rs = drive(&[
+        ("feature_add", circle("sk1", 0.0)),
+        ("feature_add", circle("sk2", 20.0)),
+        ("param_set", json!({"name": "k", "expr": 0.7})),
+        (
+            "feature_add",
+            json!({"feature": {"id": "lo1", "type": "loft", "start": "straight", "startStrength": "k",
+            "end": "straight", "operation": "new",
+            "profiles": [{"sketch": "sk1", "region": [0, 0, 0]}, {"sketch": "sk2", "region": [0, 0, 20]}]}}),
+        ),
+        ("build", json!({})),
+        ("feature_update", json!({"id": "lo1", "patch": {"end": "tangent"}})),
+        ("build", json!({})),
+    ]);
+    // A cylinder, 6 round and 20 high: 720 pi.
+    assert!(rs[4].text.contains("vol 2261.95 mm3"), "{}", rs[4].text);
+    assert!(rs[6].text.contains("the end profile does not lie on a flat face"), "{}", rs[6].text);
+}
+
 /// The build writes the tracked face's extent in, and the hole then rides the
 /// top of the box up when its height parameter grows.
 #[test]

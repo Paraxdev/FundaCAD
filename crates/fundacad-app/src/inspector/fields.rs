@@ -78,6 +78,7 @@ fn table(ty: &str) -> Option<Fields> {
         "offsetFace" => &[("distance", "field.distance", L)],
         "thicken" => &[("thickness", "field.thickness", L)],
         "rib" => &[("thickness", "field.thickness", L), ("depth", "field.ribDepth", L)],
+        "loft" => &[("startStrength", "field.startStrength", C), ("endStrength", "field.endStrength", C)],
         "sweep" => &[("twist", "field.twist", A), ("endScale", "field.endScale", C)],
         "pipe" => &[
             ("diameter", "field.outerDiameter", L),
@@ -272,7 +273,7 @@ pub fn absent_value(ty: &str, field: &str) -> Option<f64> {
     if let Some(k) = crate::plugins::features::kind(ty) {
         return k.absent(field);
     }
-    if matches!((ty, field), ("emboss", "scale") | ("sweep", "endScale")) {
+    if matches!((ty, field), ("emboss", "scale") | ("sweep", "endScale") | ("loft", "startStrength" | "endStrength")) {
         return Some(1.);
     }
     let pose = ty == "datumPlane" && matches!(field, "offset" | "tiltX" | "tiltY" | "spin" | "shiftX" | "shiftY");
@@ -353,6 +354,9 @@ pub fn value_rule(ty: &str, field: &str) -> Rule {
     }
     if (ty, field) == ("fillet", "profile") {
         return Rule { at_least: Some(0.), at_most: Some(1.), ..Rule::default() };
+    }
+    if matches!((ty, field), ("loft", "startStrength" | "endStrength")) {
+        return Rule { positive: true, at_most: Some(10.), ..Rule::default() };
     }
     let min = int_min(field);
     Rule { positive, integer: min.is_some(), at_least: min.filter(|m| m.is_finite()), at_most: None }

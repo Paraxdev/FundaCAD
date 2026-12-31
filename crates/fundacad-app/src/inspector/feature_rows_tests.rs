@@ -269,6 +269,21 @@ fn a_pipe_shows_its_wall_only_while_hollow() {
 }
 
 #[test]
+fn a_loft_end_shows_its_strength_only_while_it_is_held() {
+    let mut d = doc(json!([{ "id": "l", "type": "loft", "profiles": [], "operation": "new" }]));
+    let r = rows(&d, "l", &[]);
+    assert!(number(&r, "startStrength").is_none() && number(&r, "endStrength").is_none());
+    set_option(&mut d, "l", "end", &json!("tangent")).unwrap();
+    let r = rows(&d, "l", &[]);
+    assert!(number(&r, "startStrength").is_none());
+    let strength = number(&r, "endStrength").unwrap();
+    assert_eq!(strength.value, Some(1.));
+    for (v, fits) in [(0., false), (0.2, true), (10., true), (10.5, false)] {
+        assert_eq!(value_problem("s", strength.rule, v).is_none(), fits, "{v}");
+    }
+}
+
+#[test]
 fn a_sweep_writes_its_twist_and_end_scale_only_away_from_plain() {
     let mut d = doc(json!([{ "id": "w", "type": "sweep", "profile": "a", "path": "b", "operation": "new" }]));
     let field = |key: &str| Target::Field { feature: "w".into(), key: key.into() };

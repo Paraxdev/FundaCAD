@@ -258,6 +258,10 @@
    "fields": {
     "sketches": "list of sketch ids, in order",
     "profiles": "alternative: [{\"sketch\": id, \"region\": [x,y,z]}, ...] to pick one area per sketch (a ring keeps its hole -> a tube)",
+    "start": "optional, how the loft leaves the first profile: \"free\" (default), \"straight\" square out of the profile's plane, or \"tangent\" to the flat body face the profile lies on, curving in over the profile",
+    "startStrength": "optional Num, how far `start` reaches as a share of the way to the next profile, greater than 0 and at most 10. Absent means 1",
+    "end": "optional, the same at the last profile",
+    "endStrength": "optional Num, the same at the last profile",
     "operation": "How the new material joins what is already there (default \"new\"): \"new\" makes a separate body, \"join\" fuses into the target, \"cut\" subtracts from it, \"intersect\" keeps only the overlap.\nWithout `targets`, a join/cut/intersect acts on EVERY visible body the new shape overlaps, not just the nearest one. That is what someone dragging a face across two parts means; it is not what building a second part beside a first one means. Set `targets` whenever more than one body exists. \"Overlaps\" is judged by bounding boxes, and an intersect REPLACES each body it hits with the overlap, so it is not a clash check.\nOn extrude and sweep `operation` is REQUIRED; everywhere else it defaults to \"new\".",
     "targets": "Optional list of body ids [\"body1\", ...] that a join/cut/intersect is allowed to touch. Bodies not named are left alone even where the new shape passes straight through them. Ignored when `operation` is \"new\". A join that names targets and reaches none of them is an error rather than a quietly-created extra body.\nBody ids are handed out AT BUILD TIME, so read them back from `build` or `inspect` rather than assuming them. Once built, a body keeps its id when other features are added, removed or switched off, and a join keeps the id of the body it merges into."
    },
@@ -269,7 +273,8 @@
      "sk2"
     ],
     "operation": "new"
-   }
+   },
+   "notes": "With both ends free, two profiles are joined by straight lines and more by a smooth skin. A `start` or `end` other than free makes the skin smooth. A strength that folds the skin over itself is refused."
   },
   "rib": {
    "summary": "A wall from an open sketch line to the part it stiffens: a rib or gusset in the sketch plane, or a web along its normal.",

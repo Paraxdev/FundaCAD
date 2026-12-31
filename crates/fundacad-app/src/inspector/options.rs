@@ -87,6 +87,8 @@ const THIN_SIDES: &[Opt] = &[
 ];
 const RIB_SIDES: &[Opt] =
     &[("center", "field.option.centered"), ("inside", "field.option.inside"), ("outside", "field.option.outside")];
+const LOFT_ENDS: &[Opt] =
+    &[("free", "field.option.free"), ("straight", "field.option.straight"), ("tangent", "tool.tangent")];
 const HOLE_SIZE_OPTIONS: &[Opt] = &{
     let mut out = [("", ""); HOLE_SIZES.len()];
     let mut i = 0;
@@ -180,7 +182,15 @@ pub fn choice_fields(ty: &str) -> &'static [ChoiceField] {
                 ]
             }
         }
-        "loft" => const { &[choice("operation", "field.operation", BOOLEAN_OPS, "new")] },
+        "loft" => {
+            const {
+                &[
+                    choice("operation", "field.operation", BOOLEAN_OPS, "new"),
+                    choice("start", "field.start", LOFT_ENDS, "free"),
+                    choice("end", "field.end", LOFT_ENDS, "free"),
+                ]
+            }
+        }
         // The builder has no sweep intersect.
         "sweep" => {
             const {
@@ -417,6 +427,8 @@ pub fn field_applies(ty: &str, field: &str, v: &Map<String, Value>) -> bool {
         ("hole", _) => hole::field_applies(field, v),
         ("patternPath", "spacing") => crate::tools::along::stepped(v),
         ("extrude", _) => extrude_field_applies(field, v),
+        ("loft", "startStrength") => or(v, "start", "free") != "free",
+        ("loft", "endStrength") => or(v, "end", "free") != "free",
         ("pipe", "thickness") => present(v, "thickness"),
         ("press-pull", "upToOffset") => present(v, "upTo") || present(v, "upToPlane") || present(v, "upToPoint"),
         ("mechanism", "offset" | "angle") => drive_field(v) == Some(field),

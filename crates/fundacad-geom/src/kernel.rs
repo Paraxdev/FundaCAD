@@ -988,6 +988,36 @@ pub fn loft(sections: &[Shape]) -> KResult<Shape> {
     )
 }
 
+/// What a loft does at one of its ends, with its reach as a share of the way to the next section.
+#[derive(Clone, Copy, PartialEq)]
+pub enum LoftHold {
+    Free,
+    Straight(f64),
+    Tangent(f64),
+}
+
+/// A smooth loft held at its ends, `None` when the skin would fold over itself.
+pub fn loft_held(sections: &[Shape], ends: [LoftHold; 2]) -> KResult<Option<Shape>> {
+    let c = compound(sections);
+    let [a, b] = ends.map(|e| match e {
+        LoftHold::Free => [0.0, 0.0],
+        LoftHold::Straight(s) => [1.0, s],
+        LoftHold::Tangent(s) => [2.0, s],
+    });
+    let how = [a[0], a[1], b[0], b[1]];
+    let mut folds = false;
+    let made = run(
+        "BSplCLib::Interpolate (loft)",
+        || format!("sections=[{}], ends={how:?}", sections.iter().map(describe).collect::<Vec<_>>().join("; ")),
+        || fo::fo_loft_ends(c.raw(), &how, &mut folds),
+    );
+    if folds {
+        Ok(None)
+    } else {
+        made.map(Some)
+    }
+}
+
 /// build123d `sweep` with `Transition.RIGHT` and no Frenet frame.
 pub fn sweep(profile: &Shape, path: &Shape) -> KResult<Shape> {
     run(

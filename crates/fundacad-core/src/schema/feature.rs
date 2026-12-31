@@ -92,6 +92,10 @@ open_enum! {
     pub enum PathOrientation { Follow = "follow", Keep = "keep" }
 }
 open_enum! {
+    /// How a loft leaves a profile at its end: `straight` out of the profile, `tangent` to the face it lies on.
+    pub enum LoftEnd { Free = "free", Straight = "straight", Tangent = "tangent" }
+}
+open_enum! {
     pub enum SplitKeep { Top = "top", Bottom = "bottom", Both = "both" }
 }
 
@@ -328,6 +332,13 @@ feature_struct!(Loft {
     #[serde(default, skip_serializing_if = "Option::is_none")] profiles: Option<Vec<LoftProfile>>,
     /// The legacy whole-sketch form of `profiles`.
     #[serde(default, skip_serializing_if = "Option::is_none")] sketches: Option<Vec<String>>,
+    /// At the first profile, absent means free.
+    #[serde(default, skip_serializing_if = "Option::is_none")] start: Option<LoftEnd>,
+    /// How far `start` reaches as a share of the way to the next profile. Absent means 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")] start_strength: Option<Num>,
+    /// At the last profile, absent means free.
+    #[serde(default, skip_serializing_if = "Option::is_none")] end: Option<LoftEnd>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] end_strength: Option<Num>,
     #[serde(default, skip_serializing_if = "Option::is_none")] operation: Option<Operation>,
     #[serde(default, skip_serializing_if = "Option::is_none")] targets: Option<Vec<String>>,
 });

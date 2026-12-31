@@ -89,7 +89,7 @@ impl Place {
 }
 
 /// Points close together on every curve of the profile.
-fn outline(profile: &Shape) -> Vec<DVec3> {
+pub(super) fn outline(profile: &Shape) -> Vec<DVec3> {
     const N: usize = 17;
     let ts: Vec<f64> = (0..N).map(|i| i as f64 / (N - 1) as f64).collect();
     let mut out = Vec::new();

@@ -8,6 +8,7 @@ mod helical_cut_whole;
 mod hole_follows_face;
 mod hole_plate_chamfer;
 mod loft_cut_volume;
+mod loft_ends;
 mod pipe;
 mod rib_web;
 mod sweep_region;

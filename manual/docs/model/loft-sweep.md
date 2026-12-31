@@ -12,6 +12,14 @@ Loft blends between profiles, Sweep pushes a profile along a path, and Pipe runs
 
 Clicking a profile again drops it. A ring keeps its hole, so two rings loft into a tube.
 
+The Start and End rows of the step say how the loft leaves its first and its last profile:
+
+1. **Free** follows the blend. Without another choice both ends are free.
+2. **Straight** leaves square to the plane of the profile.
+3. **Tangent** runs smoothly out of the flat face the profile lies on, so the face and the loft meet without an edge you can feel. The profile has to lie on that face with its whole outline.
+
+A held end has a strength. It says how far the end reaches towards the next profile, 1 is a good start, up to 10. Where the skin would fold over itself the step asks for a smaller strength.
+
 ## Sweep
 
 1. Draw a closed profile in one sketch and an open curve, the path, in another.
