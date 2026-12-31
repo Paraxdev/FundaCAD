@@ -353,7 +353,9 @@ fn ply_and_off_answer_as_the_stl_oracle_does() {
             let path = write(&format!("{name}.{fmt}"), &bytes);
             let mut reply = import::import_geometry(&path.to_string_lossy(), fmt, &store).unwrap();
             let geom = reply.remove("geom").unwrap();
-            let shape = opencascade::xcaf::from_bin(&store.get_bytes(geom.as_str().unwrap()).unwrap()).unwrap();
+            let shape =
+                fundacad_geom::features::import::blob_to_shape(&store.get_bytes(geom.as_str().unwrap()).unwrap())
+                    .unwrap();
             let w = &want["reply"];
             assert_eq!((&reply["solid"], &reply["faces"]), (&w["solid"], &w["faces"]), "{name}.{fmt}");
             let wv = want["volume"].as_f64().unwrap();

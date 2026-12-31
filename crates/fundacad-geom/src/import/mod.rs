@@ -13,6 +13,7 @@ pub mod mesh;
 pub mod obj;
 pub mod off;
 pub mod packed;
+pub mod packed_mesh;
 mod planar_solid;
 pub mod ply;
 pub mod rhino;
@@ -565,7 +566,10 @@ fn import_svg(p: &Path) -> Result<Map<String, Value>, String> {
 
 fn store_imported(imported: Imported, p: &Path, store: &BlobStore) -> Result<Map<String, Value>, String> {
     stage::report(stage::STORE, -1, -1);
-    let bytes = crate::bench::phase("to_bin", || xcaf::to_bin_v3(&imported.shape)).map_err(|e| {
+    let scan = imported.fields.contains_key("scan");
+    let packed = scan.then(|| crate::bench::phase("pack", || packed_mesh::pack(&imported.shape))).flatten();
+    let stored = || crate::bench::phase("to_bin", || xcaf::to_bin_v3(&imported.shape));
+    let bytes = packed.map_or_else(stored, Ok).map_err(|e| {
         format!(
             "could not store the imported geometry ({e}). Check free disk space and permissions on the FundaCAD data directory."
         )

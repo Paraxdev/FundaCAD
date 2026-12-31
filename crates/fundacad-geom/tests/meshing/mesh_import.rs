@@ -5,7 +5,6 @@ use fundacad_geom::export::{glb, stl, threemf};
 use fundacad_geom::import::{self, blobstore::BlobStore};
 use fundacad_geom::kernel::{self, Kind};
 use fundacad_isolated_test::isolated_test as test;
-use opencascade::xcaf;
 use serde_json::Value;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -86,8 +85,10 @@ fn mesh_import_matches_python() {
                     continue;
                 }
             };
-            let shape =
-                xcaf::from_bin(&store.get_bytes(reply.remove("geom").unwrap().as_str().unwrap()).unwrap()).unwrap();
+            let shape = fundacad_geom::features::import::blob_to_shape(
+                &store.get_bytes(reply.remove("geom").unwrap().as_str().unwrap()).unwrap(),
+            )
+            .unwrap();
             let w = &want["reply"];
             if reply["solid"] != w["solid"] || reply.get("color") != w.get("color") {
                 failures.push(format!("{key}: {reply:?} want {w}"));

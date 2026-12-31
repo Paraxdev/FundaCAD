@@ -63,6 +63,29 @@ fn a_written_document_reads_back_with_its_values() {
 }
 
 #[test]
+fn only_a_file_with_a_packed_mesh_needs_the_newer_version() {
+    use fundacad_core::schema::{DOCUMENT_VERSION, PACKED_MESH_MAGIC, PACKED_MESH_VERSION};
+    let dir = std::env::temp_dir().join(format!("fundacad-app-test-{}-packed", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let stamped = |data: &[u8], ext: &str| {
+        let digest = fundacad_format::container::hash_bytes(data);
+        std::fs::write(dir.join(format!("{digest}.bbrep")), data).unwrap();
+        let mut doc = new_document();
+        doc.insert("features".into(), json!([{"id": "f3", "type": "import", "geom": digest}]));
+        let path = dir.join(format!("part.{ext}"));
+        write(&path, &doc, Some(&dir)).unwrap();
+        let text = fundacad_format::read_document(&path, &dir).unwrap();
+        serde_json::from_str::<serde_json::Value>(&text).unwrap()["version"].clone()
+    };
+    for ext in ["funda", "fundab"] {
+        assert_eq!(stamped(b"\nOpen CASCADE Topology V3 (c)\n", ext), json!(DOCUMENT_VERSION));
+        assert_eq!(stamped(&[PACKED_MESH_MAGIC, b"rest"].concat(), ext), json!(PACKED_MESH_VERSION));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_fundacad_is_written_and_read_as_a_readable_funda() {
     let dir = std::env::temp_dir().join(format!("fundacad-app-test-{}-long-ext", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

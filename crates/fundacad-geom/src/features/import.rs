@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use crate::builder::{Ctx, FResult, Fail, ImportedMeta};
 use crate::import::blobstore::{self, BlobStore};
+use crate::import::packed_mesh;
 use crate::kernel::{self, Kind};
 
 /// The header `xcaf::to_bin_v3` writes, the only binary format the engine stores.
@@ -29,6 +30,9 @@ fn has_magic(data: &[u8], magic: &[u8]) -> bool {
 /// `_blob_to_shape`: the header is checked because a crafted container
 /// chooses both the bytes and the hash they are stored under.
 pub fn blob_to_shape(data: &[u8]) -> FResult<Shape> {
+    if packed_mesh::is_packed(data) {
+        return packed_mesh::unpack(data).map_err(|e| Fail::msg(format!("the stored mesh could not be read, {e}")));
+    }
     if !data.starts_with(BIN_V3_HEADER) {
         return Err(Fail::msg("stored geometry is not a valid binary BREP (bad header)"));
     }
