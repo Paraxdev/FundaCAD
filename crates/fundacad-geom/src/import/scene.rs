@@ -298,6 +298,16 @@ impl Mesh {
             && self.worn.len() == self.idx.len() / 3
     }
 
+    /// Whether any triangle is left once equal corners fall together.
+    fn stands(&self) -> bool {
+        let at =
+            |i: u32| self.pos.get(i as usize * 3..i as usize * 3 + 3).map(|p| [bits(p[0]), bits(p[1]), bits(p[2])]);
+        self.idx.chunks_exact(3).any(|t| {
+            let [a, b, c] = [at(t[0]), at(t[1]), at(t[2])];
+            a != b && b != c && a != c
+        })
+    }
+
     fn point(&self, i: u32) -> [f64; 3] {
         let i = i as usize * 3;
         [self.pos[i], self.pos[i + 1], self.pos[i + 2]]
@@ -519,8 +529,14 @@ fn settle(mesh: &mut Mesh, materials: &[Material]) -> Result<(), String> {
 pub fn imported_objects(
     mut objects: Vec<(String, Mesh)>,
     mut materials: Vec<Material>,
-    notes: Vec<String>,
+    mut notes: Vec<String>,
 ) -> Result<Imported, String> {
+    let (kept, flat): (Vec<_>, Vec<_>) = objects.into_iter().partition(|(_, m)| m.stands());
+    objects = kept;
+    if !flat.is_empty() {
+        let names: Vec<String> = flat.into_iter().map(|(n, _)| n).collect();
+        notes.push(format!("These objects have no size and were left out: {}", few(&names)));
+    }
     if objects.len() < 2 {
         let mesh = objects.pop().map(|o| o.1).unwrap_or_default();
         return imported(Scene { mesh, materials, notes }, super::mesh::editable);
