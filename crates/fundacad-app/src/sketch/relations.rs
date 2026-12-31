@@ -96,9 +96,10 @@ fn number(v: f64) -> String {
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-/// `fmtDim`: degrees for an angle, millimetres else, a reference dimension in brackets.
+/// `fmtDim`: degrees for an angle, the chosen unit else, a reference dimension in brackets.
 fn value(v: f64, angle: bool, driven: bool) -> String {
-    let s = if angle { format!("{}°", number(v)) } else { format!("{} mm", number(v)) };
+    let unit = crate::prefs::units::current();
+    let s = if angle { format!("{}°", number(v)) } else { format!("{} {}", number(unit.length(v)), unit.id()) };
     if driven {
         format!("({s})")
     } else {

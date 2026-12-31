@@ -53,16 +53,17 @@ impl DragChip {
     /// The chip's words, naming features as they are in `now`.
     pub fn text(&self, now: &Doc) -> String {
         let shown = if self.flipped { self.alt.as_ref() } else { None };
+        let u = crate::prefs::units::current();
+        let added = |feature: &str, mm: f64| {
+            tr!("viewport.chip.added", feature = name_of(now, feature), size = u.length(mm), unit = u.id())
+        };
         match shown {
-            Some(alt) => {
-                tr!("viewport.chip.added", feature = name_of(now, &alt.feature), mm = alt.value(self.travel()))
-            }
-            None if self.first.adds() => {
-                tr!("viewport.chip.added", feature = name_of(now, &self.first.feature), mm = self.value)
-            }
+            Some(alt) => added(&alt.feature, alt.value(self.travel())),
+            None if self.first.adds() => added(&self.first.feature, self.value),
             None => {
                 let (from, to) = self.span(now);
-                tr!("viewport.chip.edited", what = self.what(now), from = from, to = to)
+                let (from, to) = (u.length(from), u.length(to));
+                tr!("viewport.chip.edited", what = self.what(now), from = from, to = to, unit = u.id())
             }
         }
     }

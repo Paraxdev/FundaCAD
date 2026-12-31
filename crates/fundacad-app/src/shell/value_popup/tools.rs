@@ -379,6 +379,10 @@ fn number(f: &Value, field: &str, absent: f64) -> String {
     crate::shell::history::format_value(f.get(field).and_then(Value::as_f64).unwrap_or(absent))
 }
 
+fn spacing(f: &Value) -> String {
+    crate::prefs::units::current().spell_length(f.get("spacing").and_then(Value::as_f64).unwrap_or(0.0))
+}
+
 fn axis_name(f: &Value) -> String {
     match f.get("axis") {
         Some(Value::String(a)) => a.clone(),
@@ -494,8 +498,7 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
         }
         "patternLinear" => {
             let n = f.get("count").and_then(Value::as_f64).unwrap_or(1.0).round() as i64;
-            let value = format!("{} mm", number(f, "spacing", 0.0));
-            let body = tr!("tool.pattern.linear", n = n, value = value, axis = axis_name(f));
+            let body = tr!("tool.pattern.linear", n = n, value = spacing(f), axis = axis_name(f));
             tr!("tool.pattern.promptLinear", lead = "no", sources = "", body = body, keys = "single")
         }
         "patternCircular" => {
@@ -524,7 +527,7 @@ fn value_line(f: &Value, pinned: bool, carry: bool) -> Option<String> {
         "patternPath" => {
             let n = f.get("count").and_then(Value::as_f64).unwrap_or(1.0).round() as i64;
             let spread = if f.as_object().is_some_and(crate::tools::along::stepped) { "distance" } else { "even" };
-            tr!("tool.pattern.promptPath", n = n, spread = spread, value = format!("{} mm", number(f, "spacing", 0.0)))
+            tr!("tool.pattern.promptPath", n = n, spread = spread, value = spacing(f))
         }
         "fillet" | "chamfer" if crate::ui::touch_prompt() => i18n::t("tool.fillet.tapValue"),
         kind @ ("fillet" | "chamfer") => {

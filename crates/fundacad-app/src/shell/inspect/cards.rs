@@ -217,12 +217,18 @@ impl Shell {
             )
             .when_some(gap, |d, g| {
                 let viewport = self.viewport.clone();
-                d.child(stepper(t, "gap", i18n::t("inspect.gap"), format!("{} mm", spell(g)), move |dir, cx| {
-                    prefs(cx, |p| {
-                        p.clearance = p.clearance.map(|g| ((g + 0.05 * dir) * 100.0).round().max(5.0) / 100.0)
-                    });
-                    check_interference(&viewport, cx);
-                }))
+                d.child(stepper(
+                    t,
+                    "gap",
+                    i18n::t("inspect.gap"),
+                    crate::prefs::units::current().spell_length(g),
+                    move |dir, cx| {
+                        prefs(cx, |p| {
+                            p.clearance = p.clearance.map(|g| ((g + 0.05 * dir) * 100.0).round().max(5.0) / 100.0)
+                        });
+                        check_interference(&viewport, cx);
+                    },
+                ))
             });
         let report = match state {
             Err(line) => return card.child(text(t, FS_SMALL).text_color(t.text_mute).child(line)),
