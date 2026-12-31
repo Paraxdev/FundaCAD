@@ -114,9 +114,7 @@ fn only_glass_that_is_or_may_be_rough_needs_the_rich_kernel() {
     assert!(!parse(r#"{"roughness":0.4,"transmission":1,"metalness":1}"#).rich());
     assert!(parse(r#"{"roughness":0.04,"transmission":0.2}"#).rich());
     assert!(parse(r#"{"roughness":0,"transmission":1,"clearcoat":0.1,"clearcoatRoughness":0.5}"#).rich());
-    let mut driven = parse(r#"{"roughness":0,"transmission":1}"#);
-    driven.graph[1] = 1.0;
-    assert!(driven.rich());
+    assert!(!parse(r#"{"roughness":0,"transmission":1}"#).rich());
 }
 
 #[test]

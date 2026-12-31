@@ -76,6 +76,8 @@ pub struct View<'a> {
     pub background: [u8; 3],
     /// The shadow catcher floor under the model.
     pub floor: bool,
+    /// The Printed look's layer height, 0 while it is off.
+    pub printed: f32,
     pub sectioned: bool,
     pub xray: bool,
     pub wireframe: bool,
@@ -116,6 +118,7 @@ struct Sent {
     nears: Option<super::near::Shown>,
     apart: Arc<Vec<glam::Vec3>>,
     flags: Option<Vec<crate::viewport::lights::Flags>>,
+    printed: bool,
     camera: Option<fundacad_tracer::Camera>,
     look: Option<fundacad_tracer::Look>,
     room: Option<feed::Lighting>,
@@ -358,6 +361,7 @@ impl Host {
         let w = worker();
         let mut out = Vec::new();
         let mut changed = false;
+        let printed = v.printed > 0.0;
         if self.sent.revision != Some(v.scene.revision)
             || self.sent.materials.as_ref() != Some(&v.materials)
             || self.sent.faces.as_ref() != Some(&v.faces)
@@ -365,7 +369,9 @@ impl Host {
             || self.sent.nears.as_ref() != Some(&v.nears)
             || self.sent.apart != v.apart
             || self.sent.flags.as_ref() != Some(&v.flags)
+            || self.sent.printed != printed
         {
+            self.sent.printed = printed;
             self.sent.revision = Some(v.scene.revision);
             self.sent.materials = Some(v.materials.clone());
             self.sent.faces = Some(v.faces.clone());
@@ -376,8 +382,12 @@ impl Host {
             let finish = |i: usize| v.materials.get(i).cloned().flatten();
             let flags = |i: usize| v.flags.get(i).copied().unwrap_or_default();
             let faces = v.faces.iter().flatten().map(|(_, f)| f);
-            let dressed: Vec<_> =
+            let mut dressed: Vec<_> =
                 v.materials.iter().flatten().chain(faces).map(|f| feed::page_material(Some(f))).collect();
+            if printed {
+                dressed.push(feed::page_material(None));
+                feed::print(&mut dressed, true);
+            }
             self.kernel = fundacad_tracer::kernel_of(dressed.iter());
             out.push(Cmd::Bodies(
                 v.scene
@@ -392,6 +402,7 @@ impl Host {
                         flags: flags(i),
                         faces: v.faces.get(i).cloned().unwrap_or_default(),
                         at: v.apart.get(i).copied().unwrap_or_default(),
+                        printed,
                     })
                     .collect(),
             ));
@@ -408,17 +419,17 @@ impl Host {
             changed = true;
         }
         let background = feed::background_of(v.background);
-        let floor = v
-            .reliefs
-            .aabb(v.scene, &v.apart)
-            .filter(|_| v.floor)
-            .and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi));
-        let look = feed::traced_look(
-            feed::look_of(v.brightness, v.key, background, floor, v.lamps, feed::Env::of(&v.prefs)),
+        let around = v.reliefs.aabb(v.scene, &v.apart);
+        let floor = around.filter(|_| v.floor).and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi));
+        let mut look = feed::traced_look(
+            feed::look_of(v.brightness, v.key, background, floor, v.lamps.clone(), feed::Env::of(&v.prefs)),
             &v.limits,
         );
-        if self.sent.look != Some(look) {
-            self.sent.look = Some(look);
+        if printed {
+            look.print = [v.printed, around.map_or(0.0, |(lo, _)| lo.z), super::look::PRINT_LINE_WIDTH];
+        }
+        if self.sent.look.as_ref() != Some(&look) {
+            self.sent.look = Some(look.clone());
             out.push(Cmd::Look(look));
             changed = true;
         }

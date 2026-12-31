@@ -5,7 +5,9 @@ use crate::viewport::camera::Camera as ViewCamera;
 use crate::viewport::lights::Flags;
 use crate::viewport::material::{sheen_color, Finish};
 use crate::viewport::scene::Body;
-use fundacad_tracer::{Bloom, BodyDesc, Camera, Group, Lens, LightDesc, Lights, Look, Mesh, Ortho, PageMaterial};
+use fundacad_tracer::{
+    Bloom, BodyDesc, Camera, Group, Lens, LightDesc, Lights, Look, Mesh, Ortho, PageMaterial, Printed,
+};
 
 /// FundaCAD 1's render.ts BASE_COLOR and FINISH, the plain body's material.
 pub const BODY_COLOR: u32 = 0x9aa7b4;
@@ -129,6 +131,13 @@ pub fn page_material(finish: Option<&Finish>) -> PageMaterial {
         no_light: glow && !f.casts_light,
         graph: f.graph.used().to_vec(),
         ..Default::default()
+    }
+}
+
+/// The Printed look on a body's materials: a picked one keeps its finish, else the body reads as PLA.
+pub fn print(materials: &mut [PageMaterial], worn: bool) {
+    for (i, m) in materials.iter_mut().enumerate() {
+        m.printed = if i == 0 && !worn { Printed::Plastic } else { Printed::Lines };
     }
 }
 

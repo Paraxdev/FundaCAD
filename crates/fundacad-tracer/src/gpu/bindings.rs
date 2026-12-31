@@ -108,7 +108,7 @@ pub(super) fn trace_layout(device: &wgpu::Device, path: Path) -> wgpu::BindGroup
 
 impl Tracer {
     pub(super) fn bind_group(&mut self) -> wgpu::BindGroup {
-        if let Some(b) = &self.bind {
+        if let Some((_, b)) = self.bind.as_ref().filter(|(made, _)| *made == self.lights_made) {
             return b.clone();
         }
         let s = &self.shading;
@@ -145,7 +145,7 @@ impl Tracer {
             layout: &self.pipes.trace_bgl,
             entries: &e,
         });
-        self.bind = Some(b.clone());
+        self.bind = Some((self.lights_made, b.clone()));
         b
     }
 }
@@ -155,7 +155,7 @@ mod tests {
     use super::*;
     use crate::gpu::pipelines::{trace_source, Draws, Extras};
 
-    const ALL: Extras = Extras { rich: true, draws: Draws::Patterns, wear: true, lobes: true };
+    const ALL: Extras = Extras { rich: true, draws: Draws::Patterns, wear: true, lobes: true, printed: true };
 
     /// What the assembled kernel declares: slot, name and kind per global.
     fn declared(path: Path) -> Vec<(u32, String, Kind)> {

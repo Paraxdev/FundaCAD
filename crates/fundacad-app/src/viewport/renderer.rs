@@ -299,6 +299,11 @@ pub(crate) fn hatch(scale: f32) -> [f32; 4] {
     [9.0 * scale, 2.0 * scale, 0.0, 0.0]
 }
 
+/// The module of the pipelines that light the bodies without a room.
+pub(crate) fn viewport_source() -> String {
+    [include_str!("shader.wgsl"), fundacad_tracer::PRINT_WGSL, include_str!("srgb.wgsl")].join("\n")
+}
+
 /// The studio pipelines' module: the shared declarations, the studio passes and the material graph interpreter.
 pub(crate) fn studio_source() -> String {
     studio_source_with(super::area_lights::shader_on())
@@ -309,6 +314,7 @@ pub(crate) fn studio_source_with(area_lights: bool) -> String {
     let walk = include_str!("glass_walk.wgsl");
     let parts = [
         include_str!("shader.wgsl"),
+        fundacad_tracer::PRINT_WGSL,
         include_str!("studio.wgsl"),
         include_str!("wear_map.wgsl"),
         walk,
@@ -709,7 +715,7 @@ impl Pipelines {
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("viewport"),
-            source: wgpu::ShaderSource::Wgsl(concat!(include_str!("shader.wgsl"), include_str!("srgb.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(viewport_source().into()),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("viewport"),

@@ -88,8 +88,7 @@ fn a_stretch_widens_the_box_the_way_it_moves() {
 #[test]
 fn the_viewport_shader_validates() {
     use gpui_wgpu::wgpu::naga;
-    let module = naga::front::wgsl::parse_str(concat!(include_str!("shader.wgsl"), include_str!("srgb.wgsl")))
-        .expect("shader.wgsl parses");
+    let module = naga::front::wgsl::parse_str(&super::viewport_source()).expect("shader.wgsl parses");
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
         .validate(&module)
         .expect("shader.wgsl validates");
@@ -99,8 +98,7 @@ fn the_viewport_shader_validates() {
 fn the_uniforms_match_the_shader_field_for_field() {
     use gpui_wgpu::wgpu::naga;
     use std::mem::offset_of;
-    let module = naga::front::wgsl::parse_str(concat!(include_str!("shader.wgsl"), include_str!("srgb.wgsl")))
-        .expect("shader.wgsl parses");
+    let module = naga::front::wgsl::parse_str(&super::viewport_source()).expect("shader.wgsl parses");
     let (members, span) = module
         .types
         .iter()
@@ -520,4 +518,52 @@ fn only_the_camera_a_move_drag_and_the_overlays_over_the_history_count_as_motion
         assert_eq!(super::moved_only(&mut last, &mut next, grid_in_scene), want, "{name}");
         assert!(last.overlay == base && next.overlay == kept, "{name}: the swap is undone");
     }
+}
+
+/// A PC without Vulkan draws through OpenGL, which has no way to say some of WGSL.
+#[test]
+fn every_shader_translates_for_opengl() {
+    use gpui_wgpu::wgpu::naga::{back, back::glsl, front, proc::BoundsCheckPolicies, valid};
+    let (srgb, hdr) = (include_str!("srgb.wgsl"), include_str!("hdr.wgsl"));
+    let shaders = [
+        ("viewport", super::viewport_source()),
+        ("studio", super::studio_source_with(true)),
+        ("studio without area lights", super::studio_source_with(false)),
+        ("ao", include_str!("ao.wgsl").into()),
+        ("bloom", [include_str!("bloom.wgsl"), srgb].concat()),
+        ("blur", include_str!("blur.wgsl").into()),
+        ("bounce", [include_str!("bounce.wgsl"), srgb, hdr].concat()),
+        ("probes", [include_str!("probes.wgsl"), hdr].concat()),
+        ("env backdrop", crate::viewport::env_backdrop::source()),
+        ("jitter", include_str!("jitter.wgsl").into()),
+        ("over trace", include_str!("over_trace.wgsl").into()),
+        ("refimage", [include_str!("refimage.wgsl"), srgb].concat()),
+        ("reflect", [include_str!("reflect.wgsl"), srgb, hdr].concat()),
+        ("refract", [include_str!("refract.wgsl"), srgb].concat()),
+        ("shadow", include_str!("shadow.wgsl").into()),
+        ("stress", [include_str!("stress.wgsl"), srgb].concat()),
+        ("taa", [include_str!("taa.wgsl"), hdr].concat()),
+    ];
+    let mut wrong = vec![];
+    for (name, source) in shaders {
+        let module = front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let info = valid::Validator::new(valid::ValidationFlags::all(), valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        for entry in &module.entry_points {
+            let options = glsl::Options { version: glsl::Version::Desktop(430), ..Default::default() };
+            let mut out = String::new();
+            let at =
+                glsl::PipelineOptions { shader_stage: entry.stage, entry_point: entry.name.clone(), multiview: None };
+            let policies = BoundsCheckPolicies::default();
+            let picked = Some((entry.stage, entry.name.as_str()));
+            let (module, info) =
+                back::pipeline_constants::process_overrides(&module, &info, picked, &Default::default()).unwrap();
+            let done = glsl::Writer::new(&mut out, &module, &info, &options, &at, policies).and_then(|mut w| w.write());
+            if let Err(e) = done {
+                wrong.push(format!("{name} {}: {e}", entry.name));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

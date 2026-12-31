@@ -48,9 +48,21 @@ pub struct PageMaterial {
     pub vertex_colors: bool,
     /// Glows to the camera and is left out of the light table.
     pub no_light: bool,
+    #[serde(skip)]
+    pub printed: Printed,
     /// The material graph's program for graph.wgsl, empty for none.
     #[serde(skip)]
     pub graph: Vec<[f32; 4]>,
+}
+
+/// Whether the surface shows the lines of a print, laid as `Look::print` says.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum Printed {
+    #[default]
+    No,
+    Lines,
+    /// The lines and the finish of the plastic in place of the material's.
+    Plastic,
 }
 
 pub const FILM_IOR: f32 = 1.33;
@@ -60,9 +72,11 @@ pub const FLAG_VERTEX_COLORS: u32 = 2;
 /// An emitter left out of the light table, the page's userData.noLight.
 pub const FLAG_NO_LIGHT: u32 = 4;
 pub const FLAG_THIN: u32 = 8;
-/// Glass whose look a node graph varies.
+/// Glass whose clearness or roughness a node graph varies.
 pub const FLAG_DRIVEN_GLASS: u32 = 16;
 pub const FLAG_SHEEN_OF_BASE: u32 = 32;
+pub const FLAG_PRINTED: u32 = 64;
+pub const FLAG_PLASTIC: u32 = 128;
 
 /// How far scattering may lean one way: past it a walk takes too many steps.
 pub const MAX_LEAN: f32 = 0.9;
@@ -100,16 +114,29 @@ pub struct GpuMaterial {
     pub dye: [f32; 4],
 }
 
+/// The inputs a material's graph feeds of those that make glass or roughen it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Fed {
+    pub glass: bool,
+    pub metal: bool,
+    pub rough: bool,
+    pub coat: bool,
+}
+
 impl GpuMaterial {
     pub fn flags(&self) -> u32 {
         self.emission[3].to_bits()
     }
-    /// It needs the kernel that samples the lights at rough glass and knows thin films. A graph may roughen glass the numbers leave smooth.
+    /// It needs the kernel that samples the lights at rough glass and knows thin films.
     pub fn rich(&self) -> bool {
+        self.rich_with(Fed::default())
+    }
+    /// As `rich`, with a graph that feeds `fed` over the numbers.
+    pub(crate) fn rich_with(&self, fed: Fed) -> bool {
         let rough = |r: f32| r * r >= 1e-3;
-        let glass = self.pbr[2] > 0.0 && (self.pbr[0] < 1.0 || self.graph[1] > 0.0);
-        self.film[0] > 0.0
-            || glass && (rough(self.pbr[1]) || self.graph[1] > 0.0 || (self.coat[0] > 0.0 && rough(self.coat[1])))
+        let glass = fed.glass || self.pbr[2] > 0.0 && (self.pbr[0] < 1.0 || fed.metal);
+        let coat = self.coat[0] > 0.0 || fed.coat;
+        self.film[0] > 0.0 || glass && (fed.rough || rough(self.pbr[1]) || (coat && rough(self.coat[1])))
     }
     /// It needs the kernel that knows the lobes of lobes.wgsl.
     pub fn lobed(&self) -> bool {
@@ -161,6 +188,11 @@ pub fn pack_material(m: &PageMaterial) -> GpuMaterial {
     if m.sheen_of_base {
         flags |= FLAG_SHEEN_OF_BASE;
     }
+    flags |= match m.printed {
+        Printed::No => 0,
+        Printed::Lines => FLAG_PRINTED,
+        Printed::Plastic => FLAG_PRINTED | FLAG_PLASTIC,
+    };
     let dist = match m.attenuation_distance {
         Some(d) if d > 0.0 => d,
         _ => f32::INFINITY,

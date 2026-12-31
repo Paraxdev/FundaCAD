@@ -59,7 +59,7 @@ use crate::ui::{compact, icon, solid_card, text, tooltip, Button, Control as _};
 use crate::viewport::studio::{
     Ground, Workspace, BRIGHTNESS_STEP, DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
 };
-use crate::viewport::{Display, Viewport, FOV_MAX, FOV_MIN};
+use crate::viewport::{studio_lamps, Display, Viewport, FOV_MAX, FOV_MIN};
 pub(super) use materials::{apply as apply_material, selected_bodies, worn_by};
 
 /// _renderdock.scss `#renderdock` width.
@@ -1067,7 +1067,7 @@ impl Shell {
             let rows = vec![chips([aim, reset]).into_any_element(), hint(t, angles).into_any_element()];
             (rows, "render.shadows.hint")
         };
-        vec![
+        let mut out = vec![
             section(
                 t,
                 "render.studio.title",
@@ -1106,6 +1106,20 @@ impl Shell {
                 ],
             ),
             section(t, "render.keyLight.title", key_rows),
+        ];
+        let lights = crate::viewport::lights::lights(self.viewport.read(cx).doc());
+        if studio_lamps::left_out(&lights) > 0 {
+            let count = lights.iter().filter(|l| l.visible).count();
+            let note = crate::i18n::t_with(
+                "render.lights.most",
+                &[
+                    ("count", crate::i18n::Arg::Num(count as f64)),
+                    ("most", crate::i18n::Arg::Num(studio_lamps::MAX as f64)),
+                ],
+            );
+            out.push(section(t, "items.folder.lights", vec![hint(t, note).into_any_element()]));
+        }
+        out.extend([
             section(
                 t,
                 "prefs.bloom.title",
@@ -1125,7 +1139,8 @@ impl Shell {
                 vec![chips([shadows]).into_any_element(), hint(t, t_(shadows_hint)).into_any_element()],
             ),
             self.printed_section(t, cx),
-        ]
+        ]);
+        out
     }
 
     fn camera_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {

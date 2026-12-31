@@ -13,7 +13,6 @@ mod more;
 #[path = "showcase_parts/lab.rs"]
 mod lab;
 
-use fundacad_tracer::lamps::MAX_LAMPS;
 use fundacad_tracer::{
     encode_png, BodyDesc, Camera, Denoiser, Engine, Environment, Ground, GroundMode, Lamp, LampKind, Lamps, Lens,
     Lights, Look, Mesh, PageMaterial, Quality, Tracer, TracerOptions, Tuning,
@@ -494,8 +493,6 @@ struct Scene {
     spp: Option<u32>,
     /// Text drawn over the render: where as shares of the frame, the text, its pixel scale.
     labels: Vec<([f32; 2], String, u32)>,
-    /// Lamps the scene asked for, more than the tracer keeps when over MAX_LAMPS.
-    lamps_asked: usize,
 }
 
 impl Scene {
@@ -510,7 +507,6 @@ impl Scene {
             crop: [0.5; 2],
             spp: None,
             labels: vec![],
-            lamps_asked: 0,
         }
     }
     fn add(&mut self, id: &str, mesh: Mesh, x: Xf, m: PageMaterial) -> &mut BodyDesc {
@@ -1341,19 +1337,11 @@ fn main() {
         let bodies = s.bodies.len();
         let tris = s.tris();
         let unique_tris: usize = s.meshes.values().map(|m| m.tri_count()).sum();
-        if s.lamps_asked > MAX_LAMPS {
-            eprintln!(
-                "{name}: {} lamps asked, the tracer keeps {}, {} left out",
-                s.lamps_asked,
-                s.look.lamps.as_slice().len(),
-                s.lamps_asked - s.look.lamps.as_slice().len()
-            );
-        }
         let spp = s.spp.map_or(spp, |n| n.min(spp));
         let ta = Instant::now();
         t.set_cap(spp);
         t.set_environment(s.env.clone());
-        t.set_look(s.look);
+        t.set_look(s.look.clone());
         t.set_camera(s.camera);
         let mut meshes = s.meshes.clone();
         for key in t.set_bodies(s.bodies.clone()) {

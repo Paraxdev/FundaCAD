@@ -266,7 +266,7 @@ fn a_budget_read_past_its_end_is_spent_not_a_panic() {
 }
 
 #[test]
-fn smooth_glass_with_a_graph_gets_the_kernel_for_rough_glass() {
+fn smooth_glass_gets_the_kernel_for_rough_glass_while_a_graph_roughens_it() {
     let Some(mut s) = traced_quad() else { return };
     let mut rich = |graph: Vec<[f32; 4]>| {
         let mut b: BodyDesc = serde_json::from_str(
@@ -279,10 +279,13 @@ fn smooth_glass_with_a_graph_gets_the_kernel_for_rough_glass() {
         s.apply();
         s.pipes.extras().rich
     };
-    let software = rich(vec![]);
-    let noise = vec![[1.0, 0.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0], [1.5, 2.0, 0.5, 0.0]];
-    assert!(rich(noise));
-    assert!(!software || s.cpu, "smooth glass alone keeps the plain kernel");
+    let into = |sink: f32| {
+        let noise = [[2.0, 0.0, 0.0, 0.0], [1.5, 2.0, 0.5, 0.0]];
+        vec![[2.0, 0.0, 0.0, 0.0], noise[0], noise[1], [sink, 11.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [1.0; 4]]
+    };
+    let (none, color, roughness, removed) = (rich(vec![]), rich(into(20.0)), rich(into(21.0)), rich(vec![]));
+    assert!(roughness);
+    assert!(s.cpu || !none && !color && !removed, "{none} {color} {removed}");
 }
 
 #[test]

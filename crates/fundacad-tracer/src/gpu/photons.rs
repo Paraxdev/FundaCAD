@@ -1,7 +1,6 @@
 //! The caustic photon pass's buffers and switches. caustics.rs holds the arithmetic, photon.wgsl the kernel.
 
-use crate::caustics::{self, BUCKETS, GRID_BYTES, MAP_AT, MAP_BYTES, MAX_PAIRS, MAX_TARGETS, UNIFORM_VEC4S};
-use crate::lamps::LAMP_VEC4S;
+use crate::caustics::{self, BUCKETS, GRID_BYTES, MAP_AT, MAP_BYTES, UNIFORM_VEC4S};
 
 use super::{storage, Estimator, Path, Tracer};
 
@@ -67,8 +66,9 @@ impl Tracer {
 
     /// The pass for a dispatch of `block` sized blocks. Moving views, coarse blocks and the BSDF only estimator keep
     /// it off, so a realtime frame pays nothing for it.
-    pub(super) fn photon_pass(&self, block: u32, discs: &[[f32; 3]], lamps: &[[f32; 4]]) -> Pass {
+    pub(super) fn photon_pass(&self, block: u32) -> Pass {
         let c = &self.caustics;
+        let t = &self.lamp_table;
         let mut words = vec![0.0f32; UNIFORM_VEC4S * 4];
         let glass = c.glass as u32 as f32;
         words[2] = glass;
@@ -76,29 +76,23 @@ impl Tracer {
         if !wanted || c.spheres.is_empty() {
             return Pass { live: false, photons: 0, words };
         }
-        let targets = caustics::fit_targets(&c.spheres, discs.len() + lamps.len() / LAMP_VEC4S);
-        let (pairs, total) = caustics::pairs(discs, lamps, &targets);
-        if pairs.is_empty() || total <= 0.0 || !total.is_finite() {
+        if t.pairs == 0 || t.flux <= 0.0 || !t.flux.is_finite() {
             return Pass { live: false, photons: 0, words };
         }
-        let r = caustics::radius(caustics::first_radius(&targets, c.photons), self.sample);
+        let r = caustics::radius(caustics::first_radius(&t.targets, c.photons), self.sample);
         let n = c.photons;
         words[..8].copy_from_slice(&[
             r,
-            total / n as f32,
+            t.flux / n as f32,
             glass,
             0.0,
-            f32::from_bits(targets.len() as u32),
-            f32::from_bits(pairs.len() as u32),
+            f32::from_bits(t.targets.len() as u32),
+            f32::from_bits(t.pairs),
             f32::from_bits(n),
             0.0,
         ]);
-        for (k, t) in targets.iter().take(MAX_TARGETS).enumerate() {
+        for (k, t) in t.targets.iter().enumerate() {
             words[8 + k * 4..12 + k * 4].copy_from_slice(t);
-        }
-        let at = 8 + MAX_TARGETS * 4;
-        for (k, p) in pairs.iter().take(MAX_PAIRS).enumerate() {
-            words[at + k * 4..at + 4 + k * 4].copy_from_slice(p);
         }
         Pass { live: true, photons: n, words }
     }
@@ -107,7 +101,7 @@ impl Tracer {
         enc.clear_buffer(&self.caustics.grid, 0, Some(BUCKETS as u64 * 4));
         enc.clear_buffer(&self.caustics.grid, MAP_AT, Some(MAP_BYTES));
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
-        pass.set_pipeline(&self.pipes.photons);
+        pass.set_pipeline(self.pipes.photons());
         pass.set_bind_group(0, bind, &[]);
         pass.dispatch_workgroups(photons.div_ceil(64), 1, 1);
     }

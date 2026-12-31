@@ -11,7 +11,7 @@ struct Studio {
   catcher: vec4<f32>,
   back: vec4<f32>,
   lamp_count: vec4<f32>,
-  lamps: array<vec4<f32>, 24>,
+  lamps: array<vec4<f32>, 192>,
 }
 
 @group(2) @binding(0) var<uniform> studio: Studio;
@@ -29,8 +29,8 @@ struct Studio {
 // lamp_shadows.rs LampShadowUniforms.
 struct LampShadows {
   view_proj: array<mat4x4<f32>, 12>,
-  slot: array<vec4<f32>, 8>,
-  fit: array<vec4<f32>, 8>,
+  slot: array<vec4<f32>, 64>,
+  fit: array<vec4<f32>, 64>,
   info: vec4<f32>,
 }
 
@@ -294,6 +294,11 @@ struct LampIn {
   e: vec3<f32>,
 }
 
+// studio_lamps.rs `pack` adds 4 to the kind of a lamp no reflection shows.
+fn lamp_kind(a: vec4<f32>) -> f32 {
+  return select(a.w, a.w - 4.0, a.w > 3.5);
+}
+
 // W/sr over mm squared turned to metres squared, a sun as its W/m².
 fn lamp_in(i: i32, world: vec3<f32>) -> LampIn {
   let a = studio.lamps[i * 3];
@@ -301,14 +306,15 @@ fn lamp_in(i: i32, world: vec3<f32>) -> LampIn {
   let aim = studio.lamps[i * 3 + 2];
   var l = a.xyz;
   var e = b.rgb;
-  if (a.w < 2.5) {
+  let kind = lamp_kind(a);
+  if (kind < 2.5) {
     let to = a.xyz - world;
     let d = max(length(to) * 0.001, 0.001);
     l = to / max(length(to), 1e-4);
     e = e / (d * d);
-    if (a.w > 0.5 && a.w < 1.5) {
+    if (kind > 0.5 && kind < 1.5) {
       e = e * smoothstep(b.w, max(aim.w, b.w + 1e-4), dot(-l, aim.xyz));
-    } else if (a.w > 1.5) {
+    } else if (kind > 1.5) {
       e = e * max(dot(-l, aim.xyz), 0.0);
     }
   }
@@ -436,6 +442,15 @@ fn lamp_lit(i: i32, world: vec3<f32>, n: vec3<f32>, need: f32, spin: f32) -> f32
   return lit / f32(LAMP_TAPS);
 }
 
+// A sharper finish would show the corners of a glowing body's box, so what no march saw reflects no sharper than this.
+const BOX_ROUGH: f32 = 0.3;
+
+// The share of a finish's reflection reflect.wgsl marches, by reflect.rs ROUGH_FULL, ROUGH_NONE and MOVING_ROUGH.
+fn marched(rough: f32) -> f32 {
+  let r = select(vec2<f32>(0.1, 0.2), vec2<f32>(0.25, 0.5), u.light.w > 0.5);
+  return 1.0 - smoothstep(r.x, r.y, rough);
+}
+
 fn lamp_light(
   n: vec3<f32>,
   v: vec3<f32>,
@@ -445,14 +460,18 @@ fn lamp_light(
   f0: vec3<f32>,
   rough: f32,
   spin: f32,
+  ssr: vec4<f32>,
 ) -> vec3<f32> {
   var c = vec3<f32>(0.0);
   let shaded = body.selected.z < 0.5;
   var lt = ltc_setup(n, v, rough, f0);
   lt.f *= lobes.gloss;
+  let f = lt.f;
   for (var i = 0; i < i32(studio.lamp_count.x); i++) {
     let li = lamp_in(i, world);
+    let mirrored = select(1.0, 0.0, studio.lamps[i * 3].w > 3.5);
     let under = soft(n, v, li.l, diffuse);
+    lt.f = f * mirrored;
     let sized = area_lamp(i, world, lt, under);
     if (sized.w > 0.5) {
       if (shaded && max(sized.r, max(sized.g, sized.b)) > 0.0) {
@@ -470,9 +489,14 @@ fn lamp_light(
     if (shaded) {
       lit = lamp_lit(i, world, geo, 1.5, spin);
     }
-    c += (highlight(n, v, li.l, f0, rough) + under / PI) * li.e * nl * lit;
+    c += (highlight(n, v, li.l, f0, rough) * mirrored + under / PI) * li.e * nl * lit;
   }
-  return c + emitters_light(world, lt, soft(n, v, n, diffuse));
+  lt.f = f;
+  if (emitters_on() && rough < BOX_ROUGH) {
+    lt = ltc_setup(n, v, BOX_ROUGH, f0);
+    lt.f *= lobes.gloss;
+  }
+  return c + emitters_light(world, lt, soft(n, v, n, diffuse), ssr, 1.0 - marched(rough));
 }
 
 // ao.rs: how open the solid surface at this pixel is to the room, converged over the still frames.
@@ -728,7 +752,7 @@ fn surface_at(world: vec3<f32>, raw: vec3<f32>, v: vec3<f32>, foot: vec3<f32>) -
   }
   // The Printed look keeps a picked material's finish, else the body reads as PLA.
   if (print_on()) {
-    let p = printed(world, raw, foot);
+    let p = printed(u.print.xyz, world, raw, foot);
     s.n = select(p.n, -p.n, inside);
     s.cavity = p.cavity;
     if (!worn()) {
@@ -849,7 +873,8 @@ fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: 
     c += (soft(n, v, key, diffuse) * key_in + soft(n, v, fill, diffuse) * fill_in) / PI;
   }
   // Scene lamps stay outside the brightness gain, as the tracer and FundaCAD 1 keep them.
-  var lamps = lamp_light(n, v, in.world, geo, diffuse, f0, rough, lamp_spin(in.clip.xy));
+  let reflected = select(ssr, vec4<f32>(0.0), print);
+  var lamps = lamp_light(n, v, in.world, geo, diffuse, f0, rough, lamp_spin(in.clip.xy), reflected);
   c += (diffuse * (vec3<f32>(1.0) - env_brdf(gloss, nv, rough) * lobes.gloss) + fuzz) * sh_light(n) * ao;
   c += (diffuse + fuzz) * near;
   let r = reflect(-v, n);
@@ -861,7 +886,7 @@ fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: 
     far_r = reflect(-v, normalize(mix(n, bent, shown.stretch.x * clamp(5.0 * rough, 0.0, 1.0))));
   }
   let room = env_light(far_r, rough) * spec_occlusion(nv, ao, rough);
-  c += mix(room, ssr.rgb, select(ssr.a, 0.0, print_on())) * env_brdf(f0, nv, rough) * lobes.gloss;
+  c += mix(room, reflected.rgb, reflected.a) * env_brdf(f0, nv, rough) * lobes.gloss;
   if (coat > 0.0) {
     // MeshPhysicalMaterial's clearcoat: a dielectric layer over the base.
     let cr = max(body.film.z, 0.0525);

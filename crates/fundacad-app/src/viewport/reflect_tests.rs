@@ -135,29 +135,68 @@ fn a_ray_off_the_floor_meets_the_wall_where_it_should() {
     let dir = Vec3::Z * (2.0 * v.z) - v;
     let wall = p + dir * ((1.0 - p.x) / dir.x);
     assert!(wall.z > 0.0 && wall.z < 2.0, "the wall is in reach at {wall}");
-    let (px, conf) = march(&scene.view, p, Vec3::Z, dir, 0.5, |x, y| scene.at(x, y)).expect("met the wall");
+    let Met { px, trust: conf, clear, blocked } = march(&scene.view, p, Vec3::Z, dir, 0.5, |x, y| scene.at(x, y));
     let want = scene.px(wall);
     assert!((px - want).length() < 3.0, "met at {px}, the wall point shows at {want}");
     assert!(conf > 0.5, "trusted {conf}");
+    let far = wall.distance(p);
+    assert!((clear - far).abs() < 0.05 * far && blocked == clear, "clear to {clear}, blocked at {blocked}, not {far}");
 }
 
 #[test]
 fn a_ray_up_into_the_room_misses() {
     let scene = Scene::new();
     let p = Vec3::new(-1.0, -1.0, 0.0);
-    assert_eq!(
-        march(&scene.view, p, Vec3::Z, Vec3::new(-0.3, -0.2, 1.0).normalize(), 0.5, |x, y| scene.at(x, y)),
-        None
-    );
+    let met = march(&scene.view, p, Vec3::Z, Vec3::new(-0.3, -0.2, 1.0).normalize(), 0.5, |x, y| scene.at(x, y));
+    assert!(met.trust == 0.0 && met.blocked == 0.0, "{met:?}");
+    assert!(met.clear > 0.5 && met.clear < FAR, "seen clear only up to the edge of the picture: {met:?}");
+}
+
+/// The target holds half floats, and a driver may store what is past their range as infinity.
+#[test]
+fn distances_on_a_huge_model_stay_within_the_target() {
+    let k = 1e5;
+    let eye = Vec3::new(-3.0, -4.0, 3.0) * k;
+    let look = Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Z);
+    let view = View {
+        view_proj: Mat4::perspective_rh(50f32.to_radians(), 4.0 / 3.0, 0.1 * k, 100.0 * k) * look,
+        eye,
+        axis: eye.normalize(),
+        reach: 8.0 * k,
+        thickness: 0.08 * k,
+        ..Scene::new().view
+    };
+    let dir = Vec3::new(-0.3, -0.2, 1.0).normalize();
+    let met = march(&view, Vec3::new(-1.0, -1.0, 0.0) * k, Vec3::Z, dir, 0.5, |_, _| None);
+    assert_eq!((met.trust, met.clear), (0.0, FAR));
 }
 
 #[test]
 fn a_ray_leaving_the_back_of_a_thin_wall_does_not_take_its_front() {
     let scene = Scene::new();
     let behind = Vec3::new(1.0 + scene.view.thickness * 0.3, -0.5, 1.0);
-    let trusted =
-        march(&scene.view, behind, Vec3::X, -Vec3::X, 0.5, |x, y| scene.at(x, y)).map_or(0.0, |(_, conf)| conf);
+    let trusted = march(&scene.view, behind, Vec3::X, -Vec3::X, 0.5, |x, y| scene.at(x, y)).trust;
     assert!(trusted < 1e-3, "trusted the wall's front {trusted}");
+}
+
+/// Behind the wall the eye cannot tell what a ray meets, so nothing past the wall's edge counts as clear.
+#[test]
+fn a_ray_passing_behind_the_wall_is_clear_only_up_to_it() {
+    let scene = Scene::new();
+    let p = Vec3::new(3.0, 3.0, 2.6);
+    let dir = Vec3::new(0.0, 0.0, -1.0);
+    let hidden = |z: f32| scene.at(scene.px(p.with_z(z)).x as i32, scene.px(p.with_z(z)).y as i32).unwrap().0;
+    assert!(hidden(0.5).x < 1.01, "the wall hides the ray's end");
+    let met = march(&scene.view, p, Vec3::X, dir, 0.5, |x, y| scene.at(x, y));
+    assert!(met.clear < 2.6 && met.trust == 0.0, "{met:?}");
+}
+
+/// studio.wgsl weighs the glowing bodies' boxes by the share of rays reflect.wgsl marches.
+#[test]
+fn the_studio_knows_which_finishes_the_march_covers() {
+    let studio = include_str!("studio.wgsl");
+    assert!(studio.contains(&format!("vec2<f32>({ROUGH_FULL}, {ROUGH_NONE})")));
+    assert!(studio.contains(&format!("vec2<f32>({}, {MOVING_ROUGH})", MOVING_ROUGH * 0.5)));
 }
 
 fn now<F: std::future::Future>(f: F) -> F::Output {

@@ -115,7 +115,7 @@ pub type LampRows = [[f32; 4]; studio_lamps::MAX * 3];
 pub fn lamp_rows(lights: &[Light]) -> LampRows {
     let mut out = [[0.0; 4]; studio_lamps::MAX * 3];
     for (i, l) in studio_lamps::packed(lights).iter().enumerate() {
-        let p = fundacad_tracer::lamps::pack(&[l.lamp()], [0.0; 3]);
+        let p = fundacad_tracer::lamps::pack(&l.lamp());
         let e = [p[2][0], p[2][1], p[2][2], 0.0];
         let rows = match l.kind {
             Kind::Area => [[p[3][0], p[3][1], p[3][2], RECT], [p[4][0], p[4][1], p[4][2], 0.0], e],

@@ -46,6 +46,27 @@ fn materials_lands_on_the_material_tab_from_any_other(app: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn the_environment_tab_says_when_realtime_leaves_lights_out(app: &mut TestAppContext) {
+    use crate::viewport::lights::{put, Kind, Light};
+    use crate::viewport::studio_lamps::MAX;
+    let Some((vp, cx)) = open(app) else { return };
+    // Tall enough that the whole tab shows without scrolling.
+    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(2400.)));
+    for (many, said) in [(MAX, false), (MAX + 1, true)] {
+        let mut doc = crate::files::new_document();
+        (0..many).for_each(|i| put(&mut doc, &Light::new(Kind::Point, &format!("light{i}"), "")));
+        cx.update(|_, cx| {
+            vp.update(cx, |v, cx| {
+                v.open_doc(doc, cx).unwrap();
+                v.ignore_builds();
+            })
+        });
+        run("render-tab-environment", cx);
+        assert_eq!(cx.debug_bounds("rd-section-items.folder.lights").is_some(), said, "{many}");
+    }
+}
+
+#[gpui::test]
 fn an_imported_panorama_ends_the_aim_and_takes_its_controls_away(app: &mut TestAppContext) {
     let Some((vp, cx)) = open(app) else { return };
     // Tall enough that the whole tab shows without scrolling.
