@@ -3,7 +3,9 @@
 
 mod common;
 
-use fundacad_tracer::{Camera, Look, PageMaterial, Tracer, TracerOptions};
+use std::time::Duration;
+
+use fundacad_tracer::{Camera, Look, PageMaterial, Quality, Tracer, TracerOptions};
 
 const W: u32 = 128;
 const H: u32 = 96;
@@ -145,4 +147,40 @@ fn photons_focus_the_sun_under_a_clear_ball_and_keep_its_power() {
     assert!(peak_on > 2.0 * peak_off && peak_on > 2.0 * lit[1], "no focus: {peak_on:.3} on, {peak_off:.3} off");
     let ratio = wide_on[1] / wide_off[1];
     assert!((0.7..1.4).contains(&ratio), "the photons change the power through the ball by {ratio:.3}");
+}
+
+/// The mean brightness within 2 % of the picture's width of a world point.
+fn bright(px: &[u8], k: u32, p: [f32; 3]) -> f64 {
+    let (cx, cy) = pixel(p);
+    let (cx, cy, r) = (cx as u32 * k, cy as u32 * k, W * k / 50);
+    let (mut sum, mut n) = (0.0, 0.0);
+    for y in (cy - r..cy + r).filter(|y| *y < H * k) {
+        for x in cx - r..cx + r {
+            sum += f64::from(px[((y * W * k + x) * 4) as usize]);
+            n += 1.0;
+        }
+    }
+    sum / n
+}
+
+#[test]
+fn a_view_tracing_beside_a_picture_leaves_the_picture_its_photons() {
+    const K: u32 = 16;
+    const PICTURE_SPP: u32 = 6;
+    let Some(mut t) = tracer() else { return };
+    render(&mut t, glass([1.0; 3]), true);
+    let alone = t.picture(W * K, H * K, PICTURE_SPP, Quality::Off).unwrap();
+    t.set_cap(1_000_000);
+    let mut p = t.begin_picture(W * K, H * K, PICTURE_SPP, Quality::Off).unwrap();
+    let band = Duration::from_micros(20);
+    let mut slices = 0;
+    while !t.trace_picture(&mut p, band) {
+        t.frame(W, H, band);
+        slices += 1;
+    }
+    let beside = t.finish_picture(p);
+    assert_eq!(t.fault(), None);
+    let (want, got) = (bright(&alone, K, SPOT), bright(&beside, K, SPOT));
+    println!("{:?}: {slices} slices, {want} alone, {got} beside the view", t.path());
+    assert!((got - want).abs() < 0.05 * want, "{want} alone, {got} beside the view");
 }
