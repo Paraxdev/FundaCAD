@@ -41,7 +41,7 @@ pub const ALLOWED_ORIGINS: [&str; 5] = [
     "http://127.0.0.1:5173",
 ];
 
-/// Nothing supervises a `--ws` engine from outside, so it abandons a job that ignores a cancel this long by itself.
+/// Nothing times a `--ws` engine's jobs from outside, so it gives up one that ignores a cancel this long by itself.
 const CANCEL_GRACE: Duration = Duration::from_secs(2);
 /// The whole handshake's budget, not one read's.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -249,9 +249,14 @@ impl Server {
     }
 }
 
+/// Whether the process that started this engine holds its stdin, and starts another once this one ends.
+fn owned() -> bool {
+    std::env::var(OWNER_ENV).ok().as_deref() == Some(OWNER_STDIN)
+}
+
 /// Watched on a thread of its own, so a running job does not delay it.
 fn end_with_owner() {
-    if std::env::var(OWNER_ENV).ok().as_deref() != Some(OWNER_STDIN) {
+    if !owned() {
         return;
     }
     let watch = || {
@@ -289,7 +294,7 @@ pub fn run<J: Jobs + Default>(jobs: J) -> ! {
     };
     let gate = Gate::new(token, &appenv("EXTRA_ORIGINS").unwrap_or_default());
     let addr = SocketAddr::new(HOST.parse().expect("loopback literal"), port);
-    let opts = EngineOptions { cancel_grace: Some(CANCEL_GRACE), ..EngineOptions::from_env() };
+    let opts = EngineOptions { cancel_grace: Some(CANCEL_GRACE), exit_on_breach: owned(), ..EngineOptions::from_env() };
     let server = match Server::bind_with(jobs, Some(Arc::new(J::default)), opts, addr, gate) {
         Ok(s) => s,
         Err(e) => {

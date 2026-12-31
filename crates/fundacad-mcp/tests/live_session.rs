@@ -443,3 +443,33 @@ async fn a_bare_save_after_the_app_opened_another_document_leaves_the_first_file
     assert!(bare.is_error && bare.text.contains("No path given"), "{}", bare.text);
     assert_eq!(std::fs::read(&mine).unwrap(), saved, "another document was written over the saved file");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_follows_the_app_to_the_engine_it_started_after_a_stall_but_not_to_another_document() {
+    let dir = tempfile::Builder::new().prefix("live-restart-").tempdir().unwrap();
+    let start = |session: &'static str| async {
+        let mut engine = RealEngine::start();
+        engine.session = dir.path().join("session.json");
+        engine.advertise();
+        let mut host = Host::new(engine.socket().await);
+        host.session = Some(session.into());
+        host.tick().await;
+        (engine, host)
+    };
+    let (first, _host) = start("doc-a").await;
+    let mut mcp = Mcp::start(&first.mcp_env("auto", true), dir.path());
+    assert!(mcp.call("doc_get", json!({})).text.contains("from-the-app"));
+
+    drop(first);
+    let (second, mut host) = start("doc-a").await;
+    let wall = json!({"name": "wall", "expr": 3});
+    let (mcp, same) = while_pumping(mcp, &mut host, "param_set", wall, 5.0).await;
+    assert!(same.text.contains("applied in FundaCAD"), "{}", same.text);
+    assert_eq!(host.doc["parameters"]["wall"], json!(3.0));
+
+    drop(second);
+    let (_third, mut host) = start("doc-b").await;
+    let (_mcp, other) = while_pumping(mcp, &mut host, "param_set", json!({"name": "wall", "expr": 4}), 5.0).await;
+    assert!(other.is_error && other.text.contains("another document"), "{}", other.text);
+    assert_eq!(host.proposals, Vec::<Value>::new());
+}

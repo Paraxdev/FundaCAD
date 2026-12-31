@@ -467,3 +467,28 @@ async fn attach_mode_refuses_once_the_app_is_gone_instead_of_going_private() {
     let back = mcp.call("doc_get", json!({}));
     assert!(back.text.contains("f1"), "{}", back.text);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_private_engine_that_stalled_is_replaced_before_the_next_call() {
+    let _serial = serial();
+    let env = [("FUNDACAD_ENGINE_TEST_OPS", "1"), ("FUNDACAD_STALL_TIMEOUT", "2")];
+    std::env::set_var("FUNDACAD_ENGINE_CMD", common::engine_binary());
+    env.iter().for_each(|(k, v)| std::env::set_var(k, v));
+    let link = fundacad_mcp::link::EngineLink::private();
+    // Not resent on a lost connection, so it only answers when the link sees that the engine is gone.
+    let quick = json!({"seconds": 0});
+    let fine = link.call("testSleep", quick.clone()).await.expect("the engine answers");
+    let first = link.engine_pid().await;
+    let stalled = link.call("testSleep", json!({"seconds": 60, "deaf": true})).await.expect("the stall is answered");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let next = link.call("testSleep", quick).await;
+    let second = link.engine_pid().await;
+    link.stop().await;
+    env.iter().for_each(|(k, _)| std::env::remove_var(k));
+    std::env::remove_var("FUNDACAD_ENGINE_CMD");
+
+    assert_eq!(fine["ok"], json!(true), "{fine}");
+    assert!(stalled["error"]["message"].as_str().unwrap_or_default().contains("was restarted"), "{stalled}");
+    assert_eq!(next.expect("the call after a stall reaches an engine")["ok"], json!(true));
+    assert!(first.is_some() && second.is_some() && first != second, "still engine {first:?} after a stall");
+}

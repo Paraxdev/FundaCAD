@@ -292,10 +292,11 @@ fn tick(cx: &mut App) {
             }
         }
     }
-    if live.host.as_mut().is_some_and(host::Host::exited) {
-        log::warn!("the live engine exited, the open document is no longer shared with assistants");
+    if let Some(status) = live.host.as_mut().and_then(host::Host::exited) {
         live.stop();
-        live.failed = true;
+        // It ends itself over a stalled job, and the next tick starts another.
+        live.failed = status.code() != Some(fundacad_engine::EXIT_BREACH);
+        log::warn!("the live engine exited, {status}, sharing the open document again: {}", !live.failed);
         cx.refresh_windows();
         return;
     }

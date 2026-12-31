@@ -3664,8 +3664,18 @@ impl FundaCad {
                 match self.call_live(name, args, run).await {
                     Ok(out) => return out,
                     Err(e) if attempt == 0 && e.is_lost() => {
+                        let was = self.state.lock().await.session.clone();
                         self.drop_lost_app(e.message()).await;
                         lost = true;
+                        // The app starts another engine when its own ended itself over a stalled job.
+                        self.adopt_running_app().await;
+                        let st = self.state.lock().await;
+                        if st.live.is_some() && st.session != was && MUTATORS.contains(&name) {
+                            return Ok(CallToolResponse::Complete(failure(
+                                "FundaCAD was restarted and shows another document now, so this call was not made. \
+                                 Read it with doc_get and call again only if it is meant for that document.",
+                            )));
+                        }
                         continue;
                     }
                     Err(e) => return Ok(CallToolResponse::Complete(failure(e.message()))),
