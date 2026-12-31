@@ -442,6 +442,15 @@ fn lamp_lit(i: i32, world: vec3<f32>, n: vec3<f32>, need: f32, spin: f32) -> f32
   return lit / f32(LAMP_TAPS);
 }
 
+// A sharper finish would show the corners of a glowing body's box, so what no march saw reflects no sharper than this.
+const BOX_ROUGH: f32 = 0.3;
+
+// The share of a finish's reflection reflect.wgsl marches, by reflect.rs ROUGH_FULL, ROUGH_NONE and MOVING_ROUGH.
+fn marched(rough: f32) -> f32 {
+  let r = select(vec2<f32>(0.1, 0.2), vec2<f32>(0.25, 0.5), u.light.w > 0.5);
+  return 1.0 - smoothstep(r.x, r.y, rough);
+}
+
 fn lamp_light(
   n: vec3<f32>,
   v: vec3<f32>,
@@ -451,6 +460,7 @@ fn lamp_light(
   f0: vec3<f32>,
   rough: f32,
   spin: f32,
+  ssr: vec4<f32>,
 ) -> vec3<f32> {
   var c = vec3<f32>(0.0);
   let shaded = body.selected.z < 0.5;
@@ -482,7 +492,11 @@ fn lamp_light(
     c += (highlight(n, v, li.l, f0, rough) * mirrored + under / PI) * li.e * nl * lit;
   }
   lt.f = f;
-  return c + emitters_light(world, lt, soft(n, v, n, diffuse));
+  if (emitters_on() && rough < BOX_ROUGH) {
+    lt = ltc_setup(n, v, BOX_ROUGH, f0);
+    lt.f *= lobes.gloss;
+  }
+  return c + emitters_light(world, lt, soft(n, v, n, diffuse), ssr, 1.0 - marched(rough));
 }
 
 // ao.rs: how open the solid surface at this pixel is to the room, converged over the still frames.
@@ -859,7 +873,8 @@ fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: 
     c += (soft(n, v, key, diffuse) * key_in + soft(n, v, fill, diffuse) * fill_in) / PI;
   }
   // Scene lamps stay outside the brightness gain, as the tracer and FundaCAD 1 keep them.
-  var lamps = lamp_light(n, v, in.world, geo, diffuse, f0, rough, lamp_spin(in.clip.xy));
+  let reflected = select(ssr, vec4<f32>(0.0), print);
+  var lamps = lamp_light(n, v, in.world, geo, diffuse, f0, rough, lamp_spin(in.clip.xy), reflected);
   c += (diffuse * (vec3<f32>(1.0) - env_brdf(gloss, nv, rough) * lobes.gloss) + fuzz) * sh_light(n) * ao;
   c += (diffuse + fuzz) * near;
   let r = reflect(-v, n);
@@ -871,7 +886,7 @@ fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: 
     far_r = reflect(-v, normalize(mix(n, bent, shown.stretch.x * clamp(5.0 * rough, 0.0, 1.0))));
   }
   let room = env_light(far_r, rough) * spec_occlusion(nv, ao, rough);
-  c += mix(room, ssr.rgb, select(ssr.a, 0.0, print_on())) * env_brdf(f0, nv, rough) * lobes.gloss;
+  c += mix(room, reflected.rgb, reflected.a) * env_brdf(f0, nv, rough) * lobes.gloss;
   if (coat > 0.0) {
     // MeshPhysicalMaterial's clearcoat: a dielectric layer over the base.
     let cr = max(body.film.z, 0.0525);

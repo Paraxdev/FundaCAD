@@ -17,6 +17,6 @@ fn emitters_on() -> bool {
   return false;
 }
 
-fn emitters_light(world: vec3<f32>, lt: Ltc, diffuse: vec3<f32>) -> vec3<f32> {
+fn emitters_light(world: vec3<f32>, lt: Ltc, diffuse: vec3<f32>, ssr: vec4<f32>, rest: f32) -> vec3<f32> {
   return vec3<f32>(0.0);
 }

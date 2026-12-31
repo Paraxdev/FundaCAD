@@ -17,6 +17,8 @@ struct Reflect {
 @group(0) @binding(3) var history: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
+// Past every scene, within a half float.
+const FAR: f32 = 6e4;
 
 @vertex
 fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -80,9 +82,22 @@ fn depth_at(ray: Ray, t: f32) -> f32 {
   return ray_depth((ray.q0 + (ray.q1 - ray.q0) * t) / (ray.iw0 + (ray.iw1 - ray.iw0) * t));
 }
 
-// The share along the ray of what it met and how far to trust it in w, or w 0 on a miss. Thin CAD walls fade out:
-// a ray meeting a surface seen from the eye but facing away from the ray would have met the wall's hidden back.
-fn march(p: vec3<f32>, n: vec3<f32>, dir: vec3<f32>, jitter: f32) -> vec4<f32> {
+fn dist_at(ray: Ray, t: f32) -> f32 {
+  return length((ray.q0 + (ray.q1 - ray.q0) * t) / (ray.iw0 + (ray.iw1 - ray.iw0) * t) - ray.q0 / ray.iw0);
+}
+
+// The pixel a ray met and how far to trust it, 0 on a miss. Up to `clear` mm the ray was seen to meet nothing, and
+// from `blocked` on, when above 0, something whose light the frame does not show is in its way.
+struct Met {
+  px: vec2<f32>,
+  trust: f32,
+  clear: f32,
+  blocked: f32,
+}
+
+// Thin CAD walls fade out: a ray meeting a surface seen from the eye but facing away from the ray would have met the
+// wall's hidden back.
+fn march(p: vec3<f32>, n: vec3<f32>, dir: vec3<f32>, jitter: f32) -> Met {
   let size = vec2<f32>(textureDimensions(pos_map));
   let thick = r.march.w;
   let p0 = p + n * thick * 0.1;
@@ -110,13 +125,14 @@ fn march(p: vec3<f32>, n: vec3<f32>, dir: vec3<f32>, jitter: f32) -> vec4<f32> {
   t_end = clamp(t_end, 0.0, 1.0);
   let span = length(d);
   if (span * t_end < 1.0) {
-    return vec4<f32>(0.0);
+    return Met(vec2<f32>(0.0), 0.0, 0.0, 0.0);
   }
   let ray = Ray(s0, d, 1.0 / c0.w, 1.0 / c1.w, p0 / c0.w, (p0 + dir * len) / c1.w);
   let steps = u32(r.march.x);
   var prev = 0.0;
   var prev_depth = depth_at(ray, 0.0);
   var hit = -1.0;
+  var clear = -1.0;
   for (var i = 0u; i < steps; i++) {
     let t = max(t_end * (f32(i) + 1.0 - jitter) / f32(steps), 1.0 / span);
     let depth = depth_at(ray, t);
@@ -131,11 +147,16 @@ fn march(p: vec3<f32>, n: vec3<f32>, dir: vec3<f32>, jitter: f32) -> vec4<f32> {
     }
     if (diff <= 0.0) {
       prev = t;
+    } else if (clear < 0.0) {
+      clear = dist_at(ray, prev);
     }
     prev_depth = depth;
   }
   if (hit < 0.0) {
-    return vec4<f32>(0.0);
+    if (clear < 0.0) {
+      clear = select(dist_at(ray, t_end), FAR, t_end >= 1.0 && len >= r.axis.w);
+    }
+    return Met(vec2<f32>(0.0), 0.0, clear, 0.0);
   }
   var lo = prev;
   var hi = hit;
@@ -149,14 +170,17 @@ fn march(p: vec3<f32>, n: vec3<f32>, dir: vec3<f32>, jitter: f32) -> vec4<f32> {
     }
   }
   let px = s0 + d * hi;
+  let met = dist_at(ray, hi);
+  clear = select(clear, met, clear < 0.0);
   if (at(px).w < 0.5) {
-    return vec4<f32>(0.0);
+    return Met(px, 0.0, clear, 0.0);
   }
   let nh = textureLoad(normal_map, vec2<i32>(floor(px)), 0).xyz;
   let conf = edge_fade(px / size) * (1.0 - smoothstep(0.75, 1.0, hi)) * smoothstep(0.0, 0.25, dot(nh, -dir));
-  return vec4<f32>(px, hi, conf);
+  return Met(px, conf, clear, met);
 }
 
+// The light the ray met and its weight, or with weight 0 `Met`'s clear and blocked for area_lights.wgsl.
 @fragment
 fn fs_reflect(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
   let px = floor(frag.xy);
@@ -187,17 +211,18 @@ fn fs_reflect(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(0.0);
   }
   let hit = march(p, n, normalize(dir), fract(noise(px + vec2<f32>(5.0, 11.0)) + frame * 0.381966));
-  if (hit.w <= 0.0) {
-    return vec4<f32>(0.0);
+  let missed = vec4<f32>(hit.clear, hit.blocked, 0.0, 0.0);
+  if (hit.trust <= 0.0) {
+    return missed;
   }
-  let world = textureLoad(pos_map, vec2<i32>(floor(hit.xy)), 0).xyz;
+  let world = textureLoad(pos_map, vec2<i32>(floor(hit.px)), 0).xyz;
   let c = r.prev_view_proj * vec4<f32>(world, 1.0);
   if (c.w <= 1e-6) {
-    return vec4<f32>(0.0);
+    return missed;
   }
   let uv = c.xy / c.w * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
   if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
-    return vec4<f32>(0.0);
+    return missed;
   }
   let hs = vec2<i32>(textureDimensions(history));
   var col = textureLoad(history, clamp(vec2<i32>(uv * vec2<f32>(hs)), vec2<i32>(0), hs - 1), 0).rgb;
@@ -205,5 +230,5 @@ fn fs_reflect(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     col = from_srgb(col);
   }
   col = unneutral(col) / max(r.params.z, 1e-3);
-  return vec4<f32>(col, hit.w * weight * edge_fade(uv));
+  return vec4<f32>(col, hit.trust * weight * edge_fade(uv));
 }
