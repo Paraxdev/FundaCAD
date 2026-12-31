@@ -160,7 +160,8 @@ impl Moved {
                 }
             } else {
                 let sketch = |k: &str| was[k].as_str().and_then(|s| by.get(s)).copied();
-                let profile = sketch("sketch").or_else(|| sketch("profile"));
+                let pipe = || sketch("path").filter(|_| was["type"] == "pipe");
+                let profile = sketch("sketch").or_else(|| sketch("profile")).or_else(pipe);
                 let own = profile.or_else(|| first_body(was).and_then(body));
                 if let Some(t) = own {
                     for (k, v) in f.as_object_mut().expect("a feature is an object") {
