@@ -18,6 +18,7 @@ pub const OWNS_ESC: &str = "OwnsEsc";
 /// The window root binds Tab to a focus walk of its own and the shell Esc to its command, which would take the keys
 /// before any key listener.
 pub fn init(cx: &mut App) {
+    crate::shell::numpad::select_on_tab(cx);
     cx.bind_keys([KeyBinding::new("escape", NoAction, Some(OWNS_ESC))]);
     cx.bind_keys(["tab", "shift-tab"].map(|k| KeyBinding::new(k, NoAction, Some(OWNS_TAB))));
 }

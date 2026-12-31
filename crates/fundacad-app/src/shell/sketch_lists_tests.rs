@@ -129,6 +129,16 @@ fn a_click_elsewhere_keeps_the_typed_size_and_escape_drops_it(app: &mut TestAppC
 }
 
 #[gpui::test]
+fn tab_into_the_next_size_replaces_the_old_number(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, rectangle(), json!([])) else { return };
+    r.typed("dim-box-r1.width", "42");
+    r.cx.simulate_keystrokes("tab 7 5 enter");
+    r.redraw();
+    let r1 = r.shape("r1");
+    assert_eq!((r1["width"].as_f64(), r1["height"].as_f64()), (Some(42.), Some(75.)));
+}
+
+#[gpui::test]
 fn a_dimension_turns_into_a_measured_one_and_back_or_goes(app: &mut TestAppContext) {
     let lines = json!([
         {"id": "a", "type": "line", "x1": 0, "y1": 0, "x2": 30, "y2": 0},
