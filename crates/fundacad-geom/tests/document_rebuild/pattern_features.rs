@@ -211,6 +211,32 @@ fn a_join_copy_that_floats_is_left_out() {
     assert!((v - want).abs() < 1e-3 * boss, "volume {v}, want {want}");
 }
 
+/// The hole sits at x 25 of the box it was drilled in, so its copies are measured from there after the box went
+/// elsewhere, by a move, a scale or both.
+#[test]
+fn copies_follow_the_body_after_a_move_and_a_scale() {
+    let moved = json!({"id": "mv", "type": "move", "bodies": ["body1"], "dx": 15, "dy": 4, "dz": 2, "rz": 90});
+    let scaled = json!({"id": "sc", "type": "scale", "bodies": ["body1"], "factor": 2});
+    for (placing, holes, r) in
+        [(vec![moved], [[15.0, 29.0], [15.0, 19.0]], 3.0), (vec![scaled], [[50.0, 0.0], [50.0, -10.0]], 6.0)]
+    {
+        let mut doc = holed([25.0, 0.0], None);
+        let features = doc["features"].as_array_mut().unwrap();
+        features.extend(placing);
+        features.push(json!({"id": "pl", "type": "patternLinear", "count": 2, "spacing": -10, "axis": "Y",
+                             "features": ["h"]}));
+        let built = build(&doc);
+        let b = only_body(&built);
+        let middle = kernel::bbox(&b.shape).map(|b| (b[2] + b[5]) / 2.0).unwrap();
+        for [x, y] in holes {
+            assert!(!kernel::point_inside(&b.shape, [x, y, middle], 1e-6), "no hole at {x}, {y}");
+            let across = [x + r + 0.5, y, middle];
+            assert!(kernel::point_inside(&b.shape, across, 1e-6), "no wall beside the hole at {x}, {y}");
+        }
+        assert!(kernel::point_inside(&b.shape, [30.0, 0.0, middle], 1e-6), "a hole where the body used to be");
+    }
+}
+
 /// A 60 x 60 x 10 box drawn from the origin corner (x, y 0..60, z 0..10) with
 /// a 10 mm hole through its middle and a 4 mm hole `h` at (45, 30).
 fn corner_box(pattern: Value) -> Value {

@@ -466,6 +466,27 @@ impl Ctx {
         self.tools.entry(feature_id.to_owned()).or_default().push(ToolRecord { kind, bodies, tool });
     }
 
+    /// Places the cuts and joins recorded on `body` anew when the body itself is, so that a pattern repeats them where
+    /// the body has them now.
+    pub fn carry_tools(&mut self, body: &str, place: impl Fn(&Shape) -> FResult<Shape>) -> FResult {
+        for records in self.tools.values_mut() {
+            for k in 0..records.len() {
+                if !records[k].bodies.iter().any(|b| b == body) {
+                    continue;
+                }
+                let tool = place(&records[k].tool)?;
+                if records[k].bodies.len() == 1 {
+                    records[k].tool = tool;
+                } else {
+                    records[k].bodies.retain(|b| b != body);
+                    let kind = records[k].kind;
+                    records.push(ToolRecord { kind, bodies: vec![body.to_owned()], tool });
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The signed volume a feature measured for this body's current shape.
     pub fn known_volume(&self, index: usize) -> Option<f64> {
         self.bodies.get(index).and_then(|b| self.volumes.get(&b.identity()).copied())
