@@ -330,6 +330,8 @@ struct State {
     private_file: Option<PathBuf>,
     /// Whether an app was sharing its document at the last probe made beside private edits.
     sharing: bool,
+    /// The running call made its change and only the build after it failed, so its error is no reason to drop the change.
+    change_stands: bool,
     /// By id, only between the first piece of a file and its last.
     uploads: HashMap<String, Upload>,
     /// So a closed app costs one file stat per tool rather than one connect timeout.
@@ -418,6 +420,7 @@ impl FundaCad {
                 private_edits: false,
                 private_file: None,
                 sharing: false,
+                change_stands: false,
                 uploads: HashMap::new(),
                 probed_at: None,
                 mesh: Arc::default(),
@@ -748,6 +751,7 @@ impl FundaCad {
             };
             let session = live.identity();
             st.belongs_to(session);
+            st.change_stands = false;
             st.doc = pulled.unwrap_or_else(model::new_document);
             model::fill_defaults(&mut st.doc);
             // No invalidate: `view` checks the cached mesh against the document in hand anyway,
@@ -760,13 +764,14 @@ impl FundaCad {
         let Ok(CallToolResponse::Complete(result)) = out else {
             return Ok(out);
         };
-        // An `edit` or `sketch_merge` that built a failing feature still made its change, the user's to see;
-        // its isError is about the build.
-        if !MUTATORS.contains(&name) || (is_error(&result) && !matches!(name, "edit" | "sketch_merge")) {
+        if !MUTATORS.contains(&name) {
             return Ok(Ok(CallToolResponse::Complete(result)));
         }
         let (changed, document) = {
             let st = self.state.lock().await;
+            if is_error(&result) && !st.change_stands {
+                return Ok(Ok(CallToolResponse::Complete(result)));
+            }
             (st.doc != before, st.doc.clone())
         };
         if !changed {
@@ -2548,6 +2553,7 @@ impl FundaCad {
             .join("\n");
         let all = format!("{head}\nbuild:\n{body}");
         if is_error(&built) {
+            self.state.lock().await.change_stands = true;
             failure(all)
         } else {
             text(all)

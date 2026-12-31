@@ -473,3 +473,28 @@ async fn an_edit_follows_the_app_to_the_engine_it_started_after_a_stall_but_not_
     assert!(other.is_error && other.text.contains("another document"), "{}", other.text);
     assert_eq!(host.proposals, Vec::<Value>::new());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tie_reaches_the_app_although_another_feature_does_not_build() {
+    let line = |id: &str, x1: f64, y1: f64, x2: f64, y2: f64| json!({"type": "line", "id": id, "x1": x1, "y1": y1, "x2": x2, "y2": y2});
+    let engine = RealEngine::start();
+    let mut host = Host::new(engine.socket().await);
+    host.doc = json!({"version": 9, "parameters": {}, "features": [
+        {"id": "b1", "type": "box", "length": 10, "width": 12, "height": 8},
+        {"id": "bad", "type": "fillet", "edges": ["no-such-edge"], "radius": 1},
+        {"id": "s1", "type": "sketch", "plane": "XY", "entities": [
+            line("a", 3.0, 5.0, 13.0, 5.0),
+            line("b", 13.0, 5.0, 13.0, 13.0),
+            line("c", 13.0, 13.0, 3.0, 13.0),
+            line("d", 3.0, 13.0, 3.0, 5.00004)
+        ]}
+    ]});
+    host.tick().await;
+
+    let mcp = Mcp::start(&engine.mcp_env("auto", true), &std::env::temp_dir());
+    let tie = json!({"sketch": "s1", "tolerance": 0.1, "build": true});
+    let (_mcp, out) = while_pumping(mcp, &mut host, "sketch_tie", tie, 8.0).await;
+    assert!(out.is_error && out.text.contains("tied 4 loose ends in s1"), "{}", out.text);
+    assert_eq!(host.proposals.len(), 1, "the tie never reached the app: {}", out.text);
+    assert_eq!(host.doc["features"][2]["constraints"].as_array().map(Vec::len), Some(4), "{}", host.doc["features"][2]);
+}
