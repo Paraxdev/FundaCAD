@@ -4,7 +4,7 @@ An expression is a small calculation you type where a number goes, such as `widt
 
 Type `width / 4` in the value box of Extrude, and the depth stays tied to width, so it follows when width changes. A name that does not exist is refused, and the box says which one.
 
-![A sketch dimension's value box holding hole = width / 5](../img/expression-value.png)
+![Sketch dimensions with an fx in front of the ones that follow an expression](../img/dimensions-from-parameters.png)
 
 ## Writing one
 

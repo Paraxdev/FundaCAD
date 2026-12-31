@@ -2,7 +2,7 @@
 
 A click picks a body, and a second click on it picks the face or edge under the cursor. Rest the pointer on a body for a moment and its face lights up, one click takes it then.
 
-<!-- shot: picking-face | top face of a block highlighted under the pointer -->
+![The selected top face of a block in orange, and the tools for a face on the rail](../img/picking-top-face.png)
 
 ## Pick modes
 

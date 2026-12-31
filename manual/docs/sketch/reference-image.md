@@ -10,7 +10,7 @@ Put a photo or a drawing on a plane and sketch over it. For example, photograph 
 
 The image lands 100 mm wide and half transparent. It gets a row under Reference images in the Items card.
 
-![A picture of a bracket on a cutting mat with its outline sketched over it](../img/reference-image.png)
+![A picture of a bracket on a cutting mat with a sketch of it on top](../img/traced-picture.png)
 
 ## Scale it to a real size
 

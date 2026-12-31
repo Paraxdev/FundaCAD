@@ -2,7 +2,7 @@
 
 A sketch is a flat drawing on a plane or on a face. Most parts begin as one.
 
-![An open sketch on a block's top face, with the tool rail and the sketch palette](../img/sketch-overview.png)
+![An open sketch on the top of a block, with the tool rail on the left and the sketch palette on the right](../img/sketch-open.png)
 
 1. Press S.
 2. Click one of the three origin planes, the small tiles beside the origin, a datum plane or a flat face of a body.

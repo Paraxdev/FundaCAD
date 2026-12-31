@@ -2,7 +2,7 @@
 
 Printability looks through the model and lists what is likely to go wrong when you print it. Find it under Inspect on the rail, in the Analyze button.
 
-![The Printability panel with its settings and two overhang findings, each naming its face and height above the bed](../img/printability-panel.png)
+![The Printability card with the nozzle, layer, overhang angle, smallest gap and longest bridge](../img/printability-settings.png)
 
 ## Run a check
 

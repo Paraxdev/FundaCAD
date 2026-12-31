@@ -2,13 +2,11 @@
 
 Press/Pull (Q) moves a face in or out, and the body grows or shrinks with it. It is the quickest way to make a wall 2 mm thicker.
 
-![A selected top face being pulled out by Press/Pull, the value box above it](../img/presspull-face.png)
+![The top of a block pulled up by 8 mm, with the arrow and the value box on it](../img/presspull-top.png)
 
 1. Click a flat face. Ctrl+click adds more faces of the same body.
 2. Drag the arrow, or type a distance. A negative distance cuts.
 3. Press Enter, or click empty space. A click on another face or an edge makes the push and starts Press/Pull or Fillet there.
-
-![A face being pulled out with Press/Pull](../img/presspull-still.png){ .fc-motion }
 
 Letting go of the arrow does not finish the push, so you can still change the box before Enter. Esc drops it. In the box, Up and Down [step it by keys](../reference/shortcuts.md#value-box-keys).
 

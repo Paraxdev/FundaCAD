@@ -2,7 +2,7 @@
 
 The Material nodes editor shows a material as a graph of small blocks called nodes. It is the same material the Material tab shows as fields, so a change in one shows in the other. It opens over the lower part of the view, with your part above it as a live preview.
 
-![The node editor with a Noise pattern node wired into the material](../img/render-node-editor.png)
+![The node editor with three nodes, Marble, Material and Surface out](../img/material-nodes.png)
 
 ## Open it
 

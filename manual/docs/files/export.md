@@ -2,7 +2,7 @@
 
 Press Ctrl+E, or choose File > Export…, to send a part to a slicer or another program.
 
-![The Export window with STL and Medium chosen](../img/export-dialog.png)
+![The Export window with its formats and STL at Medium quality](../img/export-window.png)
 
 ## Pick a format
 

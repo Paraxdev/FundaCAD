@@ -2,7 +2,7 @@
 
 Click a tile in the Library and the panel under the grid shows its settings. A change shows on every part that wears the material.
 
-![Material panel for Steel with Metalness, Roughness, Transmission, Emission and Clearcoat sliders](../img/render-material-sliders.png)
+![The settings of a material with Type, Color, Metalness and Roughness under its preview](../img/material-settings.png)
 
 ## The main settings
 

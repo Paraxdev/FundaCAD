@@ -2,6 +2,8 @@
 
 The Environment tab of the Render workspace sets the room and the light around the part. The Camera tab sets the lens and saves a picture.
 
+![The Environment tab with six studios, Rotation, Brightness, Backdrop, Floor and Key light](../img/environment-tab.png)
+
 ## Pick a room
 
 The Studio section of the Environment tab has six built in rooms. A metal is almost all reflection, so the room changes it the most.
@@ -48,7 +50,7 @@ Denoise and Tracer on this tab set up Path traced, see [View modes](view-modes.m
 
 ## Set the lens
 
-![The Camera tab of the Render workspace with the Field of view slider](../img/render-camera-tab.png)
+![The Camera tab with the lens, depth of field, picture size and Save picture](../img/camera-tab.png)
 
 1. Field of view runs from 15° to 70°, 45° by default. A low value keeps edges nearly parallel, like a technical drawing, a high one throws the near corner at you, like a product shot.
 2. Depth of field: Blur is off at zero. Turn it up, then pick an Aperture from f/1.4 to f/22. What the view is centered on stays sharp, so aim at what you want in focus.

@@ -2,7 +2,7 @@
 
 A parameter is a number with a name. Make one called `width`, use it in three places, and change it once.
 
-![The Parameters dialog listing width, depth and holes](../img/parameters-dialog.png)
+![The Parameters window with a name, an expression and a value for each parameter](../img/parameters-table.png)
 
 ## Add one
 

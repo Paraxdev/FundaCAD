@@ -2,7 +2,7 @@
 
 Shell hollows a body, and Thicken gives a face a wall of its own. Both are under Modify on the rail.
 
-![A cylinder hollowed into an open mug](../img/shell-mug.png)
+![A cylinder hollowed into a mug that is open at the top, with the Shell card beside it](../img/shell-open-mug.png)
 
 ## Shell
 

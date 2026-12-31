@@ -4,7 +4,7 @@ When a run finishes, the Results tab opens. The part is colored from low stress 
 
 The results, the warnings and the verdict follow the language you picked in Preferences.
 
-![The Stress panel listing safety factor, peak stress, deflection and where the highest values are, beside the bracket shaded dark violet, lightest at the gusset's tip](../img/stress-results.png)
+![The bracket colored by stress beside the Results tab, which says that it holds](../img/stress-colors.png)
 
 ## The verdict
 

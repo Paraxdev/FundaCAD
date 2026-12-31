@@ -2,7 +2,7 @@
 
 FundaCAD has a built-in server that lets an AI assistant build and check parts with the same engine as the app. It works with any assistant that supports MCP.
 
-<!-- shot: prefs-ai-assistants | AI assistants page with the Copy button -->
+![The AI assistants page of Preferences with the Live document choices](../img/live-document-setting.png)
 
 1. Open Edit, Preferences (Ctrl+,) and choose AI assistants.
 2. Under How to connect it, pick your assistant in Assistant.

@@ -2,6 +2,8 @@
 
 The three view mode buttons on the viewport pick how the model is shaded. The same choice sits under Display, Shading.
 
+![The Display window beside the view controls, with Shading, Overlays and Surface analysis](../img/display-options.png)
+
 | Mode        | What it shows                                                                                                                         |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Matcap      | Flat studio clay, the lightest on the computer. Under Display pick its finish (studio, clay, metal or wax) and Tint with body colors. |

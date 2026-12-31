@@ -6,8 +6,6 @@ Insert Document puts one FundaCAD document into another, for a part that has to 
 2. Pick a FundaCAD file.
 3. Choose Append to copy the shape in once, or Link to also remember the file.
 
-![Insert Document asking Append or Link](../img/insert-document.png)
-
 The shape arrives as a body, without the steps that made it.
 
 ## Keep a link up to date

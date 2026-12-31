@@ -2,7 +2,7 @@
 
 Lights add lamps to the scene. The Path traced view takes them as real lamps, and the Realtime view adds them to its studio light.
 
-<!-- shot: lights-card | A spot light selected, with its card showing Color, Power, Radius, Cone angle and Blend -->
+![The card of a new spot light beside a knob, with Color, Power, Radius, Cone angle and Blend](../img/spot-light.png)
 
 ## Add a light
 

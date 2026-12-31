@@ -2,7 +2,7 @@
 
 Bed Fit Check tells you whether the model fits on your printer's bed. Find it under Inspect on the rail, in the Analyze button, next to Printability.
 
-![A bracket with a message that it fits the 220 by 220 by 250 mm bed](../img/bed-fit-result.png)
+![A part beside the Bed fit card, which says that it fits the bed](../img/bed-fit-card.png)
 
 1. Pick Bed Fit Check under Analyze.
 2. Choose a bed size: 180, 220 x 220 x 250, 256, 300 or 350 mm, or Custom to set the Width, Depth and Height. 256 is the first choice.

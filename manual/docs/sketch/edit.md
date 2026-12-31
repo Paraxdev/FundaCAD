@@ -2,6 +2,8 @@
 
 With no tool running, clicks select and drag what you drew.
 
+![An outline offset outward, with the new copy dashed and a box for its distance](../img/offset-outline.png)
+
 1. Click a shape to select it. Shift or Ctrl click adds more.
 2. Drag across empty space for a box. Left to right takes what lies wholly inside, right to left also takes what it touches.
 3. Drag a point or a line to move it.

@@ -2,7 +2,7 @@
 
 Materials change how a part looks on screen, not how it prints. Use them to tell parts apart and to make a picture. A GLB export carries them along.
 
-![A part with several materials in the Render workspace](../img/render-materials.png)
+![Balls in 22 materials in the Render workspace, beside the material library](../img/render-material-library.jpg)
 
 ## Open the Render workspace
 

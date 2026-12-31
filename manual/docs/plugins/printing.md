@@ -4,8 +4,6 @@ This plugin takes a model from FundaCAD to your slicer, and sends sliced jobs to
 
 Its commands are on the Print tile of the tool rail and in the File menu.
 
-![The Print group on the tool rail, listing Print Project, Open in OrcaSlicer and Send to Printer](../img/printing-menu.png)
-
 | Command | What it does |
 | --- | --- |
 | Send to Slicer… | Opens the bodies in OrcaSlicer, Bambu Studio or PrusaSlicer |

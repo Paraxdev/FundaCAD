@@ -2,7 +2,7 @@
 
 Revolve spins a profile around an axis, which makes bottles, knobs and pulleys.
 
-![A vase made by revolving a half outline](../img/revolve-profile.png)
+![A knob made by turning half an outline 270 degrees about its center line](../img/revolve-270.png)
 
 1. Draw half the outline on one side of the axis.
 2. Choose Revolve and click the profile.

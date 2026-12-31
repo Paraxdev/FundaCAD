@@ -2,7 +2,7 @@
 
 Properties shows the size and weight of your bodies. Open it from the Analyze menu on the rail, or right-click a body and pick Properties.
 
-![The Properties panel with the PLA print estimate](../img/properties-panel.png)
+![The Properties card with volume, surface area and a print estimate in PLA](../img/properties-card.png)
 
 It measures the selected bodies, or all bodies when nothing is selected. It lists:
 

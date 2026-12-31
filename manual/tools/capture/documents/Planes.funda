@@ -1,0 +1,8 @@
+{
+  "version": 10,
+  "features": [
+    { "id": "block", "type": "box", "name": "Block", "length": 40, "width": 30, "height": 20, "operation": "new" },
+    { "id": "p1", "type": "datumPlane", "name": "Offset plane", "plane": "XY", "offset": 28 },
+    { "id": "p2", "type": "datumPlane", "name": "Tilted plane", "plane": "XY", "offset": 0, "tiltX": 40 }
+  ]
+}

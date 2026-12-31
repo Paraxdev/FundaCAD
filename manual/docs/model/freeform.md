@@ -2,7 +2,7 @@
 
 Freeform makes a smooth body you shape by hand: pull its points, edges and faces and the surface follows. Use it for grips, casings and other soft shapes that sketches do not reach. It is under Create on the rail.
 
-<!-- shot: freeform-pull | rounded block with one point pulled up by the gizmo -->
+![A freeform block with the net of points and edges on it, beside the Freeform card](../img/freeform-block.png)
 
 ## Making one
 

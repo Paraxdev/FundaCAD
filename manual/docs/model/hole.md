@@ -2,7 +2,7 @@
 
 Hole, under Modify on the rail, drills holes into a flat face, ready for a screw.
 
-![The Hole box with size M3 and a through depth over a block](../img/hole-dialog.png)
+![A hole previewed on the top of a block, with its card beside it](../img/hole-on-face.png)
 
 1. Click Hole, then click a flat face where the hole goes.
 2. Click the face again for each further hole. Click a hole to remove it, or drag it to move it.

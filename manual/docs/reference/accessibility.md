@@ -2,6 +2,8 @@
 
 You can use FundaCAD with a keyboard alone, with larger text, with more contrast and without animations. It does not work with a screen reader yet.
 
+![The Accessibility page of Preferences with Contrast, Solid panels, Animations and Hover delay](../img/accessibility-page.png)
+
 ## Settings
 
 Open Preferences with Ctrl+, and pick Accessibility. Accessibility Settings… in the command palette (Ctrl+K) goes there too.

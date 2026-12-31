@@ -2,7 +2,7 @@
 
 The column at the right edge of the view changes how the model looks, not the model itself.
 
-<!-- shot: view-controls | The view controls column with the Display popover open -->
+![The Display window beside the view controls, with Shading, Overlays and Surface analysis](../img/display-options.png)
 
 | Control | What it does |
 | --- | --- |

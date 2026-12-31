@@ -2,7 +2,7 @@
 
 Overhang paints the faces that lean out too far to print without support. Check it while turning the part is still easy.
 
-![Undersides of a T shaped part painted red beside the Overhang analysis panel](../img/overhang-red.png)
+![A T shaped part seen from below, red where it needs support, beside the Overhang card](../img/overhang-from-below.png)
 
 1. Under Inspect, open Analyze and pick Overhang.
 2. Red faces need support. Blue faces are walls or steep undersides that print as they are, and green faces point up.

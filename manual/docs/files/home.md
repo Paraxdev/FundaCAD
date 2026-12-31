@@ -2,7 +2,7 @@
 
 Home is where FundaCAD starts. It lists your documents, starts new ones and takes you back to any version of a document.
 
-![Home with Blank and Open at the top, three recent documents and the examples under them](../img/home.png)
+![Home with Blank and Open at the top and the example documents under Start here](../img/home-start.png)
 
 ## Start a document
 

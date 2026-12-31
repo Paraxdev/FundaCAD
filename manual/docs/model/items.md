@@ -2,7 +2,7 @@
 
 The Items card lists what is in the document. Ctrl+Shift+1 shows or hides it.
 
-![The Items card with a Hardware element holding two bodies, one of them hidden](../img/items-list.png)
+![The Items card with a Hardware element that holds two bodies, one of them hidden](../img/items-groups.png)
 
 Origin, Bodies and Sketches are always there. Planes, Datums, Joints, Mechanisms, Lights and Parameters appear once you have one. The list at the top shows only one kind: All items, Bodies, Planes and axes, or Sketches.
 

@@ -2,7 +2,7 @@
 
 Stress shows how a part bends and where the material works hardest, so you can tell whether a bracket or clip will hold.
 
-![The Stress panel's Set up tab with one support and one load, beside the bracket](../img/stress-bracket.png)
+![A wall bracket beside the Set up tab of the Stress window, with one support and one load of 30 N](../img/stress-setup.png)
 
 1. Under Inspect, open Analyze and pick Stress. The Set up tab opens.
 2. Pick the part under Body. The first body is filled in for you.

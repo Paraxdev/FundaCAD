@@ -2,7 +2,7 @@
 
 While a shape hangs on the cursor, a small value box shows its size. Type a number and the shape holds it wherever the mouse goes.
 
-![A rectangle being drawn with 40 typed into the width box](../img/sketch-typed-size.png)
+![A rectangle being drawn with 40 typed for its width](../img/rectangle-size.png)
 
 1. Click the first corner of a rectangle.
 2. Type 40 and press Tab. Tab locks the box you are in and moves to the next.

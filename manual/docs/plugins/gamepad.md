@@ -2,8 +2,6 @@
 
 This plugin lets you move around the model with a game controller. It is on by default and does nothing until one is connected.
 
-![The Game controller row in Preferences, Plugins, with its settings open](../img/prefs-gamepad.png)
-
 Plug it in and press any button, FundaCAD only notices a controller after its first press. The left stick pans, the right stick rotates, the right trigger zooms in and the left trigger zooms out.
 
 | Button | What it does |

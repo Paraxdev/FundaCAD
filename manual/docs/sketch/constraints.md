@@ -2,7 +2,7 @@
 
 A constraint is a rule the sketch keeps true, such as "this line stays horizontal". Change one size and everything tied to it moves with it.
 
-![A dimensioned rectangle, with the Dimensions and Relations lists in the sketch palette](../img/sketch-constraints.png)
+![A dimensioned rectangle with a circle in it, beside the Dimensions and Relations lists of the palette](../img/constraint-list.png)
 
 The color of the curves tells you how free the sketch still is:
 
@@ -80,4 +80,4 @@ A sketch that will not extrude usually has a gap. The top of the palette counts 
 
 When Extrude finds no closed area, its message says how many ends are open.
 
-![Amber dots on the corners of an outline drawn without snapping, and red dots on a line whose ends touch nothing](../img/sketch-loose-ends.png)
+![Amber dots on the corners of an outline and red dots on a line whose ends touch nothing](../img/loose-ends.png)

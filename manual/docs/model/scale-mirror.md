@@ -16,7 +16,7 @@ The cubes on the Move gizmo resize a body too.
 
 Mirror reflects bodies across a plane and joins each one to its original. Model half of a symmetric part and finish it in one step.
 
-![One half of a bracket beside its mirrored copy](../img/mirror-half.png)
+![Half a bracket with its mirrored copy previewed across the YZ plane, and the Mirror card](../img/mirror-across-plane.png)
 
 1. Select the bodies first, or click them once the panel is open. They go into Objects, and a lone body is already there.
 2. Pick the Mirror plane: XY, XZ or YZ in the panel, a plane or datum plane in the view, or a flat face of the part.

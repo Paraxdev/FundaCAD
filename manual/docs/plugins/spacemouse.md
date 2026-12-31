@@ -2,8 +2,6 @@
 
 If you have a 3D mouse, this plugin lets you fly around the model with its puck. It is on by default and adds its items to the View menu.
 
-![The 3D mouse row in Preferences, Plugins, with its settings open](../img/spacemouse-settings.png)
-
 The puck only changes the view, never the model. Pick how it moves in the View menu.
 
 1. SpaceMouse: Object Mode turns the view the way you would turn a part held in your hand. This is the default.

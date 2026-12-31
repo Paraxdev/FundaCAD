@@ -2,7 +2,7 @@
 
 The Live document setting on the AI assistants page decides what an assistant may do with the document you have open.
 
-![The Live document choices open in Preferences, AI assistants](../img/ai-live-document.png)
+![The AI assistants page of Preferences with the Live document choices](../img/live-document-setting.png)
 
 | Live document | What the assistant may do |
 | --- | --- |

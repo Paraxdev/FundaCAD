@@ -2,7 +2,7 @@
 
 Gears makes gears you can print and run together, pulleys for toothed belts, and roller bearings that come off the printer in one go. A gear can be outer or a ring, with straight, helical or herringbone teeth. It is on by default, under Insert, Gears on the rail.
 
-<!-- shot: gear-pair | gear with its mating gear, card and sizes panel open -->
+![A gear with its card and the Gear sizes window with the pitch and outside diameter](../img/gear-card.png)
 
 ## Making a gear
 

@@ -2,7 +2,7 @@
 
 Project (P) copies existing geometry into the sketch, so you can draw against it.
 
-![The outline of a plate's top face and its hole projected into a sketch, in purple](../img/sketch-project.png)
+![The edges of a plate and its holes projected into a sketch, in purple](../img/projected-face.png)
 
 A bar of three choices opens with the tool, it sets what a click picks:
 

@@ -2,7 +2,7 @@
 
 Loft blends between profiles, and Sweep pushes a profile along a path.
 
-![A circle at the bottom lofted into a square at the top](../img/loft-adapter.png)
+![A square at the bottom lofted into a circle on a plane above it](../img/loft-square-to-circle.png)
 
 ## Loft
 

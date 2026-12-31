@@ -2,6 +2,8 @@
 
 Line, Rectangle, Circle and Ellipse can be drawn without a click. Typing each point is exact and often quicker than aiming when you copy a drawing on paper.
 
+![The X and Y boxes with 5 and -7 typed for the first corner of a rectangle](../img/typed-point.png)
+
 ## Start a sketch
 
 1. Press Ctrl+5 for the top view.

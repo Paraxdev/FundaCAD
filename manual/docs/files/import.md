@@ -9,7 +9,7 @@ Bring parts from other programs in as bodies, and drawings in as sketches.
 
 You can also drop files onto the window, several come in one after another. File > Open… takes the same formats.
 
-![An imported STEP assembly with one body per part](../img/import-step.png)
+![An imported STEP file, its four bodies in their own colors and grouped in Items](../img/import-colors.png)
 
 From Home, the file starts a new document named after it. If the document behind Home holds work, FundaCAD asks whether to add the file to it.
 

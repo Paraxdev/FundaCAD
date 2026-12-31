@@ -2,6 +2,8 @@
 
 FundaCAD 2 is early and experimental. Some features are still missing or broken, so keep backups of your parts. There is no account to make.
 
+![The Updates page of Preferences with its Channel buttons and Check now](../img/updates-page.png)
+
 The builds are not code signed, so each system warns you once.
 
 Want something settled? [FundaCAD 1](#fundacad-1) stays the stable choice, and both can sit on one computer.

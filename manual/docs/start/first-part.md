@@ -10,7 +10,7 @@ For a first part with a guide on screen at every step, start [Your first bracket
 2. Press S and click the XY tile beside the origin, the one lying flat on the floor.
 3. Press R and click two opposite corners.
 
-![A rough rectangle drawn on the sketch plane](../img/first-part-rectangle.png)
+![A rectangle being drawn with 40 typed for its width](../img/rectangle-size.png)
 
 ## Size it
 
@@ -24,7 +24,7 @@ For a first part with a guide on screen at every step, start [Your first bracket
 1. Press E and click inside the rectangle, outside the circle.
 2. Drag the arrow up, or type 5 and press Enter.
 
-![The extrude arrow with the plate previewed](../img/first-part-extrude.png)
+![An outline extruded 20 mm, with the arrow and the value box on it](../img/extrude-block.png)
 
 ## Change your mind
 
@@ -34,4 +34,4 @@ Click the Extrude step in the History and change 5 to 8, the plate follows. To r
 
 Ctrl+S saves a `.funda` file that keeps the whole history. Ctrl+E opens the Export window, where STL with Millimeter and Medium suits most slicers.
 
-![The Export window with STL and Medium chosen](../img/first-part-export.png)
+![The Export window with its formats and STL at Medium quality](../img/export-window.png)

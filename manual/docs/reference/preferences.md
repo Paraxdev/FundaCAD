@@ -2,7 +2,7 @@
 
 Preferences holds the settings that belong to you, not to a document. Open it from Edit, Preferences…, or press Ctrl+,. Most changes apply at once.
 
-![Appearance page of Preferences](../img/prefs-appearance.png)
+![The Appearance page of Preferences, with the list of pages on the left](../img/appearance-page.png)
 
 ## Pages
 

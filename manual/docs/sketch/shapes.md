@@ -2,7 +2,7 @@
 
 While a sketch is open, the rail holds the drawing tools. The line at the bottom of the view names the running tool and says what it wants next.
 
-![A gear profile drawn in a sketch](../img/sketch-gear-profile.png)
+![A rectangle, a circle and a slot that is being drawn, with its width in the value box](../img/drawing-slot.png)
 
 | Tool | What you click |
 | --- | --- |

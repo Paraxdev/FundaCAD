@@ -2,8 +2,6 @@
 
 Measure tells you how long, how far apart or at what angle things are, from what you click.
 
-![Measure panel showing the distance, centers and angle between two edges of a plate](../img/measure-two-holes.png)
-
 1. Press I, or pick Measure under Inspect.
 2. Click a face or edge. The panel shows its Area or Length, and the point it measured from.
 3. Click a second face or edge. The panel shows:

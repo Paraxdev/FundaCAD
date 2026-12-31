@@ -4,7 +4,7 @@ Every sketch, extrude and fillet adds a step to the History card. The model is t
 
 Ctrl+Shift+2 shows or hides the card.
 
-![The History card with the Extrude step open](../img/history-card.png)
+![The History card of a wall bracket with one row for each step](../img/history-steps.png)
 
 ## Working with steps
 

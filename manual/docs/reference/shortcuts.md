@@ -2,7 +2,7 @@
 
 Press ? or use Help > Keyboard Shortcuts to see every key. The same list is the Keyboard shortcuts page of Preferences. On a Mac, use Cmd for Ctrl. Single letters are ignored while you type in a box.
 
-![The keyboard shortcut list shown over the viewport](../img/shortcuts-overlay.png)
+![The Keyboard shortcuts page with its search box and the keys as buttons](../img/shortcut-list.png)
 
 ## Change a key
 
@@ -119,8 +119,6 @@ In the distance and angle boxes of Extrude and Press/Pull, and the size box of F
 An empty box steps from 0. A box that holds a parameter name or an expression is left as typed, and a step past what the box takes is refused. Ctrl+Z takes a step back.
 
 ## Mouse
-
-![A part turning in the viewport as the right button is dragged](../img/orbit-still.png){ .fc-motion }
 
 | Mouse | What it does |
 | --- | --- |

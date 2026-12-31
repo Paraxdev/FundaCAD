@@ -2,8 +2,6 @@
 
 A version is a checkpoint inside a document, with a note that says what changed. FundaCAD 1 could save them. FundaCAD 2 opens the ones a document already has, it does not save new ones.
 
-![The versions of a document in Home, with a branch at the top and the saved versions under it](../img/versions-panel.png)
-
 ## Open the list
 
 1. In a document, open Versions in the view controls, on the right of the view.
