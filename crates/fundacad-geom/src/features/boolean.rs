@@ -17,6 +17,17 @@ fn noop_eps(reference: f64) -> f64 {
     1e-6f64.max(1e-4 * reference)
 }
 
+/// Whether a `change` in volume too small for `noop_eps` is real, which `piece`, the material the operation is about,
+/// tells from noise: it is empty when two shapes only touch, however large they are. `least` is the smaller operand.
+fn confirmed_by(change: f64, piece: KResult<Shape>, least: f64) -> bool {
+    let Ok(piece) = piece else { return false };
+    if kernel::count(&piece, Kind::Solid) == 0 {
+        return false;
+    }
+    let held = kernel::volume_precise(&piece).abs();
+    held > 1e-6f64.max(1e-6 * least) && (change - held).abs() <= 0.5 * held
+}
+
 fn vol(s: &Shape) -> f64 {
     signed_vol(s).abs()
 }
@@ -420,6 +431,11 @@ pub fn combine(
                     .flatten()
                     .map(|(fixed, _)| fixed)
             };
+            let adds_a_little = |ctx: &Ctx| {
+                let held: Vec<&Shape> = hits.iter().map(|&i| ctx.bodies[i].shape()).collect();
+                let outside = kernel::serial_bool(&solid, &held, BoolKind::Cut);
+                confirmed_by(merged_vol - hit_vol, outside, prism_vol.min(hit_vol))
+            };
             if merged_vol < hit_vol - noop_eps(hit_vol) {
                 // Less than was there before. A union cannot remove material, so the fuse came back wrong, usually because
                 // the two shapes meet along a surface rather than crossing.
@@ -432,7 +448,7 @@ pub fn combine(
                         "Join failed: the result came out smaller than the body it started from. That usually means the two shapes touch along a surface instead of overlapping. Move the profile so it reaches a little way into the body.",
                     )),
                 }
-            } else if merged_vol <= hit_vol + noop_eps(prism_vol) {
+            } else if merged_vol <= hit_vol + noop_eps(prism_vol) && !adds_a_little(ctx) {
                 return Err(Fail::msg(
                     "Join added no material, the profile is already inside the body. Did you mean Cut?",
                 ));
@@ -489,18 +505,28 @@ pub fn combine(
                 results.push((i, newshape, Some(after_signed)));
             }
             let mut prism_vol = prism_vol;
+            let mut small = false;
             if !hits.is_empty() && removed < noop_eps(prism_vol) && !parted {
                 removed = 0.0;
-                for (i, shape, measured) in &mut results {
-                    let after = kernel::volume_precise(shape);
-                    removed += (kernel::volume_precise(ctx.bodies[*i].shape()).abs() - after.abs()).max(0.0);
-                    *measured = Some(after);
-                }
                 prism_vol = kernel::volume_precise(&solid).abs();
+                for (i, shape, measured) in &mut results {
+                    let body = ctx.bodies[*i].shape();
+                    let before = kernel::volume_precise(body).abs();
+                    let after = kernel::volume_precise(shape);
+                    let gone = (before - after.abs()).max(0.0);
+                    removed += gone;
+                    *measured = Some(after);
+                    small |= gone > 0.0
+                        && confirmed_by(
+                            gone,
+                            kernel::serial_bool(body, &[&solid], BoolKind::Common),
+                            before.min(prism_vol),
+                        );
+                }
             }
             // A cut through a thin wall removes little next to its tool, and
             // still cut the body it parted.
-            if hits.is_empty() || (removed < noop_eps(prism_vol) && !parted) {
+            if hits.is_empty() || (removed < noop_eps(prism_vol) && !parted && !small) {
                 // A cut that removed nothing may not have missed: OCCT sometimes hands a long swept tool's argument straight
                 // back, and slicing the tool repairs it, so try that before blaming the caller.
                 let mut healed = false;
@@ -698,7 +724,14 @@ pub fn do_boolean(ctx: &mut Ctx, f: &BooleanFeature) -> FResult {
     }
     let after = shape_signed.abs();
     let eps = noop_eps(before);
-    if kind == BoolKind::Cut && after >= before - noop_eps(tool_vol.min(before)) {
+    let small = || {
+        let body = ctx.bodies[target].shape();
+        tools.iter().any(|&t| {
+            let piece = kernel::serial_bool(body, &[ctx.bodies[t].shape()], BoolKind::Common);
+            confirmed_by(before - after, piece, tool_vol.min(before))
+        })
+    };
+    if kind == BoolKind::Cut && after >= before - noop_eps(tool_vol.min(before)) && !small() {
         return Err(Fail::msg(format!("{label} removed nothing, no tool body overlaps the one being kept.")));
     }
     if kind == BoolKind::Cut && after < eps {

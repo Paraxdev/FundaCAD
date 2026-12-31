@@ -8,6 +8,7 @@ mod cut_stays_inside;
 mod imprint_near_vertex;
 mod patched_bore;
 mod separate_colours;
+mod small_change;
 mod split_offset;
 mod tangent_union;
 mod unify_body;
