@@ -1,0 +1,15 @@
+{
+  "version": 10,
+  "features": [
+    { "id": "s", "type": "sketch", "name": "Half outline", "plane": "XZ",
+      "entities": [
+        { "type": "line", "id": "a", "x1": 0, "y1": 0, "x2": 40, "y2": 0 },
+        { "type": "line", "id": "b", "x1": 40, "y1": 0, "x2": 40, "y2": 8 },
+        { "type": "line", "id": "c", "x1": 40, "y1": 8, "x2": 12, "y2": 8 },
+        { "type": "line", "id": "d", "x1": 12, "y1": 8, "x2": 12, "y2": 36 },
+        { "type": "line", "id": "e", "x1": 12, "y1": 36, "x2": 0, "y2": 36 },
+        { "type": "line", "id": "f", "x1": 0, "y1": 36, "x2": 0, "y2": 0 }
+      ] },
+    { "id": "e", "type": "extrude", "name": "Half", "sketch": "s", "distance": 24, "symmetric": true, "operation": "new" }
+  ]
+}

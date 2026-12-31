@@ -1,6 +1,6 @@
 # Split body
 
-Split Body (K) cuts one body into pieces with a plane. It is under Modify on the rail.
+Split Body (K) cuts one body into pieces with a plane. It is under Combine on the rail.
 
 <!-- shot: split-body | block cut by a plane with arrow -->
 

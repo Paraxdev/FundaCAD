@@ -1,0 +1,31 @@
+{
+  "navigationMoved": true,
+  "plugins": [
+    "FundaCAD.Drawings",
+    "FundaCAD.Gamepad",
+    "FundaCAD.Gears",
+    "FundaCAD.Navigation",
+    "FundaCAD.Onshape",
+    "FundaCAD.Organic",
+    "FundaCAD.PrintToolbox",
+    "FundaCAD.Printing",
+    "FundaCAD.Screws",
+    "FundaCAD.SpaceMouse",
+    "FundaCAD.Texture"
+  ],
+  "pluginsSeen": [
+    "FundaCAD.Drawings",
+    "FundaCAD.ExtraParameters",
+    "FundaCAD.Gamepad",
+    "FundaCAD.Gears",
+    "FundaCAD.Navigation",
+    "FundaCAD.Onshape",
+    "FundaCAD.Organic",
+    "FundaCAD.PrintToolbox",
+    "FundaCAD.Printing",
+    "FundaCAD.Screws",
+    "FundaCAD.SpaceMouse",
+    "FundaCAD.Texture"
+  ],
+  "whatsNewSeen": "2.0.0"
+}

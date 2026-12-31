@@ -2,7 +2,7 @@
 
 Press ? or use Help > Keyboard Shortcuts to see every key. The same list is the Keyboard shortcuts page of Preferences. On a Mac, use Cmd for Ctrl. Single letters are ignored while you type in a box.
 
-![The keyboard shortcut list shown over the viewport](../img/shortcuts-overlay.png)
+![The Keyboard shortcuts page with its search box and the keys as buttons](../img/shortcut-list.png)
 
 ## Change a key
 
@@ -32,7 +32,7 @@ The window reads in the language you chose in Preferences. Key names stay as the
 | Ctrl+U, Ctrl+B, Ctrl+I | Union, Subtract, Intersect |
 | L, R, C, A, P | Start a sketch with Line, Rectangle, Circle, Arc or Project |
 | H, Shift+H | Hide selected bodies, show all bodies |
-| W | Radial menu, from the Mouse and keys plugin |
+| W | Radial menu, once it is on in Preferences under Navigation |
 | 1, 2, 3 | Select faces, bodies, or a body then its faces |
 | X, Shift+X | See through, wireframe |
 
@@ -98,13 +98,13 @@ With Line, Rectangle or Circle armed in a sketch, see [Draw with keys](../sketch
 | Tab, Shift+Tab after arrows | Next and previous snap near the cursor |
 | X `@5,3` | 5 along X and 3 along Y from the last point |
 
-Next Face, Previous Face, Next Edge, Previous Edge and Browse Faces and Edges have no key until you give them one. They are in the Edit menu and the command palette. The keys inside the Geometry list are on [the Items card](../model/items.md#keys-in-the-list).
+Next Face, Previous Face, Next Edge, Previous Edge and Browse Faces and Edges have no key until you give them one. They are in the command palette (Ctrl+K).
 
-Show Last Message in the command palette says the newest message again and shows it again, for a message that went by too fast. It has no key.
+Show Last Message in the command palette shows the newest message again, for one that went by too fast. It has no key.
 
-Describe Model and Describe Selection read the model and the selection as text, see [the view as text](../model/picking.md#the-view-as-text). They are in the View menu and the command palette, and have no key until you give them one.
+Describe Model and Describe Selection read the model and the selection as text, see [the view as text](../model/picking.md#the-view-as-text). They are in the command palette, and have no key until you give them one.
 
-Show Console in the command palette opens the console and puts focus on its heading. Ctrl+` does the same, except inside a text box, where they open it without taking focus. Closing the console puts focus back where it was. A screen reader says Error, Warning or Info before each line.
+Ctrl+` opens and closes the [console](console.md).
 
 ## Value box keys
 
@@ -116,11 +116,9 @@ In the distance and angle boxes of Extrude and Press/Pull, and the size box of F
 | Shift+Up, Shift+Down | A finer step |
 | Page Up, Page Down | Ten steps |
 
-An empty box steps from 0. A box that holds a parameter name or an expression is left as typed, and a step past what the box takes is refused and said. Ctrl+Z takes a step back.
+An empty box steps from 0. A box that holds a parameter name or an expression is left as typed, and a step past what the box takes is refused. Ctrl+Z takes a step back.
 
 ## Mouse
-
-![A part turning in the viewport as the right button is dragged](../img/orbit-still.png){ .fc-motion }
 
 | Mouse | What it does |
 | --- | --- |
@@ -136,4 +134,4 @@ An empty box steps from 0. A box that holds a parameter name or an expression is
 
 The wheel zooms toward what is under the pointer and stops just short of it. Over a gap or beside the model it zooms toward the nearest part. Right drag close to a face to turn past it and look inside.
 
-The Mouse and keys plugin can move orbit and pan to other buttons, see [Plugins](../plugins/index.md).
+To put orbit and pan on other buttons, pick a layout under Mouse buttons in [Preferences](preferences.md), Navigation.

@@ -1,0 +1,484 @@
+[[picture]]
+file = "manual/docs/img/home-start.png"
+crop = [10, 48, 1580, 515]
+alt = "Home with Blank and Open at the top and the example documents under Start here"
+uses = ["files/home"]
+
+[[picture]]
+file = "manual/docs/img/appearance-page.png"
+steps = ["preferences"]
+crop = [322, 160, 956, 674]
+alt = "The Appearance page of Preferences, with the list of pages on the left"
+uses = ["reference/preferences"]
+
+[[picture]]
+file = "manual/docs/img/accessibility-page.png"
+steps = ["accessibility-settings"]
+crop = [322, 160, 956, 674]
+alt = "The Accessibility page of Preferences with Contrast, Solid panels, Animations and Hover delay"
+uses = ["reference/accessibility"]
+
+[[picture]]
+file = "manual/docs/img/updates-page.png"
+steps = ["preferences", "key:tab", "key:tab", "key:tab", "key:tab", "key:tab", "key:tab", "key:tab", "key:tab", "key:enter"]
+crop = [322, 160, 956, 674]
+alt = "The Updates page of Preferences with its Channel buttons and Check now"
+uses = ["start/install"]
+
+[[picture]]
+file = "manual/docs/img/live-document-setting.png"
+steps = ["preferences", "key:tab", "key:tab", "key:tab", "key:tab", "key:tab", "key:tab", "key:enter"]
+settings = { mcpReach = true, mcpLive = "edit" }
+crop = [322, 160, 956, 466]
+alt = "The AI assistants page of Preferences with the Live document choices"
+uses = ["ai/sharing", "ai/connect"]
+
+[[picture]]
+file = "manual/docs/img/shortcut-list.png"
+steps = ["shortcut-help"]
+crop = [322, 60, 956, 860]
+alt = "The Keyboard shortcuts page with its search box and the keys as buttons"
+uses = ["reference/shortcuts"]
+
+[[picture]]
+file = "manual/docs/img/history-steps.png"
+document = "examples/templates/wall-bracket.funda"
+steps = ["toggle-items", "fit", "wait:600"]
+crop = [1288, 44, 296, 322]
+alt = "The History card of a wall bracket with one row for each step"
+uses = ["model/timeline", "model/history-and-edits"]
+
+[[picture]]
+file = "manual/docs/img/items-groups.png"
+document = "manual/tools/capture/documents/Hardware.funda"
+steps = ["toggle-history", "fit", "select:b0", "wait:800"]
+crop = [10, 44, 268, 500]
+alt = "The Items card with a Hardware element that holds two bodies, one of them hidden"
+uses = ["model/items"]
+
+[[picture]]
+file = "manual/docs/img/parameters-table.png"
+document = "examples/templates/wall-bracket.funda"
+steps = ["fit", "parameters", "wait:800"]
+crop = [486, 46, 716, 705]
+alt = "The Parameters window with a name, an expression and a value for each parameter"
+uses = ["model/parameters"]
+
+[[picture]]
+file = "manual/docs/img/parameter-controls.png"
+document = "examples/templates/wall-bracket.funda"
+steps = ["fit", "parameter-setup", "wait:800"]
+crop = [462, 88, 428, 560]
+alt = "The Parameter Setup window with Configurations, Checks and the choices for each parameter"
+uses = ["plugins/extra-parameters"]
+
+[[picture]]
+file = "manual/docs/img/dimensions-from-parameters.png"
+document = "examples/templates/plate.funda"
+steps = ["toggle-history", "toggle-items", "select:ooutline", "wait:1500", "camera:-18,8,60,-18,8,0", "wait:600"]
+crop = [175, 85, 950, 260]
+alt = "Sketch dimensions with an fx in front of the ones that follow an expression"
+uses = ["model/expressions"]
+
+[[picture]]
+file = "manual/docs/img/extrude-block.png"
+document = "manual/tools/capture/documents/Outline.funda"
+steps = ["toggle-history", "toggle-items", "camera:80,-110,90,0,0,8", "select:ks", "extrude", "wait:400", "key:2", "key:0", "wait:600", "camera:80,-110,90,0,0,8", "wait:1500"]
+crop = [175, 205, 985, 655]
+alt = "An outline extruded 20 mm, with the arrow and the value box on it"
+uses = ["model/extrude", "start/first-part"]
+
+[[picture]]
+file = "manual/docs/img/extrude-with-taper.png"
+document = "manual/tools/capture/documents/Outline.funda"
+steps = ["toggle-history", "toggle-items", "camera:80,-110,90,0,0,8", "select:ks", "extrude", "wait:400", "key:2", "key:0", "key:tab", "key:1", "key:0", "wait:800", "camera:80,-110,90,0,0,8", "wait:1500"]
+crop = [175, 205, 985, 655]
+alt = "The same extrude with 10 typed for the taper, so the sides lean in"
+uses = ["model/extrude"]
+
+[[picture]]
+file = "manual/docs/img/hole-through.png"
+document = "manual/tools/capture/documents/Peg.funda"
+steps = ["toggle-history", "toggle-items", "fit", "select:b0,b1", "boolean-subtract", "wait:1500"]
+crop = [440, 310, 700, 600]
+alt = "A block with a round hole where a cylinder was cut out of it"
+uses = ["model/combine"]
+
+[[picture]]
+file = "manual/docs/img/planes-on-block.png"
+document = "manual/tools/capture/documents/Planes.funda"
+steps = ["toggle-history", "toggle-items", "camera:80,-100,90,0,0,10", "wait:1500"]
+crop = [520, 270, 550, 530]
+alt = "A block with an offset plane above it"
+uses = ["model/construct"]
+
+[[picture]]
+file = "manual/docs/img/bed-fit-card.png"
+document = "manual/tools/capture/documents/Tee.funda"
+steps = ["toggle-history", "toggle-items", "fit", "bed-fit", "wait:1500"]
+crop = [400, 180, 1130, 640]
+alt = "A part beside the Bed fit card, which says that it fits the bed"
+uses = ["inspect/bed-fit"]
+
+[[picture]]
+file = "manual/docs/img/export-window.png"
+document = "examples/templates/wall-bracket.funda"
+steps = ["fit", "export", "wait:1500"]
+crop = [522, 278, 548, 438]
+alt = "The Export window with its formats and STL at Medium quality"
+uses = ["files/export", "start/first-part"]
+
+[[picture]]
+file = "manual/docs/img/fasteners-list.png"
+document = "examples/templates/plate.funda"
+steps = ["toggle-history", "toggle-items", "fit", "fasteners", "wait:4500"]
+settings = { plugins = [] }
+crop = [820, 174, 406, 768]
+alt = "The Fasteners window with a preview of a socket screw above the list of sizes"
+uses = ["plugins/screws"]
+
+[[picture]]
+file = "manual/docs/img/fillet-two-edges.png"
+document = "manual/tools/capture/documents/Block.funda"
+steps = ["toggle-history", "toggle-items", "fit", "select:e0.0,e0.1", "fillet", "wait:400", "key:4", "wait:1500"]
+crop = [224, 45, 1026, 850]
+alt = "Two edges of a block picked for a fillet of 4 mm, with its card and the value box"
+uses = ["model/fillet-chamfer"]
+
+[[picture]]
+file = "manual/docs/img/hole-on-face.png"
+document = "manual/tools/capture/documents/Block.funda"
+steps = ["toggle-history", "toggle-items", "fit", "select:f0.5", "hole", "wait:1500"]
+crop = [350, 200, 1150, 690]
+alt = "A hole previewed on the top of a block, with its card beside it"
+uses = ["model/hole"]
+
+[[picture]]
+file = "manual/docs/img/import-colors.png"
+document = "tests/fixtures/asm_colors.step"
+wait = 16000
+steps = ["toggle-history", "fit", "wait:3000"]
+crop = [10, 44, 1420, 810]
+alt = "An imported STEP file, its four bodies in their own colors and grouped in Items"
+uses = ["files/import"]
+
+[[picture]]
+file = "manual/docs/img/interference-clash.png"
+document = "manual/tools/capture/documents/Peg.funda"
+steps = ["toggle-history", "toggle-items", "fit", "interference", "wait:1500"]
+crop = [440, 185, 1090, 705]
+alt = "The Interference card with one clash, the Base and the Peg and the volume they share"
+uses = ["inspect/interference"]
+
+[[picture]]
+file = "manual/docs/img/loft-square-to-circle.png"
+document = "manual/tools/capture/documents/Hose adapter.funda"
+steps = ["toggle-history", "toggle-items", "fit", "wait:1500"]
+crop = [430, 200, 700, 700]
+alt = "A square at the bottom lofted into a circle on a plane above it"
+uses = ["model/loft-sweep"]
+
+[[picture]]
+file = "manual/docs/img/mirror-across-plane.png"
+document = "manual/tools/capture/documents/Half bracket.funda"
+steps = ["toggle-history", "toggle-items", "fit", "select:b0", "mirror", "focus-viewport", "key:shift-]", "key:shift-]", "key:]", "key:]", "key:]", "key:enter", "wait:1500"]
+crop = [240, 190, 1150, 690]
+alt = "Half a bracket with its mirrored copy previewed across the YZ plane, and the Mirror card"
+uses = ["model/scale-mirror"]
+
+[[picture]]
+file = "manual/docs/img/move-handles.png"
+document = "manual/tools/capture/documents/Peg.funda"
+steps = ["toggle-history", "toggle-items", "fit", "select:b1", "move", "wait:1200"]
+crop = [160, 205, 1165, 655]
+alt = "The Move gizmo on a cylinder with its arrows, squares, rings and cubes, and the value bar beside it"
+uses = ["model/move"]
+
+[[picture]]
+file = "manual/docs/img/overhang-from-below.png"
+document = "manual/tools/capture/documents/Tee.funda"
+steps = ["toggle-history", "toggle-items", "camera:60,-110,-40,0,0,20", "draft-analysis", "wait:2000"]
+crop = [420, 110, 1110, 650]
+alt = "A T shaped part seen from below, red where it needs support, beside the Overhang card"
+uses = ["inspect/overhang"]
+
+[[picture]]
+file = "manual/docs/img/hole-row.png"
+document = "manual/tools/capture/documents/Hole row.funda"
+steps = ["toggle-history", "toggle-items", "fit", "wait:1500"]
+crop = [300, 280, 1120, 620]
+alt = "A bar with one hole repeated to a row of five"
+uses = ["model/pattern"]
+
+[[picture]]
+file = "manual/docs/img/presspull-top.png"
+document = "manual/tools/capture/documents/Block.funda"
+steps = ["toggle-history", "toggle-items", "fit", "select:f0.5", "presspull", "wait:500", "key:8", "wait:2500"]
+crop = [192, 45, 1040, 820]
+alt = "The top of a block pulled up by 8 mm, with the arrow and the value box on it"
+uses = ["model/press-pull", "start/from-another-cad"]
+
+[[picture]]
+file = "manual/docs/img/cylinder-card.png"
+steps = ["home", "primitive-cylinder", "wait:1500"]
+crop = [445, 42, 615, 800]
+alt = "A new cylinder with Radius and Height in its card"
+uses = ["model/primitives"]
+
+[[picture]]
+file = "manual/docs/img/printability-settings.png"
+document = "manual/tools/capture/documents/Tee.funda"
+steps = ["toggle-history", "toggle-items", "fit", "printability", "wait:1500"]
+crop = [400, 180, 1130, 640]
+alt = "The Printability card with the nozzle, layer, overhang angle, smallest gap and longest bridge"
+uses = ["inspect/printability"]
+
+[[picture]]
+file = "manual/docs/img/properties-card.png"
+document = "examples/templates/plate.funda"
+steps = ["toggle-history", "toggle-items", "fit", "select:b0", "properties", "wait:2000"]
+crop = [300, 180, 1230, 710]
+alt = "The Properties card with volume, surface area and a print estimate in PLA"
+uses = ["inspect/properties"]
+
+[[picture]]
+file = "manual/docs/img/section-cut.png"
+document = "examples/templates/capsule-holder.funda"
+wait = 24000
+steps = ["toggle-history", "toggle-items", "camera:60,-130,90,25,0,18", "section", "wait:800", "key:tab", "key:tab", "key:tab", "key:enter", "wait:2500"]
+crop = [480, 170, 1060, 560]
+alt = "A capsule holder cut open along Y, with the offset box and the Section on bar with Edit, Flip and Off"
+uses = ["inspect/section"]
+
+[[picture]]
+file = "manual/docs/img/shell-open-mug.png"
+document = "manual/tools/capture/documents/Mug.funda"
+steps = ["toggle-history", "toggle-items", "fit", "select:f0.2", "shell", "wait:1500"]
+crop = [155, 205, 960, 640]
+alt = "A cylinder hollowed into a mug that is open at the top, with the Shell card beside it"
+uses = ["model/shell"]
+
+[[picture]]
+file = "manual/docs/img/revolve-270.png"
+document = "manual/tools/capture/documents/Knob.funda"
+steps = ["toggle-history", "toggle-items", "fit", "wait:1500"]
+crop = [480, 215, 640, 580]
+alt = "A knob made by turning half an outline 270 degrees about its center line"
+uses = ["model/revolve"]
+
+[[picture]]
+file = "manual/docs/img/stress-setup.png"
+document = "examples/templates/wall-bracket.funda"
+steps = ["toggle-history", "toggle-items", "camera:150,-190,130,40,0,20", "stress", "wait:2500"]
+crop = [440, 175, 790, 765]
+alt = "A wall bracket beside the Set up tab of the Stress window, with one support and one load of 30 N"
+uses = ["inspect/stress"]
+
+[[picture]]
+file = "manual/docs/img/stress-colors.png"
+document = "examples/templates/wall-bracket.funda"
+wait = 45000
+steps = ["toggle-history", "toggle-items", "camera:150,-190,130,40,0,20", "stress", "wait:1500", "stress.run", "wait:30000"]
+crop = [440, 175, 790, 765]
+alt = "The bracket colored by stress beside the Results tab, which says that it holds"
+uses = ["inspect/stress-results"]
+
+[[picture]]
+file = "manual/docs/img/texture-grip.png"
+document = "manual/tools/capture/documents/Grip.funda"
+steps = ["toggle-history", "toggle-items", "fit", "select:f0.0", "wait:300", "texture", "wait:4500"]
+settings = { plugins = [] }
+crop = [170, 205, 900, 630]
+alt = "A cylinder with a knurled side and the Texture card beside it"
+uses = ["plugins/texture"]
+
+[[picture]]
+file = "manual/docs/img/gear-card.png"
+document = "examples/templates/plate.funda"
+steps = ["toggle-history", "toggle-items", "fit", "select:b0", "delete", "wait:500", "gear", "wait:3500"]
+settings = { plugins = [] }
+crop = [160, 42, 1130, 845]
+alt = "A gear with its card and the Gear sizes window with the pitch and outside diameter"
+uses = ["plugins/gears"]
+
+[[picture]]
+file = "manual/docs/img/freeform-block.png"
+steps = ["home", "toggle-items", "toggle-history", "freeform", "wait:2500"]
+crop = [66, 208, 1000, 680]
+alt = "A freeform block with the net of points and edges on it, beside the Freeform card"
+uses = ["model/freeform"]
+
+[[picture]]
+file = "manual/docs/img/display-options.png"
+document = "examples/templates/wall-bracket.funda"
+window = [1600, 1080]
+steps = ["toggle-history", "toggle-items", "fit", "display-popover", "wait:1000"]
+crop = [1248, 208, 340, 790]
+alt = "The Display window beside the view controls, with Shading, Overlays and Surface analysis"
+uses = ["render/view-modes", "model/view-controls"]
+
+[[picture]]
+file = "manual/docs/img/picking-top-face.png"
+document = "manual/tools/capture/documents/Block.funda"
+steps = ["toggle-history", "toggle-items", "fit", "select:f0.5", "wait:800"]
+crop = [15, 44, 1220, 850]
+alt = "The selected top face of a block in orange, and the tools for a face on the rail"
+uses = ["model/picking"]
+
+[[picture]]
+file = "manual/docs/img/sketch-open.png"
+document = "manual/tools/capture/documents/Block.funda"
+steps = ["toggle-history", "toggle-items", "select:f0.5", "sketch", "wait:2500"]
+crop = [10, 44, 1580, 900]
+alt = "An open sketch on the top of a block, with the tool rail on the left and the sketch palette on the right"
+uses = ["sketch/start"]
+
+[[picture]]
+file = "manual/docs/img/palette-options.png"
+document = "manual/tools/capture/documents/Block.funda"
+steps = ["toggle-history", "toggle-items", "select:f0.5", "sketch", "wait:2500"]
+crop = [1338, 44, 252, 500]
+alt = "The options in the sketch palette, from Look At to Show Constraints"
+uses = ["sketch/snapping"]
+
+[[picture]]
+file = "manual/docs/img/rectangle-size.png"
+document = "manual/tools/capture/documents/Empty sketch.funda"
+steps = ["toggle-history", "toggle-items", "select:os", "wait:1200", "camera:0,-0.05,75,0,0,0", "wait:300", "rectangle", "select:@-20:-10", "light:@20:10", "wait:300", "key:4", "key:0", "wait:800"]
+crop = [400, 300, 780, 440]
+alt = "A rectangle being drawn with 40 typed for its width"
+uses = ["sketch/exact-sizes", "start/first-part"]
+
+[[picture]]
+file = "manual/docs/img/typed-point.png"
+document = "manual/tools/capture/documents/Empty sketch.funda"
+steps = ["toggle-history", "toggle-items", "select:os", "wait:1200", "camera:0,-0.05,75,0,0,0", "wait:300", "focus-viewport", "rectangle", "key:enter", "wait:300", "key:5", "key:tab", "key:-", "key:7", "wait:800"]
+crop = [560, 400, 620, 260]
+alt = "The X and Y boxes with 5 and -7 typed for the first corner of a rectangle"
+uses = ["sketch/keyboard"]
+
+[[picture]]
+file = "manual/docs/img/constraint-list.png"
+document = "manual/tools/capture/documents/Outline.funda"
+steps = ["toggle-history", "toggle-items", "select:os", "wait:1200", "camera:0,-0.05,75,0,0,0", "wait:1000"]
+crop = [400, 44, 1190, 838]
+alt = "A dimensioned rectangle with a circle in it, beside the Dimensions and Relations lists of the palette"
+uses = ["sketch/constraints"]
+
+[[picture]]
+file = "manual/docs/img/loose-ends.png"
+document = "manual/tools/capture/documents/Loose outline.funda"
+steps = ["toggle-history", "toggle-items", "select:os", "wait:1200", "camera:31,7.95,90,31,8,0", "wait:1000"]
+crop = [350, 310, 900, 430]
+alt = "Amber dots on the corners of an outline and red dots on a line whose ends touch nothing"
+uses = ["sketch/constraints"]
+
+[[picture]]
+file = "manual/docs/img/hole-distance.png"
+document = "manual/tools/capture/documents/Outline.funda"
+steps = ["toggle-history", "toggle-items", "select:os", "wait:1200", "camera:0,-0.05,75,0,0,0", "wait:300", "dimension", "select:@5:-10", "select:@-10:0", "light:@-10:-5", "wait:900"]
+crop = [410, 330, 730, 400]
+alt = "The Dimension tool between a circle and the bottom edge of a rectangle"
+uses = ["sketch/dimensions"]
+
+[[picture]]
+file = "manual/docs/img/offset-outline.png"
+document = "manual/tools/capture/documents/Outline.funda"
+steps = ["toggle-history", "toggle-items", "select:os", "wait:1200", "camera:0,-0.05,75,0,0,0", "wait:300", "offset", "select:@0:10", "light:@0:14", "wait:300", "key:3", "wait:900"]
+crop = [400, 270, 790, 490]
+alt = "An outline offset outward, with the new copy dashed and a box for its distance"
+uses = ["sketch/edit"]
+
+[[picture]]
+file = "manual/docs/img/drawing-slot.png"
+document = "manual/tools/capture/documents/Three shapes.funda"
+steps = ["toggle-history", "toggle-items", "select:os", "wait:1200", "camera:0,-0.05,105,0,0,0", "wait:300", "slot", "select:@14:0", "select:@34:0", "light:@34:6", "wait:900"]
+crop = [225, 350, 1040, 340]
+alt = "A rectangle, a circle and a slot that is being drawn, with its width in the value box"
+uses = ["sketch/shapes"]
+
+[[picture]]
+file = "manual/docs/img/bolt-circle-six.png"
+document = "manual/tools/capture/documents/Bolt circle.funda"
+steps = ["toggle-history", "toggle-items", "select:os", "wait:1200", "boltCircle", "select:@0:0", "light:@27:0", "wait:600", "key:6", "wait:900"]
+crop = [400, 60, 778, 780]
+alt = "Six holes on a bolt circle around the center of a flange, with the count typed"
+uses = ["sketch/hole-patterns"]
+
+[[picture]]
+file = "manual/docs/img/square-pattern.png"
+document = "manual/tools/capture/documents/Three shapes.funda"
+steps = ["toggle-history", "toggle-items", "select:os", "wait:1200", "camera:0,-0.05,130,0,0,0", "wait:300", "select:sc1", "patternRect", "select:@-8:0", "light:@14:-16", "wait:900"]
+crop = [310, 320, 860, 340]
+alt = "A circle repeated by Rect Pattern, with the count boxes on its arrows"
+uses = ["sketch/patterns"]
+
+[[picture]]
+file = "manual/docs/img/projected-face.png"
+document = "examples/templates/plate.funda"
+steps = ["toggle-history", "toggle-items", "select:f0.9", "sketch", "wait:1500", "project", "select:f0.9", "wait:1500"]
+crop = [370, 42, 880, 745]
+alt = "The edges of a plate and its holes projected into a sketch, in purple"
+uses = ["sketch/project"]
+
+[[picture]]
+file = "manual/docs/img/traced-picture.png"
+document = "manual/tools/capture/documents/Traced bracket.funda"
+steps = ["toggle-history", "toggle-items", "camera:0,0,190,0,0,0", "wait:2000"]
+crop = [480, 48, 640, 890]
+alt = "A picture of a bracket on a cutting mat with a sketch of it on top"
+uses = ["sketch/reference-image"]
+
+[[picture]]
+file = "manual/docs/img/render-material-library.jpg"
+document = "manual/tools/capture/documents/Materials.funda"
+wait = 20000
+steps = ["workspace-render", "toggle-history", "toggle-items", "fit", "render-tab-material", "wait:4000"]
+crop = [130, 44, 1460, 900]
+alt = "Balls in 22 materials in the Render workspace, beside the material library"
+uses = ["render/materials"]
+
+[[picture]]
+file = "manual/docs/img/material-settings.png"
+document = "manual/tools/capture/documents/Materials.funda"
+wait = 20000
+steps = ["workspace-render", "toggle-history", "toggle-items", "fit", "render-tab-material", "select:b1", "wait:4000"]
+crop = [1285, 44, 305, 920]
+alt = "The settings of a material with Type, Color, Metalness and Roughness under its preview"
+uses = ["render/editing"]
+
+[[picture]]
+file = "manual/docs/img/environment-tab.png"
+document = "manual/tools/capture/documents/Materials.funda"
+wait = 20000
+steps = ["workspace-render", "toggle-history", "toggle-items", "fit", "render-tab-environment", "wait:3000"]
+crop = [1285, 44, 305, 920]
+alt = "The Environment tab with six studios, Rotation, Brightness, Backdrop, Floor and Key light"
+uses = ["render/environment"]
+
+[[picture]]
+file = "manual/docs/img/camera-tab.png"
+document = "manual/tools/capture/documents/Materials.funda"
+wait = 20000
+steps = ["workspace-render", "toggle-history", "toggle-items", "fit", "render-tab-camera", "wait:3000"]
+crop = [1285, 44, 305, 620]
+alt = "The Camera tab with the lens, depth of field, picture size and Save picture"
+uses = ["render/environment"]
+
+[[picture]]
+file = "manual/docs/img/material-nodes.png"
+document = "manual/tools/capture/documents/Materials.funda"
+wait = 20000
+steps = ["workspace-render", "toggle-history", "toggle-items", "fit", "shader:marble-green", "wait:4000"]
+crop = [10, 545, 1270, 445]
+alt = "The node editor with three nodes, Marble, Material and Surface out"
+uses = ["render/graph"]
+
+[[picture]]
+file = "manual/docs/img/spot-light.png"
+document = "manual/tools/capture/documents/Knob.funda"
+wait = 20000
+steps = ["workspace-render", "toggle-history", "toggle-items", "fit", "insert-light-spot", "wait:3000"]
+crop = [10, 45, 900, 780]
+alt = "The card of a new spot light beside a knob, with Color, Power, Radius, Cone angle and Blend"
+uses = ["render/lights"]

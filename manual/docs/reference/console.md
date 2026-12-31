@@ -6,9 +6,10 @@ Ctrl+K opens the command palette. Type part of a command's name and press Enter 
 
 ## Console
 
-Ctrl+` opens the console, or choose Show Console in the command palette. It lists errors, warnings and notes from FundaCAD.
+Ctrl+` opens the console, or choose Console in the Help menu. It lists errors, warnings and notes from FundaCAD.
 
-1. Errors and warnings are kept in full until you press Clear.
-2. Copy this entry copies one line, and Copy everything shown copies the lot, for a [problem report](../start/report.md).
+1. Errors, Warnings and Info at the top pick what is shown.
+2. The copy sign on a line copies that one. Copy everything shown copies the lot, for a [problem report](../start/report.md).
+3. Clear empties the list, Open log folder shows the files it is kept in.
 
 When a message says the details are in the console, this is where to look.

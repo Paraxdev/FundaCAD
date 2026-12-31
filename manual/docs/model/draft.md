@@ -1,6 +1,6 @@
 # Draft and thread
 
-Draft tilts a face so a wall leans back a little, and Thread adds a real helical thread to a round face. Both are under Modify on the rail in the Shell group, with Text on Face.
+Draft tilts a face so a wall leans back a little, and Thread adds a real helical thread to a round face. Both are under Modify on the rail, next to Text on Face.
 
 <!-- shot: draft-thread | drafted wall beside a threaded shank -->
 

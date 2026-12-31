@@ -399,8 +399,7 @@ works with the window set to Share, read only as well as Share, and allow edits,
 and never changes the document. It refuses by name rather than showing nothing:
 in `standalone` (which never attaches to a window), when no window shares its
 document, with an engine older than guide mode, and with a window that does not
-take the step within 3 s. The user's side is in the manual,
-`manual/docs/ai/guide.md`.
+take the step within 3 s. FundaCAD 2's window does not draw steps yet.
 
 ### Supports and gravity in `stress`
 

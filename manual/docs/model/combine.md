@@ -1,8 +1,8 @@
 # Union, subtract and intersect
 
-Union joins two bodies into one, Subtract removes one from another, and Intersect keeps only where they overlap. They are under Modify on the rail, and the keys are Ctrl+U, Ctrl+B and Ctrl+I.
+Union joins two bodies into one, Subtract removes one from another, and Intersect keeps only where they overlap. They are under Combine on the rail, and the keys are Ctrl+U, Ctrl+B and Ctrl+I.
 
-![A block with a round hole where a cylinder was subtracted](../img/combine-subtract.png)
+![A block with a round hole where a cylinder was cut out of it](../img/hole-through.png)
 
 1. Choose the tool with nothing selected.
 2. Click the body to keep.

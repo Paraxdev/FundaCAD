@@ -1,104 +1,66 @@
 # Capture
 
-Retakes the manual's pictures, and the README and design pictures, from a manifest per area. It drives the app headless through the agent harness (`tools/harness`, see `docs/HARNESS.md`), so each picture can be taken again after the UI changes.
+Takes the manual's pictures again from `pictures.toml`. For each entry it starts FundaCAD with settings of its own, opens a small document, runs the entry's steps, saves the window and cuts the crop out of it. It needs a build with the `shot` feature, an engine and Pillow.
 
 ```sh
-export FUNDACAD_ENGINE_CMD=<path to a fresh fundacad-engine>
-python manual/tools/capture/capture.py --area model --list
-python manual/tools/capture/capture.py --area model --only fillet-edge,fillet-drag
-python manual/tools/capture/capture.py --area sketch --out /tmp/shots
+cargo build --manifest-path crates/fundacad-app/Cargo.toml --features shot
+python manual/tools/capture/capture.py --app crates/fundacad-app/target/debug/fundacad-app.exe --list
+python manual/tools/capture/capture.py --app crates/fundacad-app/target/debug/fundacad-app.exe --only history-steps,items-groups
+python manual/tools/capture/capture.py --app crates/fundacad-app/target/debug/fundacad-app.exe --only history-steps --whole --out shots
 ```
 
-Pictures are written over the files in the repo unless `--out` names a folder. GIF frames go to a temp folder (`--frames` to choose one) so you can look at them. Look at every picture before you commit it.
+Pictures go over the files in `manual/docs/img` unless `--out` names a folder. Look at each one before you commit it.
 
-The areas are `start-files`, `model`, `sketch`, `inspect`, `render`, `ai-plugins-reference` and `readme-design`, one file each in `manifests/`.
+| option | meaning |
+|---|---|
+| `--app` | the build, or `FUNDACAD_CAPTURE_APP` |
+| `--engine` | an engine that is not beside the app, or `FUNDACAD_ENGINE_EXE` |
+| `--starter` | a program that starts the app, for example on a desktop of its own, or `FUNDACAD_CAPTURE_STARTER` |
+| `--only` | names of pictures, split by commas |
+| `--out` | a folder to write to |
+| `--whole` | with `--out`, keep the whole window, to find a crop in it |
+| `--list` | only name the pictures and their pages |
 
 ## An entry
 
 ```toml
-[[shot]]
-file = "manual/docs/img/history-card.png"
-size = [300, 520]
-theme = "fundacad"
-crop = "panel"
-target = "#timeline"
-pad = 6
-park = [900, 700]
-steps = [
-  { open = "fixture:sketch-extrude.json" },
-  { panel = "history" },
-  { click_css = '.timeline-node[data-id="e"]' },
-]
-show = "The History card with the Extrude step open and its rows."
-alt = "The History card with the Extrude step open"
+[[picture]]
+file = "manual/docs/img/hole-on-face.png"
+document = "manual/tools/capture/documents/Block.funda"
+steps = ["toggle-history", "toggle-items", "fit", "select:f0.5", "hole", "wait:1500"]
+crop = [350, 200, 1150, 690]
+alt = "A hole previewed on the top of a block, with its card beside it"
+uses = ["model/hole"]
 ```
 
 | key | meaning |
 |---|---|
-| `file` | the picture, from the repo root |
-| `size` | its size in pixels; a window shot sets the page to it |
-| `theme` | a theme id: `fundacad` (dark, the default), `dracula`, `solarized-light`, `colorblind-safe` |
-| `viewport` | the page size when it is not the picture size, 1440x900 by default |
-| `crop` | `window`, `panel`, `control`, `region`, `copy` or `keep` |
-| `steps` | what to do before the picture, in order |
-| `pause` | ms to wait before the picture, 400 by default |
-| `park` | `[x, y]` to move the mouse to first, so no tooltip shows |
-| `gpu` | `true` for a real GPU, in a session of its own; keep renders short and capped |
-| `stub` | `true` until the entry has its steps, the tool skips it |
-| `readouts` | `true` keeps the frame and rebuild timings, which are hidden so a retake does not change for no reason |
-| `show`, `alt` | what the picture must show and the page's alt text |
-| `uses` | the pages that show the picture, from the repo root |
-
-Each entry starts from a new document in its theme unless its first step opens something. Each file or fixture opens with the camera of a fresh window, so a picture does not depend on the entries before it.
-
-Copies are made after the retakes, so a copy holds the picture taken in the same run. The last line counts what was taken, failed, still a stub, kept and copied. A run fails when a picture fails, or when `--only` names a stub or a name no manifest has.
-
-`python3 tests/manual/test_capture.py` checks that each page in `uses` shows the picture with the entry's `alt`, that every manual and README picture has an entry of its size, that a page shows a GIF as its still, and the GIF encoder.
-
-What the tool works around:
-
-- In a worktree whose node_modules is a junction, vite refuses the app's fonts, so the tool serves them from disk. A picture in a system font was taken without the tool.
-- It runs its own vite (`vite.config.mjs` here) with a dependency cache in the temp folder, one per checkout. On the shared cache of a junctioned node_modules, another vite's rebuild reloads the page in the middle of a shot.
-- The low performance warning SwiftShader brings up is hidden.
-- A screenshot that hangs is taken again, and the result line counts them.
-- With other headless pages running on the PC, a page can stop drawing for good. An entry that fails is then taken once more in a new session.
-
-## Crops
-
-- `window`: the whole page.
-- `panel`: the element matched by the CSS selector in `target`.
-- `control`: the control the harness finds by the label in `target`.
-- `region`: a box of `size`, at `at = [x, y]` or centered on `around`, which is a CSS selector, `world:x,y,z` or `sketch:x,y`, moved by `offset = [dx, dy]`.
-- `copy`: a copy of the picture in `from`.
-- `keep`: left as it is.
-
-`pad` grows a panel or control crop, and `fit = "size"` makes it exactly `size` around its center.
+| `file` | the picture from the repo root, `.jpg` for a render |
+| `document` | what to open, Home without one |
+| `title` | the file name in the title bar, the name of the document by default |
+| `window` | the size of the window, 1600 x 1000 by default |
+| `steps` | what to run before the picture, in order |
+| `wait` | ms from the start to the picture, 8000 by default, a render needs about 20000 |
+| `settings` | settings on top of `settings.json` |
+| `theme` | a theme id, `fundacad` by default |
+| `crop` | x, y, width and height in the window |
+| `alt` | the alt text on every page that shows it |
+| `uses` | those pages, without `.md` |
 
 ## Steps
 
-A step is a table whose first key is the action, the other keys are its options.
+| step | what it does |
+|---|---|
+| `hole` | any command id, the same as in the Command palette |
+| `select:f0.5,e0.1` | selects face 5 and edge 1 of body 0, `b0` is a body, `ks` the sketch `s`, `os` opens the step `s` |
+| `select:@5:-10` | a point for the armed sketch tool, and `light:@5:-10` puts its cursor there |
+| `key:enter` | a key press inside FundaCAD |
+| `camera:80,-110,90,0,0,8` | the eye and what it looks at in mm, straight down needs an eye slightly before its target |
+| `focus-viewport` | gives the keyboard back to the viewport |
+| `wait:800` | ms to wait |
 
-- `{ open = "example:Wall bracket" }`, also `fixture:sketch-extrude.json` (from `fixtures/` here, then `tools/harness/fixtures`), `file:<path>`, `new` or `home`. `name = "Block.funda"` opens a fixture under that file name, for the title bar.
-- Any harness action with its arguments: `{ tool = "Extrude" }`, `{ pick_face = "..." }`, `{ type = ["Depth", "12"], enter = true }`, `{ drag_handle = "Distance", mm = 10 }`, `{ menu = "File/Export" }`, `{ panel = "history" }`, `{ view = "iso" }`, `{ press = "Escape" }`.
-- `{ theme = "dracula" }`, `{ param = "width", value = "40" }`, `{ wait = 300 }`, `{ evaluate = "() => ..." }`.
-- `{ click_css = ".selector" }`, `{ hover = ".selector" }` or `{ hover = [x, y], space = "world" }`.
-- `{ mouse = "down", at = [x, y], space = "screen" }`, then `"move"` and `"up"`, to hold a drag open across GIF frames. `by = [dx, dy]` in place of `at` moves from where the mouse is, so a repeated frame keeps going.
+Steps that send the pointer (`click:`, `drag:` and alike) are not allowed: they depend on where a button stands in that build. A crop leaves out the timing chips at the bottom, which change with every run.
 
-## GIFs
+Plugins are off, as after a fresh install. A picture of a plugin needs `settings = { plugins = [] }`, and the plugin packages in the folder that `FUNDACAD_PLUGIN_DIR` names.
 
-A `.gif` entry takes its `steps`, fixes the crop, then takes `frames` in order:
-
-```toml
-gif = { delay = 100, loop = 0 }
-frames = [
-  { hold = 800 },
-  { steps = [{ mouse = "move", by = [30, 0], steps = 4 }], repeat = 8, hold = 80, settle = false },
-  { steps = [{ mouse = "up" }], hold = 1500 },
-]
-```
-
-`repeat` runs the frame's steps again before each of its pictures, `hold` is how long a frame shows in ms. The encoder is in `gif.py`, plain Python with no dependency: one palette of up to 255 colors, and each frame stores only what changed.
-
-Beside each GIF goes its last frame as `<name>-still.png`. A page shows the still, written `![alt](../img/<name>-still.png){ .fc-motion }`, and `javascripts/motion.js` swaps in the GIF unless the system asks for reduced motion, with a button below to play or pause it. `python manual/tools/axe_site.py manual/site`, after `zensical build`, checks this in both settings.
-
-To turn the camera, make each frame its own short right drag (down, move `by`, up) pressed on empty canvas well away from the part: the orbit then pivots on the part's center every time, and the picture is still when it is taken. Pressed on the part, each drag pivots on whatever is under the cursor, and the mouse left over a face highlights it. `orbit` in `ai-plugins-reference.toml` does this.
+`python tests/manual/test_capture.py` checks the entries, their documents and the pages that show them.

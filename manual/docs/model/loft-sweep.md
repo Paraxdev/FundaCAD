@@ -2,7 +2,7 @@
 
 Loft blends between profiles, Sweep pushes a profile along a path, and Pipe runs a round tube along a path without a profile.
 
-![A circle at the bottom lofted into a square at the top](../img/loft-adapter.png)
+![A square at the bottom lofted into a circle on a plane above it](../img/loft-square-to-circle.png)
 
 ## Loft
 

@@ -2,7 +2,7 @@
 
 Section cuts the model open with a plane so you can see inside.
 
-![A bracket cut along Z with the offset handle and value box](../img/section-handle.png)
+![A capsule holder cut open along Y, with the offset box and the Section on bar with Edit, Flip and Off](../img/section-cut.png)
 
 ## Cut the model
 
@@ -26,8 +26,6 @@ The handle goes away and the cut stays while you orbit, select, measure and use 
 1. A click only reaches what the cut keeps. A box select still takes both halves.
 2. A click on the hatched cut surface selects its body, as there is no face there to pick.
 3. While only the cut faces show, nothing in the view can be picked.
-
-![The cut bracket with the Section on chip and its Edit, Flip and Off buttons](../img/section-chip.png)
 
 A chip at the top of the view says Section on:
 

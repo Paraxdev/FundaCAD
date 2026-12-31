@@ -4,13 +4,13 @@ Put a photo or a drawing on a plane and sketch over it. For example, photograph 
 
 ## Insert an image
 
-1. Choose Reference Image under Insert on the rail.
+1. Choose Insert Reference Image under Insert on the rail, or in the File menu.
 2. Click a base plane, a datum plane or a flat face.
 3. Pick a PNG or a JPEG, up to 32 MB.
 
 The image lands 100 mm wide and half transparent. It gets a row under Reference images in the Items card.
 
-![A picture of a bracket on a cutting mat with its outline sketched over it](../img/reference-image.png)
+![A picture of a bracket on a cutting mat with a sketch of it on top](../img/traced-picture.png)
 
 ## Scale it to a real size
 

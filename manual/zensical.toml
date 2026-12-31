@@ -9,7 +9,7 @@ extra_css = ["stylesheets/lists.css", "stylesheets/motion.css", "stylesheets/ban
 extra_javascript = ["javascripts/motion.js"]
 nav = [
   { "Home" = "index.md" },
-  { "Getting started" = ["start/install.md", "start/first-bracket.md", "start/first-part.md", "start/examples.md", "start/report.md"] },
+  { "Getting started" = ["start/install.md", "start/first-bracket.md", "start/first-part.md", "start/from-another-cad.md", "start/examples.md", "start/report.md"] },
   { "Sketching" = [
     { "Basics" = ["sketch/start.md", "sketch/shapes.md", "sketch/exact-sizes.md", "sketch/keyboard.md", "sketch/snapping.md", "sketch/edit.md", "sketch/project.md", "sketch/reference-image.md"] },
     { "Rules" = ["sketch/constraints.md", "sketch/dimensions.md"] },
@@ -35,7 +35,7 @@ nav = [
     ] },
     { "Construct" = ["model/construct.md"] },
     { "Organize" = ["model/items.md", "model/picking.md", "model/view-controls.md"] },
-    { "History" = ["model/timeline.md", "model/suppress.md"] },
+    { "History" = ["model/timeline.md", "model/suppress.md", "model/history-and-edits.md"] },
     { "Parameters" = ["model/parameters.md", "model/expressions.md"] },
   ] },
   { "Inspect" = [
@@ -57,8 +57,8 @@ nav = [
     "plugins/gamepad.md",
     "plugins/spacemouse.md",
   ] },
-  { "AI assistants" = ["ai/connect.md", "ai/sharing.md", "ai/guide.md", "ai/without-sight.md"] },
-  { "Reference" = ["reference/shortcuts.md", "reference/console.md", "reference/preferences.md", "reference/accessibility.md", "reference/glossary.md"] },
+  { "AI assistants" = ["ai/connect.md", "ai/sharing.md", "ai/without-sight.md"] },
+  { "Reference" = ["reference/shortcuts.md", "reference/console.md", "reference/preferences.md", "reference/language.md", "reference/accessibility.md", "reference/glossary.md"] },
 ]
 
 [project.theme]

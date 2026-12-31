@@ -1,8 +1,9 @@
 # 3D mouse
 
-If you have a 3D mouse, this plugin lets you fly around the model with its puck. It is on by default and adds its items to the View menu.
+!!! note
+    The released versions of FundaCAD 2 do not have this plugin yet. It works only in a FundaCAD you built from source with the feature `dev-plugins`.
 
-![The 3D mouse row in Preferences, Plugins, with its settings open](../img/spacemouse-settings.png)
+If you have a 3D mouse, this plugin lets you fly around the model with its puck. It adds its items to the View menu.
 
 The puck only changes the view, never the model. Pick how it moves in the View menu.
 

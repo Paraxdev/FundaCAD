@@ -1,0 +1,1 @@
+{"version": 10, "features": [{"id": "s", "type": "sketch", "name": "Shapes", "plane": "XY", "entities": [{"type": "rectangle", "id": "r1", "width": 26, "height": 18, "x": -34, "y": 0}, {"type": "circle", "id": "c1", "radius": 6, "x": -8, "y": 0}]}]}

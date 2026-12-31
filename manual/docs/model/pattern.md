@@ -1,8 +1,8 @@
 # Linear, circular, path and rect pattern
 
-Linear Pattern repeats a body along a line, Circular Pattern repeats it around an axis, Path Pattern repeats it along a curve, and Rect Pattern repeats it in a grid. All four are under Modify on the rail.
+Linear Pattern repeats a body along a line, Circular Pattern repeats it around an axis, Path Pattern repeats it along a curve, and Rect Pattern repeats it in a grid. All four are in the Pattern button, under Transform on the rail.
 
-![A plate with a row of five holes](../img/pattern-holes.png)
+![A bar with one hole repeated to a row of five](../img/hole-row.png)
 
 1. Select what to repeat. A body repeats the whole body. A face that a feature made, such as the wall of a hole, repeats that feature, so one hole becomes a row. A step selected in the History card works the same way.
 2. Choose the pattern. Copies appear as a preview.

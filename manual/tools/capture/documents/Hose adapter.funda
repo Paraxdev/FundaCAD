@@ -1,0 +1,11 @@
+{
+  "version": 10,
+  "features": [
+    { "id": "s1", "type": "sketch", "name": "Square end", "plane": "XY",
+      "entities": [{ "type": "rectangle", "id": "r1", "width": 40, "height": 40, "x": 0, "y": 0 }] },
+    { "id": "p", "type": "datumPlane", "name": "Offset plane", "plane": "XY", "offset": 40 },
+    { "id": "s2", "type": "sketch", "name": "Round end", "plane": "XY", "planeId": "p",
+      "entities": [{ "type": "circle", "id": "c1", "radius": 12, "x": 0, "y": 0 }] },
+    { "id": "l", "type": "loft", "name": "Adapter", "profiles": [{ "sketch": "s1", "region": [0, 0, 0] }, { "sketch": "s2", "region": [0, 0, 40] }], "operation": "new" }
+  ]
+}

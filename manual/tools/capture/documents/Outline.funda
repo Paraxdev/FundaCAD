@@ -1,0 +1,11 @@
+{
+  "version": 10,
+  "features": [
+    { "id": "s", "type": "sketch", "name": "Outline", "plane": "XY",
+      "entities": [
+        { "type": "rectangle", "id": "r1", "width": 40, "height": 20, "x": 0, "y": 0 },
+        { "type": "circle", "id": "c1", "radius": 4, "x": -10, "y": 0 }
+      ],
+      "constraints": [{ "type": "fix", "e": "r1", "p": 0 }] }
+  ]
+}

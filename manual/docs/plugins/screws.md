@@ -1,8 +1,8 @@
 # Fasteners
 
-Fasteners is a library of standard screws, bolts, nuts, washers and heat-set inserts, metric and inch. It is on by default, under Insert on the rail.
+Fasteners is a library of standard screws, bolts, nuts, washers and heat-set inserts, metric and inch. Once [installed](index.md#install-one), it is under Insert on the rail.
 
-![Fasteners window with an M3 socket head cap screw selected, showing its preview and sizes](../img/fasteners-window.png)
+![The Fasteners window with a preview of a socket screw above the list of sizes](../img/fasteners-list.png)
 
 ## Placing a fastener
 

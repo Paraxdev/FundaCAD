@@ -1,0 +1,15 @@
+{
+  "version": 10,
+  "features": [
+    { "id": "s", "type": "sketch", "name": "Half profile", "plane": "XZ",
+      "entities": [
+        { "type": "line", "id": "a", "x1": 0, "y1": 0, "x2": 14, "y2": 0 },
+        { "type": "line", "id": "b", "x1": 14, "y1": 0, "x2": 8, "y2": 14 },
+        { "type": "line", "id": "c", "x1": 8, "y1": 14, "x2": 20, "y2": 24 },
+        { "type": "line", "id": "d", "x1": 20, "y1": 24, "x2": 20, "y2": 34 },
+        { "type": "line", "id": "e", "x1": 20, "y1": 34, "x2": 0, "y2": 34 },
+        { "type": "line", "id": "f", "x1": 0, "y1": 34, "x2": 0, "y2": 0 }
+      ] },
+    { "id": "r", "type": "revolve", "name": "Knob", "sketch": "s", "axis": "Z", "angle": 270, "operation": "new" }
+  ]
+}

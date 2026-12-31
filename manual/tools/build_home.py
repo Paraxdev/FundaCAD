@@ -233,7 +233,7 @@ def post_list(posts: list[Post], root: str, heading_tag: str = "h2") -> str:
 
 STEPS = (
     ("Sketch", "Draw a flat shape, then pin it down with constraints and exact sizes.", "sketch/start/",
-     "sketch-constraints.png", 860, 730, "A 40 by 20 mm rectangle in a sketch, fully defined"),
+     "constraint-list.png", 1190, 838, "A 40 by 20 mm rectangle with a hole in a sketch, its sizes listed beside it"),
     ("Model", "Extrude, fillet, shell and pattern. Change a number later and the part rebuilds.", "model/extrude/",
      "parameters-fc2.jpg", 1600, 1000, "A capsule holder with its parameters, expressions and values in the side panel"),
     ("Print", "Export STL or 3MF with the bodies and units you want, ready for your slicer.", "files/export/",

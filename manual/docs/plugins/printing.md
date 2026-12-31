@@ -1,10 +1,9 @@
 # Printer connection
 
-This plugin takes a model from FundaCAD to your slicer, and sends sliced jobs to a Moonraker printer on your local network. It is on by default.
+!!! note
+    The released versions of FundaCAD 2 do not have this plugin yet. It works only in a FundaCAD you built from source with the feature `dev-plugins`. In a released one, [export the part](../files/export.md) and open the file in your slicer.
 
-Its commands are on the Print tile of the tool rail and in the File menu.
-
-![The Print group on the tool rail, listing Print Project, Open in OrcaSlicer and Send to Printer](../img/printing-menu.png)
+This plugin takes a model from FundaCAD to your slicer, and sends sliced jobs to a Moonraker printer on your local network. Its commands are under Print on the rail and in the File menu.
 
 | Command | What it does |
 | --- | --- |

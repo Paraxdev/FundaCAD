@@ -1,6 +1,6 @@
 # Node Bodies
 
-Node Bodies makes soft, rounded shapes such as a handle, a grip or a toy limb. You place sized points and FundaCAD joins them into one smooth solid. It is on by default, under Create on the rail.
+Node Bodies makes soft, rounded shapes such as a handle, a grip or a toy limb. You place sized points and FundaCAD joins them into one smooth solid. Once [installed](index.md#install-one), it is under Create on the rail.
 
 <!-- shot: node-body-limb | bent limb of four nodes with gizmo -->
 
