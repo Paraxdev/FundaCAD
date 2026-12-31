@@ -28,7 +28,8 @@ pub fn row_labels(resolved: &[bool]) -> Vec<String> {
         .collect()
 }
 
-/// Tab flips a running fillet or chamfer and walks any other popup's fields, unless it lights the extrude's profiles.
+/// Tab lights the profiles of an extrude that picks them, flips a running fillet or chamfer and walks any other
+/// popup's fields.
 /// It is caught before dispatch, as the root binds Tab to walk focus and a field's own binding passes it on there, so
 /// the shell's key hook never sees it.
 pub(super) fn install(cx: &mut Context<Shell>) {
@@ -44,14 +45,16 @@ pub(super) fn install(cx: &mut Context<Shell>) {
             if s.viewport.read(cx).area_open() {
                 return false;
             }
+            if s.walk_key(&e.keystroke, window, cx) {
+                return true;
+            }
             let Some(popup) = s.tool_popup(cx) else { return false };
             let reach = super::value_popup::keys_reach(popup.focused(window, cx).is_some(), &stack);
             let flip = reach && super::value_popup::popup_blend(s, cx);
             if flip {
                 s.popup_flip(window, cx);
             }
-            let walks = reach && !s.viewport.read(cx).walks_profiles();
-            flip || (walks && popup.key(&e.keystroke, window, cx).is_some())
+            flip || (reach && popup.key(&e.keystroke, window, cx).is_some())
         });
         if taken.unwrap_or(false) {
             cx.stop_propagation();

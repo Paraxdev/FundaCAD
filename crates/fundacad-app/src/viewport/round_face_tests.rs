@@ -174,3 +174,14 @@ fn a_full_round_keeps_its_diameter_and_an_arc_its_radius() {
     assert_eq!(kept(0.46, 0.1), [0.475, 0.425], "7.27 is kept as 7.3 and 3.635 as 3.6");
     assert_eq!(kept(0.0, 0.1), [0.0, 0.0]);
 }
+
+#[test]
+fn a_size_reads_off_the_round_itself_and_not_the_flat_that_was_picked() {
+    let of =
+        |radius| Fit { round: Round::Cylinder { point: BASE, axis: axis(), radius }, solid_inside: true, full: true };
+    let u = axis().any_orthonormal_vector();
+    let picked = BASE + axis() * 2.0 + u * 11.9;
+    assert_eq!(exact_base(of(12.000_000_4), picked, 0.0), Some(12.0));
+    assert_eq!(exact_base(of(15.0), picked, 3.0), Some(12.0), "grown by 3");
+    assert_eq!(exact_base(of(15.0), picked, 0.0), None, "the fit of another size");
+}
