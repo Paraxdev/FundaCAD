@@ -280,7 +280,7 @@ impl Viewport {
         let Some(q) = self.sketch.as_ref().and_then(|e| e.pattern.as_ref()) else { return };
         let Some((_, inputs)) = self.sketch_ui.pattern_fields.as_ref() else { return };
         for (name, input) in inputs {
-            let want = q.value(name).map(super::sketch_pattern::field_text).unwrap_or_default();
+            let want = super::sketch_pattern::shown(q, name);
             if input.read(cx).value() != want.as_str() {
                 input.update(cx, |i, cx| i.set_value(want, window, cx));
             }
@@ -393,6 +393,9 @@ impl Viewport {
                         });
                     })
                 });
+            let problem = super::sketch_pattern::field_problem(q, def, input, cx)
+                .map(|why| value_popup::problem_line(&t, why.into(), format!("pattern-chip:{name}"), None));
+            let body = div().flex().flex_col().items_start().gap(px(S_1)).child(body).children(problem);
             layer = layer.child(deferred(anchored().position(at).snap_to_window_with_margin(px(S_3)).child(body)));
             if open {
                 layer = layer.child(self.pattern_menu(&t, q, name, point(at.x, at.y + px(MENU_GAP)), this.clone()));

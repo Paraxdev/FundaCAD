@@ -154,3 +154,20 @@ fn digits_for_an_open_length_stay_out_of_an_opened_pattern(app: &mut TestAppCont
     keys(cx, "enter");
     assert_eq!(editor(&v, cx, |e| e.constraints.last().unwrap()["value"].as_f64()), Some(25.0));
 }
+
+#[gpui::test]
+fn a_pattern_box_takes_the_decimal_mark_the_user_set(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    crate::i18n::speak("de");
+    edited(&v, cx);
+    let place = crate::sketch::pattern::fields("boltCircle").iter().position(|f| f.name == "diameter").unwrap();
+    keys(cx, &vec!["tab"; place + 1].join(" "));
+    keys(cx, "6 , 5");
+    let now = |cx: &mut VisualTestContext| editor(&v, cx, |e| e.pattern.as_ref().unwrap().value("diameter"));
+    assert_eq!(now(cx), Some(6.5));
+    keys(cx, "backspace backspace backspace x");
+    assert_eq!(now(cx), Some(6.0));
+    let popup = cx.debug_bounds("pattern:pattern1:problem");
+    crate::i18n::speak("en");
+    assert!(popup.is_some(), "a box that is no number says so");
+}

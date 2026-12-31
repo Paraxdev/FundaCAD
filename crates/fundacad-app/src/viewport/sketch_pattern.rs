@@ -6,9 +6,10 @@ use gpui::*;
 use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::Viewport;
-use crate::i18n;
+use crate::i18n::{self, tr};
+use crate::inspector::fields::Kind;
 use crate::shell::value_popup::{self, Field, ValuePopup};
-use crate::sketch::pattern::{fields, replicates, Unit};
+use crate::sketch::pattern::{fields, replicates, FieldDef, Pending, Unit};
 
 /// A value as the field shows it, whole numbers without a point.
 pub fn field_text(v: f64) -> String {
@@ -18,6 +19,43 @@ pub fn field_text(v: f64) -> String {
     } else {
         format!("{r}")
     }
+}
+
+/// A pattern's value in the marks the user writes numbers with.
+pub(super) fn shown(q: &Pending, name: &str) -> String {
+    q.value(name).map(|v| i18n::show_stored(&field_text(v), i18n::decimal_mark())).unwrap_or_default()
+}
+
+/// What `text` sets the field to, or why it sets nothing.
+fn typed_value(q: &Pending, def: &FieldDef, text: &str) -> Result<f64, String> {
+    let kind = match def.unit {
+        Unit::Count(_) => Kind::Count,
+        Unit::Length => Kind::Length,
+        Unit::Angle => Kind::Angle,
+    };
+    // A formula or a parameter would be kept as the number it gives now, so only a number is taken.
+    let read = i18n::read_typed(text.trim(), i18n::decimal_mark()).map_err(|e| e.to_string())?;
+    if !crate::inspector::parse::literal(&read) {
+        return Err(i18n::t("field.problem.notMeasurement"));
+    }
+    let v = crate::inspector::parse::parse(kind, text)?;
+    let label = || i18n::t(def.label);
+    match def.unit {
+        Unit::Length if v <= 0. => Err(tr!("field.problem.positive", label = label())),
+        Unit::Count(_) if v > q.most(def.name) => {
+            Err(tr!("field.problem.atMost", label = label(), max = q.most(def.name)))
+        }
+        _ => Ok(v),
+    }
+}
+
+/// Why the text in a field is not the value the pattern has, none while it was not touched or is empty.
+pub(super) fn field_problem(q: &Pending, def: &FieldDef, input: &Entity<InputState>, cx: &App) -> Option<String> {
+    let text = input.read(cx).value();
+    if text.trim().is_empty() || text == shown(q, def.name).as_str() {
+        return None;
+    }
+    typed_value(q, def, &text).err()
 }
 
 impl Viewport {
@@ -37,17 +75,21 @@ impl Viewport {
             self.sketch_ui.pattern_subs.clear();
             for def in fields(q.kind()) {
                 let name = def.name;
-                let text = q.value(name).map(field_text).unwrap_or_default();
+                let text = shown(&q, name);
                 let input = cx.new(|cx| InputState::new(window, cx).default_value(text));
                 let sub = cx.subscribe_in(&input, window, move |this, input, ev: &InputEvent, _, cx| {
                     if !matches!(ev, InputEvent::Change) {
                         return;
                     }
-                    let Ok(v) = input.read(cx).value().trim().parse::<f64>() else { return };
+                    let text = input.read(cx).value();
                     if let Some(p) = this.sketch.as_mut().and_then(|e| e.pattern.as_mut()) {
-                        if p.value(name).is_some_and(|now| (now - v).abs() > 1e-9) && p.set(name, v) {
-                            cx.notify();
+                        let v = typed_value(p, def, &text)
+                            .ok()
+                            .filter(|v| p.value(name).is_some_and(|now| (now - v).abs() > 1e-9));
+                        if let Some(v) = v {
+                            p.set(name, v);
                         }
+                        cx.notify();
                     }
                 });
                 self.sketch_ui.pattern_subs.push(sub);
@@ -63,7 +105,7 @@ impl Viewport {
         let (_, inputs) = self.sketch_ui.pattern_fields.clone()?;
         for (name, input) in &inputs {
             let focused = input.focus_handle(cx).is_focused(window);
-            let want = q.value(name).map(field_text).unwrap_or_default();
+            let want = shown(&q, name);
             // A replicating pattern changes only through its gizmo, so a typed field still follows the handles.
             let held = !replicates(q.kind()) && q.typed.iter().any(|t| t == name);
             if !focused && !held && input.read(cx).value() != want.as_str() {
@@ -75,7 +117,8 @@ impl Viewport {
         }
         let plane = self.sketch.as_ref()?.plane;
         let at = self.to_screen(plane.to_3d(q.centre).as_vec3()).map(|s| point(s.x + px(16.), s.y + px(16.)));
-        let mut popup = ValuePopup::new(format!("pattern:{}", q.id())).at(at);
+        let problem = fields(q.kind()).iter().zip(&inputs).find_map(|(def, (_, i))| field_problem(&q, def, i, cx));
+        let mut popup = ValuePopup::new(format!("pattern:{}", q.id())).at(at).problem(problem.map(Into::into));
         for (def, (_, input)) in fields(q.kind()).iter().zip(&inputs) {
             let unit = match def.unit {
                 Unit::Count(_) => "",

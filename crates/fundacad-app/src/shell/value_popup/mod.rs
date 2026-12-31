@@ -434,19 +434,7 @@ impl ValuePopup {
             .children(fields)
             .children(opts)
             .when(!compact, |d| d.child(tick).child(cross));
-        let problem = self.problem.clone().map(|why| {
-            text(t, FS_MICRO)
-                .max_w(px(cap.map_or(PROBLEM_W, |c| c.min(PROBLEM_W))))
-                .px(px(S_2))
-                .py(px(S_1))
-                .font_weight(W_SEMIBOLD)
-                .text_color(t.error)
-                .bg(t.error.mix(0.12, t.panel))
-                .rounded(px(R_SM))
-                .squircle()
-                .shadow(t.shadow_2.clone())
-                .child(why)
-        });
+        let problem = self.problem.clone().map(|why| problem_line(t, why, self.id.to_string(), cap));
         let measured = self.placement.clone();
         let measure = canvas(
             move |bounds, window, cx| {
@@ -478,6 +466,22 @@ impl ValuePopup {
             None => popup,
         }
     }
+}
+
+/// Why a value was refused, to hang under the box `id` it was typed into.
+pub fn problem_line(t: &Theme, why: SharedString, id: String, cap: Option<f32>) -> Div {
+    text(t, FS_MICRO)
+        .debug_selector(move || format!("{id}:problem"))
+        .max_w(px(cap.map_or(PROBLEM_W, |c| c.min(PROBLEM_W))))
+        .px(px(S_2))
+        .py(px(S_1))
+        .font_weight(W_SEMIBOLD)
+        .text_color(t.error)
+        .bg(t.error.mix(0.12, t.panel))
+        .rounded(px(R_SM))
+        .squircle()
+        .shadow(t.shadow_2.clone())
+        .child(why)
 }
 
 /// The field after `from` among `n`, or before it going `back`, wrapping; the first with none focused.
