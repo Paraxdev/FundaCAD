@@ -103,7 +103,8 @@ pub fn set_rollback(doc: &mut Map<String, Value>, at: usize) {
     }
 }
 
-/// Moves a step to index `to`, refused where it would leave what it uses behind it.
+/// Moves a step to index `to`, refused where it would leave what it uses behind it. The rollback marker stays between
+/// the other steps it was between.
 pub fn move_to(doc: &mut Map<String, Value>, id: &str, to: usize) -> Result<(), String> {
     deps::can_move(doc, id, to)?;
     let fs = doc.get_mut("features").and_then(Value::as_array_mut).expect("can_move found the step");
@@ -111,6 +112,13 @@ pub fn move_to(doc: &mut Map<String, Value>, id: &str, to: usize) -> Result<(), 
     let f = fs.remove(from);
     let to = to.min(fs.len());
     fs.insert(to, f);
+    if let Some(at) = doc.get("rollback").and_then(Value::as_u64).map(|r| r as usize) {
+        match (from < at, to < at) {
+            (false, true) => set_rollback(doc, at + 1),
+            (true, false) => set_rollback(doc, at - 1),
+            _ => {}
+        }
+    }
     Ok(())
 }
 
