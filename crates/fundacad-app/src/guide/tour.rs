@@ -121,8 +121,11 @@ const STEPS: [At; 14] = [
     At::Done,
 ];
 
-/// The key `id` runs by now, none when it has none or is a single key while those are off.
+/// The key `id` runs by now, none on a phone, when it has none or is a single key while those are off.
 fn key(id: &str, cx: &App) -> Option<String> {
+    if crate::ui::compact::on() {
+        return None;
+    }
     let key = crate::commands::hint(cx, id)?.to_string();
     let single = key.trim_start_matches("Shift+").chars().count() == 1;
     (!single || crate::commands::single_keys(cx)).then_some(key)
