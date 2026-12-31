@@ -1332,7 +1332,8 @@ impl Viewport {
         // The full mesh of a draft comes unasked, so it keeps what was said, measured and checked since.
         let refined =
             self.datums.mesh.as_ref().is_some_and(|m| m.revision == mesh.revision && drafted(m) && !drafted(&mesh));
-        if !refined {
+        let failed_since = self.build_seen.failed.as_ref().is_some_and(|(r, _)| *r > mesh.revision);
+        if !refined && !failed_since {
             self.message = None;
         }
         self.hover = None;

@@ -199,3 +199,30 @@ fn the_full_mesh_of_a_draft_keeps_picks_and_check_results_and_an_edit_drops_them
         })
     });
 }
+
+#[test]
+fn an_older_mesh_keeps_the_failure_of_a_newer_build() {
+    let mut app = gpui::TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    let v = cx.update(|_, cx| cx.new(|_| crate::viewport::Viewport::new()));
+    let mesh = |revision| {
+        Arc::new(fundacad_client::Mesh {
+            revision,
+            bodies: vec![],
+            fresh: 0,
+            computed_all: false,
+            result: Default::default(),
+            timing: Default::default(),
+        })
+    };
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.build_seen.failed = Some((8, "no".into()));
+            v.message = Some("no".into());
+            v.apply_mesh(mesh(7), cx);
+            assert_eq!(v.message.as_deref(), Some("no"));
+            v.apply_mesh(mesh(9), cx);
+            assert_eq!(v.message, None);
+        })
+    });
+}
