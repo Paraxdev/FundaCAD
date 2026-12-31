@@ -230,7 +230,8 @@ pub fn rows(doc: &Map<String, Value>, id: &str, issues: &[FeatureIssue]) -> Vec<
             (row.rule.at_least, row.rule.at_most) = match row.field.as_str() {
                 "min" => (None, value.or(read("max"))),
                 "max" => (value.or(read("min")), None),
-                _ => (read("min"), read("max")),
+                "offset" | "angle" => (read("min"), read("max")),
+                _ => (row.rule.at_least, row.rule.at_most),
             };
         }
         out.push(Row::Number(row));

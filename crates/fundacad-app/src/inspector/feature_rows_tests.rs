@@ -166,6 +166,22 @@ fn a_mechanism_drives_its_movable_joints_and_shows_the_value_it_reads() {
     assert!(number(&rows, "angle").is_none());
 }
 
+fn limited() -> Map<String, Value> {
+    let mut d = mechanism("pin1");
+    d["features"][0].as_object_mut().unwrap().extend(obj(json!({"min": 5, "max": 40, "activeWhen": 1})));
+    d
+}
+
+#[test]
+fn the_limits_of_a_drive_hold_its_value_alone() {
+    let rows = rows(&limited(), "mech", &[]);
+    assert!(number(&rows, "activeWhen").unwrap().parse_edit("0").is_ok());
+    for (field, wrong, right) in [("angle", "41", "40"), ("min", "11", "10"), ("max", "9", "10")] {
+        let n = number(&rows, field).unwrap();
+        assert!(n.parse_edit(wrong).is_err() && n.parse_edit(right).is_ok(), "{field}");
+    }
+}
+
 #[test]
 fn a_mechanism_keeps_a_drive_it_cannot_move_and_none_removes_it() {
     let mut d = mechanism("gone");
