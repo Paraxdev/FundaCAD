@@ -2352,7 +2352,7 @@ impl Render for Viewport {
             )
             .on_mouse_up_out(
                 MouseButton::Left,
-                cx.listener(|this, e: &MouseUpEvent, _, cx| {
+                cx.listener(|this, e: &MouseUpEvent, w, cx| {
                     this.area_grab_end();
                     this.hurry_build();
                     if this.nav.as_ref().is_some_and(|d| d.button == MouseButton::Left) {
@@ -2374,7 +2374,8 @@ impl Render for Viewport {
                     this.radial_release(cx);
                     this.hole_release(cx);
                     this.gizmo_release(cx);
-                    this.sketch_box_end();
+                    this.ref_release();
+                    this.sketch_release(w, cx);
                     this.area_end(cx);
                 }),
             )

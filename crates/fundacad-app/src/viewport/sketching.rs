@@ -318,6 +318,7 @@ impl Viewport {
             .zip(self.session.as_ref())
             .is_some_and(|(e, s)| sketch::feature(&s.doc, &e.feature).is_some());
         if live {
+            self.sketch_let_go(cx);
             if let Some(label) = self.sketch.as_mut().and_then(Editor::pattern_commit) {
                 self.commit_sketch(label, cx);
             }
@@ -344,6 +345,16 @@ impl Viewport {
         self.sketch_ui = Ui { focus: self.sketch_ui.focus.take(), ..Default::default() };
         commands::set_mode(cx, Mode::Model);
         cx.notify();
+    }
+
+    /// A point or a label still held when the sketch closes stays where it was dragged.
+    fn sketch_let_go(&mut self, cx: &mut Context<Self>) {
+        let Some(e) = self.sketch.as_mut() else { return };
+        if matches!(e.label_release(), Some(place::LabelEnd::Placed)) {
+            self.commit_sketch(i18n::t("sketch.step.placeDim"), cx);
+        } else if let Some(label) = e.drag_end() {
+            self.commit_sketch(label, cx);
+        }
     }
 
     /// The open sketch when it was changed and its curves now divide the face it lies on.
