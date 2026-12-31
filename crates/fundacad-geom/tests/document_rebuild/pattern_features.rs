@@ -240,6 +240,25 @@ fn copies_follow_the_body_after_a_move_and_a_scale() {
 }
 
 #[test]
+fn copies_follow_the_body_after_a_joint() {
+    let near = |body: &str, point: [f64; 3]| json!({"body": body, "face": {"kind": "face", "by": "nearest", "point": point, "body": body}});
+    let mut doc = holed([25.0, 0.0], None);
+    doc["features"].as_array_mut().unwrap().extend([
+        json!({"id": "base", "type": "box", "length": 10, "width": 10, "height": 10, "operation": "new"}),
+        json!({"id": "mv", "type": "move", "bodies": ["body2"], "dx": 200}),
+        json!({"id": "j", "type": "joint", "moving": "body1", "mate": near("body1", [0.0, 0.0, -5.0]),
+               "to": near("body2", [200.0, 0.0, 5.0])}),
+        json!({"id": "pl", "type": "patternLinear", "count": 2, "spacing": 12, "axis": "Y", "features": ["h"]}),
+    ]);
+    let r = build(&doc);
+    assert!(errors(&r).is_empty(), "{:?}", errors(&r));
+    let s = &r.bodies.iter().find(|b| b.id == "body1").expect("the plate").shape;
+    assert!(kernel::bbox(s).unwrap()[0] > 100.0, "the plate stayed where it was");
+    let got = kernel::volume_precise(s).abs();
+    assert!((got - (64000.0 - 2.0 * hole_vol())).abs() < 1e-3, "{got}");
+}
+
+#[test]
 fn a_grid_past_the_limit_is_refused_by_its_total() {
     let grid = |x: u32, y: u32| {
         json!({"features": [

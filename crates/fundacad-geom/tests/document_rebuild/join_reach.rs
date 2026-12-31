@@ -67,3 +67,46 @@ fn a_join_that_crosses_two_bodies_still_merges_both() {
     assert_eq!(kernel::count(&r.bodies[0].shape, Kind::Solid), 1);
     assert!((got[0] - 2000.0 - 20.0 * 4.0 * 3.0).abs() < 1e-3, "{got:?}");
 }
+
+/// A ball dips into a cube on either side with no edge or corner of the one inside the other.
+#[test]
+fn a_ball_that_dips_into_two_bodies_merges_both() {
+    for axis in ["dx", "dy"] {
+        let r = build(json!([
+            {"id": "a", "type": "box", "length": 20, "width": 20, "height": 20},
+            {"id": "b", "type": "box", "length": 20, "width": 20, "height": 20, "operation": "new"},
+            {"id": "pa", "type": "move", "bodies": ["body1"], axis: -15},
+            {"id": "pb", "type": "move", "bodies": ["body2"], axis: 15},
+            {"id": "ball", "type": "sphere", "radius": 5.5, "operation": "join"},
+        ]));
+        let got = volumes(&r);
+        let cap = PI * 0.25 * (3.0 * 5.5 - 0.5) / 3.0;
+        assert_eq!(got.len(), 1, "{axis}: {got:?}");
+        assert!((got[0] - 16000.0 - 4.0 / 3.0 * PI * 5.5f64.powi(3) + 2.0 * cap).abs() < 1e-2, "{axis}: {got:?}");
+    }
+}
+
+/// The same with rounded bodies of any size, whose faces the kernel holds as splines.
+#[test]
+fn a_ball_that_dips_into_two_rounded_bodies_merges_both() {
+    let mut apart = Vec::new();
+    for depth in [0.05, 0.5, 2.0] {
+        for (axis, reach) in [("dx", 13.0), ("dy", 9.0), ("dz", 11.0)] {
+            let away = reach + 5.5 - depth;
+            let egg = |id: &str, body: &str| json!({"id": id, "type": "scale", "bodies": [body], "factor": 1, "sx": 1.3, "sy": 0.9, "sz": 1.1});
+            let r = build(json!([
+                {"id": "a", "type": "sphere", "radius": 10},
+                {"id": "b", "type": "sphere", "radius": 10, "operation": "new"},
+                egg("sa", "body1"),
+                egg("sb", "body2"),
+                {"id": "pa", "type": "move", "bodies": ["body1"], axis: -away},
+                {"id": "pb", "type": "move", "bodies": ["body2"], axis: away},
+                {"id": "ball", "type": "sphere", "radius": 5.5, "operation": "join"},
+            ]));
+            if volumes(&r).len() != 1 {
+                apart.push((axis, depth));
+            }
+        }
+    }
+    assert!(apart.is_empty(), "{apart:?}");
+}
