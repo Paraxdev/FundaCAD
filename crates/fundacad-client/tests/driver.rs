@@ -57,6 +57,7 @@ fn main() {
             "a_new_environment_waits_for_the_build_and_says_nothing",
             a_new_environment_waits_for_the_build_and_says_nothing,
         ),
+        ("an_unchanged_environment_keeps_the_worker", an_unchanged_environment_keeps_the_worker),
     ];
     let only = std::env::args().skip(1).find(|a| !a.starts_with('-'));
     let mut ran = 0;
@@ -455,6 +456,15 @@ fn a_new_environment_waits_for_the_build_and_says_nothing() {
     f.grow();
     assert!(matches!(f.event(), Event::Mesh(m) if m.revision == 3), "the new worker read the new script");
     assert_eq!(f.sent()[1..], [(2, Some(1), false, false), (3, None, true, true)]);
+}
+
+fn an_unchanged_environment_keeps_the_worker() {
+    let f = fake("ok,ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.client.set_env(vec![("FC_FAKE_SCRIPT", Some("ok,ok".into())), ("FC_FAKE_UNSET", None)]);
+    f.grow();
+    assert!(!f.mesh().timing.full_send, "the worker still holds the document");
 }
 
 fn a_second_crash_fails_that_revision_only() {

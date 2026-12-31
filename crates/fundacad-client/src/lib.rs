@@ -581,9 +581,12 @@ impl Driver {
             }
             Cmd::Hurry => self.hurry = self.flight.is_some(),
             Cmd::Env(env) => {
-                self.cmd.env.retain(|(k, _)| env.iter().all(|(name, _)| k != name));
-                self.cmd.env.extend(env.into_iter().filter_map(|(name, v)| Some((name.into(), v?.into()))));
-                self.renew = self.worker.is_some();
+                let now = |name: &str| self.cmd.env.iter().find(|(k, _)| k == name).and_then(|(_, v)| v.to_str());
+                if env.iter().any(|(name, v)| now(name) != v.as_deref()) {
+                    self.cmd.env.retain(|(k, _)| env.iter().all(|(name, _)| k != name));
+                    self.cmd.env.extend(env.into_iter().filter_map(|(name, v)| Some((name.into(), v?.into()))));
+                    self.renew = self.worker.is_some();
+                }
             }
             Cmd::KillWorker => {
                 if let Some(w) = self.worker.as_mut() {
