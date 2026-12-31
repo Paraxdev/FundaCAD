@@ -305,7 +305,7 @@ pub fn mounted(cx: &mut App) {
         p.mount();
     }
     cx.on_app_quit(|_| {
-        went_well();
+        went_well(false);
         std::future::ready(())
     })
     .detach();
@@ -333,17 +333,24 @@ fn wait(cx: &mut App) {
     cx.spawn(async move |cx| {
         cx.background_executor().timer(EARLY).await;
         if WAIT.load(Ordering::SeqCst) == mine {
-            went_well();
+            went_well(true);
         }
     })
     .detach();
 }
 
-fn went_well() {
+fn went_well(lasted: bool) {
     let Some(Session { dir: Some(dir), pending, .. }) = SESSION.get() else { return };
     if let Some(p) = pending.lock().unwrap_or_else(PoisonError::into_inner).take() {
-        p.finish();
-        cleared(dir);
+        settle(dir, p, lasted);
+    }
+}
+
+/// A quit within `EARLY` is no crash, but says nothing about a limit changed just before it.
+fn settle(dir: &Path, pending: Pending, lasted: bool) {
+    pending.finish();
+    cleared(dir);
+    if lasted {
         limits::proven();
     }
 }

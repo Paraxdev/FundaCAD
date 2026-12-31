@@ -90,6 +90,19 @@ fn two_bad_starts_after_a_change_take_the_limits_back_once() {
 }
 
 #[test]
+fn only_a_start_that_lasted_proves_a_changed_limit() {
+    let dir = temp_dir("safe-proven");
+    crate::settings::use_dir(&dir);
+    limits::set(Limit::RebuildTime, 900);
+    settle(&dir, begin(&dir).unwrap().1, false);
+    assert_eq!(take_limits_back(&dir, 2), [Limit::RebuildTime], "a quit right after the change proves nothing");
+    crate::settings::use_dir(&dir);
+    limits::set(Limit::RebuildTime, 900);
+    settle(&dir, begin(&dir).unwrap().1, true);
+    assert_eq!(take_limits_back(&dir, 2), []);
+}
+
+#[test]
 fn the_variable_reads_like_a_switch() {
     for on in ["1", "true", " YES ", "On"] {
         assert!(env_on(Some(on)), "{on}");
@@ -167,7 +180,7 @@ fn begin_makes_the_folder() {
 #[test]
 fn no_session_means_not_safe_and_mounting_is_harmless() {
     assert_eq!(active(), None);
-    went_well();
+    went_well(true);
     assert!(take_reset().is_none());
 }
 
