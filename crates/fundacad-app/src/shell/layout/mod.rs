@@ -558,12 +558,12 @@ pub(crate) fn left_clear() -> f32 {
 
 /// What the panels at the right and the view controls take off the right of the stage.
 pub(crate) fn right_clear() -> f32 {
-    FLOAT_GAP + side(Place::Right) + CONTROLS_ROOM + right_rail()
+    FLOAT_GAP + side(Place::Right) + CONTROLS_ROOM + if rail() == RailAt::Right { bare_rail() } else { 0. }
 }
 
-/// What the rail takes off the right of the stage while it stands there.
-pub(crate) fn right_rail() -> f32 {
-    if rail() == RailAt::Right {
+/// What the rail takes at the right edge itself, nothing while a column of panels stands between them.
+pub(crate) fn edge_rail() -> f32 {
+    if rail() == RailAt::Right && side(Place::Right) == 0. {
         bare_rail()
     } else {
         0.
