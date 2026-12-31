@@ -1278,7 +1278,9 @@ impl Shell {
             .w(px(crate::ui::compact::card_w(layout::width(Part::Items))))
             .flex_1()
             .min_h_0()
-            .when(!compact::on(), |d| d.child(card_head(t, "Items", i18n::t("items.title"), "toggle-items")))
+            .when(!compact::on(), |d| {
+                d.child(layout::handle(Part::Items, card_head(t, "Items", i18n::t("items.title"), "toggle-items")))
+            })
             .child(tabs);
         if self.items_tab == 1 {
             return card.child(self.geometry_tab(t, window, cx));

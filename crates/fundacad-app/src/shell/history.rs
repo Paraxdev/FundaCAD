@@ -198,13 +198,13 @@ impl Shell {
         let list = list.track_scroll(&self.timeline.list);
 
         // `#timeline { background: var(--panel) }` outranks `.float-card` in the Vue cascade, so History is opaque.
-        crate::ui::solid_card(t)
+        layout::fitted(Part::History, crate::ui::solid_card(t))
             .bg(t.panel)
             .w(px(crate::ui::compact::card_w(layout::width(Part::History))))
             .max_h_full()
             // Captured, since a field under the pointer takes the press for itself before it would bubble here.
             .capture_any_mouse_down(cx.listener(|this, ev, window, cx| this.history_press(ev, window, cx)))
-            .child(self.history_head(t, related.map(|r| r.len()), &marks, cx))
+            .child(layout::handle(Part::History, self.history_head(t, related.map(|r| r.len()), &marks, cx)))
             .child(transport)
             .children(self.history_editor(t, cx))
             .child(list)

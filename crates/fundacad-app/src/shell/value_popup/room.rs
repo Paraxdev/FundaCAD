@@ -83,7 +83,8 @@ pub fn set_popup(b: Bounds<Pixels>) -> bool {
 /// The popup and the boxes over the view that a tool's settings card keeps off.
 pub fn cards() -> Vec<Bounds<Pixels>> {
     let over = BOXES.with_borrow(|boxes| {
-        boxes.iter().filter(|(k, _, _)| ["card", "foot"].contains(k)).map(|(_, _, b)| *b).collect::<Vec<_>>()
+        let over = |k: &str| ["card", "foot"].contains(&k) || k.starts_with("float-");
+        boxes.iter().filter(|(k, _, _)| over(k)).map(|(_, _, b)| *b).collect::<Vec<_>>()
     });
     over.into_iter().chain(POPUP.get()).collect()
 }
@@ -131,6 +132,10 @@ pub struct Foot {
 
 pub fn set_rail_left(x: f32) {
     RAIL_LEFT.set(Some(x));
+}
+
+pub fn panel_right() -> f32 {
+    PANEL_RIGHT.get()
 }
 
 pub fn set_panel_right(x: f32) {

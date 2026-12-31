@@ -442,7 +442,8 @@ impl ParamsPanel {
 impl Render for ParamsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let fade = if self.open { Some(1.) } else { self.leave.opacity(T_FAST, window, cx) };
-        let Some(fade) = fade else { return div().into_any_element() };
+        let hosted = layout::hosted(Part::Parameters);
+        let Some(fade) = fade.filter(|_| self.open || !hosted) else { return div().into_any_element() };
         self.refresh(window, cx);
         self.ensure_fields(window, cx);
         let size = window.viewport_size();
@@ -450,9 +451,10 @@ impl Render for ParamsPanel {
         let card = if super::inspect::shown(self.viewport.read(cx)) { place::card_w(window_w) } else { 0. };
         let stage_h = match compact::on() {
             true => super::sheets::stage_h(),
-            false => (size.height - px(super::titlebar::HEIGHT) - super::status::reach()) / px(1.),
+            false => (size.height - super::status::reach()) / px(1.) - super::titlebar::HEIGHT - layout::bar(),
         };
         let place::Place { left, top, w: width, most } = place::place(window_w, stage_h, card, place::card_h());
+        let width = if hosted { layout::width(Part::Parameters) } else { width };
         let room = px((stage_h - top - FLOAT_GAP).max(0.));
         let t = cx.theme().clone();
         let t = &t;
@@ -488,13 +490,20 @@ impl Render for ParamsPanel {
             .debug_selector(|| "params-panel".into())
             .bg(t.float_bg_solid)
             .w(px(width))
-            .max_h(if compact::on() { room } else { (size.height * 0.7).min(room) })
+            .map(|d| match compact::on() {
+                true => d.max_h(room),
+                false if hosted => layout::fitted(Part::Parameters, d),
+                false => d.max_h((size.height * 0.7).min(room)),
+            })
             .p(px(S_4))
-            .child(head)
+            .child(layout::handle(Part::Parameters, head))
             .child(div().id("params-body").flex().flex_col().min_h_0().overflow_scroll().child(body));
         let region = super::regions::Region::Panel(super::regions::Panel::Parameters);
         let card = glass_in("params-in", card).into_any_element();
         let card = if self.open { super::regions::around(region, card, window, cx) } else { div().child(card) };
+        if hosted {
+            return layout::frame(Part::Parameters, card).into_any_element();
+        }
         let edges = (self.open && !compact::on())
             .then(|| [true, false].map(|left| layout::edge(Part::Parameters, Edge::Centered(left), width, most, cx)));
         card.children(edges.into_iter().flatten())

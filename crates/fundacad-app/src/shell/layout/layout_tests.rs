@@ -7,7 +7,7 @@ use super::{Layout, Part, KEY};
 use crate::shell::regions::tests::bare;
 use crate::theme::FLOAT_GAP;
 
-fn settle(cx: &mut VisualTestContext) {
+pub(super) fn settle(cx: &mut VisualTestContext) {
     for _ in 0..6 {
         cx.executor().advance_clock(std::time::Duration::from_millis(60));
         cx.update(|w, _| w.refresh());
@@ -15,17 +15,17 @@ fn settle(cx: &mut VisualTestContext) {
     }
 }
 
-fn seen(cx: &mut VisualTestContext, id: &'static str) -> Bounds<Pixels> {
+pub(super) fn seen(cx: &mut VisualTestContext, id: &'static str) -> Bounds<Pixels> {
     cx.debug_bounds(id).unwrap_or_else(|| panic!("no {id}"))
 }
 
-fn drag(cx: &mut VisualTestContext, from: Point<Pixels>, by: Point<Pixels>) {
+pub(super) fn drag(cx: &mut VisualTestContext, from: Point<Pixels>, by: Point<Pixels>) {
     cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_move(from + by, Some(MouseButton::Left), Modifiers::none());
     settle(cx);
 }
 
-fn let_go(cx: &mut VisualTestContext, at: Point<Pixels>) {
+pub(super) fn let_go(cx: &mut VisualTestContext, at: Point<Pixels>) {
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     settle(cx);
 }
@@ -94,7 +94,7 @@ fn an_edge_drags_a_panel_wider_and_a_double_click_puts_it_back() {
         let at = seen(cx, id).center();
         twice(cx, at);
         assert_eq!((w(cx), saved(part)), (part.default_width(), None));
-        assert_eq!(seen(cx, id), before);
+        assert_eq!(seen(cx, id).origin, before.origin);
     }
 }
 

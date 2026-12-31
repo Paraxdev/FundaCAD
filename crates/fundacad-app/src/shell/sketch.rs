@@ -4,7 +4,7 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::layout::{self, Edge, Part};
+use super::layout::{self, Part};
 use super::sketch_lists::bounded;
 use super::Shell;
 use crate::i18n::tr;
@@ -112,9 +112,8 @@ impl Shell {
             hover_bg((id, "bg"), row, Rgb::TRANSPARENT, t.raised)
         });
         // `.float-right .palette`: in History's place it takes the floating cards' look, 240 wide.
-        let width = layout::width(Part::Sketch);
-        let card = float_card(t).id("sketch-palette").w(px(compact::card_w(width)));
-        let mut body: Vec<AnyElement> = vec![title.into_any_element()];
+        let card = float_card(t).id("sketch-palette").w(px(compact::card_w(layout::width(Part::Sketch))));
+        let mut body: Vec<AnyElement> = vec![layout::handle(Part::Sketch, title)];
         body.extend(hold.as_ref().map(|h| held_row(t, h, &viewport)));
         body.extend((ends > 0).then(|| open_row(t, ends, shown, &viewport)));
         body.extend([section("sketchPalette.options", hold.is_some()).into_any_element(), look.into_any_element()]);
@@ -159,26 +158,18 @@ impl Shell {
                     .child(div().children(body)),
             )
         } else {
-            card.min_h_0()
+            layout::fitted(Part::Sketch, card)
                 .flex()
                 .flex_col()
                 .child(div().id("sketch-options").min_h_0().overflow_y_scroll().p(px(S_4)).child(div().children(body)))
         };
         let card = motion::glass_in("sketch-palette-in", card);
-        let measure = super::value_popup::room::measure_box("palette", super::value_popup::room::Side::Right);
-        let grip = layout::edge(Part::Sketch, Edge::Left, width, layout::most(Part::Sketch), cx);
         let card = super::regions::around(super::regions::Region::Palette, card.into_any_element(), window, cx);
-        Some(
-            card.relative()
-                .map(|d| {
-                    if compact::on() {
-                        d.size_full()
-                    } else {
-                        d.max_h_full().flex().flex_col().child(measure).child(grip)
-                    }
-                })
-                .into_any_element(),
-        )
+        let card = match compact::on() {
+            true => card.relative().size_full(),
+            false => layout::frame(Part::Sketch, card),
+        };
+        Some(card.into_any_element())
     }
 }
 

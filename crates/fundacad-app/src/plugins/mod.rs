@@ -402,6 +402,7 @@ pub(crate) struct Host {
     found: Vec<Found>,
     off: BTreeSet<String>,
     views: Vec<AnyView>,
+    panel: Option<AnyView>,
     body_menus: Vec<(&'static str, BodyMenu)>,
     settings: Vec<(&'static str, Settings)>,
 }
@@ -587,12 +588,12 @@ pub fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
         views.push((n.install)(viewport, window, cx));
     }
     views.push(cx.new(|cx| sheet::host::SheetHost::new(viewport, cx)).into());
-    views.push(cx.new(|_| running::PanelHost).into());
+    let panel: AnyView = cx.new(|_| running::PanelHost).into();
     // After the natives, so no package command takes an id one of them registered.
     let mut found = found;
     running::sync(&mut found, &off, cx);
     let host = cx.global_mut::<Host>();
-    (host.found, host.views) = (found, views);
+    (host.found, host.views, host.panel) = (found, views, Some(panel));
 }
 
 /// Finds the plugins again after an install or an uninstall. The engine sees the change on its own next look. The
@@ -626,6 +627,11 @@ pub fn native_ids() -> Vec<String> {
 /// The views the plugins draw over the workspace.
 pub fn views(cx: &App) -> Vec<AnyView> {
     cx.try_global::<Host>().map(|h| h.views.clone()).unwrap_or_default()
+}
+
+/// The view that draws the panel a plugin opened, None without one.
+pub fn panel(cx: &App) -> Option<AnyView> {
+    cx.try_global::<Host>().filter(|_| running::panel_drawn(cx))?.panel.clone()
 }
 
 /// Points a release engine at the user's plugins when nothing else names a folder, as the debug one reads the checkout,

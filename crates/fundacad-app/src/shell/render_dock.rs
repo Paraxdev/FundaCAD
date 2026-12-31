@@ -42,7 +42,7 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::layout::{self, Edge, Part};
+use super::layout::{self, Edge, Part, Place};
 use super::view_controls::widgets;
 use super::Shell;
 use crate::i18n::{t as t_, Label};
@@ -718,7 +718,7 @@ pub(super) fn forget_document(cx: &mut App) {
     materials::forget_document(cx);
 }
 
-/// The width the open dock takes off the right of the window, 0 while it is put away.
+/// The width the open dock takes off the window, 0 while it is put away or over the view.
 pub fn reserved() -> f32 {
     RESERVED.get()
 }
@@ -885,8 +885,8 @@ impl Shell {
         if compact && self.sheet() != Some(super::sheets::Sheet::Render) {
             return None;
         }
-        let width = layout::width(Part::Render);
-        RESERVED.set(if compact { 0. } else { width + S_3 });
+        let (width, at) = (layout::width(Part::Render), layout::place(Part::Render));
+        RESERVED.set(if at.is_some_and(|at| at != Place::Float) { width + S_3 } else { 0. });
         let now = tab_now(cx);
         let tabs = Tab::ALL.map(|tab| {
             let on = tab == now;
@@ -951,7 +951,8 @@ impl Shell {
             .bg(t.float_bg_solid)
             .border_color(t.line)
             .text_color(t.text)
-            .child(
+            .child(layout::handle(
+                Part::Render,
                 div()
                     .flex()
                     .flex_none()
@@ -961,15 +962,17 @@ impl Shell {
                     .border_b_1()
                     .border_color(t.line)
                     .children(tabs),
-            )
+            ))
             .children(body)
             .key_context(super::regions::context(super::regions::Region::Render))
             .child(super::regions::mark(super::regions::Region::Render, window, cx));
-        if compact {
-            return Some(card.into_any_element());
-        }
-        let edge = layout::edge(Part::Render, Edge::Left, width, layout::most(Part::Render), cx);
-        let beside = div().relative().flex().flex_col().flex_none().m(px(S_3)).ml_0();
+        let beside = div().relative().flex().flex_col().flex_none().m(px(S_3));
+        let (edge, beside) = match at {
+            Some(Place::Left) => (Edge::Right, beside.mr_0()),
+            Some(Place::Right) => (Edge::Left, beside.ml_0()),
+            _ => return Some(card.into_any_element()),
+        };
+        let edge = layout::edge(Part::Render, edge, width, layout::most(Part::Render), cx);
         Some(beside.child(card).child(edge).into_any_element())
     }
 

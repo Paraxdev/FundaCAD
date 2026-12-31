@@ -702,6 +702,17 @@ document. It holds only what differs from the default, and a field that does not
 - `layout::edge` is the grip on a panel's edge, in the gap beside the card: a resize cursor, an accent line on hover and
   while held, Tab, the arrow keys, Shift for larger steps, Home, End, and Enter or a double click for the default.
 - A wide panel gives way in a narrower window, never under its default width, and has its width back in a wider one.
+- `layout::handle` makes a panel's header carry it: to the column at the left or right, above or below the panels there,
+  or over the view, where it floats. The accent wash shows the exact place it lands, Esc puts it back. The header's
+  right click menu and the View menu hold the same moves.
+- Items, History (the sketch palette takes its place) and the Render settings are docked by default. Parameters, Stress
+  and a plugin's panel find their own place until somebody docks or floats them.
+- Docked panels share a column and its width. Items fills what is left, the others are as tall as what they hold, up to
+  an equal share. A floating panel is sized at its edges and its corner.
+- A floating panel is held between the columns, the tool rail and the view controls each time it is drawn, while its
+  saved place stays. A value box and the running tool's card draw above it.
+- The tool rail stands left with its labels, right without them, or on top as a bar of its own height
+  (`tokens::RAIL_BAR`), which every panel starts below.
 
 #### Tool settings card
 

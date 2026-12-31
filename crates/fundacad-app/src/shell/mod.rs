@@ -79,7 +79,7 @@ use crate::document::{self, Document, Target};
 use crate::theme::{self, ActiveTheme as _, FLOAT_GAP, S_1, UI_FONT};
 use crate::ui::frost_flush;
 use crate::viewport::Viewport;
-use layout::{Edge, Part};
+use layout::{Part, Place, RailAt};
 pub use params::OpenParameters;
 use regions::{Panel, Region};
 pub(crate) use transfer::logic::append_features;
@@ -141,9 +141,12 @@ pub fn stage_w(window: &Window) -> f32 {
     window.viewport_size().width / px(1.) - render_dock::reserved() - safe.left - safe.right
 }
 
-/// What the Render dock takes off the window's right edge.
-pub fn dock_reserved() -> f32 {
-    render_dock::reserved()
+/// What the Render dock takes off the window's left and right edge.
+pub fn dock_reserved() -> (f32, f32) {
+    match layout::place(Part::Render) {
+        Some(Place::Left) => (render_dock::reserved(), 0.),
+        _ => (0., render_dock::reserved()),
+    }
 }
 
 /// Ends what the panels keep beside the Shell of the document that closes: open entries, chips and picks.
@@ -507,10 +510,25 @@ impl Shell {
     }
 }
 
+impl Shell {
+    fn parts_shown(&self, cx: &App) -> layout::Shown {
+        let v = self.viewport.read(cx);
+        let sketch = v.sketch_rail().is_some();
+        layout::Shown::new([
+            (Part::Items, self.view_ctl.items_shown()),
+            (Part::History, self.view_ctl.history_shown() && !sketch),
+            (Part::Sketch, sketch),
+            (Part::Parameters, self.params.read(cx).open),
+            (Part::Stress, stress::is_open(cx)),
+            (Part::Plugins, crate::plugins::panel(cx).is_some() && !crate::plugins::sheet::host::is_open(cx)),
+        ])
+    }
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let compact = crate::ui::compact::begin(window, cx).on;
-        layout::begin(window, self.viewport.read(cx).sketching());
+        layout::begin(window, self.parts_shown(cx), cx);
         crate::inspector::expr::know(self.viewport.read(cx).doc());
         let t = cx.theme().clone();
         let t = &t;
@@ -583,8 +601,9 @@ impl Render for Shell {
             .key_context(regions::context(Region::Tools))
             .child(regions::mark(Region::Tools, window, cx).inset(-px(S_1)));
         let has_cards = !up.is_empty();
-        let has_items = items.is_some();
         let mut dock = dock;
+        let mut panels: Vec<(Part, AnyElement)> = Vec::new();
+        let mut rail_bar = None;
         let stage_cards: Vec<AnyElement> = if compact {
             let whole = |el: AnyElement| div().flex_1().min_h_0().w_full().child(el).into_any_element();
             let shown = match self.sheet() {
@@ -620,6 +639,35 @@ impl Render for Shell {
             };
             self.compact_stage(parts, t)
         } else {
+            let palette = self.sketch_palette(t, window, cx);
+            let history = (palette.is_none() && self.view_ctl.history_shown()).then(|| {
+                self.history_card(t, window, cx)
+                    .key_context(regions::context(Region::History))
+                    .child(regions::mark(Region::History, window, cx))
+                    .into_any_element()
+            });
+            panels.extend(items.map(|el| (Part::Items, el.into_any_element())));
+            panels.extend(palette.map(|el| (Part::Sketch, el)));
+            panels.extend(history.map(|el| (Part::History, el)));
+            if self.params.read(cx).open && layout::hosted(Part::Parameters) {
+                panels.push((Part::Parameters, self.params.clone().into_any_element()));
+            }
+            if stress::is_open(cx) && layout::hosted(Part::Stress) {
+                panels.extend(stress::view(cx).map(|el| (Part::Stress, el.into_any_element())));
+            }
+            if layout::hosted(Part::Plugins) {
+                panels.extend(crate::plugins::panel(cx).map(|el| (Part::Plugins, el.into_any_element())));
+            }
+            if layout::place(Part::Render) == Some(Place::Float) {
+                panels.extend(dock.take().map(|el| (Part::Render, el)));
+            }
+            let (mut rail_left, mut rail_right) = (None, None);
+            match layout::rail() {
+                RailAt::Left => rail_left = Some(rail),
+                RailAt::Right => rail_right = Some(rail),
+                RailAt::Top => rail_bar = (layout::bar() > 0.).then_some(rail),
+            }
+            let cards = cards.into_iter().map(IntoElement::into_any_element).collect();
             let left = div()
                 .absolute()
                 .top(gap)
@@ -647,20 +695,12 @@ impl Render for Shell {
                             .absolute()
                             .size_full(),
                         )
-                        .children(items)
-                        .children(cards)
-                        .children(has_items.then(|| {
-                            let (w, most) = (layout::width(Part::Items), layout::most(Part::Items));
-                            layout::edge(Part::Items, Edge::Right, w, most, cx)
-                        })),
+                        .children(layout::column(Place::Left, &mut panels, cards, cx)),
                 )
-                .child(rail);
-            let palette = self.sketch_palette(t, window, cx);
-            if palette.is_some() || !self.view_ctl.history_shown() {
-                value_popup::room::set_box("history", Side::Right, None);
-            }
-            if palette.is_none() {
-                value_popup::room::set_box("palette", Side::Right, None);
+                .children(rail_left);
+            let column = layout::column(Place::Right, &mut panels, vec![], cx);
+            if column.is_none() {
+                value_popup::room::set_box("column", Side::Right, None);
             }
             let card = card.map(|c| regions::around(Region::Panel(Panel::Inspect), c, window, cx));
             if card.is_none() {
@@ -734,19 +774,15 @@ impl Render for Shell {
                                 )
                         })),
                 )
-                .children(match palette {
-                    Some(p) => Some(p),
-                    None => self.view_ctl.history_shown().then(|| {
-                        let card = self
-                            .history_card(t, window, cx)
-                            .key_context(regions::context(Region::History))
-                            .child(regions::mark(Region::History, window, cx))
-                            .child(value_popup::room::measure_box("history", Side::Right));
-                        let (w, most) = (layout::width(Part::History), layout::most(Part::History));
-                        layout::wrap(card, layout::edge(Part::History, Edge::Left, w, most, cx)).into_any_element()
-                    }),
-                });
-            vec![left.into_any_element(), right.into_any_element()]
+                .children(rail_right)
+                .children(column.map(|c| c.child(value_popup::room::measure_box("column", Side::Right))));
+            let floats = layout::floats(&mut panels, cx);
+            [left.into_any_element(), right.into_any_element()].into_iter().chain(floats).collect()
+        };
+        let aside = layout::hosted(Part::Parameters);
+        let (dock_left, dock) = match layout::place(Part::Render) {
+            Some(Place::Left) => (dock, None),
+            _ => (None, dock),
         };
         // The value box floats over the model and counts as part of it for F6, though it draws above the cards.
         let popup = self
@@ -865,10 +901,13 @@ impl Render for Shell {
             .children(bar)
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .flex()
+                    .pt(px(layout::bar()))
                     .bg(t.viewport_bg)
+                    .children(dock_left)
                     .child(
                         div()
                             .flex_1()
@@ -891,14 +930,21 @@ impl Render for Shell {
                             .children(popup)
                             .children(actions)
                             .children(notice)
-                            .child(self.params.clone())
-                            .children(stress::view(cx))
+                            .children((!aside).then(|| self.params.clone()))
+                            .children(stress::view(cx).filter(|_| !layout::hosted(Part::Stress)))
                             .children(self.shader_editor(t, cx))
                             .children(crate::plugins::views(cx))
+                            .children(crate::plugins::panel(cx).filter(|_| !layout::hosted(Part::Plugins)))
+                            .child(layout::measure_stage())
+                            .children(layout::ghost(t))
                             .children(safe_banner::view(t))
                             .children(crate::home::view(t, window, cx)),
                     )
-                    .children(dock),
+                    .children(dock)
+                    .children(rail_bar.map(|rail| {
+                        let bar = div().absolute().top_0().left_0().right_0().h(px(layout::bar())).px(gap);
+                        bar.flex().items_center().bg(t.panel).border_b_1().border_color(t.line).child(rail)
+                    })),
             )
             .children(foot.filter(|_| !crate::plugins::sheet::host::is_open(cx)))
             .children(self.history_menu(t, cx))

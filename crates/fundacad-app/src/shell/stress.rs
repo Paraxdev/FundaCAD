@@ -216,6 +216,10 @@ pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut
     });
 }
 
+pub(super) fn is_open(cx: &App) -> bool {
+    cx.try_global::<Panel>().is_some_and(|p| p.0.read(cx).open)
+}
+
 pub(super) fn view(cx: &App) -> Option<AnyView> {
     cx.try_global::<Panel>().map(|p| p.0.clone().into())
 }
@@ -676,11 +680,16 @@ impl Render for StressPanel {
         }
         let t = cx.theme().clone();
         let t = &t;
-        let (right, width, most) = layout::beside(Part::Stress, super::stage_w(window));
+        let hosted = layout::hosted(Part::Stress);
+        let (right, width, most) = match hosted {
+            true => (0., layout::width(Part::Stress), 0.),
+            false => layout::beside(Part::Stress, super::stage_w(window)),
+        };
         let size = window.viewport_size();
         // Below the view cube, as FundaCAD 1's panel sits under its cube.
         let top = super::view_cube::MARGIN + super::view_cube::size() + FLOAT_GAP;
-        let room = (size.height - px(super::titlebar::HEIGHT) - super::status::reach()) / px(1.) - top - FLOAT_GAP;
+        let above = super::titlebar::HEIGHT + layout::bar() + top + FLOAT_GAP;
+        let room = (size.height - super::status::reach()) / px(1.) - above;
 
         let head = div()
             .flex()
@@ -734,11 +743,12 @@ impl Render for StressPanel {
             .bg(t.float_bg_solid)
             .map(|d| match compact::on() {
                 true => d.w_full().max_h(px(super::sheets::stand_h())),
+                false if hosted => layout::fitted(Part::Stress, d.w(px(width))),
                 false => d.w(px(width)).max_h(px(room.max(160.))),
             })
             .p(px(S_4))
             .gap(px(S_2))
-            .child(head)
+            .child(layout::handle(Part::Stress, head))
             .child(tabs)
             .child(div().id("stress-body").flex().flex_col().min_h_0().overflow_y_scroll().child(body))
             .child(text(t, FS_SMALL).text_color(t.text_mute).child(self.hint()))
@@ -747,6 +757,7 @@ impl Render for StressPanel {
         let card = super::regions::around(region, glass_in("stress-in", card).into_any_element(), window, cx);
         match compact::on() {
             true => super::sheets::stand(div()).child(card).into_any_element(),
+            false if hosted => layout::frame(Part::Stress, card).into_any_element(),
             false => card
                 .child(layout::edge(Part::Stress, Edge::Left, width, most, cx))
                 .absolute()

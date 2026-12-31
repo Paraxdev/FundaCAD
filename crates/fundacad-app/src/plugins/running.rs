@@ -913,6 +913,12 @@ pub(super) fn panel_shown(cx: &App) -> bool {
     cx.try_global::<OpenPanel>().is_some_and(|o| o.0.is_some())
 }
 
+/// Whether the open panel's plugin still runs, so there is something to draw.
+pub(super) fn panel_drawn(cx: &App) -> bool {
+    let id = cx.try_global::<OpenPanel>().and_then(|o| Some(o.0.as_ref()?.0.clone()));
+    id.and_then(|id| running(cx, &id)).is_some_and(|r| !r.stopped() && super::ready(cx, interned(r.id.clone())))
+}
+
 /// Draws the open plugin panel over the workspace, beside the inspector.
 pub struct PanelHost;
 
@@ -994,10 +1000,14 @@ fn panel(stage_w: f32, window_h: f32, cx: &mut App) -> Option<AnyElement> {
     let r = running(cx, &id).filter(|r| !r.stopped() && super::ready(cx, interned(r.id.clone())))?;
     let t = cx.theme().clone();
     let tree = r.tree(&surface)?;
-    let (top, right, width, most) = panel_place(stage_w, sheet::host::is_open(cx));
+    let hosted = layout::hosted(Part::Plugins);
+    let (top, right, width, most) = match hosted {
+        true => (0., 0., layout::width(Part::Plugins), 0.),
+        false => panel_place(stage_w, sheet::host::is_open(cx)),
+    };
     let title = tree.label.as_deref().map_or_else(|| r.name.borrow().clone(), |k| r.text(k));
-    let foot = crate::shell::status::reach() / px(1.);
-    let tall = !crate::ui::compact::on() && window_h - top - foot >= PIN_H && scrolls(&tree);
+    let foot = crate::shell::status::reach() / px(1.) + layout::bar();
+    let tall = !hosted && !crate::ui::compact::on() && window_h - top - foot >= PIN_H && scrolls(&tree);
     let body = surface_element(&r, &surface, &tree, (tall, crate::ui::compact::card_w(width)), &t, cx);
     let close = crate::ui::icon_button(
         &t,
@@ -1034,7 +1044,12 @@ fn panel(stage_w: f32, window_h: f32, cx: &mut App) -> Option<AnyElement> {
     };
     // The rail's labels on a phone and a white page would show through the wash other cards have.
     let card = crate::ui::solid_card(&t).bg(t.float_bg_solid.opaque());
-    let card = card.max_h_full().min_h_0().p(px(S_4)).gap(px(S_2)).child(head).child(scroll);
+    let card = card.max_h_full().min_h_0().p(px(S_4)).gap(px(S_2));
+    let card = card.child(layout::handle(Part::Plugins, head)).child(scroll);
+    if hosted {
+        let card = layout::fitted(Part::Plugins, card.w(px(width)));
+        return Some(layout::frame(Part::Plugins, div().child(card)).into_any_element());
+    }
     let card = match crate::ui::compact::on() {
         true => card,
         false => layout::wrap(card, layout::edge(Part::Plugins, Edge::Left, width, most, cx)),

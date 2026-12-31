@@ -1,0 +1,171 @@
+use gpui::{point, px, size, Bounds, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext};
+use serde_json::json;
+
+use super::super::tests::{drag, let_go, seen, settle};
+use super::super::{hosted, now, place, save, Layout, Part, Place, RailAt};
+use crate::shell::regions::tests::bare;
+use crate::theme::FLOAT_GAP;
+
+fn arrange(cx: &mut VisualTestContext, saved: serde_json::Value) {
+    save(Layout::read(&saved));
+    settle(cx);
+}
+
+fn inside(b: Bounds<Pixels>, w: f32, h: f32) -> bool {
+    let (left, top) = (b.left().as_f32(), b.top().as_f32());
+    left >= 0. && top >= 0. && b.right().as_f32() <= w && b.bottom().as_f32() <= h
+}
+
+fn apart(a: Bounds<Pixels>, b: Bounds<Pixels>) -> bool {
+    a.right() <= b.left() || b.right() <= a.left() || a.bottom() <= b.top() || b.bottom() <= a.top()
+}
+
+#[test]
+fn a_header_carries_its_panel_to_the_other_side_and_esc_puts_it_back() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    settle(cx);
+    let (items, history) = (seen(cx, "docked-items"), seen(cx, "docked-history"));
+    let grip = seen(cx, "panel-head-history").center();
+    let by = point(px(60.) - grip.x, px(700.) - grip.y);
+    drag(cx, grip, by);
+    let ghost = seen(cx, "layout-ghost");
+    assert!(ghost.left() < px(20.) && ghost.top() > px(500.), "under the panel that stands there: {ghost:?}");
+    assert_eq!(seen(cx, "docked-history").origin, history.origin, "it moves only once it is let go");
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(cx.debug_bounds("layout-ghost").is_none());
+    let_go(cx, grip + by);
+    assert_eq!(now(), Layout::default());
+
+    drag(cx, grip, by);
+    let_go(cx, grip + by);
+    assert_eq!(place(Part::History), Some(Place::Left));
+    let (above, below) = (seen(cx, "docked-items"), seen(cx, "docked-history"));
+    assert_eq!((above.origin, below.left()), (items.origin, items.left()));
+    assert_eq!(below.top(), above.bottom() + px(FLOAT_GAP));
+
+    // Over the upper half of Items it goes above it.
+    let grip = seen(cx, "panel-head-history").center();
+    let by = point(px(0.), px(80.) - grip.y);
+    drag(cx, grip, by);
+    let_go(cx, grip + by);
+    assert!(seen(cx, "docked-history").bottom() < seen(cx, "docked-items").top());
+
+    let grip = seen(cx, "panel-head-history").center();
+    let by = point(px(1580.) - grip.x, px(0.));
+    drag(cx, grip, by);
+    let_go(cx, grip + by);
+    assert_eq!(now(), Layout::default(), "back home nothing is left to save");
+    assert_eq!((seen(cx, "docked-items"), seen(cx, "docked-history").origin), (items, history.origin));
+}
+
+#[test]
+fn a_panel_floats_where_it_was_let_go_and_stays_in_reach_of_a_small_window() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    settle(cx);
+    let head = seen(cx, "panel-head-history");
+    let grip = head.center();
+    drag(cx, grip, point(px(-500.), px(300.)));
+    let ghost = seen(cx, "layout-ghost");
+    let_go(cx, grip + point(px(-500.), px(300.)));
+    let card = seen(cx, "float-history");
+    assert_eq!(card.origin, ghost.origin, "where the preview was");
+    assert_eq!(seen(cx, "panel-head-history").origin, head.origin + point(px(-500.), px(300.)));
+    // Its corner sizes it, the opposite one stays.
+    let corner = card.bottom_right();
+    drag(cx, corner, point(px(60.), px(140.)));
+    let_go(cx, corner + point(px(60.), px(140.)));
+    let sized = seen(cx, "float-history");
+    assert_eq!((sized.origin, sized.size), (card.origin, card.size + size(px(60.), px(140.))));
+    cx.simulate_resize(size(px(1040.), px(660.)));
+    settle(cx);
+    let (small, items) = (seen(cx, "float-history"), seen(cx, "docked-items"));
+    assert!(inside(small, 1040., 660.) && apart(small, items), "{small:?} {items:?}");
+    cx.simulate_resize(size(px(1600.), px(1100.)));
+    settle(cx);
+    assert_eq!(seen(cx, "float-history"), sized, "a larger window has it back where it was");
+}
+
+#[test]
+fn the_menu_of_a_header_moves_a_panel_without_a_drag() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    settle(cx);
+    for (keys, to) in
+        [("down enter", Place::Left), ("down down enter", Place::Right), ("down down down enter", Place::Float)]
+    {
+        let at = seen(cx, "panel-head-history").center();
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+        settle(cx);
+        cx.simulate_keystrokes(keys);
+        settle(cx);
+        assert_eq!(place(Part::History), Some(to));
+    }
+}
+
+#[test]
+fn the_tool_rail_goes_right_or_on_top_and_opens_its_tools_there() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    settle(cx);
+    let cube = seen(cx, "docked-history");
+    let grip = seen(cx, "rail-grip").center();
+    let by = point(px(1500.) - grip.x, px(500.));
+    drag(cx, grip, by);
+    let ghost = seen(cx, "layout-ghost");
+    let_go(cx, grip + by);
+    assert_eq!(now().rail, RailAt::Right);
+    let tile = seen(cx, "rail:search");
+    assert_eq!(tile.left(), ghost.left());
+    assert_eq!(tile.right() + px(FLOAT_GAP), cube.left(), "beside the panels there");
+
+    let grip = seen(cx, "rail-grip").center();
+    let by = point(px(-600.), px(60.) - grip.y);
+    drag(cx, grip, by);
+    let_go(cx, grip + by);
+    assert_eq!(now().rail, RailAt::Top);
+    let (tile, last) = (seen(cx, "rail:search"), seen(cx, "rail:measure"));
+    assert!(last.right() <= px(1600. - FLOAT_GAP) && last.top() == tile.top(), "{tile:?} {last:?}");
+    assert_eq!(seen(cx, "docked-items").top(), cube.top() + px(crate::ui::tokens::RAIL_BAR));
+}
+
+/// Whatever is saved, every panel's header and every tool can be reached and no docked place is covered.
+#[test]
+fn no_arrangement_puts_anything_out_of_reach() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    cx.update(|w, cx| w.dispatch_action(Box::new(crate::shell::OpenParameters), cx));
+    settle(cx);
+    let places = ["left", "right", "float"];
+    for (w, h) in [(1600., 1100.), (1100., 650.)] {
+        cx.simulate_resize(size(px(w), px(h)));
+        for rail in ["left", "right", "top"] {
+            for i in 0..27 {
+                let spot = |at: usize| json!({"place": places[at], "at": [9000, 9000], "height": 4000, "width": 9000});
+                let saved = json!({
+                    "rail": rail, "items": spot(i % 3), "history": spot(i / 3 % 3), "parameters": spot(i / 9)
+                });
+                arrange(cx, saved.clone());
+                assert!(hosted(Part::Parameters));
+                let mut docked = vec![seen(cx, "rail:search")];
+                let ids = [
+                    ("panel-head-items", "docked-items"),
+                    ("panel-head-history", "docked-history"),
+                    ("panel-head-parameters", "docked-parameters"),
+                ];
+                for (head, cell) in ids {
+                    let head = seen(cx, head);
+                    assert!(inside(head, w, h), "{w}x{h} {saved}: {head:?}");
+                    docked.extend(cx.debug_bounds(cell));
+                }
+                assert!(inside(seen(cx, "rail:measure"), w, h), "{w}x{h} {saved}");
+                for (n, a) in docked.iter().enumerate() {
+                    assert!(docked[n + 1..].iter().all(|b| apart(*a, *b)), "{w}x{h} {saved}: {docked:?}");
+                }
+            }
+        }
+    }
+}

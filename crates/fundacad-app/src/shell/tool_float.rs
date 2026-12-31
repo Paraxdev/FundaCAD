@@ -6,6 +6,7 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::layout::{self, RailAt};
 use super::tool_place::{choose, Ask, Steady, MODEL_COST};
 use super::value_popup::room::{self, Side};
 use super::Shell;
@@ -228,7 +229,10 @@ impl Shell {
     pub(super) fn floating_tool(&self, card: Div, cx: &App) -> AnyElement {
         let v = self.viewport.read(cx);
         let view = v.win.bounds;
-        let rail = self.rail.right_edge().unwrap_or(view.left() + px(50.)) - view.left();
+        let rail = match layout::rail() {
+            RailAt::Left => self.rail.right_edge().unwrap_or(view.left() + px(50.)),
+            _ => px(room::panel_right()),
+        } - view.left();
         let state = &self.tool_float;
         let key = class(view.size.width);
         if state.from.get().is_none() && state.class.replace(Some(key)) != Some(key) {

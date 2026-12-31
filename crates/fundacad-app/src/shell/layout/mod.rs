@@ -2,6 +2,7 @@
 //! default is saved with the settings, never with a document, and read back field by field.
 
 mod edge;
+mod host;
 #[cfg(test)]
 #[path = "layout_tests.rs"]
 mod tests;
@@ -15,14 +16,27 @@ use serde_json::{Map, Value};
 
 pub(super) use edge::{cancel, listen};
 pub(crate) use edge::{edge, Edge};
+pub(super) use host::{column, floats, ghost, measure_stage, rail_grip, Shown};
+pub(crate) use host::{fitted, frame, handle, view_rows};
 
-use super::params::place::{LEFT_CLEAR, RIGHT_CLEAR};
 use crate::settings;
-use crate::theme::FLOAT_GAP;
+use crate::theme::{FLOAT_GAP, RAIL_TILE};
+use crate::ui::tokens::RAIL_BAR;
 
 const KEY: &str = "shell.layout";
 /// What stays free between the panels at both sides, the tool rail and the view controls counted in.
 const MIDDLE: f32 = 640.;
+/// The lowest a floating panel gets.
+const LEAST_H: f32 = 160.;
+/// Further out than any screen reaches.
+const FAR: f32 = 20_000.;
+/// Panels nobody moved stand under those somebody did.
+const HOME_ORDER: u8 = 100;
+/// The rail with its labels beside a column, and the view controls.
+const RAIL_ROOM: f32 = 180.;
+const CONTROLS_ROOM: f32 = 60.;
+/// The rail at the right shows its names in tooltips.
+const BARE_RAIL_ROOM: f32 = RAIL_TILE + FLOAT_GAP;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Part {
@@ -72,17 +86,86 @@ impl Part {
     pub(crate) fn default_width(self) -> f32 {
         self.spec().width
     }
+
+    /// The panel whose place this one takes, as the sketch palette takes History's.
+    fn seat(self) -> Part {
+        if self == Part::Sketch {
+            Part::History
+        } else {
+            self
+        }
+    }
+
+    /// Where it stands by default, None for a panel that finds its own place over the view.
+    fn home(self) -> Option<Place> {
+        match self {
+            Part::Items => Some(Place::Left),
+            Part::History | Part::Sketch | Part::Render => Some(Place::Right),
+            Part::Parameters | Part::Stress | Part::Plugins => None,
+        }
+    }
+
+    /// The width it has in a column as long as nobody sets one, a wide panel starts narrower there than on its own.
+    fn docked_width(self) -> f32 {
+        match self {
+            Part::Parameters => 440.,
+            Part::Stress | Part::Plugins => self.spec().width.min(360.),
+            _ => self.spec().width,
+        }
+    }
+
+    /// Always as tall as it can be, the others as tall as what they hold.
+    fn fills(self) -> bool {
+        self == Part::Items
+    }
 }
 
+/// Where a panel stands: in the column at a side, or over the view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    Left,
+    Right,
+    Float,
+}
+
+impl Place {
+    const ALL: [(Place, &'static str); 3] = [(Place::Left, "left"), (Place::Right, "right"), (Place::Float, "float")];
+
+    fn key(self) -> &'static str {
+        Self::ALL[self as usize].1
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum RailAt {
+    #[default]
+    Left,
+    Right,
+    Top,
+}
+
+impl RailAt {
+    pub(super) const ALL: [(RailAt, &'static str); 3] =
+        [(RailAt::Left, "left"), (RailAt::Right, "right"), (RailAt::Top, "top")];
+}
+
+/// What differs from a panel's default, None for what does not.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Spot {
-    /// None for the default width.
     width: Option<f32>,
+    /// Of a floating panel, one without a height is as tall as what it holds.
+    height: Option<f32>,
+    place: Option<Place>,
+    /// Counts from the top of its column.
+    order: Option<u8>,
+    /// A floating panel's top left corner in the stage.
+    at: Option<(f32, f32)>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Layout {
     spots: [Spot; 7],
+    rail: RailAt,
 }
 
 impl Layout {
@@ -91,9 +174,27 @@ impl Layout {
         let mut l = Self::default();
         for part in Part::ALL {
             let spec = part.spec();
-            let width = saved.get(spec.key).and_then(|s| s.get("width")).and_then(Value::as_f64).map(|w| w as f32);
-            l.spots[part as usize].width = width.map(|w| w.clamp(spec.least, spec.most)).filter(|w| *w != spec.width);
+            let Some(saved) = saved.get(spec.key) else { continue };
+            let number = |v: &Value| v.as_f64().map(|n| n as f32).filter(|n| n.is_finite());
+            let spot = &mut l.spots[part as usize];
+            let width = saved.get("width").and_then(number);
+            spot.width = width.map(|w| w.clamp(spec.least, spec.most)).filter(|w| *w != spec.width);
+            if part.seat() != part {
+                continue;
+            }
+            spot.height = saved.get("height").and_then(number).map(|h| h.clamp(LEAST_H, FAR));
+            let place = saved.get("place").and_then(Value::as_str);
+            let place = place.and_then(|p| Place::ALL.iter().find(|(_, key)| *key == p)).map(|(place, _)| *place);
+            spot.place = place.filter(|p| Some(*p) != part.home());
+            spot.order = saved.get("order").and_then(Value::as_u64).and_then(|o| u8::try_from(o).ok());
+            spot.at = saved.get("at").and_then(Value::as_array).and_then(|at| {
+                let [x, y] = at.as_slice() else { return None };
+                Some((number(x)?.clamp(0., FAR), number(y)?.clamp(0., FAR)))
+            });
         }
+        let rail = saved.get("rail").and_then(Value::as_str);
+        l.rail =
+            rail.and_then(|r| RailAt::ALL.iter().find(|(_, key)| *key == r)).map(|(at, _)| *at).unwrap_or_default();
         l
     }
 
@@ -101,12 +202,21 @@ impl Layout {
         let mut out = Map::new();
         for part in Part::ALL {
             let mut spot = Map::new();
-            if let Some(w) = self.spots[part as usize].width {
-                spot.insert("width".into(), w.into());
-            }
+            let Spot { width, height, place, order, at } = self.spots[part as usize];
+            let fields = [
+                ("width", width.map(Value::from)),
+                ("height", height.map(Value::from)),
+                ("place", place.map(|p| p.key().into())),
+                ("order", order.map(Value::from)),
+                ("at", at.map(|(x, y)| vec![x, y].into())),
+            ];
+            spot.extend(fields.into_iter().filter_map(|(key, v)| Some((key.into(), v?))));
             if !spot.is_empty() {
                 out.insert(part.key().into(), spot.into());
             }
+        }
+        if self.rail != RailAt::default() {
+            out.insert("rail".into(), RailAt::ALL[self.rail as usize].1.into());
         }
         out.into()
     }
@@ -116,6 +226,70 @@ impl Layout {
         let width = width.round().clamp(spec.least, spec.most);
         self.spots[part as usize].width = (width != spec.width).then_some(width);
     }
+
+    fn spot(&self, part: Part) -> &Spot {
+        &self.spots[part.seat() as usize]
+    }
+
+    fn spot_mut(&mut self, part: Part) -> &mut Spot {
+        &mut self.spots[part.seat() as usize]
+    }
+
+    fn place(&self, part: Part) -> Option<Place> {
+        self.spot(part).place.or(part.home())
+    }
+
+    fn rank(&self, part: Part) -> (u8, u8) {
+        let home = part.seat() as u8;
+        (self.spot(part).order.unwrap_or(HOME_ORDER + home), home)
+    }
+
+    /// The panels at `side` from the top, `with` those that are shown.
+    fn at_side(&self, side: Place, with: impl Fn(Part) -> bool) -> Vec<Part> {
+        let mut parts: Vec<Part> =
+            Part::ALL.into_iter().filter(|p| *p != Part::Render && with(*p) && self.place(*p) == Some(side)).collect();
+        parts.sort_by_key(|p| self.rank(*p));
+        parts
+    }
+
+    /// Puts `part` at `side`, `index` panels of those shown there above it.
+    fn dock(&mut self, part: Part, side: Place, index: usize) {
+        self.spot_mut(part).place = (part.home() != Some(side)).then_some(side);
+        if part == Part::Render {
+            return;
+        }
+        let mut column = self.at_side(side, |p| p.seat() != part.seat() && shown(p));
+        column.insert(index.min(column.len()), part);
+        let hidden = self.at_side(side, |p| p == p.seat() && column.iter().all(|c| c.seat() != p));
+        column.extend(hidden);
+        for (i, p) in column.iter().enumerate() {
+            self.spot_mut(*p).order = Some(i as u8);
+        }
+        self.tidy();
+    }
+
+    /// Forgets the order in a column that stands as it would without one.
+    fn tidy(&mut self) {
+        for side in [Place::Left, Place::Right] {
+            let column = self.at_side(side, |p| p == p.seat());
+            if column.is_sorted_by_key(|p| *p as u8) {
+                column.iter().for_each(|p| self.spot_mut(*p).order = None);
+            }
+        }
+    }
+
+    fn float(&mut self, part: Part, at: Option<(f32, f32)>) {
+        let spot = self.spot_mut(part);
+        (spot.place, spot.order, spot.at) = (Some(Place::Float), None, at.map(|(x, y)| (x.round(), y.round())));
+        self.tidy();
+    }
+
+    /// Back to where `part` stands by default, its size stays.
+    fn send_home(&mut self, part: Part) {
+        let spot = self.spot_mut(part);
+        (spot.place, spot.order, spot.at) = (None, None, None);
+        self.tidy();
+    }
 }
 
 thread_local! {
@@ -123,14 +297,49 @@ thread_local! {
     static LIVE: Cell<Option<Layout>> = const { Cell::new(None) };
     static SAVED: RefCell<Option<(u64, Layout)>> = const { RefCell::new(None) };
     static WINDOW_W: Cell<f32> = const { Cell::new(0.) };
-    static SKETCHING: Cell<bool> = const { Cell::new(false) };
+    static SHOWN: Cell<Shown> = const { Cell::new(Shown::REST) };
+    /// Something covers the whole stage, a plugin's page or Home.
+    static COVERED: Cell<(bool, bool)> = const { Cell::new((false, false)) };
 }
 
 /// Before the panels of a frame draw.
-pub(super) fn begin(window: &Window, sketching: bool) {
+pub(super) fn begin(window: &Window, shown: Shown, cx: &App) {
     let safe = crate::ui::compact::now().safe;
     WINDOW_W.set(window.viewport_size().width.as_f32() - safe.left - safe.right);
-    SKETCHING.set(sketching);
+    SHOWN.set(shown);
+    COVERED.set((crate::plugins::sheet::host::is_open(cx), crate::home::is_shown(cx)));
+}
+
+fn shown(part: Part) -> bool {
+    SHOWN.get().has(part)
+}
+
+/// Where `part` stands now, None while it finds its own place over the view.
+pub(crate) fn place(part: Part) -> Option<Place> {
+    match crate::ui::compact::on() {
+        true => None,
+        false => now().place(part),
+    }
+}
+
+/// Whether a panel that finds its own place by default stands in a column or floats where somebody put it.
+pub(crate) fn hosted(part: Part) -> bool {
+    place(part).is_some() && !(part == Part::Plugins && COVERED.get().0)
+}
+
+pub(crate) fn rail() -> RailAt {
+    match crate::ui::compact::on() {
+        true => RailAt::Left,
+        false => now().rail,
+    }
+}
+
+/// What the tool rail takes off the top of the stage while it lies there.
+pub(crate) fn bar() -> f32 {
+    match rail() == RailAt::Top && !COVERED.get().1 {
+        true => RAIL_BAR,
+        false => 0.,
+    }
 }
 
 pub(crate) fn now() -> Layout {
@@ -184,12 +393,24 @@ fn room(part: Part) -> f32 {
         Part::Render => WINDOW_W.get(),
         _ => WINDOW_W.get() - super::render_dock::reserved(),
     };
-    ((stage - MIDDLE) / 2.).max(part.default_width())
+    ((stage - MIDDLE) / 2.).max(part.docked_width())
 }
 
-/// The widest the edge of a docked panel lets it be in this window.
+/// The shown panels in the column `part` stands in, itself always.
+fn column_of(part: Part) -> Vec<Part> {
+    match place(part) {
+        Some(side) if side != Place::Float && part != Part::Render => now().at_side(side, |p| p == part || shown(p)),
+        _ => vec![part],
+    }
+}
+
+/// The widest the edge of `part` lets it be in this window.
 pub(super) fn most(part: Part) -> f32 {
-    part.spec().most.min(room(part))
+    let most = |p: Part| p.spec().most.min(room(p));
+    match place(part) {
+        Some(Place::Float) => part.spec().most.min(host::stage().0 - 2. * FLOAT_GAP),
+        _ => column_of(part).into_iter().map(most).fold(0., f32::max),
+    }
 }
 
 /// A docked card with its edge beside it, as a card clips what leaves it.
@@ -197,29 +418,42 @@ pub(crate) fn wrap(card: Div, edge: AnyElement) -> Div {
     div().relative().max_h_full().flex().flex_col().child(card.min_h_0()).child(edge)
 }
 
-/// How wide `part` is now. A docked panel gives way in a narrower window and has its width back in a wider one.
+/// What a docked panel would take on its own. It gives way in a narrower window and has its width back in a wider one.
+fn alone(part: Part) -> f32 {
+    now().spots[part as usize].width.unwrap_or(part.docked_width()).min(room(part))
+}
+
+/// How wide `part` is now, in a column as wide as the widest panel there.
 pub(crate) fn width(part: Part) -> f32 {
-    let spec = part.spec();
-    let wanted = now().spots[part as usize].width.unwrap_or(spec.width);
-    match part {
-        Part::Items | Part::History | Part::Sketch | Part::Render => wanted.min(room(part)),
-        Part::Parameters | Part::Stress | Part::Plugins => wanted,
+    let wanted = || now().spots[part as usize].width.unwrap_or(part.default_width());
+    match place(part) {
+        None if part.home().is_some() => alone(part),
+        None => wanted(),
+        Some(Place::Float) => wanted().min((host::stage().0 - 2. * FLOAT_GAP).max(LEAST_H)),
+        Some(_) => column_of(part).into_iter().map(alone).fold(0., f32::max),
     }
 }
 
-/// What the Items card and the rail with its labels take off the left of the stage.
-pub(crate) fn left_clear() -> f32 {
-    LEFT_CLEAR + width(Part::Items) - Part::Items.default_width()
+/// What the panels at `side` take with the gap after them. Items and History count while they are hidden too, so
+/// nothing in the view moves as they come and go.
+fn side(side: Place) -> f32 {
+    let counts = |p: Part| shown(p) || matches!(p, Part::Items | Part::History);
+    let widest = now().at_side(side, counts).into_iter().map(alone).fold(0., f32::max);
+    if widest > 0. {
+        widest + FLOAT_GAP
+    } else {
+        0.
+    }
 }
 
-/// What the History card and the view controls take off the right of the stage.
+/// What the panels at the left and the rail with its labels take off the left of the stage.
+pub(crate) fn left_clear() -> f32 {
+    FLOAT_GAP + side(Place::Left) + if rail() == RailAt::Left { RAIL_ROOM } else { 0. }
+}
+
+/// What the panels at the right and the view controls take off the right of the stage.
 pub(crate) fn right_clear() -> f32 {
-    let history = Part::History.default_width();
-    RIGHT_CLEAR
-        + match SKETCHING.get() {
-            true => (width(Part::Sketch) - history).max(0.),
-            false => width(Part::History) - history,
-        }
+    FLOAT_GAP + side(Place::Right) + CONTROLS_ROOM + if rail() == RailAt::Right { BARE_RAIL_ROOM } else { 0. }
 }
 
 /// The right inset, the width and the most width of a panel left of the right column in a stage `stage_w` wide, over

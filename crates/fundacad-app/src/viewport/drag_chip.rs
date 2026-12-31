@@ -173,7 +173,8 @@ impl Viewport {
         let win = window.viewport_size();
         let b = self.win.bounds;
         let (left, right) = crate::shell::status::span(crate::shell::stage_w(window));
-        let right = right + crate::shell::dock_reserved();
+        let dock = crate::shell::dock_reserved();
+        let (left, right) = (left + dock.0, right + dock.1);
         let clear = crate::shell::tool_chrome::pill::prompt_clear(win.height / px(1.));
         let bottom = px(64.).max(crate::shell::status::reach()).max(px(clear));
         let chip = crate::ui::chip(&t)

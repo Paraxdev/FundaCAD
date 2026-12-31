@@ -74,6 +74,8 @@ pub const CARD_HEAD_PAD_L: f32 = 14.;
 /// The icon of a rail tile, and of a tile in the tighter column a low window gets.
 pub const RAIL_ICON: f32 = 30.;
 pub const RAIL_ICON_COMPACT: f32 = 26.;
+/// The height of the tool rail as a bar over the view, a tile and half a gap around it.
+pub const RAIL_BAR: f32 = 52.;
 /// The icon of a step in the History, and of a tool or a body in a menu or a list.
 pub const STEP_ICON: f32 = 22.;
 pub const ROW_ICON: f32 = 20.;

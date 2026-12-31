@@ -280,7 +280,8 @@ impl super::Overlay {
         // Over the status line and the tool's prompt pill, in the same free stretch of the row, so none runs into another
         // or the rail.
         let (left, right) = crate::shell::status::span(crate::shell::stage_w(window));
-        let right = right + crate::shell::dock_reserved();
+        let dock = crate::shell::dock_reserved();
+        let (left, right) = (left + dock.0, right + dock.1);
         let clear = crate::shell::tool_chrome::pill::prompt_clear(window.viewport_size().height / px(1.));
         let bottom = px(64.).max(crate::shell::status::reach()).max(px(clear));
         let mut stack = div()
