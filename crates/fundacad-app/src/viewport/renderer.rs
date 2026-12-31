@@ -1094,6 +1094,7 @@ impl Renderer {
     pub fn new(context: &WgpuContext, context_generation: u64, texture_index: u32) -> Self {
         let gpu = (context.device.clone(), context.queue.clone());
         let float = super::shadow::float_targets(&context.adapter);
+        super::panorama::set_card_side(context.device.limits().max_texture_dimension_2d);
         Self::on(gpu, float, context.color_texture_format(), context_generation, texture_index)
     }
 

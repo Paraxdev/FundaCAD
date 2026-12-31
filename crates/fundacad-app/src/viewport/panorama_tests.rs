@@ -47,13 +47,16 @@ fn fitting_keeps_the_mean_light_and_makes_it_two_to_one() {
 }
 
 #[test]
-fn a_big_import_is_kept_at_the_stored_width() {
+fn an_import_keeps_its_own_size_up_to_what_the_graphics_card_takes() {
     let dir = std::env::temp_dir().join(format!("fc2-pano-{}", std::process::id()));
     let big = Pano { width: 4096, height: 2048, rgb: vec![[0.5, 1.0, 2.0]; 4096 * 2048] };
-    let got = import_bytes(&encode(&big).unwrap(), &dir).unwrap();
-    assert_eq!((got.pano.width, got.pano.height), (STORED_WIDTH, STORED_WIDTH / 2));
-    assert_eq!(got.shrunk_from, Some((4096, 2048)));
-    assert!(crate::refimage::blob_path(&dir, &got.hash).is_file());
+    let file = encode(&big).unwrap();
+    let got = import_bytes(&file, &dir, MAX_WIDTH).unwrap();
+    assert_eq!((got.pano.width, got.pano.height, got.shrunk_from), (4096, 2048, None));
+    let kept = decode(&std::fs::read(crate::refimage::blob_path(&dir, &got.hash)).unwrap()).unwrap();
+    assert_eq!((kept.width, kept.height), (4096, 2048));
+    let small = import_bytes(&file, &dir, 1024).unwrap();
+    assert_eq!((small.pano.width, small.pano.height, small.shrunk_from), (1024, 512, Some((4096, 2048))));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -471,19 +471,46 @@ fn occt(e: opencascade::Error) -> String {
     }
 }
 
-fn facet_gate(directions: Option<usize>) -> Result<(), String> {
+/// Why a mesh did not become an editable model.
+pub enum Unfit {
+    /// More curved or detailed than one can be, a reference scan still holds it.
+    Dense(String),
+    Bad(String),
+}
+
+impl From<String> for Unfit {
+    fn from(why: String) -> Self {
+        Unfit::Bad(why)
+    }
+}
+
+impl From<&str> for Unfit {
+    fn from(why: &str) -> Self {
+        Unfit::Bad(why.into())
+    }
+}
+
+impl From<Unfit> for String {
+    fn from(u: Unfit) -> String {
+        match u {
+            Unfit::Dense(why) | Unfit::Bad(why) => why,
+        }
+    }
+}
+
+fn facet_gate(directions: Option<usize>) -> Result<(), Unfit> {
     match directions {
-        Some(nn) if nn > MAX_IMPORT_FACET_DIRECTIONS => Err(format!(
+        Some(nn) if nn > MAX_IMPORT_FACET_DIRECTIONS => Err(Unfit::Dense(format!(
             "This mesh is curved/organic ({} distinct facet directions, a clean CAD part has a few hundred at most), \
              so it cannot reduce to an editable model. FundaCAD edits prismatic CAD models; import a STEP or a flat-faced part.",
             thousands(nn)
-        )),
+        ))),
         _ => Ok(()),
     }
 }
 
 /// Unifies, cleans the facets and refuses past the whole file face budget.
-fn finish_mesh(shapes: Vec<Shape>) -> Result<Shape, String> {
+fn finish_mesh(shapes: Vec<Shape>) -> Result<Shape, Unfit> {
     if shapes.is_empty() {
         return Err("no geometry found in the mesh file".into());
     }
@@ -498,24 +525,24 @@ fn finish_mesh(shapes: Vec<Shape>) -> Result<Shape, String> {
     Ok(shape)
 }
 
-fn face_budget(bodies: &[Shape]) -> Result<(), String> {
+fn face_budget(bodies: &[Shape]) -> Result<(), Unfit> {
     let per_body: Vec<usize> = bodies.iter().map(|b| kernel::count(b, Kind::Face)).collect();
     let total: usize = per_body.iter().sum();
     if total > MAX_IMPORT_TOTAL_FACES {
-        return Err(format!(
+        return Err(Unfit::Dense(format!(
             "This mesh is too dense to import ({} faces across {} {}, the limit is {}). \
              Decimate or retopologize it first (fewer triangles), then import.",
             thousands(total),
             thousands(per_body.len()),
             if per_body.len() == 1 { "body" } else { "bodies" },
             thousands(MAX_IMPORT_TOTAL_FACES)
-        ));
+        )));
     }
     Ok(())
 }
 
 /// The soup at single precision, as a binary STL would carry it.
-pub fn sew_triangles(pos: &[f64], idx: &[u32]) -> Result<Shape, String> {
+pub fn sew_triangles(pos: &[f64], idx: &[u32]) -> Result<Shape, Unfit> {
     let pos32: Vec<f32> = pos.iter().map(|&v| v as f32).collect();
     if idx.iter().any(|&i| i as usize * 3 + 2 >= pos32.len()) {
         return Err("a triangle references a vertex that does not exist".into());
@@ -580,7 +607,10 @@ pub fn finish_objects(objs: Vec<MeshObject>) -> Result<super::Imported, String> 
         }
         super::scan::Route::Refused(why) => return Err(why),
     }
-    let mut shapes = object_shapes(&objs)?;
+    let mut shapes = match object_shapes(&objs) {
+        Err(Unfit::Dense(_)) => return super::scan::scan_objects(objs),
+        shapes => shapes?,
+    };
     let hex = |c: [u8; 3]| serde_json::json!(super::hex(c));
     let mut fields = serde_json::Map::new();
     if shapes.len() == 1 {
@@ -616,10 +646,10 @@ pub fn finish_objects(objs: Vec<MeshObject>) -> Result<super::Imported, String> 
 }
 
 /// Each object on its own, behind the density gates, in the order given.
-pub fn object_shapes(objs: &[MeshObject]) -> Result<Vec<Shape>, String> {
+pub fn object_shapes(objs: &[MeshObject]) -> Result<Vec<Shape>, Unfit> {
     let ntri: u64 = objs.iter().map(|o| (o.idx.len() / 3) as u64).sum();
     if ntri > MAX_IMPORT_TRIANGLES {
-        return Err(too_dense_error(ntri));
+        return Err(Unfit::Dense(too_dense_error(ntri)));
     }
     let mut soups = Vec::with_capacity(objs.len());
     for o in objs {
@@ -644,29 +674,24 @@ pub fn object_shapes(objs: &[MeshObject]) -> Result<Vec<Shape>, String> {
         let shape = occ::unify(&occ::sew_triangles(&soup, &flat).map_err(occt)?).map_err(occt)?;
         shapes.push(refacet_clean(&shape, REFACET_TOL).unwrap_or(shape));
     }
-    let faces: Vec<usize> = shapes.iter().map(|s| kernel::count(s, Kind::Face)).collect();
-    let total: usize = faces.iter().sum();
-    if total > MAX_IMPORT_TOTAL_FACES {
-        return Err(format!(
-            "This mesh is too dense to import ({} faces across {} {}, the limit is {}).              Decimate or retopologize it first (fewer triangles), then import.",
-            thousands(total),
-            thousands(shapes.len()),
-            if shapes.len() == 1 { "object" } else { "objects" },
-            thousands(MAX_IMPORT_TOTAL_FACES)
-        ));
-    }
+    face_budget(&shapes)?;
     Ok(shapes)
 }
 
-fn stl_body(data: &[u8], pos: &[f64], idx: &[u32]) -> Result<Shape, String> {
-    facet_gate(stl_distinct_normals(data))?;
+fn stl_body(data: &[u8], pos: &[f64], idx: &[u32]) -> Result<Shape, Unfit> {
+    // Some exporters leave every stored normal zero.
+    let stored = stl_distinct_normals(data).filter(|&n| n > 1);
+    facet_gate(stored.or_else(|| {
+        let pos32: Vec<f32> = pos.iter().map(|&v| v as f32).collect();
+        distinct(written_normals(&pos32, idx))
+    }))?;
     finish_mesh(vec![occ::sew_triangles(pos, idx).map_err(occt)?])
 }
 
 pub fn read_stl(path: &Path) -> Result<Shape, String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
     let (pos, idx) = stl_triangles(&data)?;
-    stl_body(&data, &pos, &idx)
+    Ok(stl_body(&data, &pos, &idx)?)
 }
 
 // The header can start with "solid" even in a binary STL. Route by the actual triangle count.
@@ -677,7 +702,15 @@ pub(super) fn import_stl(path: &Path) -> Result<super::Imported, String> {
         drop(data);
         return dense_part(&pos, &idx);
     }
-    Ok(super::Imported { shape: stl_body(&data, &pos, &idx)?, fields: serde_json::Map::new() })
+    editable_or_scan(stl_body(&data, &pos, &idx), &pos, &idx)
+}
+
+/// The sewn model, or the triangles as a scan when they are too dense or curved for one.
+fn editable_or_scan(sewn: Result<Shape, Unfit>, pos: &[f64], idx: &[u32]) -> Result<super::Imported, String> {
+    match sewn {
+        Err(Unfit::Dense(_)) => super::scan::scan_imported(pos, idx),
+        sewn => Ok(super::Imported { shape: sewn?, fields: serde_json::Map::new() }),
+    }
 }
 
 fn dense_part(pos: &[f64], idx: &[u32]) -> Result<super::Imported, String> {
@@ -691,8 +724,15 @@ fn dense_part(pos: &[f64], idx: &[u32]) -> Result<super::Imported, String> {
 /// Objects of several colors answer with `nodes` and `parts`, one color or none leaves the file one shape.
 pub fn read_3mf(path: &Path) -> Result<super::Imported, String> {
     let objs = threemf_meshes(path)?;
+    match sew_3mf(&objs) {
+        Err(Unfit::Dense(_)) => super::scan::scan_objects(objs),
+        imported => Ok(imported?),
+    }
+}
+
+fn sew_3mf(objs: &[MeshObject]) -> Result<super::Imported, Unfit> {
     let mut shapes = Vec::new();
-    for o in &objs {
+    for o in objs {
         shapes.push(occ::sew_triangles(&o.pos, &o.idx).map_err(occt)?);
     }
     let mut fields = serde_json::Map::new();
@@ -753,12 +793,10 @@ pub fn read_triangles(path: &Path, fmt: &str) -> Result<Triangles, String> {
     }
 }
 
-fn sew_or_scan(pos: &[f64], idx: &[u32]) -> Result<super::Imported, String> {
+pub(super) fn sew_or_scan(pos: &[f64], idx: &[u32]) -> Result<super::Imported, String> {
     let ntri = (idx.len() / 3) as u64;
     match super::scan::route(ntri) {
-        super::scan::Route::Editable => {
-            Ok(super::Imported { shape: sew_triangles(pos, idx)?, fields: serde_json::Map::new() })
-        }
+        super::scan::Route::Editable => editable_or_scan(sew_triangles(pos, idx), pos, idx),
         super::scan::Route::Scan => {
             super::scan::admit(ntri)?;
             super::scan::scan_imported(pos, idx)

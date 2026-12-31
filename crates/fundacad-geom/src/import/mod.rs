@@ -269,6 +269,15 @@ fn push_note(fields: &mut Map<String, Value>, text: String) {
     }
 }
 
+/// The objects of a scene file with what its reader had to say.
+fn noted(objs: Vec<mesh::MeshObject>, notes: Vec<String>) -> Result<Imported, String> {
+    let mut imported = mesh::finish_objects(objs)?;
+    for n in notes {
+        push_note(&mut imported.fields, n);
+    }
+    Ok(outward(imported))
+}
+
 /// The refusal of a file past its format's size cap, with the way through.
 pub fn too_large_message(fmt: &str, size: u64) -> String {
     // Binary STL is about 50 bytes a triangle, smaller only than the text formats.
@@ -441,17 +450,7 @@ pub fn import_geometry_in(
                 outward(mesh::import_stl(p)?)
             } else if peek.is_some() {
                 let (pos, idx) = mesh::read_triangles(p, &fmt)?;
-                let ntri = (idx.len() / 3) as u64;
-                match scan::route(ntri) {
-                    scan::Route::Scan => {
-                        scan::admit(ntri)?;
-                        scan::scan_imported(&pos, &idx)?
-                    }
-                    scan::Route::Refused(why) => return Err(why),
-                    scan::Route::Editable => {
-                        outward(Imported { shape: mesh::sew_triangles(&pos, &idx)?, fields: Map::new() })
-                    }
-                }
+                outward(mesh::sew_or_scan(&pos, &idx)?)
             } else {
                 outward(mesh::read_3mf(p)?)
             }
@@ -480,27 +479,15 @@ pub fn import_geometry_in(
             let text = text_maybe_gzipped(std::fs::read(p).map_err(|e| e.to_string())?)?;
             let (objs, notes) =
                 if fmt == "vrml" { x3d::read_vrml(&text, mm_per_unit)? } else { x3d::read_x3d(&text, mm_per_unit)? };
-            let mut imported = mesh::finish_objects(objs)?;
-            if !notes.is_empty() {
-                imported.fields.insert("notes".into(), json!(notes));
-            }
-            outward(imported)
+            noted(objs, notes)?
         }
         "amf" => {
             let (objs, notes) = amf::read_amf(std::fs::read(p).map_err(|e| e.to_string())?)?;
-            let mut imported = mesh::finish_objects(objs)?;
-            if !notes.is_empty() {
-                imported.fields.insert("notes".into(), json!(notes));
-            }
-            outward(imported)
+            noted(objs, notes)?
         }
         "fbx" => {
             let (objs, notes) = fbx::read_fbx(&std::fs::read(p).map_err(|e| e.to_string())?)?;
-            let mut imported = mesh::finish_objects(objs)?;
-            if !notes.is_empty() {
-                imported.fields.insert("notes".into(), json!(notes));
-            }
-            outward(imported)
+            noted(objs, notes)?
         }
         "3ds" => outward(mesh::finish_objects(threeds::read_3ds(&std::fs::read(p).map_err(|e| e.to_string())?)?)?),
         "dxf" => return import_dxf(p, store),

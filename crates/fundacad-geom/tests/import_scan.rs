@@ -304,6 +304,30 @@ fn every_mesh_reader_routes_a_dense_file_to_a_scan() {
 }
 
 #[test]
+fn a_curved_mesh_under_the_editable_limit_comes_in_as_a_scan_that_says_so() {
+    let (v, t) = sphere(150, 300);
+    assert!((t.len() as u64) < MAX_IMPORT_TRIANGLES);
+    for fmt in ["stl", "obj", "off", "ply"] {
+        let path = scratch().join(format!("curved.{fmt}"));
+        if fmt == "stl" {
+            write_stl(&path, &v, &t);
+        } else {
+            write_text(&path, fmt, &v, &t);
+        }
+        let reply = import_file(&path, fmt).unwrap_or_else(|e| panic!("{fmt}: {e}"));
+        assert_eq!((&reply["scan"], &reply["solid"]), (&json!(true), &json!(false)), "{fmt}");
+        assert_eq!(reply["triangles"], json!(t.len()), "{fmt}");
+        assert_eq!(reply["notes"], json!([import::scan::REFERENCE_NOTE]), "{fmt}");
+        let mut feature = scan_feature(&reply);
+        feature["notes"] = reply["notes"].clone();
+        let r = build(vec![feature]);
+        assert!(r.errors.is_empty() && r.bodies[0].scan, "{fmt}: {:?}", r.errors);
+        assert_eq!(payloads(&r)[0].indices.len(), t.len() * 3, "{fmt}");
+        assert_eq!(r.diagnostics.len(), 1, "{fmt}");
+    }
+}
+
+#[test]
 fn a_file_past_the_scan_limit_is_refused_naming_it() {
     let path = scratch().join("huge.off");
     std::fs::write(&path, "OFF\n3 10000001 0\n0 0 0\n1 0 0\n0 1 0\n").unwrap();
