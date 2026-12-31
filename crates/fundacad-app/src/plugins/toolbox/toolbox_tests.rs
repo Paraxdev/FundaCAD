@@ -43,7 +43,7 @@ fn face(body: &str, x: f32) -> Pick {
 
 /// The tools for printed cases, which only the package has: (rail tool, feature type, the least faces it needs).
 const CASE_TOOLS: &[(&str, &str, usize)] =
-    &[("print-lip-groove", "lipGroove", 2), ("print-screw-boss", "screwBoss", 1)];
+    &[("print-lip-groove", "lipGroove", 2), ("print-screw-boss", "screwBoss", 1), ("print-snap-hook", "snapHook", 2)];
 
 fn spec(ty: &str) -> &'static super::Spec {
     SPECS.iter().find(|s| s.ty == ty).unwrap()

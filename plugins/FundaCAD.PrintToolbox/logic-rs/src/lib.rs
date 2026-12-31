@@ -12,7 +12,7 @@ use fundacad::app::host;
 use posts::Posts;
 
 /// (command, its label, the feature type its tool makes). The commands keep the rail's tool ids.
-pub const TOOLS: [(&str, &str, &str); 10] = [
+pub const TOOLS: [(&str, &str, &str); 11] = [
     ("print-teardrop", "tool.teardrop", "teardropHole"),
     ("print-roof-bridge", "tool.roofBridge", "roofBridge"),
     ("print-counterbore-bridge", "tool.counterboreBridge", "counterboreBridge"),
@@ -23,6 +23,7 @@ pub const TOOLS: [(&str, &str, &str); 10] = [
     ("print-vertical-fillet", "tool.verticalFillet", "verticalFillet"),
     ("print-lip-groove", "tool.lipGroove", "lipGroove"),
     ("print-screw-boss", "tool.screwBoss", "screwBoss"),
+    ("print-snap-hook", "tool.snapHook", "snapHook"),
 ];
 
 thread_local! {

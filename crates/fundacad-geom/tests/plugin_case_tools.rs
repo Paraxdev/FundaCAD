@@ -519,3 +519,105 @@ fn a_post_too_thin_for_its_insert_is_said() {
         advice(&r)
     );
 }
+
+/// The arm under the lid, the pocket in the front wall.
+fn snap(at: At, walls: &[f64], extra: Value) -> Value {
+    let mut faces = vec![at.face("body2", 0., 0., 20.)];
+    faces.extend(walls.iter().map(|y| at.face("body1", 0., *y, 10.)));
+    let mut s = json!({"id": "snap", "type": "snapHook", "faces": faces});
+    s.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    s
+}
+
+/// The side of the default hook: the arm 1.5 by its length, a root fillet of 0.75, and a nose of 0.8 whose tip is 0.4
+/// long and whose lead in runs at 30 degrees.
+fn hook_side(length: f64, back: f64) -> f64 {
+    let nose = 0.8f64;
+    let lead = nose * 3f64.sqrt();
+    1.5 * (length + 0.4 + lead) + 0.75 * 0.75 * (1. - PI / 4.) + back + nose * 0.4 + nose * lead / 2.
+}
+
+#[test]
+fn a_hook_and_its_pocket_have_the_sizes_worked_out_by_hand() {
+    if !component_built() {
+        return;
+    }
+    for at in [FLAT, tilted()] {
+        let (d, r) = change(plain_box(at, 4.), snap(at, &[-20.], json!({})));
+        // A back at 45 degrees, so the pocket starts a catch and a clearance above the tip.
+        near(d[1], hook_side(12., 0.8 * 0.8 / 2.) * 8.);
+        let open = 0.6 + 0.2 + 0.4 + 0.6 * 3f64.sqrt() + 0.2;
+        near(d[0], -0.8 * open * 8.4);
+        assert!(advice(&r).iter().all(|a| !a.contains("strain")), "0.94 % is under every guide value");
+    }
+    // One that stays shut, in both long walls, 5 to one side, its pockets through the 2 mm wall.
+    let step = snap(FLAT, &[-20., 20.], json!({"release": "stays", "offset": 5, "throughWall": true}));
+    let (d, _) = change(plain_box(FLAT, 4.), step);
+    near(d[1], 2. * hook_side(12., 0.) * 8.);
+    near(d[0], -2. * 2. * (0.2 + 0.4 + 0.6 * 3f64.sqrt() + 0.2) * 8.4);
+}
+
+#[test]
+fn a_hook_bent_too_far_is_built_and_says_the_strain() {
+    if !component_built() {
+        return;
+    }
+    // 1.5 * 2 * 0.6 / 10^2 = 1.8 percent.
+    let (_, r) = change(plain_box(FLAT, 4.), snap(FLAT, &[-20.], json!({"armLength": 10, "armThickness": 2})));
+    let a = advice(&r);
+    assert!(a.iter().any(|a| a.contains("1.8 % strain") && a.contains("PLA (1.2 %)") && !a.contains("PETG")), "{a:?}");
+}
+
+#[test]
+fn a_hook_that_cannot_be_made_says_why_and_changes_nothing() {
+    if !component_built() {
+        return;
+    }
+    let say = |extra: Value| refusal(plain_box(FLAT, 4.), snap(FLAT, &[-20.], extra));
+    let m = say(json!({"catchDepth": 1.8}));
+    assert!(m.contains("the wall is 2 mm thick, a pocket for a catch of 1.8 mm needs 2.4 mm"), "{m}");
+    let m = say(json!({"armLength": 17.5}));
+    assert!(m.contains("the pocket does not fit into the wall") || m.contains("would run into"), "{m}");
+    let m = say(json!({"armLength": 3}));
+    assert!(m.contains("too short to bend, make it at least 4.6 mm"), "{m}");
+    let m = say(json!({"offset": 40}));
+    assert!(m.contains("does not reach under the whole arm"), "{m}");
+    let m = say(json!({"armWidth": 0}));
+    assert!(m.contains("the arm width must be greater than 0"), "{m}");
+
+    let mut s = snap(FLAT, &[], json!({}));
+    s["faces"].as_array_mut().unwrap().push(FLAT.face("body1", 0., 0., 2.));
+    let m = refusal(plain_box(FLAT, 4.), s);
+    assert!(m.contains("is not square to the face the arm stands on"), "{m}");
+}
+
+#[test]
+fn a_lip_posts_and_hooks_go_on_one_box_together() {
+    if !component_built() {
+        return;
+    }
+    let mut f = plain_box(FLAT, 4.);
+    f.push(lip(FLAT, json!({})));
+    f.push(boss(FLAT, true, json!({"head": "countersunk"})));
+    f.push(snap(FLAT, &[-20., 20.], json!({"offset": 0})));
+    let r = build(f);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    assert_eq!(r.bodies.len(), 2);
+    assert!(overlap(&r) < 1e-3);
+}
+
+#[test]
+fn the_printed_case_among_the_fixtures_builds_with_no_note() {
+    if !component_built() {
+        return;
+    }
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/printed_case.json");
+    let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let r = build(doc["features"].as_array().unwrap().clone());
+    assert!(r.errors.is_empty() && r.skipped.is_empty(), "{:?}", r.errors);
+    assert_eq!(r.bodies.len(), 2);
+    assert!(overlap(&r) < 1e-3);
+    let ours: Vec<_> =
+        advice(&r).into_iter().filter(|a| ["Lip", "Screw boss", "Snap"].iter().any(|l| a.starts_with(l))).collect();
+    assert!(ours.is_empty(), "{ours:?}");
+}

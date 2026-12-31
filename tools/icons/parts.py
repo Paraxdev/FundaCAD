@@ -413,12 +413,21 @@ def screw_boss():
     return flush(Scene(), frags_of(floor, 0, keep_out=[(foot, 1e-4)]), changed)
 
 
+def snap_hook():
+    """A hook hanging from a lid, its nose caught under the edge of a wall."""
+    lid = oslab([(-8.5, 14.6), (8.5, 14.6), (8.5, 18), (-8.5, 18)], -5, 0)
+    wall = oslab([(0.2, 7.8), (8.5, 7.8), (8.5, 12), (0.2, 12)], -5, 0)
+    arm = oslab([(-5.6, 0), (-1.8, 0), (-1.8, 14.6), (-5.6, 14.6)], -5, 0)
+    nose = oslab([(-1.8, 0), (4.6, 4.4), (4.6, 6.2), (-1.8, 6.2)], -5, 0)
+    return flush(Scene(), frags_of(lid, 0) + frags_of(wall, 1), body_of([arm, nose]))
+
+
 def toolbox():
     return {"toolbox/teardrop": teardrop(), "toolbox/roofBridge": roof_bridge(),
             "toolbox/counterboreBridge": counterbore_bridge(), "toolbox/sacrificialLayer": sacrificial_layer(),
             "toolbox/threadRibs": thread_ribs(), "toolbox/elephantFootChamfer": elephant_foot(),
             "toolbox/verticalFillet": vertical_fillet(), "toolbox/zipTieChannel": zip_tie(),
-            "toolbox/lipGroove": lip_groove(), "toolbox/screwBoss": screw_boss()}
+            "toolbox/lipGroove": lip_groove(), "toolbox/screwBoss": screw_boss(), "toolbox/snapHook": snap_hook()}
 
 
 def knurl():

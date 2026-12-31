@@ -19,13 +19,14 @@ mod lip;
 mod outline;
 mod read;
 mod ribs;
+mod snap;
 mod zip;
 
 use serde_json::Value;
 
 pub use fundacad::plugin::{feature, kernel};
 
-const FEATURES: [&str; 10] = [
+const FEATURES: [&str; 11] = [
     "teardropHole",
     "roofBridge",
     "counterboreBridge",
@@ -36,6 +37,7 @@ const FEATURES: [&str; 10] = [
     "verticalFillet",
     "lipGroove",
     "screwBoss",
+    "snapHook",
 ];
 
 /// The feature being built: its JSON and the numbers read from it.
@@ -104,6 +106,7 @@ impl Guest for Toolbox {
             "verticalFillet" => edges::vertical_fillet(&f),
             "lipGroove" => lip::lip_and_groove(&f),
             "screwBoss" => boss::screw_boss(&f),
+            "snapHook" => snap::snap_hook(&f),
             other => Err(format!("unknown feature type: {other}")),
         }
     }

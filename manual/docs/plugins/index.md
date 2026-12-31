@@ -11,7 +11,7 @@ A plugin adds something not everyone needs, such as screws, textures or a link t
 | [Gears](gears.md) | Gears that print and mesh, with the matching gear, belt pulleys and printed bearings |
 | [Surface Texture](texture.md) | Knurling, ribs and other real textures |
 | [Node Bodies](organic.md) | Smooth solids built from sized points |
-| [3D Printing Toolbox](print-toolbox.md) | Holes and edges that print without supports |
+| [3D Printing Toolbox](print-toolbox.md) | Holes and edges that print without supports, and lids, screw posts and snap hooks for printed cases |
 | [Printer connection](printing.md) | Open a part in your slicer and send jobs |
 | [Game controller](gamepad.md) | Navigate with a gamepad |
 | [3D mouse](spacemouse.md) | Navigate with a 3D mouse |

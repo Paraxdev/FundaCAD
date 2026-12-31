@@ -20,6 +20,7 @@ const PLUGIN_TYPES: &[&str] = &[
     "roofBridge",
     "sacrificialLayer",
     "screwBoss",
+    "snapHook",
     "teardropHole",
     "texture",
     "threadRibs",

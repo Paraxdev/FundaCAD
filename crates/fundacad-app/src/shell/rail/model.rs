@@ -492,6 +492,7 @@ const CAPS: &[(&str, &[Kind], usize)] = &[
     ("print-vertical-fillet", &[Kind::Body], 1),
     ("print-lip-groove", &[Kind::Face], 1),
     ("print-screw-boss", &[Kind::Face], 1),
+    ("print-snap-hook", &[Kind::Face], 1),
 ];
 
 /// The tools the selection's winning kind feeds and has enough of. A body selection also offers Fillet and Chamfer,

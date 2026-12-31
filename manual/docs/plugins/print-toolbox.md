@@ -27,6 +27,7 @@ Each step has a Build direction, the way your printer stacks layers. It is taken
 | Vertical Edge Fillet | the body | rounds the edges that run along the build direction, 2 mm |
 | Lip and Groove | the rim of the box, then the rim of the lid | gives the box a raised lip and the lid the groove it slides into |
 | Screw Boss | the flat floor of a box, then the lid if you want | stands posts with holes for screws or heat-set inserts |
+| Snap Hook | the face the arm stands on, then a wall of the other part | makes a hook and the pocket it catches in |
 
 ## Lip and Groove
 
@@ -58,6 +59,20 @@ There is a post in every corner, as far from both walls as Distance from the wal
 3. Drag a dot to move its post, or click it to take the post away. The rows Post 1 X and Post 1 Y take typed numbers.
 
 Outer diameter and Hole depth fit the fastener when they are 0. The holes for inserts are those of the Hole tool and of the inserts in [Fasteners](screws.md). Screw head on the lid sinks the head with Countersink or Counterbore, when the lid is thick enough.
+
+## Snap Hook
+
+A hook that bends as the case closes and catches in a pocket in the other part, so it needs no screws.
+
+1. Close the lid onto the box, as two bodies.
+2. Pick Snap Hook under Print.
+3. Click the face the arm stands on, for example the underside of the lid.
+4. Click the inner wall of the box it catches in. Click more walls for more hooks. G lists covered faces here too.
+5. Press Enter.
+
+The hook stands at the middle of the wall, Sideways offset moves it along. Once closed decides whether the hook lets go when you pull, or stays shut. For one that stays shut, turn on Pocket through the wall, so you can push it back from outside.
+
+A short or thick arm can break. When closing it bends the arm more than PLA, ABS, PETG or nylon should take again and again, the step is still made and tells you the strain in percent. Make the arm longer or thinner, or Catch depth smaller, until the note is gone. Print the hook lying flat if you can, an arm printed standing up breaks between its layers.
 
 ## Checks
 
