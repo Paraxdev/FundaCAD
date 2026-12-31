@@ -378,7 +378,7 @@ fn take(
                     None,
                     Some(label),
                     move |d| {
-                        d.clone_from(&doc);
+                        crate::home::versions::put_back(d, &doc);
                         Ok(())
                     },
                     cx,
