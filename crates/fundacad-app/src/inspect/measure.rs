@@ -156,7 +156,24 @@ pub fn closest(a: &Probe, b: &Probe) -> Near {
             take(x, y);
         }
     }
+    for s in &sa {
+        for t in &tb {
+            through(s, t).map(|x| take(x, on_triangle(x, t)));
+        }
+    }
+    for s in &sb {
+        for t in &ta {
+            through(s, t).map(|x| take(on_triangle(x, t), x));
+        }
+    }
     best
+}
+
+/// Where a segment passes the plane of a triangle, None when it stays on one side.
+fn through([p, q]: &[Vec3; 2], [a, b, c]: &[Vec3; 3]) -> Option<Vec3> {
+    let n = (*b - *a).cross(*c - *a);
+    let (from, to) = (n.dot(*p - *a), n.dot(*q - *a));
+    (from * to < 0.0).then(|| p.lerp(*q, from / (from - to)))
 }
 
 /// Ericson, Real-Time Collision Detection 5.1.5.
