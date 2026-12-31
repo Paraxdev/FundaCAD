@@ -42,6 +42,11 @@ def picked(entries: list[dict], only: str) -> list[dict]:
     return [e for e in entries if name_of(e) in names]
 
 
+def full(path: str) -> str:
+    """The app starts in a folder of its own, where a path from here leads nowhere."""
+    return str(Path(path).resolve()) if path and Path(path).is_file() else path
+
+
 def environment(entry: dict, folder: Path, shot: Path, engine: str) -> dict[str, str]:
     width, height = entry.get("window", WINDOW)
     env = {
@@ -119,6 +124,7 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--whole needs --out")
     if not args.app:
         ap.error("--app names no build")
+    args.app, args.engine = full(args.app), full(args.engine)
     failed = 0
     for entry in entries:
         target = args.out / Path(entry["file"]).name if args.out else REPO / entry["file"]

@@ -136,6 +136,15 @@ class Run(unittest.TestCase):
         self.assertEqual(env["FUNDA_SHOT_SIZE"], "1600x1000")
         self.assertEqual((self.folder / "img" / "a.png").read_bytes(), b"shot")
 
+    def test_a_build_and_an_engine_named_from_here_are_found_from_the_folder_the_app_starts_in(self):
+        for name in ("app.exe", "engine.exe"):
+            (self.folder / name).write_bytes(b"")
+        with contextlib.chdir(self.folder):
+            self.main("--app", "app.exe", "--engine", "engine.exe")
+        command, env = self.started[0]
+        self.assertEqual(Path(command[0]), (self.folder / "app.exe").resolve())
+        self.assertEqual(Path(env["FUNDACAD_ENGINE_EXE"]), (self.folder / "engine.exe").resolve())
+
     def test_out_leaves_the_pictures_of_the_manual_alone(self):
         code, _ = self.main("--out", str(self.folder / "out"))
         self.assertEqual((code, (self.folder / "img").exists()), (0, False))
