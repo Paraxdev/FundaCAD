@@ -170,7 +170,7 @@ pub fn host_api_ok(v: &str) -> bool {
 /// The manifest, with the package's own rules on top of the plugin's.
 pub fn check_manifest(entries: &BTreeMap<String, Vec<u8>>) -> Result<Manifest, String> {
     let bytes = entries.get("manifest.json").ok_or_else(|| t("plugins.manifest.none"))?;
-    let text = std::str::from_utf8(bytes).map_err(|_| "manifest.json is not UTF-8".to_owned())?;
+    let text = std::str::from_utf8(bytes).map_err(|_| tr!("plugins.manifest.notText", field = "manifest.json"))?;
     let m = Manifest::parse(text)?;
     let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(super::manifest::unreadable)?;
     match v.get("format").and_then(Value::as_u64) {
