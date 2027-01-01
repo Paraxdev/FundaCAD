@@ -74,6 +74,7 @@ pub fn take_in(doc: &Doc, shown: Option<&Doc>, dir: &Path, store: Option<&Path>)
         .into_iter()
         .filter(|(hash, _)| lacks(hash) && !known.contains_key(hash) && !drawn_without.contains(hash));
     let mut names: Vec<String> = missing.map(|(_, name)| name).collect();
+    names.sort();
     names.dedup();
     names
 }
@@ -139,6 +140,7 @@ pub fn bring_back(doc: &Doc, dir: Option<&Path>, carried: &[(Carried, PathBuf)],
         gone();
     }
     let mut names: Vec<String> = needed.into_values().collect();
+    names.sort();
     names.dedup();
     names
 }
