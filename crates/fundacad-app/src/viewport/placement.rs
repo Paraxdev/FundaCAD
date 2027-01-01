@@ -5,6 +5,8 @@
 #[path = "placement_tests.rs"]
 mod tests;
 
+use glam::{EulerRot, Mat3, Quat, Vec3};
+
 use super::shader_graph::{rounded, Graph, Node, Param};
 use super::shader_program::report;
 use super::shader_source::{plug, source};
@@ -150,12 +152,16 @@ pub enum Refused {
 
 /// `g` with `row` at `v`, in the row's own unit.
 pub fn with(g: &Graph, row: Row, v: f32) -> Result<Graph, Refused> {
+    let (lo, hi) = row.range();
+    let v = v.clamp(lo, hi) * row.unit();
+    write(g, row.params().iter().map(|key| (*key, v)))
+}
+
+fn write(g: &Graph, values: impl Iterator<Item = (&'static str, f32)>) -> Result<Graph, Refused> {
     let mut next = g.clone();
     let id = ensure(&mut next).map_err(Refused::Other)?;
-    let (lo, hi) = row.range();
-    let v = rounded(v.clamp(lo, hi) * row.unit());
-    for key in row.params() {
-        next.set_param(&id, key, v.clone());
+    for (key, v) in values {
+        next.set_param(&id, key, rounded(v));
     }
     let had = report(g).too_big;
     let too_big: Vec<_> = report(&next).too_big.into_iter().filter(|k| !had.contains(k)).collect();
@@ -164,4 +170,49 @@ pub fn with(g: &Graph, row: Row, v: f32) -> Result<Graph, Refused> {
     } else {
         Err(Refused::TooBig(too_big))
     }
+}
+
+/// Which way the grain of `n` runs before it is placed, None for a pattern that looks alike every way. `sides` are
+/// those of the body's box, which some woods go by.
+fn grain_of(n: &Node, sides: Vec3) -> Option<Vec3> {
+    let a = n.number("angle", 0.0);
+    let axis = |key: &str| match n.choice(key) {
+        "alongX" => Vec3::X,
+        "alongY" => Vec3::Y,
+        _ => Vec3::Z,
+    };
+    match n.kind.as_str() {
+        "brushed" | "scratches" => Some(Vec3::new(a.cos(), 0.0, a.sin())),
+        "wave" if n.choice("profile") == "rings" => Some(Vec3::new(a.cos(), 0.0, a.sin())),
+        "wave" => Some(Vec3::new(-a.sin(), a.cos(), 0.0)),
+        "wood" => Some(axis("axis")),
+        "solidwood" => Some(match n.choice("grain") {
+            "longestSide" => Vec3::AXES[sides.max_position()],
+            "nextSide" => Vec3::AXES[3 - sides.max_position() - sides.min_position()],
+            _ => axis("grain"),
+        }),
+        "picture" => Some(Vec3::X),
+        _ => None,
+    }
+}
+
+fn grain(g: &Graph, sides: Vec3) -> Vec3 {
+    patterns(g).find_map(|n| grain_of(n, sides)).unwrap_or(Vec3::X)
+}
+
+/// Which way the grain of `g` runs on a body with the box `sides`.
+pub fn runs(g: &Graph, sides: Vec3) -> Vec3 {
+    let node = match of(g) {
+        Some(Placement::Node(id)) => g.node(&id),
+        _ => None,
+    };
+    let turn = |key: &str| node.map_or(0.0, |n| n.number(key, 0.0));
+    Quat::from_euler(EulerRot::ZYX, turn("turnZ"), turn("turnY"), turn("turnX")) * grain(g, sides)
+}
+
+/// `g` with its grain along the first axis of `frame` and its layers square to the last.
+pub fn along(g: &Graph, frame: Mat3, sides: Vec3) -> Result<Graph, Refused> {
+    let turn = Quat::from_mat3(&frame) * Quat::from_rotation_arc(grain(g, sides), Vec3::X);
+    let (z, y, x) = turn.normalize().to_euler(EulerRot::ZYX);
+    write(g, [("turnX", x), ("turnY", y), ("turnZ", z)].into_iter())
 }

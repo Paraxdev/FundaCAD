@@ -134,6 +134,7 @@ pub mod key_aim;
 mod lamp_shadows;
 pub mod light_gizmo;
 pub mod lights;
+pub mod long_side;
 pub mod look;
 pub mod material;
 pub mod material_drop;

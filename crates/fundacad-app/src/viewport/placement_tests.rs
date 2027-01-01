@@ -1,3 +1,4 @@
+use glam::Quat;
 use serde_json::json;
 
 use super::*;
@@ -77,4 +78,33 @@ fn a_material_without_a_pattern_or_with_a_pattern_placed_by_other_nodes_has_noth
     ]));
     assert_eq!(of(&wired), Some(Placement::Wired));
     assert!(matches!(with(&wired, Row::Size, 2.0), Err(Refused::Other(_))));
+}
+
+#[test]
+fn the_grain_runs_along_the_first_axis_of_the_frame_it_is_given() {
+    let frame = Mat3::from_quat(Quat::from_euler(EulerRot::ZYX, 0.8, -0.5, 0.3));
+    let sides = Vec3::new(10.0, 60.0, 30.0);
+    for (kind, params) in [
+        ("noise", json!({})),
+        ("brushed", json!({ "angle": 0.6 })),
+        ("wave", json!({ "profile": "rings", "angle": 1.2 })),
+        ("wave", json!({ "angle": 0.4 })),
+        ("wood", json!({ "axis": "alongY" })),
+        ("solidwood", json!({})),
+        ("solidwood", json!({ "grain": "nextSide" })),
+        ("picture", json!({})),
+    ] {
+        let g = graph(json!([
+            { "id": "out", "type": "output", "in": { "surface": "bsdf" } },
+            { "id": "bsdf", "type": "principled", "in": { "roughness": "p" } },
+            { "id": "p", "type": kind, "params": params }
+        ]));
+        for f in [frame, Mat3::from_quat(Quat::from_rotation_arc(Vec3::X, Vec3::Z))] {
+            let laid = along(&g, f, sides).unwrap();
+            assert!(runs(&laid, sides).dot(f.x_axis) > 0.9999, "{kind}: {}", runs(&laid, sides));
+            let again = along(&laid, Mat3::IDENTITY, sides).unwrap();
+            assert_eq!(again.nodes.len(), laid.nodes.len());
+            assert!(runs(&again, sides).dot(Vec3::X) > 0.9999, "{kind} back on X");
+        }
+    }
 }

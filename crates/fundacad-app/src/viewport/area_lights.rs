@@ -285,7 +285,7 @@ pub fn strongest(bodies: Vec<Vec<Emitter>>) -> Vec<Emitter> {
 }
 
 /// Unit, right handed eigenvectors of a symmetric matrix by cyclic Jacobi, the identity when it does not settle.
-fn principal_axes(m: [[f32; 3]; 3]) -> [Vec3; 3] {
+pub(super) fn principal_axes(m: [[f32; 3]; 3]) -> [Vec3; 3] {
     let mut a = m.map(|r| r.map(f64::from));
     let mut v = [[1.0f64, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     for _ in 0..24 {

@@ -76,3 +76,53 @@ fn the_texture_rows_write_one_node_and_each_value_is_one_undo_step(app: &mut Tes
     cx.run_until_parked();
     assert_eq!(entry(&vp, cx), start, "the first value and the node it needs are one step");
 }
+
+#[gpui::test]
+fn the_grain_lies_along_an_axis_or_the_longest_side_of_the_picked_body(app: &mut TestAppContext) {
+    let Some((_files, vp, cx)) = test_app::open(app, None) else { return };
+    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(2400.)));
+    let oak = json!({ "id": "oak", "name": "Oak", "color": "#996633", "surfaceGraph": { "output": "out", "nodes": [
+        { "id": "out", "type": "output", "in": { "surface": "bsdf" }, "x": 268, "y": 0 },
+        { "id": "bsdf", "type": "principled", "in": { "baseColor": "wood:color" }, "x": 0, "y": 0 },
+        { "id": "wood", "type": "wood", "params": { "axis": "alongX" }, "x": -300, "y": 0 }
+    ] } });
+    let mut doc = crate::files::new_document();
+    doc.insert("materials".into(), json!([oak.clone()]));
+    doc.insert("bodyMaterial".into(), json!({ "body1": "oak", "body2": "oak" }));
+    doc.insert(
+        "features".into(),
+        json!([
+            { "id": "a", "type": "box", "length": 10, "width": 80, "height": 5, "operation": "new" },
+            { "id": "b", "type": "sphere", "radius": 2, "operation": "new" }
+        ]),
+    );
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    test_app::wait("two bodies", cx, |cx| vp.read(cx).bodies().len() == 2);
+    cx.update(|window, cx| crate::commands::run("materials", window, cx));
+    let pick = |body: &str, cx: &mut VisualTestContext| {
+        let body = body.to_string();
+        cx.update(|_, cx| vp.update(cx, |v, cx| v.set_selection(vec![crate::selection::Pick::Body { body }], cx)));
+        cx.run_until_parked();
+    };
+    pick("body1", cx);
+    click("rd-sec-texture", cx);
+    click("rd-tex-grain-Y", cx);
+    assert_eq!(mapping(&entry(&vp, cx))["turnZ"], json!(1.571), "the material itself, all that wears it turns");
+    let undo = if cfg!(target_os = "macos") { "cmd-z" } else { "ctrl-z" };
+    cx.simulate_keystrokes(undo);
+    cx.run_until_parked();
+    assert_eq!(entry(&vp, cx), oak);
+
+    click("rd-tex-grain-longest", cx);
+    let doc = cx.read(|cx| vp.read(cx).doc().unwrap().clone());
+    assert_eq!(doc["materials"][0], oak, "the other body keeps what it wears");
+    let own = &doc["materials"][1];
+    assert_eq!((&own["name"], &mapping(own)["turnZ"]), (&json!("Oak 2"), &json!(1.571)));
+    assert_eq!(doc["bodyMaterial"], json!({ "body1": own["id"], "body2": "oak" }));
+    click("rd-tex-grain-longest", cx);
+    assert_eq!(cx.read(|cx| vp.read(cx).doc().unwrap()["materials"].as_array().unwrap().len()), 2, "its own by now");
+    pick("body2", cx);
+    click("rd-tex-grain-longest", cx);
+    let after = cx.read(|cx| vp.read(cx).doc().unwrap().clone());
+    assert_eq!(after["materials"][0], oak, "a ball has no longest side");
+}

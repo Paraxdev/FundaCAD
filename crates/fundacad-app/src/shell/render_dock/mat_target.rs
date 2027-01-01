@@ -53,7 +53,7 @@ fn faces_words(n: usize) -> String {
     }
 }
 
-fn body_words(v: &Viewport, bodies: &[String]) -> String {
+pub(super) fn body_words(v: &Viewport, bodies: &[String]) -> String {
     let [one] = bodies else { return t_with("rail.count.body", &[("n", bodies.len().into())]) };
     let refs: Vec<items::BodyRef> = v.bodies().iter().map(|b| items::BodyRef::of(b)).collect();
     let names = items::body_labels(&refs, |id| v.doc().and_then(|d| items::user_body_name(d, id)));
@@ -61,7 +61,7 @@ fn body_words(v: &Viewport, bodies: &[String]) -> String {
 }
 
 /// How many bodies and faces wear `id`, None when `target` holds them all or nothing is selected.
-fn reach(v: &Viewport, target: &Targets, id: &str) -> Option<(usize, usize)> {
+pub(super) fn reach(v: &Viewport, target: &Targets, id: &str) -> Option<(usize, usize)> {
     let doc = v.doc().filter(|_| target.n > 0)?;
     let on: HashSet<&str> = target.bodies.iter().map(String::as_str).collect();
     let picked: HashSet<(&str, u32)> = target.faces.iter().map(|(b, f)| (b.as_str(), *f)).collect();
