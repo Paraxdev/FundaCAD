@@ -647,12 +647,18 @@ fn one_side_of_a_layer_alone_draws_whole() {
 #[test]
 fn a_solid_layer_that_covers_all_of_its_base_is_named() {
     let hiding = |m: Value, lib: &[Value]| {
-        let w = Whole::new("m", &Graph::of_material(&m), &own_finish(&m).unwrap(), lib);
-        w.hiding().map(|n| n.id.clone())
+        let g = Graph::of_material(&m);
+        let w = Whole::new("m", &g, &own_finish(&m).unwrap(), lib);
+        w.hiding(&g).map(|n| n.id.clone())
     };
     let lib = [red(), blue(), green_glass()];
     assert_eq!(hiding(layer_of("red", "blue", json!(1.0), 0.1), &lib).as_deref(), Some("x"));
     assert_eq!(hiding(layer_of("red", "blue", json!(0.9), 0.1), &lib), None);
     assert_eq!(hiding(layer_of("red", "blue", json!("n"), 0.1), &lib), None);
     assert_eq!(hiding(layer_of("glass", "blue", json!(1.0), 0.1), &lib), None);
+
+    let mut inner = layer_of("red", "blue", json!(1.0), 0.1);
+    inner["id"] = json!("inner");
+    let lib = [red(), blue(), inner];
+    assert_eq!(hiding(made("m", vec![library_node("l", "inner")], "l"), &lib), None, "it is not in this graph");
 }

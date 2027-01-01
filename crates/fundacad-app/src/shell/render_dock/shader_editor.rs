@@ -1326,7 +1326,7 @@ pub fn not_drawn(material: &str, g: &Graph, own: &Finish, lib: &[Value]) -> Opti
         })
     };
     let hides = || {
-        let n = whole.as_ref()?.hiding()?;
+        let n = whole.as_ref()?.hiding(g)?;
         Some(crate::i18n::t_with("shader.layerHides", &[("node", shader_guide::name_of(g, &n.id, node_name).into())]))
     };
     let lines: Vec<String> =

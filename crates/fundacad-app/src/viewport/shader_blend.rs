@@ -343,25 +343,26 @@ impl Whole {
         Some((f, r))
     }
 
-    /// The Layer node whose top lets nothing below it be seen.
-    pub fn hiding(&self) -> Option<&Node> {
+    /// The Layer node of `g`, the graph this was made from, whose top lets nothing below it be seen.
+    pub fn hiding(&self, g: &Graph) -> Option<&Node> {
         fn opaque(tree: &Tree) -> bool {
             match tree {
                 Tree::One(m) => !m.node.links.contains_key("transmission") && m.fields.transmission_weight <= 0.0,
                 Tree::Mix(_, a, b) | Tree::Layer(_, a, b) => opaque(a) && opaque(b),
             }
         }
-        fn find<'a>(tree: &Tree<'a>) -> Option<&'a Node> {
+        fn find<'a>(tree: &Tree<'a>, g: &Graph) -> Option<&'a Node> {
             match tree {
                 Tree::One(_) => None,
-                Tree::Mix(_, a, b) => find(a).or_else(|| find(b)),
+                Tree::Mix(_, a, b) => find(a, g).or_else(|| find(b, g)),
                 Tree::Layer(n, top, base) => {
                     let whole = !n.links.contains_key("cover") && n.number("cover", 1.0) >= 1.0;
-                    (whole && opaque(top)).then_some(*n).or_else(|| find(top)).or_else(|| find(base))
+                    let here = whole && opaque(top) && g.node(&n.id).is_some();
+                    here.then_some(*n).or_else(|| find(top, g)).or_else(|| find(base, g))
                 }
             }
         }
-        find(&self.tree(self.graph.node(&self.graph.output)?.links.get("surface")?).0?)
+        find(&self.tree(self.graph.node(&self.graph.output)?.links.get("surface")?).0?, g)
     }
 
     /// The look of the material that `from`, a link's source, stands for.
