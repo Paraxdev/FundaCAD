@@ -129,7 +129,7 @@ pub struct State {
     wasi: WasiCtx,
     limits: Limits,
     scope: Scope,
-    cancel: Option<CancelToken>,
+    pub(super) cancel: Option<CancelToken>,
     files_read: bool,
     /// The network paths this call's own input names, the only ones it may open.
     pub(super) shares: Vec<String>,
@@ -159,10 +159,10 @@ fn engine() -> &'static Engine {
 const TICK: Duration = Duration::from_millis(20);
 
 /// Advances the engine epoch while a call runs.
-struct Ticker(Arc<AtomicBool>);
+pub(super) struct Ticker(Arc<AtomicBool>);
 
 impl Ticker {
-    fn start() -> Ticker {
+    pub(super) fn start() -> Ticker {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         std::thread::spawn(move || {
@@ -206,6 +206,28 @@ fn trap_text(e: wasmtime::Error) -> String {
     format!("the plugin crashed: {s}")
 }
 
+/// A store whose calls end with `budget` or the state's cancel token, and beat until then: the plugin's own budget is
+/// the limit that counts, not the shorter one the engine gives a job that shows no life.
+pub(super) fn store_for(state: State, budget: Duration) -> Store<State> {
+    let mut store = Store::new(engine(), state);
+    store.limiter(|s| &mut s.limits);
+    let (started, beat) = (Instant::now(), crate::heartbeat::current());
+    store.epoch_deadline_callback(move |ctx| {
+        if ctx.data().cancel.as_ref().is_some_and(CancelToken::is_cancelled) {
+            return Err(wasmtime::Error::msg("cancelled"));
+        }
+        if started.elapsed() > budget {
+            return Err(wasmtime::Error::msg(format!("the plugin ran past its time budget of {} s", budget.as_secs())));
+        }
+        if let Some(beat) = &beat {
+            beat();
+        }
+        Ok(UpdateDeadline::Continue(1))
+    });
+    store.set_epoch_deadline(1);
+    store
+}
+
 impl Component {
     pub fn load(path: &Path, files_read: bool) -> Result<Component, String> {
         let component = wasmtime::component::Component::from_file(engine(), path).map_err(text)?;
@@ -243,22 +265,7 @@ impl Component {
         if let Some(v) = input.filter(|_| self.files_read) {
             shares_in(v, &mut state.shares);
         }
-        let mut store = Store::new(engine(), state);
-        store.limiter(|s| &mut s.limits);
-        let started = Instant::now();
-        store.epoch_deadline_callback(move |ctx| {
-            if ctx.data().cancel.as_ref().is_some_and(CancelToken::is_cancelled) {
-                return Err(wasmtime::Error::msg("cancelled"));
-            }
-            if started.elapsed() > budget {
-                return Err(wasmtime::Error::msg(format!(
-                    "the plugin ran past its time budget of {} s",
-                    budget.as_secs()
-                )));
-            }
-            Ok(UpdateDeadline::Continue(1))
-        });
-        store.set_epoch_deadline(1);
+        let mut store = store_for(state, budget);
         let _ticker = Ticker::start();
         let plugin = self.pre.instantiate(&mut store).map_err(trap_text)?;
         f(&plugin, &mut store).map_err(trap_text)

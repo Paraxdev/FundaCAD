@@ -90,8 +90,12 @@ pub fn tessellate_with(
     }
     let mut displaced: Vec<Option<super::passes::FaceMesh>> = match displace {
         Some(d) => {
-            let work = crate::par::Shared(d);
-            crate::par::map_indexed(access.face_count(), move |fid| (work.get())(fid))
+            let work = crate::par::Shared((d, crate::heartbeat::current()));
+            crate::par::map_indexed(access.face_count(), move |fid| {
+                let (displace, beat) = work.get();
+                let _beat = crate::heartbeat::install(beat.clone());
+                displace(fid)
+            })
         }
         None => Vec::new(),
     };

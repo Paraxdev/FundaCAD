@@ -462,6 +462,36 @@ fn a_plugin_opens_a_network_path_only_when_its_step_names_it() {
     }
 }
 
+/// `(module (func (export "f") (loop br 0)))`
+const SPIN: &[u8] =
+    b"\0asm\x01\0\0\0\x01\x04\x01`\0\0\x03\x02\x01\0\x07\x05\x01\x01f\0\0\x0a\x09\x01\x07\0\x03@\x0c\0\x0b\x0b";
+
+#[test]
+fn a_plugin_call_shows_life_until_its_own_budget_ends_it() {
+    let beats = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let count = beats.clone();
+    let _hook = crate::heartbeat::install(Some(Arc::new(move || {
+        count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    })));
+    let cancel = CancelToken::new();
+    let spin = |state| {
+        let mut store = host::store_for(state, Duration::from_millis(400));
+        let module = wasmtime::Module::new(store.engine(), SPIN).unwrap();
+        let instance = wasmtime::Instance::new(&mut store, &module, &[]).unwrap();
+        let _ticker = host::Ticker::start();
+        let f = instance.get_typed_func::<(), ()>(&mut store, "f").unwrap();
+        let e = format!("{:#}", f.call(&mut store, ()).unwrap_err());
+        (e, beats.swap(0, std::sync::atomic::Ordering::Relaxed))
+    };
+    let (e, beaten) = spin(host::State::bare());
+    assert!(e.contains("time budget") && beaten > 3, "{beaten} beats, {e}");
+    let mut stopped = host::State::bare();
+    stopped.cancel = Some(cancel.clone());
+    cancel.cancel();
+    let (e, beaten) = spin(stopped);
+    assert!(e.contains("cancelled") && beaten == 0, "{beaten} beats, {e}");
+}
+
 #[test]
 fn a_plugin_call_stores_shapes_only_within_its_blob_budget() {
     let root = temp_root("blob-budget");
