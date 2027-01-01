@@ -135,9 +135,16 @@ pub fn open(vp: &Entity<Viewport>, material: &str, node: &str, window: &mut Wind
 }
 
 fn reread(input: &Entity<EditorState>, cx: &mut App) {
-    let read = check(&input.read(cx).value());
+    let text = input.read(cx).value();
+    let (read, picked) = (check(&text), written_as(&text).is_some());
     if let Some(o) = cx.global_mut::<Writer>().0.as_mut() {
         o.read = read;
+        // Undo and redo in the text go past the pattern, its unit has to go with it.
+        if text.as_ref() == o.start {
+            o.unit = None;
+        } else if picked {
+            o.unit = Some(PATTERN_UNIT);
+        }
     }
     mark(cx);
     cx.refresh_windows();
@@ -260,13 +267,17 @@ fn pattern(name: &str) -> Option<String> {
     Some(text.replace("\r\n", "\n"))
 }
 
+/// The name of the pattern `text` is.
+fn written_as(text: &str) -> Option<&'static str> {
+    osl::PATTERNS.iter().map(|p| p.0).find(|p| pattern(p).is_some_and(|t| t == text))
+}
+
 /// The patterns to pick from, showing the one the text is.
 fn patterns(written: &str) -> impl IntoElement {
-    let same = osl::PATTERNS.iter().find(|p| pattern(p.0).is_some_and(|t| t == written));
     let all = osl::PATTERNS
         .iter()
         .map(|p| crate::ui::choice_list::Choice::new(p.0, t_(&format!("shader.script.pattern.{}", p.0))));
-    let shown = same.map_or_else(|| t_("shader.script.pick"), |p| p.0.to_string());
+    let shown = written_as(written).map_or_else(|| t_("shader.script.pick"), str::to_string);
     let pick = |name: &SharedString, window: &mut Window, cx: &mut App| {
         if let Some(text) = pattern(name) {
             put(text, Some(PATTERN_UNIT), window, cx);

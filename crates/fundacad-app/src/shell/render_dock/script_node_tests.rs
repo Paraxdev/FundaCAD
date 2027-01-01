@@ -195,3 +195,16 @@ fn a_pattern_that_is_picked_brings_its_unit_along(app: &mut TestAppContext) {
     r.undo();
     assert_eq!(r.doc(), before, "one step");
 }
+
+#[gpui::test]
+fn a_pattern_taken_back_leaves_the_unit_of_the_script(app: &mut TestAppContext) {
+    let Some((mut r, id)) = with_script(app) else { return };
+    r.write(&id);
+    r.cx.update(|window, cx| put(pattern("weave").unwrap(), Some(1.0), window, cx));
+    r.redraw();
+    r.type_all(&STARTER.replace("\r\n", "\n"));
+    r.type_all(RED);
+    r.keys("ctrl-enter");
+    assert_eq!(r.code(&id), RED);
+    assert!(r.graph().node(&id).unwrap().params.get(UNIT).is_none());
+}
