@@ -12,6 +12,8 @@ mod display;
 #[cfg(target_os = "android")]
 pub mod files;
 #[cfg(target_os = "android")]
+pub mod installer;
+#[cfg(target_os = "android")]
 mod java;
 #[cfg(target_os = "android")]
 mod keys;

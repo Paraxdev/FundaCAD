@@ -5,6 +5,9 @@
     <uses-feature android:name="android.hardware.vulkan.level" android:version="0" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Lets the app hand its own update to Android's installer, which still asks each time. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- The engine is a program of its own, which runs only when the installer unpacks it. -->
     <application
@@ -46,5 +49,6 @@
             android:authorities="dev.fundacad.experimental.files"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <receiver android:name="dev.fundacad.gpui.Installer$Status" android:exported="false" />
     </application>
 </manifest>

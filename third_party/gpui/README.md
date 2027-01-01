@@ -70,7 +70,8 @@ used: gpui-pre-mobile (its source is AGPL now), parallax-android (a large Java e
 (Android views behind GPUI's names, not GPUI).
 
 - `java/dev/fundacad/gpui` holds the activity (a `NativeActivity`), the file picker and the provider that lends a file to
-  another app. `packaging/fc2/android/build-apk.sh` compiles them with the app.
+  another app, and `Installer`, which hands a newer APK of the app to Android (`src/installer.rs`).
+  `packaging/fc2/android/build-apk.sh` compiles them with the app.
 - A finger is a mouse: a tap clicks, holding still is the right button, moving drags or scrolls, two fingers pan and
   pinch as a touchpad does.
 - A touchpad's two finger swipe and pinch come as fingers of a mouse without a button, `touchpad` makes scroll and pinch

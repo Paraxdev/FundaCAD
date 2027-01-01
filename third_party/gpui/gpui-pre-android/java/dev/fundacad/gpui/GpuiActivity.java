@@ -54,8 +54,11 @@ public class GpuiActivity extends NativeActivity {
 
     static native void onWritten(String path);
 
+    static native void onInstaller(int request, int answer, String why);
+
     private Keyboard keyboard;
     private Documents documents;
+    private Installer installer;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -69,6 +72,7 @@ public class GpuiActivity extends NativeActivity {
         // NativeActivity opens the library itself, which does not let Java find the native methods above.
         System.loadLibrary(libraryName());
         documents = new Documents(this);
+        installer = new Installer(this, GpuiActivity::onInstaller);
         turn();
         super.onCreate(state);
         onFont(getResources().getConfiguration().fontScale);
@@ -202,6 +206,18 @@ public class GpuiActivity extends NativeActivity {
         }
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        installer.resumed();
+    }
+
+    @Override
+    protected void onPause() {
+        installer.paused();
+        super.onPause();
+    }
+
     /** Back sends the app to the background. Closing it here would drop unsaved work. */
     @Override
     @SuppressWarnings("deprecation")
@@ -285,6 +301,30 @@ public class GpuiActivity extends NativeActivity {
 
     public void forgetOldLinks() {
         documents.forgetOldLinks();
+    }
+
+    public String ownApp() {
+        return installer.own();
+    }
+
+    public String inspectApp(String path) {
+        return installer.inspect(path);
+    }
+
+    public boolean installsAllowed() {
+        return installer.allowed();
+    }
+
+    public boolean metered() {
+        return installer.metered();
+    }
+
+    public void askInstalls(int request) {
+        installer.askAllowed(request);
+    }
+
+    public void installApp(int request, String path) {
+        installer.install(request, path);
     }
 
     public void shareFile(String path) {
