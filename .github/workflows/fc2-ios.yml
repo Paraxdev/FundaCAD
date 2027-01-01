@@ -11,12 +11,122 @@ permissions:
   contents: read
 
 concurrency:
-  group: fc2-ios-${{ github.ref }}
+  group: fc2-ios-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
+  # Minutes, where the app takes an hour.
+  check:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set the work folder
+        run: echo "WORK=$GITHUB_WORKSPACE/target/ios" >> "$GITHUB_ENV"
+
+      # The version env.sh pins, here for the cache's key.
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.100.1
+
+      - name: Cache Cargo
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: fc2-ios-check
+          cache-on-failure: true
+          workspaces: crates/fundacad-app -> ../../target/ios/target-check
+
+      - name: Check the app's code for iOS
+        run: |
+          work=$WORK
+          . packaging/fc2/ios/env.sh simulator
+          export CARGO_TARGET_DIR=$work/target-check
+          cd crates/fundacad-app
+          cargo check --locked --target "$triple" -p gpui-pre-ios
+          cargo check --locked --target "$triple"
+
+  # The app itself. What the device's job packs was never started, only the simulator's build is.
+  app:
+    needs: check
+    runs-on: macos-15
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [simulator, device]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set the work folder
+        run: echo "WORK=$GITHUB_WORKSPACE/target/ios" >> "$GITHUB_ENV"
+
+      # The version env.sh pins, here for the cache's key.
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.100.1
+
+      - name: Cache Cargo
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: fc2-ios-app-${{ matrix.kind }}
+          cache-on-failure: true
+          workspaces: crates/fundacad-app -> ../../target/ios/target-app
+
+      - name: Cache the static OpenCASCADE build
+        id: kernel
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/ios/kernel
+          key: occt-fc2-ios-${{ matrix.kind }}-${{ hashFiles('packaging/fc2/ios/env.sh', 'third_party/opencascade-rs/crates/occt-sys/src/lib.rs', 'third_party/opencascade-rs/crates/opencascade-sys/build.rs', 'third_party/opencascade-rs/crates/opencascade-sys/Cargo.toml') }}
+
+      - name: Build the app
+        run: |
+          brew install librsvg
+          version=$(tr -d '[:space:]' < crates/fundacad-app/VERSION)
+          bash packaging/fc2/ios/build-app.sh "$WORK" ${{ matrix.kind }} "$version" dist
+
+      # Saved now and not at the end, so a later step that fails does not cost the kernel.
+      - name: Keep the OpenCASCADE build
+        if: steps.kernel.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/ios/kernel
+          key: ${{ steps.kernel.outputs.cache-primary-key }}
+
+      - name: Start it in the simulator
+        if: matrix.kind == 'simulator'
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; print([d["udid"] for r, all in sorted(json.load(sys.stdin)["devices"].items()) for d in all if "iPhone" in d["name"] and "Pro" in d["name"]][-1])')
+          xcrun simctl list devices | grep "$device"
+          xcrun simctl bootstatus "$device" -b
+          bash packaging/fc2/ios/start-app.sh dist/FundaCAD.app shots examples/templates/wall-bracket.funda
+
+      - name: Keep the pictures
+        if: always() && matrix.kind == 'simulator'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fc2-ios-shots
+          path: shots
+          if-no-files-found: ignore
+
+      - name: Keep the unsigned .ipa
+        if: matrix.kind == 'device'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fc2-ios-unsigned-ipa
+          path: dist/*.ipa
+          if-no-files-found: error
+
   # The kernel and the engine, and in the simulator the same parts as the Mac's engine builds.
   engine:
+    needs: check
     runs-on: macos-15
     timeout-minutes: 240
     strategy:

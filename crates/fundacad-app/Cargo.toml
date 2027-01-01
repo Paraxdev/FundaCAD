@@ -77,16 +77,20 @@ gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] 
 shot = ["gpui/test-support", "gpui_macos/test-support", "gpui_windows/test-support"]
 # The plugins not yet hosted as .fplugin packages, compiled in for development only. Release builds leave it off.
 dev-plugins = []
+# iOS only, which gives an app one process: the engine runs inside the app (src/one_process.rs).
+one-process = ["dep:fundacad-engine", "dep:fundacad-geom"]
 # One executable that is the app, `--engine --stdio` (or `--ws`) and `--mcp`. It links OpenCASCADE, so dev builds leave it off.
 portable = ["dep:fundacad-engine", "dep:fundacad-geom", "dep:fundacad-mcp"]
 
-# Android has none of these, src/files/dialog.rs and the plugins' own files stand in.
-[target.'cfg(not(target_os = "android"))'.dependencies]
+# Android and iOS have none of these, src/files/dialog.rs and the plugins' own files stand in.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 # common-controls-v6 gives a message box buttons with words of its own on Windows, build.rs embeds the manifest it needs.
 rfd = { version = "0.17", features = ["common-controls-v6"] }
-keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 # The 3D mouse, read off the UI thread. The native backends need no C toolchain or libudev headers.
 hidapi = { version = "2.6", default-features = false, features = ["windows-native", "linux-native-basic-udev"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 fundacad-android-keys = { path = "../fundacad-android-keys" }
@@ -107,6 +111,8 @@ raw-window-handle = "0.6"
 gpui_macos = { package = "gpui-pre-macos", version = "=0.3.14" }
 
 [target.'cfg(target_os = "ios")'.dependencies]
+# runtime_shaders: gpui-pre-wgpu draws, so the build needs no Metal compiler for GPUI's own shaders.
+gpui_ios = { package = "gpui-pre-ios", version = "=0.3.14", features = ["runtime_shaders"] }
 wasmtime = { version = "48", default-features = false, features = ["pulley"] }
 
 [target.'cfg(unix)'.dependencies]
@@ -136,4 +142,5 @@ gpui-pre = { path = "../../third_party/gpui/gpui-pre" }
 gpui-pre-wgpu = { path = "../../third_party/gpui/gpui-pre-wgpu" }
 gpui-pre-windows = { path = "../../third_party/gpui/gpui-pre-windows" }
 gpui-pre-macos = { path = "../../third_party/gpui/gpui-pre-macos" }
+gpui-pre-ios = { path = "../../third_party/gpui/gpui-pre-ios" }
 calloop-wayland-source = { path = "../../third_party/calloop-wayland-source" }

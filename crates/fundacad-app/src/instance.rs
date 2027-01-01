@@ -95,8 +95,8 @@ pub fn key_of(source: &str) -> String {
 
 /// This launch: Forwarded when the running app took its files, else whether it runs the listener.
 pub fn claim_launch() -> Claim {
-    // Android itself keeps an app to one process.
-    if cfg!(target_os = "android") {
+    // A phone itself keeps an app to one process.
+    if cfg!(any(target_os = "android", target_os = "ios")) {
         return Claim::Alone;
     }
     let args: Vec<OsString> = std::env::args_os().collect();

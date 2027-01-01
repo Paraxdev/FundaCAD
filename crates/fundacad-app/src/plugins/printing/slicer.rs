@@ -389,6 +389,9 @@ pub fn command(program: &Path, model: &Path) -> Command {
 
 /// Starts the first program that exists on `model`, or says why none started.
 pub fn launch(programs: &[PathBuf], model: &Path) -> Result<(PathBuf, Child), String> {
+    if cfg!(target_os = "ios") {
+        return Err(crate::i18n::t("plugins.program.notHere"));
+    }
     let Some(bin) = first_program(programs) else {
         return Err(match programs.first() {
             Some(p) => format!("no program found at {}", p.display()),

@@ -27,13 +27,13 @@ use super::trace::{avail, feed};
 mod tests;
 
 /// The most triangles one moved body has, and all of them together.
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const PER_BODY: usize = 400_000;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const IN_ALL: usize = 2_000_000;
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 const PER_BODY: usize = 100_000;
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 const IN_ALL: usize = 400_000;
 /// How often a body the GPU was too busy for is tried again, and the wait before the first time, doubled each time up
 /// to the longest.

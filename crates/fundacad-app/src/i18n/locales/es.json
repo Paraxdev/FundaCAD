@@ -5565,6 +5565,7 @@
   "plugins.job.request": "Esperando a {host}",
   "plugins.job.programs": "Buscando programas",
   "plugins.job.export": "Escribiendo la exportación",
+  "plugins.program.notHere": "Este sistema no permite que FundaCAD inicie otro programa.",
   "plugins.program.notOne": "{program} no es un programa que se pueda iniciar.",
   "plugins.program.runner": "{program} ejecuta otros programas y scripts, por lo que un complemento no puede iniciarlo.",
   "plugins.program.tooMany": "{n} programas que inició este complemento siguen abiertos. Cierre uno primero.",

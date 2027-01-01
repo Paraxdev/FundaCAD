@@ -51,6 +51,11 @@ pulls them in through `[patch.crates-io]`. The `examples` folder and its `[[exam
 | gpui-pre-windows | src/pointer.rs, src/window.rs | new: `Pointers` turns the pointer messages of one window into `Fingers`, holds back the hand beside a pen and tells the eraser end from the tip; Windows draws no ripple under a finger; `FUNDA_TOUCH=0` leaves fingers to Windows as before |
 | gpui-pre-windows | src/gpui_windows.rs | wires `win_renderer` and `pointer` in |
 | gpui-pre-windows | src/shaders.hlsl | drop shadows are clipped to outside the casting element, as in CSS; the dashed border check reads only the border style word's low byte |
+| gpui-pre-wgpu | src/wgpu_context.rs, src/wgpu_renderer.rs | what macOS gets on Metal iOS gets too |
+| gpui-pre-ios | src/ios.rs, src/gpui_ios.rs, src/ios/window.rs, src/ios/renderer.rs | windows draw through gpui_wgpu on Metal instead of the own renderer, so the viewport shares GPUI's device; fingers go through the shared recognizer in `gpui-pre/src/fingers.rs` |
+| gpui-pre-ios | src/ios/pointer.rs, src/ios/events.rs | a pencil and a mouse press and drag as a mouse does |
+| gpui-pre-ios | src/ios/text_input.rs | the return key is a key press, and the app can keep the keyboard shut |
+| gpui-pre-ios | src/ios/files.rs, src/ios/platform.rs, src/ios/application.rs | opening and saving go through the system's file picker, and documents another app hands over are opened |
 
 Each changed file says so on its first line (`Modified by FundaCAD:`), as Apache 2.0 section 4(b) asks.
 

@@ -24,7 +24,7 @@ pub enum Os {
 impl Os {
     pub const HERE: Os = if cfg!(windows) {
         Os::Windows
-    } else if cfg!(target_os = "macos") {
+    } else if cfg!(target_vendor = "apple") {
         Os::MacOs
     } else {
         Os::Linux

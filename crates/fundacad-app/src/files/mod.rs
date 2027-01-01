@@ -23,7 +23,7 @@ pub(crate) mod open_notice;
 #[cfg(test)]
 #[path = "original_changes_tests.rs"]
 mod original_changes_tests;
-#[cfg_attr(not(any(test, target_os = "android")), allow(dead_code))]
+#[cfg_attr(not(any(test, target_os = "android", target_os = "ios")), allow(dead_code))]
 pub mod originals;
 #[cfg(test)]
 #[path = "save_target_tests.rs"]

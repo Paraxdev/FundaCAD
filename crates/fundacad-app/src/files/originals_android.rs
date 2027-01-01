@@ -1,10 +1,11 @@
-//! The originals behind Android's file picker, reached through `Documents.java`.
+//! The originals behind the file picker of Android and iOS.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::App;
-use gpui_android::files;
+
+use crate::phone::files;
 
 use super::{Originals, Place, CURRENT};
 
@@ -56,8 +57,11 @@ pub fn install(files: &Path, used: Vec<PathBuf>, cx: &mut App) {
     if CURRENT.set(originals.clone()).is_err() {
         return;
     }
-    originals.adopt(files::old_links());
-    files::forget_old_links();
+    #[cfg(target_os = "android")]
+    {
+        originals.adopt(files::old_links());
+        files::forget_old_links();
+    }
     files::keep_with(Box::new(Keeper(originals.clone())));
     cx.background_executor().spawn(async move { originals.resume(&used) }).detach();
     cx.spawn(async move |cx| {

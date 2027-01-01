@@ -5565,6 +5565,7 @@
   "plugins.job.request": "{host} を待っています",
   "plugins.job.programs": "プログラムを検索中",
   "plugins.job.export": "エクスポートを書き出し中",
+  "plugins.program.notHere": "このシステムでは、FundaCAD から別のプログラムを起動できません。",
   "plugins.program.notOne": "{program} は起動できるプログラムではありません。",
   "plugins.program.runner": "{program} は他のプログラムやスクリプトを実行するため、プラグインからは起動できません。",
   "plugins.program.tooMany": "このプラグインが起動したプログラムが {n} 個開いています。先に 1 つ閉じてください。",

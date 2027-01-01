@@ -267,9 +267,9 @@ fn make(cpu: bool) -> Result<Tracer, Refusal> {
 fn make_ready(cpu: bool) -> Result<Tracer, Fail> {
     let mut t = make(cpu).map_err(Fail::Refused)?;
     if t.on_cpu() {
-        // Android starts no second process of the app.
+        // A phone starts no second process of the app.
         let key = super::checked::key(&t);
-        if !cfg!(target_os = "android") && !super::checked::passed(&key) {
+        if !cfg!(any(target_os = "android", target_os = "ios")) && !super::checked::passed(&key) {
             // The trial takes minutes of every core, so a start does not repeat a failed one unless asked again.
             static ASKED: AtomicBool = AtomicBool::new(false);
             if let Some(f) = super::checked::failed(&key).filter(|_| !ASKED.swap(true, Ordering::Relaxed)) {

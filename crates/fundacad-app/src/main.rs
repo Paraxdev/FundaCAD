@@ -24,6 +24,10 @@ mod i18n;
 mod inspect;
 mod inspector;
 mod instance;
+#[cfg(target_os = "ios")]
+mod ios;
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+mod ios_folders;
 mod items;
 #[cfg(test)]
 mod kept_instance_tests;
@@ -31,6 +35,8 @@ mod live;
 mod motion;
 #[cfg(feature = "portable")]
 mod multicall;
+#[cfg(feature = "one-process")]
+mod one_process;
 mod overlay;
 mod plastic;
 mod plugins;
@@ -53,12 +59,18 @@ mod viewport;
 mod workbench;
 
 use gpui::*;
+#[cfg(target_os = "android")]
+use gpui_android as phone;
+#[cfg(target_os = "ios")]
+use gpui_ios as phone;
 
 /// The Flatpak app id, and the Wayland app id and X11 class the .desktop files match.
 pub const APP_ID: &str = "dev.fundacad.Experimental";
 
 #[cfg_attr(target_os = "android", allow(dead_code, reason = "the library starts in android_main"))]
 fn main() -> std::process::ExitCode {
+    #[cfg(target_os = "ios")]
+    ios::prepare();
     #[cfg(feature = "portable")]
     if let Some(code) = multicall::dispatch() {
         return code;
@@ -98,17 +110,17 @@ fn app() {
 
     // macOS hands Finder's documents to a running app as URLs, not on the command line.
     let (opened_tx, opened_rx) = async_channel::unbounded::<Vec<std::path::PathBuf>>();
-    #[cfg(target_os = "android")]
-    let application = Application::with_platform(gpui_android::current_platform(false));
-    #[cfg(not(target_os = "android"))]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let application = Application::with_platform(phone::current_platform(false));
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let application = gpui_kit::application();
     let application = application.with_assets(assets::Assets);
     application.on_open_urls(move |urls| {
         let _ = opened_tx.try_send(urls.iter().filter_map(|u| files::drop::file_url_path(u)).collect());
     });
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let no_window = std::rc::Rc::<std::cell::Cell<Option<String>>>::default();
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let failed = no_window.clone();
     let display = display_fallback::Watch::default();
     let watch = display.clone();
@@ -131,11 +143,14 @@ fn app() {
         theme::init(settings, theme::custom::load(), cx);
         theme::kit::bind(cx);
         overlay::init(cx);
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         {
             let used = files::recent::list(cx).into_iter().map(|r| r.path).collect();
-            let home = std::env::var_os("HOME").unwrap_or_default();
-            files::originals::install(std::path::Path::new(&home), used, cx);
+            #[cfg(target_os = "android")]
+            let lasting = std::env::var_os("HOME").map(Into::into);
+            #[cfg(target_os = "ios")]
+            let lasting = ios::lasting_folder();
+            files::originals::install(&lasting.unwrap_or_else(std::path::PathBuf::new), used, cx);
         }
         prefs::install(cx);
         prefs::rotation::apply();
@@ -189,7 +204,7 @@ fn app() {
             Ok(window) => window,
             Err(error) => {
                 log::error!("open the main window: {error:#}");
-                #[cfg(not(target_os = "android"))]
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 {
                     watch.no_window();
                     failed.set(Some(format!("{error:#}")));
@@ -226,7 +241,7 @@ fn app() {
     });
     // Only now, as GPUI panics when a dialog runs its message loop inside the closure above.
     display.settle();
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if let Some(error) = no_window.take() {
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)

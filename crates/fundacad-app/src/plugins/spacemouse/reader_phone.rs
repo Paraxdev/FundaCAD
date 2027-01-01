@@ -1,4 +1,4 @@
-//! Android lets no app read a HID device by its node, so a 3D mouse is never found.
+//! A phone lets no app read a HID device by its node, so a 3D mouse is never found.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;

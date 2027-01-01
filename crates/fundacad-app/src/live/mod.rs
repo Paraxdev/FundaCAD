@@ -456,6 +456,9 @@ fn blob_store() -> Option<PathBuf> {
 
 /// The portable exe is its own engine, a split build runs the sibling `fundacad-engine`.
 fn live_engine() -> Result<fundacad_client::WorkerCommand, String> {
+    if cfg!(target_os = "ios") {
+        return Err(crate::i18n::t("plugins.program.notHere"));
+    }
     #[cfg(feature = "portable")]
     if std::env::var_os("FUNDACAD_ENGINE_EXE").is_none() {
         if let Ok(exe) = std::env::current_exe() {

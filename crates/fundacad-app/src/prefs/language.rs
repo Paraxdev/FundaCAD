@@ -123,7 +123,7 @@ impl PrefsWindow {
                 }))
                 .into_any_element(),
         ];
-        let open = (!cfg!(target_os = "android")).then(|| {
+        let open = (!cfg!(any(target_os = "android", target_os = "ios"))).then(|| {
             button("language-open", t("prefs.language.open"))
                 .icon("open")
                 .disabled(off)

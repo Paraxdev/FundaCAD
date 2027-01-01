@@ -1,4 +1,4 @@
-//! Documents that live behind Android's file picker. The app works on a copy of each in a folder of its own, and what
+//! Documents that live behind a phone's file picker. The app works on a copy of each in a folder of its own, and what
 //! it saves there goes back to the original. A small file beside the folder says where the original is and what was
 //! the same in both places last, so a change on either side is never written over unseen.
 
@@ -10,15 +10,15 @@ use fundacad_client::transfer::files::IMPORT_EXTS;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 #[path = "originals_android.rs"]
-mod android;
+mod picker;
 #[cfg(test)]
 #[path = "originals_tests.rs"]
 pub mod tests;
 
-#[cfg(target_os = "android")]
-pub use android::install;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub use picker::install;
 
 /// Where the originals are. Every call may take as long as a cloud does.
 pub trait Place: Send + Sync {
@@ -144,7 +144,8 @@ impl Originals {
         let dir = self.root.join(folder);
         let name = self.place.name(uri);
         let mut link = match self.link(folder) {
-            Some(link) => link,
+            // iOS makes a new bookmark with each pick, and an old one may not open any more.
+            Some(link) => Link { uri: uri.to_owned(), ..link },
             None => {
                 Link { uri: uri.to_owned(), name: name.clone().unwrap_or_else(|| "document".into()), ..Link::default() }
             }

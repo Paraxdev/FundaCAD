@@ -2640,6 +2640,7 @@ dependencies = [
  "gpui-kit",
  "gpui-pre",
  "gpui-pre-android",
+ "gpui-pre-ios",
  "gpui-pre-macos",
  "gpui-pre-wgpu",
  "gpui-pre-windows",
@@ -3974,20 +3975,20 @@ dependencies = [
 [[package]]
 name = "gpui-pre-ios"
 version = "0.3.14"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1b945651b37ab5e3a9d91073aa60c58f2dc7b8c8006655a1c1f1717e015e26d"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
  "futures",
  "gpui-pre",
  "gpui-pre-apple",
+ "gpui-pre-wgpu",
  "log",
  "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-ui-kit",
+ "objc2-uniform-type-identifiers",
  "parking_lot 0.12.5",
  "raw-window-handle",
  "uuid",
@@ -6621,6 +6622,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
+ "objc2-uniform-type-identifiers",
 ]
 
 [[package]]
@@ -6629,6 +6631,7 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7902ac02859fc1f7045f8b598c63f1ae0cc7efeaa06a9bc9f3d9a3c955974fa4"
 dependencies = [
+ "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
 ]

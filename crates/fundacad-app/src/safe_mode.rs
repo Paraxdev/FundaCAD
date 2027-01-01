@@ -281,17 +281,17 @@ pub fn start() {
     });
 }
 
-/// Android has no dialog before the app, and nobody answers a shot run.
+/// A phone has no dialog before the app, and nobody answers a shot run.
 fn can_ask() -> bool {
-    !cfg!(target_os = "android") && std::env::var_os("FUNDA_SHOT").is_none()
+    !cfg!(any(target_os = "android", target_os = "ios")) && std::env::var_os("FUNDA_SHOT").is_none()
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 fn dialog(_: &str, _: [&str; 3]) -> Option<usize> {
     None
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use ask::dialog;
 
 pub fn active() -> Option<Reason> {
@@ -395,8 +395,8 @@ pub fn restart_normally() -> Result<(), String> {
                 .collect()
         })
         .unwrap_or_default();
-    let spawned = if cfg!(target_os = "android") {
-        // An Android app cannot start itself, it closes and the person opens it again.
+    let spawned = if cfg!(any(target_os = "android", target_os = "ios")) {
+        // A phone app cannot start itself, it closes and the person opens it again.
         Ok(())
     } else {
         std::env::current_exe().and_then(|exe| {

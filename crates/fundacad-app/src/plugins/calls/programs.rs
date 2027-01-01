@@ -154,6 +154,9 @@ pub fn start(
     open: &mut slicer::Sessions<Child>,
 ) -> Result<(bool, bool), String> {
     check(path)?;
+    if cfg!(target_os = "ios") {
+        return Err(crate::i18n::t("plugins.program.notHere"));
+    }
     let key = PathBuf::from(args.join("\u{1f}"));
     if let slicer::Next::Focus(pid) = open.next(&key, path) {
         if once {

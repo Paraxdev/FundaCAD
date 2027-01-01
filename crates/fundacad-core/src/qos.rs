@@ -40,7 +40,7 @@ pub fn holds(class: Class) -> bool {
     os::current().is_none_or(|c| c == os::of(class))
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 mod os {
     pub type Class = u32;
     pub const USER_INITIATED: Class = 0x19;
@@ -119,7 +119,7 @@ mod os {
     }
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_vendor = "apple", windows)))]
 mod os {
     pub type Class = ();
 

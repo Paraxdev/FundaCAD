@@ -1022,8 +1022,8 @@ fn place_rows(t: &Theme, saved: &[folders::HomeFolder], nav: Nav) -> Vec<AnyElem
 fn side(t: &Theme, saved: &[folders::HomeFolder], nav: Nav) -> Div {
     let mut rows = place_rows(t, saved, nav).into_iter();
     let recent_row = rows.next();
-    // Android gives an app single files, never a folder.
-    let add_row = (!cfg!(target_os = "android")).then(|| {
+    // A phone gives an app single files, never a folder.
+    let add_row = (!cfg!(any(target_os = "android", target_os = "ios"))).then(|| {
         let row = nav_row(t, "home-nav-add", "plus", i18n::t("home.nav.addFolder"), false)
             .on_click(|_, window, cx| add_folder(window, cx));
         reach::reached("home-nav-add", row)

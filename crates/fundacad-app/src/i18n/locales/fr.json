@@ -5565,6 +5565,7 @@
   "plugins.job.request": "En attente de {host}",
   "plugins.job.programs": "Recherche de programmes",
   "plugins.job.export": "Écriture de l'export",
+  "plugins.program.notHere": "Ce système ne permet pas à FundaCAD de lancer un autre programme.",
   "plugins.program.notOne": "{program} n'est pas un programme qui peut être lancé.",
   "plugins.program.runner": "{program} exécute d'autres programmes et scripts, une extension ne peut donc pas le lancer.",
   "plugins.program.tooMany": "{n} programmes lancés par cette extension sont encore ouverts. Fermez-en un d'abord.",

@@ -60,7 +60,8 @@ pub(crate) fn use_fingers() {
 
 /// Whether a tool should describe taps and drags.
 pub fn touch_prompt() -> bool {
-    cfg!(target_os = "android") || matches!(gpui::last_pointer(), gpui::PointerKind::Touch | gpui::PointerKind::Pen)
+    cfg!(any(target_os = "android", target_os = "ios"))
+        || matches!(gpui::last_pointer(), gpui::PointerKind::Touch | gpui::PointerKind::Pen)
 }
 
 /// Where a menu or box asked for at the pointer opens. After a tap there is no pointer, so the middle.
@@ -92,7 +93,7 @@ pub fn fingers() -> bool {
             return true;
         }
     }
-    cfg!(target_os = "android")
+    cfg!(any(target_os = "android", target_os = "ios"))
 }
 
 #[cfg(test)]

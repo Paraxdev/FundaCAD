@@ -1,4 +1,4 @@
-// A `portable` build is also the engine, which answers `ping` with the build identity the CLI's engine does.
+// A `portable` or `one-process` build is also the engine, which answers `ping` with the build identity the CLI's engine does.
 include!("../fundacad-engine/build_identity.rs");
 include!("../fundacad-android-keys/link.rs");
 
@@ -12,7 +12,7 @@ fn main() {
     let version = std::env::var("FUNDACAD_VERSION").ok().filter(|v| !v.trim().is_empty());
     let version = version.unwrap_or_else(|| include_str!("VERSION").into());
     println!("cargo:rustc-env=FUNDACAD_VERSION={}", version.trim());
-    if std::env::var_os("CARGO_FEATURE_PORTABLE").is_some() {
+    if ["PORTABLE", "ONE_PROCESS"].iter().any(|f| std::env::var_os(format!("CARGO_FEATURE_{f}")).is_some()) {
         emit_engine_build();
     }
     println!("cargo:rerun-if-changed=assets/brand/fundacad.rc");

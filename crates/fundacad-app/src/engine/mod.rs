@@ -57,7 +57,7 @@ pub struct Link {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.blob_dir);
+        remove_blobs(&self.blob_dir);
     }
 }
 
@@ -147,7 +147,7 @@ pub fn open(path: &Path, wake: impl Fn() + Send + Sync + 'static) -> Result<Open
             Ok(Opened::Doc(session))
         }
         Err(e) => {
-            let _ = std::fs::remove_dir_all(&blob_dir);
+            remove_blobs(&blob_dir);
             Err(e)
         }
     }
@@ -175,17 +175,32 @@ pub fn start_waiting(doc: Doc) -> Result<Waiting, String> {
 /// Names the folder the sessions' own go into, for a system that clears the temp folder under a running app.
 pub const SESSIONS_ENV: &str = "FUNDACAD_SESSIONS_DIR";
 
-/// Each session has its own folder: the one it replaces removes its folder as it drops.
+/// Each session has its own folder: the one it replaces removes its folder as it drops. In one process all engines read
+/// the same environment, which names the folder, so there is one and the next start empties it.
 fn session_blob_dir() -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let n = if cfg!(feature = "one-process") { 0 } else { NEXT.fetch_add(1, Ordering::Relaxed) };
     let all =
         std::env::var_os(SESSIONS_ENV).map_or_else(|| std::env::temp_dir().join("fundacad-app-blobs"), PathBuf::from);
     all.join(format!("{}-{n}", std::process::id()))
 }
 
+fn remove_blobs(dir: &Path) {
+    if !cfg!(feature = "one-process") {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 /// A `portable` build is its own engine, any other finds `fundacad-engine` beside it. FUNDACAD_ENGINE_EXE beats both.
 fn worker_command() -> Result<WorkerCommand, String> {
+    #[cfg(feature = "one-process")]
+    return Ok(WorkerCommand::in_process(crate::one_process::engine));
+    #[cfg(not(feature = "one-process"))]
+    engine_program()
+}
+
+#[cfg(not(feature = "one-process"))]
+fn engine_program() -> Result<WorkerCommand, String> {
     #[cfg(feature = "portable")]
     if std::env::var_os("FUNDACAD_ENGINE_EXE").is_none() {
         if let Ok(exe) = std::env::current_exe() {

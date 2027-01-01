@@ -1,4 +1,5 @@
-//! One engine worker process: spawned with piped stdio, its frames and its exit forwarded to the driver.
+//! One engine worker: a process spawned with piped stdio, its frames and its exit forwarded to the driver. Where an app
+//! may start no process, an engine in this one (`in_process.rs`).
 
 use crate::Input;
 use fundacad_protocol::{read_message, write_message, Message};
@@ -11,6 +12,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::in_process::{InProcess, StartEngine};
+
 const STDERR_KEEP: usize = 40;
 
 /// How to start a worker: the engine binary, `--stdio` by default, and its environment.
@@ -22,11 +25,18 @@ pub struct WorkerCommand {
     /// The worker's own temp folder. Given, the worker runs sandboxed with it as its only writable place; None runs it
     /// with the user's full rights.
     pub temp: Option<PathBuf>,
+    /// Starts the engine in this process instead of `exe`.
+    pub(crate) here: Option<StartEngine>,
 }
 
 impl WorkerCommand {
     pub fn new(exe: impl Into<PathBuf>) -> WorkerCommand {
-        WorkerCommand { exe: exe.into(), args: vec!["--stdio".into()], env: Vec::new(), temp: None }
+        WorkerCommand { exe: exe.into(), args: vec!["--stdio".into()], env: Vec::new(), temp: None, here: None }
+    }
+
+    /// An engine in this process. Its environment is this process's own, so every worker must be given the same.
+    pub fn in_process(start: StartEngine) -> WorkerCommand {
+        WorkerCommand { here: Some(start), ..WorkerCommand::new("") }
     }
 
     /// `FUNDACAD_ENGINE_EXE` when set, else `fundacad-engine` beside the running executable or one folder up, which
@@ -57,7 +67,43 @@ pub(crate) enum FromWorker {
     Ended(u64, String),
 }
 
-pub(crate) struct Worker {
+pub(crate) enum Worker {
+    Process(Process),
+    Here(InProcess),
+}
+
+impl Worker {
+    pub fn spawn(cmd: &WorkerCommand, generation: u64, to: Sender<Input>) -> io::Result<Worker> {
+        Ok(match cmd.here {
+            Some(start) => Worker::Here(InProcess::start(start, &cmd.env, generation, to)),
+            None => Worker::Process(Process::spawn(cmd, generation, to)?),
+        })
+    }
+
+    pub fn send(&mut self, text: String) -> io::Result<()> {
+        match self {
+            Worker::Process(p) => p.send(text),
+            Worker::Here(h) => h.send(text),
+        }
+    }
+
+    /// Ends the worker and says how it ended, with the last lines it wrote to stderr.
+    pub fn reap(self) -> (String, Vec<String>) {
+        match self {
+            Worker::Process(p) => p.reap(),
+            Worker::Here(_) => ("it was stopped".into(), Vec::new()),
+        }
+    }
+
+    pub fn kill(&mut self) {
+        match self {
+            Worker::Process(p) => p.kill(),
+            Worker::Here(h) => h.kill(),
+        }
+    }
+}
+
+pub(crate) struct Process {
     child: Child,
     stdin: BufWriter<ChildStdin>,
     stderr_tail: Arc<Mutex<VecDeque<String>>>,
@@ -67,8 +113,8 @@ pub(crate) struct Worker {
     _job: Option<fundacad_engine::sandbox::Job>,
 }
 
-impl Worker {
-    pub fn spawn(cmd: &WorkerCommand, generation: u64, to: Sender<Input>) -> io::Result<Worker> {
+impl Process {
+    fn spawn(cmd: &WorkerCommand, generation: u64, to: Sender<Input>) -> io::Result<Process> {
         let mut c = Command::new(&cmd.exe);
         c.args(&cmd.args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         for (k, v) in &cmd.env {
@@ -92,7 +138,7 @@ impl Worker {
                 return Err(e);
             }
         };
-        Ok(Worker {
+        Ok(Process {
             child,
             stdin: BufWriter::new(stdin),
             stderr_tail,
@@ -102,13 +148,12 @@ impl Worker {
         })
     }
 
-    pub fn send(&mut self, text: String) -> io::Result<()> {
+    fn send(&mut self, text: String) -> io::Result<()> {
         write_message(&mut self.stdin, &Message::Text(text))
     }
 
-    /// Ends the process and says how it ended, with the last lines it wrote to stderr. Its output already closed,
-    /// so one still running is wedged.
-    pub fn reap(mut self) -> (String, Vec<String>) {
+    /// Its output already closed, so one still running is wedged.
+    fn reap(mut self) -> (String, Vec<String>) {
         let _ = self.child.kill();
         let how = match self.child.wait() {
             Ok(s) => match s.code() {
@@ -125,7 +170,7 @@ impl Worker {
         (how, tail)
     }
 
-    pub fn kill(&mut self) {
+    fn kill(&mut self) {
         let _ = self.child.kill();
     }
 }

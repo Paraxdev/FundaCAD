@@ -499,8 +499,8 @@ impl PrefsWindow {
                 cx.refresh_windows();
             },
         )));
-        // Only a phone or tablet turns its screen.
-        if crate::ui::for_fingers(cx) {
+        // Only a phone or tablet turns its screen, and iOS has a lock of its own for it.
+        if crate::ui::for_fingers(cx) && !cfg!(target_os = "ios") {
             cards.insert(0, wide(rotation_card()));
         }
         let reset = button("prefs-reset-all", t("prefs.resetAll.action"))
@@ -800,6 +800,7 @@ impl PrefsWindow {
         let status = PrefsCard::new("pc-mcp-status", t("prefs.mcp.status")).child(prefs_card::hint(t_, status));
         let connect = PrefsCard::new("pc-mcp-how", t("prefs.mcp.how"));
         let connect = match mcp::server_path() {
+            None if cfg!(target_os = "ios") => connect.child(prefs_card::hint(t_, t("plugins.program.notHere"))),
             None => connect.child(prefs_card::hint(t_, tr!("prefs.mcp.notFound", name = mcp::exe_name()))),
             Some(server) => {
                 let now = self.host;

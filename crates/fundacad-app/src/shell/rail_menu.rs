@@ -105,7 +105,8 @@ impl RailState {
 
     /// The names go over the view beside the rail, where the rail at the left has room for them.
     fn labels(&self) -> bool {
-        layout::rail() == RailAt::Left && self.show_names(crate::ui::compact::on() || cfg!(target_os = "android"))
+        layout::rail() == RailAt::Left
+            && self.show_names(crate::ui::compact::on() || cfg!(any(target_os = "android", target_os = "ios")))
     }
 
     fn show_names(&self, phone: bool) -> bool {

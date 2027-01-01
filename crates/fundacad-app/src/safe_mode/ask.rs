@@ -55,7 +55,7 @@ pub fn ask(dir: &Path, why: Reason, show: impl FnOnce(&str, [&str; 3]) -> Option
 }
 
 /// Closing the dialog on Linux reads as its last button, so that one is safe mode.
-#[cfg(not(any(target_os = "android", target_os = "macos")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos")))]
 pub fn dialog(body: &str, labels: [&str; 3]) -> Option<usize> {
     let [first, second, third] = labels.map(str::to_owned);
     let shown = rfd::MessageDialog::new()

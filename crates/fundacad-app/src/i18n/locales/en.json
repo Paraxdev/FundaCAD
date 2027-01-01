@@ -5565,6 +5565,7 @@
   "plugins.job.request": "Waiting for {host}",
   "plugins.job.programs": "Looking for programs",
   "plugins.job.export": "Writing the export",
+  "plugins.program.notHere": "This system does not let FundaCAD start another program.",
   "plugins.program.notOne": "{program} is not a program that can be started.",
   "plugins.program.runner": "{program} runs other programs and scripts, so a plugin may not start it.",
   "plugins.program.tooMany": "{n} programs this plugin started are still open. Close one first.",

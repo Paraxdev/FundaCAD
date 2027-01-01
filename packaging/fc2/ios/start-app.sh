@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Starts the simulator's FundaCAD.app and keeps a picture of its start screen and of each document.
+# Usage: start-app.sh <FundaCAD.app> <picture folder> <document>...
+# Needs a booted simulator. Fails when the app is not running any more when its picture is taken.
+set -euo pipefail
+
+[ $# -ge 2 ] || { sed -n '2,/^set/{/^set/!s/^# \{0,1\}//p;}' "$0" >&2; exit 2; }
+app=$1 out=$2; shift 2
+id=dev.fundacad.Experimental
+mkdir -p "$out"
+xcrun simctl install booted "$app"
+data=$(xcrun simctl get_app_container booted "$id" data)
+
+picture() {
+  local name=$1; shift
+  xcrun simctl terminate booted "$id" 2>/dev/null || true
+  local said
+  said=$(xcrun simctl launch --stdout="$out/$name.out.txt" --stderr="$out/$name.err.txt" booted "$id" "$@")
+  echo "$name: $said"
+  sleep "${WAIT:-45}"
+  xcrun simctl io booted screenshot "$out/$name.png"
+  cp "$data/Documents/Logs/fundacad.log" "$out/$name.log" || true
+  if ! ps -p "${said##* }" >/dev/null; then
+    echo "$name: the app ended"; tail -40 "$out/$name.err.txt" "$out/$name.log" || true
+    return 1
+  fi
+}
+
+failed=0
+picture start || failed=1
+for doc in "$@"; do
+  name=$(basename "$doc" .funda)
+  cp "$doc" "$data/Documents/"
+  picture "$name" "$data/Documents/$(basename "$doc")" || failed=1
+done
+exit $failed

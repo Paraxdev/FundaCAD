@@ -1,4 +1,4 @@
-//! Every file dialog is made here, so that it belongs to a window and cannot hide behind it. On Android it is the
+//! Every file dialog is made here, so that it belongs to a window and cannot hide behind it. On a phone it is the
 //! system's file picker behind the same calls.
 
 use std::path::Path;
@@ -10,12 +10,12 @@ use crate::overlay::{self, Choice};
 
 /// Windows disables the owner while the dialog is open, macOS shows it as a sheet on it, a Linux portal keeps it
 /// above it. Make it outside any await, the parent is a raw handle.
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn file_dialog(window: &gpui::Window) -> rfd::AsyncFileDialog {
     rfd::AsyncFileDialog::new().set_parent(window)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 pub fn file_dialog(_window: &gpui::Window) -> picker::AsyncFileDialog {
     picker::AsyncFileDialog::default()
 }
@@ -60,8 +60,8 @@ pub fn write_whole(path: &Path, bytes: impl AsRef<[u8]>) -> std::io::Result<()> 
     })
 }
 
-/// Android's picker has no title, no start folder and no filter by extension. Callers check what was picked.
-#[cfg(target_os = "android")]
+/// A phone's picker has no title, no start folder and no filter by extension. Callers check what was picked.
+#[cfg(any(target_os = "android", target_os = "ios"))]
 mod picker {
     use std::path::{Path, PathBuf};
 
@@ -97,11 +97,11 @@ mod picker {
         }
 
         pub async fn pick_file(self) -> Option<FileHandle> {
-            gpui_android::files::pick(false).await.ok()?.into_iter().next().map(FileHandle)
+            crate::phone::files::pick(false).await.ok()?.into_iter().next().map(FileHandle)
         }
 
         pub async fn pick_files(self) -> Option<Vec<FileHandle>> {
-            let picked = gpui_android::files::pick(true).await.ok()?;
+            let picked = crate::phone::files::pick(true).await.ok()?;
             (!picked.is_empty()).then(|| picked.into_iter().map(FileHandle).collect())
         }
 
@@ -111,7 +111,7 @@ mod picker {
         }
 
         pub async fn save_file(self) -> Option<FileHandle> {
-            gpui_android::files::create(&self.name).await.ok()?.into_iter().next().map(FileHandle)
+            crate::phone::files::create(&self.name).await.ok()?.into_iter().next().map(FileHandle)
         }
     }
 }

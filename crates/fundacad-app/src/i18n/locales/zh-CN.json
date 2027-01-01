@@ -5565,6 +5565,7 @@
   "plugins.job.request": "正在等待 {host}",
   "plugins.job.programs": "正在查找程序",
   "plugins.job.export": "正在写入导出文件",
+  "plugins.program.notHere": "此系统不允许 FundaCAD 启动其他程序。",
   "plugins.program.notOne": "{program} 不是可以启动的程序。",
   "plugins.program.runner": "{program} 会运行其他程序和脚本，因此插件不能启动它。",
   "plugins.program.tooMany": "此插件启动的 {n} 个程序仍处于打开状态。请先关闭一个。",

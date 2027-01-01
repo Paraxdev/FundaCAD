@@ -326,7 +326,7 @@ impl WgpuRenderer {
     ///
     /// # Safety
     /// `layer` must point to a live `CAMetalLayer`.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     pub unsafe fn new_on_layer(
         gpu_context: GpuContext,
         layer: *mut std::ffi::c_void,
@@ -464,7 +464,7 @@ impl WgpuRenderer {
             wgpu::CompositeAlphaMode::Inherit,
             // Metal offers only this one: it makes the layer see-through, and straight alpha
             // blending over a clear target leaves the premultiplied colors Core Animation takes.
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
             wgpu::CompositeAlphaMode::PostMultiplied,
         ])?;
 
@@ -2220,7 +2220,7 @@ impl WgpuRenderer {
     ///
     /// # Safety
     /// `layer` must point to a live `CAMetalLayer`.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     pub unsafe fn recover_on_layer(&mut self, layer: *mut std::ffi::c_void) -> anyhow::Result<()> {
         self.recover_on(SurfaceSource::Layer(layer), None)
     }
@@ -2585,7 +2585,7 @@ fn create_surface(
             raw_display_handle: None,
             raw_window_handle,
         },
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         SurfaceSource::Layer(layer) => wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer),
     };
     unsafe { instance.create_surface_unsafe(target) }
@@ -2597,7 +2597,7 @@ fn create_surface(
 #[derive(Clone, Copy)]
 enum SurfaceSource {
     Window(RawWindowHandle),
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     Layer(*mut std::ffi::c_void),
 }
 
@@ -2608,8 +2608,8 @@ struct RenderingParameters {
 }
 
 // Core Graphics' glyphs already have the weight macOS wants, so there no correction is added.
-const TEXT_GAMMA: f32 = if cfg!(target_os = "macos") { 1.0 } else { 1.8 };
-const GRAYSCALE_CONTRAST: f32 = if cfg!(target_os = "macos") { 0.0 } else { 1.0 };
+const TEXT_GAMMA: f32 = if cfg!(any(target_os = "macos", target_os = "ios")) { 1.0 } else { 1.8 };
+const GRAYSCALE_CONTRAST: f32 = if cfg!(any(target_os = "macos", target_os = "ios")) { 0.0 } else { 1.0 };
 
 impl RenderingParameters {
     fn new() -> Self {

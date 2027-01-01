@@ -228,7 +228,7 @@ impl Shell {
             shown_colors(settings.format, v.doc(), &scope, &start, &every)
         });
         let base = flat.as_ref().map_or(start.base.as_str(), FlatSource::label);
-        let zips = cfg!(target_os = "android") && zips(settings.format, &scope);
+        let zips = cfg!(any(target_os = "android", target_os = "ios")) && zips(settings.format, &scope);
         let name = export_file_name(base, if zips { "zip" } else { settings.format.ext() }, stamp_now());
         let base_name = name.clone();
         let stored = prefs().export_dir.clone();

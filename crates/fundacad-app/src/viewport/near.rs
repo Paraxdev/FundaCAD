@@ -20,13 +20,13 @@ use super::trace::feed;
 mod tests;
 
 /// The most rows one body's grid has, and those of every material that reads one together.
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const PER_BODY: usize = 8192;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const IN_ALL: usize = 65536;
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 const PER_BODY: usize = 4096;
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 const IN_ALL: usize = 16384;
 
 /// A body's distances as `fundacad_tracer::near::field` lays them out.

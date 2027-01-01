@@ -526,7 +526,7 @@ impl WgpuContext {
     #[cfg(not(target_family = "wasm"))]
     fn new_instance(display: Option<Box<dyn wgpu::wgt::WgpuHasDisplayHandle>>) -> wgpu::Instance {
         wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: if cfg!(target_os = "macos") {
+            backends: if cfg!(any(target_os = "macos", target_os = "ios")) {
                 wgpu::Backends::METAL
             } else {
                 wgpu::Backends::VULKAN | wgpu::Backends::GL
