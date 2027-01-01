@@ -166,8 +166,10 @@ fn accept(cx: &mut App) {
             }
             // One that runs keeps the logic and the grants it was started with.
             super::running::stop(&c.manifest.id, cx);
+            let mut types = super::feature_types(&c.manifest.id, cx);
+            types.extend(c.manifest.feature_types.iter().cloned());
             super::rescan(cx, None);
-            super::rebuild_steps(&c.manifest.id, cx);
+            super::rebuild_steps(&types, cx);
             let key = if c.replaces.is_some() { "plugins.toast.updated" } else { "plugins.toast.installed" };
             overlay::toast(cx, Toast::info(tr!(key, name = name)));
         }
@@ -200,7 +202,9 @@ pub(super) fn remove(dir: PathBuf, id: String, name: String, window: &mut Window
             let Some(picked) = rx.recv().await.ok().flatten().filter(|&i| i < cancel) else { return };
             let _ = cx.update(|_, cx| match package::uninstall(&dir) {
                 Ok(()) => {
+                    let types = super::feature_types(&id, cx);
                     super::rescan(cx, Some(&id));
+                    super::rebuild_steps(&types, cx);
                     ledger::forget(&id, cx);
                     if picked == 1 {
                         if let Err(e) = super::reset_settings(cx, &id) {
