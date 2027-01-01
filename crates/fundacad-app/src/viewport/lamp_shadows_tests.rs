@@ -1,6 +1,12 @@
 use super::*;
 use glam::Vec4Swizzles;
 
+/// [`super::plan`] with the floor under `bounds`, or none.
+fn plan(lights: &[Light], bounds: Option<(Vec3, Vec3)>, floor: bool) -> Vec<Shadowed> {
+    let under = bounds.filter(|_| floor).and_then(|(lo, hi)| studio_look::floor_of(lo, hi));
+    super::plan(lights, bounds, under)
+}
+
 const BOX: (Vec3, Vec3) = (Vec3::new(-10.0, -10.0, 0.0), Vec3::new(10.0, 10.0, 20.0));
 
 fn lamp(kind: Kind, at: [f64; 3], power: f64) -> Light {
@@ -44,7 +50,7 @@ fn dark_hidden_and_turned_away_lamps_cast_nothing() {
     let plan = plan(&[off, black, away, lit], Some(BOX), false);
     // The hidden light is not packed, so the lit one sits third among the packed lamps.
     assert_eq!(plan.iter().map(|s| s.lamp).collect::<Vec<_>>(), [2]);
-    assert!(super::plan(&[lamp(Kind::Point, [0.0, 0.0, 100.0], 1.0)], None, false).is_empty());
+    assert!(super::plan(&[lamp(Kind::Point, [0.0, 0.0, 100.0], 1.0)], None, None).is_empty());
 }
 
 #[test]

@@ -2350,7 +2350,8 @@ impl Renderer {
             {
                 self.taa.gpu.as_mut().expect("ready").resize(&self.device, device_size, prepass);
                 let axis = view_axis(camera, projection);
-                let floor = overlay.look.studio.filter(|l| l.floor).and(self.model_bounds(overlay));
+                let bounds = self.model_bounds(overlay);
+                let floor = overlay.look.studio.filter(|l| l.floor).zip(bounds);
                 Some(super::taa::View {
                     view_proj,
                     prev_view_proj: prev,
@@ -2358,7 +2359,7 @@ impl Renderer {
                     axis: Vec3::new(axis[0], axis[1], axis[2]),
                     ortho: axis[3] > 0.5,
                     floor: floor
-                        .and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi))
+                        .and_then(|(l, (lo, hi))| super::studio_look::floor_at(lo, hi, l.placed))
                         .map(|f| [f.z, f.centre[0], f.centre[1], f.extent * 0.5]),
                     size: device_size,
                 })
@@ -2369,7 +2370,7 @@ impl Renderer {
             && !print_on(&uniforms)
             && self.studio().is_some_and(|s| s.reflect().is_some())
             && self.bodies.iter().any(|b| b.index_count > 0);
-        let floor = overlay.look.studio.filter(|l| l.floor && reflect_on).and(self.model_bounds(overlay));
+        let floor = overlay.look.studio.filter(|l| l.floor && reflect_on).zip(self.model_bounds(overlay));
         let reflections = Reflections {
             march: (reflect_on
                 && accumulate
@@ -2389,7 +2390,7 @@ impl Renderer {
                 }
             }),
             mirror: floor
-                .and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi))
+                .and_then(|(l, (lo, hi))| super::studio_look::floor_at(lo, hi, l.placed))
                 .map(|f| (f.z, super::reflect::mirror_size(device_size))),
             gain: uniforms.light[0],
         };

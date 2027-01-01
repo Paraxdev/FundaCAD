@@ -143,12 +143,11 @@ pub fn perspective_fit(at: Vec3, points: &[Vec3], centre: Vec3, spot: Option<(Ve
     }
 }
 
-pub fn plan(lights: &[Light], bounds: Option<(Vec3, Vec3)>, floor: bool) -> Vec<Shadowed> {
+pub fn plan(lights: &[Light], bounds: Option<(Vec3, Vec3)>, floor: Option<Floor>) -> Vec<Shadowed> {
     let Some((lo, hi)) = bounds.filter(|(lo, hi)| lo.is_finite() && hi.is_finite() && lo.cmple(*hi).all()) else {
         return Vec::new();
     };
-    let f: Option<Floor> = if floor { studio_look::floor_of(lo, hi) } else { None };
-    let points = studio_look::fit_points(lo, hi, f);
+    let points = studio_look::fit_points(lo, hi, floor);
     let centre = (lo + hi) * 0.5;
     let radius = points.iter().map(|p| p.distance(centre)).fold(1e-3, f32::max);
     let used = studio_lamps::packed(lights);
@@ -165,7 +164,7 @@ pub fn plan(lights: &[Light], bounds: Option<(Vec3, Vec3)>, floor: bool) -> Vec<
         let l = used[i];
         let (views, projection) = match l.kind {
             Kind::Sun => {
-                let (m, side, depth) = studio_look::ortho_fit(lo, hi, f, -dir(l));
+                let (m, side, depth) = studio_look::ortho_fit(lo, hi, floor, -dir(l));
                 (vec![m], Projection::Ortho { side, depth })
             }
             Kind::Spot => perspective_fit(pos(l), &points, centre, Some((dir(l), spot_half(l)))),

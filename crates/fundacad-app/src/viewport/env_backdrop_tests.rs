@@ -36,6 +36,7 @@ fn look(pano: Option<PanoLook>, turn: f32) -> StudioLook {
         key: [0.4, -0.6, 1.0],
         shadows: false,
         floor: false,
+        placed: None,
         bloom: 0.0,
         refraction: Default::default(),
         rich: true,

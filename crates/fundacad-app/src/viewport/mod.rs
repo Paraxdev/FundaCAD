@@ -29,6 +29,7 @@ mod camera;
 pub mod cameras;
 mod canvas_open;
 mod carry_on;
+pub mod catcher;
 mod choice;
 mod clip;
 mod combs;
@@ -836,6 +837,7 @@ impl Viewport {
         display::publish(w.display.projection);
         camera::apply_stored_fov();
         w.display.trace.pano = None;
+        w.display.studio.placed = None;
         display::set_sketch_flat(false);
         display::set_orbiting(false);
         thickness::forget();
@@ -1777,6 +1779,7 @@ impl Viewport {
             key: self.win.display.studio.key(),
             background: self.win.background,
             floor: self.win.display.studio.ground == studio::Ground::Shadow,
+            placed: self.win.display.studio.placed,
             printed: look::Look::of(&self.win.display).printed,
             sectioned: self.clip_plane().is_some(),
             xray: self.win.display.xray,
@@ -2635,6 +2638,7 @@ impl Render for Viewport {
                             }
                             this.ref_load(cx);
                             this.env_load(cx);
+                            this.win.display.studio.placed = this.catcher().map(catcher::Catcher::place);
                             this.picture_load(cx);
                             if !dragging {
                                 this.material_aim_clear(cx);

@@ -93,6 +93,7 @@ impl Look {
                 key: d.studio.key(),
                 shadows: d.studio.shadows,
                 floor: rich && d.studio.ground == super::studio::Ground::Shadow,
+                placed: d.studio.placed,
                 bloom: d.trace.bloom,
                 refraction: super::refract::Refraction::Full,
                 rich,

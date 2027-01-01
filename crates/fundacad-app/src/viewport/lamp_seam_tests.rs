@@ -36,6 +36,7 @@ fn overlay(shadows: bool) -> Overlay {
         key: [0.0; 3],
         shadows,
         floor: false,
+        placed: None,
         bloom: 0.0,
         refraction: Default::default(),
         rich: true,

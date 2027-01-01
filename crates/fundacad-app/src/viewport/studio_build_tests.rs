@@ -79,6 +79,7 @@ fn overlay(colors: &[u32], realtime: bool) -> Overlay {
         key: [0.4, -0.6, 1.0],
         shadows: true,
         floor: true,
+        placed: None,
         bloom: 0.0,
         refraction: Default::default(),
         rich: true,

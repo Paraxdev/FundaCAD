@@ -30,7 +30,8 @@ For a room of your own, press Import HDR… under Your environments and pick a p
 ## Backdrop and floor
 
 1. Backdrop is what is behind the model: Theme, Dark, Mid gray, Light, or Environment to see the room itself.
-2. Set Floor to Shadow catcher for an invisible floor that shows only the shadow.
+2. Set Floor to Shadow catcher for an invisible floor that shows only the shadow. It lies under the model and follows it.
+3. To put it somewhere else, choose Placed beside Position, then type the middle as X, Y and Z and the side length as Size, in mm. It stays there when the model changes and is saved with the document. Under the model takes it back.
 
 ## Show it as a print
 

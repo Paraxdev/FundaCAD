@@ -1,6 +1,7 @@
 //! FundaCAD 1's Render workspace: RenderDock.vue's Material, Environment and Camera tabs beside the view. Only what
 //! the realtime view can draw is live, the rest is laid out as FundaCAD 1 has it, greyed.
 
+mod catcher_rows;
 pub(crate) mod curve_editor;
 pub(in crate::shell) mod custom_env;
 #[cfg(test)]
@@ -1150,11 +1151,19 @@ impl Shell {
             section(
                 t,
                 "render.ground.title",
-                vec![
+                [
                     row(t, t_("render.backdrop"), chips(backdrops), None),
                     row(t, t_("render.floor"), chips(floors), None),
-                    hint(t, t_("render.ground.hint")).into_any_element(),
-                ],
+                ]
+                .into_iter()
+                .chain(
+                    (studio.ground == Ground::Shadow)
+                        .then(|| catcher_rows::rows(t, &self.viewport, cx))
+                        .into_iter()
+                        .flatten(),
+                )
+                .chain([hint(t, t_("render.ground.hint")).into_any_element()])
+                .collect(),
             ),
             section(t, "render.keyLight.title", key_rows),
         ];

@@ -119,6 +119,7 @@ struct Baked {
     key: [u32; 3],
     shadows: bool,
     floor: bool,
+    placed: Option<studio_look::Place>,
     casters: u64,
 }
 
@@ -1024,6 +1025,7 @@ impl StudioGpu {
             key: look.key.map(f32::to_bits),
             shadows: look.shadows,
             floor: look.floor,
+            placed: look.placed,
             casters: scene.casters,
         };
         if self.baked == Some(baked) {
@@ -1064,8 +1066,9 @@ impl StudioGpu {
             draw_some(&mut pass, true);
         }
         if look.floor {
-            let scale =
-                bounds.and_then(|(lo, hi)| studio_look::floor_of(lo, hi)).map_or(1.0, studio_look::height_scale);
+            let scale = bounds
+                .and_then(|(lo, hi)| studio_look::floor_at(lo, hi, look.placed))
+                .map_or(1.0, studio_look::height_scale);
             let b = Bake { view_proj: u.contact_view_proj, floor: [u.floor[2], u.params[3], scale, 0.0] };
             queue.write_buffer(&self.contact_bake.0, 0, bytemuck::bytes_of(&b));
             let target = |view| {
@@ -1123,7 +1126,8 @@ impl StudioGpu {
         scene: &Scene<'_>,
     ) -> bool {
         let on = lamp_shadows::enabled() && (look.shadows || look.floor);
-        let plan = if on { lamp_shadows::plan(scene.lights, bounds, look.floor) } else { Vec::new() };
+        let floor = bounds.filter(|_| look.floor).and_then(|(lo, hi)| studio_look::floor_at(lo, hi, look.placed));
+        let plan = if on { lamp_shadows::plan(scene.lights, bounds, floor) } else { Vec::new() };
         let count = lamp_shadows::layers(&plan);
         let mut changed = false;
         if count == 0 && self.lamp_maps.is_some() {
