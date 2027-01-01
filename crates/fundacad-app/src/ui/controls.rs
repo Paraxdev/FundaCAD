@@ -165,6 +165,7 @@ pub struct Segmented {
     off: Vec<bool>,
     manual: bool,
     fill: bool,
+    wraps: bool,
     claim: bool,
     pick: Option<Pick>,
 }
@@ -181,6 +182,7 @@ impl Segmented {
             off: vec![],
             manual: false,
             fill: false,
+            wraps: false,
             claim: false,
             pick: None,
         }
@@ -196,6 +198,11 @@ impl Segmented {
     /// Takes the keys at this draw, see [`super::reach`].
     pub fn claim(mut self, v: bool) -> Self {
         self.claim = v;
+        self
+    }
+    /// Goes on in a second row where the segments do not fit beside each other.
+    pub fn wraps(mut self) -> Self {
+        self.wraps = true;
         self
     }
     /// The segments share the whole width.
@@ -250,7 +257,7 @@ impl Segmented {
 impl RenderOnce for Segmented {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
-        let Segmented { id, options, icons, tips, value, forced, off, manual, fill, claim, pick } = self;
+        let Segmented { id, options, icons, tips, value, forced, off, manual, fill, wraps, claim, pick } = self;
         let values: Vec<SharedString> = options.iter().map(|(v, _)| v.clone()).collect();
         let chosen = values.iter().position(|v| *v == value);
         let row = Row::new(&id, chosen, &off, manual, window, cx);
@@ -282,6 +289,7 @@ impl RenderOnce for Segmented {
         let el = div()
             .flex()
             .flex_none()
+            .when(wraps, |d| d.flex_wrap().max_w_full())
             .gap(px(SEG_INSET))
             .p(px(SEG_INSET))
             .border(px(BORDER))

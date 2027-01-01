@@ -458,8 +458,9 @@ fn turning_an_open_window_to_a_page_shows_it_from_the_top() {
 struct Lettered;
 
 impl gpui::Render for Lettered {
-    fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+    fn render(&mut self, window: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
         use gpui::{ParentElement as _, Styled as _};
+        crate::ui::compact::begin(window, cx);
         gpui::div().size_full().font_family(crate::theme::UI_FONT).children(view(cx))
     }
 }
@@ -477,20 +478,22 @@ fn every_experimental_and_channel_control_stays_in_its_card_in_the_smallest_wind
             crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx);
         });
         let (_host, cx) = app.add_window_view(|_, _| Lettered);
-        cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(640.)));
-        let levels = (0..crate::diag::logfile::Level::ALL.len())
-            .map(|i| (Page::Experimental, "pc-log-level", format!("prefs-log-level-{i}")));
-        let tracer = (Page::Experimental, "pc-tracer", "prefs-open-tracer".into());
-        let channels = (0..3).map(|i| (Page::Updates, "pc-updates-channel", format!("prefs-updates-channel-{i}")));
-        for (page, card, control) in levels.chain([tracer]).chain(channels) {
-            cx.update(|window, cx| open_at(page, window, cx));
-            cx.run_until_parked();
-            let control: &'static str = control.leak();
-            assert!(shows(cx, card), "{card}");
-            let (c, b) = (cx.debug_bounds(card).unwrap(), cx.debug_bounds(control).expect(control));
-            let pad = gpui::px(crate::theme::S_4 - 1.);
-            if b.left() < c.left() + pad || b.right() > c.right() - pad || b.bottom() > c.bottom() - pad {
-                out.push(format!("{code} {control} {b:?} in {c:?}"));
+        for (w, h) in [(1000., 640.), (412., 915.)] {
+            cx.simulate_resize(gpui::size(gpui::px(w), gpui::px(h)));
+            let levels = (0..crate::diag::logfile::Level::ALL.len())
+                .map(|i| (Page::Experimental, "pc-log-level", format!("prefs-log-level-{i}")));
+            let tracer = (Page::Experimental, "pc-tracer", "prefs-open-tracer".into());
+            let channels = (0..3).map(|i| (Page::Updates, "pc-updates-channel", format!("prefs-updates-channel-{i}")));
+            for (page, card, control) in levels.chain([tracer]).chain(channels) {
+                cx.update(|window, cx| open_at(page, window, cx));
+                cx.run_until_parked();
+                let control: &'static str = control.leak();
+                assert!(shows(cx, card), "{card}");
+                let (c, b) = (cx.debug_bounds(card).unwrap(), cx.debug_bounds(control).expect(control));
+                let pad = gpui::px(crate::theme::S_4 - 1.);
+                if b.left() < c.left() + pad || b.right() > c.right() - pad || b.bottom() > c.bottom() - pad {
+                    out.push(format!("{code} {w} {control} {b:?} in {c:?}"));
+                }
             }
         }
     }

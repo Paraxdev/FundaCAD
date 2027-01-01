@@ -1132,7 +1132,7 @@ fn icon_seg<T: Copy + PartialEq + 'static, const N: usize>(
     pick: impl Fn(T, &mut Window, &mut App) + 'static,
 ) -> Segmented {
     let at = items.iter().position(|(v, _)| *v == now).map(|i| i.to_string()).unwrap_or_default();
-    let s = items.iter().zip(icons).enumerate().fold(Segmented::new(id, at), |s, (i, ((_, l), icon))| {
+    let s = items.iter().zip(icons).enumerate().fold(Segmented::new(id, at).wraps(), |s, (i, ((_, l), icon))| {
         let s = s.option(i.to_string(), l.clone());
         match icon {
             Some(icon) => s.icon_last(icon),
