@@ -438,6 +438,21 @@ impl Shell {
     }
 
     pub(super) fn row(&self, t: &Theme, id: &str, row: &Row, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let name = match row {
+            Row::Choice(c) => c.field,
+            Row::Number(n) => &n.field,
+            Row::Toggle { field, .. } | Row::Text { field, .. } | Row::File { field, .. } => field,
+            Row::Target { label, .. } => label.trim_start_matches("field."),
+            Row::Readout(_) | Row::Note { .. } | Row::Repeats { .. } => return self.row_drawn(t, id, row, window, cx),
+        };
+        let el = self.row_drawn(t, id, row, window, cx);
+        match crate::guide::spots::here(format!("prop:{name}"), None) {
+            Some(spot) => div().relative().child(el).child(spot).into_any_element(),
+            None => el,
+        }
+    }
+
+    fn row_drawn(&self, t: &Theme, id: &str, row: &Row, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         match row {
             Row::Readout(words) => text(t, FS_SMALL).text_color(t.text_mute).child(words.clone()).into_any_element(),
             Row::Note { text: words, warning } => note_line(t, words.clone(), *warning).into_any_element(),

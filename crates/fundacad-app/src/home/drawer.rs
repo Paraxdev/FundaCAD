@@ -29,28 +29,18 @@ pub(super) struct Drawer {
     read: Read,
     /// The branch whose versions are listed, None for the current one.
     picked: Option<String>,
-    /// Opened from the viewport's Versions button, so closing goes back to the document.
-    back: bool,
     pub(super) focus: FocusHandle,
     scroll: ScrollHandle,
     pub(super) claim: bool,
 }
 
-pub(super) fn show(cx: &mut App, path: PathBuf, name: String, back: bool) {
+pub(super) fn show(cx: &mut App, path: PathBuf, name: String) {
     let live = crate::files::current(cx).and_then(|f| f.read(cx).live_versions(&path, cx));
     let loading = live.is_none();
     let read = live.map_or(Read::Loading, Read::Ready);
     let focus = cx.focus_handle();
-    cx.global_mut::<State>().drawer = Some(Drawer {
-        path: path.clone(),
-        name,
-        read,
-        picked: None,
-        back,
-        focus,
-        scroll: ScrollHandle::new(),
-        claim: true,
-    });
+    cx.global_mut::<State>().drawer =
+        Some(Drawer { path: path.clone(), name, read, picked: None, focus, scroll: ScrollHandle::new(), claim: true });
     cx.refresh_windows();
     if !loading {
         return;
@@ -76,9 +66,7 @@ pub(super) fn show(cx: &mut App, path: PathBuf, name: String, back: bool) {
 
 pub(super) fn close(window: &mut Window, cx: &mut App) {
     let Some(closed) = cx.global_mut::<State>().drawer.take() else { return };
-    if closed.back {
-        super::set(cx, false);
-    } else if closed.focus.contains_focused(window, cx) {
+    if closed.focus.contains_focused(window, cx) {
         let state = cx.global_mut::<State>();
         state.drawer_closed = Some(closed.path);
         let focus = state.focus.clone();
@@ -305,7 +293,7 @@ pub(super) fn register_shots(cx: &mut App) {
         if let Some(path) = open_path(cx) {
             super::set(cx, true);
             let name = super::list::display_name(&path);
-            show(cx, path, name, false);
+            show(cx, path, name);
         }
     });
     register(cx, "shot-home-versions-restore", "Home, restore the oldest version", Group::View, |window, cx| {

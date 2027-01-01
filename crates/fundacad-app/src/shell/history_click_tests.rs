@@ -255,3 +255,54 @@ fn a_step_takes_the_icon_an_updated_plugin_brings(cx: &mut TestAppContext) {
     assert_eq!(glyph(&mut r), "gears/gear");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[gpui::test]
+fn a_linked_import_is_updated_or_unlinked_from_its_row_in_one_step_each(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app) else { return };
+    let dir = std::env::temp_dir().join(format!("funda-link-menu-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("lid.funda");
+    let mut lid = crate::files::new_document();
+    lid.insert("features".into(), json!([{"id": "f1", "type": "box", "length": 4.0, "width": 5.0, "height": 6.0}]));
+    std::fs::write(&path, Value::Object(lid).to_string()).unwrap();
+    let fundacad_client::transfer::insert::LinkStat::Found(is) =
+        fundacad_client::transfer::insert::stat_file(&path.to_string_lossy())
+    else {
+        panic!("the file was just written")
+    };
+    // Not stale, or opening the document asks about it.
+    let file = json!({"path": path.to_string_lossy(), "size": is.size, "mtime": is.mtime_ms});
+    let step = json!({"id": "f9", "type": "import", "format": "brep", "link": file});
+    let mut doc = crate::files::new_document();
+    doc.insert("features".into(), json!([features()[0], step]));
+    r.cx.update(|_, cx| r.v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    r.settle();
+
+    let v = r.v.clone();
+    let link = |cx: &gpui::App, key: &str| {
+        let f = crate::tools::feature(v.read(cx).doc().unwrap(), "f9").unwrap();
+        f.get("link").and_then(|l| l.get(key)).cloned()
+    };
+    let act = |r: &mut Rig, entry: &'static str| {
+        r.cx.update(|_, cx| r.s.update(cx, |s, cx| s.open_menu("f9", gpui::point(px(900.), px(200.)), cx)));
+        r.redraw();
+        r.press(entry, 1);
+    };
+    let undo = |r: &mut Rig| r.cx.update(|_, cx| r.v.update(cx, |v, cx| v.undo(cx)));
+    act(&mut r, "history-menu:Update from linked file");
+    wait("the linked file", r.cx, |cx| link(cx, "stamp").is_some());
+    r.redraw();
+    undo(&mut r);
+    r.cx.update(|_, cx| assert!(link(cx, "path").is_some() && link(cx, "stamp").is_none()));
+
+    act(&mut r, "history-menu:Unlink");
+    r.cx.update(|_, cx| assert_eq!(link(cx, "path"), None));
+    undo(&mut r);
+    r.cx.update(|_, cx| assert!(link(cx, "path").is_some() && !v.read(cx).can_undo()));
+
+    std::fs::remove_dir_all(&dir).unwrap();
+    act(&mut r, "history-menu:Update from linked file");
+    let said = |cx: &gpui::App| crate::overlay::notice(cx).is_some_and(|n| n.0.contains("lid.funda"));
+    wait("the reason", r.cx, said);
+    r.cx.update(|_, cx| assert!(link(cx, "path").is_some() && !v.read(cx).can_undo()));
+}

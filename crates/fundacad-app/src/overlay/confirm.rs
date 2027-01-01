@@ -177,8 +177,10 @@ impl Overlay {
             .squircle()
             .bg(t.panel)
             .shadow(t.float_shadow.clone())
+            .relative()
             .key_context(CONTEXT)
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| this.answer(None, window, cx)))
+            .children(crate::guide::spots::here(crate::guide::spots::DIALOG, None))
             .child(text(t, FS_TITLE).font_weight(W_MEDIUM).child(c.question.clone()))
             .children(
                 c.field

@@ -182,6 +182,10 @@ impl Blend {
         Some((&self.id, if lines.len() == self.edges.len() { lines.clone() } else { Vec::new() }))
     }
 
+    pub(super) fn typed(&self) -> Option<&str> {
+        self.typing.as_deref().filter(|t| !t.is_empty())
+    }
+
     pub(super) fn before(&self) -> &Doc {
         &self.before
     }

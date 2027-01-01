@@ -30,6 +30,14 @@ pub struct Shared {
     pub request: Mutex<Option<super::Publish>>,
     pub proposals: Mutex<Vec<Map<String, Value>>>,
     pub guests: Mutex<Vec<String>>,
+    pub guide: Mutex<Guide>,
+}
+
+/// The guide an assistant shows, on its way between the engine and the window.
+#[derive(Default)]
+pub struct Guide {
+    pub state: Value,
+    pub commands: Vec<Value>,
 }
 
 pub struct Host {
@@ -164,6 +172,18 @@ fn call(ws: &mut Socket, text: &str) -> Option<Value> {
     }
 }
 
+/// Tells the engine what the guide shows and takes the steps sent since. False once the socket is gone.
+fn guide(sock: &mut Socket, shared: &Shared) -> bool {
+    let state = shared.guide.lock().unwrap_or_else(|p| p.into_inner()).state.clone();
+    let text = json!({"id": HOST_ID, "op": "session_guide", "state": state}).to_string();
+    let Some(mut reply) = call(sock, &text) else { return false };
+    // An engine without the op answers with an error, which leaves the guide out and hosting as it is.
+    if let Some(Value::Array(sent)) = reply.pointer_mut("/result/commands").map(Value::take) {
+        shared.guide.lock().unwrap_or_else(|p| p.into_inner()).commands.extend(sent);
+    }
+    true
+}
+
 fn serve(port: u16, token: &str, shared: &Shared, stop: &AtomicBool) {
     let release = json!({"id": HOST_ID, "op": "session_release"}).to_string();
     let mut ws: Option<Socket> = None;
@@ -199,6 +219,9 @@ fn serve(port: u16, token: &str, shared: &Shared, stop: &AtomicBool) {
                     let taken: Vec<_> = taken.into_iter().flatten().filter_map(Value::as_object).cloned().collect();
                     *shared.guests.lock().unwrap_or_else(|p| p.into_inner()) = guests;
                     shared.proposals.lock().unwrap_or_else(|p| p.into_inner()).extend(taken);
+                    if hosted && !guide(sock, shared) {
+                        ws = None;
+                    }
                 }
             }
         }

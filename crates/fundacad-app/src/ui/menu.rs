@@ -171,7 +171,8 @@ impl RenderOnce for Menu {
             .flex_col()
             .occlude()
             .children(self.children)
-            .child(super::frost(FLOAT_TILE_RADIUS, BORDER));
+            .child(super::frost(FLOAT_TILE_RADIUS, BORDER))
+            .children(crate::guide::spots::here(crate::guide::spots::MENU, None));
         let card = crate::motion::pop_in(self.id, card);
         match self.at {
             Some(p) => {

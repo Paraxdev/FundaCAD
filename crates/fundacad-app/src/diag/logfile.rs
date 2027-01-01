@@ -225,6 +225,11 @@ pub(super) fn guard<T>(m: &Mutex<T>) -> Option<std::sync::MutexGuard<'_, T>> {
 
 static LOGGER: OnceLock<Logger> = OnceLock::new();
 
+/// How long this run is on, as the log counts it.
+pub(super) fn running() -> std::time::Duration {
+    LOGGER.get().map(|l| l.start.elapsed()).unwrap_or_default()
+}
+
 impl log::Log for Logger {
     fn enabled(&self, m: &log::Metadata) -> bool {
         level().file().passes(m.level(), m.target())

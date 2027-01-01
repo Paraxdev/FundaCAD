@@ -13,7 +13,7 @@ mod held_tests;
 #[path = "keys_tests.rs"]
 mod keys_tests;
 mod menu;
-mod menubar;
+pub(crate) mod menubar;
 #[cfg(test)]
 #[path = "modal_layer_tests.rs"]
 mod modal_layer_tests;
@@ -117,6 +117,7 @@ pub fn toast(cx: &mut App, toast: Toast) {
         toast::Kind::Warning => log::Level::Warn,
         toast::Kind::Info => log::Level::Info,
     };
+    crate::diag::trail::told(level, &toast.message);
     let entry = crate::diag::entries::notice(level, &toast.message);
     let Some(overlay) = handle(cx) else { return };
     overlay.update(cx, |o, cx| {

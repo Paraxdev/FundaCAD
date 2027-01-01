@@ -199,6 +199,8 @@ impl Shell {
 
         // `#timeline { background: var(--panel) }` outranks `.float-card` in the Vue cascade, so History is opaque.
         layout::fitted(Part::History, crate::ui::solid_card(t))
+            .relative()
+            .children(crate::guide::spots::here(crate::guide::spots::TIMELINE, None))
             .bg(t.panel)
             .w(px(crate::ui::compact::card_w(layout::width(Part::History))))
             .max_h_full()
@@ -322,6 +324,7 @@ impl Shell {
             .when(nested, |d| d.ml(px(S_4)))
             .debug_selector(|| format!("step-{id}"))
             .relative()
+            .children(crate::guide::spots::here(format!("feature:{id}"), None))
             .h(px(compact::press(ROW)))
             .flex_none()
             .flex()

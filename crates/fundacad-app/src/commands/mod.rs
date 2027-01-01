@@ -171,6 +171,12 @@ pub fn label(cx: &App, id: &str) -> SharedString {
         .map_or_else(|| SharedString::from(id.to_string()), |s| keys::label_text(s.label).into())
 }
 
+/// The English label of a command, for a name an assistant writes whatever the window's language.
+pub fn english(cx: &App, id: &str) -> SharedString {
+    let r = cx.try_global::<Registry>();
+    r.and_then(|r| r.commands.iter().find(|c| c.id == id)).map_or_else(|| label(cx, id), Command::english)
+}
+
 pub fn run(id: &str, window: &mut Window, cx: &mut App) {
     let found = cx.try_global::<Registry>().and_then(|r| r.commands.iter().find(|c| c.id == id).cloned());
     match found {
@@ -178,6 +184,7 @@ pub fn run(id: &str, window: &mut Window, cx: &mut App) {
             if repeated(&c) {
                 registry(cx).last = Some(c.id);
             }
+            crate::diag::trail::command(c.id);
             (c.run)(window, cx)
         }
         Some(_) => {}

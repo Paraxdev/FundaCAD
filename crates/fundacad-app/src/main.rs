@@ -17,6 +17,7 @@ mod edgedrag;
 mod engine;
 mod files;
 mod freeform;
+mod guide;
 mod home;
 mod i18n;
 mod inspect;
@@ -135,6 +136,7 @@ fn app() {
         home::init(cx, home::welcome::shows_at_launch(!paths.is_empty(), home::welcome::on_startup()));
         files::set_startup(cx, paths);
         live::install(cx);
+        guide::install(cx);
         cx.bind_keys([KeyBinding::new(
             crate::primary!("alt-p"),
             shell::OpenParameters,

@@ -85,7 +85,8 @@ impl Shell {
                 _ => None,
             });
             if let Some((key, input)) = text.and_then(|k| self.fields.get(&k).map(|f| (k, f))) {
-                popup = popup.field(Field::new(s.label.text(), "").free_text().input(input.input.clone()));
+                popup =
+                    popup.field(Field::new(s.label.text(), "").named(s.field).free_text().input(input.input.clone()));
                 keys.push(key);
                 continue;
             }
@@ -95,7 +96,7 @@ impl Shell {
             }) else {
                 continue;
             };
-            let mut field = Field::new(s.label.text(), n.kind.unit()).icon(s.icon);
+            let mut field = Field::new(s.label.text(), n.kind.unit()).named(s.field).icon(s.icon);
             let key = n.target.as_ref().filter(|_| n.expr.is_none()).map(|t| t.key());
             match key.and_then(|k| self.fields.get(&k).map(|f| (k, f))) {
                 Some((k, input)) => {
@@ -274,10 +275,12 @@ impl Shell {
         let r = self.viewport.read(cx).edge_readout()?;
         let id: SharedString = format!("edge:{}", r.id).into();
         let unit = crate::inspector::Kind::Length.unit();
-        let mut popup = ValuePopup::new(id.clone())
-            .at(Some(r.at))
-            .beside(Some(r.beside))
-            .field(Field::new(r.name, unit).text(r.value).on_tap(self.value_tap()));
+        let mut popup = ValuePopup::new(id.clone()).at(Some(r.at)).beside(Some(r.beside)).field(
+            Field::new(r.name, unit)
+                .named(if r.fillet { "radius" } else { "distance" })
+                .text(r.value)
+                .on_tap(self.value_tap()),
+        );
         if r.fillet {
             let profile = super::blend::profile(&r.feature);
             let vp = self.viewport.downgrade();
@@ -653,6 +656,9 @@ impl Shell {
     pub(in crate::shell) fn form_entered(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         if key == crate::shell::view_controls::screenshot::NAME {
             return self.add_shot_preset(window, cx);
+        }
+        if key.starts_with("version:") {
+            return self.version_entered(key, window, cx);
         }
         if self.inspector_problem(key).is_some() {
             return;

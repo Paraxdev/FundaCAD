@@ -226,6 +226,60 @@ pub fn face_of<'a>(f: &'a Family, chosen: Option<&str>, runs: impl Fn(&str) -> b
         .or_else(|| tools().next())
 }
 
+/// The tool `name` means, by its action or its label with spaces or dashes, and the families it is folded into, the
+/// outermost first.
+pub fn path_of(sketching: bool, name: &str) -> Option<(SharedString, Vec<(SharedString, SharedString)>)> {
+    fn walk(entries: &[Entry], name: &str, over: &mut Vec<(SharedString, SharedString)>) -> Option<SharedString> {
+        for e in entries {
+            match e {
+                Entry::Tool(t) if [&t.action, &t.label].iter().any(|n| plain(n) == name) => {
+                    return Some(t.action.clone())
+                }
+                Entry::Family(f) => {
+                    over.push((f.id.clone(), f.label.clone()));
+                    if let Some(found) = walk(&f.items, name, over) {
+                        return Some(found);
+                    }
+                    over.pop();
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+    let mut over = Vec::new();
+    let found = walk(&all(sketching), &plain(name), &mut over)?;
+    Some((found, over))
+}
+
+fn plain(name: &str) -> String {
+    crate::guide::wait::match_name(name).replace(' ', "-")
+}
+
+fn all(sketching: bool) -> Vec<Entry> {
+    if sketching {
+        sketch_rail(&|_| None)
+    } else {
+        model_rail(&|_| None)
+    }
+}
+
+/// Every tool of the rail as (action, label).
+pub fn tool_names(sketching: bool) -> Vec<(SharedString, SharedString)> {
+    fn walk(entries: Vec<Entry>, out: &mut Vec<(SharedString, SharedString)>) {
+        for e in entries {
+            match e {
+                Entry::Tool(t) => out.push((t.action, t.label)),
+                Entry::Family(f) => walk(f.items, out),
+                Entry::Gap(_) => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(all(sketching), &mut out);
+    out
+}
+
 /// A family by id, also one kept inside a category.
 pub fn find<'a>(entries: &'a [Entry], id: &str) -> Option<&'a Family> {
     entries.iter().find_map(|e| match e {

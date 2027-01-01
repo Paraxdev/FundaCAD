@@ -421,7 +421,8 @@ impl Shell {
         if self.rail.point_at(at) {
             cx.notify();
         }
-        if self.rail.open.is_some() && !press_inside(&self.rail.rail, &self.rail.shown, at) {
+        let inside = press_inside(&self.rail.rail, &self.rail.shown, at) || crate::guide::holds(at);
+        if self.rail.open.is_some() && !inside {
             self.rail_cancel(cx);
         }
     }

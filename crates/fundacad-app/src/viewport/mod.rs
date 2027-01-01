@@ -158,6 +158,7 @@ pub mod pictures;
 mod pipe_tool_tests;
 pub mod placing;
 pub mod plugin_view;
+pub mod point_at;
 pub mod point_pick;
 mod popup_spot;
 pub mod power;
@@ -941,6 +942,19 @@ impl Viewport {
         }
     }
 
+    /// An edit that no undo takes back, as a saved version. It counts as a change to save.
+    pub fn edit_unstepped(
+        &mut self,
+        f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let session = self.session.as_mut().ok_or_else(|| i18n::t("files.openDocumentFirst"))?;
+        session.edit(f)?;
+        self.win.changes += 1;
+        cx.notify();
+        Ok(())
+    }
+
     /// `edit` as an undo step that folds into the last one of the same `key`, worded `label` when a diff would not.
     pub fn edit_step(
         &mut self,
@@ -1034,7 +1048,7 @@ impl Viewport {
             None => before,
         };
         if let Err(why) = session.edit(move |d| {
-            d.clone_from(&back);
+            crate::home::versions::put_back(d, &back);
             Ok(())
         }) {
             log::info!("the canceled drag did not go back: {why}");

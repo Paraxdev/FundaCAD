@@ -100,3 +100,37 @@ fn an_unchanged_document_beats_without_it_and_a_changed_one_is_sent_whole() {
     s.refused("p1", "busy");
     assert_eq!(s.request().unwrap().revision, first.revision);
 }
+
+#[gpui::test]
+fn an_edit_of_an_assistant_leaves_the_saved_versions(app: &mut gpui::TestAppContext) {
+    use crate::home::versions::{commit, live_summary};
+    let Some((_files, vp, _shell, cx)) = crate::shell::test_app::open_shell(app, None) else { return };
+    let mut mine = doc(1);
+    commit(&mut mine, "Mine", 100).unwrap();
+    let mut other = doc(3);
+    commit(&mut other, "From another file", 200).unwrap();
+    cx.update(|_, cx| {
+        cx.set_global(super::Live {
+            shared: Default::default(),
+            host: None,
+            starting: None,
+            generation: Default::default(),
+            failed: false,
+            state: State::default(),
+            guests: Vec::new(),
+        });
+        vp.update(cx, |v, cx| v.open_doc(mine, cx)).unwrap();
+        for sent in [doc(2), other] {
+            let n = sent["features"][0]["n"].clone();
+            let open = vp.read(cx).doc().unwrap().clone();
+            let state = &mut cx.global_mut::<super::Live>().state;
+            state.show("d", &open, "", true);
+            let edit = json!({"id": "e", "doc": "d", "baseRevision": state.revision, "document": sent});
+            super::take(edit.as_object().unwrap().clone(), Mode::Edit, Some("d"), None, &vp, cx);
+            let now = vp.read(cx).doc().unwrap();
+            assert_eq!(now["features"][0]["n"], n);
+            let kept: Vec<String> = live_summary(now).versions.into_iter().map(|v| v.message).collect();
+            assert_eq!(kept, ["Mine"]);
+        }
+    });
+}

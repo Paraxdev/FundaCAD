@@ -40,9 +40,13 @@ impl Shell {
             .text_size(px(FS_BODY))
             .text_color(t.text)
             .occlude()
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                this.timeline.menu = None;
-                cx.notify();
+            .relative()
+            .children(crate::guide::spots::here(crate::guide::spots::MENU, None))
+            .on_mouse_down_out(cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                if !crate::guide::holds(e.position) {
+                    this.timeline.menu = None;
+                    cx.notify();
+                }
             }));
         for (i, entry) in entries.into_iter().enumerate() {
             list = list.child(match entry {

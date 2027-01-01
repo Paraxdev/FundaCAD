@@ -149,6 +149,8 @@ pub(super) enum Act {
     Repick,
     Edit,
     Rename,
+    UpdateLink,
+    Unlink,
     ResetName,
     Suppress(bool),
     Condition,
@@ -210,6 +212,10 @@ pub(super) fn menu(doc: &Doc, targets: &[String], edits: impl Fn(&str) -> bool, 
                 keys: "F2",
                 danger: false,
             });
+            if super::transfer::logic::link_path(doc, id).is_some() {
+                out.push(item(Act::UpdateLink, t("history.menu.updateLink")));
+                out.push(item(Act::Unlink, t("history.menu.unlink")));
+            }
             if named.is_some() {
                 out.push(item(Act::ResetName, t("history.menu.resetName")));
             }
@@ -771,6 +777,19 @@ impl Shell {
             Act::Rename => self.open_field(first, FieldKind::Rename, window, cx),
             Act::Note => self.open_field(first, FieldKind::Note, window, cx),
             Act::Condition => self.open_field(first, FieldKind::Condition, window, cx),
+            Act::UpdateLink => {
+                if self.end_edit_for(&targets, cx) {
+                    self.refresh_links(targets, window, cx);
+                }
+            }
+            Act::Unlink => {
+                let id = first.clone();
+                let cut = move |d: &mut Doc| {
+                    fundacad_client::transfer::insert::unlink(d, &id);
+                    Ok(())
+                };
+                self.timeline_edit_touching(&targets, None, cut, cx);
+            }
             Act::ResetName => {
                 self.timeline_edit(None, move |d| ops::rename(d, &first, ""), cx);
             }
