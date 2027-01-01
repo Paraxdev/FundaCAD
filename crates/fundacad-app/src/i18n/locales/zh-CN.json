@@ -5432,6 +5432,8 @@
   "viewport.status.rebuild": "重建 {ms, number} ms",
   "viewport.status.rebuildWaiting": "重建 ...",
   "viewport.status.renderIdle": "渲染空闲",
+  "viewport.status.preparingRealtime": "正在准备实时视图",
+  "viewport.status.preparingRealtime.why": "每次更新后，显卡驱动都会生成一次实时视图，可能需要半分钟。在此之前模型以简单外观显示",
   "viewport.status.fps": "{fps, number} fps · {ms} ms",
   "viewport.status.selected": "已选择{what}",
   "viewport.status.triangles": "{n, plural, one {# 个三角形} other {# 个三角形}}",

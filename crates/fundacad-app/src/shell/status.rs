@@ -243,7 +243,8 @@ pub fn watch_render(cx: &mut Context<super::Shell>) {
                     rate = crate::i18n::tr!("viewport.status.fps", fps = fps.round(), ms = format!("{ms:.1}"))
                 }
             }
-            let line: SharedString = crate::viewport::trace::progress::line(&rate, v.trace_progress()).into();
+            let line = crate::viewport::trace::progress::line(&rate, v.realtime_preparing(), v.trace_progress());
+            let line = SharedString::from(line);
             if line != shell.render_readout {
                 shell.render_readout = line;
                 cx.notify();

@@ -24,9 +24,14 @@ pub fn of(
     on.then_some(Progress { samples: samples.min(total), total, denoising, preparing })
 }
 
-/// The frame rate with the progress behind it.
-pub fn line(rate: &str, p: Option<Progress>) -> String {
-    let Some(p) = p else { return rate.to_string() };
+/// The frame rate with the progress behind it, or that Realtime is still `preparing`.
+pub fn line(rate: &str, preparing: bool, p: Option<Progress>) -> String {
+    let Some(p) = p else {
+        return match preparing {
+            true => format!("{rate} · {}", crate::i18n::t("viewport.status.preparingRealtime")),
+            false => rate.to_string(),
+        };
+    };
     let at = if p.preparing {
         crate::i18n::t("render.progress.preparing")
     } else if p.denoising {

@@ -128,6 +128,7 @@ fn the_view_draws_plain_until_the_studio_is_built_aside() {
     r.build_aside(move || hold.load(Ordering::Relaxed));
     let first = shown(&mut r, &real);
     assert!(r.env_pending(), "another frame is asked for");
+    assert!(r.preparing(), "the view says what it waits for");
     assert_eq!(apart(&first, &want_plain), (0.0, 0));
     let card = r.picture(&v.0, &v.1, &plain, px()).read().expect("a picture");
     assert_eq!(apart(&card, &want_plain), (0.0, 0), "a plain picture does not wait");
@@ -145,6 +146,7 @@ fn the_view_draws_plain_until_the_studio_is_built_aside() {
             worst = worst.max(began.elapsed());
         }
     }
+    assert!(!r.preparing());
     println!("{tries} frames while the studio was built, the slowest {worst:?}");
     assert!(apart(&r.shown().read().unwrap(), &want_plain).0 > 1.0, "the studio took over");
     let (mean, most) = apart(&pictured(&mut r, &v, &real), &want);

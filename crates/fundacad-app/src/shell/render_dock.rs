@@ -504,6 +504,16 @@ fn save_picture(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) 
             }
         });
     }
+    let (v, again) = (viewport.clone(), viewport.clone());
+    let ready = move |cx: &mut App| v.update(cx, |v, _| v.realtime_ready());
+    let waits = super::view_controls::capture::wait_for(ready, window, cx, move |window, cx| {
+        dock_state(cx).saving = false;
+        save_picture(&again, window, cx);
+    });
+    if waits {
+        dock_state(cx).saving = true;
+        return cx.refresh_windows();
+    }
     let accent = cx.theme().accent.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
     let picture = viewport.update(cx, |v, _| v.render_still(f32::from(scale), accent, edges, references));
     let Some(picture) = picture else {

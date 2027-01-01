@@ -61,7 +61,7 @@ fn verdict(code: Option<i32>, said: &str) -> Result<(), Fail> {
         Some(c) if c == i32::from(NOT_READY) => Err(Fail::WarmUp(said.into())),
         c => {
             let c = c.map_or_else(|| "a signal".into(), |c| format!("{c:#x}"));
-            Err(Fail::WarmUp(format!("the software adapter crashed while it compiled the kernels ({c})")))
+            Err(Fail::CpuCrashed(format!("the software adapter crashed while it compiled the kernels ({c})")))
         }
     }
 }

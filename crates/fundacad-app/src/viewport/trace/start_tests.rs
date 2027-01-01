@@ -81,6 +81,10 @@ fn slow() -> Fail {
     Fail::WarmUp("too slow".into())
 }
 
+fn crashed() -> Fail {
+    Fail::CpuCrashed("0xc0000005".into())
+}
+
 const PROBING: Step<&str> = Step::Wait(Avail::Probing);
 const LATE: Step<&str> = Step::Wait(Avail::Late);
 const STAND_IN: Step<&str> = Step::Wait(Avail::StandIn);
@@ -229,6 +233,17 @@ fn a_warm_up_that_ran_out_is_told_while_the_card_may_still_come_and_can_be_tried
 }
 
 #[test]
+fn a_crash_is_told_while_the_card_may_still_come_and_can_be_tried_again() {
+    let mut b = Bench::new();
+    b.start.begin(Auto);
+    b.at(0);
+    let (_, _gpu) = b.started();
+    b.at(60);
+    b.started().1.send(Err(crashed())).unwrap();
+    assert_eq!(b.next(1900, STAND_IN), Step::Failed(crashed()));
+}
+
+#[test]
 fn a_card_that_drew_wrong_gives_way_to_the_cpu() {
     let mut b = Bench::new();
     let wrong = Fail::Refused(Refusal::SelfCheck("off".into()));
@@ -255,7 +270,8 @@ fn a_refused_auto_greys_the_mode_for_the_gpu_unless_only_software_was_found() {
     let limits = Fail::Refused(Refusal::Limits { name: "GPU".into(), storage: 8 });
     let cpu = Fail::Refused(Refusal::Cpu { name: "WARP".into() });
     assert_eq!(reason(Some(limits.clone()), Some(no("lost"))), limits);
-    assert_eq!(reason(Some(limits), Some(slow())), slow());
+    assert_eq!(reason(Some(limits.clone()), Some(slow())), slow());
+    assert_eq!(reason(Some(limits), Some(crashed())), crashed());
     assert_eq!(reason(Some(cpu.clone()), Some(no("lost"))), no("lost"));
     assert_eq!(reason(Some(cpu.clone()), None), cpu);
     assert_eq!(reason(None, Some(no("lost"))), no("lost"));

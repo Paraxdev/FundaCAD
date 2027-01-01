@@ -1,6 +1,8 @@
 //! What the self checks found, remembered until the adapter, its driver, the kernels or this build change: the
-//! software tracers that passed, which later starts then skip, and the cards that only pass with the own BVH.
+//! software tracers that passed, which later starts then skip, those that failed, which later starts do not try by
+//! themselves, and the cards that only pass with the own BVH.
 
+use super::start::Fail;
 use fundacad_tracer::Tracer;
 use std::path::Path;
 
@@ -12,11 +14,15 @@ const KEEP: usize = 8;
 #[serde(default)]
 pub(super) struct Stored {
     passed: Vec<String>,
+    crashed: Vec<String>,
+    drew_wrong: Vec<String>,
     own_bvh: Vec<String>,
 }
 
 pub(super) type List = fn(&mut Stored) -> &mut Vec<String>;
 pub(super) const PASSED: List = |s| &mut s.passed;
+pub(super) const CRASHED: List = |s| &mut s.crashed;
+pub(super) const DREW_WRONG: List = |s| &mut s.drew_wrong;
 pub(super) const OWN_BVH: List = |s| &mut s.own_bvh;
 
 pub fn key(t: &Tracer) -> String {
@@ -51,6 +57,39 @@ pub fn remember(key: &str) {
     let Some(dir) = crate::settings::user_dir() else { return };
     if let Err(e) = remember_in(&dir, key, PASSED) {
         log::warn!("tracer: the passed self check was not saved, {e}");
+    }
+}
+
+/// How the software tracer failed on an earlier start, None when it did not.
+pub fn failed(key: &str) -> Option<Fail> {
+    crate::settings::user_dir().and_then(|d| failed_in(&d, key))
+}
+
+pub(super) fn failed_in(dir: &Path, key: &str) -> Option<Fail> {
+    if passed_in(dir, key, PASSED) {
+        return None;
+    }
+    if passed_in(dir, key, DREW_WRONG) {
+        return Some(Fail::CpuDrew("the software adapter drew the self check wrong on an earlier start".into()));
+    }
+    passed_in(dir, key, CRASHED).then(|| {
+        Fail::CpuCrashed("the software adapter crashed on an earlier start while it compiled the kernels".into())
+    })
+}
+
+/// Keeps a crash and a wrong picture. Anything else may be gone on the next start.
+pub(super) fn remember_failed_in(dir: &Path, key: &str, why: &Fail) -> std::io::Result<()> {
+    match why {
+        Fail::CpuCrashed(_) => remember_in(dir, key, CRASHED),
+        Fail::CpuDrew(_) => remember_in(dir, key, DREW_WRONG),
+        _ => Ok(()),
+    }
+}
+
+pub fn remember_failed(key: &str, why: &Fail) {
+    let Some(dir) = crate::settings::user_dir() else { return };
+    if let Err(e) = remember_failed_in(&dir, key, why) {
+        log::warn!("tracer: the failed trial was not saved, {e}");
     }
 }
 

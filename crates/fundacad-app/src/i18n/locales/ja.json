@@ -5432,6 +5432,8 @@
   "viewport.status.rebuild": "再構築 {ms, number} ms",
   "viewport.status.rebuildWaiting": "再構築 ...",
   "viewport.status.renderIdle": "描画待機",
+  "viewport.status.preparingRealtime": "リアルタイムを準備中",
+  "viewport.status.preparingRealtime.why": "グラフィックスドライバーは更新のたびに一度リアルタイム表示を作成します。30 秒ほどかかることがあり、それまでモデルは簡易表示になります",
   "viewport.status.fps": "{fps, number} fps · {ms} ms",
   "viewport.status.selected": "{what} を選択中",
   "viewport.status.triangles": "{n, plural, other {# 個の三角形}}",

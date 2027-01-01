@@ -5432,6 +5432,8 @@
   "viewport.status.rebuild": "reconstruction {ms, number} ms",
   "viewport.status.rebuildWaiting": "reconstruction ...",
   "viewport.status.renderIdle": "rendu inactif",
+  "viewport.status.preparingRealtime": "Préparation du temps réel",
+  "viewport.status.preparingRealtime.why": "Le pilote graphique prépare la vue en temps réel une fois après chaque mise à jour, ce qui peut prendre une demi-minute. En attendant, les modèles s’affichent avec un aspect simple",
   "viewport.status.fps": "{fps, number} fps · {ms} ms",
   "viewport.status.selected": "Sélection : {what}",
   "viewport.status.triangles": "{n, plural, one {# triangle} other {# triangles}}",

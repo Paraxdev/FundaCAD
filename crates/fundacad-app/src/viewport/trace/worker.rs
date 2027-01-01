@@ -22,6 +22,7 @@ use fundacad_tracer::{
 };
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -267,9 +268,15 @@ fn make_ready(cpu: bool) -> Result<Tracer, Fail> {
     let mut t = make(cpu).map_err(Fail::Refused)?;
     if t.on_cpu() {
         // Android starts no second process of the app.
-        if !cfg!(target_os = "android") && !super::checked::passed(&super::checked::key(&t)) {
+        let key = super::checked::key(&t);
+        if !cfg!(target_os = "android") && !super::checked::passed(&key) {
+            // The trial takes minutes of every core, so a start does not repeat a failed one unless asked again.
+            static ASKED: AtomicBool = AtomicBool::new(false);
+            if let Some(f) = super::checked::failed(&key).filter(|_| !ASKED.swap(true, Ordering::Relaxed)) {
+                return Err(f);
+            }
             log::info!("tracer: {} is tried in a process of its own first", t.adapter());
-            super::trial::run()?;
+            super::trial::run().inspect_err(|f| super::checked::remember_failed(&key, f))?;
         }
         ready(&mut t)?;
     }
@@ -885,7 +892,7 @@ impl Loop {
     }
 
     fn cancelled(&self, id: u64) -> bool {
-        self.shared.cancelled.load(std::sync::atomic::Ordering::Relaxed) == id
+        self.shared.cancelled.load(Ordering::Relaxed) == id
     }
 
     fn publish_picture(&self, id: u64, phase: super::picture::Phase) {

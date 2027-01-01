@@ -418,7 +418,8 @@ impl Files {
         if self.unpictured.as_ref().is_some_and(|(p, _)| dirty || self.path.as_ref() != Some(p)) {
             self.unpictured = None;
         }
-        if self.unpictured.is_some() && self.viewport.read(cx).shows_model() {
+        let ready = |v: &Viewport| v.shows_model() && !v.realtime_preparing();
+        if self.unpictured.is_some() && ready(self.viewport.read(cx)) {
             let (path, taken) = self.unpictured.take().expect("checked above");
             if crate::home::thumbs::dir().is_some_and(|d| !crate::home::thumbs::has(&d, &path)) {
                 self.take_picture(path, taken, None, cx);
