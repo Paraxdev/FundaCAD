@@ -392,19 +392,21 @@ impl Shell {
             .gap(px(S_2))
             .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).min_w_0().truncate().child(name))
             .child(
-                div()
-                    .id(SharedString::from(format!("{id}-close")))
-                    .size(px(24.))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(FLOAT_TILE_RADIUS))
-                    .squircle()
-                    .cursor_pointer()
-                    .hover(|d| d.bg(t.hover_wash))
-                    .child(icon("close", 14., t.text_mute))
-                    .on_click(cx.listener(move |this, _, _, cx| this.viewport.update(cx, |v, cx| close(v, cx)))),
+                hover_wash(
+                    SharedString::from(format!("{id}-close-wash")),
+                    div().id(SharedString::from(format!("{id}-close"))),
+                    Wash::bg(t.hover_wash),
+                )
+                .size(px(24.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(FLOAT_TILE_RADIUS))
+                .squircle()
+                .cursor_pointer()
+                .child(icon("close", 14., t.text_mute))
+                .on_click(cx.listener(move |this, _, _, cx| this.viewport.update(cx, |v, cx| close(v, cx)))),
             );
         chip(t)
             .id(id)
