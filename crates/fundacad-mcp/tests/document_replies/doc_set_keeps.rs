@@ -20,6 +20,7 @@ fn project_state() -> Value {
         "elements": [{"id": "e1", "kind": "note", "at": [4.5, -7.25, 13.0]}],
         "referenceImages": [{"id": "r1", "plane": "XZ", "offset": [-6.0, 2.5]}],
         "renderCameras": [{"id": "camera-1", "name": "Hero", "target": [1, 2, 3], "yaw": 0.5, "pitch": 0.25, "distance": 90}],
+        "renderProps": [{"id": "prop-1", "name": "Shelf", "kind": "box", "position": [0, 0, -5], "turn": [0, 0, 0], "size": [90, 60, 10]}],
         "bodyColors": {"body2": "#aa5500"},
         "faceColors": {"body1:face3": "#00aa55"}
     })
@@ -81,7 +82,7 @@ fn expected(incoming: &Value, kept: &[&str], body_ids: &Value) -> Map<String, Va
     want
 }
 
-const ALL_STATE: [&str; 9] = [
+const ALL_STATE: [&str; 10] = [
     "stress",
     "environment",
     "materials",
@@ -89,6 +90,7 @@ const ALL_STATE: [&str; 9] = [
     "elements",
     "referenceImages",
     "renderCameras",
+    "renderProps",
     "bodyColors",
     "faceColors",
 ];
@@ -119,7 +121,7 @@ async fn a_key_the_assistant_sends_replaces_the_open_one_and_null_clears_it() {
     call(srv.t_doc_set(args(json!({"document": incoming}))).await);
 
     let got = saved(&srv, dir.path(), "after.funda").await;
-    let kept = ["palette", "elements", "referenceImages", "renderCameras", "bodyColors", "faceColors"];
+    let kept = ["palette", "elements", "referenceImages", "renderCameras", "renderProps", "bodyColors", "faceColors"];
     let mut want = expected(&incoming, &kept, &got["bodyIds"]);
     want.remove("environment");
     assert_eq!(got, want);

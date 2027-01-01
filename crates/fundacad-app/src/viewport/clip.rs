@@ -40,7 +40,19 @@ type Box3 = (Vec3, Vec3);
 struct Content {
     whole: Option<Box3>,
     parts: Vec<Box3>,
+    /// What only the planes have to hold, a picture's props.
+    props: Vec<Box3>,
     revision: u64,
+}
+
+impl Content {
+    fn drawn(&self) -> Option<Box3> {
+        union(self.whole.iter().chain(&self.props).copied())
+    }
+}
+
+fn union(boxes: impl Iterator<Item = Box3>) -> Option<Box3> {
+    boxes.reduce(|(a, b), (lo, hi)| (a.min(lo), b.max(hi)))
 }
 
 #[derive(Clone, PartialEq)]
@@ -111,8 +123,16 @@ pub fn parts() -> Vec<Box3> {
 
 pub fn set_boxes(parts: Vec<Box3>) {
     CONTENT.with_borrow_mut(|c| {
-        c.whole = parts.iter().copied().reduce(|(a, b), (lo, hi)| (a.min(lo), b.max(hi)));
+        c.whole = union(parts.iter().copied());
         c.parts = parts;
+        c.revision += 1;
+    });
+}
+
+/// The props' boxes, which the planes hold but which do not change how far one can zoom.
+pub fn set_props(props: Vec<Box3>) {
+    CONTENT.with_borrow_mut(|c| {
+        c.props = props;
         c.revision += 1;
     });
 }
@@ -127,11 +147,14 @@ pub fn planes(cam: &Camera, aspect: f32, ortho: bool) -> (f32, f32) {
         return hit;
     }
     let got = CONTENT.with_borrow(|c| {
-        let (zmin, zmax) = depth_range(cam, c.whole);
+        let (zmin, zmax) = depth_range(cam, c.drawn());
         if ortho {
             ortho_clip(cam.distance * (fov * 0.5).tan(), zmin, zmax)
         } else {
-            let seen = if c.parts.is_empty() { f32::NAN } else { seen_near_depth(cam, aspect, fov, &c.parts) };
+            let mut seen = if c.parts.is_empty() { f32::NAN } else { seen_near_depth(cam, aspect, fov, &c.parts) };
+            if !c.props.is_empty() {
+                seen = seen.min(seen_near_depth(cam, aspect, fov, &c.props));
+            }
             persp_clip(cam.distance, if seen.is_finite() { seen } else { zmin }, zmax)
         }
     });
@@ -142,7 +165,7 @@ pub fn planes(cam: &Camera, aspect: f32, ortho: bool) -> (f32, f32) {
 /// anchor.ts orthoBack: how far behind the eye an orthographic ray starts to see all the content. Nearer than the
 /// near plane, whose depth would cost a tiny view its f32 precision.
 pub fn ortho_back(cam: &Camera) -> f32 {
-    let (lo, _) = CONTENT.with_borrow(|c| depth_range(cam, c.whole));
+    let (lo, _) = CONTENT.with_borrow(|c| depth_range(cam, c.drawn()));
     let d = cam.distance;
     d.max(if lo.is_finite() { -lo + d * 0.01 } else { 0.0 })
 }

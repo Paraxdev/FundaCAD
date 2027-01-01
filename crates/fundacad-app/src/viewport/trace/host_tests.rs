@@ -26,6 +26,7 @@ fn update(host: &mut Host, worn: &str) {
     let view = View {
         pathtraced: true,
         scene: &scene,
+        props: &Default::default(),
         camera: &camera,
         prefs: TracePrefs { realtime_while_moving: true, ..TracePrefs::default() },
         brightness: 1.0,

@@ -117,7 +117,7 @@ pub fn reading(h: Handle, s: &Similarity, unit: Unit) -> String {
     }
 }
 
-pub(super) fn flat(p: Point<Pixels>) -> Vec2 {
+pub(in crate::viewport) fn flat(p: Point<Pixels>) -> Vec2 {
     Vec2::new(p.x.as_f32(), p.y.as_f32())
 }
 
@@ -234,7 +234,7 @@ impl Viewport {
 }
 
 /// Draws a gizmo from its handles on screen, the held or hovered one lit.
-pub(super) fn paint_handles(
+pub(in crate::viewport) fn paint_handles(
     shapes: &[(Handle, Vec<Vec2>)],
     hover: Option<Handle>,
     grabbed: Option<Handle>,

@@ -55,6 +55,9 @@ fn faces_words(n: usize) -> String {
 
 pub(super) fn body_words(v: &Viewport, bodies: &[String]) -> String {
     let [one] = bodies else { return t_with("rail.count.body", &[("n", bodies.len().into())]) };
+    if let Some(prop) = crate::viewport::props::find(v.doc(), one) {
+        return prop.label();
+    }
     let refs: Vec<items::BodyRef> = v.bodies().iter().map(|b| items::BodyRef::of(b)).collect();
     let names = items::body_labels(&refs, |id| v.doc().and_then(|d| items::user_body_name(d, id)));
     names.get(one).cloned().unwrap_or_else(|| one.clone())
@@ -65,7 +68,8 @@ pub(super) fn reach(v: &Viewport, target: &Targets, id: &str) -> Option<(usize, 
     let doc = v.doc().filter(|_| target.n > 0)?;
     let on: HashSet<&str> = target.bodies.iter().map(String::as_str).collect();
     let picked: HashSet<(&str, u32)> = target.faces.iter().map(|(b, f)| (b.as_str(), *f)).collect();
-    let ids = v.bodies().iter().map(|b| b.id.as_str());
+    let wearers = super::wearers(v);
+    let ids = wearers.iter().map(String::as_str);
     let worn = material::Worn::new(doc);
     let bodies: Vec<&str> = ids.filter(|b| worn.body(b) == Some(id)).collect();
     let own = doc.get(material::FACE_KEY).and_then(Value::as_object).into_iter().flatten();

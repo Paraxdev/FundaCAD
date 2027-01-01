@@ -261,6 +261,18 @@ pub const MODEL: &[Group] = &[
                     tool("insert-light-sun", "light.sun", "lightSun"),
                 ],
             },
+            Item::Family {
+                id: "prop",
+                label: "tool.family.prop",
+                glyph: "propShelf",
+                children: &[
+                    tool("insert-prop-shelf", "prop.shelf", "propShelf"),
+                    tool("insert-prop-backdrop", "prop.backdrop", "propBackdrop"),
+                    tool("insert-prop-box", "prop.box", "box"),
+                    tool("insert-prop-cylinder", "prop.cylinder", "cylinder"),
+                    tool("insert-prop-sphere", "prop.sphere", "sphere"),
+                ],
+            },
             Item::Gap,
             one("simplify-mesh", "tool.simplifyMesh", "simplifyMesh"),
             one("clean-up", "tool.cleanUp", "cleanUp"),

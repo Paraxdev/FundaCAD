@@ -764,6 +764,7 @@ impl Shell {
         }
         match self.view_ctl.sheets.came.first() {
             Some(Panel::Light) => t_("tool.family.light"),
+            Some(Panel::Prop) => t_("tool.family.prop"),
             Some(Panel::Reference) => t_("sheets.image"),
             _ => t_("tool.group.inspect"),
         }

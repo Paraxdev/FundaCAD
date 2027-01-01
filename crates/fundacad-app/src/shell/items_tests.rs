@@ -41,6 +41,7 @@ impl Base {
             collapse,
             filter: Filter::All,
             errors: HashSet::from(["f3".to_string()]),
+            props: false,
             language: Same(vec![self.language.clone()]),
         }
     }
@@ -74,6 +75,7 @@ fn each_key_field_changed_alone_makes_a_different_key() {
         ("filter", NodesKey { filter: Filter::Bodies, ..base.key() }),
         ("no errors", NodesKey { errors: HashSet::new(), ..base.key() }),
         ("two errors", NodesKey { errors: HashSet::from(["f3".to_string(), "f9".to_string()]), ..base.key() }),
+        ("Render", NodesKey { props: true, ..base.key() }),
         ("language", NodesKey { language: Same(vec![Arc::new(Catalog::english())]), ..base.key() }),
     ];
     for (what, key) in changed {
@@ -88,6 +90,7 @@ fn plain_key(doc: u64, bodies: Vec<Arc<Body>>) -> NodesKey {
         collapse: Collapse::default(),
         filter: Filter::All,
         errors: HashSet::new(),
+        props: false,
         language: Same(vec![i18n::current()]),
     }
 }

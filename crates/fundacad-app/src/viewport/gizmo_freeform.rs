@@ -74,7 +74,17 @@ impl Viewport {
         position: Point<Pixels>,
         on: Option<Vec3>,
     ) -> Option<Drag> {
-        let (at, about, extent) = self.freeform_middle()?;
+        self.grab_about(handle, position, on, self.freeform_middle()?)
+    }
+
+    /// `freeform_grab` with the handles standing `at` a place for what turns `about` one and is `extent` long.
+    pub(in crate::viewport) fn grab_about(
+        &self,
+        handle: Handle,
+        position: Point<Pixels>,
+        on: Option<Vec3>,
+        (at, about, extent): (DVec3, DVec3, DVec3),
+    ) -> Option<Drag> {
         let handle = if handle == Handle::Origin { Handle::Free } else { handle };
         let middle = at.as_vec3();
         Some(Drag {
@@ -140,11 +150,21 @@ impl Viewport {
         let (at, _, extent) = self.freeform_middle()?;
         let at = e.drag().map_or(at, |d| d.at + d.pose.shift).as_vec3();
         let extent = e.drag().map_or(extent, |d| d.extent);
+        self.handle_shapes(at, extent, e.lone())
+    }
+
+    /// The handles of `shown` on screen.
+    pub(in crate::viewport) fn handle_shapes(
+        &self,
+        at: Vec3,
+        extent: DVec3,
+        lone: bool,
+    ) -> Option<Vec<(Handle, Vec<Vec2>)>> {
         let line = |(h, l): (Handle, Vec<Vec3>)| {
             let l = l.into_iter().map(|p| self.to_screen(p).map(flat)).collect::<Option<Vec<_>>>()?;
             Some((h, if matches!(h, Handle::Cube(_)) { parts::hull(&l) } else { l }))
         };
-        shown(at, self.world_per_px(at)?, extent, e.lone()).into_iter().map(line).collect()
+        shown(at, self.world_per_px(at)?, extent, lone).into_iter().map(line).collect()
     }
 
     pub(in crate::viewport) fn freeform_handle_at(&self, position: Point<Pixels>) -> Option<Handle> {
@@ -161,7 +181,10 @@ impl Viewport {
     }
 
     pub(in crate::viewport) fn freeform_gizmo_layer(&self, cx: &App) -> Option<AnyElement> {
-        let d = self.freeform_edit()?.drag()?;
+        self.readout_of(self.freeform_edit()?.drag()?, cx)
+    }
+
+    pub(in crate::viewport) fn readout_of(&self, d: &Drag, cx: &App) -> Option<AnyElement> {
         let at = (d.at + d.pose.shift).as_vec3();
         let out = (feel::RING + feel::DIAL_LABEL_OUT) * self.world_per_px(at)?;
         let view = self.win.camera.view();

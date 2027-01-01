@@ -26,12 +26,12 @@ fn a_saved_view_reads_back_and_keeps_what_a_newer_version_wrote() {
     put(&mut d, &v);
     assert_eq!(saved(Some(&d)), [v.clone()]);
     assert_eq!((&d[KEY][0], &d[KEY][1]["future"]), (&odd, &json!(7)));
-    rename(&mut d, "camera-1", "Back");
+    doc_list::rename(&mut d, KEY, "camera-1", "Back");
     assert_eq!(saved(Some(&d))[0].name, "Back");
-    assert_eq!(fresh_number(Some(&d)), 2);
-    remove(&mut d, "camera-1");
+    assert_eq!(doc_list::fresh_number(Some(&d), KEY, ID), 2);
+    doc_list::remove(&mut d, KEY, "camera-1");
     assert_eq!(d[KEY], json!([odd]));
-    remove(&mut d, "path-1");
+    doc_list::remove(&mut d, KEY, "path-1");
     assert!(d.is_empty());
 }
 

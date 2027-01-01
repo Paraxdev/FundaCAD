@@ -73,7 +73,8 @@ pub(super) enum Act {
     Edit(String),
     Filter(Filter),
     Plugin(Rc<dyn Fn(&mut Window, &mut App)>),
-    DeleteLights(Option<String>),
+    /// The lights and props picked, or with an anchor row what a delete on it takes.
+    DeleteStaged(Option<String>),
     /// A new element under `parent` holding `bodies`, its name box opened at once.
     NewElement {
         parent: Option<String>,
@@ -202,13 +203,20 @@ pub(super) struct NodesKey {
     pub(super) collapse: items::Collapse,
     pub(super) filter: Filter,
     pub(super) errors: HashSet<String>,
+    /// Whether the rows of a picture's props belong to them.
+    pub(super) props: bool,
     pub(super) language: Same<i18n::Catalog>,
 }
 
 /// Reads everything but the document from `key`, so an input left out of the key cannot slip in unseen.
 fn build_nodes(doc: &Doc, key: &NodesKey) -> Vec<Node> {
     let built: Vec<BodyRef> = key.bodies.0.iter().map(|b| BodyRef::of(b)).collect();
-    items::nodes(&Inputs { doc, bodies: &built, collapse: &key.collapse, filter: key.filter, errors: &key.errors })
+    let inputs = Inputs { doc, bodies: &built, collapse: &key.collapse, filter: key.filter, errors: &key.errors };
+    let mut nodes = items::nodes(&inputs);
+    if key.props {
+        nodes.extend(items::prop_nodes(&inputs));
+    }
+    nodes
 }
 
 const FILTER_KEY: &str = "items.filter";
@@ -232,7 +240,7 @@ pub(super) struct ItemsState {
     reveal: Cell<Option<String>>,
     pub(super) focus: FocusHandle,
     pub(super) geo: GeoState,
-    /// The view's picks the rows last followed, its selection's revision and its light.
+    /// The view's picks the rows last followed, its selection's revision and the row of its light or prop.
     followed: (u64, Option<String>),
     /// The view's `dropped_revision` the rows last answered.
     dropped: u64,
@@ -286,7 +294,8 @@ impl ItemsState {
 }
 
 fn view_picks(v: &Viewport) -> (u64, Option<String>) {
-    (v.selection_revision(), v.selected_light().map(str::to_owned))
+    let light = v.selected_light().map(|id| format!("l:{id}"));
+    (v.selection_revision(), light.or_else(|| v.selected_prop().map(|id| format!("pr:{id}"))))
 }
 
 /// The row of each pick that has one. A face, an edge or a sketch's area has none.
@@ -314,6 +323,7 @@ fn folder_category(key: &str) -> Option<Category> {
         "f:Planes" => Some(Category::Planes),
         "f:Datums" => Some(Category::Datums),
         "f:Lights" => Some(Category::Lights),
+        "f:Props" => Some(Category::Props),
         _ => None,
     }
 }
@@ -415,8 +425,7 @@ impl Shell {
         }
         let picks = &v.selection().picks;
         let sel = &self.items.selection;
-        let light = now.1.as_ref().map(|id| format!("l:{id}"));
-        let stands = match &light {
+        let stands = match &now.1 {
             Some(key) => sel.has(key),
             None => {
                 let doc = self.source.as_ref();
@@ -424,7 +433,7 @@ impl Shell {
             }
         };
         if !stands {
-            let keys = light.map_or_else(|| pick_keys(picks), |key| vec![key]);
+            let keys = now.1.clone().map_or_else(|| pick_keys(picks), |key| vec![key]);
             let anchor = keys.last().cloned();
             self.items.selection = Selection { keys, anchor };
         }
@@ -443,6 +452,7 @@ impl Shell {
             collapse: self.items.collapse.clone(),
             filter: self.items.filter,
             errors: viewport.feature_issues().iter().filter(|i| !i.warning).map(|i| i.feature_id.clone()).collect(),
+            props: viewport.props_on(),
             language: Same(vec![i18n::current()]),
         }
     }
@@ -535,9 +545,11 @@ impl Shell {
                 settings::write(FILTER_KEY, &f.key());
             }
             Act::Plugin(run) => run(window, cx),
-            Act::DeleteLights(anchor) => {
-                let ids = items::light_targets(&self.items.selection.keys, anchor.as_deref());
-                self.viewport.update(cx, |v, cx| v.delete_lights(&ids, cx));
+            Act::DeleteStaged(anchor) => {
+                let keys = &self.items.selection.keys;
+                let lights = items::light_targets(keys, anchor.as_deref());
+                let props = items::prop_targets(keys, anchor.as_deref());
+                self.viewport.update(cx, |v, cx| v.delete_staged(&lights, &props, cx));
                 self.items.selection = Selection::default();
             }
             Act::NewElement { parent, bodies } => self.new_element(parent, bodies, window, cx),
@@ -621,6 +633,7 @@ impl Shell {
     /// edited ended first.
     pub(super) fn delete_rows_of_items(&mut self, keys: Vec<String>, lights: Vec<String>, cx: &mut Context<Self>) {
         let (steps, bodies, elements) = items::delete_targets(&keys);
+        let props = items::prop_targets(&keys, None);
         let n = steps.len() + bodies.len() + elements.len();
         // Remove Body goes in at the marker, which an open edit holds rolled back, so that edit ends first.
         let mut touched = steps.clone();
@@ -632,10 +645,10 @@ impl Shell {
         }
         let doc = self.viewport.read(cx).doc().cloned().unwrap_or_default();
         let gone = crate::timeline::in_order(&doc, &steps);
-        let label = tr!("items.undo.delete", n = n + lights.len());
+        let label = tr!("items.undo.delete", n = n + lights.len() + props.len());
         let edit = move |d: &mut Doc| {
             items::delete_rows(d, &keys)?;
-            lights.iter().for_each(|id| crate::viewport::lights::remove(d, id));
+            crate::viewport::props::remove_staged(d, &lights, &props);
             Ok(())
         };
         if !self.element_edit(label, edit, cx) {
@@ -745,16 +758,20 @@ impl Shell {
             return;
         }
         self.picks_from_items(cx);
-        // The view shows one light, so a light clicked out of several hands over to the last one still picked.
-        let mut lights = items::light_targets(&self.items.selection.keys, None);
-        let light = node.k.strip_prefix("l:").and_then(|id| match lights.iter().position(|l| l == id) {
-            Some(at) => Some(lights.swap_remove(at)),
-            None => lights.pop(),
-        });
+        // The view shows one light or prop, so one clicked out of several hands over to the last one still picked.
+        let one = |prefix, mut picked: Vec<String>| {
+            node.k.strip_prefix(prefix).and_then(|id| match picked.iter().position(|l| l == id) {
+                Some(at) => Some(picked.swap_remove(at)),
+                None => picked.pop(),
+            })
+        };
+        let light = one("l:", items::light_targets(&self.items.selection.keys, None));
+        let prop = one("pr:", items::prop_targets(&self.items.selection.keys, None));
         self.viewport.update(cx, |v, cx| {
             if v.selected_light() != light.as_deref() {
                 v.select_light(light, cx);
             }
+            v.select_prop(prop, cx);
         });
         if self.viewport.read(cx).running().is_none() {
             self.items.followed = view_picks(self.viewport.read(cx));
@@ -889,8 +906,8 @@ impl Shell {
         if node.rename.is_some() {
             rows.push(row(i18n::t("items.row.rename"), Act::Rename(node.k.clone())));
         }
-        if node.k.starts_with("l:") {
-            rows.push(row(i18n::t("items.row.delete"), Act::DeleteLights(Some(node.k.clone()))));
+        if node.k.starts_with("l:") || node.k.starts_with("pr:") {
+            rows.push(row(i18n::t("items.row.delete"), Act::DeleteStaged(Some(node.k.clone()))));
         } else {
             let keys = if node.kind == Kind::Row { picked } else { vec![node.k.clone()] };
             let (steps, bodies, elements) = items::delete_targets(&keys);
@@ -1057,7 +1074,8 @@ impl Shell {
         }
         let folder = node.is_folder();
         let selected = picked.row(node)
-            || node.k.strip_prefix("l:").is_some_and(|id| self.viewport.read(cx).selected_light() == Some(id));
+            || node.k.strip_prefix("l:").is_some_and(|id| self.viewport.read(cx).selected_light() == Some(id))
+            || node.k.strip_prefix("pr:").is_some_and(|id| self.viewport.read(cx).selected_prop() == Some(id));
         let hidden = node.eye.as_ref().is_some_and(|e| !e.visible);
         let indent = if folder { items::folder_indent(node.depth) } else { items::row_indent(node.depth) };
         let color: Hsla = if node.error {

@@ -146,7 +146,7 @@ pub(super) fn retype(l: &Light, kind: Kind, centre: [f64; 3]) -> Light {
     n
 }
 
-fn card_row(t: &Theme, label: String) -> Div {
+pub(super) fn card_row(t: &Theme, label: String) -> Div {
     div()
         .flex()
         .items_center()
@@ -204,8 +204,13 @@ impl Shell {
     }
 
     fn light_field(&self, t: &Theme, label: String, key: &str, unit: &str) -> Div {
+        card_row(t, label).child(self.card_box(t, key, unit, unit))
+    }
+
+    /// A value box of the light's or the prop's card, with `mark` at its end.
+    pub(super) fn card_box(&self, t: &Theme, key: &str, unit: &str, mark: &str) -> Div {
         let input = self.fields.get(key).map(|f| f.input.clone());
-        let boxed = div()
+        div()
             .flex_1()
             .min_w_0()
             .h(px(compact::press(26.)))
@@ -228,8 +233,7 @@ impl Shell {
                         .p_0(),
                 )
             }))
-            .child(text(t, FS_MICRO).flex_none().text_color(t.text_mute).child(unit.to_string()));
-        card_row(t, label).child(boxed)
+            .child(text(t, FS_MICRO).flex_none().text_color(t.text_mute).child(mark.to_string()))
     }
 
     /// The light's colour as the kit's swatch and picker, its hex beside it.
@@ -299,21 +303,24 @@ impl Shell {
         card_row(t, t_kind()).child(div().flex().gap(px(S_1)).children(chips))
     }
 
-    pub(super) fn light_card(&mut self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let l = self.selected_light(cx)?;
+    /// The card of what is selected beside the model, its name and the button that closes it.
+    pub(super) fn stage_card(
+        &self,
+        t: &Theme,
+        id: &'static str,
+        name: String,
+        close: fn(&mut Viewport, &mut Context<Viewport>),
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let title = div()
             .flex()
             .items_center()
             .justify_between()
             .gap(px(S_2))
-            .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).min_w_0().truncate().child(if l.name.is_empty() {
-                t_name(l.kind)
-            } else {
-                l.name.clone()
-            }))
+            .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).min_w_0().truncate().child(name))
             .child(
                 div()
-                    .id("light-card-close")
+                    .id(SharedString::from(format!("{id}-close")))
                     .size(px(24.))
                     .flex_none()
                     .flex()
@@ -322,14 +329,13 @@ impl Shell {
                     .rounded(px(FLOAT_TILE_RADIUS))
                     .squircle()
                     .cursor_pointer()
+                    .hover(|d| d.bg(t.hover_wash))
                     .child(icon("close", 14., t.text_mute))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.viewport.update(cx, |v, cx| v.select_light(None, cx));
-                    })),
+                    .on_click(cx.listener(move |this, _, _, cx| this.viewport.update(cx, |v, cx| close(v, cx)))),
             );
-        let mut card = chip(t)
-            .id("light-card")
-            .w(px(crate::ui::compact::card_w(super::layout::width(super::layout::Part::Items))))
+        chip(t)
+            .id(id)
+            .w(px(compact::card_w(super::layout::width(super::layout::Part::Items))))
             .flex_none()
             .p(px(S_3))
             .flex()
@@ -338,7 +344,13 @@ impl Shell {
             .squircle()
             .occlude()
             .child(title)
-            .child(self.kind_chips(t, &l, cx));
+    }
+
+    pub(super) fn light_card(&mut self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let l = self.selected_light(cx)?;
+        let name = if l.name.is_empty() { t_name(l.kind) } else { l.name.clone() };
+        let close = |v: &mut Viewport, cx: &mut Context<Viewport>| v.select_light(None, cx);
+        let mut card = self.stage_card(t, "light-card", name, close, cx).child(self.kind_chips(t, &l, cx));
         for what in fields_of(l.kind) {
             if *what == "color" {
                 card = card.child(self.light_colour(t, &l));

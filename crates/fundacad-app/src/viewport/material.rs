@@ -1427,8 +1427,8 @@ impl super::Viewport {
         self.scene.bodies.iter().map(finishes).collect()
     }
 
-    /// Each scene body's finish, in scene order.
+    /// The finish of each scene body, in scene order, then of each prop shown.
     pub(super) fn body_finishes(&self) -> Vec<Option<Finish>> {
-        per_body(self.doc(), self.scene.bodies.iter().map(|b| b.source.id.as_str()))
+        per_body(self.doc(), self.drawn_ids())
     }
 }

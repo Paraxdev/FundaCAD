@@ -195,7 +195,10 @@ impl Viewport {
             return None;
         }
         let (origin, dir) = self.ray_at(position);
-        drop_target(self.pick_ray(origin, dir).as_ref(), scope_for(m))
+        match self.prop_on_ray(origin, dir) {
+            Some(prop) => Some((self.scene.bodies.len() + prop, WHOLE)),
+            None => drop_target(self.pick_ray(origin, dir).as_ref(), scope_for(m)),
+        }
     }
 
     pub(super) fn material_over(&mut self, position: Point<Pixels>, m: &Modifiers, cx: &mut Context<Self>) {
@@ -225,7 +228,7 @@ impl Viewport {
         let aim = self.material_aim;
         self.material_aim_clear(cx);
         let Some((body, face)) = aim else { return };
-        let Some(b) = self.scene.bodies.get(body) else { return };
+        let Some(b) = super::props::body_at(&self.scene, &self.win.props, body) else { return };
         let faces = (face != WHOLE).then(|| face_band(&b.source.fields, face));
         let written = faces.clone();
         let (body, id) = (b.source.id.clone(), c.id.clone());
@@ -316,7 +319,8 @@ impl Viewport {
         f: impl Fn(&mut Doc, &[String]) + Send + Sync + 'static,
         cx: &mut Context<Self>,
     ) {
-        bodies.retain(|id| self.bodies().iter().any(|b| &b.id == id));
+        let props = self.prop_ids();
+        bodies.retain(|id| props.contains(id) || self.bodies().iter().any(|b| &b.id == id));
         if bodies.is_empty() {
             return;
         }

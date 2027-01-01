@@ -22,6 +22,7 @@ pub enum Panel {
     SketchMirror,
     Reference,
     Light,
+    Prop,
     Inspect,
     Parameters,
     Stress,
@@ -43,11 +44,11 @@ pub enum Region {
 
 impl Region {
     #[rustfmt::skip]
-    const ALL: [Region; 15] = [
+    const ALL: [Region; 16] = [
         Region::Menubar, Region::Home, Region::Tools, Region::Items, Region::Model,
         Region::Panel(Panel::Tool), Region::Panel(Panel::SketchMirror), Region::Panel(Panel::Reference),
-        Region::Panel(Panel::Light), Region::Panel(Panel::Inspect), Region::Panel(Panel::Parameters),
-        Region::Panel(Panel::Stress), Region::Palette, Region::Render, Region::History,
+        Region::Panel(Panel::Light), Region::Panel(Panel::Prop), Region::Panel(Panel::Inspect),
+        Region::Panel(Panel::Parameters), Region::Panel(Panel::Stress), Region::Palette, Region::Render, Region::History,
     ];
 
     /// The key context of the part, which tells where the focus is.
@@ -62,6 +63,7 @@ impl Region {
             Region::Panel(Panel::SketchMirror) => "RegionSketchMirror",
             Region::Panel(Panel::Reference) => "RegionReference",
             Region::Panel(Panel::Light) => "RegionLight",
+            Region::Panel(Panel::Prop) => "RegionProp",
             Region::Panel(Panel::Inspect) => "RegionInspect",
             Region::Panel(Panel::Parameters) => "RegionParameters",
             Region::Panel(Panel::Stress) => "RegionStress",

@@ -120,6 +120,9 @@ impl Viewport {
             self.picking.selection.picks.clear();
             self.picking.revision += 1;
         }
+        if id.is_some() {
+            self.select_prop(None, cx);
+        }
         self.light = id;
         cx.notify();
     }

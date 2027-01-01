@@ -9,13 +9,15 @@ use super::{
     body_list, body_visible, features, plane_visible, sketch_visible, str_of, BodyRef, Category, Eye, Kind, Node,
     Rename, POINTS_AND_LINES,
 };
+use crate::viewport::{lights, props};
 
 fn side(category: Category) -> &'static str {
     match category {
         Category::Bodies => "bodyVisibility",
         Category::Sketches => "sketchVisibility",
         Category::Planes | Category::Datums => "planeVisibility",
-        Category::Lights => crate::viewport::lights::LIGHTS_KEY,
+        Category::Lights => lights::LIGHTS_KEY,
+        Category::Props => props::KEY,
     }
 }
 
@@ -60,11 +62,19 @@ pub fn eyes_edit(category: Category, eyes: &[Eye], visible: bool) -> VisEdit {
 
 /// Light ids a delete removes: the selection's lights, or with an anchor the rows `act_on` gives for it.
 pub fn light_targets(selected: &[String], anchor: Option<&str>) -> Vec<String> {
+    ids_of("l:", selected, anchor)
+}
+
+pub fn prop_targets(selected: &[String], anchor: Option<&str>) -> Vec<String> {
+    ids_of("pr:", selected, anchor)
+}
+
+fn ids_of(prefix: &str, selected: &[String], anchor: Option<&str>) -> Vec<String> {
     let keys = match anchor {
         Some(a) => act_on(selected, a),
         None => selected.to_vec(),
     };
-    keys.iter().filter_map(|k| k.strip_prefix("l:").map(str::to_string)).collect()
+    keys.iter().filter_map(|k| k.strip_prefix(prefix).map(str::to_string)).collect()
 }
 
 /// One edit per category, in the order the categories are drawn.
@@ -102,17 +112,21 @@ pub fn set_visibility(
         Category::Bodies => body_visible(doc, id),
         Category::Sketches => sketch_visible(doc, id),
         Category::Planes | Category::Datums => plane_visible(doc, id),
-        Category::Lights => crate::viewport::lights::lights(Some(&*doc)).iter().all(|l| l.id != id || l.visible),
+        Category::Lights => lights::lights(Some(&*doc)).iter().all(|l| l.id != id || l.visible),
+        Category::Props => props::find(Some(&*doc), id).is_none_or(|p| p.visible),
     };
     // As FC1, a row already in the asked state is left alone, so a no-op is no undo step.
     flat.retain(|&(id, visible)| now(id) != visible);
     if flat.is_empty() {
         return Ok(());
     }
-    if category == Category::Lights {
-        for (id, visible) in flat {
-            crate::viewport::lights::set_visible(doc, id, visible);
-        }
+    let set = match category {
+        Category::Lights => Some(lights::set_visible as fn(&mut _, &str, bool)),
+        Category::Props => Some(props::set_visible as _),
+        _ => None,
+    };
+    if let Some(set) = set {
+        flat.into_iter().for_each(|(id, visible)| set(doc, id, visible));
         return Ok(());
     }
     let map = doc.entry(side(category)).or_insert_with(|| Value::Object(Map::new()));
@@ -138,7 +152,8 @@ pub fn vis_rows(doc: &Map<String, Value>, built: &[BodyRef], category: Category)
         }
         Category::Sketches => ids(&["sketch"]).into_iter().map(|id| (id.clone(), sketch_visible(doc, &id))).collect(),
         Category::Planes => ids(&["datumPlane"]).into_iter().map(|id| (id.clone(), plane_visible(doc, &id))).collect(),
-        Category::Lights => crate::viewport::lights::lights(Some(doc)).into_iter().map(|l| (l.id, l.visible)).collect(),
+        Category::Lights => lights::lights(Some(doc)).into_iter().map(|l| (l.id, l.visible)).collect(),
+        Category::Props => props::props(Some(doc)).into_iter().map(|p| (p.id, p.visible)).collect(),
         Category::Datums => {
             ids(&POINTS_AND_LINES).into_iter().map(|id| (id.clone(), plane_visible(doc, &id))).collect()
         }
@@ -227,6 +242,7 @@ pub fn rename(doc: &mut Map<String, Value>, target: &Rename, name: &str) -> Resu
             change.insert("name".into(), Value::String(name.into()));
             crate::refimage::patch(doc, id, &change)?;
         }
+        Rename::Prop(id) => props::rename(doc, id, name),
     }
     Ok(())
 }

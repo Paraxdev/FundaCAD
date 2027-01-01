@@ -417,6 +417,8 @@ fn pack_body_uniform(bytes: &mut [u8], stride: usize, index: usize, uniform: &Bo
 /// What one frame shows beyond the scene.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Overlay {
+    /// What stands beside the scene in a picture. The lists by scene index below go on with them after its bodies.
+    pub props: super::props::Shown,
     /// What is drawn in place of the scene's bodies.
     pub reliefs: super::relief::Shown,
     /// How far the scene's bodies are from each other, for the graphs that ask.
@@ -1088,6 +1090,8 @@ pub struct Renderer {
     batches: Batches,
     rooms: Rooms,
     scene_revision: u64,
+    /// How many of `bodies` at most are the model's, the props come after them.
+    model_bodies: usize,
     reliefs: super::relief::Shown,
     relief_revision: u64,
     /// Uploaded bodies the scene no longer leads with while a budgeted upload is part way.
@@ -1240,6 +1244,7 @@ impl Renderer {
             batches: Default::default(),
             rooms: Default::default(),
             scene_revision: u64::MAX,
+            model_bodies: 0,
             reliefs: Default::default(),
             relief_revision: 0,
             spare: Vec::new(),
@@ -1354,9 +1359,11 @@ impl Renderer {
 
     /// Uploads new bodies in scene order until `UPLOAD_BUDGET` is spent, the rest on later frames, so a large import
     /// never stalls one frame (a 7.1M triangle upload took 2.7 s in one frame).
-    fn sync(&mut self, scene: &Scene, reliefs: &super::relief::Shown) {
+    fn sync(&mut self, scene: &Scene, props: &super::props::Shown, reliefs: &super::relief::Shown) {
         let raised = self.reliefs != *reliefs;
-        if self.scene_revision == scene.revision && !raised && !self.behind {
+        let revision = props.with(scene.revision);
+        self.model_bodies = scene.bodies.len();
+        if self.scene_revision == revision && !raised && !self.behind {
             return;
         }
         if raised {
@@ -1365,7 +1372,7 @@ impl Renderer {
         }
         let began = std::time::Instant::now();
         self.batches.renew();
-        if self.scene_revision != scene.revision {
+        if self.scene_revision != revision {
             self.upload_tally = Default::default();
         }
         if let Some(gpu) = self.masked.take().and_then(|(b, _)| self.bodies.get(b)) {
@@ -1376,7 +1383,7 @@ impl Renderer {
         let before: Vec<*const Body> = old.iter().flatten().map(|g| Arc::as_ptr(&g.source)).collect();
         let mut uploaded = 0;
         let mut whole = true;
-        for (i, own) in scene.bodies.iter().enumerate() {
+        for (i, own) in scene.bodies.iter().chain(props.bodies()).enumerate() {
             let body = reliefs.drawn(i, own);
             let kept = old.iter_mut().find(|o| o.as_ref().is_some_and(|o| Arc::ptr_eq(&o.source, &body.source)));
             let gpu = match kept.and_then(Option::take) {
@@ -1384,7 +1391,7 @@ impl Renderer {
                 None if upload_more(uploaded, began.elapsed(), UPLOAD_BUDGET) => {
                     uploaded += 1;
                     let one = std::time::Instant::now();
-                    let mut gpu = self.upload(body, &scene.led(i, body), scene.bodies.len());
+                    let mut gpu = self.upload(body, &scene.led(i, body), scene.bodies.len() + props.list.len());
                     if one.elapsed().as_millis() >= super::SLOW_MS {
                         log::info!(
                             "slow body upload {:.0} ms: {} vertices, {} triangles, {} edges",
@@ -1426,7 +1433,7 @@ impl Renderer {
         if moved {
             self.selected_stale = true;
         }
-        self.scene_revision = scene.revision;
+        self.scene_revision = revision;
         self.ensure_body_slots(self.bodies.len());
         self.upload_tally.0 += began.elapsed();
         if whole && super::build_log::on() {
@@ -1533,11 +1540,12 @@ impl Renderer {
         }
     }
 
-    fn set_selected(&mut self, scene: &Scene, selected: &[Selected], revision: u64) {
+    fn set_selected(&mut self, scene: &Scene, props: &super::props::Shown, selected: &[Selected], revision: u64) {
+        let body_at = |i| super::props::body_at(scene, props, i);
         let changed = self.selected_revision != revision;
         if !changed && !self.selected_stale {
             for i in std::mem::take(&mut self.fresh) {
-                let (Some(gpu), Some(body)) = (self.bodies.get_mut(i), scene.bodies.get(i)) else { continue };
+                let (Some(gpu), Some(body)) = (self.bodies.get_mut(i), body_at(i)) else { continue };
                 let body = self.reliefs.drawn(i, body);
                 write_selected(&self.queue, &self.selection, i, gpu, body);
             }
@@ -1556,7 +1564,7 @@ impl Renderer {
         self.selected_revision = revision;
         self.selected_stale = false;
         for (i, gpu) in self.bodies.iter_mut().enumerate() {
-            let Some(body) = scene.bodies.get(i) else { continue };
+            let Some(body) = body_at(i) else { continue };
             let body = self.reliefs.drawn(i, body);
             write_selected(&self.queue, &self.selection, i, gpu, body);
         }
@@ -1759,11 +1767,15 @@ impl Renderer {
 
     /// scene.ts targetGridZ: the grid sits on the model's floor, or on the XY plane with no model.
     fn floor(&self, overlay: &Overlay) -> f32 {
-        self.model_bounds(overlay).map(|(lo, _)| lo.z).filter(|z| z.is_finite()).unwrap_or(0.0)
+        self.model_box(overlay).map(|(lo, _)| lo.z).filter(|z| z.is_finite()).unwrap_or(0.0)
     }
 
     fn model_bounds(&self, overlay: &Overlay) -> Option<(Vec3, Vec3)> {
-        let drawn = self.bodies.iter().enumerate().filter(|(_, b)| b.vertex_count > 0);
+        overlay.props.around(self.model_box(overlay))
+    }
+
+    fn model_box(&self, overlay: &Overlay) -> Option<(Vec3, Vec3)> {
+        let drawn = self.bodies.iter().take(self.model_bodies).enumerate().filter(|(_, b)| b.vertex_count > 0);
         let boxes = drawn.map(|(i, b)| (b.bounds.0 + overlay.apart(i), b.bounds.1 + overlay.apart(i)));
         boxes.reduce(|(lo, hi), (l, h)| (lo.min(l), hi.max(h)))
     }
@@ -1786,9 +1798,9 @@ impl Renderer {
         let overlay = plain.as_ref().unwrap_or(overlay);
         self.set_samples(overlay.aliased && !self.traced);
         self.ensure_targets(size);
-        self.sync(scene, &overlay.reliefs);
-        let revision = scene.revision.wrapping_add(self.relief_revision << 40);
-        self.set_selected(scene, selected, overlay.selection_revision);
+        self.sync(scene, &overlay.props, &overlay.reliefs);
+        let revision = overlay.props.with(scene.revision).wrapping_add(self.relief_revision << 40);
+        self.set_selected(scene, &overlay.props, selected, overlay.selection_revision);
         if let (Some((body, _)), Some(mask)) = (overlay.stretch, mask) {
             self.set_mask(body, mask, overlay.mask_revision);
         }
