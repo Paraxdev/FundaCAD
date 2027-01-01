@@ -2,7 +2,9 @@
 //! while the document is open. The file it was last saved to still has them.
 
 use std::collections::BTreeMap;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use fundacad_client::Doc;
 use fundacad_format::container::open_document_full;
@@ -12,6 +14,10 @@ use serde_json::Value;
 use crate::i18n::t;
 use crate::refimage;
 use crate::viewport::{panorama, pictures};
+
+#[cfg(test)]
+#[path = "kept_geometry_tests.rs"]
+mod tests;
 
 /// The geometry an import cannot be built without.
 fn geometry(f: &Value) -> Option<String> {
@@ -62,6 +68,50 @@ pub fn take_in(doc: &Doc, shown: Option<&Doc>, dir: &Path, store: Option<&Path>)
     let mut names: Vec<String> = missing.map(|(_, name)| name).collect();
     names.dedup();
     names
+}
+
+/// Puts what `doc` names and only its session folder `dir` holds into `store`, where the engine an assistant works
+/// with looks. Linked where the disk can, so a large part is not there twice, and left alone once it is there.
+pub fn hand_out(doc: &Doc, dir: &Path, store: &Path, stop: &AtomicBool) {
+    let len = |p: &Path| std::fs::metadata(p).map(|m| m.len()).ok();
+    for (hash, from) in super::geometry_in(doc, dir) {
+        let to = refimage::blob_path(store, &hash);
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        if len(&from) == len(&to) {
+            continue;
+        }
+        let put = std::fs::create_dir_all(store)
+            .and_then(|_| std::fs::hard_link(&from, &to).or_else(|_| copy_until(&from, &to, stop)));
+        if let Err(e) = put {
+            log::warn!(
+                "assistants cannot read {hash} of the open document, it did not get to {}: {e}",
+                store.display()
+            );
+        }
+    }
+}
+
+/// A copy of gigabytes that lets go when `stop` is set, and leaves no half file under the name `to`.
+fn copy_until(from: &Path, to: &Path, stop: &AtomicBool) -> std::io::Result<()> {
+    let tmp = to.with_extension(format!("tmp-{}", std::process::id()));
+    let copy = || {
+        let (mut from, mut out) = (std::fs::File::open(from)?, std::fs::File::create(&tmp)?);
+        let mut piece = vec![0; 1 << 20];
+        loop {
+            match from.read(&mut piece)? {
+                _ if stop.load(Ordering::Relaxed) => return Err(std::io::Error::other("sharing stopped")),
+                0 => return Ok(()),
+                n => out.write_all(&piece[..n])?,
+            }
+        }
+    };
+    let done = copy().and_then(|_| std::fs::rename(&tmp, to));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    done
 }
 
 /// Unpacks what `doc` needs and `dir` lost from the file `from` again, before a save writes over it. The names of what

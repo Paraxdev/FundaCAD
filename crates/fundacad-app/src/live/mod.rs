@@ -83,13 +83,24 @@ pub struct Publish {
     pub copy: u64,
     pub full: Arc<str>,
     pub beat: Arc<str>,
+    pub blobs: Option<Blobs>,
+}
+
+/// Where the imported parts and pictures `doc` names are, and the store an assistant's engine reads them from.
+#[derive(Clone)]
+pub struct Blobs {
+    pub doc: Arc<Doc>,
+    pub from: PathBuf,
+    pub to: PathBuf,
 }
 
 /// What the window publishes, apart from the engine and the GPUI glue.
 #[derive(Default)]
 pub struct State {
     doc_id: String,
-    shown: Option<Doc>,
+    /// The folder of the open document's blobs, and the shared store.
+    folders: Option<(PathBuf, PathBuf)>,
+    shown: Option<Arc<Doc>>,
     revision: i64,
     copy: u64,
     applied: Vec<String>,
@@ -102,7 +113,7 @@ pub struct State {
 impl State {
     /// Whether `doc` has to go out again, so the caller clones it only then.
     pub fn differs(&self, doc_id: &str, doc: &Doc) -> bool {
-        doc_id != self.doc_id || self.shown.as_ref() != Some(doc)
+        doc_id != self.doc_id || self.shown.as_deref() != Some(doc)
     }
 
     /// The body ids a build learned are nobody's edit, and an assistant's edit keeps them, so they move no revision.
@@ -123,10 +134,10 @@ impl State {
             self.refused.clear();
             self.shown = None;
         }
-        if self.shown.as_ref() != Some(doc) {
+        if self.shown.as_deref() != Some(doc) {
             self.revision += i64::from(!self.same_revision(doc));
             self.copy += 1;
-            self.shown = Some(doc.clone());
+            self.shown = Some(Arc::new(doc.clone()));
             self.dirty = true;
         }
         self.label(title, can_edit);
@@ -169,8 +180,10 @@ impl State {
             "status": status,
         });
         let beat = request.to_string();
-        request["document"] = json!(self.shown);
-        Some(Publish { copy: self.copy, full: Arc::from(request.to_string()), beat: Arc::from(beat) })
+        request["document"] = json!(self.shown.as_deref());
+        let (doc, folders) = (self.shown.clone(), self.folders.clone());
+        let blobs = doc.zip(folders).map(|(doc, (from, to))| Blobs { doc, from, to });
+        Some(Publish { copy: self.copy, full: Arc::from(request.to_string()), beat: Arc::from(beat), blobs })
     }
 
     /// The next document opens with a fresh status.
@@ -341,6 +354,7 @@ fn tick(cx: &mut App) {
         take(p, mode, current.as_deref(), blob_store().as_deref(), &viewport, cx);
     }
     let title = files.read(cx).name().to_string();
+    let folders = viewport.read(cx).blob_dir().map(Path::to_path_buf).zip(blob_store());
     let fresh = match (viewport.read(cx).doc(), doc_id(cx)) {
         (Some(doc), Some(id)) => {
             let changed = cx.global::<Live>().state.differs(&id, doc);
@@ -349,6 +363,7 @@ fn tick(cx: &mut App) {
         _ => None,
     };
     let live = cx.global_mut::<Live>();
+    live.state.folders = folders;
     match fresh {
         Some((id, Some(doc))) => live.state.show(&id, &doc, &title, mode != Mode::Read),
         Some((_, None)) => live.state.label(&title, mode != Mode::Read),

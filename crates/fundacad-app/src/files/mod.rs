@@ -28,7 +28,7 @@ pub mod originals;
 #[cfg(test)]
 #[path = "save_target_tests.rs"]
 mod save_target_tests;
-pub use kept_geometry::{bring_back, take_in};
+pub use kept_geometry::{bring_back, hand_out, take_in};
 pub mod recent;
 #[cfg(test)]
 #[path = "document_file_tests.rs"]

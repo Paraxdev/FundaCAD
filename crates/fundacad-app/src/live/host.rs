@@ -180,7 +180,12 @@ fn serve(port: u16, token: &str, shared: &Shared, stop: &AtomicBool) {
             let request = shared.request.lock().unwrap_or_else(|p| p.into_inner()).clone();
             let reply = match &request {
                 Some(p) if held == Some(p.copy) => call(sock, &p.beat),
-                Some(p) => call(sock, &p.full),
+                Some(p) => {
+                    if let Some(b) = &p.blobs {
+                        crate::files::hand_out(&b.doc, &b.from, &b.to, stop);
+                    }
+                    call(sock, &p.full)
+                }
                 None if hosted => call(sock, &release),
                 None => Some(Value::Null),
             };
