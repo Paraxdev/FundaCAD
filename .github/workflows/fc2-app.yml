@@ -932,9 +932,17 @@ jobs:
           if grep -qx latest.json <<< "$assets"; then
             gh release delete-asset "$TAG" latest.json --repo "$R" --yes
           fi
-          gh release upload "$TAG" --repo "$R" --clobber "${files[@]}"
+          # GitHub answers an upload with a server error now and then.
+          upload() {
+            for wait in 15 45 90 0; do
+              gh release upload "$TAG" --repo "$R" --clobber "$@" && return 0
+              [ "$wait" = 0 ] || { echo "::warning::the upload failed, trying again in $wait s"; sleep "$wait"; }
+            done
+            return 1
+          }
+          upload "${files[@]}"
           if [ "$feed" = yes ]; then
-            gh release upload "$TAG" --repo "$R" --clobber latest.json
+            upload latest.json
             files+=(latest.json)
           fi
 
