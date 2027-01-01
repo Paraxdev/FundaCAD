@@ -33,16 +33,11 @@ mod mat_wear;
 
 use std::collections::{HashMap, HashSet};
 
-use fundacad_tracer::PageMaterial;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::Value;
 
-use super::previews::{
-    self,
-    key::{appearance_key, wide},
-    Scope, Slot,
-};
+use super::previews::{self, key::wide, of_material, Scope, Slot, Want};
 use super::{faded, hint, material_parts, pane, show_fields, source_picker, DockState, Shell, FADE_H};
 use crate::i18n::{t as t_, t_with};
 use crate::selection::Pick;
@@ -54,7 +49,6 @@ use crate::viewport::material::{self, Colour, Finish};
 use crate::viewport::material_drop;
 use crate::viewport::material_groups;
 use crate::viewport::shader_graph::Graph;
-use crate::viewport::trace::feed::page_material;
 use crate::viewport::Viewport;
 use gpui_kit::component::input::{InputEvent, InputState};
 
@@ -356,12 +350,9 @@ impl Shell {
         let (picks, picked, worn) = focus(v, &library, cx);
         let usage = usage(v.doc(), v.bodies().iter().map(|b| b.id.as_str()));
         let scope: Scope = (self.viewport.entity_id().as_u64(), v.opened());
-        let mut looks: Vec<(String, String, PageMaterial)> = library
+        let mut looks: Vec<(String, Want)> = library
             .iter()
-            .filter_map(|m| {
-                let page = page_material(Some(&material::finish_in(m, &library)?));
-                Some((material::id_of(m)?.to_string(), appearance_key(&page), page))
-            })
+            .filter_map(|m| Some((material::id_of(m)?.to_string(), of_material(material::finish_in(m, &library)?))))
             .collect();
         let entry = library.iter().find(|m| material::id_of(m) == picked.as_deref());
         let sides = entry.and_then(|m| {
@@ -370,12 +361,11 @@ impl Shell {
         });
         let sides = sides.unwrap_or_default();
         for side in &sides {
-            let page = page_material(Some(&side.look));
             let id = material_parts::side_id(picked.as_deref().unwrap_or_default(), side.key);
-            looks.push((id, appearance_key(&page), page));
+            looks.push((id, of_material(side.look.clone())));
         }
         let first = looks.iter().find(|l| picked.as_deref() == Some(l.0.as_str()));
-        let wide = first.map(|l| (wide(&l.1), l.2.clone()));
+        let wide = first.map(|(_, (key, s))| (wide(key), s.clone()));
         // A folded group's materials wait until it opens.
         let searched = !query(cx).trim().is_empty();
         let folded: HashSet<&str> = library
@@ -385,12 +375,12 @@ impl Shell {
             .filter(|id| !usage.contains_key(*id))
             .collect();
         let others = looks.iter().filter(|l| picked.as_deref() != Some(l.0.as_str()) && !folded.contains(l.0.as_str()));
-        let tiles = first.into_iter().chain(others).map(|l| (l.1.clone(), l.2.clone()));
+        let tiles = first.into_iter().chain(others).map(|l| l.1.clone());
         let trial = entry.and_then(|m| source_picker::trial(m, cx)).and_then(|m| {
-            let page = page_material(Some(&material::finish_in(&m, &library)?));
-            Some((appearance_key(&page), page))
+            let finish = material::finish_in(&m, &library)?;
+            Some(of_material(finish))
         });
-        let tried = trial.as_ref().map(|(key, page)| (self::wide(key), page.clone()));
+        let tried = trial.as_ref().map(|(key, s)| (self::wide(key), s.clone()));
         previews::want(Slot::Tab, tried.into_iter().chain(wide).chain(tiles).collect(), cx);
 
         let trial = trial.map(|t| t.0);
@@ -474,8 +464,8 @@ struct Tab<'a> {
     worn: Option<String>,
     usage: HashMap<String, (usize, usize)>,
     scope: Scope,
-    /// Each material's id, the key of its preview and what the tracer is sent for it.
-    looks: &'a [(String, String, PageMaterial)],
+    /// Each material's id and its preview.
+    looks: &'a [(String, Want)],
     /// The preview's key of the picked material with the source the pointer is on in the picker.
     trial: Option<String>,
     target: Targets,
@@ -500,6 +490,6 @@ impl Tab<'_> {
     }
 
     fn key_of(&self, id: &str) -> &str {
-        self.looks.iter().find(|l| l.0 == id).map(|l| l.1.as_str()).unwrap_or_default()
+        self.looks.iter().find(|l| l.0 == id).map(|(_, (key, _))| key.as_str()).unwrap_or_default()
     }
 }

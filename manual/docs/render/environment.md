@@ -6,7 +6,7 @@ The Environment tab of the Render workspace sets the room and the light around t
 
 ## Pick a room
 
-A metal is almost all reflection, so the room changes it the most.
+Each tile shows a few finishes in the light of its room. A metal is almost all reflection, so the room changes it the most. The Model workspace uses the same room.
 
 | Studio | Look |
 | --- | --- |
@@ -22,7 +22,7 @@ For a room of your own, press Import HDR… under Your environments and pick a p
 ## Light the part
 
 1. Rotation turns the room around the part.
-2. Brightness sets how strongly the room and the key light light it. At 0.00x only your own [lights](lights.md) and glowing faces are left. The Model workspace keeps at least 0.40x.
+2. Brightness sets how strongly the room and the key light light it. At 0.00x only your own [lights](lights.md) and glowing faces are left. The Model workspace keeps at least 0.40x, and brightens a dark panorama until the part can be seen.
 3. Under Key light, press Aim and drag the sun on the model. Enter keeps it, Esc puts it back, and Reset returns to the default. With an HDR there is no key light.
 4. Shadows adds a real shadow from the key light. It is off to start with.
 5. Bloom spills light off faces that glow. Set Amount to 0 for none.

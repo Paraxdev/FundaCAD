@@ -6,6 +6,7 @@ mod tests;
 
 use fundacad_tracer::PageMaterial;
 
+use crate::viewport::stage::{self, Place};
 use crate::viewport::trace::studio_ball;
 use crate::viewport::{pictures, shader_program};
 
@@ -19,6 +20,16 @@ pub fn appearance_key(m: &PageMaterial) -> String {
 }
 
 const WIDE: &str = "wide-";
+const PLACE: &str = "env-";
+
+/// An environment's picture is named by where it came from: its exposure and turn are the document's, not the picture's.
+pub fn place_key(p: &Place) -> String {
+    let of = match p {
+        Place::Room(r) => r.id(),
+        Place::Pano { hash, .. } => hash,
+    };
+    format!("{PLACE}{}-{of}", stage::PLACE_VERSION)
+}
 
 /// The key of the wide picture of the material `key` names.
 pub fn wide(key: &str) -> String {
@@ -29,6 +40,8 @@ pub fn wide(key: &str) -> String {
 pub fn size(key: &str) -> (u32, u32) {
     if key.starts_with(WIDE) {
         studio_ball::WIDE
+    } else if key.starts_with(PLACE) {
+        stage::PLACE_SIZE
     } else {
         (studio_ball::SIDE, studio_ball::SIDE)
     }

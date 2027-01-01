@@ -20,7 +20,7 @@ pub const LIGHT_CELL: u32 = 0x5a5e64;
 pub const DARK_CELL: u32 = 0x464a50;
 pub const BACKGROUND: u32 = 0x2e3237;
 /// Cells either side of x = 0 and the floor's near edge in cells.
-const HALF_CELLS: i32 = 12;
+pub const HALF_CELLS: i32 = 12;
 /// Where the floor starts bending up into the wall.
 pub const BEND_Y: f32 = 30.0;
 pub const BEND_RADIUS: f32 = 25.0;
@@ -166,6 +166,27 @@ pub fn environment() -> Environment {
     rooms::environment(Room::Studio)
 }
 
+/// What a material is shown on: the mesh [`mesh`] gives for `key`, its turn in radians and how high its middle stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Subject {
+    pub key: &'static str,
+    pub turn: f32,
+    pub height: f32,
+}
+
+pub const SUBJECT: Subject = Subject { key: OBJECT_KEY, turn: 0.0, height: CENTRE[2] };
+
+pub fn mesh(key: &str) -> Mesh {
+    if key == OBJECT_KEY {
+        studio_object::mesh()
+    } else {
+        sweep()
+    }
+}
+
+/// The id the material's body goes by, which its graph's random numbers come from.
+pub const SUBJECT_ID: &str = OBJECT_KEY;
+
 fn at(t: [f32; 3]) -> [f32; 16] {
     [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, t[0], t[1], t[2], 1.0]
 }
@@ -181,14 +202,11 @@ pub fn floor_material() -> PageMaterial {
 }
 
 pub fn bodies(m: PageMaterial) -> Vec<BodyDesc> {
+    let (s, c) = SUBJECT.turn.sin_cos();
+    let mut matrix = at([CENTRE[0], CENTRE[1], SUBJECT.height]);
+    (matrix[0], matrix[1], matrix[4], matrix[5]) = (c, s, -s, c);
     vec![
-        BodyDesc {
-            id: OBJECT_KEY.into(),
-            key: OBJECT_KEY.into(),
-            matrix: at(CENTRE),
-            materials: vec![m],
-            ..Default::default()
-        },
+        BodyDesc { id: SUBJECT_ID.into(), key: SUBJECT.key.into(), matrix, materials: vec![m], ..Default::default() },
         BodyDesc {
             id: SWEEP_KEY.into(),
             key: SWEEP_KEY.into(),
@@ -207,7 +225,7 @@ pub fn stage(t: &mut Tracer, m: PageMaterial, (w, h): (u32, u32)) {
     t.resize(w, h);
     t.set_pictures(&crate::viewport::pictures::atlas(std::iter::once(m.graph.as_slice())));
     for key in t.set_bodies(bodies(m)) {
-        t.add_mesh(&key, if key == OBJECT_KEY { studio_object::mesh() } else { sweep() });
+        t.add_mesh(&key, mesh(&key));
     }
     t.apply();
 }

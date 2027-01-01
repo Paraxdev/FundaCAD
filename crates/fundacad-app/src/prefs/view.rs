@@ -513,10 +513,17 @@ impl PrefsWindow {
     }
 
     fn viewport(&self, t_: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let backgrounds = Background::COLOURS.map(|b| (b, t(&format!("prefs.background.{}", b.id()))));
-        let background = seg("prefs-background", backgrounds, super::backdrop_colour(), |b, _, cx| {
-            super::set_backdrop_colour(b, cx)
-        });
+        let backgrounds =
+            Background::ALL.into_iter().map(|b| (b, t(&format!("prefs.background.{}", b.id())))).collect();
+        let background = {
+            // The open document may say for itself whether its environment shows.
+            let v = crate::files::current(cx).map(|f| f.read(cx).viewport().clone());
+            let now = v.as_ref().map_or_else(super::background, |v| v.read(cx).backdrop());
+            select("prefs-background", backgrounds, &now, move |b, _, cx| match &v {
+                Some(v) => v.update(cx, |v, cx| v.choose_backdrop(b, cx)),
+                None => super::set_background(b, cx),
+            })
+        };
         let tangents = Tangent::ALL.map(|g| (g, t(&format!("prefs.tangent.{}", super::tangent_id(g)))));
         let tangent = seg("prefs-tangent-edges", tangents, super::tangent(), |g, _, cx| super::set_tangent(g, cx));
         let fov = crate::viewport::stored_fov();

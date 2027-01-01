@@ -2403,6 +2403,7 @@
   "render.background.grey": "Mid gray",
   "render.brightness": "Brightness",
   "render.brightness.hint": "How strongly the model is lit in the shaded views. The Model workspace keeps at least {floor}.",
+  "render.brightness.hint.panorama": "How strongly the model is lit in the shaded views. The Model workspace lifts a dark panorama so the model stays visible.",
   "render.brightness.sceneLightsOnly": "Only scene lights light the model now.",
   "render.bloom.hint": "Light spilling off faces with Emission turned up. In the path traced view bright highlights spill too.",
   "render.behind.colour": "Backdrop color behind",

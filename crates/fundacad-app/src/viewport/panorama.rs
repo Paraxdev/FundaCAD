@@ -227,6 +227,27 @@ pub struct Held {
     pub light: Pano,
     /// The tile's colours, sRGB hex, the upper and the lower half's mean.
     pub tint: (u32, u32),
+    /// The luminance it sends from all directions on average, at no exposure.
+    mean: f32,
+}
+
+/// The mean luminance of a decoded panorama as `look` exposes it.
+pub fn mean_light(look: PanoLook) -> Option<f32> {
+    held(look.id).map(|h| h.mean * look.gain())
+}
+
+fn mean_of(p: &Pano) -> f32 {
+    let (mut sum, mut area) = (0.0f64, 0.0f64);
+    for (y, row) in p.rgb.chunks_exact(p.width.max(1) as usize).enumerate() {
+        let w = ((y as f64 + 0.5) / p.height as f64 * std::f64::consts::PI).sin();
+        sum += w * row.iter().map(|c| f64::from(luma(*c))).sum::<f64>();
+        area += w * row.len() as f64;
+    }
+    (sum / area.max(1e-9)) as f32
+}
+
+fn luma(c: [f32; 3]) -> f32 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 }
 
 static HELD: Mutex<Vec<(u64, Arc<Held>)>> = Mutex::new(Vec::new());
@@ -244,8 +265,7 @@ pub const THUMB_WIDTH: u32 = 256;
 /// The picture small and evened out for a tile, BGRA as GPUI's images take it.
 pub fn thumbnail(p: &Pano) -> image::RgbaImage {
     let small = fit(p, THUMB_WIDTH);
-    let luma = |c: &[f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    let logs: f32 = small.rgb.iter().map(|c| (luma(c) + 1e-4).ln()).sum();
+    let logs: f32 = small.rgb.iter().map(|c| (luma(*c) + 1e-4).ln()).sum();
     toned(&small, 0.3 / (logs / small.rgb.len().max(1) as f32).exp())
 }
 
@@ -289,7 +309,7 @@ pub fn tint(p: &Pano) -> (u32, u32) {
 
 pub fn hold(id: u64, full: Pano) -> Arc<Held> {
     let light = fit(&full, LIGHT_WIDTH);
-    let h = Arc::new(Held { tint: tint(&light), full, light });
+    let h = Arc::new(Held { tint: tint(&light), mean: mean_of(&light), full, light });
     let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
     held.retain(|(i, _)| *i != id);
     held.push((id, h.clone()));
@@ -301,7 +321,39 @@ pub fn hold(id: u64, full: Pano) -> Arc<Held> {
 }
 
 pub fn held(id: u64) -> Option<Arc<Held>> {
-    HELD.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(i, _)| *i == id).map(|(_, h)| h.clone())
+    let of = |all: &[(u64, Arc<Held>)]| all.iter().find(|(i, _)| *i == id).map(|(_, h)| h.clone());
+    let own = of(&HELD.lock().unwrap_or_else(|e| e.into_inner()));
+    own.or_else(|| of(&ASIDE.lock().unwrap_or_else(|e| e.into_inner())))
+}
+
+/// The panoramas small pictures are drawn in, beside the documents' own so they put none of them out.
+static ASIDE: Mutex<Vec<(u64, Arc<Held>)>> = Mutex::new(Vec::new());
+
+/// Holds a small copy of the panorama `hash` names for a tile until [`drop_aside`]: of the one a document holds, else
+/// of the Radiance file at `file`. It gets an id of its own, as the documents' are drawn at their full size.
+pub fn hold_aside(hash: &str, file: Option<&Path>) -> Option<u64> {
+    let (from, id) = (id_of(hash), id_of(hash) ^ 0x5449_4c45);
+    if held(id).is_none() {
+        let light = match held(from) {
+            Some(h) => h.light.clone(),
+            None => fit(&decode(&std::fs::read(file?).ok()?).ok()?, LIGHT_WIDTH),
+        };
+        put_aside(id, light);
+    }
+    Some(id)
+}
+
+/// Holds `light`, LIGHT_WIDTH wide, until [`drop_aside`].
+pub fn put_aside(id: u64, light: Pano) {
+    let h = Held { tint: tint(&light), mean: mean_of(&light), full: fit(&light, ASIDE_BEHIND), light };
+    ASIDE.lock().unwrap_or_else(|e| e.into_inner()).push((id, Arc::new(h)));
+}
+
+/// Few enough texels that it stands behind the tile's balls out of focus.
+const ASIDE_BEHIND: u32 = 64;
+
+pub fn drop_aside(id: u64) {
+    ASIDE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(i, _)| *i != id);
 }
 
 /// What the document says lights it.

@@ -36,7 +36,7 @@ Preferences, Viewport, Path tracer has three choices.
 ## When Path traced pauses
 
 1. Section View, X-Ray, Wireframe or an open sketch pauses it. It goes on when they close, and the button's tooltip names the reason.
-2. While you orbit or edit, the view shows Realtime and traces again once it rests. Turn off Realtime while moving in Display to keep the traced picture up, grainy until the view rests.
+2. While you orbit or edit, the view shows Realtime, and the traced picture comes back once it is clean enough. Turn off Realtime while moving in Display to keep the traced picture up, grainy until the view rests.
 
 ## When Path traced does not start
 

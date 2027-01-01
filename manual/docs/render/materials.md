@@ -24,7 +24,7 @@ Clear takes the material off the selection. A check mark shows on the tile the s
 2. Or open a group, such as Metal, 3D print, Resin, Wood or Glass and clear.
 3. In this document lists what the model wears, with the number of bodies.
 
-Each tile shows its material on a small ball in the same light, so you can compare them. The first time, a plain color stands in until the ball is drawn.
+Each tile shows its material on a small ball in the same light, so you can compare them. The first time, the picture is drawn quickly as Realtime shows it, and a cleaner one takes its place.
 
 ## Make your own
 

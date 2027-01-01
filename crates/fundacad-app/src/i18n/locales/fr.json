@@ -2406,6 +2406,7 @@
   "render.behind.shown": "Affiché derrière le modèle",
   "render.brightness": "Luminosité",
   "render.brightness.hint": "L'intensité de l'éclairage du modèle dans les vues ombrées. L'espace Modèle garde au moins {floor}.",
+  "render.brightness.hint.panorama": "L'intensité de l'éclairage du modèle dans les vues ombrées. L'espace Modèle éclaircit un panorama sombre pour que le modèle reste visible.",
   "render.brightness.sceneLightsOnly": "Seules les lumières de la scène éclairent le modèle à présent.",
   "render.bloom.hint": "Lumière qui déborde des faces dont l'émission est montée. Dans la vue en tracé de chemins, les reflets brillants débordent aussi.",
   "render.camera.aperture": "Ouverture",

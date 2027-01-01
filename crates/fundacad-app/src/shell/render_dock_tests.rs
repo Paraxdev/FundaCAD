@@ -117,9 +117,10 @@ fn the_scene_lights_hint_shows_only_at_zero_brightness() {
 
 #[test]
 fn the_brightness_help_names_the_model_workspace_floor() {
-    let help = brightness_hint();
+    let help = brightness_hint(false);
     assert!(help.contains("0.40x"), "{help}");
     assert!(!help.contains("{floor}"), "{help}");
+    assert!(!brightness_hint(true).contains("0.40x"), "a panorama is lifted by how dark it is");
 }
 
 #[test]

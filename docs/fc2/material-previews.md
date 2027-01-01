@@ -13,6 +13,8 @@ or the document's environment.
 | Disk store and pruning | `crates/fundacad-app/src/shell/render_dock/previews/store.rs`  |
 | Memory LRU             | `crates/fundacad-app/src/shell/render_dock/previews/lru.rs`    |
 | Render worker and pace | `crates/fundacad-app/src/shell/render_dock/previews/worker.rs` |
+| Realtime pictures      | `crates/fundacad-app/src/viewport/stage.rs`                    |
+| What the ball mirrors  | `crates/fundacad-app/src/viewport/stage_surround.rs`           |
 | Global and tile choice | `crates/fundacad-app/src/shell/render_dock/previews/mod.rs`    |
 
 ## The studio rig
@@ -41,13 +43,32 @@ The object is drawn in FundaCAD, `crates/fundacad-app/assets/preview/object.fund
 `python tools/preview-object/build.py <fundacad-engine>`, which writes `object.mesh` beside it with face ids and smooth
 normals, so edge wear and chipping show on it too.
 
+## Realtime first
+
+`stage.rs` holds a second Realtime renderer on a device of its own, made from the window's adapter. It draws the same
+object, floor, camera and lamps as `studio_ball.rs`, so its picture stands in for the traced one until that lands.
+Realtime reflections only see what is on the picture, so `stage_surround.rs` works out the lit floor, wall and room as
+the ball's middle sees them and the stage takes that panorama as its environment:
+
+1. Disk hits are served first, then every wanted key without a file gets a Realtime picture, then the traces run.
+2. A trace starts once nothing new was wanted for 300 ms, so a slider drag is drawn in Realtime alone.
+3. The Realtime picture of a material is a draft. It is kept in memory and never written to disk, as the key's file
+   always holds the traced picture.
+4. The Environment tab's tiles use the same stage: balls on a table in the light of a room or a panorama, with that
+   environment behind them. These are final, stored like the others under `PLACE_VERSION`.
+5. The stage is made as soon as a material is wanted, even when every tile comes from disk, as its pipelines take about
+   two seconds. It is dropped after ten minutes without a draft. On OpenGL, on a device fault or after three pictures
+   over 2 s in a row there are none: a material keeps the dot until its trace lands and a panorama's tile shows its
+   flat picture.
+
 ## Load
 
 One preview renders at a time on a second `Tracer` made lazily on the worker thread and dropped after 20 s idle. Each
 4 ms slice of tracing is followed by three times its length of rest, so the preview's GPU duty stays near a quarter.
 Measured on an RTX 4060 Ti: 22 starter previews in 5.1 s including device creation, GPU busy 12 to 23 percent in
 200 ms samples. A warm cache serves the same 22 in 6 ms and makes no device. A device that fails to start, or a
-preview over 10 s, leaves the flat dot for the session with no retry.
+preview over 10 s, leaves the Realtime picture for the session with no retry. Scrolling the 230 material library for 12 s gives the same frame
+intervals with the worker switched off, on a cold cache and on a warm one: p50 34.7 ms, p99 35.1 ms, max 35.5 ms.
 
 ## File format
 

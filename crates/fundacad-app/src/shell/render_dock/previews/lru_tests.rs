@@ -102,3 +102,11 @@ fn many_inserts_keep_the_newest_cap_entries_in_order() {
     assert_eq!(lru.get(&153), None);
     assert_eq!(lru.get(&154), Some(&463));
 }
+
+#[test]
+fn a_removed_entry_leaves_its_place_free() {
+    let mut lru = filled(3, &["glass", "chrome", "jade"]);
+    assert_eq!((lru.remove(&"chrome"), lru.remove(&"chrome")), (Some(17), None));
+    assert_eq!(lru.insert("gold", 99), None);
+    assert_eq!(lru.order(), vec![&"glass", &"jade", &"gold"]);
+}

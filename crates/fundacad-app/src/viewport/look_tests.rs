@@ -90,6 +90,13 @@ fn only_solid_lit_bodies_take_the_studio_light() {
     let s = Look::of(&d).studio.expect("render lights the bodies");
     assert!(s.shadows && s.floor && s.rich);
     assert_eq!(s.room, d.trace.room);
+    let pano = crate::viewport::panorama::PanoLook { id: 1, turn: 30.0, exposure: 1.0 };
+    (d.trace.pano, d.trace.behind, d.trace.turn) = (Some(pano), true, 75.0);
+    let render = Look::of(&d).studio.unwrap();
+    d.workspace = Workspace::Model;
+    let model = Look::of(&d).studio.unwrap();
+    assert_eq!((model.room, model.pano, model.turn, model.behind), (render.room, Some(pano), 75.0, true));
+    d.workspace = Workspace::Render;
     for off in [
         |d: &mut Display| d.xray = true,
         |d: &mut Display| d.wireframe = true,
@@ -174,4 +181,24 @@ fn the_model_workspace_keeps_a_brightness_floor_the_render_look_does_not() {
     let render = [0.0, 0.13, 1.37].map(|b| at(Workspace::Render, false, b));
     assert_eq!(render, [[0.0, 0.0, 1.0, 0.0], [0.13, 0.0, 1.0, 0.0], [1.37, 0.0, 1.0, 0.0]]);
     assert_eq!(at(Workspace::Render, true, 0.0), [0.4, 0.0, 1.0, 0.0], "a matcap in Render is not the studio look");
+}
+
+#[test]
+fn a_night_panorama_is_lifted_in_the_model_workspace_alone() {
+    use crate::viewport::panorama::{hold, id_of, Pano, PanoLook};
+    use crate::viewport::studio::Workspace;
+    let sky = |name: &str, light: f32| {
+        let id = id_of(name);
+        hold(id, Pano { width: 8, height: 4, rgb: vec![[light; 3]; 32] });
+        PanoLook { id, turn: 0.0, exposure: 1.0 }
+    };
+    let gain = |workspace, pano, brightness| {
+        display(|d| (d.workspace, d.trace.pano, d.studio.brightness) = (workspace, Some(pano), brightness)).gain()
+    };
+    let (night, day) = (sky("looks night", 0.005), sky("looks day", 1.0));
+    let lifted = gain(Workspace::Model, night, 1.0);
+    assert!((lifted * 0.01 - PANO_FLOOR).abs() < 1e-3, "{lifted}");
+    assert_eq!(gain(Workspace::Render, night, 1.0), 1.0);
+    assert_eq!(gain(Workspace::Model, day, 1.0), 1.0, "a day sky looks as it does in Render");
+    assert_eq!(gain(Workspace::Model, day, 0.2), 0.2);
 }

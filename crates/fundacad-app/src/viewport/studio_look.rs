@@ -37,7 +37,7 @@ pub struct StudioLook {
     pub turn: f32,
     /// The environment shows behind the model.
     pub behind: bool,
-    /// Toward the key light.
+    /// Toward the key light, all 0 for the environment alone without key and fill.
     pub key: [f32; 3],
     pub shadows: bool,
     pub floor: bool,
@@ -248,7 +248,6 @@ pub fn irradiance_sh(radiance: impl Fn(Vec3) -> [f32; 3]) -> [[f32; 3]; 9] {
     sh
 }
 
-#[cfg(test)]
 pub fn eval_sh(sh: &[[f32; 3]; 9], d: Vec3) -> [f32; 3] {
     let y = sh_basis(d);
     [0, 1, 2].map(|i| (0..9).map(|k| sh[k][i] * y[k]).sum())
@@ -277,19 +276,26 @@ pub fn room_sh(room: Room) -> &'static [[f32; 3]; 9] {
     &all[at]
 }
 
+/// The mean luminance a room sends from all directions.
+pub fn room_mean(room: Room) -> f32 {
+    let [r, g, b] = room_sh(room)[0].map(|v| v * sh_basis(Vec3::Z)[0]);
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
 /// The panorama's diffuse light, worked out again only when its look changes. None while it is not decoded.
 pub fn pano_sh(look: super::panorama::PanoLook) -> Option<[[f32; 3]; 9]> {
     let look = look.unturned();
-    static LAST: std::sync::Mutex<Option<(super::panorama::PanoLook, [[f32; 3]; 9])>> = std::sync::Mutex::new(None);
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((l, sh)) = *last {
-        if l == look {
-            return Some(sh);
-        }
+    // One for the view, one for an environment's tile and one for each of the two a material is shown in.
+    static LAST: std::sync::Mutex<Vec<(super::panorama::PanoLook, [[f32; 3]; 9])>> = std::sync::Mutex::new(Vec::new());
+    let of = |last: &[(super::panorama::PanoLook, _)]| last.iter().find(|(l, _)| *l == look).map(|(_, sh)| *sh);
+    if let Some(sh) = of(&LAST.lock().unwrap_or_else(|e| e.into_inner())) {
+        return Some(sh);
     }
     let held = super::panorama::held(look.id)?;
     let sh = irradiance_sh(|d| super::panorama::radiance(&held.light, look, d));
-    *last = Some((look, sh));
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    last.truncate(3);
+    last.insert(0, (look, sh));
     Some(sh)
 }
 
@@ -321,7 +327,7 @@ pub struct StudioUniforms {
 pub fn uniforms(look: StudioLook, bounds: Option<(Vec3, Vec3)>) -> StudioUniforms {
     let alone = look.pano.and_then(pano_sh);
     let sh = turned_sh(alone.unwrap_or(*room_sh(look.room)), look.env_turn()).map(|[r, g, b]| [r, g, b, 0.0]);
-    let rig = if alone.is_some() { 0.0 } else { 1.0 };
+    let rig = if alone.is_some() || look.key == [0.0; 3] { 0.0 } else { 1.0 };
     let fill = Vec3::from(FILL_DIRECTION).normalize();
     let key = Vec3::from(look.key).try_normalize().unwrap_or(Vec3::Z);
     let floor = bounds.and_then(|(lo, hi)| floor_of(lo, hi));
