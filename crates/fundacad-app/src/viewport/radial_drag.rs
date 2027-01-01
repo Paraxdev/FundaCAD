@@ -179,7 +179,10 @@ impl Viewport {
     }
 
     pub(super) fn radial_frame(&self) -> Option<RoundFrame> {
-        let tool = self.tool.as_ref()?;
+        let Some(tool) = self.tool.as_ref() else {
+            self.radial.base.take();
+            return None;
+        };
         if self.sketch.is_some() || tool.arm.is_some() {
             return None;
         }

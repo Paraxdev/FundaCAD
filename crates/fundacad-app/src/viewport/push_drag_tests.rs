@@ -10,7 +10,7 @@ use crate::plastic::Shape;
 use crate::prefs::direct_edit::DirectEdit;
 use crate::viewport::drag;
 use crate::viewport::section_tool::tests::mounted;
-use crate::viewport::Viewport;
+use crate::viewport::{ToolRun, Viewport};
 
 #[path = "edge_len_run_tests.rs"]
 mod edge_len;
@@ -501,4 +501,36 @@ fn a_drag_past_what_builds_goes_back_to_the_last_size_that_did(app: &mut TestApp
     b.act(|v, cx| v.undo(cx));
     assert_eq!(b.doc(), before);
     assert!(!b.act(|v, _| v.can_undo()));
+}
+
+#[gpui::test]
+fn a_round_push_opened_again_reads_the_radius_the_face_has_by_then(app: &mut TestAppContext) {
+    let features = json!([
+        {"id": "cy", "type": "cylinder", "radius": 6, "height": 12},
+        {"id": "pp1", "type": "press-pull", "distance": 1, "body": "body1",
+            "face": {"kind": "face", "by": "nearest", "point": [6, 0, 0], "body": "body1"}}
+    ]);
+    let Some(mut b) = bench(app, features) else { return };
+    let base = |b: &mut Bench| {
+        b.act(|v, _| {
+            v.tool = Some(ToolRun::new(Default::default(), "Push".into(), "Push".into(), "pp1".into(), vec![]));
+            let size = v.radial_size().expect("a round face");
+            v.tool = None;
+            assert_eq!(v.radial_size(), None);
+            size.base
+        })
+    };
+    assert_eq!(base(&mut b), 6.0);
+    b.act(|v, cx| {
+        v.edit(
+            |d| {
+                d["features"][0]["radius"] = json!(6.3);
+                Ok(())
+            },
+            cx,
+        )
+        .unwrap()
+    });
+    b.built();
+    assert_eq!(base(&mut b), 6.3);
 }
