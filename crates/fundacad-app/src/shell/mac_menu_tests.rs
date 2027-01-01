@@ -63,6 +63,7 @@ fn every_row_of_the_menu_bar_runs_a_command_there_is(cx: &mut TestAppContext) {
     cx.update(|_, cx| {
         crate::prefs::install(cx);
         crate::diag::init(cx);
+        crate::guide::install(cx);
     });
     let names = cx.update(|_, cx| {
         menus(&mut Native { cx, calls: Vec::new(), shown: String::new() })

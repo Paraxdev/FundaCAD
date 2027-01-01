@@ -339,7 +339,7 @@ pub(crate) fn popup(
     rows: Vec<AnyElement>,
 ) -> impl IntoElement {
     deferred(
-        anchored().position(pos).snap_to_window_with_margin(px(8.)).child(pop_in(
+        anchored().position(pos).snap_to_window_with_margin(px(S_2)).child(pop_in(
             SharedString::from(format!("popup:{}:{}", f32::from(pos.x) as i32, f32::from(pos.y) as i32)),
             solid_card(t)
                 .bg(t.float_bg_solid)
