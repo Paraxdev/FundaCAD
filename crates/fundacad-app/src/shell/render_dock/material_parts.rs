@@ -267,13 +267,16 @@ pub(super) fn side_row(
     let title = div().flex().items_center().gap(px(S_1)).child(title);
     let title = title.children(warns.then(|| crate::ui::icon("warning", S_4, t.warn)));
     let ways = div().flex().gap(px(S_1)).children(change).child(open);
+    // As wide as the picture, so the pictures of the layers stand under each other.
+    let label = crate::ui::text(t, FS_SMALL).min_w(px(PICTURE)).flex_none().text_color(t.text_mute);
+    let label = label.child(shader_editor::input_label(key));
     div()
         .id(SharedString::from(format!("rd-part-{key}")))
         .flex()
         .items_center()
         .gap(px(S_2))
         .mb(px(S_1))
-        .child(crate::ui::text(t, FS_SMALL).text_color(t.text_mute).child(shader_editor::input_label(key)))
+        .child(label)
         .child(picture(shown, side.look.base_color, CONTROL_R, t).size(px(PICTURE)))
         .child(div().flex().flex_col().flex_1().min_w_0().gap(px(S_1)).child(title).child(ways))
         .when_some(row.and_then(|r| r.note), |d, note| d.tooltip(crate::ui::tooltip::text(note)))
