@@ -81,3 +81,32 @@ fn a_still_shrinks_to_fit_the_texture_the_readback_and_the_pixel_budget() {
     assert!(w <= 8192, "an oversize view is brought below its own size rather than let through");
     assert_eq!(still_size(0., 100., 1., big), None);
 }
+
+#[gpui::test]
+fn a_build_that_failed_leaves_no_picture_of_the_one_before_it_in_the_file(app: &mut gpui::TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("fundacad-app-test-{}-failed-picture", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("block.funda");
+    let mut doc = crate::files::new_document();
+    doc.insert(
+        "features".into(),
+        serde_json::json!([{"id": "f1", "type": "box", "length": 30, "width": 20, "height": 12}]),
+    );
+    crate::files::write(&path, &doc, None).unwrap();
+    let Some((_files, v, cx)) = crate::shell::test_app::open(app, Some(path)) else { return };
+    crate::shell::test_app::wait("the box", cx, |cx| v.read(cx).shows_model() && !v.read(cx).building());
+    let picture = |v: &mut Viewport| v.picture_for_file(Duration::from_secs(20));
+    if cx.update(|_, cx| v.update(cx, |v, _| picture(v))).is_none() {
+        eprintln!("skipped: no GPU");
+        return;
+    }
+    cx.update(|_, cx| {
+        v.update(cx, |v, _| {
+            let session = v.session.as_mut().unwrap();
+            session.sent += 1;
+            v.build_seen.failed = Some((session.sent, "no".into()));
+            assert!(!v.building() && v.shows_model());
+            assert_eq!(picture(v), None);
+        })
+    });
+}

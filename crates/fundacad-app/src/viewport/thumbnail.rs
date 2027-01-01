@@ -130,7 +130,9 @@ impl Viewport {
     /// The picture that goes into the file of the open document, as a JPEG. None when it would show something else than
     /// what is saved, or when the GPU has not drawn it within `limit`.
     pub fn picture_for_file(&mut self, limit: Duration) -> Option<Vec<u8>> {
-        if self.building() {
+        // A build that failed or was canceled leaves the one before it on screen.
+        let built = self.build_seen.built.unwrap_or(0);
+        if self.building() || self.session.as_ref().is_some_and(|s| s.sent > built) {
             return None;
         }
         let picture = self.thumbnail()?;
