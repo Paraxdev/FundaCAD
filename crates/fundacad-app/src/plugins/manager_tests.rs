@@ -5,9 +5,11 @@ use gpui::TestAppContext;
 use super::{accept, cancel, describe, open_packages, Page};
 use crate::overlay;
 use crate::plugins::browse;
+use crate::plugins::logic::{tests::probe, Event};
 use crate::plugins::manifest::Manifest;
 use crate::plugins::package::tests::{manifest, zip_of, WASM};
 use crate::plugins::package::{installed_dir, Candidate};
+use crate::plugins::running;
 
 #[test]
 fn several_packages_are_asked_about_one_after_the_other() {
@@ -53,6 +55,38 @@ fn several_packages_are_asked_about_one_after_the_other() {
     assert_eq!(shown(cx), (None, 0));
     let there = |id: &str| installed_dir(&crate::plugins::user_root().unwrap(), id).is_some();
     assert_eq!(["Acme.One", "Acme.Two", "Acme.Three"].map(there), [false, true, true]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn an_update_runs_at_once_with_the_grants_it_asks_for() {
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = overlay::test_window(&mut app);
+    let root = std::env::temp_dir().join(format!("funda-update-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    crate::settings::use_config_in(&root.join("config"));
+    let installs = |version: &str, grants: &[&str], cx: &mut gpui::VisualTestContext| {
+        let m = serde_json::json!({"format": 1, "hostApi": "1.0", "id": "Acme.Probe", "name": "Probe",
+                                   "version": version, "grants": grants, "logic": "logic.wasm"});
+        let file = root.join(format!("{version}.fplugin"));
+        std::fs::write(&file, zip_of(&[("manifest.json", m.to_string().as_bytes()), ("logic.wasm", probe())])).unwrap();
+        cx.update(|window, cx| open_packages(vec![file], window, cx));
+        cx.run_until_parked();
+        cx.update(|_, cx| accept(cx));
+    };
+    let reads = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| {
+            let r = running::running(cx, "Acme.Probe").expect("it runs");
+            r.event(&Event::Command("doc".into())).unwrap().0.unwrap();
+            let said = r.logic().as_mut().unwrap().render("last").unwrap();
+            said
+        })
+    };
+    installs("1.0.0", &["document.read"], cx);
+    assert!(reads(cx).contains("no document is open"));
+    installs("1.1.0", &[], cx);
+    assert!(reads(cx).contains("refused:document.read"));
     let _ = std::fs::remove_dir_all(&root);
 }
 

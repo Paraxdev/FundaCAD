@@ -162,6 +162,8 @@ fn accept(cx: &mut App) {
                 let ledger = ledger::of(&c.manifest.id, cx);
                 ledger::lock(&ledger).ask_again();
             }
+            // One that runs keeps the logic and the grants it was started with.
+            super::running::stop(&c.manifest.id, cx);
             super::rescan(cx, None);
             super::rebuild_steps(&c.manifest.id, cx);
             let key = if c.replaces.is_some() { "plugins.toast.updated" } else { "plugins.toast.installed" };
