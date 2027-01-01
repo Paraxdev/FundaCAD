@@ -203,14 +203,13 @@ fn a_click_or_the_keyboard_presses_cancel_on_the_busy_chip(app: &mut TestAppCont
     r.redraw();
     let stopping = |r: &mut Rig| r.cx.read(|cx| r.v.read(cx).build_stopping());
     assert!(!stopping(&mut r));
-    let reached = (0..40).any(|_| {
-        r.cx.simulate_keystrokes("tab");
-        r.redraw();
-        r.cx.simulate_keystrokes("enter");
-        r.redraw();
-        stopping(&mut r)
-    });
-    assert!(reached, "Tab never came to Cancel");
+    r.cx.update(|window, cx| window.blur(cx));
+    r.keys("shift-tab");
+    r.keys("enter");
+    // A focused control is pressed on the key's release.
+    r.cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse("enter").unwrap() });
+    r.redraw();
+    assert!(stopping(&mut r), "Cancel is the last Tab stop");
     r.cx.update(|_, cx| r.v.update(cx, |v, _| v.forget_stop()));
     r.redraw();
     let at = r.at("history-build-stop");

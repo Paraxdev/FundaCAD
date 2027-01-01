@@ -76,7 +76,7 @@ impl Shell {
             .icon("close")
             .variant(Variant::Danger)
             .disabled(stopping)
-            .tab_stop()
+            .tab_last()
             .on_click(move |_, _, cx| {
                 let _ = me.update(cx, |v, cx| v.stop_build(cx));
             });
