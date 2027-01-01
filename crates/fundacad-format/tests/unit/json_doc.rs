@@ -38,7 +38,7 @@ fn round_trips_its_geometry_and_keeps_the_text_readable() {
     let (h, blobs) = blob(&dir, &data);
     let doc = pretty_doc(&h);
     let dest = dir.join("part.funda");
-    write_json_document(&dest, &doc, &blobs).unwrap();
+    write_json_document(&dest, &doc, &blobs, None).unwrap();
 
     let text = std::fs::read_to_string(&dest).unwrap();
     assert!(text.starts_with(&doc[..doc.len() - 2]), "the frontend's text is kept as written");
@@ -59,7 +59,7 @@ fn wrong_geometry_is_refused_and_nothing_is_published() {
     let data = vec![5u8; 9_000];
     let (h, blobs) = blob(&dir, &data);
     let dest = dir.join("part.funda");
-    write_json_document(&dest, &pretty_doc(&h), &blobs).unwrap();
+    write_json_document(&dest, &pretty_doc(&h), &blobs, None).unwrap();
     let text = std::fs::read_to_string(&dest).unwrap();
     let at = text.find(&format!("\"{h}\": \"")).unwrap() + 40;
     let mut bytes = text.into_bytes();
@@ -77,10 +77,10 @@ fn wrong_geometry_is_refused_and_nothing_is_published() {
 fn a_document_without_geometry_is_passed_through_untouched() {
     let dir = tmpdir("plain");
     let dest = dir.join("part.funda");
-    write_json_document(&dest, "{}", &BTreeMap::new()).unwrap();
+    write_json_document(&dest, "{}", &BTreeMap::new(), None).unwrap();
     assert_eq!(std::fs::read_to_string(&dest).unwrap(), "{\n}\n");
     let doc = "{\n  \"version\": 9,\n  \"features\": []\n}";
-    write_json_document(&dest, doc, &BTreeMap::new()).unwrap();
+    write_json_document(&dest, doc, &BTreeMap::new(), None).unwrap();
     assert_eq!(read_json_document(&dest, &dir.join("blobs")).unwrap(), format!("{doc}\n"));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -90,7 +90,7 @@ fn an_empty_object_still_gets_a_valid_geometry_map() {
     let dir = tmpdir("empty");
     let (h, blobs) = blob(&dir, b"payload");
     let dest = dir.join("part.funda");
-    write_json_document(&dest, "{}", &blobs).unwrap();
+    write_json_document(&dest, "{}", &blobs, None).unwrap();
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&dest).unwrap()).unwrap();
     assert!(v["geometry"][&h].is_string());
     let _ = std::fs::remove_dir_all(&dir);
@@ -99,7 +99,7 @@ fn an_empty_object_still_gets_a_valid_geometry_map() {
 #[test]
 fn refuses_a_document_that_already_uses_the_key() {
     let dir = tmpdir("clash");
-    let err = write_json_document(&dir.join("p.funda"), r#"{"geometry":1}"#, &BTreeMap::new()).unwrap_err();
+    let err = write_json_document(&dir.join("p.funda"), r#"{"geometry":1}"#, &BTreeMap::new(), None).unwrap_err();
     assert!(err.contains("already has"));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -153,7 +153,7 @@ fn a_json_save_past_one_gib_is_refused_before_writing() {
     std::fs::File::create(&blob).unwrap().set_len(800 << 20).unwrap();
     let dest = dir.join("p.funda");
     let blobs = BTreeMap::from([("0123456789abcdef0123456789abcdef".to_string(), blob)]);
-    let got = write_json_document(&dest, "{}", &blobs).err();
+    let got = write_json_document(&dest, "{}", &blobs, None).err();
     let written = dest.exists();
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(

@@ -1621,6 +1621,18 @@ impl Renderer {
     }
 
     pub fn picture(&mut self, scene: &Scene, camera: &Camera, overlay: &Overlay, size: Size<DevicePixels>) -> Picture {
+        self.picture_middle(scene, camera, overlay, size, size)
+    }
+
+    /// The middle `part` of the picture drawn at `size`.
+    pub fn picture_middle(
+        &mut self,
+        scene: &Scene,
+        camera: &Camera,
+        overlay: &Overlay,
+        size: Size<DevicePixels>,
+        part: Size<DevicePixels>,
+    ) -> Picture {
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_SRC;
@@ -1655,17 +1667,23 @@ impl Renderer {
         self.selection = selection;
         self.drawn = None;
         self.selected_stale = true;
-        self.read_out(&texture)
+        self.read_out(&texture, part)
     }
 
     /// The live frame as it stands.
     #[cfg(test)]
     pub(crate) fn shown(&self) -> Picture {
-        self.read_out(self.targets.as_ref().expect("a frame was drawn").resolve.texture())
+        let shown = self.targets.as_ref().expect("a frame was drawn").resolve.texture();
+        let whole = shown.size();
+        self.read_out(shown, gpui::size(DevicePixels(whole.width as i32), DevicePixels(whole.height as i32)))
     }
 
-    fn read_out(&self, texture: &wgpu::Texture) -> Picture {
-        let extent = texture.size();
+    fn read_out(&self, texture: &wgpu::Texture, part: Size<DevicePixels>) -> Picture {
+        let whole = texture.size();
+        let side = |part: DevicePixels, whole: u32| (part.0.max(1) as u32).min(whole);
+        let (width, height) = (side(part.width, whole.width), side(part.height, whole.height));
+        let extent = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+        let origin = wgpu::Origin3d { x: (whole.width - width) / 2, y: (whole.height - height) / 2, z: 0 };
         let row = super::thumbnail::padded_row(extent.width);
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("picture readback"),
@@ -1675,12 +1693,7 @@ impl Renderer {
         });
         let mut encoder = self.device.create_command_encoder(&Default::default());
         encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
+            wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin, aspect: wgpu::TextureAspect::All },
             wgpu::TexelCopyBufferInfo {
                 buffer: &buffer,
                 layout: wgpu::TexelCopyBufferLayout {
@@ -1691,10 +1704,11 @@ impl Renderer {
             },
             extent,
         );
-        self.queue.submit(Some(encoder.finish()));
+        let submission = self.queue.submit(Some(encoder.finish()));
         Picture {
             device: self.device.clone(),
             buffer,
+            submission,
             width: extent.width,
             height: extent.height,
             row,
@@ -3303,6 +3317,7 @@ pub struct Picture {
     pub height: u32,
     row: u32,
     bgra: bool,
+    submission: wgpu::SubmissionIndex,
     /// The same picture over white where this one is over black, for one with nothing behind it.
     white: Option<Box<Picture>>,
 }
@@ -3315,18 +3330,33 @@ impl Picture {
 
     /// Waits for the GPU and returns the picture as RGBA rows, None when the device failed.
     pub fn read(self) -> Option<Vec<u8>> {
+        self.read_by(None)
+    }
+
+    /// `read`, None too when the GPU has not drawn it within `limit`.
+    pub fn read_within(self, limit: std::time::Duration) -> Option<Vec<u8>> {
+        self.read_by(Some(std::time::Instant::now() + limit))
+    }
+
+    fn read_by(self, end: Option<std::time::Instant>) -> Option<Vec<u8>> {
         let slice = self.buffer.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        self.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
-        rx.recv().ok()?.ok()?;
+        let timeout = end.map(|t| t.saturating_duration_since(std::time::Instant::now()));
+        self.device.poll(wgpu::PollType::Wait { submission_index: Some(self.submission), timeout }).ok()?;
+        // Another thread that polls may have taken the answer along and hand it over only now.
+        let mapped = match end {
+            Some(end) => rx.recv_timeout(end.saturating_duration_since(std::time::Instant::now())).ok(),
+            None => rx.recv().ok(),
+        };
+        mapped?.ok()?;
         let rgba =
             super::thumbnail::unpad(&slice.get_mapped_range().ok()?, self.row, self.width, self.height, self.bgra);
         self.buffer.unmap();
         match self.white {
-            Some(white) => Some(super::thumbnail::see_through(&rgba, &white.read()?)),
+            Some(white) => Some(super::thumbnail::see_through(&rgba, &white.read_by(end)?)),
             None => Some(rgba),
         }
     }

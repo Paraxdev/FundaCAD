@@ -19,6 +19,7 @@ fn project_state() -> Value {
         "palette": ["#c03a2b", "#2b7bc0", "#7a9e3f"],
         "elements": [{"id": "e1", "kind": "note", "at": [4.5, -7.25, 13.0]}],
         "referenceImages": [{"id": "r1", "plane": "XZ", "offset": [-6.0, 2.5]}],
+        "renderCameras": [{"id": "camera-1", "name": "Hero", "target": [1, 2, 3], "yaw": 0.5, "pitch": 0.25, "distance": 90}],
         "bodyColors": {"body2": "#aa5500"},
         "faceColors": {"body1:face3": "#00aa55"}
     })
@@ -80,8 +81,17 @@ fn expected(incoming: &Value, kept: &[&str], body_ids: &Value) -> Map<String, Va
     want
 }
 
-const ALL_STATE: [&str; 8] =
-    ["stress", "environment", "materials", "palette", "elements", "referenceImages", "bodyColors", "faceColors"];
+const ALL_STATE: [&str; 9] = [
+    "stress",
+    "environment",
+    "materials",
+    "palette",
+    "elements",
+    "referenceImages",
+    "renderCameras",
+    "bodyColors",
+    "faceColors",
+];
 
 #[tokio::test]
 async fn a_doc_set_of_the_geometry_alone_keeps_the_open_documents_project_state() {
@@ -109,8 +119,8 @@ async fn a_key_the_assistant_sends_replaces_the_open_one_and_null_clears_it() {
     call(srv.t_doc_set(args(json!({"document": incoming}))).await);
 
     let got = saved(&srv, dir.path(), "after.funda").await;
-    let mut want =
-        expected(&incoming, &["palette", "elements", "referenceImages", "bodyColors", "faceColors"], &got["bodyIds"]);
+    let kept = ["palette", "elements", "referenceImages", "renderCameras", "bodyColors", "faceColors"];
+    let mut want = expected(&incoming, &kept, &got["bodyIds"]);
     want.remove("environment");
     assert_eq!(got, want);
 }

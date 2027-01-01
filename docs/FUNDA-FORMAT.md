@@ -55,6 +55,14 @@ document has imported bodies, one more top-level key comes last:
   plugin's edit of the open document, keeps the cut on screen whatever cut the
   edit holds. Unknown fields are kept, and a version without the key carries it
   as an unknown top level key.
+- `renderCameras` is the list of saved views of the Render workspace, one entry
+  per view: `id` (`camera-1`, ...), `name`, `target` (the point the camera turns
+  about, mm), `yaw` and `pitch` (radians), `distance` (mm from the target),
+  `fov` (vertical degrees), `projection` (`auto`, `persp` or `ortho`) and
+  `picture` (`[width, height]` in pixels, absent for a picture in the view's own
+  shape). The engine never reads it. An entry the reader cannot read and unknown
+  fields are kept, and a version without the key carries it as an unknown top
+  level key.
 - A sketch `bspline` entity is a control point curve: `poles` (`x`, `y`, each a
   number or a parameter name), `degree` (default 3, rounded and lowered to the
   pole count less one), `closed` (default false) and `knots`, the distinct knot
@@ -64,7 +72,28 @@ document has imported bodies, one more top-level key comes last:
   uniform. Closing or opening a curve drops its knots. Other keys, such as
   `weights`, are kept as they are.
 
-The reference writer and reader is `crates/fundacad-format/src/json_doc.rs`.
+### The picture
+
+A save from the app puts a small picture of the model before `geometry`, for Home
+and the file managers:
+
+```
+  "preview": { "of": "<BLAKE2b-128 hex>", "jpeg": "<base64>" },
+```
+
+- `jpeg` is a JPEG of 480 by 300 pixels, at most 512 KiB.
+- `of` is the hash of every byte of the file before the comma that starts the key,
+  followed by the bytes of the JPEG itself. A reader shows the picture only when
+  that hash matches and nothing but `geometry` or the end of the document follows,
+  so a file changed by hand or by a version that does not know the key shows no
+  picture instead of a wrong one.
+- Opening removes the key from the document wherever it stands, as it does with
+  `geometry`. The name is reserved, never a document key.
+- It is optional. A writer that has no picture leaves it out, and must not keep the
+  one it read.
+
+The reference writer and reader is `crates/fundacad-format/src/json_doc.rs`, the
+picture's `preview.rs` beside it.
 The browser build has no Rust to call, so `src/io/files.ts` writes and reads the
 same map itself through the engine's blob store, and refuses a download that
 would lose an import's geometry.
@@ -219,7 +248,7 @@ Each entry:
 
 | Size | Field | Meaning |
 |---|---|---|
-| 1 | kind | `0` info, `1` document, `2` geometry, `3` mesh, `4` segment index, higher ones are carried (below) |
+| 1 | kind | `0` info, `1` document, `2` geometry, `3` mesh, `4` segment index, `5` preview, higher ones are carried (below) |
 | 1 | codec | `0` raw, `1` deflate; see "Files from a newer version" for any other |
 | 2 | name_len | length of `name` in bytes |
 | name_len | name | UTF-8; see below |
@@ -243,6 +272,11 @@ Names:
   Meshes are a reopen-speed cache; a damaged or unsafe one is skipped, never fatal.
 - **segment index**: `segments`. Where the segments of the big sections start,
   see "Segmented sections". At most one, written last.
+- **preview**: `preview`. 16 bytes, the `raw_hash` of the document section the
+  picture was drawn for, then a JPEG of at most 512 KiB. At most one. It belongs to
+  the file only while those 16 bytes match the document entry of the table, and it
+  is never carried: each save writes a new one or none. A reader takes it in any
+  layout and may skip the repair, a damaged one is no picture.
 
 A name is never used as a path. Extracted geometry is published under the hash
 the reader computed and verified.
@@ -348,7 +382,7 @@ Layouts FundaCAD uses, at most, per section:
 | Sections | shard_size | k | m | Overhead | Repairs per group |
 |---|---|---|---|---|---|
 | info, document | 4 KiB | 8 | 4 | 50% | any 4 of 12 shards |
-| geometry, mesh | 64 KiB | 32 | 4 | 12.5% | any 4 of 36 shards |
+| geometry, mesh, preview | 64 KiB | 32 | 4 | 12.5% | any 4 of 36 shards |
 
 A section shorter than one full group is fitted to its encoded length instead of
 padded: `shard_size = clamp(ceil(stored_len / k_max), 64, shard_max)`, then
@@ -453,10 +487,11 @@ Reader rules:
   is not built, and is written back unchanged. So is a field it does not know on
   a feature it does know.
 - A top level key the reader does not know is written back unchanged. `geometry`
-  is reserved for the JSON file's embedded blobs (above), never a document key.
+  and `preview` are reserved for the JSON file's embedded blobs and its picture
+  (above), never document keys.
 - A `stress`, `environment` or `versions` value the reader cannot read is kept
   whole and written back for as long as the document has none of its own.
-- A `.fundab` section of a kind above `4` in codec `0` or `1` is verified against
+- A `.fundab` section of a kind above `5` in codec `0` or `1` is verified against
   its `raw_hash`, kept, and written again with the same name, kind and raw bytes
   when the document is saved as `.fundab`. A JSON `.funda` has no sections, so
   saving as `.funda` drops it. A section of such a kind in another codec cannot
@@ -497,7 +532,9 @@ Writer rules:
   an older writer always encodes the document again, with its own `version`
   stamp and key order, so that hash changes on every older save, edited or not.
   A section that describes the document should name what it depends on, such
-  as feature ids, and ignore entries whose targets are gone.
+  as feature ids, and ignore entries whose targets are gone. The preview (kind
+  `5`) is the one exception: it is a throwaway cache, for which no picture after an
+  older save is right and a wrong one is not.
 
 ## What the error correction does not cover
 

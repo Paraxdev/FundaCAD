@@ -1315,20 +1315,27 @@ pub fn label_on(n: &Node, key: &str) -> String {
     script::label(n, key, false).unwrap_or_else(|| input_label(key))
 }
 
+fn about_inputs(key: &str, inputs: &[&str]) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for label in inputs.iter().map(|k| input_label(k)) {
+        if !names.contains(&label) {
+            names.push(label);
+        }
+    }
+    crate::i18n::t_with(key, &[("inputs", names.join(", ").into())])
+}
+
+/// Says that the nodes behind `inputs` do not fit what the renderers draw.
+pub fn too_big(inputs: &[&str]) -> String {
+    about_inputs("shader.tooBig", inputs)
+}
+
 /// The line naming the inputs the renderers leave undrawn and why, None when they draw all of the graph.
 pub fn not_drawn(material: &str, g: &Graph, own: &Finish, lib: &[Value]) -> Option<String> {
     use crate::viewport::shader_program::report;
     let mixed = material_parts::made_of(g).and_then(|_| Whole::new(material, g, own, lib).draw());
     let r = mixed.map_or_else(|| report(g), |d| d.1);
-    let line = |key: &str, inputs: &[&str]| {
-        let mut names: Vec<String> = Vec::new();
-        for label in inputs.iter().map(|k| input_label(k)) {
-            if !names.contains(&label) {
-                names.push(label);
-            }
-        }
-        (!names.is_empty()).then(|| crate::i18n::t_with(key, &[("inputs", names.join(", ").into())]))
-    };
+    let line = |key: &str, inputs: &[&str]| (!inputs.is_empty()).then(|| about_inputs(key, inputs));
     let placed = || {
         let (n, output, _) = g.feed(g.through(g.principled()?.links.get("normal")?)?)?;
         shader_graph::gives_place(n, output).then(|| {

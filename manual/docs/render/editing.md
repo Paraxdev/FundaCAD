@@ -53,4 +53,18 @@ A folded section shows Off, or its value.
 
 For more than one pattern in a row, press Nodes beside the name to open [the node editor](graph.md).
 
+## Move or scale a pattern
+
+Texture sets how the patterns of a material lie on the part, without the node editor. It is there for every material that has a pattern or a picture.
+
+| Setting | What it does |
+|---|---|
+| Size | Makes the pattern larger or smaller, 1.00× is the size it was made in. |
+| Rotation | Turns it about the vertical. |
+| Tilt | Tips it up from flat. |
+| Roll | Turns it about its own length. |
+| Move X, Move Y, Move Z | Shifts it, in mm. |
+
+The settings are the numbers of the Move, turn, scale node, which the first change adds to the material. When other nodes already place the pattern, the section says so and you change it there.
+
 None of this changes the shape. For a texture that prints, use [Surface Texture](../plugins/texture.md).

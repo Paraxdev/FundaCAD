@@ -11,6 +11,8 @@ use base64::Engine;
 use blake2::digest::consts::U16;
 use blake2::{Blake2b, Digest};
 
+use crate::preview::PREVIEW_KEY;
+
 /// The extension that selects the binary format. `.funda` and every other
 /// document extension is written as JSON.
 pub const BINARY_DOC_EXT: &str = "fundab";
@@ -55,11 +57,13 @@ fn fsync_dir(dir: &Path) {
 }
 
 /// Publish a document at `dest` as pretty JSON, atomically. The geometry map is spliced onto the frontend's own text
-/// rather than reserialised, because serde_json sorts keys and the file is meant for a person to read.
+/// rather than reserialised, because serde_json sorts keys and the file is meant for a person to read. The JPEG `preview`
+/// of the model stands before it.
 pub fn write_json_document(
     dest: &Path,
     document_json: &str,
     blob_paths: &BTreeMap<String, PathBuf>,
+    preview: Option<&[u8]>,
 ) -> Result<(), String> {
     let value: serde_json::Value =
         serde_json::from_str(document_json).map_err(|e| format!("the document is not valid JSON: {e}"))?;
@@ -69,7 +73,9 @@ pub fn write_json_document(
     }
     let trimmed = document_json.trim_end();
     let body = trimmed[..trimmed.len() - 1].trim_end();
-    let mut text_len = body.len() as u64 + 64;
+    let preview = preview.filter(|p| crate::preview::fits(p) && body != "{" && !obj.contains_key(PREVIEW_KEY));
+    let preview = preview.map(|p| format!(",\n  \"{PREVIEW_KEY}\": {}", crate::preview::value(body, p)));
+    let mut text_len = body.len() as u64 + 64 + preview.as_ref().map_or(0, |p| p.len() as u64);
     for (hash, src) in blob_paths {
         if !is_hash(hash) {
             return Err(format!("not a geometry hash: {hash}"));
@@ -94,6 +100,7 @@ pub fn write_json_document(
         let mut out = std::io::BufWriter::new(File::create(&tmp).map_err(|e| e.to_string())?);
         let w = |out: &mut std::io::BufWriter<File>, s: &str| out.write_all(s.as_bytes()).map_err(|e| e.to_string());
         w(&mut out, body)?;
+        w(&mut out, preview.as_deref().unwrap_or_default())?;
         if !blob_paths.is_empty() {
             if body != "{" {
                 w(&mut out, ",")?;
@@ -154,18 +161,26 @@ pub fn read_text_within(src: impl Read, len: u64, cap: u64) -> Result<String, St
 }
 
 /// Open a JSON document: publish its geometry into `blob_dir`, each blob verified against its hash, and return the
-/// document without the map. Text that is not a JSON object comes back untouched for the frontend to report.
+/// document without the map and without its picture. Text that is not a JSON object comes back untouched for the
+/// frontend to report.
 pub fn read_json_document(path: &Path, blob_dir: &Path) -> Result<String, String> {
     let text = read_text_capped(path, MAX_DOC_TEXT)?;
-    if !text.contains(&format!("\"{EMBEDDED_GEOMETRY_KEY}\"")) {
+    let names = |key: &str| text.contains(&format!("\"{key}\""));
+    let (geometry, preview) = (names(EMBEDDED_GEOMETRY_KEY), names(PREVIEW_KEY));
+    if !geometry && !preview {
         return Ok(text);
+    }
+    if let Some(document) = preview.then(|| crate::preview::cut(&text)).flatten() {
+        return Ok(document);
     }
     let mut value: serde_json::Value = match serde_json::from_str(&text) {
         Ok(v) => v,
         Err(_) => return Ok(text),
     };
-    let Some(geometry) = value.as_object_mut().and_then(|o| o.remove(EMBEDDED_GEOMETRY_KEY)) else {
-        return Ok(text);
+    let Some(document) = value.as_object_mut() else { return Ok(text) };
+    let preview = document.shift_remove(PREVIEW_KEY).is_some();
+    let Some(geometry) = document.shift_remove(EMBEDDED_GEOMETRY_KEY) else {
+        return if preview { serde_json::to_string(&value).map_err(|e| e.to_string()) } else { Ok(text) };
     };
     let map = geometry.as_object().ok_or(DAMAGED)?;
     std::fs::create_dir_all(blob_dir).map_err(|e| e.to_string())?;

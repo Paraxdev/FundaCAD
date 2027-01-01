@@ -53,6 +53,42 @@ fn a_picture_equals_the_viewport_resolve_at_its_size_and_spp() {
     }
 }
 
+/// The mean color of each 8 x 8 block of the `w` x `h` pixels at `x`, `y` in a picture `row` pixels wide.
+fn blocks(px: &[u8], row: u32, (x, y): (u32, u32), (w, h): (u32, u32)) -> Vec<f32> {
+    let mut out = vec![0.0; (w / 8 * (h / 8) * 3) as usize];
+    for (j, i) in (0..h).flat_map(|j| (0..w).map(move |i| (j, i))) {
+        let at = (((y + j) * row + x + i) * 4) as usize;
+        for c in 0..3 {
+            out[((j / 8 * (w / 8) + i / 8) * 3) as usize + c] += px[at + c] as f32 / 64.0;
+        }
+    }
+    out
+}
+
+#[test]
+fn a_cropped_picture_is_the_middle_of_the_whole_one() {
+    let ortho = fundacad_tracer::Ortho { half_height: 2.0, back: 0.0 };
+    for (ortho, mut t) in [None, Some(ortho)].into_iter().flat_map(|o| tracers().into_iter().map(move |t| (o, t))) {
+        common::build(&mut t, "golden", Some(VIEW));
+        t.set_camera(fundacad_tracer::Camera { ortho, ..Default::default() });
+        let whole = t.picture(PIC.0, PIC.1, 64, Quality::Off).unwrap();
+        let mut take = |share: f32| {
+            let mut p = t.begin_picture(64, 64, 64, Quality::Off).unwrap();
+            p.crop(share);
+            while !t.trace_picture(&mut p, Duration::from_millis(20)) {}
+            t.finish_picture(p)
+        };
+        let want = blocks(&whole, PIC.0, (64, 32), (64, 64));
+        let far = |px: Vec<u8>| {
+            let got = blocks(&px, 64, (0, 0), (64, 64));
+            got.iter().zip(&want).map(|(a, b)| (a - b).abs()).sum::<f32>() / want.len() as f32
+        };
+        let (cut, uncut) = (far(take(0.5)), far(take(1.0)));
+        eprintln!("cropped {cut}, uncropped {uncut} from the middle of the whole picture");
+        assert!(cut < 4.0 && uncut > cut * 3.0, "cropped {cut}, uncropped {uncut}");
+    }
+}
+
 #[test]
 fn a_denoised_picture_blooms_and_keeps_its_size() {
     for mut t in tracers() {

@@ -414,7 +414,7 @@ fn pictures(entries: &[Entry], cx: &mut App) -> Vec<Option<Arc<Image>>> {
                     wanted
                         .into_iter()
                         .map(|(path, at)| {
-                            let jpeg = dir.as_deref().and_then(|d| thumbs::get(d, &path));
+                            let jpeg = thumbs::picture_of(dir.as_deref(), &path);
                             let pic = jpeg.map(|b| Arc::new(Image::from_bytes(ImageFormat::Jpeg, b)));
                             (path, at, pic)
                         })

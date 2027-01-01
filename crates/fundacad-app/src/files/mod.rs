@@ -29,6 +29,9 @@ pub mod originals;
 #[path = "save_target_tests.rs"]
 mod save_target_tests;
 pub use kept_geometry::{bring_back, take_in};
+#[cfg(test)]
+#[path = "picture_in_file_tests.rs"]
+mod picture_in_file_tests;
 pub mod recent;
 #[cfg(test)]
 #[path = "document_file_tests.rs"]
@@ -50,6 +53,7 @@ use fundacad_client::Doc;
 use fundacad_format::container;
 use fundacad_format::fnda::Carried;
 use fundacad_format::json_doc::{self, is_binary_doc_path, BINARY_DOC_EXT};
+use fundacad_format::preview::PREVIEW_KEY;
 use gpui::*;
 use serde_json::{json, Value};
 
@@ -60,6 +64,8 @@ use crate::overlay::{self, Choice, Toast};
 use crate::viewport::Viewport;
 
 const DOC_EXT: &str = "funda";
+/// How long a save waits for the picture it puts in the file.
+const PICTURE_WAIT: Duration = Duration::from_secs(1);
 /// The readable document under its long name, read and saved in place as a .funda is.
 const LONG_DOC_EXT: &str = "fundacad";
 /// What the Open dialog, a drop, Home's folders and the system's file associations take as a document.
@@ -102,8 +108,21 @@ pub fn write_as(
     blob_dir: Option<&Path>,
     carried: &[(Carried, PathBuf)],
 ) -> Result<(), String> {
+    write_pictured(path, binary, doc, blob_dir, carried, None)
+}
+
+/// `write_as` with the JPEG of the model that Home and the file managers show for the file.
+pub fn write_pictured(
+    path: &Path,
+    binary: bool,
+    doc: &Doc,
+    blob_dir: Option<&Path>,
+    carried: &[(Carried, PathBuf)],
+    picture: Option<&[u8]>,
+) -> Result<(), String> {
     let mut doc = doc.clone();
     doc.remove(json_doc::EMBEDDED_GEOMETRY_KEY);
+    doc.shift_remove(PREVIEW_KEY);
     let current = fundacad_core::schema::DOCUMENT_VERSION;
     if doc.get("version").and_then(Value::as_u64).is_some_and(|v| v > u64::from(current)) {
         doc.insert("version".into(), json!(current));
@@ -114,9 +133,9 @@ pub fn write_as(
     }
     let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
     if binary {
-        container::write_container(path, &text, &blobs, &BTreeMap::new(), carried, "FundaCAD 2").map(|_| ())
+        container::write_container(path, &text, &blobs, &BTreeMap::new(), carried, picture, "FundaCAD 2").map(|_| ())
     } else {
-        json_doc::write_json_document(path, &text, &blobs)
+        json_doc::write_json_document(path, &text, &blobs, picture)
     }
 }
 
@@ -281,6 +300,7 @@ pub struct Files {
 struct Write {
     path: PathBuf,
     doc: Doc,
+    picture: Option<crate::viewport::Picture>,
     blob_dir: Option<PathBuf>,
     carried: Vec<(Carried, PathBuf)>,
     /// The file the document came from, which still holds geometry the app's own folder lost.
@@ -291,17 +311,21 @@ struct Write {
 
 struct Wrote {
     taken: Option<crate::home::thumbs::Stamp>,
+    jpeg: Option<Vec<u8>>,
     /// The names of what was saved without its geometry.
     lost: Vec<String>,
 }
 
 impl Write {
-    fn run(&self) -> Result<Wrote, originals::Failed> {
+    fn run(&mut self) -> Result<Wrote, originals::Failed> {
         let binary = is_binary_doc_path(&self.path);
         let blobs = self.blob_dir.as_deref();
         let lost = bring_back(&self.doc, blobs, &self.carried, self.from.as_deref());
-        originals::save(&self.path, || write_as(&self.path, binary, &self.doc, blobs, &self.carried))?;
-        Ok(Wrote { taken: crate::home::thumbs::stamp(&self.path), lost })
+        let jpeg = self.picture.take().and_then(|p| crate::home::thumbs::jpeg(p, PICTURE_WAIT));
+        originals::save(&self.path, || {
+            write_pictured(&self.path, binary, &self.doc, blobs, &self.carried, jpeg.as_deref())
+        })?;
+        Ok(Wrote { taken: crate::home::thumbs::stamp(&self.path), jpeg, lost })
     }
 }
 
@@ -394,20 +418,28 @@ impl Files {
         if self.unpictured.is_some() && self.viewport.read(cx).shows_model() {
             let (path, taken) = self.unpictured.take().expect("checked above");
             if crate::home::thumbs::dir().is_some_and(|d| !crate::home::thumbs::has(&d, &path)) {
-                self.take_picture(path, taken, cx);
+                self.take_picture(path, taken, None, cx);
             }
         }
     }
 
-    /// Draws Home's picture of what is shown for the file at `path` as it was on disk at `taken`, read back and
-    /// stored off the UI thread.
-    fn take_picture(&mut self, path: PathBuf, taken: Option<crate::home::thumbs::Stamp>, cx: &mut Context<Self>) {
+    /// Stores Home's picture of what is shown for the file at `path` as it was on disk at `taken`, off the UI thread:
+    /// `jpeg`, or one drawn now.
+    fn take_picture(
+        &mut self,
+        path: PathBuf,
+        taken: Option<crate::home::thumbs::Stamp>,
+        jpeg: Option<Vec<u8>>,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::home::thumbs::Shot;
         let Some(taken) = taken else { return };
         let path = crate::home::thumbs::spelled(&path);
-        let Some(picture) = self.viewport.update(cx, |v, _| v.thumbnail()) else { return };
+        let drawn = |cx: &mut Context<Self>| self.viewport.update(cx, |v, _| v.thumbnail()).map(Shot::Queued);
+        let Some(shot) = jpeg.map(Shot::Jpeg).or_else(|| drawn(cx)) else { return };
         cx.spawn(async move |_, cx| {
             let at = path.clone();
-            let store = async move { crate::home::thumbs::store(&at, taken, picture) };
+            let store = async move { crate::home::thumbs::store(&at, taken, shot) };
             match cx.background_executor().spawn_with_priority(gpui::Priority::Low, store).await {
                 Ok(()) => cx.update(|cx| crate::home::picture_stored(cx, &path)),
                 Err(e) => log::warn!("the Home picture of {} was not stored: {e}", path.display()),
@@ -650,6 +682,7 @@ impl Files {
     }
 
     fn start_write(&mut self, path: PathBuf, cx: &mut Context<Self>) -> Option<(Write, async_channel::Sender<()>)> {
+        let picture = self.viewport.update(cx, |v, _| v.picture_for_file());
         let viewport = self.viewport.read(cx);
         let Some(doc) = viewport.doc_for_save().map(|d| d.into_owned()) else {
             overlay::toast(cx, Toast::warning(t(NOT_SAVABLE)));
@@ -658,6 +691,7 @@ impl Files {
         let write = Write {
             path,
             doc,
+            picture,
             blob_dir: viewport.blob_dir().map(Path::to_path_buf),
             carried: viewport.read_beside().map(|r| r.carried.clone()).unwrap_or_default(),
             from: self.path.clone(),
@@ -679,7 +713,7 @@ impl Files {
         self.writing = None;
         cx.notify();
         let Write { path, doc, carried, opened, .. } = write;
-        let Wrote { taken, lost } = match wrote {
+        let Wrote { taken, jpeg, lost } = match wrote {
             Ok(wrote) => wrote,
             Err(originals::Failed::Deliver(error)) => {
                 recent::note(cx, &path);
@@ -705,7 +739,7 @@ impl Files {
                 v.faces_saved();
             }
         });
-        self.take_picture(path.clone(), taken, cx);
+        self.take_picture(path.clone(), taken, jpeg, cx);
         let left_out = !is_binary_doc_path(&path) && !carried.is_empty();
         self.now_on_disk(Some(path), Some(doc), window, cx);
         self.left_out = left_out;
@@ -776,6 +810,7 @@ async fn write_now(files: &Entity<Files>, path: PathBuf, cx: &mut AsyncWindowCon
     };
     let (write, wrote) = cx
         .background_spawn(async move {
+            let mut write = write;
             let wrote = write.run();
             (write, wrote)
         })

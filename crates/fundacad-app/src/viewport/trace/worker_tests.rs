@@ -471,7 +471,7 @@ fn one_body(etag: &str) -> Cmd {
 
 fn picture(id: u64, samples: u32) -> Cmd {
     let limits = Limits { denoise: Denoise::Off, sample_cap: samples, ..Side::Picture.defaults() };
-    Cmd::Picture(super::super::picture::Request { id, width: 256, height: 256, limits })
+    Cmd::Picture(super::super::picture::Request { id, width: 256, height: 256, share: 1.0, limits })
 }
 
 #[test]

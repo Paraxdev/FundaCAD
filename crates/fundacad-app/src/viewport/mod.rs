@@ -26,6 +26,7 @@ pub mod build_wait;
 #[path = "build_wait_tests.rs"]
 mod build_wait_tests;
 mod camera;
+pub mod cameras;
 mod canvas_open;
 mod carry_on;
 mod choice;
@@ -154,10 +155,12 @@ mod path_pattern_tests;
 mod pick;
 mod pick_color;
 mod pick_scope;
+pub mod picture_frame;
 pub mod pictures;
 #[cfg(test)]
 #[path = "pipe_tool_tests.rs"]
 mod pipe_tool_tests;
+pub mod placement;
 pub mod placing;
 pub mod plugin_view;
 pub mod point_at;
@@ -276,9 +279,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 pub use blur::Frost;
-#[cfg(test)]
-pub use camera::fov_y;
-pub use camera::{apply_stored_fov, store_fov, stored_fov, Camera, FOV_MAX, FOV_MIN};
+pub use camera::{apply_stored_fov, fov_y, store_fov, stored_fov, Camera, FOV_MAX, FOV_MIN};
 pub use canvas_open::CanvasOpen;
 pub use carry_on::CarryOn;
 pub use choice::PickChoice;
@@ -819,6 +820,8 @@ impl Viewport {
         w.trace.forget();
         // FundaCAD 1's documentSwap.ts: the workspace belongs to the sitting with a document, the next starts in Model.
         w.display.enter(studio::Workspace::Model);
+        display::publish(w.display.projection);
+        camera::apply_stored_fov();
         w.display.trace.pano = None;
         display::set_sketch_flat(false);
         display::set_orbiting(false);
@@ -1911,6 +1914,7 @@ impl Viewport {
         }
         self.paint_sketch(accent, ink, window);
         self.paint_sketch_gizmo(window);
+        self.paint_picture_frame(window);
         self.paint_lights(accent, window);
         self.paint_key_aim(window);
         had_backend != self.win.backend

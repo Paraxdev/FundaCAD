@@ -956,6 +956,7 @@ impl Loop {
                 Ok(mut p) => {
                     let look = feed::traced_look(self.wanted.look.clone().unwrap_or_default(), &l);
                     p.configure(look, l.tuning(), l.sampling());
+                    p.crop(r.share);
                     self.publish_picture(r.id, Phase::Tracing { samples: 0, total: p.total() });
                     self.picture = Some(Taking {
                         id: r.id,

@@ -35,14 +35,25 @@ fn writes_homes_picture_scaled_to_fit_and_fails_without_one() {
     let doc = dir.join("bracket.funda");
     std::fs::write(&doc, "{}").unwrap();
     let req = Request { input: doc.clone(), output: dir.join("out.png"), size: 128 };
-    assert!(write(&cache, &req).is_err());
+    assert!(write(Some(&cache), &req).is_err());
     assert!(!req.output.exists());
 
     let (w, h) = (480, 300);
     let jpeg = encode(&vec![120; (w * h * 4) as usize], w, h).unwrap();
     put(&cache, &doc, &jpeg, stamp(&doc).unwrap()).unwrap();
-    write(&cache, &req).unwrap();
+    write(Some(&cache), &req).unwrap();
     let png = image::open(&req.output).unwrap();
     assert_eq!((png.width(), png.height()), (128, 80));
+
+    let model = serde_json::from_str(r#"{"version":11,"features":[]}"#).unwrap();
+    for (name, binary) in [("copy.funda", false), ("copy.fundab", true)] {
+        let req = Request { input: dir.join(name), output: dir.join(format!("{name}.png")), size: 128 };
+        crate::files::write_pictured(&req.input, binary, &model, None, &[], Some(&jpeg)).unwrap();
+        for cache in [None, Some(cache.as_path())] {
+            write(cache, &req).unwrap();
+            let png = image::open(&req.output).unwrap();
+            assert_eq!((png.width(), png.height()), (128, 80), "{name}, a file from elsewhere");
+        }
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
