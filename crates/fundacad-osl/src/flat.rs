@@ -380,6 +380,12 @@ impl Builder {
                 let (x, y) = (self.two(Two::Mul, a, w[1]), self.two(Two::Mul, b, w[0]));
                 self.two(Two::Add, x, y)
             }
+            Step::Two(Two::Div, a, b) => {
+                let (x, y) = (self.two(Two::Mul, w[0], b), self.two(Two::Mul, w[1], a));
+                let (x, y, under) = (self.one(One::Abs, x), self.one(One::Abs, y), self.two(Two::Mul, b, b));
+                let over = self.two(Two::Add, x, y);
+                self.two(Two::Div, over, under)
+            }
             Step::Two(Two::Add | Two::Sub, ..) => self.two(Two::Add, w[0], w[1]),
             _ => w.into_iter().reduce(|a, b| self.two(Two::Max, a, b)).unwrap_or_else(|| self.num(0.0)),
         }

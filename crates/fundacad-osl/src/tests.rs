@@ -618,6 +618,9 @@ fn a_script_is_told_how_wide_a_sample_is() {
     }
     let long = "float x = 0; for (int i = 0; i < 9000; i++) x = x * 0.5 + abs(P[0]); o = filterwidth(x);";
     close(at_p(long, p), [1.0; 3], "a long sum");
+    let scaled = "shader s(float size = 1, output float o = 0) { o = filterwidth(3 * P[0] / size); }";
+    let f = Script::read(scaled).unwrap().flat(&|_| Given::Wired).unwrap();
+    close(draw(&f, &At { wired: vec![(0, [4.0; 3])], ..at(p) })[0], [0.375; 3], "over a wired size");
 }
 
 #[test]
