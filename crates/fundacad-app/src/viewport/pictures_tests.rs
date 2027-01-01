@@ -3,7 +3,7 @@ use std::io::Cursor;
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 
 use super::{atlas, decoded, load_now, number, revision, status, store, take_files, with_files, Status, Use, TURN};
-use crate::refimage::Refusal;
+use crate::refimage::{decode, Refusal};
 use crate::viewport::shader_graph::Graph;
 use crate::viewport::shader_program::compile;
 
@@ -248,4 +248,20 @@ fn a_body_wears_its_picture_once_it_has_loaded() {
     assert!(worn().is_empty(), "nothing is drawn before it is decoded");
     load_now(&dir.0);
     assert_eq!(worn(), [number(&hash, Use::Color)]);
+}
+
+#[test]
+fn a_photo_taken_on_its_side_stands_upright_on_a_material() {
+    let dir = Scratch::new();
+    let path = dir.0.join("held.jpg");
+    for (held, size) in [(1, [40, 20]), (6, [20, 40])] {
+        let bytes = crate::refimage::tests::photo(held);
+        std::fs::write(&path, &bytes).unwrap();
+        let hash = store(&path, &dir.0).unwrap().hash;
+        let kept = std::fs::read(crate::refimage::blob_path(&dir.0, &hash)).unwrap();
+        assert_eq!(kept == bytes, held == 1, "only a turned one is written again");
+        let p = decode::pixels(&kept).unwrap();
+        assert_eq!([p.width, p.height], size);
+        assert!(p.data[((3 * p.width + 3) * 4) as usize] > 128, "red is at the top left");
+    }
 }
