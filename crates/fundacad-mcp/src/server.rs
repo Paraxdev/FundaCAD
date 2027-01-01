@@ -1132,13 +1132,10 @@ The format comes from the extension unless given. A .gltf whose buffers sit in s
         }
         let mut stamped = st.doc.clone();
         model::stamp_for_save(&mut stamped);
-        let embedded = match docfile::write_with(&path, &stamped, Some(&root), &fetched) {
-            Ok(n) => n,
-            Err(e) => {
-                let why = asking_failed.map_or_else(String::new, |e| format!("\n{}", crate::blobs::engine_problem(&e)));
-                return Ok(failure(format!("{e}{why}")));
-            }
-        };
+        if let Err(e) = docfile::write_with(&path, &stamped, Some(&root), &fetched) {
+            let why = asking_failed.map_or_else(String::new, |e| format!("\n{}", crate::blobs::engine_problem(&e)));
+            return Ok(failure(format!("{e}{why}")));
+        }
         st.path = Some(path.clone());
         let lost = if lost.is_empty() {
             String::new()
@@ -1158,6 +1155,7 @@ note: left out of the file, because this build cannot read them and a .funda has
                 std::mem::take(&mut st.unread_sections).join(", ")
             )
         };
+        let embedded = docfile::referenced_geometry(&st.doc).len();
         let geometry =
             if embedded > 0 { format!(", with {embedded} imported bodies' geometry") } else { String::new() };
         Ok(text(format!(

@@ -205,6 +205,7 @@ async fn a_save_keeps_every_picture_the_engine_or_the_old_file_has() {
     srv.t_doc_set(args(json!({"document": doc}))).await.unwrap();
     let r = srv.t_doc_save(args(json!({"path": path.to_string_lossy()}))).await.unwrap();
     assert!(!is_error(&r) && !text_of(&r).contains("note: "), "{}", text_of(&r));
+    assert!(!text_of(&r).contains("imported bodies"), "pictures are no bodies: {}", text_of(&r));
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     for data in [&photo, &sky, &oak] {
         assert_eq!(saved["geometry"][&digest(data)], json!(b64(data)));
