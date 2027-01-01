@@ -95,7 +95,7 @@ fn study(message: &str) -> Option<String> {
     Some(t_with(key, &args))
 }
 
-fn of_study(message: &str) -> String {
+fn of_study(message: &str, finer: bool) -> String {
     let wall = message.split_once(", the thinnest wall is about ").and_then(|(body, wall)| {
         let (thickness, at) = wall.strip_suffix(") mm")?.split_once(" mm thick, near (")?;
         Some((body, thickness, at))
@@ -104,18 +104,19 @@ fn of_study(message: &str) -> String {
     let Some((_, key, mut args)) = told(&MESHING, body) else {
         return study(body).unwrap_or_else(|| sentence(&panel_message(&plain(message))));
     };
-    args.extend([("wall", Arg::from(wall.is_some())), ("fix", Arg::from(true))]);
+    args.extend([("wall", Arg::from(wall.is_some())), ("fix", Arg::from(!finer))]);
     if let Some((_, thickness, at)) = wall {
         args.extend([arg("thickness", thickness), arg("at", at)]);
     }
     t_with(key, &args)
 }
 
-pub fn refusal(message: &str) -> String {
+/// `finer` when a run with finer detail is offered beside it, which is the fix then.
+pub fn refusal(message: &str, finer: bool) -> String {
     let failed = found(&[(", note that {lead} failed, the first{_}: {reason}", "stress.refuse.failedToo")], message);
-    let Some((_, key, values)) = failed else { return of_study(message) };
+    let Some((_, key, values)) = failed else { return of_study(message, finer) };
     let value = |name| values.iter().find(|v| v.0 == name).map_or("", |v| v.1);
     let n = value("lead").split(' ').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(1);
     let study = message.split(", note that ").next().unwrap_or(message);
-    tr!(key, message = of_study(study), n = n, reason = sentence(&plain(value("reason"))))
+    tr!(key, message = of_study(study, finer), n = n, reason = sentence(&plain(value("reason"))))
 }

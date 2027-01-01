@@ -4100,6 +4100,7 @@
   "stress.results.probeTip": "ボディ上の点の応力を読み取ります",
   "stress.results.removePoint": "点 {i, number} を削除",
   "stress.results.runAgain": "再実行",
+  "stress.results.runFiner": "より細かいメッシュで再実行",
   "stress.results.setupChanged": "前回の実行後に設定が変更されました。",
   "stress.results.trueSize": "実寸",
   "stress.results.trueSizeTip": "たわみを実寸で描画します",

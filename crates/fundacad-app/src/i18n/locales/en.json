@@ -4100,6 +4100,7 @@
   "stress.results.probeTip": "Read the stress at a point on the body",
   "stress.results.removePoint": "Remove point {i, number}",
   "stress.results.runAgain": "Run again",
+  "stress.results.runFiner": "Run again with finer detail",
   "stress.results.setupChanged": "The setup changed since this Run.",
   "stress.results.trueSize": "True size",
   "stress.results.trueSizeTip": "Draw the deflection at its true size",

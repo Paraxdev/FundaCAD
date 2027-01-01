@@ -4100,6 +4100,7 @@
   "stress.results.probeTip": "Leer la tensión en un punto del cuerpo",
   "stress.results.removePoint": "Quitar el punto {i, number}",
   "stress.results.runAgain": "Calcular de nuevo",
+  "stress.results.runFiner": "Calcular de nuevo con más detalle",
   "stress.results.setupChanged": "La preparación cambió desde este cálculo.",
   "stress.results.trueSize": "Tamaño real",
   "stress.results.trueSizeTip": "Dibujar la flecha a su tamaño real",

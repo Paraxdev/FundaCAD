@@ -42,7 +42,7 @@ use crate::theme::{ActiveTheme as _, Theme, FLOAT_GAP, FS_BODY, FS_SMALL, R_LG, 
 use crate::ui::field::{self, Check};
 use crate::ui::{compact, icon_button, solid_card, text};
 use crate::viewport::Viewport;
-use model::{FaceSet, Setup};
+use model::{Detail, FaceSet, Setup};
 use refusals::refusal;
 use verdict::{format_result, own_loads, sentence, ResultView};
 
@@ -109,6 +109,8 @@ pub struct StressPanel {
     asked: Requests,
     task: Option<Task<()>>,
     error: Option<String>,
+    /// About how long a run with finer detail takes, seconds, when that is the way past `error`.
+    finer: Option<f64>,
     result: Option<ResultView>,
     ran: Option<Ran>,
     drawn: view::Drawn,
@@ -296,6 +298,7 @@ impl StressPanel {
             asked: Requests::default(),
             task: None,
             error: None,
+            finer: None,
             result: None,
             ran: None,
             drawn: Default::default(),
@@ -371,7 +374,7 @@ impl StressPanel {
             Some(s) => Setup::from_study(s),
             None => Setup::new(first),
         });
-        self.more_open = self.setup.as_ref().is_some_and(|s| s.size.is_some());
+        self.more_open = self.setup.as_ref().is_some_and(|s| s.size.is_some() || s.detail != Detail::Standard);
         self.dirty = false;
         self.save_task = None;
         self.save_refused = false;
@@ -423,6 +426,7 @@ impl StressPanel {
         self.drawn = Default::default();
         self.glyphs_for = None;
         self.error = None;
+        self.finer = None;
         self.step = Step::Setup;
     }
 
@@ -435,6 +439,7 @@ impl StressPanel {
             // A removed row's id comes back on the next row added, which must not inherit its typed text.
             self.fields.retain(|k, _| field_live(k, s));
             self.error = None;
+            self.finer = None;
             self.schedule_save(cx);
             self.sync_marks(cx);
             self.sync_lit(cx);
@@ -443,11 +448,23 @@ impl StressPanel {
     }
 
     fn run(&mut self, cx: &mut Context<Self>) {
+        self.run_with(false, cx)
+    }
+
+    /// Runs again with Fine picked under Mesh detail, where it stays.
+    fn run_fine(&mut self, cx: &mut Context<Self>) {
+        self.edit(|s| s.detail = Detail::Fine, cx);
+        self.more_open = true;
+        self.run(cx)
+    }
+
+    /// `finer` splits the part past the usual limit for this run, which the engine offered.
+    fn run_with(&mut self, finer: bool, cx: &mut Context<Self>) {
         let Some(setup) = self.setup.clone() else { return };
         if self.running {
             return;
         }
-        let fields = match setup.request() {
+        let mut fields = match setup.request() {
             Ok(f) => f,
             Err(why) => {
                 self.error = Some(sentence(&why));
@@ -459,6 +476,9 @@ impl StressPanel {
             self.error = Some(i18n::t("tool.openDocumentFirst"));
             return cx.notify();
         };
+        if finer {
+            fields.insert("finer".into(), json!(true));
+        }
         self.save_now(true, cx);
         let model = model_of(self.viewport.read(cx).doc());
         let kinds: Vec<_> = setup.supports.iter().map(|s| s.kind).collect();
@@ -466,6 +486,7 @@ impl StressPanel {
         let (ticket, asked) = (self.ticket, self.asked);
         self.running = true;
         self.error = None;
+        self.finer = None;
         self.task = Some(cx.spawn(async move |this, cx| {
             let answer = cx.background_spawn(async move { client.of(asked).request_built("stress", fields) }).await;
             let _ = this.update(cx, |p, cx| {
@@ -481,12 +502,13 @@ impl StressPanel {
         self.running = false;
         self.task = None;
         let rows = ran.setup.sent_loads();
-        let refusal = |message: &str| Some(refusal(&own_loads(message, &rows)));
+        let refusal = |message: &str, finer: bool| Some(refusal(&own_loads(message, &rows), finer));
         match answer {
             Ok(mut m) => match m.get("error") {
                 Some(e) => {
                     let msg = e.get("message").and_then(Value::as_str).map_or(e.to_string(), str::to_string);
-                    self.error = refusal(&msg);
+                    self.finer = e.pointer("/finer/seconds").and_then(Value::as_f64);
+                    self.error = refusal(&msg, self.finer.is_some());
                     self.show_step(Step::Setup, cx);
                 }
                 None => {
@@ -504,7 +526,7 @@ impl StressPanel {
             },
             Err(r) if r.cancelled => {}
             Err(r) => {
-                self.error = refusal(&r.message);
+                self.error = refusal(&r.message, false);
                 self.show_step(Step::Setup, cx);
             }
         }
@@ -696,6 +718,14 @@ impl StressPanel {
     }
 }
 
+/// The time is rough, so steps of 5 seconds, then whole minutes.
+fn finer_label(seconds: f64) -> String {
+    if seconds < 90. {
+        return crate::i18n::tr!("stress.finer.seconds", s = ((seconds / 5.).round() as u64 * 5).max(10));
+    }
+    crate::i18n::tr!("stress.finer.minutes", m = (seconds / 60.).round() as u64)
+}
+
 /// FundaCAD 1's `.float-tab`: plain text, the open one underlined in the accent.
 fn float_tab(t: &Theme, id: &'static str, label: String, on: bool) -> Stateful<Div> {
     div()
@@ -798,6 +828,12 @@ impl Render for StressPanel {
                 )
             }
         });
+        let finer = self.finer.filter(|_| self.step == Step::Setup && self.error.is_some() && !self.running).map(|s| {
+            div().flex().child(
+                action(t, "stress-finer", "sync", finer_label(s), false)
+                    .on_click(cx.listener(|this, _, _, cx| this.run_with(true, cx))),
+            )
+        });
         let card = solid_card(t)
             .debug_selector(|| "stress-panel".into())
             .bg(t.float_bg_solid)
@@ -815,6 +851,7 @@ impl Render for StressPanel {
                 Some(e) => text(t, FS_SMALL).text_color(t.error.mix(0.6, t.text)).child(e.clone()),
                 None => text(t, FS_SMALL).text_color(t.text_mute).child(self.hint()),
             })
+            .children(finer)
             .children(foot);
         let region = super::regions::Region::Panel(super::regions::Panel::Stress);
         let card = super::regions::around(region, glass_in("stress-in", card).into_any_element(), window, cx);

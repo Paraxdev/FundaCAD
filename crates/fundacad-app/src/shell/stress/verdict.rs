@@ -259,6 +259,25 @@ fn point(p: Vec3, unit: Unit) -> String {
     format!("{}, {}, {} {}", bare(p[0]), bare(p[1]), bare(p[2]), unit.id())
 }
 
+/// The peak of each pass over the mesh, MPa.
+fn passes(mesh: Option<&Value>) -> Vec<f64> {
+    let list = mesh.and_then(|m| m.get("passes")).and_then(Value::as_array);
+    list.into_iter().flatten().filter_map(|p| p.get("maxVonMises").and_then(Value::as_f64)).collect()
+}
+
+/// How often the mesh was made finer and why that stopped.
+fn refinement(mesh: Option<&Value>) -> Option<String> {
+    const STOPS: [&str; 6] = ["off", "settled", "elements", "time", "memory", "unrefinable"];
+    let stop = mesh?.get("stop")?.as_str()?;
+    match passes(mesh)[..] {
+        [from, .., to] => {
+            let times = passes(mesh).len() - 1;
+            Some(tr!("stress.result.refined", n = times, from = n(from), to = n(to), stop = stop))
+        }
+        _ => STOPS.contains(&stop).then(|| tr!("stress.result.refineOnce", stop = stop)),
+    }
+}
+
 /// FundaCAD 1's formatStressResult. `supports` are the kinds sent, in order, the order of the engine's reactions.
 pub fn format_result(r: &Map<String, Value>, unit: Unit, supports: &[SupportKind]) -> ResultView {
     let sf = r.get("safetyFactor").and_then(Value::as_f64);
@@ -324,8 +343,17 @@ pub fn format_result(r: &Map<String, Value>, unit: Unit, supports: &[SupportKind
         mesh.and_then(|m| m.get("size")).and_then(Value::as_f64),
     ) {
         // In mm like the Mesh size box and the engine's warnings about it.
-        details.push((t("stress.result.mesh"), tr!("stress.result.meshLine", elements = e, size = n(s))));
+        let passes = passes(mesh);
+        let finest = mesh.and_then(|m| m.get("finest")).and_then(Value::as_f64).filter(|f| *f < s && passes.len() > 1);
+        let line = match finest {
+            Some(f) => {
+                tr!("stress.result.meshRefined", elements = e, size = n(s), finest = n(f), passes = passes.len())
+            }
+            None => tr!("stress.result.meshLine", elements = e, size = n(s)),
+        };
+        details.push((t("stress.result.mesh"), line));
     }
+    details.extend(refinement(mesh).map(|line| (t("stress.setup.meshDetail"), line)));
     let engine: Vec<String> = r
         .get("warnings")
         .and_then(Value::as_array)
@@ -497,8 +525,37 @@ fn small_spot(spot: &str) -> String {
         .unwrap_or_else(|| tr!("stress.warn.smallSpot", owner = "other", what = panel_message(spot), pick = ""))
 }
 
+/// A warning that a run with finer detail answers, in the panel's words.
+pub fn finer_helps(w: &str) -> Option<String> {
+    if w.starts_with("the elements (") && w.contains(") are larger than half the part's typical thickness") {
+        return Some(t("stress.warning.thinWalls"));
+    }
+    let k = digits(w);
+    if let Some(rest) = (!k.is_empty()).then(|| &w[k.len()..]).and_then(|r| r.strip_prefix(" of the ")) {
+        let kind = rest.split_once(" faces got no elements")?.0;
+        let word = !kind.is_empty() && kind.chars().all(|c| c.is_alphanumeric() || c == '_');
+        let n = k.parse::<u64>().unwrap_or(0);
+        return word.then(|| tr!("stress.warn.narrowFaces", n = n, which = kind, pick = ""));
+    }
+    if w.starts_with("spot ") {
+        let (spot, rest) = w.split_once(" (radius ")?;
+        return rest.contains(" mm) is smaller than the elements").then(|| small_spot(spot));
+    }
+    moved(w).filter(|_| w.contains("a fine refinement"))
+}
+
+/// The peak still moved with the last pass.
+fn moved(w: &str) -> Option<String> {
+    let pct = w.strip_prefix("the peak stress moved by ")?.split_once("% with the last")?.0;
+    Some(tr!("stress.warn.unsettled", pct = pct.parse::<f64>().unwrap_or(0.), pick = ""))
+}
+
 /// The engine keeps its own wording for MCP callers, so a warning this does not know still shows, as a sentence.
-pub fn plain_warning(w: &str) -> String {
+/// After a run with `fine` detail only a smaller Mesh size is left to advise, before it the panel has a button.
+pub fn plain_warning(w: &str, fine: bool) -> String {
+    if let Some(said) = finer_helps(w) {
+        return if fine { with_fix(said, "stress.warning.smallerMesh") } else { said };
+    }
     if w.starts_with("the peak stress is at a sharp inside corner,") {
         return t("stress.warn.corner");
     }
@@ -515,34 +572,14 @@ pub fn plain_warning(w: &str) -> String {
     if w.starts_with("the largest deflection, ") && w.contains(" is more than a tenth of the part's smallest size") {
         return t("stress.warn.bigBend");
     }
-    if w.starts_with("the elements (") && w.contains(") are larger than half the part's typical thickness") {
-        return with_fix(t("stress.warning.thinWalls"), "stress.warning.smallerMesh");
-    }
     if w.starts_with("the element size grew from") || w.starts_with("maxElements is capped at") {
         return t("stress.warn.coarser");
-    }
-    let k = digits(w);
-    if let Some(rest) = (!k.is_empty()).then(|| &w[k.len()..]).and_then(|r| r.strip_prefix(" of the ")) {
-        if let Some((kind, _)) = rest.split_once(" faces got no elements") {
-            if !kind.is_empty() && kind.chars().all(|c| c.is_alphanumeric() || c == '_') {
-                let n = k.parse::<u64>().unwrap_or(0);
-                let narrow = tr!("stress.warn.narrowFaces", n = n, which = kind, pick = "");
-                return with_fix(narrow, "stress.warning.smallerMesh");
-            }
-        }
-    }
-    if w.starts_with("spot ") {
-        if let Some((spot, rest)) = w.split_once(" (radius ") {
-            if rest.contains(" mm) is smaller than the elements") {
-                return with_fix(small_spot(spot), "stress.warning.smallerMesh");
-            }
-        }
     }
     if w.starts_with("the refinement stopped after ") {
         return t("stress.warn.unrefined");
     }
-    if let Some((pct, _)) = w.strip_prefix("the peak stress moved by ").and_then(|r| r.split_once("% with the last")) {
-        return tr!("stress.warn.unsettled", pct = pct.parse::<f64>().unwrap_or(0.), pick = "");
+    if let Some(said) = moved(w) {
+        return said;
     }
     if w.starts_with("printed parts are weaker across their layers") {
         return t("stress.warn.printed");

@@ -4100,6 +4100,7 @@
   "stress.results.probeTip": "Lire la contrainte en un point du corps",
   "stress.results.removePoint": "Retirer le point {i, number}",
   "stress.results.runAgain": "Recalculer",
+  "stress.results.runFiner": "Recalculer avec un maillage plus fin",
   "stress.results.setupChanged": "La préparation a changé depuis ce calcul.",
   "stress.results.trueSize": "Taille réelle",
   "stress.results.trueSizeTip": "Dessiner la flèche à sa taille réelle",

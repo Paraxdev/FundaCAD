@@ -102,6 +102,26 @@ fn the_making_and_the_layers_are_saved_with_the_study() {
 }
 
 #[test]
+fn the_mesh_detail_is_saved_and_sent_only_when_it_is_not_standard() {
+    let mut s = bar();
+    for (detail, word, elements) in [
+        (Detail::Coarse, json!("off"), None),
+        (Detail::Standard, Value::Null, None),
+        (Detail::Fine, json!("fine"), Some(60_000)),
+    ] {
+        s.detail = detail;
+        let (study, sent) = (s.to_study(), s.request().unwrap());
+        assert_eq!(study.get("refine").unwrap_or(&Value::Null), &word);
+        assert_eq!(sent.get("refine").unwrap_or(&Value::Null), &word);
+        assert_eq!(sent.get("maxElements").and_then(Value::as_u64), elements);
+        assert_eq!(Setup::from_study(&study), s);
+    }
+    let mut odd = s.to_study();
+    odd["refine"] = json!("finest");
+    assert_eq!(Setup::from_study(&odd).detail, Detail::Standard);
+}
+
+#[test]
 fn the_making_comes_first_and_brings_a_material_that_fits() {
     let mut s = bar();
     s.material = "PETG".into();

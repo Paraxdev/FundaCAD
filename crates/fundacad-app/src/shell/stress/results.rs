@@ -4,7 +4,8 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::verdict::{deflection_note, plain_warning, verdict, Level};
+use super::model::Detail;
+use super::verdict::{deflection_note, finer_helps, plain_warning, verdict, Level};
 use super::StressPanel;
 use crate::shell::inspect::{action, line};
 use crate::shell::view_controls::units::unit;
@@ -104,6 +105,7 @@ impl StressPanel {
             col = col.child(fade(row));
         }
 
+        let fine = self.ran.as_ref().is_some_and(|r| r.setup.detail == Detail::Fine);
         let open = self.details_open;
         col = col.child(
             div()
@@ -125,10 +127,27 @@ impl StressPanel {
                     .flex()
                     .flex_col()
                     .gap(px(S_1))
-                    .children(r.details.iter().map(|(k, v)| line(t, k.clone(), v.clone()))),
+                    .children(r.details.iter().map(|(k, v)| line(t, k.clone(), v.clone())))
+                    .when(fine, |d| {
+                        d.child(
+                            text(t, FS_SMALL).text_color(t.text_mute).child(crate::i18n::t("stress.result.fineNote")),
+                        )
+                    }),
             );
         }
         let warn = t.warn.mix(0.6, t.text);
-        col.children(r.warnings.iter().map(|w| text(t, FS_SMALL).text_color(warn).child(plain_warning(w))))
+        let finer = !fine && !stale && r.warnings.iter().any(|w| finer_helps(w).is_some());
+        col.children(r.warnings.iter().map(|w| text(t, FS_SMALL).text_color(warn).child(plain_warning(w, fine)))).when(
+            finer,
+            |d| {
+                d.child(
+                    div().flex().child(
+                        action(t, "stress-finer", "sync", crate::i18n::t("stress.results.runFiner"), true)
+                            .when(self.running, |d| d.opacity(0.45))
+                            .when(!self.running, |d| d.on_click(cx.listener(|this, _, _, cx| this.run_fine(cx)))),
+                    ),
+                )
+            },
+        )
     }
 }

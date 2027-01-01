@@ -4100,6 +4100,7 @@
   "stress.results.probeTip": "读取实体上某一点的应力",
   "stress.results.removePoint": "移除点 {i, number}",
   "stress.results.runAgain": "重新运行",
+  "stress.results.runFiner": "以更精细的网格重新运行",
   "stress.results.setupChanged": "自上次运行后设置已更改。",
   "stress.results.trueSize": "实际大小",
   "stress.results.trueSizeTip": "按实际大小绘制挠度",

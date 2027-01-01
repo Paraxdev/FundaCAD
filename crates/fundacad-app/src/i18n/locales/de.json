@@ -4100,6 +4100,7 @@
   "stress.results.probeTip": "Die Spannung an einem Punkt des Körpers ablesen",
   "stress.results.removePoint": "Punkt {i, number} entfernen",
   "stress.results.runAgain": "Erneut berechnen",
+  "stress.results.runFiner": "Mit feinerem Netz erneut berechnen",
   "stress.results.setupChanged": "Die Einrichtung hat sich seit dem letzten Berechnen geändert.",
   "stress.results.trueSize": "Echte Größe",
   "stress.results.trueSizeTip": "Die Durchbiegung in echter Größe zeichnen",

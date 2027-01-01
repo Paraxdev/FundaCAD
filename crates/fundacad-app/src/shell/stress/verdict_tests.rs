@@ -191,41 +191,85 @@ fn a_refusal_names_rows_as_the_panel_does() {
 #[test]
 fn warnings_read_in_plain_words() {
     assert_eq!(
-        plain_warning("the peak stress is where a fixed face ends, stress at a sharp inside corner"),
+        plain_warning("the peak stress is where a fixed face ends, stress at a sharp inside corner", true),
         "The peak is where a fixed face ends. Stress there grows as the mesh gets finer, so read the color a little away from it."
     );
     assert_eq!(
-        plain_warning("3 of the fixed faces got no elements, they are narrower"),
+        plain_warning("3 of the fixed faces got no elements, they are narrower", true),
         "3 of the fixed faces are too narrow for the mesh and hold nothing. Set a smaller Mesh size under More options."
     );
     assert_eq!(
-        plain_warning("spot 1 of load 1 (loads[0]) (radius 0.5 mm) is smaller than the elements"),
+        plain_warning("spot 1 of load 1 (loads[0]) (radius 0.5 mm) is smaller than the elements", true),
         "Spot 1 of Load 1 is tiny next to the mesh, so the stress right at it is rough. Set a smaller Mesh size under More options."
     );
     assert_eq!(
-        plain_warning("load 2 (loads[1]) is only on fixed faces"),
+        plain_warning("load 2 (loads[1]) is only on fixed faces", true),
         "Load 2 is only on fixed faces, so it does nothing to the part."
     );
-    assert!(plain_warning("printed parts are weaker across their layers than these").starts_with("A printed part"));
+    assert!(
+        plain_warning("printed parts are weaker across their layers than these", true).starts_with("A printed part")
+    );
     assert_eq!(
         plain_warning(
-            "the peak stress moved by 12% with the last refinement, so it may not have settled yet, allowing more elements reads it more closely"
-        ),
+            "the peak stress moved by 12% with the last refinement, so it may not have settled yet, allowing more elements reads it more closely", true),
         "The peak moved by 12% with the last pass, so it may not have settled yet."
     );
-    assert_eq!(plain_warning("something new happened"), "Something new happened.");
+    assert_eq!(plain_warning("something new happened", true), "Something new happened.");
+}
+
+#[test]
+fn a_warning_that_finer_detail_answers_offers_it_and_leaves_out_the_advice() {
+    for (w, said) in [
+        (
+            "the peak stress moved by 12% with the last refinement, so it may not have settled yet, a fine refinement reads it more closely",
+            "The peak moved by 12% with the last pass, so it may not have settled yet.",
+        ),
+        (
+            "3 of the fixed faces got no elements, they are narrower",
+            "3 of the fixed faces are too narrow for the mesh and hold nothing.",
+        ),
+    ] {
+        assert_eq!(finer_helps(w).as_deref(), Some(said));
+        assert_eq!(plain_warning(w, false), said);
+    }
+    for w in
+        ["the peak stress is at a sharp inside corner, x", "the peak stress moved by 12% with the last refinement, x"]
+    {
+        assert_eq!(finer_helps(w), None);
+    }
+}
+
+#[test]
+fn the_details_say_how_far_the_mesh_was_refined() {
+    let said = |mesh: serde_json::Value| {
+        let view = format_result(json!({"mesh": mesh}).as_object().unwrap(), Unit::Mm, &[]);
+        view.details.into_iter().map(|(_, v)| v).collect::<Vec<_>>()
+    };
+    let passes = json!([{"elements": 900, "maxVonMises": 10}, {"elements": 3000, "maxVonMises": 12.5}]);
+    assert_eq!(
+        said(json!({"elements": 3000, "size": 2.5, "finest": 0.5, "passes": passes, "stop": "settled"})),
+        [
+            "3000 elements, 2.5 mm, 0.5 mm at the peak, 2 passes",
+            "Refined once, the peak went from 10 to 12.5 MPa, then a finer mesh would barely move the peak"
+        ]
+    );
+    let even = json!({"elements": 900, "size": 2.5, "finest": 2, "passes": [{"maxVonMises": 10}], "stop": "off"});
+    assert_eq!(said(even), ["900 elements, 2.5 mm", "Coarse"]);
 }
 
 #[test]
 fn a_warning_leaves_no_english_word_in_another_language() {
     crate::i18n::speak("de");
     assert_eq!(
-        plain_warning("2 of the held faces got no elements, they are narrower than the element size and hold nothing"),
+        plain_warning("2 of the held faces got no elements, they are narrower than the element size and hold nothing", true),
         "2 der gehaltenen Flächen sind zu schmal für das Netz und halten nichts. Stellen Sie unter „Weitere Optionen“ eine kleinere Netzgröße ein."
     );
-    assert!(plain_warning("the peak stress is where a slider face ends, stress at").contains("eine gleitende Fläche"));
+    assert!(
+        plain_warning("the peak stress is where a slider face ends, stress at", true).contains("eine gleitende Fläche")
+    );
     assert!(plain_warning(
-        "spot 2 of support 1 (supports[0]) (radius 0.500 mm) is smaller than the elements (2.000 mm)"
+        "spot 2 of support 1 (supports[0]) (radius 0.500 mm) is smaller than the elements (2.000 mm)",
+        true
     )
     .starts_with("Stelle 2 von Halterung 1 ist winzig"));
 }
