@@ -251,7 +251,10 @@ fn offer_leftover(autosave: Entity<Autosave>, dir: PathBuf, window: &mut Window,
             // Escape keeps the snapshot for the next start.
             match answer.recv().await.ok().flatten() {
                 Some(0) => {
-                    let _ = cx.update(|window, cx| recover(&autosave, &first, window, cx));
+                    let Ok(files) = cx.update(|_, cx| autosave.read(cx).files.clone()) else { return };
+                    if crate::files::may_discard(&files, t("document.discard.openAnother"), cx).await {
+                        let _ = cx.update(|window, cx| recover(&autosave, &first, window, cx));
+                    }
                 }
                 Some(_) => store::discard(&dir, &first.id),
                 None => {}
