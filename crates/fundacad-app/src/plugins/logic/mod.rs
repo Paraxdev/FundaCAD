@@ -1045,7 +1045,8 @@ impl Logic {
                 Ok(r)
             }
             Err(e) => {
-                // A component instance that trapped may not be entered again.
+                // A component instance that trapped may not be entered again, and what it asked for is half a call.
+                self.store.data_mut().out = Outbox::default();
                 let why = text(e);
                 log::warn!("plugin {id} stopped: {why}");
                 self.dead = Some(why.clone());
