@@ -435,6 +435,34 @@ fn a_plugin_file_read_past_its_cap_is_refused() {
 }
 
 #[test]
+fn a_plugin_opens_a_network_path_only_when_its_step_names_it() {
+    use host::files::Host as _;
+    let mut st = host::State::reading(&json!({"path": r"\\127.0.0.1\art\Wood", "note": [r"\\", r"\\?\UNC\", r"\\."]}));
+    assert_eq!(st.shares, [r"\\127.0.0.1\art\wood"]);
+    for path in [
+        r"\\127.0.0.1\none\secret",
+        "//127.0.0.1/none/secret",
+        r"\\?\UNC\127.0.0.1\none\secret",
+        "//?/C:/../UNC/127.0.0.1/none",
+        r"\\.\UNC\127.0.0.1\none",
+        r"\\.\pipe\none",
+        r"\??\UNC\127.0.0.1\none",
+        r"\\127.0.0.1\art\wood\..\secret",
+        r"\\127.0.0.1\art\woods",
+    ] {
+        for why in [st.read(path.into()).unwrap().err(), st.list_dir(path.into()).unwrap().err()] {
+            let why = why.unwrap_or_default();
+            assert!(why.contains("on the network") || why.contains("names a device"), "{path}: {why}");
+        }
+        assert!(!st.is_dir(path.into()).unwrap() && !st.is_file(path.into()).unwrap(), "{path}");
+    }
+    assert!(st.may_open(r"\\127.0.0.1\art\wood").is_ok() && st.may_open("//127.0.0.1/Art/Wood/oak.png").is_ok());
+    for local in [r"C:\art\oak.png", "C:/art/oak.png", r"\\?\C:\art\oak.png", "/srv/art/oak.png", "oak.png"] {
+        assert_eq!(host::place(local), host::Place::Computer, "{local}");
+    }
+}
+
+#[test]
 fn a_plugin_call_stores_shapes_only_within_its_blob_budget() {
     let root = temp_root("blob-budget");
     let small = k::make_box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)).unwrap();

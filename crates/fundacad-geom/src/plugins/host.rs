@@ -131,6 +131,8 @@ pub struct State {
     scope: Scope,
     cancel: Option<CancelToken>,
     files_read: bool,
+    /// The network paths this call's own input names, the only ones it may open.
+    pub(super) shares: Vec<String>,
     /// Kernel refusals that carried a code, as (message, code).
     refusals: Vec<(String, &'static str)>,
 }
@@ -221,13 +223,14 @@ impl Component {
             },
             files_read,
         };
-        c.registration = c.call(Scope::None, Duration::from_secs(10), None, |p, s| p.call_register(s))?;
+        c.registration = c.call(Scope::None, None, Duration::from_secs(10), None, |p, s| p.call_register(s))?;
         Ok(c)
     }
 
     fn call<R>(
         &self,
         scope: Scope,
+        input: Option<&Value>,
         budget: Duration,
         cancel: Option<CancelToken>,
         f: impl FnOnce(&Plugin, &mut Store<State>) -> wasmtime::Result<R>,
@@ -236,7 +239,11 @@ impl Component {
         if cancel.as_ref().is_some_and(CancelToken::is_cancelled) {
             return Err("the plugin ran out of time or was canceled".into());
         }
-        let mut store = Store::new(engine(), State::new(scope, cancel.clone(), self.files_read));
+        let mut state = State::new(scope, cancel.clone(), self.files_read);
+        if let Some(v) = input.filter(|_| self.files_read) {
+            shares_in(v, &mut state.shares);
+        }
+        let mut store = Store::new(engine(), state);
         store.limiter(|s| &mut s.limits);
         let started = Instant::now();
         store.epoch_deadline_callback(move |ctx| {
@@ -269,7 +276,7 @@ impl Component {
             raw: raw.clone(),
             feature_id: raw.get("id").and_then(Value::as_str).map(str::to_owned),
         });
-        let r = self.call(scope, super::FEATURE_BUDGET, cancel, |p, s| {
+        let r = self.call(scope, Some(raw), super::FEATURE_BUDGET, cancel, |p, s| {
             let r = p.call_run_feature(&mut *s, type_name)?;
             // A kernel refusal the plugin hands on as it is keeps its code.
             Ok(r.map_err(|e| {
@@ -284,7 +291,8 @@ impl Component {
     }
 
     pub fn generate_shape(&self, name: &str, params: &Value, cancel: Option<CancelToken>) -> Result<Shape, String> {
-        self.call(Scope::None, super::GENERATE_BUDGET, cancel, |p, s| {
+        // Not its params as input, since a plugin's own logic writes them.
+        self.call(Scope::None, None, super::GENERATE_BUDGET, cancel, |p, s| {
             let r = p.call_generate_shape(&mut *s, name, &params.to_string())?;
             Ok(match r {
                 Ok(h) => take(s.data_mut(), h),
@@ -301,7 +309,8 @@ impl Component {
         path: &Path,
         cancel: Option<CancelToken>,
     ) -> Result<Option<Value>, String> {
-        let info = self.call(Scope::Export(path.to_path_buf()), super::EXPORT_BUDGET, cancel, |p, s| {
+        let scope = Scope::Export(path.to_path_buf());
+        let info = self.call(scope, Some(options), super::EXPORT_BUDGET, cancel, |p, s| {
             p.call_write_export(s, exporter, &bodies, &options.to_string())
         })??;
         if info.trim().is_empty() {
@@ -318,7 +327,7 @@ impl Component {
         spec: &Value,
         cancel: Option<CancelToken>,
     ) -> Result<Vec<(Shape, String)>, String> {
-        self.call(Scope::None, super::MESH_PASS_BUDGET, cancel, |p, s| {
+        self.call(Scope::None, Some(spec), super::MESH_PASS_BUDGET, cancel, |p, s| {
             let h = s.data_mut().own(body.clone())?;
             let r = p.call_resolve_pass(&mut *s, pass, h, &spec.to_string())?;
             Ok(match r {
@@ -338,7 +347,7 @@ impl Component {
         split_creases: bool,
         cancel: Option<CancelToken>,
     ) -> Result<MeshData, String> {
-        self.call(Scope::None, super::MESH_PASS_BUDGET, cancel, |p, s| {
+        self.call(Scope::None, Some(spec), super::MESH_PASS_BUDGET, cancel, |p, s| {
             let h = s.data_mut().own(face.clone())?;
             let options = DisplaceOptions { density_cap, split_creases };
             p.call_displace(&mut *s, pass, h, &spec.to_string(), tag, options)
@@ -359,6 +368,27 @@ impl State {
         Self::new(Scope::None, None, false)
     }
 
+    #[cfg(test)]
+    pub(super) fn reading(input: &Value) -> Self {
+        let mut s = Self::new(Scope::None, None, true);
+        shares_in(input, &mut s.shares);
+        s
+    }
+
+    pub(super) fn may_open(&self, path: &str) -> Result<(), String> {
+        if !self.files_read {
+            return Err(NO_FILES.into());
+        }
+        match place(path) {
+            Place::Computer => Ok(()),
+            Place::Network if self.shares.iter().any(|s| on_share(s, path)) => Ok(()),
+            Place::Network => {
+                Err(format!("{} is on the network, where a plugin only opens what its step names", py_repr(path)))
+            }
+            Place::Device => Err(format!("{} names a device, not a file", py_repr(path))),
+        }
+    }
+
     fn new(scope: Scope, cancel: Option<CancelToken>, files_read: bool) -> Self {
         let wasi = WasiCtxBuilder::new()
             .inherit_stderr()
@@ -376,6 +406,7 @@ impl State {
             scope,
             cancel,
             files_read,
+            shares: Vec::new(),
             refusals: Vec::new(),
         }
     }
@@ -1092,15 +1123,12 @@ const NO_FILES: &str = "this plugin's manifest does not grant files.read";
 
 impl files::Host for State {
     fn read(&mut self, path: String) -> wasmtime::Result<Result<Vec<u8>, String>> {
-        if !self.files_read {
-            return Ok(Err(NO_FILES.into()));
-        }
-        Ok(read_file(&path, MAX_FILE_READ))
+        Ok(self.may_open(&path).and_then(|()| read_file(&path, MAX_FILE_READ)))
     }
 
     fn list_dir(&mut self, path: String) -> wasmtime::Result<Result<Vec<types::DirEntry>, String>> {
-        if !self.files_read {
-            return Ok(Err(NO_FILES.into()));
+        if let Err(why) = self.may_open(&path) {
+            return Ok(Err(why));
         }
         let rd = match std::fs::read_dir(&path) {
             Ok(rd) => rd,
@@ -1113,12 +1141,65 @@ impl files::Host for State {
     }
 
     fn is_dir(&mut self, path: String) -> wasmtime::Result<bool> {
-        Ok(self.files_read && Path::new(&path).is_dir())
+        Ok(self.may_open(&path).is_ok() && Path::new(&path).is_dir())
     }
 
     fn is_file(&mut self, path: String) -> wasmtime::Result<bool> {
-        Ok(self.files_read && Path::new(&path).is_file())
+        Ok(self.may_open(&path).is_ok() && Path::new(&path).is_file())
     }
+}
+
+/// Where Windows goes to open a path. Only asking whether a network path is there already sends it to the host it
+/// names, so a plugin without the network could give data away in one.
+#[derive(Debug, PartialEq)]
+pub(super) enum Place {
+    Computer,
+    Network,
+    Device,
+}
+
+pub(super) fn place(path: &str) -> Place {
+    let b = path.as_bytes();
+    if path.starts_with(r"\\?\") && b.get(5..7) == Some(br":\") && b[4].is_ascii_alphabetic() {
+        return Place::Computer;
+    }
+    let plain = flat(path);
+    if plain.starts_with(r"\\?\unc\") {
+        Place::Network
+    } else if [r"\\?\", r"\\.\", r"\??\"].iter().any(|p| plain.starts_with(p)) {
+        Place::Device
+    } else if plain.starts_with(r"\\") {
+        Place::Network
+    } else {
+        Place::Computer
+    }
+}
+
+fn flat(path: &str) -> String {
+    path.replace('/', "\\").to_ascii_lowercase()
+}
+
+fn shares_in(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::String(s) if place(s) == Place::Network => {
+            let s = flat(s).trim_end_matches('\\').to_owned();
+            let named = s.strip_prefix(r"\\?\unc\").or_else(|| s.strip_prefix(r"\\"));
+            if named.is_some_and(|n| n.split_once('\\').is_some_and(|(host, _)| !host.is_empty() && host != "?")) {
+                out.push(s);
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|v| shares_in(v, out)),
+        Value::Object(m) => m.values().for_each(|v| shares_in(v, out)),
+        _ => {}
+    }
+}
+
+/// `path` is `share` itself or lies under it.
+fn on_share(share: &str, path: &str) -> bool {
+    let path = flat(path);
+    path.strip_prefix(share).is_some_and(|rest| {
+        rest.is_empty() || (rest.starts_with('\\') && !rest.split('\\').any(|part| part.trim_end() == ".."))
+    })
 }
 
 /// Reads through take() as well, so a file that grows after the size check is caught.

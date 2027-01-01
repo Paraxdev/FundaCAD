@@ -103,7 +103,7 @@ Ask for the fewest. The consent lists each in plain words. `network`, `network.l
 | `document.write` | add, change, remove features, set parameters, import |
 | `document.history` | read the edit history |
 | `geometry.build` | build and measure shapes in the engine |
-| `files.read` | read files the person picks. With `geometryWasm` the engine reads any path a feature names, the consent says so |
+| `files.read` | read files the person picks. With `geometryWasm` the engine reads any path on this computer, the consent says so, and a network path only when the feature, its mesh pass or the export options name it |
 | `files.write` | save files where the person says |
 | `network` | HTTPS to `hosts` only, at public addresses |
 | `network.local` | HTTP to devices on the local network |
