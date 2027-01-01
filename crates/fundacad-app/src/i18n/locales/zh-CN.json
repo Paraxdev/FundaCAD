@@ -5287,6 +5287,7 @@
   "viewport.push.stayed": "面保持在原来的位置：{why}",
   "viewport.push.wentBack": "面已回到最后一次成功生成的位置：{why}",
   "viewport.pushing": "正在推拉一个面",
+  "viewport.edgeDragged": "正在拖动一条边",
   "viewport.status.pressPull": "拖动以推拉此面",
   "viewport.status.push": "拖动以推拉 {grip}（{size, number} {unit}）",
   "viewport.status.rebuild": "重建 {ms, number} ms",

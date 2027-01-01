@@ -5287,6 +5287,7 @@
   "viewport.push.stayed": "The face stayed where it was: {why}",
   "viewport.push.wentBack": "The face went back to where it last built: {why}",
   "viewport.pushing": "a face is being pushed",
+  "viewport.edgeDragged": "an edge is being dragged",
   "viewport.status.pressPull": "drag to press pull this face",
   "viewport.status.push": "drag to push {grip} ({size, number} {unit})",
   "viewport.status.rebuild": "rebuild {ms, number}ms",

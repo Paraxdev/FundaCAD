@@ -5287,6 +5287,7 @@
   "viewport.push.stayed": "面は元の位置のままです: {why}",
   "viewport.push.wentBack": "面は最後に作成できた位置に戻りました: {why}",
   "viewport.pushing": "面を押しています",
+  "viewport.edgeDragged": "エッジをドラッグしています",
   "viewport.status.pressPull": "ドラッグでこの面をプレスプルします",
   "viewport.status.push": "ドラッグで {grip} を押します（{size, number} {unit}）",
   "viewport.status.rebuild": "再構築 {ms, number} ms",

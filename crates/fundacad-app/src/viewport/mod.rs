@@ -997,7 +997,7 @@ impl Viewport {
         }
         self.blend_settle();
         if self.blend.is_some() {
-            return Err("an edge is being dragged".into());
+            return Err(i18n::t("viewport.edgeDragged"));
         }
         let session = self.session.as_mut().ok_or_else(|| i18n::t("files.openDocumentFirst"))?;
         let before = session.doc.clone();

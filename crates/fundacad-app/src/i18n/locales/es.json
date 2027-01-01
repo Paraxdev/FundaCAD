@@ -5287,6 +5287,7 @@
   "viewport.push.stayed": "La cara se quedó donde estaba: {why}",
   "viewport.push.wentBack": "La cara volvió a la última posición que se pudo construir: {why}",
   "viewport.pushing": "se está empujando una cara",
+  "viewport.edgeDragged": "se está arrastrando una arista",
   "viewport.status.pressPull": "arrastre para empujar o tirar de esta cara",
   "viewport.status.push": "arrastre para empujar {grip} ({size, number} {unit})",
   "viewport.status.rebuild": "reconstrucción {ms, number} ms",

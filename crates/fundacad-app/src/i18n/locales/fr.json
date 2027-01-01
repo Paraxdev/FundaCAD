@@ -5287,6 +5287,7 @@
   "viewport.push.stayed": "La face est restée où elle était : {why}",
   "viewport.push.wentBack": "La face est revenue à la dernière position qui a pu être construite : {why}",
   "viewport.pushing": "une face est en cours de poussée",
+  "viewport.edgeDragged": "une arête est en cours de déplacement",
   "viewport.status.pressPull": "faites glisser pour étirer cette face",
   "viewport.status.push": "faites glisser pour pousser {grip} ({size, number} {unit})",
   "viewport.status.rebuild": "reconstruction {ms, number} ms",
