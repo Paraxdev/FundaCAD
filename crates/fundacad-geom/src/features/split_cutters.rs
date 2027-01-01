@@ -213,7 +213,7 @@ fn cut(body: &Shape, tools: &[Tool]) -> FResult<Vec<Piece>> {
 pub(super) fn split(ctx: &mut Ctx, f: &Split, first: Option<(DVec3, DVec3)>, targets: &[usize]) -> FResult {
     let cutters = f.cutters.as_deref().unwrap_or_default();
     let keep = f.keep.as_str();
-    let mut missed = 0;
+    let mut missed: Vec<String> = Vec::new();
     let mut done: Vec<(usize, Vec<Shape>)> = Vec::new();
     for &target in targets {
         let body = ctx.bodies[target].shape().clone();
@@ -226,7 +226,7 @@ pub(super) fn split(ctx: &mut Ctx, f: &Split, first: Option<(DVec3, DVec3)>, tar
         }
         let pieces = cut(&body, &by)?;
         if pieces.len() < 2 {
-            missed += 1;
+            missed.push(ctx.bodies[target].id.clone());
             continue;
         }
         let kept: Vec<&Piece> = pieces
@@ -254,7 +254,7 @@ pub(super) fn split(ctx: &mut Ctx, f: &Split, first: Option<(DVec3, DVec3)>, tar
         };
         done.push((target, bodies));
     }
-    if missed == targets.len() {
+    if missed.len() == targets.len() {
         return Err(Fail::msg("Split: the cutters do not go through the body"));
     }
     for (target, bodies) in done {
@@ -265,6 +265,10 @@ pub(super) fn split(ctx: &mut Ctx, f: &Split, first: Option<(DVec3, DVec3)>, tar
         for b in bodies {
             ctx.new_body(b, Some("Split".into()), None);
         }
+    }
+    if !missed.is_empty() {
+        let bodies = missed.join(", ");
+        ctx.advise(&f.id, "splitMissed", format!("the cutters do not go through {bodies}, move them to split there"));
     }
     Ok(())
 }

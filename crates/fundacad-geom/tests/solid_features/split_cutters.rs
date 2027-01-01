@@ -158,3 +158,26 @@ fn cutters_that_miss_or_leave_nothing_say_so() {
     );
     refused(&[], json!({"cutters": []}), "Split needs a plane, face, sketch or body to cut with");
 }
+
+#[test]
+fn a_body_the_cutters_miss_is_named_while_the_others_are_cut() {
+    let said = |r: &Rebuild| -> Vec<Value> {
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        r.diagnostics.iter().filter(|d| d["kind"] == "splitMissed").cloned().collect()
+    };
+    let mut foot = sketch("g", json!([{"type": "rectangle", "id": "r", "x": 0, "y": 0, "width": 10, "height": 10}]));
+    foot["plane"] = plane([200.0, 0.0, 50.0], N);
+    let far = [foot, json!({"id": "other", "type": "extrude", "sketch": "g", "distance": 10, "operation": "new"})];
+    for keep in ["both", "top", "bottom"] {
+        let by = |bodies: Value| json!({"keep": keep, "bodies": bodies, "cutters": [{"plane": "across"}, {"plane": "flat"}]});
+        let r = build(&far, by(json!(["body1", "body2"])));
+        let told = said(&r);
+        assert_eq!(told.len(), 1, "{keep}: {told:?}");
+        assert_eq!(told[0]["feature_id"], "cut");
+        assert_eq!(told[0]["reason"], "the cutters do not go through body2, move them to split there");
+        let volume = |id: &str| kernel::volume_precise(&r.bodies.iter().find(|b| b.id == id).unwrap().shape);
+        assert!(volume("body1") < 23000.0, "{keep}");
+        same(&[volume("body2")], &[1000.0]);
+        assert_eq!(said(&build(&far, by(json!(["body1"])))), Vec::<Value>::new(), "{keep}");
+    }
+}
