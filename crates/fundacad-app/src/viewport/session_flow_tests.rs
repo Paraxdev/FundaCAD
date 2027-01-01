@@ -206,6 +206,47 @@ fn a_revolve_a_datum_plane_and_a_hole_open_their_tools_again(app: &mut TestAppCo
 }
 
 #[gpui::test]
+fn a_sweep_a_loft_and_a_split_open_their_tools_again(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let circle = |id: &str, z: f64| {
+        json!({"id": id, "type": "sketch", "plane": {"origin": [0.0, 0.0, z], "normal": [0.0, 0.0, 1.0], "xdir": [1.0, 0.0, 0.0]},
+            "entities": [{"id": "c", "type": "circle", "x": 0.0, "y": 0.0, "radius": 5.0}]})
+    };
+    let line = json!({"id": "p1", "type": "sketch", "plane": "XZ",
+        "entities": [{"id": "l", "type": "line", "x1": 0.0, "y1": 0.0, "x2": 0.0, "y2": 30.0}]});
+    let profile = |sketch: &str, z: f64| json!({"sketch": sketch, "region": [0.0, 0.0, z]});
+    let steps = json!([circle("a", 0.0), circle("b", 20.0), line,
+        {"id": "w1", "type": "sweep", "profile": "a", "region": [0.0, 0.0, 0.0], "path": "p1", "operation": "new"},
+        {"id": "l1", "type": "loft", "profiles": [profile("a", 0.0), profile("b", 20.0)], "operation": "new"},
+        {"id": "t1", "type": "split", "plane": "XY", "offset": 10.0, "keep": "both", "groupSides": true}]);
+    let mut all = crate::files::new_document();
+    all.insert("features".into(), steps);
+    load(&v, cx, all);
+    let was = features(&v, cx);
+    for id in ["w1", "l1", "t1"] {
+        assert!(open_step(&v, cx, id), "{id}");
+        assert_eq!(running(&v, cx), Some((id.into(), None)));
+        keys(&v, cx, "escape");
+        assert_eq!((running(&v, cx), features(&v, cx)), (None, was.clone()), "{id}");
+    }
+    assert!(open_step(&v, cx, "t1"));
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            let edit = |doc: &mut crate::tools::Doc| {
+                crate::tools::feature_mut(doc, "t1").map(|f| _ = f.insert("keep".into(), json!("top")))
+            };
+            v.edit_in_tool(edit, cx)
+        })
+    })
+    .unwrap();
+    cx.update(|_, cx| v.update(cx, |v, cx| v.finish(true, cx)));
+    settled(&v, cx);
+    assert_eq!((running(&v, cx), &step(&v, cx, "t1")["keep"]), (None, &json!("top")));
+    undo(&v, cx);
+    assert_eq!(features(&v, cx), was, "one undo step");
+}
+
+#[gpui::test]
 fn an_extrude_accepted_with_no_depth_records_nothing(app: &mut TestAppContext) {
     let Some((_files, v, cx)) = open(app, None) else { return };
     load(&v, cx, doc(&[]));

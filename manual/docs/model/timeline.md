@@ -9,7 +9,7 @@ Ctrl+Shift+2 shows or hides the card.
 ## Working with steps
 
 1. Click a step to open its values under it, and click it again to fold it.
-2. Double-click a step to edit it with its own tool. Esc goes back.
+2. Double-click a step to edit it with its own tool, such as Extrude, Sweep, Loft or Split Body. Esc goes back.
 3. Press F2 to rename the selected step.
 4. Ctrl-click or Shift-click to take several steps, then right-click to suppress or delete them together.
 5. With something selected, Related to Selection shows only the steps that made it.

@@ -210,10 +210,11 @@ pub fn loft(_: &Doc, s: &Selection) -> Result<Start, String> {
             }
         }
     }
-    let need = vec![Target { field: "profiles", kind: PickKind::Area, many: true }];
+    let need = vec![PROFILES];
     Ok(Start { feature: json!({"type": "loft", "profiles": profiles, "operation": "new"}), need })
 }
 
+pub const PROFILES: Target = Target { field: "profiles", kind: PickKind::Area, many: true };
 pub const PROFILE: Target = Target { field: "profile", kind: PickKind::Area, many: false };
 pub const PATH: Target = Target { field: "path", kind: PickKind::Sketch, many: false };
 
@@ -313,6 +314,10 @@ pub fn reopen(f: &Value) -> Option<(&'static str, Vec<Target>, Option<Target>)> 
         "fillSurface" => ("tool.fillSurface", vec![EDGES], Some(EDGES)),
         "hole" if has("face") && !has("sketch") => ("tool.hole", vec![HOLE_FACE, HOLE_POINTS], Some(HOLE_POINTS)),
         "pipe" => ("tool.pipe", Vec::new(), None),
+        "sweep" => ("tool.sweep", vec![PROFILE, PATH], None),
+        // The whole sketch form of older documents has no areas to pick again, its value rows take it.
+        "loft" if has("profiles") => ("tool.loft", vec![PROFILES], None),
+        "split" => ("tool.splitBody", Vec::new(), None),
         "datumPlane" => ("tool.datumPlane", if has("through") { Vec::new() } else { vec![PLANE] }, None),
         _ => return None,
     })

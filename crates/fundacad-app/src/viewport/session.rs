@@ -239,7 +239,7 @@ impl Viewport {
         Ok(())
     }
 
-    /// Opens an extrude, revolve, pipe, hole, emboss or datum plane step in its own tool again, with its handles and picks.
+    /// Opens a step `tools::build::reopen` knows in its own tool again, with its handles and picks.
     pub fn open_tool_step(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         let Some(doc) = self.doc().filter(|d| super::canvas_open::openable(d, id)) else { return false };
         let Some(f) = tools::feature(doc, id) else { return false };
