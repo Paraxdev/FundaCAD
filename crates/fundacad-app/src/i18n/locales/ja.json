@@ -3659,6 +3659,7 @@
   "sketch.keys.tooLarge": "これらの線には大きすぎます。小さいサイズを入力してください",
   "sketch.keys.tooSmall": "小さすぎて描けません。サイズを指定してください",
   "sketch.leftOut": "描きかけの図形はスケッチに残っていません",
+  "sketch.pattern.keptValue": "パターンは {value} のままです: {problem}",
   "sketch.looseEnds.needSketch": "開放端をつなぐにはスケッチに入ってください",
   "sketch.looseEnds.none": "結合する開放端はありません",
   "sketch.looseEnds.tooFar": "{n, number} 個の開放端が離れすぎていて結合できません。線を描いて閉じてください",

@@ -193,3 +193,16 @@ fn a_refused_count_keeps_the_pattern_open_until_it_is_put_right(app: &mut TestAp
     assert_eq!(editor(&v, cx, |e| e.patterns[0]["count"].as_f64()), Some(8.0));
     assert_ne!(json!(kept), json!(editor(&v, cx, |e| e.patterns.clone())));
 }
+
+#[gpui::test]
+fn closing_the_sketch_on_a_refused_count_says_which_value_was_kept(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    edited(&v, cx);
+    keys(cx, "5 0 0 0 0");
+    let count = crate::sketch::pattern::fields("boltCircle")[0].label;
+    cx.update(|_, cx| v.update(cx, |v, cx| v.finish_sketch(cx)));
+    cx.run_until_parked();
+    let said = cx.update(|_, cx| crate::overlay::toasts(cx));
+    let label = crate::i18n::t(count);
+    assert!(said.iter().any(|s| s.contains(&label) && s.contains("keeps 5000")), "{said:?}");
+}

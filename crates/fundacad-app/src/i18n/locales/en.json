@@ -3659,6 +3659,7 @@
   "sketch.keys.tooLarge": "Too large for these lines, type a smaller size",
   "sketch.keys.tooSmall": "Too small to draw, give it a size",
   "sketch.leftOut": "The unfinished shape was left out of the sketch",
+  "sketch.pattern.keptValue": "The pattern keeps {value}: {problem}",
   "sketch.looseEnds.needSketch": "Enter a sketch to tie its loose ends",
   "sketch.looseEnds.none": "No loose ends to tie",
   "sketch.looseEnds.tooFar": "{n, plural, one {# open end, too far apart to tie, draw a line to close it} other {# open ends, too far apart to tie, draw a line to close them}}",
