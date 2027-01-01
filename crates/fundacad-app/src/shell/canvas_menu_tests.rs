@@ -177,9 +177,11 @@ fn a_plugin_row_runs_its_tool_on_what_the_menu_was_opened_for() {
     assert_eq!(*ran.borrow(), bodies(&["b9"]), "the list hands over its own bodies");
 
     cx.update(|_, cx| {
-        offer_for_test(cx, &["p.1", "p.2", "p.3", "p.4"], PickKind::Body);
-        assert_eq!(shape(&plugin_rows(cx, &v, bodies(&["b1"]))), "p.1 p.2 p.3 p.4");
-        offer_for_test(cx, &["p.1", "p.2", "p.3", "p.4", "p.5"], PickKind::Body);
-        assert_eq!(shape(&plugin_rows(cx, &v, bodies(&["b1"]))), "Plugins>");
+        offer_for_test(cx, &["p.1", "p.2", "p.3", "p.4"], PickKind::Face);
+        assert_eq!(shape(&plugin_rows(cx, &v, vec![face.clone()])), "p.1 p.2 p.3 p.4");
+        offer_for_test(cx, &["p.1", "p.2", "p.3", "p.4", "p.5"], PickKind::Face);
+        assert_eq!(shape(&plugin_rows(cx, &v, vec![face.clone()])), "Plugins>");
+        offer_for_test(cx, &["p.1", "p.2"], PickKind::Body);
+        assert_eq!(shape(&plugin_rows(cx, &v, bodies(&["b1"]))), "Plugins>", "the long menu takes one row more");
     });
 }

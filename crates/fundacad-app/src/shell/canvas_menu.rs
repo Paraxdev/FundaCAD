@@ -25,7 +25,7 @@ use crate::commands::{self, register, Group};
 use crate::i18n::{self, tr, Label};
 use crate::items::Category;
 use crate::overlay::{self, MenuItem, MenuRow};
-use crate::selection::Pick;
+use crate::selection::{Pick, PickKind};
 use crate::viewport::lights::{self, Flag};
 use crate::viewport::{
     CanvasClick, CanvasOpen, CanvasTarget, FreeChoice, PickChoice, ProfileExtrude, SketchMenu, Viewport,
@@ -146,8 +146,15 @@ pub(super) fn command_on(
     MenuRow::Item(item)
 }
 
-/// Plugin tools with a row of their own, more of them share a submenu.
-const PLUGIN_ROWS: usize = 4;
+/// Plugin tools with a row of their own, more of them share a submenu. The menu of a body is already taller than the
+/// lowest window.
+fn plugin_row_limit(kind: PickKind) -> usize {
+    if kind == PickKind::Body {
+        1
+    } else {
+        4
+    }
+}
 
 /// The plugin tools that take `picks`, all of one kind, each selecting exactly those first.
 pub(super) fn plugin_rows(cx: &App, v: &Entity<Viewport>, picks: Vec<Pick>) -> Vec<MenuRow> {
@@ -155,7 +162,7 @@ pub(super) fn plugin_rows(cx: &App, v: &Entity<Viewport>, picks: Vec<Pick>) -> V
     let offers = crate::plugins::offers::tools_for(cx, &commands::available(cx), kind, picks.len());
     let rows: Vec<MenuRow> =
         offers.into_iter().map(|o| command_on(cx, v, o.id, o.label.to_string(), picks.clone())).collect();
-    if rows.len() <= PLUGIN_ROWS {
+    if rows.len() <= plugin_row_limit(kind) {
         return rows;
     }
     vec![MenuRow::Submenu { label: i18n::t("plugins.command").into(), rows }]
