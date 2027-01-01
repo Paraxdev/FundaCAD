@@ -9,7 +9,7 @@ use gpui::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 use super::body_rows;
-use super::canvas_menu::{act, command_on, tidy};
+use super::canvas_menu::{act, body_picks, command_on, plugin_rows, tidy};
 use super::geometry::GeoState;
 use super::layout::{self, Part};
 use super::tool_card::row_light;
@@ -829,6 +829,8 @@ impl Shell {
             rows.push(move_bodies_rows(&shell, &els, &bodies, |to| items::all_filed_in(doc, &bodies, to)));
             rows.push(body_rows::materials(&self.viewport, &bodies, pos, cx));
             rows.extend(body_rows::import_colors(&self.viewport, &bodies, cx));
+            rows.push(MenuRow::Separator);
+            rows.extend(plugin_rows(cx, &self.viewport, body_picks(&bodies)));
             rows.push(MenuRow::Separator);
         }
         let plane = node.k.strip_prefix("o:").or_else(|| node.k.strip_prefix("p:"));

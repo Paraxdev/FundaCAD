@@ -126,24 +126,44 @@ fn free_choice(v: &Entity<Viewport>, e: &FreeChoice, window: &mut Window, cx: &m
     overlay::open_menu(window, cx, e.at, rows);
 }
 
-/// A command's row, its key hint and greying kept, `pick` selected alone first so the command acts on it.
+/// A command's row, its key hint and greying kept, `picks` selected alone first so the command acts on them.
 pub(super) fn command_on(
     cx: &App,
     v: &Entity<Viewport>,
     id: &'static str,
     label: String,
-    pick: Option<Pick>,
+    picks: impl IntoIterator<Item = Pick>,
 ) -> MenuRow {
-    let v = v.clone();
+    let (v, picks) = (v.clone(), picks.into_iter().collect::<Vec<_>>());
     let mut item = MenuItem::call(label, move |w, cx| {
-        if let Some(p) = &pick {
-            v.update(cx, |v, cx| v.set_selection(vec![p.clone()], cx));
+        if !picks.is_empty() {
+            v.update(cx, |v, cx| v.set_selection(picks.clone(), cx));
         }
         commands::run(id, w, cx);
     });
     item.hint = commands::hint(cx, id);
     item.disabled = !commands::enabled(cx, id);
     MenuRow::Item(item)
+}
+
+/// Plugin tools with a row of their own, more of them share a submenu.
+const PLUGIN_ROWS: usize = 4;
+
+/// The plugin tools that take `picks`, all of one kind, each selecting exactly those first.
+pub(super) fn plugin_rows(cx: &App, v: &Entity<Viewport>, picks: Vec<Pick>) -> Vec<MenuRow> {
+    let Some(kind) = picks.first().map(Pick::kind) else { return Vec::new() };
+    let offers = crate::plugins::offers::tools_for(cx, &commands::available(cx), kind, picks.len());
+    let rows: Vec<MenuRow> =
+        offers.into_iter().map(|o| command_on(cx, v, o.id, o.label.to_string(), picks.clone())).collect();
+    if rows.len() <= PLUGIN_ROWS {
+        return rows;
+    }
+    vec![MenuRow::Submenu { label: i18n::t("plugins.command").into(), rows }]
+}
+
+/// Body picks for [`plugin_rows`].
+pub(super) fn body_picks(bodies: &[String]) -> Vec<Pick> {
+    bodies.iter().map(|b| Pick::Body { body: b.clone() }).collect()
 }
 
 fn command(cx: &App, id: &str, label: Option<String>) -> MenuRow {
@@ -286,15 +306,17 @@ impl Shell {
     fn edge_menu(&mut self, pick: &Pick, at: Point<Pixels>, cx: &mut Context<Self>) -> Vec<MenuRow> {
         let v = self.viewport.clone();
         let p = || Some(pick.clone());
-        vec![
+        let mut rows = vec![
             command_on(cx, &v, "fillet", i18n::t("tool.fillet"), p()),
             command_on(cx, &v, "chamfer", i18n::t("tool.chamfer"), p()),
             command_on(cx, &v, "plane-normal-edge", i18n::t("ctx.edge.planeNormal"), p()),
             command_on(cx, &v, "plane-angle", i18n::t("ctx.edge.planeAngle"), p()),
-            MenuRow::Separator,
-            self.measure_row(at, true, cx),
-            self.other_row(at, cx),
-        ]
+        ];
+        rows.extend(plugin_rows(cx, &v, vec![pick.clone()]));
+        rows.push(MenuRow::Separator);
+        rows.push(self.measure_row(at, true, cx));
+        rows.push(self.other_row(at, cx));
+        rows
     }
 
     fn face_menu(&mut self, pick: &Pick, at: Point<Pixels>, cx: &mut Context<Self>) -> Vec<MenuRow> {
@@ -316,9 +338,10 @@ impl Shell {
             command_on(cx, &v, "presspull", i18n::t("ctx.face.pressPull"), p()),
             sketch,
             self.measure_row(at, false, cx),
-            MenuRow::Separator,
-            self.other_row(at, cx),
         ];
+        rows.extend(plugin_rows(cx, &v, vec![pick.clone()]));
+        rows.push(MenuRow::Separator);
+        rows.push(self.other_row(at, cx));
         let select = |key: &str, run: fn(&mut Viewport, &Pick, &mut Context<Viewport>)| {
             let (v, pick) = (v.clone(), pick.clone());
             MenuRow::Item(MenuItem::call(i18n::t(key), move |_, cx| v.update(cx, |v, cx| run(v, &pick, cx))))
@@ -407,12 +430,13 @@ impl Shell {
         }
         rows.push(command_on(cx, &v, "separate", i18n::t("tool.separate"), None));
         rows.push(command_on(cx, &v, "properties", i18n::t("tool.properties"), None));
+        let bodies = with_picked(&v, body, cx);
+        rows.extend(plugin_rows(cx, &v, body_picks(&bodies)));
         rows.push(MenuRow::Separator);
         rows.push(self.other_row(at, cx));
         rows.push(MenuRow::Separator);
         rows.extend(flag_rows(&v, body, cx));
         rows.push(MenuRow::Separator);
-        let bodies = with_picked(&v, body, cx);
         if let Some(doc) = &self.source {
             let filed = |to: Option<&str>| crate::items::all_filed_in(doc, &bodies, to);
             rows.push(move_bodies_rows(&shell, &self.elements(), &bodies, filed));
