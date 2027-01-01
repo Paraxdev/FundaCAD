@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use fundacad_client::Doc;
 use fundacad_core::params::edit;
 
-use super::rows::Rows;
+use super::rows::{delete_refusal, Rows};
 use crate::i18n::sentences::parameter_problem;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -41,7 +41,10 @@ impl Change {
             Self::Expr { name, expr } => edit::set_param_expr(&mut trial, name, expr),
             Self::Comment { name, comment } => return edit::set_param_comment(doc, name, comment),
             Self::Add { name, expr, unit } => edit::add_param(&mut trial, name, expr, unit),
-            Self::Delete(name) => edit::delete_param(&mut trial, name),
+            Self::Delete(name) => match delete_refusal(doc, name) {
+                Some(why) => Err(why),
+                None => edit::delete_param(&mut trial, name),
+            },
         }?;
         crate::inspector::check_bound_angles(doc, &trial)?;
         crate::sketch::solve::resolve_changed(&mut trial, &changes.sketches)?;

@@ -159,13 +159,17 @@ fn validate_name_refuses_each_kind_of_bad_name() {
     assert_eq!(validate_name(&defs, "lid_gap2"), Ok(()));
 }
 
+fn readers(doc: &Map<String, Value>, name: &str) -> Vec<String> {
+    references_to(doc, name).iter().map(Reference::to_string).collect()
+}
+
 #[test]
 fn references_to_lists_none_one_and_many() {
     let d = doc();
-    assert_eq!(references_to(&d, "d3"), Vec::<String>::new());
-    assert_eq!(references_to(&d, "h"), vec!["d3".to_owned()]);
+    assert_eq!(readers(&d, "d3"), Vec::<String>::new());
+    assert_eq!(readers(&d, "h"), vec!["d3".to_owned()]);
     assert_eq!(
-        references_to(&d, "w"),
+        readers(&d, "w"),
         vec![
             "h".to_owned(),
             "check \"too thin\"".to_owned(),
@@ -183,7 +187,7 @@ fn references_to_finds_bare_names_in_feature_fields_and_entry_lists() {
             {"id": "n2", "sx": "gap", "label": "x"}, {"sx": "gap"}
         ]}]
     }));
-    assert_eq!(references_to(&d, "gap"), vec!["move m3 \u{b7} dx".to_owned(), "move m3 \u{b7} nodes.n2.sx".to_owned()]);
+    assert_eq!(readers(&d, "gap"), vec!["move m3 \u{b7} dx".to_owned(), "move m3 \u{b7} nodes.n2.sx".to_owned()]);
 }
 
 #[test]
