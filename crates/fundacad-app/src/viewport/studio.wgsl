@@ -849,7 +849,25 @@ fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: 
     c += (soft(n, v, key, diffuse) * key_in + soft(n, v, fill, diffuse) * fill_in) / PI;
   }
   // Scene lamps stay outside the brightness gain, as the tracer and FundaCAD 1 keep them.
-  var lamps = lamp_light(n, v, in.world, geo, diffuse, f0, rough, lamp_spin(in.clip.xy));
+  let cr = max(body.film.z, 0.0525);
+  let cc = vec3<f32>(coat_f0(body.dye.w));
+  var lamps = vec3<f32>(0.0);
+  var coat_lamps = vec3<f32>(0.0);
+  // The coat mirrors the lamps too. A loop, as a second call would have drivers compile all of the lamps' code twice.
+  let base = lobes;
+  for (var k = select(0, 1, coat > 0.0); k >= 0; k--) {
+    var under = diffuse;
+    var mirror = vec4<f32>(f0, rough);
+    lobes = base;
+    if (k == 1) {
+      under = vec3<f32>(0.0);
+      mirror = vec4<f32>(cc, cr);
+      lobes = Lobes(vec3<f32>(0.0), vec2<f32>(0.0), 1.0, vec3<f32>(0.0), 0.0, albedo, 0.0);
+    }
+    let got = lamp_light(n, v, in.world, geo, under, mirror.rgb, mirror.a, lamp_spin(in.clip.xy));
+    coat_lamps = lamps;
+    lamps = got;
+  }
   c += (diffuse * (vec3<f32>(1.0) - env_brdf(gloss, nv, rough) * lobes.gloss) + fuzz) * sh_light(n) * ao;
   c += (diffuse + fuzz) * near;
   let r = reflect(-v, n);
@@ -864,15 +882,13 @@ fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: 
   c += mix(room, ssr.rgb, select(ssr.a, 0.0, print_on())) * env_brdf(f0, nv, rough) * lobes.gloss;
   if (coat > 0.0) {
     // MeshPhysicalMaterial's clearcoat: a dielectric layer over the base.
-    let cr = max(body.film.z, 0.0525);
-    let cc = vec3<f32>(coat_f0(body.dye.w));
     let fc = cc.x + (1.0 - cc.x) * pow(1.0 - nv, 5.0);
     // On its way in light crosses the coat about 1.12 times as long as straight, whichever way it comes from.
     let dye = mix(vec3<f32>(1.0), coat_dye(body.dye.rgb, coat_long(nv, body.dye.w) + 1.12), coat);
     let top = ggx(n, v, key, cc, cr) * key_in + ggx(n, v, fill, cc, cr) * fill_in
       + env_light(r, cr) * env_brdf(cc, nv, cr);
     c = c * (1.0 - coat * fc) * dye + top * coat;
-    lamps *= (1.0 - coat * fc) * dye;
+    lamps = lamps * (1.0 - coat * fc) * dye + coat_lamps * coat;
   }
   return Lit(c * u.light.x, lamps + shown.glow);
 }
