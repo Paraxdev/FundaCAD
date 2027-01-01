@@ -416,7 +416,7 @@ impl Host {
                         flags: flags(i),
                         faces: v.faces.get(i).cloned().unwrap_or_default(),
                         at: v.apart.get(i).copied().unwrap_or_default(),
-                        printed,
+                        printed: printed && i < v.scene.bodies.len(),
                     })
                     .collect(),
             ));
