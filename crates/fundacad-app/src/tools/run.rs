@@ -98,6 +98,37 @@ fn restore(doc: &mut Doc, was: Option<Value>) {
     }
 }
 
+fn shift_marker(doc: &mut Doc, to: impl Fn(usize) -> usize) {
+    if let Some(r) = doc.get("rollback").and_then(Value::as_u64) {
+        doc.insert("rollback".into(), json!(to(r as usize)));
+    }
+}
+
+fn has(steps: &[(usize, Value)], id: &Value) -> bool {
+    steps.iter().any(|(_, f)| f["id"] == *id)
+}
+
+/// The parameter `def` sets a field of one of `steps`.
+fn reads_for(def: &Value, steps: &[(usize, Value)]) -> bool {
+    has(steps, &def["target"]["feature"])
+}
+
+/// Takes the steps `Run::lend` added out again. False when the edit made another parameter read one of theirs.
+fn take_back(doc: &mut Doc, mine: &[(usize, Value)]) -> bool {
+    while let Some(at) = super::features(doc).iter().position(|f| has(mine, &f["id"])) {
+        doc.get_mut("features").and_then(Value::as_array_mut).expect("found above").remove(at);
+        shift_marker(doc, |r| if at < r { r - 1 } else { r });
+    }
+    let held = |doc: &Doc| {
+        let defs = doc.get("paramDefs").and_then(Value::as_object);
+        defs.is_some_and(|defs| defs.values().any(|d| reads_for(d, mine)))
+    };
+    if held(doc) {
+        fundacad_core::params::edit::recompute(doc);
+    }
+    !held(doc)
+}
+
 impl Run {
     pub fn new(before: Doc, title: String, label: String, feature: String, need: Vec<Target>) -> Self {
         Run {
@@ -335,15 +366,71 @@ impl Run {
         if rolled {
             self.roll_back(&mut now, &marker);
         }
-        // Note: `f` may count on finding the step, which `before` lacks while it is new.
-        let alone = |a: &Doc, b: &Doc| feature(a, &self.feature) == feature(b, &self.feature);
-        if !alone(&now, doc) {
+        if !self.stands(doc, &now) {
             return None;
         }
-        let mut before = self.before.clone();
+        let mine = self.mine(doc);
+        let lent = self.lend(doc, &mine);
+        let mut before = lent.clone();
         f(&mut before).ok()?;
+        if !self.stands(&lent, &before) || !take_back(&mut before, &mine) {
+            return None;
+        }
+        for key in ["paramDefs", "parameters"] {
+            if !self.before.contains_key(key) && before.get(key) == Some(&json!({})) {
+                before.remove(key);
+            }
+        }
         fundacad_core::body_ids::settle_edit(&self.before, &mut before);
-        (alone(&before, &self.before) && before != self.before).then_some(Beside { now, before, marker })
+        (before != self.before).then_some(Beside { now, before, marker })
+    }
+
+    /// True when `b` left this run's step alone, or changed it only through the parameters its formulas read.
+    fn stands(&self, a: &Doc, b: &Doc) -> bool {
+        if feature(a, &self.feature) == feature(b, &self.feature) {
+            return true;
+        }
+        let own = |d: &Doc| -> Vec<(String, Value)> {
+            let defs = d.get("paramDefs").and_then(Value::as_object).into_iter().flatten();
+            defs.filter(|(_, p)| p["target"]["feature"] == self.feature.as_str())
+                .map(|(n, p)| (n.clone(), p["expr"].clone()))
+                .collect()
+        };
+        if own(a) != own(b) {
+            return false;
+        }
+        let Some(defs) = b.get("paramDefs") else { return false };
+        let mut moved = a.clone();
+        moved.insert("paramDefs".into(), defs.clone());
+        fundacad_core::params::edit::recompute(&mut moved);
+        feature(&moved, &self.feature) == feature(b, &self.feature)
+    }
+
+    /// The steps of `doc` this run made, with where they stand.
+    fn mine(&self, doc: &Doc) -> Vec<(usize, Value)> {
+        let new = |f: &Value| f["id"].as_str().is_some_and(|id| feature(&self.before, id).is_none());
+        super::features(doc).iter().cloned().enumerate().filter(|(_, f)| new(f)).collect()
+    }
+
+    /// `before` with the steps in `mine` and their parameters, so an edit finds the same names taken as in `doc`.
+    fn lend(&self, doc: &Doc, mine: &[(usize, Value)]) -> Doc {
+        let mut out = self.before.clone();
+        for (at, f) in mine {
+            let Some(list) = out.entry("features").or_insert_with(|| json!([])).as_array_mut() else { break };
+            let at = (*at).min(list.len());
+            list.insert(at, f.clone());
+            shift_marker(&mut out, |r| if at <= r { r + 1 } else { r });
+        }
+        let Some(defs) = doc.get("paramDefs") else { return out };
+        for key in ["paramDefs", "parameters"] {
+            let Some(all) = doc.get(key).and_then(Value::as_object) else { continue };
+            for (n, v) in all.iter().filter(|(n, _)| reads_for(&defs[n.as_str()], mine)) {
+                if let Some(t) = out.entry(key).or_insert_with(|| json!({})).as_object_mut() {
+                    t.entry(n.clone()).or_insert_with(|| v.clone());
+                }
+            }
+        }
+        out
     }
 
     /// Takes the edit into what Cancel puts back, and hands out what was there before it.

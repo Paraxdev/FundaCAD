@@ -156,11 +156,15 @@ impl Viewport {
 
     /// Whether a box of the open pattern shows a value the pattern did not take, which keeps it open.
     pub(super) fn pattern_refused(&self, cx: &App) -> bool {
-        let Some(q) = self.sketch.as_ref().and_then(|e| e.pattern.as_ref()) else { return false };
-        let Some((_, inputs)) = self.sketch_ui.pattern_fields.as_ref().filter(|(id, _)| id == q.id()) else {
-            return false;
-        };
-        fields(q.kind()).iter().zip(inputs).any(|(def, (_, i))| field_problem(q, def, i, cx).is_some())
+        self.pattern_problem(cx).is_some()
+    }
+
+    /// Why that box is refused, with the value the pattern kept in its place.
+    pub(super) fn pattern_problem(&self, cx: &App) -> Option<(String, String)> {
+        let q = self.sketch.as_ref()?.pattern.as_ref()?;
+        let (_, inputs) = self.sketch_ui.pattern_fields.as_ref().filter(|(id, _)| id == q.id())?;
+        let mut boxes = fields(q.kind()).iter().zip(inputs);
+        boxes.find_map(|(def, (_, i))| Some((field_problem(q, def, i, cx)?, shown(q, def.name))))
     }
 
     /// Tab and Shift-Tab between the pending pattern's fields, a digit into the first while

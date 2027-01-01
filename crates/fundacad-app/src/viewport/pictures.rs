@@ -234,6 +234,7 @@ pub fn store(path: &Path, blob_dir: &Path) -> Result<Stored, Refusal> {
         return Err(Refusal::TooLarge);
     }
     let [w, h] = decode::size(&bytes)?;
+    let bytes = decode::turned(&bytes)?.unwrap_or(bytes);
     let hash = refimage::store_blob(blob_dir, &bytes)?;
     look_again();
     Ok(Stored { hash, smaller: decode::fit(w, h) != (w, h) })

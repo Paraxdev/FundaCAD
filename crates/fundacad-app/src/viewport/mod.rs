@@ -58,6 +58,7 @@ mod edge_plan;
 mod edge_rows;
 mod edge_sharp;
 mod edges;
+mod enclosure;
 pub mod env_library;
 mod environment;
 pub mod explode;
@@ -1006,7 +1007,7 @@ impl Viewport {
         }
         self.blend_settle();
         if self.blend.is_some() {
-            return Err("an edge is being dragged".into());
+            return Err(i18n::t("viewport.edgeDragged"));
         }
         let session = self.session.as_mut().ok_or_else(|| i18n::t("files.openDocumentFirst"))?;
         let before = session.doc.clone();
@@ -1377,7 +1378,7 @@ impl Viewport {
                 }
                 Event::WorkerRestarted { cause, .. } => {
                     self.stop_asked = None;
-                    self.refuse(tr!("viewport.engineRestarted", cause = cause), cx)
+                    self.refuse(tr!("viewport.engineRestarted", cause = refusal::stop_cause(&cause)), cx)
                 }
                 Event::WorkerStartFailed(e) => {
                     (self.stop_asked, self.computing) = (None, None);

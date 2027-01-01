@@ -320,6 +320,10 @@ impl Viewport {
             .is_some_and(|(e, s)| sketch::feature(&s.doc, &e.feature).is_some());
         if live {
             self.sketch_let_go(cx);
+            if let Some((problem, value)) = self.pattern_problem(cx) {
+                let said = tr!("sketch.pattern.keptValue", problem = problem, value = value);
+                cx.defer(move |cx| crate::overlay::toast(cx, crate::overlay::Toast::info(said)));
+            }
             if let Some(label) = self.sketch.as_mut().and_then(Editor::pattern_commit) {
                 self.commit_sketch(label, cx);
             }

@@ -33,8 +33,8 @@ pub struct Use {
 pub fn mm_per_unit(unit: Option<&str>) -> Result<f64, String> {
     match unit.map(str::trim) {
         None | Some("") => Ok(1.0),
-        Some("micron") => Ok(0.001),
-        Some(name) => match crate::export::UNITS.iter().find(|u| u.2 == name) {
+        Some(name) if name.eq_ignore_ascii_case("micron") => Ok(0.001),
+        Some(name) => match crate::export::UNITS.iter().find(|u| u.2.eq_ignore_ascii_case(name)) {
             Some(u) => Ok(u.1),
             None => Err(format!("the unit '{name}' is not known")),
         },

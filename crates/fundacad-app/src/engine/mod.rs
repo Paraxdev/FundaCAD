@@ -207,5 +207,7 @@ fn start_in(doc: Doc, blob_dir: PathBuf, wake: impl Fn() + Send + Sync + 'static
     let sent = client.load(doc.clone())?;
     let client = Arc::new(client);
     limits::follow(&client);
+    #[cfg(test)]
+    tests::end_with_this_test(&client);
     Ok(Session { client, events, doc, blob_dir, read: Read::default(), sent, signed: None })
 }

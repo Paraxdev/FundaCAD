@@ -11,7 +11,23 @@ use crate::i18n::sentences::{said, Known};
 use crate::i18n::{t, tr};
 use crate::tools;
 
-const REASONS: [Known; 246] = [
+const CAUSES: [Known; 5] = [
+    ("it did not stop when asked", "viewport.engineCause.cancel"),
+    ("it ended itself over a stalled job", "viewport.engineCause.stalled"),
+    ("exit code: {code}", "viewport.engineCause.code"),
+    ("exit status: {code}", "viewport.engineCause.code"),
+    ("signal: {code}", "viewport.engineCause.signal"),
+];
+
+/// Why the engine ended, in the reader's words.
+pub(super) fn stop_cause(cause: &str) -> String {
+    said(&CAUSES, cause).unwrap_or_else(|| cause.to_owned())
+}
+
+const REASONS: [Known; 249] = [
+    ("the geometry kernel stopped while working on this", "viewport.engineStopped"),
+    ("the geometry kernel crashed on this operation", "viewport.engineCrashed"),
+    ("one operation stalled for over {n} s, the geometry kernel was restarted", "viewport.engineStalled"),
     ("Shell: thickness must not be 0", "tool.refused.wallZero"),
     ("Draft: angle must be between", "tool.refused.draftRange"),
     ("draft failed for these faces", "tool.refused.draftFolds"),
@@ -274,7 +290,10 @@ pub(crate) fn plain(message: &str) -> String {
     if message.starts_with("The body came out with no faces") {
         return tr!("document.faceless", far = if message.contains("within 1 km") { "yes" } else { "no" });
     }
-    blend(message).or_else(|| said(&REASONS, message)).unwrap_or_else(|| message.to_owned())
+    blend(message)
+        .or_else(|| super::enclosure::said(message))
+        .or_else(|| said(&REASONS, message))
+        .unwrap_or_else(|| message.to_owned())
 }
 
 /// Why a running fillet or chamfer of `n` edges is refused.

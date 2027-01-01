@@ -82,6 +82,35 @@ pub fn photo(bytes: &[u8], marked: bool, px: [u32; 2]) -> Result<Rgba, Refusal> 
     .unwrap_or(Err(Refusal::Unreadable))
 }
 
+/// The file written again with its pixels the way the camera was held, none when they already are. For a picture a
+/// material names by its hash alone, which has no place for how it was held.
+pub fn turned(bytes: &[u8]) -> Result<Option<Vec<u8>>, Refusal> {
+    std::panic::catch_unwind(|| {
+        let held = orientation(bytes);
+        if held == Orientation::NoTransforms {
+            return Ok(None);
+        }
+        let read = reader(bytes)?;
+        let format = read.format();
+        let mut img = read.decode().map_err(|_| Refusal::Unreadable)?;
+        img.apply_orientation(held);
+        let mut out = Cursor::new(Vec::new());
+        let written = if format == Some(ImageFormat::Jpeg) {
+            let rgb = DynamicImage::ImageRgb8(img.into_rgb8());
+            rgb.write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 95))
+        } else {
+            img.write_to(&mut out, ImageFormat::Png)
+        };
+        written.map_err(|_| Refusal::Unreadable)?;
+        let out = out.into_inner();
+        if out.len() as u64 > super::MAX_BYTES {
+            return Err(Refusal::TooLarge);
+        }
+        Ok(Some(out))
+    })
+    .unwrap_or(Err(Refusal::Unreadable))
+}
+
 /// A decoder panic on a hostile file is a refusal, not a crash of the thread that decodes it.
 pub fn pixels(bytes: &[u8]) -> Result<Rgba, Refusal> {
     std::panic::catch_unwind(|| decoded(bytes, Orientation::NoTransforms)).unwrap_or(Err(Refusal::Unreadable))

@@ -592,8 +592,8 @@ impl Editor {
         let (es, cs) = (list(f, "entities"), with_ids(list(f, "constraints")));
         let params = solve::params(doc);
         let ps = list(f, "patterns");
-        if self.pattern.is_none() && ps != self.patterns {
-            self.patterns = ps;
+        if ps != self.saved_patterns() {
+            self.reload_patterns(ps);
         }
         // Plane edges an offset projected for itself live only in the editor until it commits.
         let added = self.offset.as_ref().map_or(&[][..], |o| &o.added[..]);

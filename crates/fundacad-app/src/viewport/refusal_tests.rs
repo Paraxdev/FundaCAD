@@ -2,7 +2,7 @@ use fundacad_core::body_ids::same_but_map;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 
-use super::{plain, MISSES, REASONS};
+use super::{plain, stop_cause, MISSES, REASONS};
 use crate::i18n::{t, tr};
 use crate::shell::test_app::{open, wait};
 use crate::tools::Doc;
@@ -79,6 +79,26 @@ fn the_engines_sentences_come_out_in_the_readers_words() {
     let smooth = "can't chamfer here, 2 of the 3 selected edges are already smooth. The faces meet tangentially.";
     assert_eq!(plain(smooth), tr!("tool.fillet.smooth", kind = "chamfer", n = 2));
     assert_eq!(plain(away), "Die Wand lässt kein Loch, sie muss dünner als 2,5 mm sein");
+    assert!(plain(blend).contains("4,5 mm") && !plain(blend).contains("Radius too"), "{}", plain(blend));
+}
+
+#[test]
+fn a_geometry_kernel_that_ended_says_why_in_the_readers_words() {
+    crate::i18n::speak("de");
+    for raw in [
+        "exit code: 0xc0000005",
+        "signal: 11 (SIGSEGV)",
+        "it did not stop when asked",
+        "it ended itself over a stalled job",
+        "the geometry kernel stopped while working on this",
+        "the geometry kernel crashed on this operation",
+        "one operation stalled for over 30 s, the geometry kernel was restarted",
+    ] {
+        let said = if raw.contains("geometry kernel") { plain(raw) } else { stop_cause(raw) };
+        assert_ne!(said, raw);
+        assert!(!said.contains("kernel") && !said.contains("exit"), "{said}");
+    }
+    assert!(stop_cause("exit code: 0xc0000005").contains("0xc0000005"));
 }
 
 /// A sentence that lost its place in the table would show the wrong reason, so each one finds its own line.

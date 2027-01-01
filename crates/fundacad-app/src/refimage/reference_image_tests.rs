@@ -148,7 +148,7 @@ fn reading_fills_fc1_defaults_and_skips_entries_without_an_image() {
 }
 
 /// 40 by 20, red left of the middle and blue right of it, marked as held the `held` way.
-fn photo(held: u8) -> Vec<u8> {
+pub(crate) fn photo(held: u8) -> Vec<u8> {
     let half = |x| if x < 20 { image::Rgb([250, 0, 0]) } else { image::Rgb([0, 0, 250]) };
     let mut out = std::io::Cursor::new(Vec::new());
     image::RgbImage::from_fn(40, 20, |x, _| half(x)).write_to(&mut out, image::ImageFormat::Jpeg).unwrap();

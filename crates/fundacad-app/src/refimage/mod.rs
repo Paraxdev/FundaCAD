@@ -7,7 +7,7 @@ pub mod mips;
 
 #[cfg(test)]
 #[path = "reference_image_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 use std::path::Path;
 
