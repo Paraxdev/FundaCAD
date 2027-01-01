@@ -235,6 +235,8 @@ mod sketch_start;
 mod sketch_text;
 pub use sketch_text::Fonts;
 mod sketching;
+pub(crate) mod stage;
+mod stage_surround;
 #[cfg(test)]
 #[path = "status_tests.rs"]
 mod status_tests;
@@ -611,7 +613,7 @@ impl Viewport {
         }
     }
 
-    /// Whether the Render workspace shows the environment behind the model instead of that colour.
+    /// Whether the environment shows behind the model instead of that colour.
     pub fn set_env_behind(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.win.display.trace.behind != on {
             self.win.display.trace.behind = on;
@@ -1766,7 +1768,7 @@ impl Viewport {
             scene: &self.scene,
             camera: &self.win.camera,
             prefs: self.win.display.trace,
-            brightness: self.win.display.studio.brightness,
+            brightness: look::Look::of(&self.win.display).gain(),
             key: self.win.display.studio.key(),
             background: self.win.background,
             floor: self.win.display.studio.ground == studio::Ground::Shadow,

@@ -34,6 +34,7 @@ pub(crate) mod value_field;
 
 pub(super) use materials::mat_library::import_file as import_materials;
 
+use crate::viewport::stage;
 use crate::viewport::trace::limits::{self, Side};
 use crate::viewport::trace::picture::{self as traced, Phase};
 use crate::viewport::trace::prefs::{APERTURE_STOPS, FOCUS_BLUR_STEP};
@@ -174,7 +175,10 @@ pub fn brightness_text(b: f32) -> String {
     format!("{b:.2}x")
 }
 
-pub fn brightness_hint() -> String {
+pub fn brightness_hint(panorama: bool) -> String {
+    if panorama {
+        return t_("render.brightness.hint.panorama");
+    }
     let floor = brightness_text(crate::viewport::look::MODEL_FLOOR);
     crate::i18n::t_with("render.brightness.hint", &[("floor", crate::i18n::Arg::Text(floor))])
 }
@@ -951,6 +955,9 @@ impl Shell {
             })
             .on(on)
         });
+        if now != Tab::Environment {
+            previews::want(previews::Slot::Environments, vec![], cx);
+        }
         let body = match now {
             Tab::Material => self.material_tab(t, cx),
             Tab::Environment => {
@@ -1006,19 +1013,27 @@ impl Shell {
         let studio = self.viewport.read(cx).display().studio;
         let trace = self.viewport.read(cx).display().trace;
         let own = self.viewport.read(cx).doc_env().is_some();
-        let tiles = ENVIRONMENTS.into_iter().zip(Room::ALL).map(|(e, r)| {
-            let v = self.viewport.clone();
-            let picture = custom_env::room_picture(r, cx);
-            room_tile(t, e, picture, r == trace.room && !own).on_click(move |_, _, cx| {
-                edit(&v, cx, |d| d.trace.room = r);
-                v.update(cx, |v, cx| {
-                    let shown = v.backdrop();
-                    if v.set_env(None, None, None, cx).is_ok() {
-                        v.choose_backdrop(shown, cx);
-                    }
-                });
+        let scope = (self.viewport.entity_id().as_u64(), self.viewport.read(cx).opened());
+        let mut wanted = vec![];
+        let tiles: Vec<_> = ENVIRONMENTS
+            .into_iter()
+            .zip(Room::ALL)
+            .map(|(e, r)| {
+                let v = self.viewport.clone();
+                let picture = custom_env::place_picture(scope, stage::Place::Room(r), &mut wanted, cx);
+                room_tile(t, e, picture, r == trace.room && !own).on_click(move |_, _, cx| {
+                    edit(&v, cx, |d| d.trace.room = r);
+                    v.update(cx, |v, cx| {
+                        let shown = v.backdrop();
+                        if v.set_env(None, None, None, cx).is_ok() {
+                            v.choose_backdrop(shown, cx);
+                        }
+                    });
+                })
             })
-        });
+            .collect();
+        let own_rows = self.custom_env_rows(t, scope, &mut wanted, cx);
+        previews::want(previews::Slot::Environments, wanted, cx);
         let v = self.viewport.clone();
         let set_bloom: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
             let b = (f * 20.).round() / 20.;
@@ -1099,7 +1114,7 @@ impl Shell {
                 "render.studio.title",
                 vec![div().grid().grid_cols(2).gap(px(S_2)).children(tiles).into_any_element()],
             ),
-            section(t, "render.custom.title", self.custom_env_rows(t, cx)),
+            section(t, "render.custom.title", own_rows),
             section(
                 t,
                 "render.environment.label",
@@ -1119,7 +1134,7 @@ impl Shell {
                     hint(t, t_("render.brightness.sceneLightsOnly"))
                         .when(!scene_lights_only(studio.brightness), |d| d.hidden())
                         .into_any_element(),
-                    hint(t, brightness_hint()).into_any_element(),
+                    hint(t, brightness_hint(self.viewport.read(cx).lit_by_panorama())).into_any_element(),
                 ],
             ),
             section(

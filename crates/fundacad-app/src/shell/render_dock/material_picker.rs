@@ -14,7 +14,7 @@ use serde_json::Value;
 use super::materials::mat_groups::label;
 use super::materials::mat_tiles::picture;
 use super::materials::{finish_words, matches};
-use super::previews::{self, key::appearance_key, Shown, Slot};
+use super::previews::{self, Shown, Slot};
 use super::shader_editor;
 use super::source_picker::{line_of, step, Close, Down, Left, Pick, Right, Up, Way, COLS, CONTEXT, PIC_R, TILE_W, W};
 use crate::i18n::{t as t_, tr};
@@ -25,7 +25,6 @@ use crate::ui::section::{self, Section};
 use crate::ui::tokens::{BORDER, FS_11, Z_POPOVER};
 use crate::ui::{icon, text, tooltip};
 use crate::viewport::material::{self, Finish};
-use crate::viewport::trace::feed::page_material;
 use crate::viewport::{material_groups, shader_graph, Viewport};
 
 const LIST_MAX: f32 = 380.;
@@ -206,10 +205,9 @@ pub fn view(t: &Theme, vp: &Entity<Viewport>, window: &mut Window, cx: &mut App)
             }
             let mut line = div().flex_none().flex().gap(px(S_1)).pb(px(S_1));
             for one in row {
-                let page = page_material(Some(&one.look));
-                let key = appearance_key(&page);
-                let shown = previews::shown(scope, &one.id, &key, cx);
-                wanted.push((key, page));
+                let want = previews::of_material(one.look.clone());
+                let shown = previews::shown(scope, &one.id, &want.0, cx);
+                wanted.push(want);
                 let (active, current) = (k == p.active, p.current.as_deref() == Some(one.id.as_str()));
                 if active {
                     chosen = Some((one.id.clone(), one.name.clone()));

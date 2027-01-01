@@ -920,7 +920,30 @@ fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: 
   }
   // Scene lamps stay outside the brightness gain, as the tracer and FundaCAD 1 keep them.
   let reflected = select(ssr, vec4<f32>(0.0), print);
-  var lamps = lamp_light(n, v, in.world, geo, diffuse, f0, rough, lamp_spin(in.clip.xy), reflected);
+  let cr = max(shown.coat_rough, 0.0525);
+  let cc = vec3<f32>(coat_f0(body.dye.w));
+  let m = s.over;
+  var lamps = vec3<f32>(0.0);
+  var coat_lamps = vec3<f32>(0.0);
+  // The coat mirrors the lamps too. A loop, as a second call would have drivers compile all of the lamps' code twice.
+  let base = lobes;
+  for (var k = select(0, 1, coat > 0.0); k >= 0; k--) {
+    var under = diffuse;
+    var mirror = vec4<f32>(f0, rough);
+    var seen = reflected;
+    var faces = n;
+    lobes = base;
+    if (k == 1) {
+      under = vec3<f32>(0.0);
+      mirror = vec4<f32>(cc, cr);
+      seen = vec4<f32>(0.0);
+      faces = m;
+      lobes = Lobes(vec3<f32>(0.0), vec2<f32>(0.0), 1.0, vec3<f32>(0.0), 0.0, albedo, 0.0);
+    }
+    let got = lamp_light(faces, v, in.world, geo, under, mirror.rgb, mirror.a, lamp_spin(in.clip.xy), seen);
+    coat_lamps = lamps;
+    lamps = got;
+  }
   c += (diffuse * (vec3<f32>(1.0) - env_brdf(gloss, nv, rough) * lobes.gloss) + fuzz) * sh_light(n) * ao;
   c += (diffuse + fuzz) * near;
   let r = reflect(-v, n);
@@ -934,9 +957,6 @@ fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: 
   c += mix(room, reflected.rgb, reflected.a) * env_brdf(f0, nv, rough) * lobes.gloss;
   if (coat > 0.0) {
     // MeshPhysicalMaterial's clearcoat: a dielectric layer over the base.
-    let cr = max(shown.coat_rough, 0.0525);
-    let cc = vec3<f32>(coat_f0(body.dye.w));
-    let m = s.over;
     let mv = max(dot(m, v), 0.0);
     let fc = cc.x + (1.0 - cc.x) * pow(1.0 - mv, 5.0);
     // On its way in light crosses the coat about 1.12 times as long as straight, whichever way it comes from.
@@ -946,7 +966,7 @@ fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: 
     let top = ggx(m, v, key, cc, cr) * key_on + ggx(m, v, fill, cc, cr) * fill_on
       + env_light(reflect(-v, m), cr) * env_brdf(cc, mv, cr);
     c = c * (1.0 - coat * fc) * dye + top * coat;
-    lamps *= (1.0 - coat * fc) * dye;
+    lamps = lamps * (1.0 - coat * fc) * dye + coat_lamps * coat;
   }
   return Lit(c * u.light.x, lamps + shown.glow);
 }

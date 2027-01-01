@@ -96,3 +96,28 @@ fn a_trace_prepares_from_a_missing_kernel_to_its_first_sample() {
     assert!(!p.step(3, &both, 1, false), "built once");
     assert!(!p.step(4, &plain, 1, true), "a picture under way holds the new bodies back");
 }
+
+#[test]
+fn realtime_stands_until_the_traced_picture_is_clean_or_took_too_long() {
+    assert!(!clean(0, false, 1e6));
+    assert!(!clean(1, false, 400.0));
+    assert!(!clean(CLEAN_SAMPLES - 1, false, CLEAN_WAIT_MS - 1.0));
+    assert!(clean(CLEAN_SAMPLES, false, 0.0));
+    assert!(clean(1, false, CLEAN_WAIT_MS));
+    // A cap under the count, or an early denoise.
+    assert!(clean(4, true, 0.0));
+}
+
+#[test]
+fn each_new_picture_is_waited_for_from_its_own_first_sample() {
+    let mut c = Came::default();
+    // The kernel took a minute, which says nothing about the samples.
+    assert!(!c.ready(1, 60_000.0, false, 1, false));
+    assert!(!c.ready(1, 60_000.0 + CLEAN_WAIT_MS - 1.0, false, 5, false));
+    assert!(c.ready(1, 60_000.0 + CLEAN_WAIT_MS, false, 6, false));
+    // A material changed long after the view came to rest.
+    assert!(!c.ready(2, 90_000.0, false, 1, false));
+    assert!(c.ready(2, 90_100.0, false, 20, true));
+    assert!(c.ready(2, 90_120.0, false, 21, false), "a picture that is up stays");
+    assert!(c.ready(3, 90_200.0, true, 1, false));
+}

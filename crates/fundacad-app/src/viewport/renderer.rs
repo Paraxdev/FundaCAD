@@ -1928,7 +1928,7 @@ impl Renderer {
         if let Some(l) = overlay.look.studio.filter(|l| l.behind) {
             use super::env_backdrop::{source_of, uniforms, EnvBackdrop};
             let pass = self.env_backdrop.get_or_insert_with(|| EnvBackdrop::new(&self.device));
-            let u = uniforms(camera, aspect, &l, overlay.look.brightness, !self.format.is_srgb());
+            let u = uniforms(camera, aspect, &l, overlay.look.gain(), !self.format.is_srgb());
             let target = (self.format, DEPTH, self.samples);
             studio_changed |= pass.prepare(&self.device, &self.queue, source_of(&l), &u, target, self.still);
             self.env_pending |= pass.pending();

@@ -23,7 +23,7 @@ use super::node_names::{self, Named};
 use super::node_previews;
 use super::node_selection::{self, Act};
 use super::picture_node;
-use super::previews::{self, Shown, Slot};
+use super::previews::{self, Slot};
 use super::ramp_editor;
 use super::script_node;
 use super::source_picker::{self, For};
@@ -50,7 +50,6 @@ use crate::viewport::shader_guide;
 use crate::viewport::shader_program::blend::Whole;
 use crate::viewport::shader_program::script::{self, SCRIPT};
 use crate::viewport::shader_source::End;
-use crate::viewport::trace::feed::page_material;
 use crate::viewport::Viewport;
 
 pub const MIN_ZOOM: f32 = 0.3;
@@ -1610,14 +1609,10 @@ impl Shell {
         let mut wanted = vec![];
         let ball = |n: &Node| {
             let look = whole.look(&n.id).filter(|_| makes_material(n) && layout::preview_shown(n) && seen(n))?;
-            let page = page_material(Some(&look));
-            let key = previews::key::appearance_key(&page);
-            let shown = previews::shown(scope, &material_parts::side_id(material, &n.id), &key, cx);
-            wanted.push((key, page));
-            match shown {
-                Shown::Image(i) | Shown::Held(i) => Some(i),
-                Shown::Dot => None,
-            }
+            let want = previews::of_material(look);
+            let shown = previews::shown(scope, &material_parts::side_id(material, &n.id), &want.0, cx);
+            wanted.push(want);
+            shown.image()
         };
         let out = g.nodes.iter().map(ball).collect();
         previews::want(Slot::Nodes, wanted, cx);

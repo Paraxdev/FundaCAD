@@ -20,7 +20,7 @@ pub const LIGHT_CELL: u32 = 0x5a5e64;
 pub const DARK_CELL: u32 = 0x464a50;
 pub const BACKGROUND: u32 = 0x2e3237;
 /// Cells either side of x = 0 and the floor's near edge in cells.
-const HALF_CELLS: i32 = 12;
+pub const HALF_CELLS: i32 = 12;
 /// Where the floor starts bending up into the wall.
 pub const BEND_Y: f32 = 30.0;
 pub const BEND_RADIUS: f32 = 25.0;
@@ -166,14 +166,46 @@ pub fn environment() -> Environment {
     rooms::environment(Room::Studio)
 }
 
-fn at(t: [f32; 3], s: f32) -> [f32; 16] {
-    [s, 0.0, 0.0, 0.0, 0.0, s, 0.0, 0.0, 0.0, 0.0, s, 0.0, t[0], t[1], t[2], 1.0]
+/// How many times its size the object stands for under the graph `program`. Cloth and chips have a size of their own,
+/// and on 20 mm a few threads would look like armor.
+pub fn stands_for(program: &[[f32; 4]]) -> f32 {
+    (fundacad_tracer::graph_preview::cloth(program) / (2.0 * RADIUS)).max(1.0)
 }
 
-/// How many times its size the object stands for. Cloth and chips have a size of their own, and on 20 mm a few
-/// threads would look like armor.
-pub fn stands_for(m: &PageMaterial) -> f32 {
-    (fundacad_tracer::graph_preview::cloth(&m.graph) / (2.0 * RADIUS)).max(1.0)
+/// What a material is shown on: the mesh [`mesh`] gives for `key`, its turn in radians and how high its middle stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Subject {
+    pub key: &'static str,
+    pub turn: f32,
+    pub height: f32,
+}
+
+pub const SUBJECT: Subject = Subject { key: OBJECT_KEY, turn: 0.0, height: CENTRE[2] };
+
+pub fn mesh(key: &str) -> Mesh {
+    if key == OBJECT_KEY {
+        studio_object::mesh()
+    } else {
+        sweep()
+    }
+}
+
+/// `m` with its own points `s` times as far out, as a pattern goes by them and not by a body's matrix.
+pub fn grown(mut m: Mesh, s: f32) -> Mesh {
+    m.positions.iter_mut().for_each(|p| *p = p.map(|x| x * s));
+    m
+}
+
+/// `l` as it stands in a studio `s` times the size, as bright there.
+pub fn grown_lamp(l: Lamp, s: f32) -> Lamp {
+    Lamp { position: l.position.map(|x| x * s), size: l.size.map(|x| x * s), power: l.power * s * s, ..l }
+}
+
+/// The id the material's body goes by, which its graph's random numbers come from.
+pub const SUBJECT_ID: &str = OBJECT_KEY;
+
+fn at(t: [f32; 3], s: f32) -> [f32; 16] {
+    [s, 0.0, 0.0, 0.0, 0.0, s, 0.0, 0.0, 0.0, 0.0, s, 0.0, t[0], t[1], t[2], 1.0]
 }
 
 pub fn floor_material() -> PageMaterial {
@@ -187,19 +219,17 @@ pub fn floor_material() -> PageMaterial {
 }
 
 pub fn bodies(m: PageMaterial) -> Vec<BodyDesc> {
-    let s = stands_for(&m);
+    let grow = stands_for(&m.graph);
+    let (s, c) = SUBJECT.turn.sin_cos();
+    let mut matrix = at([CENTRE[0], CENTRE[1], SUBJECT.height].map(|x| x * grow), 1.0);
+    (matrix[0], matrix[1], matrix[4], matrix[5]) = (c, s, -s, c);
+    let key = if grow > 1.0 { format!("{}-{grow}", SUBJECT.key) } else { SUBJECT.key.into() };
     vec![
-        BodyDesc {
-            id: OBJECT_KEY.into(),
-            key: if s > 1.0 { format!("{OBJECT_KEY}-{s}") } else { OBJECT_KEY.into() },
-            matrix: at(CENTRE.map(|x| x * s), 1.0),
-            materials: vec![m],
-            ..Default::default()
-        },
+        BodyDesc { id: SUBJECT_ID.into(), key, matrix, materials: vec![m], ..Default::default() },
         BodyDesc {
             id: SWEEP_KEY.into(),
             key: SWEEP_KEY.into(),
-            matrix: at([0.0; 3], s),
+            matrix: at([0.0; 3], grow),
             materials: vec![floor_material()],
             ..Default::default()
         },
@@ -209,25 +239,15 @@ pub fn bodies(m: PageMaterial) -> Vec<BodyDesc> {
 /// Sets up `t` to trace `m` on the object; the meshes are only sent the first time.
 pub fn stage(t: &mut Tracer, m: PageMaterial, (w, h): (u32, u32)) {
     t.set_environment(Some(environment()));
-    let (s, view) = (stands_for(&m), camera());
+    let (s, view) = (stands_for(&m.graph), camera());
     let mut look = look();
-    look.lamps = Lamps::new(&lamps().map(|l| Lamp {
-        position: l.position.map(|x| x * s),
-        size: l.size.map(|x| x * s),
-        power: l.power * s * s,
-        ..l
-    }));
+    look.lamps = Lamps::new(&lamps().map(|l| grown_lamp(l, s)));
     t.set_look(look);
     t.set_camera(Camera { eye: view.eye.map(|x| x * s), target: view.target.map(|x| x * s), ..view });
     t.resize(w, h);
     t.set_pictures(&crate::viewport::pictures::atlas(std::iter::once(m.graph.as_slice())));
     for key in t.set_bodies(bodies(m)) {
-        let mut mesh = if key == SWEEP_KEY { sweep() } else { studio_object::mesh() };
-        if key != SWEEP_KEY {
-            // Its own points grow, as a pattern goes by them and not by the matrix.
-            mesh.positions.iter_mut().for_each(|p| *p = p.map(|x| x * s));
-        }
-        t.add_mesh(&key, mesh);
+        t.add_mesh(&key, if key == SWEEP_KEY { sweep() } else { grown(mesh(SUBJECT.key), s) });
     }
     t.apply();
 }

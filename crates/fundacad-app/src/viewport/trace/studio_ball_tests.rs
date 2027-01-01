@@ -179,9 +179,9 @@ fn woven_cloth_is_shown_on_a_larger_part() {
         let row = fundacad_core::material_library::shipped().iter().find(|m| m["id"] == id).unwrap();
         super::feed::page_material(Some(&crate::viewport::material::finish_of(row).unwrap()))
     };
-    assert_eq!(stands_for(&shipped("oak")), 1.0);
+    assert_eq!(stands_for(&shipped("oak").graph), 1.0);
     let cloth = shipped("carbon");
-    let s = stands_for(&cloth);
+    let s = stands_for(&cloth.graph);
     assert!((2.0..4.0).contains(&s), "{s}");
     let b = bodies(cloth);
     assert_eq!((b[0].matrix[14], b[1].matrix[5]), (CENTRE[2] * s, s));

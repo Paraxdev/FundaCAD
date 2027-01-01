@@ -10,6 +10,10 @@ pub const RHYTHM_PAIR_MS: f64 = 1000.0;
 /// In a move rhythm the trace waits for the view to rest this long, so stepping a zoom shows it once.
 pub const RHYTHM_STILL_MS: f64 = 2.0 * TRACE_RETURN_MS;
 pub const CROSSFADE_MS: f64 = 120.0;
+/// Realtime stands until the traced picture has this many samples, as fewer are mostly noise.
+pub const CLEAN_SAMPLES: u32 = 32;
+/// A slow GPU shows what it has this long after its first sample.
+pub const CLEAN_WAIT_MS: f64 = 2500.0;
 /// No sample this long after the tracer started reads as a hung GPU.
 pub const FIRST_SAMPLE_TIMEOUT_MS: f64 = 10_000.0;
 /// Out of Path traced this long frees the tracer's device.
@@ -92,6 +96,26 @@ pub fn render_scale(dpr: f32, css_height: f32, stored: f32) -> f32 {
     }
 }
 
+/// Whether a traced picture of `samples` is clean enough to take Realtime's place, `finished` when it is denoised or
+/// no more come.
+pub fn clean(samples: u32, finished: bool, traced_ms: f64) -> bool {
+    samples > 0 && (finished || samples >= CLEAN_SAMPLES || traced_ms >= CLEAN_WAIT_MS)
+}
+
+/// The picture under way: its mark, when its first sample was seen and whether it was ready to show, which it stays.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Came(Option<(u64, f64, bool)>);
+
+impl Came {
+    /// Whether the picture `mark` can show with its `samples`, `fewer` when any will do.
+    pub fn ready(&mut self, mark: u64, now: f64, fewer: bool, samples: u32, finished: bool) -> bool {
+        let (since, was) = self.0.filter(|c| c.0 == mark).map_or((now, false), |c| (c.1, c.2));
+        let ready = was || fewer || clean(samples, finished, now - since);
+        self.0 = Some((mark, since, ready));
+        ready
+    }
+}
+
 /// Whether the traced picture is up, with FundaCAD 1's return delay and move rhythm.
 #[derive(Clone, Debug)]
 pub struct Shown {
@@ -108,7 +132,7 @@ impl Default for Shown {
 }
 
 impl Shown {
-    /// A frame while tracing or done: `up` once a sample is in, `hold` with Realtime while moving off.
+    /// A frame while tracing or done: `up` once the picture is clean enough, `hold` with Realtime while moving off.
     pub fn tracing(&mut self, now: f64, up: bool, hold: bool, still_ms: f64) {
         let back = now - self.left_at >= TRACE_RETURN_MS && (hold || still_ms >= self.rhythm_still);
         self.set(now, up && (self.on || back), false);

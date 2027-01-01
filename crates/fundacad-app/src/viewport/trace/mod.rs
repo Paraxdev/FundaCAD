@@ -51,7 +51,7 @@ use super::camera::Camera as ViewCamera;
 use super::scene::Scene;
 use gpui::{px, size, Bounds, Corners, DevicePixels, Pixels, Size, Window};
 use gpui_wgpu::wgpu;
-use state::{Inputs, Preparing, Shown, TraceState, STILL_MS};
+use state::{Came, Inputs, Preparing, Shown, TraceState, STILL_MS};
 use std::sync::Arc;
 use std::time::Instant;
 use worker::{worker, Cmd, Frame, Run};
@@ -160,6 +160,7 @@ pub struct Host {
     preparing: Preparing,
     /// The trace waits for its kernel, with the last picture held on screen.
     prepares: bool,
+    came: Came,
     /// The frame `frame_camera` answered for, which the next paint shows.
     latched: Option<Arc<Frame>>,
     /// The state the last frame was in.
@@ -197,6 +198,7 @@ impl Host {
             kernel: 0,
             preparing: Preparing::default(),
             prepares: false,
+            came: Came::default(),
             latched: None,
             state: TraceState::Off,
             reached: (0, false, 0),
@@ -334,10 +336,15 @@ impl Host {
         }
         let traced = latest.as_ref().is_some_and(|f| f.mark == self.mark && f.samples > 0);
         let prepares = self.preparing.step(self.mark, &worker().status().kernels, self.kernel, traced);
-        self.prepares = prepares;
+        let waited = std::mem::replace(&mut self.prepares, prepares);
         // A resized picture is blank, as in FundaCAD 1's syncCanvas.
         let held = latest.as_ref().filter(|f| (hold || prepares) && (f.width, f.height) == (w, h));
-        let up = frame.as_ref().is_some_and(|f| f.samples > 0) || (self.shown.on && held.is_some());
+        // Tracing through a move shows each picture as it comes, and one held for a kernel gives way to the first.
+        let fewer = hold || waited && self.shown.on;
+        let ready = frame
+            .as_ref()
+            .is_some_and(|f| f.samples > 0 && self.came.ready(f.mark, now, fewer, f.samples, f.denoised || f.settled));
+        let up = ready || (self.shown.on && held.is_some());
         self.shown.tracing(now, up, hold, still_ms);
         let fading = self.shown.opacity(now) < 1.0 || now - self.swapped_at < state::CROSSFADE_MS;
         let finished = frame.as_ref().is_some_and(|f| f.settled) && s == TraceState::Done;

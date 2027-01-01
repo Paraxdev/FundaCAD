@@ -1,22 +1,24 @@
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
-use fundacad_tracer::PageMaterial;
-
 use super::{pace, serve_hit, Job, Queue, SLICE};
-use crate::shell::render_dock::previews::{codec, key::file_name, store};
+use crate::shell::render_dock::previews::{codec, key::file_name, of_material, of_place, store, Subject, Want};
+use crate::viewport::material::Finish;
+use crate::viewport::stage::Place;
+use crate::viewport::trace::rooms::Room;
 
-fn mat(r: f32, rough: f32) -> PageMaterial {
-    PageMaterial { color: Some([r, 0.31, 0.07]), roughness: Some(rough), ior: Some(1.47), ..Default::default() }
+fn mat(r: f32, rough: f32) -> Finish {
+    Finish { roughness: rough, ..Finish::plain((r * 255.0) as u32) }
 }
 
-fn entry(key: &str, r: f32) -> (String, PageMaterial) {
-    (key.to_string(), mat(r, 0.37))
+fn entry(key: &str, r: f32) -> Want {
+    (key.to_string(), Subject::Material(Arc::new(mat(r, 0.37))))
 }
 
 fn render(key: &str, r: f32) -> Job {
-    Job::Render(key.to_string(), mat(r, 0.37))
+    Job::Render(key.to_string(), Arc::new(mat(r, 0.37)))
 }
 
 fn hit(key: &str) -> Job {
@@ -66,11 +68,53 @@ fn disk_hits_anywhere_in_the_list_come_before_any_render() {
         let j = q.next(on_disk);
         match &j {
             Job::Hit(k) | Job::Render(k, _) => q.done(&k.clone()),
+            Job::Draft(k, _) => q.drafted(&k.clone()),
             Job::Idle => break,
         }
         jobs.push(j);
     }
     assert_eq!(jobs, [hit("h1"), hit("h2"), render("m1", 0.1), render("m2", 0.3)]);
+}
+
+#[test]
+fn drafts_come_after_disk_hits_and_before_any_render_and_only_once() {
+    let mut q = Queue { drafts: true, ..Queue::default() };
+    let room = of_place(Place::Room(Room::Studio));
+    q.want(vec![entry("m1", 0.1), room.clone(), entry("h1", 0.2), entry("m2", 0.3)]);
+    let mut order = vec![];
+    loop {
+        let (step, k) = match q.next(|k| k.starts_with('h')) {
+            Job::Hit(k) => ("hit", k),
+            Job::Draft(k, _) => ("draft", k),
+            Job::Render(k, _) => ("render", k),
+            Job::Idle => break,
+        };
+        if step == "draft" {
+            q.drafted(&k);
+        } else {
+            q.done(&k);
+        }
+        order.push((step, k));
+        // The window sends its list again as pictures land.
+        let landed: Vec<_> = order.iter().filter(|(s, _)| *s != "draft").map(|(_, k)| k.clone()).collect();
+        let list = [entry("m1", 0.1), room.clone(), entry("m2", 0.3)];
+        q.want(list.into_iter().filter(|(k, _)| !landed.contains(k)).collect());
+    }
+    let order: Vec<(&str, &str)> = order.iter().map(|(s, k)| (*s, k.as_str())).collect();
+    let room = room.0.as_str();
+    assert_eq!(
+        order,
+        [("hit", "h1"), ("draft", "m1"), ("draft", room), ("draft", "m2"), ("render", "m1"), ("render", "m2")]
+    );
+}
+
+#[test]
+fn an_environment_is_never_traced() {
+    let mut q = Queue::default();
+    q.want(vec![of_place(Place::Room(Room::Studio)), entry("m", 0.4)]);
+    assert_eq!(q.next(none), render("m", 0.4));
+    q.done("m");
+    assert_eq!(q.next(none), Job::Idle);
 }
 
 #[test]
@@ -188,17 +232,17 @@ fn a_cached_file_that_does_not_decode_is_deleted() {
 #[test]
 #[ignore]
 fn gpu_renders_a_library_one_at_a_time() {
-    let list: Vec<(String, PageMaterial)> = (0..22)
+    let list: Vec<Want> = (0..22)
         .map(|i| {
             let f = i as f32 / 21.0;
             let mut m = mat(0.2 + 0.7 * f, 0.05 + 0.6 * f);
             match i % 4 {
-                1 => m.metalness = Some(1.0),
-                2 => (m.transmission, m.ior) = (Some(1.0), Some(1.5 + f)),
-                3 => (m.clearcoat, m.clearcoat_roughness) = (Some(1.0), Some(0.03)),
+                1 => m.metallic = 1.0,
+                2 => (m.transmission_weight, m.ior) = (1.0, 1.5 + f),
+                3 => (m.coat_weight, m.coat_roughness) = (1.0, 0.03),
                 _ => {}
             }
-            (crate::shell::render_dock::previews::key::appearance_key(&m), m)
+            of_material(m)
         })
         .collect();
     let (out_tx, out_rx) = async_channel::unbounded();
@@ -208,11 +252,14 @@ fn gpu_renders_a_library_one_at_a_time() {
     let mut landed = std::collections::HashSet::new();
     while landed.len() < list.len() {
         match out_rx.recv_blocking().unwrap() {
-            super::Out::Landed { key, frame } => {
+            super::Out::Landed { key, frame, draft } => {
                 assert_eq!(frame.buffer().dimensions(), (160, 160));
-                println!("{:6} ms {key}", started.elapsed().as_millis());
-                landed.insert(key);
+                println!("{:6} ms {} {key}", started.elapsed().as_millis(), if draft { "draft" } else { "final" });
+                if !draft {
+                    landed.insert(key);
+                }
             }
+            super::Out::NoStage => println!("no stage"),
             super::Out::Dead => panic!("previews died"),
         }
     }

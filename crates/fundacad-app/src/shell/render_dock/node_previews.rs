@@ -202,7 +202,7 @@ impl NodePreviews {
 }
 
 /// Frees pictures from the atlas. Note: drop_image skips a window that is mid update, so it waits for every window.
-fn drop_images(gone: Vec<Arc<RenderImage>>, cx: &mut App) {
+pub(super) fn drop_images(gone: Vec<Arc<RenderImage>>, cx: &mut App) {
     if !gone.is_empty() {
         cx.defer(move |cx| {
             for i in gone {

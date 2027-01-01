@@ -7,7 +7,7 @@ mod tests;
 use std::io::Cursor;
 
 use image::codecs::jpeg::JpegEncoder;
-use image::{ExtendedColorType, Frame, ImageFormat, ImageReader, Limits};
+use image::{ExtendedColorType, Frame, ImageFormat, ImageReader, Limits, RgbaImage};
 
 // Measured on the starter library: about 4x smaller than the best PNG with no visible blocking on chrome or glass,
 // q80 rings round highlights, q90 costs about a quarter more for no visible gain.
@@ -39,9 +39,17 @@ fn decode_unguarded(bytes: &[u8]) -> Result<Frame, String> {
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);
     reader.limits(limits);
-    let mut rgba = reader.decode().map_err(|e| format!("preview could not be decoded: {e}"))?.into_rgba8();
+    Ok(bgra(reader.decode().map_err(|e| format!("preview could not be decoded: {e}"))?.into_rgba8()))
+}
+
+/// RGBA rows as a picture, None when they are not `w` by `h`.
+pub fn frame(rgba: Vec<u8>, w: u32, h: u32) -> Option<Frame> {
+    RgbaImage::from_raw(w, h, rgba).map(bgra)
+}
+
+fn bgra(mut rgba: RgbaImage) -> Frame {
     for px in rgba.pixels_mut() {
         px.0.swap(0, 2);
     }
-    Ok(Frame::new(rgba))
+    Frame::new(rgba)
 }

@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::previews::{self, Scope, Want};
 use super::{action_chip, chips, env_names, hint, light_tile, row, slider, slider_frac, slider_value, Shell};
 use crate::files::dialog::file_dialog;
 use crate::i18n::{t as t_, tr};
@@ -20,6 +21,7 @@ use crate::overlay::{self, Choice, Toast};
 use crate::theme::{Theme, S_2};
 use crate::viewport::env_library::{self, Saved};
 use crate::viewport::panorama::{self, shown_name, DocEnv, MAX_EXPOSURE, MIN_EXPOSURE};
+use crate::viewport::stage::Place;
 use crate::viewport::trace::rooms::Room;
 use crate::viewport::Viewport;
 
@@ -239,6 +241,35 @@ type Pictures = Vec<(String, Option<Arc<RenderImage>>)>;
 /// The tiles' small pictures by panorama hash or room, None while one is read or could not be.
 static PICTURES: Mutex<Pictures> = Mutex::new(Vec::new());
 
+/// The small scene lit by `place`, asked for along with the rest of `wanted`.
+pub(super) fn place_picture(scope: Scope, place: Place, wanted: &mut Vec<Want>, cx: &App) -> Option<Arc<RenderImage>> {
+    if let (Place::Room(room), true) = (&place, previews::undrawn(cx)) {
+        return room_picture(*room, cx);
+    }
+    let want = previews::of_place(place);
+    let shown = previews::shown(scope, &want.0, &want.0, cx);
+    wanted.push(want);
+    shown.image()
+}
+
+/// A panorama's small scene, or its flat picture where none is drawn.
+fn pano_picture(
+    scope: Scope,
+    hash: &str,
+    file: Option<PathBuf>,
+    wanted: &mut Vec<Want>,
+    cx: &App,
+) -> Option<Arc<RenderImage>> {
+    if previews::undrawn(cx) {
+        return picture_of(hash, file, cx);
+    }
+    let file = file.filter(|f| f.is_file());
+    if file.is_none() && panorama::held(panorama::id_of(hash)).is_none() {
+        return None;
+    }
+    place_picture(scope, Place::Pano { hash: hash.to_string(), file }, wanted, cx)
+}
+
 fn picture_of(hash: &str, file: Option<PathBuf>, cx: &App) -> Option<Arc<RenderImage>> {
     let held = panorama::held(panorama::id_of(hash));
     if held.is_none() && !file.as_ref().is_some_and(|f| f.is_file()) {
@@ -250,8 +281,8 @@ fn picture_of(hash: &str, file: Option<PathBuf>, cx: &App) -> Option<Arc<RenderI
     })
 }
 
-/// The picture of a built in room, drawn from the room itself.
-pub(super) fn room_picture(room: Room, cx: &App) -> Option<Arc<RenderImage>> {
+/// The flat picture of a built in room.
+fn room_picture(room: Room, cx: &App) -> Option<Arc<RenderImage>> {
     picture(&format!("room:{}", room.id()), cx, move || Some(panorama::room_thumbnail(room)))
 }
 
@@ -332,7 +363,7 @@ pub(super) fn env_turn_row(viewport: &Entity<Viewport>, t: &Theme, cx: &App) -> 
 
 impl Shell {
     /// The Your environments section's rows.
-    pub(super) fn custom_env_rows(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
+    pub(super) fn custom_env_rows(&self, t: &Theme, scope: Scope, wanted: &mut Vec<Want>, cx: &App) -> Vec<AnyElement> {
         let vp = self.viewport.read(cx);
         let env = vp.doc_env();
         let missing = vp.env_missing();
@@ -346,17 +377,20 @@ impl Shell {
             let note = if missing { t_("render.hdr.missing") } else { t_("render.hdr.imported") };
             let label = env.saved.clone().unwrap_or_else(|| shown_name(&env.name));
             let dir = vp.blob_dir().map(PathBuf::from);
-            let picture = picture_of(&env.hash, dir.map(|d| crate::refimage::blob_path(&d, &env.hash)), cx);
+            let file = dir.map(|d| crate::refimage::blob_path(&d, &env.hash));
+            let picture = pano_picture(scope, &env.hash, file, wanted, cx);
             tiles.push(pano_tile(t, "rd-env-pano".into(), tint, picture, label, note, true));
         }
         for (i, saved) in library.into_iter().enumerate() {
             let on = active.as_ref() == Some(&saved);
             let v = self.viewport.clone();
+            let file = lib.as_ref().map(|l| env_library::file_of(l, &saved.hash));
+            let picture = pano_picture(scope, &saved.hash, file, wanted, cx);
             let tile = pano_tile(
                 t,
                 format!("rd-env-saved-{i}").into(),
                 saved.tint,
-                picture_of(&saved.hash, lib.as_ref().map(|l| env_library::file_of(l, &saved.hash)), cx),
+                picture,
                 saved.name.clone(),
                 t_("render.saved.note"),
                 on,

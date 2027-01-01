@@ -36,7 +36,7 @@ impl Viewport {
         self.win.display.trace.pano.is_some_and(|p| panorama::held(p.id).is_some())
     }
 
-    /// What stands behind the model in the Render workspace: a panorama's document says it for itself once it has a
+    /// What stands behind the model: a panorama's document says it for itself once it has a
     /// choice, a built in room goes by the setting.
     pub fn backdrop(&self) -> Background {
         match self.doc_env().filter(|_| !self.env_missing()).and_then(|e| e.behind) {
