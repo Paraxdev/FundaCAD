@@ -7,7 +7,7 @@ mod tests;
 use serde_json::{json, Map, Value};
 
 use crate::params::edit::next_d_name;
-use crate::params::targets::{field_holder_mut, COMMON_NUM_FIELDS, FEATURE_NUM_FIELDS, RIGID_ENTITY_NUM_FIELDS};
+use crate::params::targets::{feature_num_fields, field_holder_mut, RIGID_ENTITY_NUM_FIELDS};
 use crate::params::FieldKind;
 use crate::schema::DOCUMENT_VERSION;
 
@@ -155,11 +155,8 @@ fn bind_bare_names(features: &mut [Value], params: &Map<String, Value>, defs: &m
     for f in objects(features) {
         let id = f.get("id").cloned().unwrap_or(Value::Null);
         let ty = f.get("type").and_then(Value::as_str).unwrap_or_default().to_owned();
-        let mut rows: Vec<(&str, FieldKind)> =
-            FEATURE_NUM_FIELDS.iter().find(|(k, _)| *k == ty).map(|(_, rows)| rows.to_vec()).unwrap_or_default();
-        rows.extend(COMMON_NUM_FIELDS.iter().filter(|(field, _)| f.contains_key(*field)).copied());
-        for (field, kind) in rows {
-            bind(f, field, kind, json!({"kind": "feature", "feature": id, "field": field}), params, defs);
+        for (field, kind) in feature_num_fields(&ty, f) {
+            bind(f, &field, kind, json!({"kind": "feature", "feature": id, "field": field}), params, defs);
         }
         for e in sketch_list(f, "entities") {
             let Some(entity) = e.get("id").filter(|v| v.as_str().is_some_and(|s| !s.is_empty())).cloned() else {

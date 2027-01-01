@@ -219,3 +219,16 @@ fn a_parameter_value_is_written_as_javascript_would() {
     assert_eq!(js_string(&json!(-0.25)), "-0.25");
     assert_eq!(js_string(&json!("w*2")), "w*2");
 }
+
+#[test]
+fn a_parameter_named_in_a_curve_point_owns_that_place() {
+    let doc = json!({"version": DOCUMENT_VERSION, "parameters": {"h": 12.5}, "features": [
+        {"id": "c1", "type": "curve", "points": [{"id": "p1", "x": 0, "y": 0, "z": "h"}, {"id": "p2", "x": 9, "y": 0, "z": 0}]}
+    ]});
+    let Value::Object(mut doc) = doc else { panic!() };
+    migrate(&mut doc).unwrap();
+    assert_eq!(doc["features"][0]["points"][0]["z"], json!(12.5));
+    let target = json!({"kind": "feature", "feature": "c1", "field": "points.p1.z"});
+    let owner = doc["paramDefs"].as_object().unwrap().values().find(|d| d.get("target") == Some(&target));
+    assert_eq!(owner.map(|d| &d["expr"]), Some(&json!("h")));
+}

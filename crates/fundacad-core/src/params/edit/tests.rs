@@ -117,6 +117,25 @@ fn recompute_writes_sketch_targets_and_names_each_sketch_once() {
 }
 
 #[test]
+fn a_typed_curve_point_follows_its_parameter_until_it_sits_on_the_model() {
+    let mut d = obj(json!({
+        "paramDefs": {
+            "h": {"expr": "14.5", "value": 1, "unit": "mm"},
+            "d1": {"expr": "h * 2", "value": 1, "unit": "mm", "target": {"kind": "feature", "feature": "c1", "field": "points.p2.z"}}
+        },
+        "features": [{"id": "c1", "type": "curve", "points": [
+            {"id": "p1", "x": 0, "y": 0, "z": 0}, {"id": "p2", "x": 8, "y": 3, "z": 1}
+        ]}]
+    }));
+    assert_eq!(recompute(&mut d), Recomputed::default());
+    assert_eq!(d["features"][0]["points"][1], json!({"id": "p2", "x": 8, "y": 3, "z": 29}));
+
+    d["features"][0]["points"][1]["on"] = json!({"datum": "dp1"});
+    recompute(&mut d);
+    assert!(!d["paramDefs"].as_object().unwrap().contains_key("d1"));
+}
+
+#[test]
 fn next_d_name_counts_past_the_highest() {
     assert_eq!(next_d_name(&Map::new()), "d1");
     assert_eq!(next_d_name(&obj(json!({"d4": {}}))), "d5");
