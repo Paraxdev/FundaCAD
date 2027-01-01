@@ -58,9 +58,8 @@ ReadFile and Transfer did not change, they swing by up to 20% between runs on th
 
 ### Solids on several threads
 
-Measured later, dev engine, while other builds ran, so the times swing. The made
-file is 100 MB with 300 copies of one machined part (600 bodies, 56,100 faces). B, C and D did not
-fit in the free memory of that day and wait for their turn.
+Measured later, dev engine, while other builds ran, so the times swing. The made file is 100 MB with 300 copies of one
+machined part (600 bodies, 56,100 faces). C and D did not fit in the free memory of that day and wait for their turn.
 
 | Model | Run | Ahead | Transfer | Import | Import and rebuild | Engine peak |
 |---|---|---|---|---|---|---|
@@ -71,6 +70,12 @@ fit in the free memory of that day and wait for their turn.
 | | after | 0.05 | 1.9 | | | |
 | A | before | none | 38.9 | 69.6 | | 751 |
 | | after | 21.1 | 24.6 | 59.1 | | 818 |
+| B | before | none | 61.0 | 102.7 | 141.2 | 1529 |
+| | after | 13.7 | 17.3 | 57.4 | 95.8 | 1529 |
+| An assembly of 36 MB, 776 bodies | before | none | 39.1 | 50.5 | 65.7 | 312 |
+| | after | 18.3 | 19.3 | 27.1 | 37.2 | 371 |
+| An assembly of 78 MB, 4352 bodies | before | none | 8.1 | 16.6 | 42.6 | 499 |
+| | after | 1.9 | 3.6 | 13.7 | 30.1 | 499 |
 | An assembly of 45 MB, 655 bodies | before | none | 15.3 | 25.0 | | 233 |
 | | after | 3.9 | 5.3 | 16.9 | | 304 |
 
@@ -104,7 +109,7 @@ reuses it. A folded folder builds none of its rows, and a folded Bodies folder s
 
 | Cost | Size | Notes |
 |---|---|---|
-| Transfer | A 25 s with threads on the solids, B, C and D still to be measured again | placing and coloring stay on one thread, and so does a single big body |
+| Transfer | A 25 s and B 17 s with threads on the solids, C and D still to be measured again | placing and coloring stay on one thread, and so does a single big body |
 | ReadFile | 9 to 30 s | OCCT parse, one thread |
 | Rebuild `edges` | C 117 s CPU | per body edge polylines |
 | Rebuild `body_payload` | C 333 s CPU, D 14 s on one body | meshing, bands and payload per body |
