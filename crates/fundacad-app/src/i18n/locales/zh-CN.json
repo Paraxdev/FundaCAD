@@ -3325,7 +3325,7 @@
   "render.tracer.quality": "质量",
   "render.tracer.quality.hint": "高质量会多花几秒钟。",
   "render.tracer.resolution": "分辨率",
-  "render.tracer.resolution.hint": "相对屏幕像素的比例。自动会按屏幕选 75% 或 50%。",
+  "render.tracer.resolution.hint": "相对屏幕像素的比例。自动会按屏幕选 75% 或 50%，打印外观下选 100%。",
   "render.tracer.sampling": "采样",
   "render.tracer.seed": "种子",
   "render.tracer.seed.hint": "相同的数字得到相同的噪点。",

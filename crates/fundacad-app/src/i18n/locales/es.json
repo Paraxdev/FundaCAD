@@ -3325,7 +3325,7 @@
   "render.tracer.quality": "Calidad",
   "render.tracer.quality.hint": "La alta calidad tarda unos segundos más.",
   "render.tracer.resolution": "Resolución",
-  "render.tracer.resolution.hint": "El trazado frente a los píxeles de la pantalla. Automático elige 75 % o 50 %.",
+  "render.tracer.resolution.hint": "El trazado frente a los píxeles de la pantalla. Automático elige 75 % o 50 %, y 100 % con el aspecto impreso.",
   "render.tracer.sampling": "Muestreo",
   "render.tracer.seed": "Semilla",
   "render.tracer.seed.hint": "El mismo número da el mismo grano.",

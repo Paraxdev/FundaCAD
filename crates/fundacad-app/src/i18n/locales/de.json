@@ -3325,7 +3325,7 @@
   "render.tracer.quality": "Qualität",
   "render.tracer.quality.hint": "Hohe Qualität dauert ein paar Sekunden länger.",
   "render.tracer.resolution": "Auflösung",
-  "render.tracer.resolution.hint": "Die Verfolgung im Verhältnis zu den Bildschirmpixeln. Automatisch wählt 75 % oder 50 %.",
+  "render.tracer.resolution.hint": "Die Verfolgung im Verhältnis zu den Bildschirmpixeln. Automatisch wählt 75 % oder 50 %, bei der Druckoptik 100 %.",
   "render.tracer.sampling": "Abtastung",
   "render.tracer.seed": "Startwert",
   "render.tracer.seed.hint": "Dieselbe Zahl ergibt dasselbe Korn.",
