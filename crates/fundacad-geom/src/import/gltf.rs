@@ -374,13 +374,8 @@ pub fn read_mesh(json: &Value, buffers: &[Cow<'_, [u8]>], mm_per_unit: f64) -> R
                     if coords.len() != nvert * 2 {
                         return Err(bad());
                     }
-                    let whole = match doc.arr("accessors")[t as usize].get("componentType").and_then(Value::as_u64) {
-                        Some(5121) => 255.0,
-                        Some(5123) => 65535.0,
-                        _ => 1.0,
-                    };
                     uv.resize(base as usize * 2, NO_UV);
-                    uv.extend(coords.iter().map(|v| (v / whole) as f32));
+                    uv.extend(coords.iter().map(|&v| v as f32));
                 }
                 if let Some(n) = held("NORMAL") {
                     let given = doc.accessor(n as usize, 3, MAX_VERTICES)?;
