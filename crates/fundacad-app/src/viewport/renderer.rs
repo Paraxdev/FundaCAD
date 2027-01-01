@@ -262,15 +262,16 @@ impl Stage {
     }
 }
 
-/// The bodies in `order` with `solid` faces, then each with see through faces in `order` with its tint pass before its
-/// light pass.
+/// The bodies in `order` with `solid` faces, then each with see through faces in `behind_first` with its tint pass
+/// before its light pass.
 pub(crate) fn draw_list(
     order: &[usize],
+    behind_first: &[usize],
     solid: impl Fn(usize) -> bool,
     clear: impl Fn(usize) -> bool,
 ) -> Vec<(usize, Draw)> {
     let opaque = order.iter().filter(|&&i| solid(i)).map(|&i| (i, Draw::Shaded));
-    let glass = order.iter().filter(|&&i| clear(i)).flat_map(|&i| [(i, Draw::GlassTint), (i, Draw::GlassLight)]);
+    let glass = behind_first.iter().filter(|&&i| clear(i)).flat_map(|&i| [(i, Draw::GlassTint), (i, Draw::GlassLight)]);
     opaque.chain(glass).collect()
 }
 
@@ -597,7 +598,9 @@ struct Prepared {
     grid_first: bool,
     planes_first: bool,
     planes: u32,
+    /// The bodies as the solid faces are drawn, and as the see through ones are, the farthest first.
     order: Vec<usize>,
+    behind_first: Vec<usize>,
     capped: Vec<bool>,
     /// By body, the lines around its cut face.
     cut_lines: Vec<(usize, super::cut_lines::Drawn)>,
@@ -2157,12 +2160,9 @@ impl Renderer {
         let grid_first = overlay.look.blended();
         let planes_first = overlay.look.blended();
         let planes = overlay.datum_planes.min(overlay.datums.len()) as u32;
-        let order = if overlay.look.blended() {
-            let apart = |(i, b): (usize, &GpuBody)| (b.bounds.0 + overlay.apart(i), b.bounds.1 + overlay.apart(i));
-            back_to_front(view_proj, &self.bodies.iter().enumerate().map(apart).collect::<Vec<_>>())
-        } else {
-            (0..self.bodies.len()).collect()
-        };
+        let apart = |(i, b): (usize, &GpuBody)| (b.bounds.0 + overlay.apart(i), b.bounds.1 + overlay.apart(i));
+        let behind_first = back_to_front(view_proj, &self.bodies.iter().enumerate().map(apart).collect::<Vec<_>>());
+        let order = if overlay.look.blended() { behind_first.clone() } else { (0..self.bodies.len()).collect() };
         let draws: Vec<Vec<_>> = self
             .bodies
             .iter()
@@ -2193,6 +2193,7 @@ impl Renderer {
             planes_first,
             planes,
             order,
+            behind_first,
             capped,
             cut_lines,
             glowing,
@@ -3135,8 +3136,12 @@ impl Renderer {
                     .map(|(slot, r, _)| (*slot, r.clone()))
             };
             let refract = studio.filter(|_| stage == Stage::Glass).and_then(|s| s.refract().glass());
-            let mut list =
-                draw_list(&f.order, |i| parts(i, false).next().is_some(), |i| parts(i, true).next().is_some());
+            let mut list = draw_list(
+                &f.order,
+                &f.behind_first,
+                |i| parts(i, false).next().is_some(),
+                |i| parts(i, true).next().is_some(),
+            );
             if studio.is_some() {
                 last_wins(&mut list);
             }
