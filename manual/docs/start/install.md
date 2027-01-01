@@ -64,7 +64,7 @@ The Android app comes with the Develop builds. It needs Android 10 or later on a
 1. On the device, open the [download page](https://fundacad.dev/download/), choose Show development builds and download `fundacad-2-experimental-android-arm64.apk`.
 2. Open the file, and allow the install when Android asks.
 
-The app does not update itself. Install the newer APK over the old one, your files stay.
+Later versions install from inside the app, see [Updates on Android](#updates-on-android). Builds from before January 2027 cannot do that yet, so install the first newer APK over them by hand once. Your files stay.
 
 ## Plugins
 
@@ -82,7 +82,20 @@ The Updates page of Preferences has these choices:
 
 ![The Updates page of Preferences with its Channel buttons and Check now](../img/updates-page.png)
 
-The installer, the portable exe, the AppImage and the Mac app update themselves. For the others, install the newer file over the old one, or update through Flatpak or your package manager.
+The installer, the portable exe, the AppImage, the Mac app and the Android app update themselves. For the others, install the newer file over the old one, or update through Flatpak or your package manager.
+
+### Updates on Android
+
+The message about a new build says Download & install there. The download is large, so FundaCAD asks first on a metered connection such as mobile data.
+
+1. Choose Download & install, in the message or on the Updates page of Preferences.
+2. The first time, choose Open settings, turn on Allow from this source and go back. On some devices Android restarts FundaCAD at this point, then it goes on by itself.
+3. Save your changes when FundaCAD asks.
+4. Choose Update or Install when Android asks. Android closes FundaCAD to install, open it again afterwards.
+
+When you cancel, FundaCAD keeps the download for the next try until you close it. An APK that is not from a FundaCAD release, such as one you built, does not update itself.
+
+Android never installs an older build. After you change the channel, its next new build is the one you can install.
 
 ## If FundaCAD does not start properly
 

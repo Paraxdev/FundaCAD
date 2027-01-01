@@ -200,12 +200,15 @@ release with the other files.
   all channels. Android refuses a lower one. Renaming `fc2-app.yml` starts the run number again at 1, raise the 100000
   then. `release.sh` refuses a version whose APK does not have a higher code than the one on `v2-rc`. Switching the
   channel in the app can name a build made earlier than the installed one, the app then says that it waits for the next.
+- **In the app** `crates/fundacad-app/src/diag/update_android.rs` checks the download as on the other systems, then its
+  key and version code, and `Installer.java` hands it to Android, which asks before it installs. An APK from before this
+  has to be replaced by hand once.
 
 By hand, on x86_64 Linux, `build-apk.sh <work-dir>` signs with a trial key it makes in the work folder, and the version
 code is the count of commits, which needs the full history: in a shallow checkout the script stops until `VERSION_CODE`
-is set. Such an APK does not update itself, its key is not the one of the releases. To sign with another key set `KEYSTORE`, `KEYSTORE_PASSWORD` and, when it is not
-`fundacad`, `KEYSTORE_ALIAS`. An APK signed with another key installs only after the old one is uninstalled, which
-deletes the app's own files.
+is set. Such an APK does not update itself, its key is not the one of the releases. To sign with another key set
+`KEYSTORE`, `KEYSTORE_PASSWORD` and, when it is not `fundacad`, `KEYSTORE_ALIAS`. An APK signed with another key installs
+only after the old one is uninstalled, which deletes the app's own files.
 
 Every installed FundaCAD 1 reads `latest.json` on the tags `beta` and `development`. `packaging/fc2/update-feed.py`
 refuses a feed with a key outside `fc2-` or a download on those tags, and `--check-release` stops `fc2-experimental`
