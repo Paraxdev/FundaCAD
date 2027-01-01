@@ -5,6 +5,7 @@ pub mod blend;
 pub(crate) mod boolean;
 mod cleanup;
 pub(crate) mod curve;
+mod curve_bridge;
 mod curve_cross;
 mod datum;
 mod datum_refs;

@@ -1046,6 +1046,11 @@ pub fn curve_through(points: &[[f64; 3]], closed: bool) -> KResult<Shape> {
     )
 }
 
+/// The curve its poles pull, touching the first and the last.
+pub fn bezier(poles: &[[f64; 3]]) -> KResult<Shape> {
+    run("Geom_BezierCurve", || format!("{poles:?}"), || fo::fo_bezier(poles.as_flattened()))
+}
+
 /// The part of an edge between two fractions of its length.
 pub fn edge_part(edge: &Shape, from: f64, to: f64) -> KResult<Shape> {
     run(

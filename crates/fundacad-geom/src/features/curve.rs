@@ -1,5 +1,5 @@
-//! A curve in space, through points or where two parts cross. It is no body: other features take it as their path,
-//! the way they take the curves of a sketch, and the view draws it from its mark.
+//! A curve in space, through points, where two parts cross or between two others. It is no body: other features take
+//! it as their path, the way they take the curves of a sketch, and the view draws it from its mark.
 
 use std::collections::HashMap;
 
@@ -10,10 +10,10 @@ use opencascade::primitives::{Edge, Shape};
 use opencascade::shape_io::BrepWriteOptions;
 use serde_json::{json, Map, Value};
 
-use super::curve_cross;
 use super::datum_refs::{lost, Look};
 use super::path::Path;
 use super::sketch::path_chains;
+use super::{curve_bridge, curve_cross};
 use crate::builder::{Ctx, FResult, Fail, SketchEntry, Snapshot};
 use crate::kernel::{self, Frame};
 
@@ -27,7 +27,10 @@ pub fn handle(ctx: &mut Ctx, f: &Curve) -> FResult {
     let (edges, points) = match f.kind.as_deref().unwrap_or("points") {
         "points" => through_points(ctx, f)?,
         "cross" => (curve_cross::edges(ctx, f)?, Vec::new()),
-        other => return Err(Fail::msg(format!("{NAME}: \"{other}\" is not a kind of curve. Use points or cross."))),
+        "bridge" => curve_bridge::edge(ctx, f)?,
+        other => {
+            return Err(Fail::msg(format!("{NAME}: \"{other}\" is not a kind of curve. Use points, cross or bridge.")))
+        }
     };
     ctx.datum_marks.insert(f.id.clone(), json!({"kind": "curve", "lines": drawn(&edges)?, "points": points}));
     ctx.sketches.insert(f.id.clone(), entry(edges)?);

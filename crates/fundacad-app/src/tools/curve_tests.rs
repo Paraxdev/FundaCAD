@@ -75,3 +75,20 @@ fn the_second_side_of_a_crossing_is_refused_in_words() {
     r.set_arm(&mut d, Some(FIRST));
     assert_eq!(r.pick(&mut d, json!({"plane": "XY"}), None), Err(i18n::t("tool.curve.twoPlanes")));
 }
+
+#[test]
+fn a_bridge_waits_for_two_ends_and_takes_no_end_twice() {
+    let (id, start) = started(tool("curve-bridge").unwrap(), &Doc::new(), &Selection { picks: vec![] }).unwrap();
+    let mut f = start.feature.clone();
+    f["id"] = json!(id);
+    let mut d = json!({"features": [f]}).as_object().unwrap().clone();
+    let mut r = crate::tools::run::Run::new(d.clone(), "".into(), "".into(), id, start.need);
+    r.set_arm(&mut d, Some(FROM));
+    let (a, b) = (json!({"curve": "c0", "end": "end"}), json!({"sketch": "s", "entity": "l", "p": 0}));
+    assert_eq!((step_of(&a), step_of(&b), step_of(&json!({"sketch": "s"}))), (Some("c0"), Some("s"), None));
+    r.pick(&mut d, a.clone(), None).unwrap();
+    assert_eq!((r.arm, stands(&d["features"][0])), (Some(TO), false));
+    assert_eq!(r.pick(&mut d, a, None), Err(i18n::t("tool.curve.sameEnd")));
+    r.pick(&mut d, b, None).unwrap();
+    assert_eq!((r.arm, stands(&d["features"][0])), (None, true));
+}

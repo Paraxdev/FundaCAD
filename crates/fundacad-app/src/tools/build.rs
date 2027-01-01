@@ -294,6 +294,8 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
         }
         (Some("curve"), "first") => Some(t("tool.curve.pickFirst")),
         (Some("curve"), "second") => Some(t("tool.curve.pickSecond")),
+        (Some("curve"), "from") => Some(t("tool.curve.pickFrom")),
+        (Some("curve"), "to") => Some(t("tool.curve.pickTo")),
         _ => None,
     }
 }
@@ -325,8 +327,9 @@ pub fn reopen(f: &Value) -> Option<(&'static str, Vec<Target>, Option<Target>)> 
         "hole" if has("face") && !has("sketch") => ("tool.hole", vec![HOLE_FACE, HOLE_POINTS], Some(HOLE_POINTS)),
         "pipe" => ("tool.pipe", Vec::new(), None),
         "curve" => match super::curve::kind(f) {
-            "cross" => ("tool.curveCross", vec![super::curve::FIRST, super::curve::SECOND], None),
-            _ => ("tool.curve", vec![super::curve::POINTS], Some(super::curve::POINTS)),
+            "cross" => ("tool.curveCross", super::curve::needs(f), None),
+            "bridge" => ("tool.curveBridge", super::curve::needs(f), None),
+            _ => ("tool.curve", super::curve::needs(f), Some(super::curve::POINTS)),
         },
         "datumPlane" => ("tool.datumPlane", if has("through") { Vec::new() } else { vec![PLANE] }, None),
         _ => return None,

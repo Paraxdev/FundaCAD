@@ -40,9 +40,9 @@ pub(super) fn side(doc: &mut Doc, id: &str, field: &str, face: Value) -> Result<
     Ok(json!({"body": body, "face": face}))
 }
 
-/// The face a joint's side holds, any other entry as it is.
+/// The face a joint's side holds or the edge a bridge joins, any other entry as it is.
 pub fn face_of(entry: &Value) -> &Value {
-    entry.get("face").filter(|f| f.is_object()).unwrap_or(entry)
+    entry.get("face").or_else(|| entry.get("edge")).filter(|f| f.is_object()).unwrap_or(entry)
 }
 
 /// The placed offset and angle, None when either follows a parameter or an expression, which a drag cannot write.

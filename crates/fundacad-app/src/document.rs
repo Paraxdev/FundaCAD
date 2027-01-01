@@ -174,8 +174,11 @@ pub(crate) fn built_in(f: &Map<String, Value>) -> Option<(&'static str, &'static
         "datumPlane" => ("datumPlane", "Datum Plane"),
         "datumPoint" => ("datumPoint", "Datum Point"),
         "datumAxis" => ("datumAxis", "Datum Axis"),
-        "curve" if f.get("kind").and_then(Value::as_str) == Some("cross") => ("curveCross", "Intersection Curve"),
-        "curve" => ("curve", "3D Curve"),
+        "curve" => match f.get("kind").and_then(Value::as_str) {
+            Some("cross") => ("curveCross", "Intersection Curve"),
+            Some("bridge") => ("curveBridge", "Bridge Curve"),
+            _ => ("curve", "3D Curve"),
+        },
         "import" => ("import", "Import"),
         "split" => ("split", "Split Body"),
         "separate" => ("split", "Separate"),

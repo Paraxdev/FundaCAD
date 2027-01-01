@@ -8,9 +8,11 @@ use opencascade::select_access::{self as sa, CurveType, SurfaceType};
 use serde_json::Value;
 
 use super::face_anchor::{agree_with, cylinder_axis, plane_from_point_normal, unit, with_x_dir, Placement};
+use super::path::Path;
+use super::sketch::path_chains;
 use super::solid_ops::faces_of;
 use crate::builder::plane::{named, plane_of, PlaneRef};
-use crate::builder::{missing_reference, Ctx, FResult};
+use crate::builder::{missing_reference, Ctx, FResult, SketchEntry};
 use crate::kernel::{self, Frame};
 use crate::select::{entity::EdgeEnt, Resolver};
 
@@ -57,7 +59,7 @@ impl<'c> Look<'c> {
         }
     }
 
-    fn edge(&mut self, sel: &Selector) -> Option<Shape> {
+    pub fn edge(&mut self, sel: &Selector) -> Option<Shape> {
         let found = self.part(sel).and_then(|part| {
             let v = serde_json::to_value(sel).ok()?;
             Resolver::new(Some(&mut self.notes), Some(self.id)).edges(&part, &v).ok()?.into_iter().next()
@@ -104,7 +106,7 @@ impl<'c> Look<'c> {
             (Some(k), Some(me)) if k < me => Ok(()),
             (_, None) => Ok(()),
             _ => {
-                let kind = if what == "sketch" { what } else { "datum" };
+                let kind = if matches!(what, "sketch" | "curve") { what } else { "datum" };
                 Err(missing_reference(format!("{{\"{what}\": \"{name}\"}} names no {kind} above this one.")))
             }
         }
@@ -151,6 +153,12 @@ impl<'c> Look<'c> {
                 self.above(sketch, "sketch")?;
                 let spots = self.ctx.sketches.get(sketch).and_then(|s| s.spots.get(entity));
                 spots.and_then(|s| s.get(usize::try_from(*p).ok()?)).map(|at| DVec3::from(*at))
+            }
+            PointAt::Curve { curve, end } => {
+                self.above(curve, "curve")?;
+                let longest = |s: &SketchEntry| path_chains(&s.edges).ok()?.into_iter().next();
+                let path = self.ctx.sketches.get(curve).and_then(longest).and_then(|l| Path::new(&l));
+                path.and_then(|p| Some(p.at(if end.as_deref() == Some("end") { p.length } else { 0.0 })?.0))
             }
             PointAt::Edge { edge, end, t, point } => {
                 let frac = match end.as_deref() {

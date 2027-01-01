@@ -1,5 +1,5 @@
 //! Lines in space, the engine's `curve` feature: a 3D Curve runs through points picked on the model or typed, an
-//! Intersection Curve where two parts cross.
+//! Intersection Curve where two parts cross, and a Bridge Curve joins two ends.
 
 use glam::DVec3;
 use serde_json::{json, Value};
@@ -14,6 +14,10 @@ pub const POINTS: Target = build::HOLE_POINTS;
 /// The two an Intersection Curve crosses, each a body, a face or a plane, stored as a split stores what it cuts with.
 pub const FIRST: Target = Target { field: "first", kind: PickKind::Body, many: false };
 pub const SECOND: Target = Target { field: "second", kind: PickKind::Body, many: false };
+
+/// The two ends a Bridge Curve joins, each an edge, a sketch curve or a curve in space with the end of it.
+pub const FROM: Target = Target { field: "from", kind: PickKind::Edge, many: false };
+pub const TO: Target = Target { field: "to", kind: PickKind::Edge, many: false };
 
 /// How far beside the last point a typed one starts.
 const STEP: f64 = 10.0;
@@ -41,6 +45,24 @@ pub fn cross(_: &Doc, s: &Selection) -> Result<Start, String> {
     Ok(Start { feature: f, need: vec![FIRST, SECOND] })
 }
 
+pub fn bridge(_: &Doc, _: &Selection) -> Result<Start, String> {
+    Ok(Start { feature: json!({"type": "curve", "kind": "bridge"}), need: vec![FROM, TO] })
+}
+
+/// The picks a curve of the kind of `f` cannot do without.
+pub fn needs(f: &Value) -> Vec<Target> {
+    match kind(f) {
+        "cross" => vec![FIRST, SECOND],
+        "bridge" => vec![FROM, TO],
+        _ => vec![POINTS],
+    }
+}
+
+/// The sketch or curve in space an end of a bridge is on, None for an edge.
+pub fn step_of(end: &Value) -> Option<&str> {
+    end.get("curve").or_else(|| end.get("entity").and(end.get("sketch")))?.as_str()
+}
+
 /// Whether `field` holds one of the two that cross.
 pub fn crosses(field: &str) -> bool {
     [FIRST.field, SECOND.field].contains(&field)
@@ -58,8 +80,12 @@ fn refuses(other: &Value, value: &Value) -> Option<String> {
 
 /// Why the curve `f` cannot take `value` in `field`.
 pub fn refuse(f: &Value, field: &str, value: &Value) -> Option<String> {
-    let other = if field == FIRST.field { SECOND.field } else { FIRST.field };
-    refuses(f.get(other).filter(|_| crosses(field))?, value)
+    let other = needs(f).into_iter().find(|t| t.field != field)?;
+    let other = f.get(other.field)?;
+    match crosses(field) {
+        true => refuses(other, value),
+        false => (other == value).then(|| i18n::t("tool.curve.sameEnd")),
+    }
 }
 
 pub fn kind(f: &Value) -> &str {
@@ -86,7 +112,7 @@ pub fn stands(f: &Value) -> bool {
     is(f)
         && match kind(f) {
             "points" => points(f).len() >= least(f),
-            _ => ![FIRST, SECOND].iter().any(|t| super::empty(f, t.field)),
+            _ => !needs(f).iter().any(|t| super::empty(f, t.field)),
         }
 }
 

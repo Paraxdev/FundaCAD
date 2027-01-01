@@ -405,6 +405,8 @@ fn target_of(field: &'static str, kind: model::TargetKind) -> Target {
             | "axisEdge"
             | "first"
             | "second"
+            | "from"
+            | "to"
     );
     Target { field, kind, many: !single }
 }

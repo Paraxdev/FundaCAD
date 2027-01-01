@@ -1,6 +1,6 @@
 # 3D curve
 
-A 3D curve is a line in space, through points or where two parts cross. It makes no body, a sweep, a pipe and a path pattern follow it.
+A 3D curve is a line in space, through points, where two parts cross or from one end to another. It makes no body, a sweep, a pipe and a path pattern follow it.
 
 ## Draw one
 
@@ -27,6 +27,23 @@ Intersection Curve, in the same family, draws the line where two bodies meet, or
 What is selected when you start is taken at once. To use an origin plane, select it in Items first.
 
 The curve follows both parts. When they meet along several lines, all of them are drawn, and a pipe or a sweep follows the longest one. When the two do not cross, the step says so.
+
+## Join two ends
+
+Bridge Curve runs from the end of one edge or curve to the end of another.
+
+1. Choose Bridge Curve and click an edge, a sketch curve or a curve in space, near the end to start from.
+2. Click the other one, near the end to join.
+3. Choose how the curve meets each side under **Start** and **End**, and how far it follows that side with the strength below.
+4. Press Enter.
+
+| Choice | What it does |
+| --- | --- |
+| Touch | Meets the end in any direction. |
+| Tangent | Runs on in the direction the other curve ends in. |
+| Curvature | Also bends the way the other curve bends at its end. |
+
+A strength of 1 is an even bend. A higher one keeps the curve longer in the direction of that side, up to 10. With Touch on both sides the curve is a straight line. A circle, or an end where two curves of a sketch meet, is not free and is refused.
 
 ## Use it as a path
 

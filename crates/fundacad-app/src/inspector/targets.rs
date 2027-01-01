@@ -126,6 +126,8 @@ fn targets_of(ty: &str) -> &'static [TargetField] {
                     row("points", "selectionTarget.points", TargetKind::Point),
                     row("first", "selectionTarget.crossFirst", TargetKind::Body),
                     row("second", "selectionTarget.crossSecond", TargetKind::Body),
+                    row("from", "selectionTarget.bridgeFrom", TargetKind::Edge),
+                    row("to", "selectionTarget.bridgeTo", TargetKind::Edge),
                 ]
             }
         }
@@ -173,6 +175,9 @@ pub fn describe(field: &TargetField, entries: &[&Value]) -> String {
     }
     if field.kind == TargetKind::Point {
         return PickKind::Point.words(entries.len());
+    }
+    if entries.iter().any(|e| crate::tools::curve::step_of(e).is_some()) {
+        return t("tool.curve.oneEnd");
     }
     if field.field == CUTTERS.field || crate::tools::curve::crosses(field.field) {
         let count = |k: PickKind| entries.iter().filter(|e| cutters::kind(e) == Some(k)).count();

@@ -150,6 +150,7 @@ pub const TOOLS: &[Tool] = &[
     t("pipe", "tool.pipe", super::pipe::start),
     t("curve", "tool.curve", super::curve::start),
     t("curve-cross", "tool.curveCross", super::curve::cross),
+    t("curve-bridge", "tool.curveBridge", super::curve::bridge),
     t("rib", "tool.rib", super::rib::rib),
     t("web", "tool.web", super::rib::web),
     t("hole", "tool.hole", build::hole),

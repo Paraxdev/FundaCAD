@@ -10,7 +10,7 @@ use glam::{Vec2, Vec3};
 use gpui::{
     fill, point, px, size, Bounds, Context, EventEmitter, Hsla, MouseButton, MouseMoveEvent, Pixels, Point, Window,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::datums::geom::Mark;
 use super::gizmo::parts::PointKind;
@@ -216,6 +216,36 @@ impl Viewport {
                 spots.map(|(id, k, at)| (at, Source::Sketch(e.feature.clone(), id, k))).collect::<Vec<_>>()
             })
             .collect()
+    }
+
+    /// The two ends of the sketch curve under `position` as a bridge names them, none of a closed one.
+    pub(super) fn sketch_ends(&self, position: Point<Pixels>) -> Vec<(Value, Vec3)> {
+        let Some(doc) = self.doc() else { return Vec::new() };
+        let shown: Vec<_> = crate::sketch::areas::shown_editors(doc, false, None).collect();
+        let (o, d) = self.ray_at(position);
+        let tol = crate::sketch::snap::PIXEL_TOL / self.px_per_mm();
+        let Some((sketch, entity)) = crate::sketch::project::curve_at(&shown, o, d, tol) else { return Vec::new() };
+        let on = self.sketch_spots().into_iter().filter_map(|(at, source)| match source {
+            Source::Sketch(s, e, p) if s == sketch && e == entity => Some((p, at)),
+            _ => None,
+        });
+        let on: Vec<(i64, Vec3)> = on.collect();
+        // A circle has its middle alone, a rectangle four corners.
+        if !on.iter().any(|(p, _)| *p == 1) || on.iter().any(|(p, _)| *p > 2) {
+            return Vec::new();
+        }
+        let named = |(p, at)| (json!({"sketch": sketch, "entity": entity, "p": p}), at);
+        on.into_iter().filter(|(p, _)| *p < 2).map(named).collect()
+    }
+
+    /// Where the sketch point `named` stands.
+    pub(super) fn sketch_place(&self, named: &Value) -> Option<Vec3> {
+        self.sketch_spots().into_iter().find_map(|(at, source)| match source {
+            Source::Sketch(s, e, p) => {
+                (named["sketch"] == json!(s) && named["entity"] == json!(e) && named["p"] == json!(p)).then_some(at)
+            }
+            _ => None,
+        })
     }
 
     pub(super) fn point_snap(&self, position: Point<Pixels>) -> Option<Spot> {

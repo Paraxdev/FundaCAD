@@ -110,6 +110,14 @@ def crossed():
     return s.solid(pipe(ring, 1.5, 1, 14), MADE)
 
 
+def bridged():
+    """Two blocks apart, and the bend that joins their edges."""
+    half = lambda x: frags_of(box(x - 3.5, -3.5, 0, 7, 7, 7))
+    s = Scene().solid(half(-8), GREY).solid(half(8), GREY)
+    span = [(-8 * math.cos(t), 0, 7.5 + 9 * math.sin(t) ** 0.8) for t in (math.pi * i / 24 for i in range(25))]
+    return s.solid(pipe(span, 1.7, 1, 16), MADE)
+
+
 def lofted():
     height, base = 12, 1.6
 
@@ -365,6 +373,7 @@ def build():
         "app/pipe": tube(),
         "app/curve": curve(),
         "app/curveCross": crossed(),
+        "app/curveBridge": bridged(),
         "app/loft": lofted(),
         "app/rib": rib(),
         "app/fillet": edge("fillet"),

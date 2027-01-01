@@ -2483,9 +2483,14 @@ impl Render for Viewport {
             .when_some(self.edge_drag_cursor(), |d, c| d.cursor(c))
             .when_some(self.gizmo_cursor(), |d, c| d.cursor(c))
             .when_some(self.section_cursor(), |d, c| d.cursor(c))
-            .when(self.point_picking() || self.curve_picking() || self.mechanism_picking() || self.placing(), |d| {
-                d.cursor(CursorStyle::Crosshair)
-            })
+            .when(
+                self.point_picking()
+                    || self.curve_picking()
+                    || self.bridge_picking()
+                    || self.mechanism_picking()
+                    || self.placing(),
+                |d| d.cursor(CursorStyle::Crosshair),
+            )
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.zoom(e, cx)))
             .on_pinch(
                 cx.listener(|this, e: &PinchEvent, _, cx| this.zoom_by(motion::pinch_log(e.delta), e.position, cx)),

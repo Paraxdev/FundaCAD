@@ -417,6 +417,9 @@ impl Viewport {
         if let Some(arm) = self.arm().filter(tools::places) {
             return self.place_target(arm, pick, cx);
         }
+        if self.bridge_picking() {
+            return self.bridge_row(&pick, cx);
+        }
         if let (Pick::Sketch { feature }, true) = (&pick, self.picks_path()) {
             if let Some(Err(why)) = self.run_edit(|r, d| tools::along::follow(r, d, feature), cx) {
                 self.say(why, cx);
@@ -633,7 +636,12 @@ impl Viewport {
         Some(
             entries
                 .iter()
-                .map(|e| match resolve(&self.scene, self.picking.lines(), e) {
+                .map(|e| (e, tools::joint::face_of(e)))
+                .map(|(end, e)| match resolve(&self.scene, self.picking.lines(), e) {
+                    _ if tools::curve::step_of(end).is_some() => {
+                        let id = tools::curve::step_of(end).unwrap_or_default();
+                        (crate::timeline::labels::name_of(doc, id), tools::feature(doc, id).is_some())
+                    }
                     Some(Pick::Plane { id }) => (super::mirror::plane_label(doc, &id), self.plane_of(&id).is_some()),
                     Some(Pick::Sketch { feature: id }) => {
                         (crate::timeline::labels::name_of(doc, &id), tools::feature(doc, &id).is_some())

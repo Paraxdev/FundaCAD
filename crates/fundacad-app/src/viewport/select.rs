@@ -412,6 +412,9 @@ impl Viewport {
             if self.curve_picking() {
                 return self.curve_click(position, cx);
             }
+            if self.bridge_picking() {
+                return self.bridge_take(self.bridge_end_under(position), cx);
+            }
             let on_model = face.is_some() || edge.is_some();
             let pick = match arm.kind {
                 PickKind::Edge if arm.field == "axisRef" => edge.or_else(|| face.clone()),

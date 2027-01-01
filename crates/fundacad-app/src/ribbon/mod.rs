@@ -118,6 +118,7 @@ pub const MODEL: &[Group] = &[
                     tool("datum-point", "tool.datumPoint", "datumPoint"),
                     tool("curve", "tool.curve", "curve"),
                     tool("curve-cross", "tool.curveCross", "curveCross"),
+                    tool("curve-bridge", "tool.curveBridge", "curveBridge"),
                 ],
             },
         ],

@@ -5,6 +5,7 @@ use serde_json::json;
 
 use super::datums::geom::{curve_points, Mark};
 use super::pipe_tool_tests::{place, ring, Bench};
+use super::Viewport;
 use crate::selection::Pick;
 use crate::shell::test_app::wait;
 use crate::tools::{along::ALONG, curve};
@@ -158,4 +159,66 @@ fn a_body_and_a_plane_cross_and_the_curve_follows_the_body(app: &mut TestAppCont
     let v = b.v.clone();
     b.cx.update(|_, cx| v.update(cx, |v, cx| (v.undo(cx), v.undo(cx))));
     assert_eq!(b.list(), before, "the curve is one step");
+}
+
+#[gpui::test]
+fn a_bridge_joins_the_ends_next_to_the_clicks(app: &mut TestAppContext) {
+    let Some(mut b) = Bench::new(app, 2) else { return };
+    let before = b.list();
+    b.run("curve-bridge", Vec::new());
+    assert_eq!(b.read(|v| v.arm()), Some(curve::FROM));
+    b.click(place(6.0, 0.0));
+    assert_eq!(b.last()["from"], json!({"sketch": "s0", "entity": "l", "p": 1}));
+    b.click(place(6.0, 12.0));
+    assert_eq!(b.last()["to"], json!({"sketch": "s1", "entity": "l", "p": 1}));
+    let id = b.last()["id"].as_str().unwrap().to_owned();
+    let ends = [place(10.0, 0.0), place(10.0, 12.0)];
+    waits(&mut b, &id, &ends);
+    let along = (place(1.0, 0.0) - place(0.0, 0.0)).normalize();
+    let reach = |v: &Viewport, id: &str| {
+        let line = v.curve_line(id).unwrap_or_default();
+        line.iter().map(|p| (p.as_vec3() - ends[0]).dot(along)).fold(0.0, f32::max)
+    };
+    let was = b.read(|v| reach(v, &id));
+    assert!((2.5..3.5).contains(&was), "it runs on past both ends, {was}");
+    b.option("startStrength", json!(3));
+    let (v, probe) = (b.v.clone(), id.clone());
+    wait("a longer reach", b.cx, move |cx| reach(v.read(cx), &probe) > was + 1.0);
+    b.option("start", json!("touch"));
+    b.option("end", json!("touch"));
+    let (v, probe) = (b.v.clone(), id.clone());
+    wait("a straight line", b.cx, move |cx| v.read(cx).curve_line(&probe).is_some_and(|l| l.len() == 2));
+    b.keys("enter");
+    assert_eq!(b.read(|v| (v.running().is_none(), v.feature_issues().to_vec())), (true, Vec::new()));
+    let v = b.v.clone();
+    b.cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+    assert_eq!(b.list(), before, "the curve is one step");
+}
+
+#[gpui::test]
+fn a_bridge_leaves_a_corner_of_the_body_and_asks_again_beside_everything(app: &mut TestAppContext) {
+    let Some(mut b) = Bench::new(app, 1) else { return };
+    b.run("curve-bridge", Vec::new());
+    let edge = b.read(|v| {
+        let (e, line) = v.picking.lines()[0].iter().enumerate().max_by(|a, b| {
+            let top = |l: &Vec<glam::Vec3>| l.iter().map(|p| p.z).sum::<f32>() / l.len() as f32;
+            top(a.1).total_cmp(&top(b.1))
+        })?;
+        Some((v.edge_pick(0, e)?, *line.last()?))
+    });
+    let (pick, corner) = edge.unwrap();
+    let v = b.v.clone();
+    b.cx.update(|_, cx| v.update(cx, |v, cx| v.pick_target(pick.clone(), false, cx)));
+    let from = b.last()["from"].clone();
+    assert_eq!(from["edge"], pick.selector().unwrap());
+    b.click(place(-10.0, 40.0));
+    assert!(b.last().get("to").is_none() && b.read(|v| v.arm()) == Some(curve::TO), "nothing there");
+    b.click(place(-30.0, 0.0));
+    let id = b.last()["id"].as_str().unwrap().to_owned();
+    let at = |v: &serde_json::Value| glam::Vec3::from_array([0, 1, 2].map(|i| v[i].as_f64().unwrap() as f32));
+    let start = at(&from["point"]);
+    assert!(start.distance(corner) < 1e-3 || from["end"] == "start");
+    waits(&mut b, &id, &[start, place(-35.0, 0.0)]);
+    b.keys("enter");
+    assert_eq!(b.read(|v| (v.running().is_none(), v.feature_issues().to_vec())), (true, Vec::new()));
 }

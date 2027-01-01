@@ -227,3 +227,106 @@ fn a_crossing_that_is_none_says_why() {
     let r = build(json!([cross(json!({"plane": "XY"}), json!({"plane": "XZ"}))]));
     assert!(r.errors[0].message.contains("two planes"), "{}", r.errors[0].message);
 }
+
+/// A curve in space `c0` that ends at (40, 0, 0) along X, and an arc of radius 10 in a sketch that starts at (60, 20, 30)
+/// along Y.
+fn apart() -> [Value; 2] {
+    [
+        json!({"id": "c0", "type": "curve", "points": at(&[[0.0, 0.0, 0.0], [40.0, 0.0, 0.0]])}),
+        json!({"id": "s", "type": "sketch",
+            "plane": {"origin": [60, 20, 30], "normal": [1, 0, 0], "xdir": [0, 1, 0]},
+            "entities": [{"type": "arc", "id": "a", "x1": 0, "y1": 0, "x2": 10, "y2": 10,
+                "mx": 10.0 * 0.5f64.sqrt(), "my": 10.0 - 10.0 * 0.5f64.sqrt()}]}),
+    ]
+}
+
+fn bridge(more: Value) -> Value {
+    let mut c = curve(json!({"kind": "bridge", "from": {"curve": "c0", "end": "end"},
+        "to": {"sketch": "s", "entity": "a", "p": 0}}));
+    c.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    c
+}
+
+/// Where the line starts, its way and its bend there, read from `l` and back from its other end.
+fn leaves(l: &[[f64; 3]]) -> (glam::DVec3, glam::DVec3, f64) {
+    let p: Vec<glam::DVec3> = l.iter().take(4).map(|p| (*p).into()).collect();
+    let bend = |k: usize| {
+        let (a, b) = (p[k] - p[k - 1], p[k + 1] - p[k]);
+        a.angle_between(b) / (0.5 * (a.length() + b.length()))
+    };
+    (p[0], (p[1] - p[0]).normalize(), if p.len() < 4 { 0.0 } else { 2.0 * bend(1) - bend(2) })
+}
+
+#[test]
+fn a_bridge_meets_both_ends_the_way_it_is_asked_to() {
+    let along = |more: Value| {
+        let [a, b] = apart();
+        let l = lines(&build(json!([a, b, bridge(more)])));
+        assert_eq!(l.len(), 1);
+        let back: Vec<_> = l[0].iter().rev().copied().collect();
+        (leaves(&l[0]), leaves(&back))
+    };
+    let (x, down) = (glam::DVec3::X, -glam::DVec3::Y);
+    for (how, turn, bend) in [("tangent", 0.1, None), ("curvature", 0.1, Some((0.0, 0.1)))] {
+        let (a, b) = along(json!({"start": how, "end": how}));
+        assert!(a.0.distance(glam::dvec3(40.0, 0.0, 0.0)) < 1e-9 && b.0.distance(glam::dvec3(60.0, 20.0, 30.0)) < 1e-9);
+        assert!(a.1.angle_between(x) < turn && b.1.angle_between(down) < turn, "{how} {a:?} {b:?}");
+        if let Some((at_line, at_arc)) = bend {
+            assert!((a.2 - at_line).abs() < 0.03 && (b.2 - at_arc).abs() < 0.03, "{a:?} {b:?}");
+        }
+    }
+    let (a, b) = along(json!({"start": "touch", "end": "touch"}));
+    assert!(a.1.angle_between(-b.1) < 1e-9, "straight across");
+}
+
+#[test]
+fn a_stronger_side_carries_a_bridge_further_and_a_pipe_runs_through() {
+    let long = |more: Value| {
+        let [a, b] = apart();
+        length(&build(json!([a, b, bridge(more), pipe()])))
+    };
+    assert!(long(json!({"startStrength": 2.5})) > long(json!({})) + 5.0);
+    assert!(long(json!({})) > (400.0f64 + 400.0 + 900.0).sqrt());
+}
+
+#[test]
+fn a_bridge_between_edges_follows_their_bodies() {
+    let edge = |body: &str, at: [f64; 3], end: &str| json!({"edge": {"kind": "edge", "by": "nearest", "point": at, "body": body}, "end": end});
+    for size in [20.0, 26.0] {
+        let c = curve(json!({"kind": "bridge", "from": edge("body1", [0.0, 10.0, size / 2.0], "end"),
+            "to": edge("body2", [60.0, 10.0, 10.0], "start")}));
+        let r = build(json!([
+            {"id": "b", "type": "box", "length": 20, "width": 20, "height": size},
+            {"id": "b2", "type": "box", "length": 20, "width": 20, "height": 20},
+            {"id": "m", "type": "move", "bodies": ["body2"], "dx": 60, "dy": 0, "dz": 0, "rx": 0, "ry": 0, "rz": 0},
+            c]));
+        let l = lines(&r);
+        let ends = [l[0][0], l[0][l[0].len() - 1]];
+        assert!((ends[0][2] - size / 2.0).abs() < 1e-9 && ends[0][0].abs() == 10.0, "{ends:?}");
+        assert!((ends[1][2] - 10.0).abs() < 1e-9 && (ends[1][0] - 60.0).abs() == 10.0, "{ends:?}");
+        assert_eq!(r.bodies.len(), 2);
+    }
+}
+
+#[test]
+fn a_bridge_that_cannot_be_drawn_says_why() {
+    let said = |more: Value| {
+        let [a, b] = apart();
+        let ring = json!({"id": "o", "type": "curve", "closed": true, "smooth": true, "points": at(&BENT)});
+        let r = build(json!([a, b, ring, bridge(more)]));
+        assert!(!r.datum_marks.contains_key("c"));
+        r.errors[0].message.clone()
+    };
+    for (more, words) in [
+        (json!({"startStrength": 0}), "must be more than 0"),
+        (json!({"endStrength": 11}), "at most 10"),
+        (json!({"start": "smooth"}), "\"smooth\" is no way"),
+        (json!({"to": {"curve": "c0", "end": "end"}}), "already touch"),
+        (json!({"to": {"curve": "o", "end": "end"}}), "a closed loop has none"),
+        (json!({"to": {"sketch": "s", "entity": "gone", "p": 0}}), "is not there any more"),
+        (json!({"to": {"datum": "s"}}), "is not there any more"),
+    ] {
+        let got = said(more.clone());
+        assert!(got.contains(words), "{more}: {got}");
+    }
+}

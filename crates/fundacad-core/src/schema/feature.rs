@@ -96,6 +96,10 @@ open_enum! {
     pub enum LoftEnd { Free = "free", Straight = "straight", Tangent = "tangent" }
 }
 open_enum! {
+    /// How a bridge meets a curve: at its end, running on along it, or bending on like it.
+    pub enum BridgeEnd { Touch = "touch", Tangent = "tangent", Curvature = "curvature" }
+}
+open_enum! {
     pub enum SplitKeep { Top = "top", Bottom = "bottom", Both = "both" }
 }
 
@@ -436,7 +440,7 @@ pub enum PlaneOf {
 
 /// A point a datum or a curve is built from. On an edge, `end` (start, end or mid) or else the fraction `t`, with
 /// `point` telling which end was meant when an edit reverses the edge. On a face, its centre. In a sketch, point `p` of
-/// an entity, counted as the sketch's constraints count it.
+/// an entity, counted as the sketch's constraints count it. On a curve, `end` (start or end) of its longest line.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum PointAt {
@@ -460,6 +464,11 @@ pub enum PointAt {
         entity: String,
         #[serde(default)]
         p: i64,
+    },
+    Curve {
+        curve: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end: Option<String>,
     },
 }
 
@@ -486,7 +495,7 @@ feature_struct!(
     /// A line in space other features follow as their path. It is no body.
     Curve {
         #[serde(default, skip_serializing_if = "Option::is_none")] name: Option<String>,
-        /// What draws it: `points` (absent as well) or `cross`.
+        /// What draws it: `points` (absent as well), `cross` or `bridge`.
         #[serde(default, skip_serializing_if = "Option::is_none")] kind: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")] points: Vec<CurvePoint>,
         #[serde(default, skip_serializing_if = "Option::is_none")] smooth: Option<bool>,
@@ -494,6 +503,16 @@ feature_struct!(
         /// A `cross` runs where these two meet: a body, a face or a plane, no sketch.
         #[serde(default, skip_serializing_if = "Option::is_none")] first: Option<SplitCutter>,
         #[serde(default, skip_serializing_if = "Option::is_none")] second: Option<SplitCutter>,
+        /// A `bridge` joins these two ends of edges, sketch curves or curves.
+        #[serde(default, skip_serializing_if = "Option::is_none")] from: Option<PointAt>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] to: Option<PointAt>,
+        /// How it leaves `from`, absent means tangent.
+        #[serde(default, skip_serializing_if = "Option::is_none")] start: Option<BridgeEnd>,
+        /// How far `start` reaches as a share of the way across. Absent means 1.
+        #[serde(default, skip_serializing_if = "Option::is_none")] start_strength: Option<Num>,
+        /// How it arrives at `to`, absent means tangent.
+        #[serde(default, skip_serializing_if = "Option::is_none")] end: Option<BridgeEnd>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] end_strength: Option<Num>,
     }
 );
 

@@ -89,6 +89,7 @@ const RIB_SIDES: &[Opt] =
     &[("center", "field.option.centered"), ("inside", "field.option.inside"), ("outside", "field.option.outside")];
 const LOFT_ENDS: &[Opt] =
     &[("free", "field.option.free"), ("straight", "field.option.straight"), ("tangent", "tool.tangent")];
+const MEETS: &[Opt] = &[("touch", "field.option.touch"), ("tangent", "tool.tangent"), ("curvature", "tool.curvature")];
 const HOLE_SIZE_OPTIONS: &[Opt] = &{
     let mut out = [("", ""); HOLE_SIZES.len()];
     let mut i = 0;
@@ -190,6 +191,9 @@ pub fn choice_fields(ty: &str) -> &'static [ChoiceField] {
                     choice("end", "field.end", LOFT_ENDS, "free"),
                 ]
             }
+        }
+        "curve" => {
+            const { &[choice("start", "field.start", MEETS, "tangent"), choice("end", "field.end", MEETS, "tangent")] }
         }
         // The builder has no sweep intersect.
         "sweep" => {
@@ -436,6 +440,11 @@ pub fn field_applies(ty: &str, field: &str, v: &Map<String, Value>) -> bool {
         // Two points draw the same line either way, and close to nothing.
         ("curve", "first" | "second") => or(v, "kind", "points") == "cross",
         ("curve", "points") => or(v, "kind", "points") == "points",
+        ("curve", "from" | "to" | "start" | "end") => or(v, "kind", "points") == "bridge",
+        ("curve", "startStrength" | "endStrength") => {
+            let side = field.trim_end_matches("Strength");
+            field_applies(ty, side, v) && or(v, side, "tangent") != "touch"
+        }
         ("curve", "smooth" | "closed") => {
             is_true(v, field) || v.get("points").and_then(Value::as_array).is_some_and(|p| p.len() > 2)
         }
