@@ -77,6 +77,7 @@ fn without_a_document_no_edge_starts_a_drag() {
 fn until_its_sharpness_is_built_no_edge_drags() {
     let mut v = Viewport::new();
     v.show(&[Arc::new(cube())]);
+    v.scene.bodies[0].forget_sharpness();
     assert!(!v.edge_drags(0, 0));
 }
 
