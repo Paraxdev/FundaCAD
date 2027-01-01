@@ -9,68 +9,6 @@ use serde_json::{json, Value};
 
 use super::{body_volume, fx, ivec_rows, sha256_hex, table, verdict, Ctx, Session};
 
-fn substitute(v: &Value, token: &str, value: &str) -> Value {
-    match v {
-        Value::String(s) => Value::String(s.replace(token, value)),
-        Value::Array(a) => Value::Array(a.iter().map(|x| substitute(x, token, value)).collect()),
-        Value::Object(m) => Value::Object(m.iter().map(|(k, x)| (k.clone(), substitute(x, token, value))).collect()),
-        other => other.clone(),
-    }
-}
-
-/// diff_plugin_ops.prepare_export: the data folder written, the placeholders filled.
-fn prepare_export(ctx: &Ctx, e: &Value, i: usize) -> Result<Value, String> {
-    let mut e = e.clone();
-    if let Some(files) = e.get("datadir").and_then(Value::as_object).cloned() {
-        let root = ctx.work.join(format!("datadir{i}")).join("user").join("app-data");
-        for (rel, content) in files {
-            let path = rel.split('/').fold(root.clone(), |acc, p| acc.join(p));
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-            }
-            let text = match content {
-                Value::String(s) => s,
-                other => python_json(&other),
-            };
-            std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
-        }
-        e = substitute(&e, "$DATADIR", &root.to_string_lossy());
-    }
-    Ok(substitute(&e, "$MISSING", &ctx.work.join("no-such-folder").to_string_lossy()))
-}
-
-/// `json.dump` with its default separators, so a plugin reads the bytes the
-/// Python tool wrote.
-fn python_json(v: &Value) -> String {
-    match v {
-        Value::Array(a) => format!("[{}]", a.iter().map(python_json).collect::<Vec<_>>().join(", ")),
-        Value::Object(m) => format!(
-            "{{{}}}",
-            m.iter()
-                .map(|(k, x)| format!("{}: {}", ascii_json(&Value::String(k.clone())), python_json(x)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        other => ascii_json(other),
-    }
-}
-
-fn ascii_json(v: &Value) -> String {
-    let s = v.to_string();
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        if c.is_ascii() {
-            out.push(c);
-        } else {
-            let mut buf = [0u16; 2];
-            for u in c.encode_utf16(&mut buf) {
-                out.push_str(&format!("\\u{u:04x}"));
-            }
-        }
-    }
-    out
-}
-
 fn blocks<'a>(text: &'a str, open: &str, close: &str) -> Vec<(usize, usize, &'a str)> {
     let mut out = Vec::new();
     let mut from = 0;
@@ -350,7 +288,6 @@ fn compare_shape(ctx: &Ctx, py: &Value, reply: &Value, rebuilt: Option<&Value>) 
 }
 
 fn run_export(ctx: &Ctx, session: &mut Session, e: &Value, i: usize) -> Result<(std::path::PathBuf, Value), String> {
-    let e = prepare_export(ctx, e, i)?;
     let suffix = e["suffix"].as_str().unwrap_or(".3mf");
     let path = ctx.work.join(format!("rs-{i}{suffix}"));
     let options = e.get("options").filter(|o| !o.is_null()).cloned().unwrap_or(json!({}));
