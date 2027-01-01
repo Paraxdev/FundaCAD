@@ -178,3 +178,59 @@ async fn an_engine_too_old_to_hand_geometry_over_is_named_as_the_reason() {
     assert!(is_error(&r));
     assert!(text_of(&r).contains("older build"), "{}", text_of(&r));
 }
+
+/// A photo to sketch over, a panorama and an oak material.
+fn picture_doc(photo: &str, sky: &str, oak: &str) -> Value {
+    let graph = json!({"nodes": [{"id": "n1", "type": "picture", "params": {"image": oak}}]});
+    json!({"version": 5, "parameters": {}, "features": [],
+        "referenceImages": [{"id": "r1", "name": "front.png", "image": photo}],
+        "environment": {"hdr": {"image": sky}},
+        "materials": [{"id": "m1", "name": "Oak", "surfaceGraph": graph}]})
+}
+
+#[tokio::test]
+async fn a_save_keeps_every_picture_the_engine_or_the_old_file_has() {
+    empty_local_store();
+    let [photo, sky, oak] = [20, 21, 22].map(geometry);
+    let doc = picture_doc(&digest(&photo), &digest(&sky), &digest(&oak));
+    let out = tempfile::tempdir().unwrap();
+    let path = a_path(&out, "part.funda");
+    let mut old = doc.clone();
+    old["geometry"] = json!({digest(&photo): b64(&photo)});
+    std::fs::write(&path, old.to_string()).unwrap();
+
+    let held = HashMap::from([(digest(&sky), sky.clone()), (digest(&oak), oak.clone())]);
+    let engine = engine_holding(Arc::new(Mutex::new(held)));
+    let srv = FundaCad::with_link(engine.link());
+    srv.t_doc_set(args(json!({"document": doc}))).await.unwrap();
+    let r = srv.t_doc_save(args(json!({"path": path.to_string_lossy()}))).await.unwrap();
+    assert!(!is_error(&r) && !text_of(&r).contains("note: "), "{}", text_of(&r));
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    for data in [&photo, &sky, &oak] {
+        assert_eq!(saved["geometry"][&digest(data)], json!(b64(data)));
+    }
+}
+
+#[tokio::test]
+async fn a_picture_nobody_has_is_named_and_a_damaged_file_that_may_hold_it_stays() {
+    empty_local_store();
+    let hashes = [30, 31, 32].map(|seed| digest(&geometry(seed)));
+    let doc = picture_doc(&hashes[0], &hashes[1], &hashes[2]);
+    let srv = FundaCad::with_link(engine_holding(Arc::default()).link());
+    srv.t_doc_set(args(json!({"document": doc}))).await.unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let path = a_path(&out, "part.funda");
+    let damaged = "{\"features\": [], \"geometry\": {";
+    std::fs::write(&path, damaged).unwrap();
+
+    let r = srv.t_doc_save(args(json!({"path": path.to_string_lossy()}))).await.unwrap();
+    assert!(is_error(&r) && text_of(&r).contains("front.png"), "{}", text_of(&r));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), damaged);
+
+    let r = srv.t_doc_save(args(json!({"path": path.to_string_lossy(), "overwrite": true}))).await.unwrap();
+    let text = text_of(&r);
+    assert!(!is_error(&r), "{text}");
+    for name in ["front.png", "panorama", "'Oak'"] {
+        assert!(text.contains(name), "{name} went without a word: {text}");
+    }
+}

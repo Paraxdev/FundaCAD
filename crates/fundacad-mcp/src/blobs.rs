@@ -1,6 +1,8 @@
 //! Imported geometry moves through the engine's socket, not its disk: the blob store is wherever the
 //! engine process resolved it, and this process may resolve another (another APPDATA, a sandbox).
 
+use std::collections::HashMap;
+
 use base64::Engine as _;
 use serde_json::{json, Value};
 
@@ -62,6 +64,30 @@ pub async fn fetch(link: &EngineLink, hash: &str) -> Result<Option<Vec<u8>>, Str
         return Ok(None);
     }
     Ok(Some(data))
+}
+
+/// Those of `hashes` the engine has. What stopped the asking comes along, with what was read before it.
+pub async fn fetch_held(link: &EngineLink, hashes: &[String]) -> (HashMap<String, Vec<u8>>, Option<String>) {
+    let mut got = HashMap::new();
+    if hashes.is_empty() {
+        return (got, None);
+    }
+    let asked = link.call("blobHas", json!({"hashes": hashes})).await.map_err(|e| e.to_string());
+    let missing = match asked.and_then(|reply| reply_result(&reply, "blobHas")) {
+        Ok(r) => r.get("missing").and_then(Value::as_array).cloned().unwrap_or_default(),
+        Err(e) => return (got, Some(e)),
+    };
+    let mut failed = None;
+    for hash in hashes.iter().filter(|h| !missing.iter().any(|m| m == h.as_str())) {
+        match fetch(link, hash).await {
+            Ok(Some(data)) => {
+                got.insert(hash.clone(), data);
+            }
+            Ok(None) => {}
+            Err(e) => failed = Some(e),
+        }
+    }
+    (got, failed)
 }
 
 /// Sends only the blobs the engine says it lacks.
