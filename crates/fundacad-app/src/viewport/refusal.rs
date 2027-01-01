@@ -287,7 +287,7 @@ const REASONS: [Known; 297] = [
     ("copies, it takes at most {n}: lower its count", "tool.refused.copiesMany"),
     ("which cannot be patterned", "tool.refused.copiesKind"),
     ("names no datum axis above this pattern", "tool.refused.copiesAxisGone"),
-    ("must be 0 or more", "tool.refused.notNegative"),
+    ("must be 0 or more (got", "tool.refused.notNegative"),
     ("the lead-in must not be negative", "tool.refused.notNegative"),
     ("can't take these rounds off together", "tool.refused.roundsTogether"),
     ("turn back on themselves, a rib needs", "tool.refused.ribBack"),
