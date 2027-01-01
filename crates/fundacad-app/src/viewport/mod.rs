@@ -1368,7 +1368,7 @@ impl Viewport {
                 }
                 Event::WorkerRestarted { cause, .. } => {
                     self.stop_asked = None;
-                    self.refuse(tr!("viewport.engineRestarted", cause = cause), cx)
+                    self.refuse(tr!("viewport.engineRestarted", cause = refusal::stop_cause(&cause)), cx)
                 }
                 Event::WorkerStartFailed(e) => {
                     (self.stop_asked, self.computing) = (None, None);
