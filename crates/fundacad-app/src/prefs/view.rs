@@ -715,7 +715,7 @@ impl PrefsWindow {
             overlay::toast(cx, Toast::info(t("prefs.access.presetNote")));
         });
         let appearance = button("prefs-access-theme", t("prefs.access.theme.open"))
-            .icon("palette")
+            .icon("componentColors")
             .on_click(cx.listener(|this, _, w, cx| this.turn_to(Page::Appearance, w, cx)));
         let manual = button("prefs-access-manual", t("prefs.accessibility.manualLink"))
             .icon("web")
