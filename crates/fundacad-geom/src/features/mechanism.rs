@@ -149,6 +149,20 @@ pub fn handle(ctx: &mut Ctx, f: &Mechanism) -> FResult {
         _ => None,
     };
     let _ = other.as_ref().map(|n| ctx.val(n));
+    if let (Some(k), Some(value)) = (drive, target) {
+        let (word, unit) = if slide { ("offset", "mm") } else { ("angle", "deg") };
+        for (limit, side, way) in [(&f.min, "below its lowest", -1.0), (&f.max, "above its highest", 1.0)] {
+            let Some(limit) = limit.as_ref().map(|n| ctx.val(n)).transpose()? else { continue };
+            if (value - limit) * way > 1e-9 {
+                return Err(refuse(format!(
+                    "mechanism: the {word} {} {unit} on {} is {side} value, {} {unit}",
+                    py_g(value),
+                    entries[k].id,
+                    py_g(limit)
+                )));
+            }
+        }
+    }
 
     // Every body a joint moves, in the order the joints name them.
     let mut movers: Vec<String> = Vec::new();

@@ -2851,16 +2851,39 @@ impl FundaCad {
             ));
         };
         let unit = def.get("unit").and_then(Value::as_str).unwrap_or("mm").to_string();
-        let mut steps: Vec<crate::clash::Step> = Vec::new();
-        for value in &sweep.values {
+        let check = async |value: f64| {
             let mut d = doc.clone();
             let reply = match model::set_parameter(&mut d, &sweep.param, &json!(value), unit.as_str(), None) {
                 Err(e) => Err(e.to_string()),
                 Ok(_) => ask(d).await,
             };
-            steps.push(crate::clash::Step { value: *value, reply });
+            crate::clash::Step { value, reply }
+        };
+        let mut steps: Vec<crate::clash::Step> = Vec::new();
+        for value in &sweep.values {
+            steps.push(check(*value).await);
         }
-        let report = crate::clash::sweep_paged(&sweep.param, &unit, &steps, clearance, &bodies, page, full);
+        let mut report = crate::clash::sweep_paged(&sweep.param, &unit, &steps, clearance, &bodies, page, full);
+        if let Some((i, _)) = crate::clash::first_contact(&steps).filter(|_| sweep.refine) {
+            let (before, mut clash) = (&steps[i - 1], None);
+            let (mut clear, mut past) = (before.value, steps[i].value);
+            while let Some(mid) = crate::clash::between(clear, past) {
+                let step = check(mid).await;
+                if step.reply.is_err() {
+                    break;
+                }
+                if crate::clash::new_pair(before, &step).is_some() {
+                    past = mid;
+                    clash = Some(step);
+                } else {
+                    clear = mid;
+                }
+            }
+            let clash = clash.as_ref().unwrap_or(&steps[i]);
+            if let Some(pair) = crate::clash::new_pair(before, clash) {
+                report = format!("{}\n{report}", crate::clash::contact_line(&sweep.param, &unit, clear, clash, pair));
+            }
+        }
         let built: Vec<&Value> = steps.iter().filter_map(|s| s.reply.as_ref().ok()).collect();
         if built.is_empty() {
             return failure(report);

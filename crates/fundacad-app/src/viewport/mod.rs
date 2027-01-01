@@ -31,6 +31,7 @@ mod carry_on;
 mod choice;
 mod clip;
 mod combs;
+pub mod contact_stop;
 mod context;
 mod cover;
 mod crease;
@@ -1449,6 +1450,7 @@ impl Viewport {
         self.profiles_built(cx);
         self.joint_built(&mesh, cx);
         self.mechanism_built(cx);
+        self.stops_look(cx);
         self.len_built(mesh.revision, cx);
         self.repick = true;
         cx.notify();

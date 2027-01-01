@@ -175,6 +175,12 @@ pub fn num_fields(ty: &str, values: &Map<String, Value>, params: &HashMap<String
     if ty == "datumPlane" {
         out.extend(DATUM_REF_FIELDS.iter().filter(|(k, ..)| values.contains_key(*k)).map(spoken));
     }
+    // The tool writes them, and only its card takes them away again.
+    if let Some(drive) = super::options::drive_field(values).filter(|_| ty == "mechanism") {
+        let kind = if drive == "offset" { L } else { A };
+        let limits = [("min", "field.driveMin", kind), ("max", "field.driveMax", kind)];
+        out.extend(limits.iter().filter(|(k, ..)| values.contains_key(*k)).map(spoken));
+    }
     // The build skips a feature while `activeWhen` is 0. Listed only when present, so "Remove condition" stays removed.
     if values.contains_key("activeWhen") {
         out.push(NumField::new("activeWhen", t("field.activeWhen"), C));

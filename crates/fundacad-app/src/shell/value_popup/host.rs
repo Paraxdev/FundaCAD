@@ -200,6 +200,10 @@ impl Shell {
             SHOWN.take();
             return cx.notify();
         }
+        if chip == ChipSpec::StopAtContact {
+            self.viewport.update(cx, |v, cx| v.toggle_contact_stop(cx));
+            return cx.notify();
+        }
         let Some(id) = self.tool_feature(cx) else { return };
         let Some(f) = self.viewport.read(cx).doc().and_then(|d| crate::tools::feature(d, &id)).cloned() else {
             return;

@@ -19,7 +19,7 @@ use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
 /// Bump whenever the payload changes for the same input, it keys the mesh artifact cache.
-pub const CODE_VERSION: u32 = 13;
+pub const CODE_VERSION: u32 = 14;
 
 /// An edge's cross curvature (per mm) is sent above this: below it no fillet radius reaches the G2 and G3 bound.
 const CURVATURE_SENT: f64 = 1e-12;

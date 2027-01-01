@@ -408,3 +408,16 @@ fn another_tool_undo_or_a_delete_ends_the_placing_cleanly(app: &mut TestAppConte
     r.undo();
     assert_eq!(r.steps(), moved);
 }
+
+#[gpui::test]
+fn a_slide_into_the_other_part_stops_at_its_face(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, joined(json!({"offset": 6.0})), json!({})) else { return };
+    r.double("step-f5");
+    r.placed();
+    r.built(|v| v.stop_ends("offset").is_some());
+    let (from, to) = r.cx.update(|_, cx| r.v.read(cx).joint_slide(-14.0));
+    r.drag(from, &[to], Modifiers::none());
+    assert_eq!(r.joint()["offset"].as_f64().unwrap_or(0.0), 0.0, "{:?}", r.said());
+    assert!(r.said().is_some());
+    r.drop_at(to);
+}

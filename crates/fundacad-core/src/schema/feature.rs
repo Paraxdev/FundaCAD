@@ -830,13 +830,16 @@ plain_struct!(
 
 feature_struct!(
     /// Bodies joined into a closed linkage, posed together: `ground` stays put,
-    /// `drive` names the joint `offset` (a slider) or `angle` (a revolute) moves.
+    /// `drive` names the joint `offset` (a slider) or `angle` (a revolute) moves,
+    /// never below `min` or above `max`.
     Mechanism {
         #[serde(default, skip_serializing_if = "Option::is_none")] ground: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] joints: Option<Vec<MechanismJoint>>,
         #[serde(default, skip_serializing_if = "Option::is_none")] drive: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] offset: Option<Num>,
         #[serde(default, skip_serializing_if = "Option::is_none")] angle: Option<Num>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] min: Option<Num>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] max: Option<Num>,
         #[serde(default, skip_serializing_if = "Option::is_none")] name: Option<String>,
     }
 );

@@ -230,3 +230,95 @@ fn a_cage_that_cannot_be_built_says_why() {
     refused(&rebuild(vec![freeform(&cage, json!({}))]), "Freeform: ");
     refused(&rebuild(vec![freeform(&Cage::default(), json!({}))]), "Freeform: ");
 }
+
+/// Sheets far wider than thick, bent like leaves, `n` of them side by side and `step` apart.
+fn leaves(n: usize, step: f64) -> Cage {
+    let mut leaf = cuboid([40.0, 25.0, 1.0], [1, 1, 1]);
+    leaf.map_points(|[x, y, z]| [x + y * 0.3, y * (1.0 - x * 0.012), z + x * y * 0.02 + x * 0.2]);
+    let mut all = Cage::default();
+    for i in 0..n {
+        let from = all.points.len() as u32;
+        let (col, row) = ((i % 8) as f64, (i / 8) as f64);
+        all.points.extend(leaf.points.iter().map(|p| [p[0], p[1] + row * 60.0, p[2] + col * step]));
+        all.faces.extend(leaf.faces.iter().map(|f| f.iter().map(|v| v + from).collect::<Vec<_>>()));
+    }
+    all
+}
+
+/// Every boolean copies and checks the whole body so far, a plant of 60 leaves waited for that 59 times.
+#[test]
+fn pieces_that_do_not_meet_need_no_boolean() {
+    std::env::set_var("FUNDACAD_BENCH_PHASES", "1");
+    let booleans = || {
+        let r = fundacad_geom::bench::report();
+        fundacad_geom::bench::reset();
+        r.get("bool_build").map_or(0, |v| v[1].as_u64().unwrap())
+    };
+    let one = {
+        let r = rebuild(vec![freeform(&leaves(1, 0.0), json!({}))]);
+        clean(&r);
+        solid(&r, 0)
+    };
+    booleans();
+    let r = rebuild(vec![freeform(&leaves(60, 30.0), json!({}))]);
+    clean(&r);
+    assert_eq!((r.bodies.len(), booleans()), (1, 0));
+    let s = &r.bodies[0].shape;
+    assert_eq!(kernel::count(s, Kind::Solid), 60);
+    assert!(s.is_valid().unwrap() && kernel::inward_solids(s) == 0);
+    let all = kernel::volume_precise(s);
+    assert!((all - 60.0 * one).abs() < all * 1e-6, "{all} is 60 times {one}");
+}
+
+#[test]
+fn pieces_that_meet_become_one_and_one_inside_another_adds_nothing() {
+    let ball = |r: f64, x: f64, into: &mut Cage| {
+        let mut one = sphere(r, 1);
+        one.map_points(|[a, b, c]| [a + x, b, c]);
+        let from = into.points.len() as u32;
+        into.points.extend(one.points.iter());
+        into.faces.extend(one.faces.iter().map(|f| f.iter().map(|v| v + from).collect::<Vec<_>>()));
+    };
+    let mut cage = Cage::default();
+    ball(10.0, 0.0, &mut cage);
+    let big = skin_volume(&cage);
+    ball(4.0, 0.0, &mut cage);
+    let r = rebuild(vec![freeform(&cage, json!({}))]);
+    clean(&r);
+    let got = solid(&r, 0);
+    assert!((got - big).abs() < big * 0.01, "{got} against {big}");
+
+    ball(6.0, 8.0, &mut cage);
+    let r = rebuild(vec![freeform(&cage, json!({}))]);
+    clean(&r);
+    let more = solid(&r, 0);
+    assert!(more > got * 1.02 && more < got * 1.2, "{more} against {got}");
+
+    ball(5.0, 60.0, &mut cage);
+    let r = rebuild(vec![freeform(&cage, json!({}))]);
+    clean(&r);
+    assert_eq!((r.bodies.len(), kernel::count(&r.bodies[0].shape, Kind::Solid)), (1, 2));
+}
+
+/// The rim of a leaf bends far tighter than its face, which was cut into some 20 000 triangles for it.
+#[test]
+fn a_thin_bent_piece_is_not_shown_in_slivers() {
+    use fundacad_geom::mesh::{body_payload, profile::viewport_profile};
+    let r = rebuild(vec![freeform(&leaves(1, 0.0), json!({}))]);
+    clean(&r);
+    let shape = &r.bodies[0].shape;
+    let view = body_payload(shape, "b", "b", 0.1, viewport_profile(1));
+    let triangles = view.indices.len() / 3;
+    assert!((500..20_000).contains(&triangles), "{triangles}");
+    let corner = |i: u32| std::array::from_fn::<f64, 3, _>(|k| view.positions[i as usize * 3 + k] as f64);
+    let six: f64 = view
+        .indices
+        .chunks_exact(3)
+        .map(|t| {
+            let [a, b, c] = [corner(t[0]), corner(t[1]), corner(t[2])];
+            a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])
+        })
+        .sum();
+    let (shown, held) = (six / 6.0, solid(&r, 0));
+    assert!((shown - held).abs() < held * 0.02, "shown {shown}, holds {held}");
+}

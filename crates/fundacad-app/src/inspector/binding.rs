@@ -83,6 +83,18 @@ pub fn parse_condition(typed: &str) -> Result<Option<(f64, Option<Formula>)>, St
     (!typed.is_empty()).then(|| parse_edit(Kind::Count, typed, 1., &super::expr::known())).transpose()
 }
 
+/// No parameter writes the field any more, and the one that did goes unless something else reads it.
+pub fn unbind(doc: &mut Doc, id: &str, key: &str) -> Result<(), String> {
+    let Some(name) = super::binding(doc, id, key).map(|(name, _)| name.clone()) else { return Ok(()) };
+    if let Some(def) = doc["paramDefs"][&name].as_object_mut() {
+        def.remove("target");
+    }
+    if edit::delete_blockers(doc, &name).is_none() {
+        edit::delete_param(doc, &name)?;
+    }
+    Ok(())
+}
+
 /// Writes the number or formula that skips the step while it is 0. None removes it, with the parameter behind it
 /// unless something else reads that.
 pub fn set_condition(doc: &mut Doc, id: &str, edit: Option<&(f64, Option<Formula>)>) -> Result<(), String> {
@@ -92,14 +104,7 @@ pub fn set_condition(doc: &mut Doc, id: &str, edit: Option<&(f64, Option<Formula
         let target = Target::Field { feature: id.into(), key: CONDITION.into() };
         bind_field(&mut trial, &target, Kind::Count, formula)?;
     } else {
-        if let Some(name) = super::binding(&trial, id, CONDITION).map(|(name, _)| name.clone()) {
-            if let Some(def) = trial["paramDefs"][&name].as_object_mut() {
-                def.remove("target");
-            }
-            if edit::delete_blockers(&trial, &name).is_none() {
-                edit::delete_param(&mut trial, &name)?;
-            }
-        }
+        unbind(&mut trial, id, CONDITION)?;
         let f = super::feature_mut(&mut trial, id)?;
         match edit {
             Some((value, _)) => f.insert(CONDITION.into(), crate::document::number(*value)),

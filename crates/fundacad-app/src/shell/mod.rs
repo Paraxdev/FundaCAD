@@ -28,6 +28,7 @@ mod mechanism_panel;
 mod mirror_card;
 mod mirror_panel;
 pub mod modal;
+mod motion_range;
 mod move_scale;
 pub(crate) mod numpad;
 pub(crate) mod offset_total;
