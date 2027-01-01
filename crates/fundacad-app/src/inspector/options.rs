@@ -439,7 +439,6 @@ pub fn field_applies(ty: &str, field: &str, v: &Map<String, Value>) -> bool {
         ("loft", "startStrength") => or(v, "start", "free") != "free",
         ("loft", "endStrength") => or(v, "end", "free") != "free",
         ("pipe", "thickness") => present(v, "thickness"),
-        // Two points draw the same line either way, and close to nothing.
         ("curve", "first" | "second") => or(v, "kind", "points") == "cross",
         // The edges that already meet their face as all of them do need no row.
         ("fillSurface", "touch" | "tangent" | "curvature") => {
@@ -451,6 +450,7 @@ pub fn field_applies(ty: &str, field: &str, v: &Map<String, Value>) -> bool {
             let side = field.trim_end_matches("Strength");
             field_applies(ty, side, v) && or(v, side, "tangent") != "touch"
         }
+        // Two points draw the same line either way, and close to nothing.
         ("curve", "smooth" | "closed") => {
             is_true(v, field) || v.get("points").and_then(Value::as_array).is_some_and(|p| p.len() > 2)
         }
