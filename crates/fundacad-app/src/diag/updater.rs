@@ -342,11 +342,8 @@ pub fn start_install(release: Release, cx: &mut App) {
     .detach();
 }
 
-/// The document open now and the count of its changes.
 fn work(cx: &App) -> Option<(u64, u64)> {
-    let viewport = crate::files::current(cx)?.read(cx).viewport().clone();
-    let viewport = viewport.read(cx);
-    Some((viewport.opened(), viewport.changes()))
+    Some(crate::files::work(&crate::files::current(cx)?, cx))
 }
 
 /// Starts the installed program with `start` and quits. Work done since `asked`, when the question before the install
@@ -382,17 +379,10 @@ async fn may_leave(cx: &mut AsyncApp) -> bool {
         let dirty = cx.update(|cx| crate::files::current(cx).is_some_and(|f| f.read(cx).dirty()));
         return !dirty;
     };
-    let Ok(dirty) = cx.update(|_, cx| crate::files::current(cx).filter(|f| f.read(cx).dirty())) else {
-        return false;
-    };
-    let Some(files) = dirty else { return true };
-    let Ok(question) = cx.update(|_, cx| tr!("unsaved.beforeClose", name = files.read(cx).name().to_string())) else {
-        return false;
-    };
-    match crate::files::ask_close(question, &mut cx).await {
-        crate::files::Close::Save => crate::files::save_async(&files, false, &mut cx).await,
-        crate::files::Close::Discard => true,
-        crate::files::Close::Stay => false,
+    let Ok(files) = cx.update(|_, cx| crate::files::current(cx)) else { return false };
+    match files {
+        Some(files) => crate::files::may_leave(&files, &mut cx).await,
+        None => true,
     }
 }
 

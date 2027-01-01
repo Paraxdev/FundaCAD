@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use serde_json::json;
 
-use super::{dialog, new_document, open as open_dialog, write};
+use super::{dialog, new_document, open as open_dialog, should_close, write, Files};
 use crate::overlay::{asking, press};
 use crate::shell::test_app::open;
 use crate::viewport::Viewport;
@@ -63,5 +63,36 @@ fn open_asks_again_about_work_done_while_its_dialog_was_up(app: &mut TestAppCont
     cx.run_until_parked();
     assert_eq!(cx.update(|_, cx| asking(cx)), None, "nothing changed since the answer");
     assert_eq!(width(&v, cx), json!(17.5));
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+
+/// Runs the app until a save is on its way to the disk.
+fn start_save(files: &Entity<Files>, cx: &mut VisualTestContext) {
+    while !cx.update(|_, cx| files.read(cx).writing()) {
+        assert!(cx.executor().tick(), "no save began");
+    }
+}
+
+#[gpui::test]
+fn closing_asks_again_about_work_done_while_its_save_ran(app: &mut TestAppContext) {
+    let path = lid("close", 17.5);
+    let Some((files, v, cx)) = open(app, Some(path.clone())) else { return };
+    set_width(&v, 20.0, cx);
+    cx.run_until_parked();
+    assert!(!cx.update(|window, cx| should_close(&files, window, cx)));
+    cx.run_until_parked();
+    cx.update(|window, cx| press(window, cx, "enter"));
+    start_save(&files, cx);
+    set_width(&v, 40.0, cx);
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 1, "the window took the last width with it");
+    assert!(cx.update(|_, cx| asking(cx)).is_some());
+    let saved = || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved()["parameters"]["width"], json!(20.0));
+
+    cx.update(|window, cx| press(window, cx, "enter"));
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty(), "everything is saved, so it closes");
+    assert_eq!(saved()["parameters"]["width"], json!(40.0));
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
 }
