@@ -201,7 +201,7 @@ pub fn halves(level: &[[f32; 4]]) -> Vec<u16> {
 
 type Levels = Arc<Vec<Vec<u16>>>;
 
-/// The newest first, two so an environment's tile and the view do not bake over each other.
+/// The newest first, one for the view, one for an environment's tile and one for each of the two a material is shown in.
 static PANO: Mutex<Vec<(PanoLook, Levels)>> = Mutex::new(Vec::new());
 static PANO_BAKING: Mutex<Option<PanoLook>> = Mutex::new(None);
 
@@ -241,7 +241,7 @@ pub fn request_pano(look: PanoLook) {
         if let Some(held) = panorama::held(look.id) {
             let levels = Arc::new(bake_pano(&held.light, look));
             let mut baked = PANO.lock().unwrap_or_else(|e| e.into_inner());
-            baked.truncate(1);
+            baked.truncate(3);
             baked.insert(0, (look, levels));
         }
         let mut baking = PANO_BAKING.lock().unwrap_or_else(|e| e.into_inner());

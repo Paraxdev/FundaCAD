@@ -18,13 +18,14 @@ use gpui::{size, DevicePixels};
 use gpui_wgpu::wgpu;
 
 use super::camera::{self, Camera};
-use super::lights::{Kind, Light};
+use super::lights::{Flags, Kind, Light};
 use super::look::{self, Look};
 use super::material::{self, Finish};
 use super::panorama::{self, PanoLook};
 use super::refract::Refraction;
 use super::renderer::{Overlay, Renderer};
 use super::scene::{Body, Scene};
+use super::stage_surround;
 use super::studio_env;
 use super::studio_look::{self, StudioLook};
 use super::trace::rooms::{self, Room};
@@ -117,10 +118,14 @@ impl Stage {
         let floor = CELLS.map(|(_, c)| Finish { metallic: 0.0, roughness: 0.8, ..Finish::plain(c) });
         let glowing = Finish { emission_strength: f.emission_strength * studio_ball::EXPOSURE, ..f.clone() };
         let set: Set = bodies.iter().cloned().zip([glowing].into_iter().chain(floor)).collect();
+        let id = panorama::id_of(shown.key);
+        if panorama::held(id).is_none() {
+            panorama::put_aside(id, stage_surround::around(shown));
+        }
         let studio = StudioLook {
             room: Room::Studio,
-            pano: None,
-            turn: shown.turn.to_degrees(),
+            pano: Some(PanoLook { id, turn: 0.0, exposure: 0.0 }),
+            turn: 0.0,
             behind: false,
             key: [0.0; 3],
             shadows: true,
@@ -167,7 +172,9 @@ impl Stage {
         let bodies = self.bodies.entry(PLACE_SET).or_insert_with(place_bodies);
         let set = bodies.iter().cloned().zip(place_finishes()).collect();
         let got = self.draw((PLACE_SET, set), &place_camera(), (studio, gain), vec![], PLACE_SIZE);
-        panorama::drop_aside();
+        if let Some(p) = pano {
+            panorama::drop_aside(p.id);
+        }
         got
     }
 
@@ -192,13 +199,20 @@ impl Stage {
             materials: set.iter().map(|(_, f)| material::gpu(Some(f))).collect(),
             graphs: set.iter().map(|(_, f)| f.graph.clone()).collect(),
             body_numbers: set.iter().map(|(b, _)| fundacad_tracer::body_number(&b.id)).collect(),
+            // Nothing stands before a convex subject, and a wide lamp's shadow map draws the seam of its faces across it.
+            flags: set
+                .iter()
+                .map(|(b, _)| Flags { receive_shadow: b.id != studio_ball::SUBJECT_ID, ..Flags::default() })
+                .collect(),
             lights,
             ..Default::default()
         };
         let px = size(DevicePixels(w as i32), DevicePixels(h as i32));
-        let started = Instant::now();
+        let mut waited = None;
         loop {
             let got = self.renderer.picture(&self.scene, cam, &overlay, px);
+            // Counted from here, the first picture also compiles the pipelines and a cold driver takes its time.
+            let started = *waited.get_or_insert_with(Instant::now);
             let waits = self.renderer.uploading() || self.renderer.env_pending();
             let rgba = if waits { None } else { got.read() };
             if let Some(why) = self.fault.lock().unwrap_or_else(|p| p.into_inner()).clone() {
@@ -280,7 +294,7 @@ fn lamps(shown: studio_ball::Subject) -> Vec<Light> {
         color: look::srgb(l.color),
         ..Light::new(Kind::Area, "", "")
     };
-    studio_ball::lamps().into_iter().map(of).collect()
+    stage_surround::lamps().into_iter().map(of).collect()
 }
 
 /// The triangles of `m` whose first vertex `keep` takes, unwelded.

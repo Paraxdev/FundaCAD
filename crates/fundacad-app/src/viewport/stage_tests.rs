@@ -90,7 +90,7 @@ fn a_turned_subject_keeps_its_place_under_the_lamps_and_the_camera() {
         let p = Vec3::from(p.map(|v| v as f32));
         Vec3::new(p.x * c - p.y * s, p.x * s + p.y * c, p.z + drop)
     };
-    for (lamp, light) in studio_ball::lamps().iter().zip(lamps(shown)) {
+    for (lamp, light) in stage_surround::lamps().iter().zip(lamps(shown)) {
         assert!(out(light.position, shown.height).distance(lamp.position.into()) < 1e-4);
         assert!(out(light.direction, 0.0).distance(lamp.direction.into()) < 1e-5);
     }

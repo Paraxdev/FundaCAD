@@ -248,7 +248,6 @@ pub fn irradiance_sh(radiance: impl Fn(Vec3) -> [f32; 3]) -> [[f32; 3]; 9] {
     sh
 }
 
-#[cfg(test)]
 pub fn eval_sh(sh: &[[f32; 3]; 9], d: Vec3) -> [f32; 3] {
     let y = sh_basis(d);
     [0, 1, 2].map(|i| (0..9).map(|k| sh[k][i] * y[k]).sum())
@@ -286,7 +285,7 @@ pub fn room_mean(room: Room) -> f32 {
 /// The panorama's diffuse light, worked out again only when its look changes. None while it is not decoded.
 pub fn pano_sh(look: super::panorama::PanoLook) -> Option<[[f32; 3]; 9]> {
     let look = look.unturned();
-    // Two, as an environment's tile is drawn beside the view.
+    // One for the view, one for an environment's tile and one for each of the two a material is shown in.
     static LAST: std::sync::Mutex<Vec<(super::panorama::PanoLook, [[f32; 3]; 9])>> = std::sync::Mutex::new(Vec::new());
     let of = |last: &[(super::panorama::PanoLook, _)]| last.iter().find(|(l, _)| *l == look).map(|(_, sh)| *sh);
     if let Some(sh) = of(&LAST.lock().unwrap_or_else(|e| e.into_inner())) {
@@ -295,7 +294,7 @@ pub fn pano_sh(look: super::panorama::PanoLook) -> Option<[[f32; 3]; 9]> {
     let held = super::panorama::held(look.id)?;
     let sh = irradiance_sh(|d| super::panorama::radiance(&held.light, look, d));
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    last.truncate(1);
+    last.truncate(3);
     last.insert(0, (look, sh));
     Some(sh)
 }

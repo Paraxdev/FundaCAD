@@ -21,7 +21,7 @@ pub const LIGHT_CELL: u32 = 0x5a5e64;
 pub const DARK_CELL: u32 = 0x464a50;
 pub const BACKGROUND: u32 = 0x2e3237;
 /// Cells either side of x = 0 and the floor's near edge in cells.
-const HALF_CELLS: i32 = 12;
+pub const HALF_CELLS: i32 = 12;
 /// Where the floor starts bending up into the wall.
 pub const BEND_Y: f32 = 30.0;
 pub const BEND_RADIUS: f32 = 25.0;

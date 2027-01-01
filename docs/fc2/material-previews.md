@@ -13,6 +13,7 @@ or the document's environment.
 | Memory LRU             | `crates/fundacad-app/src/shell/render_dock/previews/lru.rs`    |
 | Render worker and pace | `crates/fundacad-app/src/shell/render_dock/previews/worker.rs` |
 | Realtime pictures      | `crates/fundacad-app/src/viewport/stage.rs`                    |
+| What the ball mirrors  | `crates/fundacad-app/src/viewport/stage_surround.rs`           |
 | Global and tile choice | `crates/fundacad-app/src/shell/render_dock/previews/mod.rs`    |
 
 ## The studio rig
@@ -40,7 +41,9 @@ smears at this size.
 ## Realtime first
 
 `stage.rs` holds a second Realtime renderer on a device of its own, made from the window's adapter. It draws the same
-ball, box, floor, camera and lamps as `studio_ball.rs`, so its picture stands in for the traced one until that lands:
+ball, box, floor, camera and lamps as `studio_ball.rs`, so its picture stands in for the traced one until that lands.
+Realtime reflections only see what is on the picture, so `stage_surround.rs` works out the lit floor, wall and room as
+the ball's middle sees them and the stage takes that panorama as its environment:
 
 1. Disk hits are served first, then every wanted key without a file gets a Realtime picture, then the traces run.
 2. A trace starts once nothing new was wanted for 300 ms, so a slider drag is drawn in Realtime alone.

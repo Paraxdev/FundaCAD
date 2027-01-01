@@ -309,11 +309,11 @@ pub fn hold(id: u64, full: Pano) -> Arc<Held> {
 pub fn held(id: u64) -> Option<Arc<Held>> {
     let of = |all: &[(u64, Arc<Held>)]| all.iter().find(|(i, _)| *i == id).map(|(_, h)| h.clone());
     let own = of(&HELD.lock().unwrap_or_else(|e| e.into_inner()));
-    own.or_else(|| of(ASIDE.lock().unwrap_or_else(|e| e.into_inner()).as_slice()))
+    own.or_else(|| of(&ASIDE.lock().unwrap_or_else(|e| e.into_inner())))
 }
 
-/// The panorama a tile is being drawn of, beside the documents' own so it puts none of them out.
-static ASIDE: Mutex<Option<(u64, Arc<Held>)>> = Mutex::new(None);
+/// The panoramas small pictures are drawn in, beside the documents' own so they put none of them out.
+static ASIDE: Mutex<Vec<(u64, Arc<Held>)>> = Mutex::new(Vec::new());
 
 /// Holds a small copy of the panorama `hash` names for a tile until [`drop_aside`]: of the one a document holds, else
 /// of the Radiance file at `file`. It gets an id of its own, as the documents' are drawn at their full size.
@@ -324,17 +324,22 @@ pub fn hold_aside(hash: &str, file: Option<&Path>) -> Option<u64> {
             Some(h) => h.light.clone(),
             None => fit(&decode(&std::fs::read(file?).ok()?).ok()?, LIGHT_WIDTH),
         };
-        let h = Held { tint: tint(&light), mean: mean_of(&light), full: fit(&light, ASIDE_BEHIND), light };
-        *ASIDE.lock().unwrap_or_else(|e| e.into_inner()) = Some((id, Arc::new(h)));
+        put_aside(id, light);
     }
     Some(id)
+}
+
+/// Holds `light`, LIGHT_WIDTH wide, until [`drop_aside`].
+pub fn put_aside(id: u64, light: Pano) {
+    let h = Held { tint: tint(&light), mean: mean_of(&light), full: fit(&light, ASIDE_BEHIND), light };
+    ASIDE.lock().unwrap_or_else(|e| e.into_inner()).push((id, Arc::new(h)));
 }
 
 /// Few enough texels that it stands behind the tile's balls out of focus.
 const ASIDE_BEHIND: u32 = 64;
 
-pub fn drop_aside() {
-    *ASIDE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+pub fn drop_aside(id: u64) {
+    ASIDE.lock().unwrap_or_else(|e| e.into_inner()).retain(|(i, _)| *i != id);
 }
 
 /// What the document says lights it.
