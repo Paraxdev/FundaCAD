@@ -1,7 +1,7 @@
 use gpui::{point, px, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
 use serde_json::json;
 
-use super::super::{props, studio, Viewport};
+use super::super::{context::CanvasTarget, props, studio, Viewport};
 use super::*;
 use crate::shell::test_app::{open, wait};
 
@@ -70,6 +70,24 @@ fn a_prop_is_picked_in_render_alone_and_never_counts_as_a_body() {
     assert!(read(&v, cx, |v| v.win.props.is_empty() && v.selected_prop().is_none() && on_prop(v).is_none()));
     click(cx, at);
     assert!(read(&v, cx, |v| v.selected_prop().is_none()));
+}
+
+#[test]
+fn a_right_click_on_a_prop_offers_nothing_for_the_body_behind_it() {
+    let mut app = TestAppContext::single();
+    let Some((_files, v, cx)) = open(&mut app, None) else { return };
+    staged(&v, cx);
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.win.camera.pitch = 1.5;
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    let at = read(&v, cx, on_prop).expect("the ball is in view");
+    assert_eq!(read(&v, cx, |v| v.canvas_target(at)), CanvasTarget::Empty);
+    show(&v, cx, studio::Workspace::Model);
+    assert_ne!(read(&v, cx, |v| v.canvas_target(at)), CanvasTarget::Empty, "the box is behind the ball");
 }
 
 #[test]

@@ -167,7 +167,11 @@ impl Viewport {
         }
     }
 
-    fn canvas_target(&self, at: Point<Pixels>) -> CanvasTarget {
+    pub(super) fn canvas_target(&self, at: Point<Pixels>) -> CanvasTarget {
+        let (origin, dir) = self.ray_at(at);
+        if self.prop_on_ray(origin, dir).is_some() {
+            return CanvasTarget::Empty;
+        }
         let (face, edge) = self.picks_at(at, super::select::EdgeReach::View);
         let dwelt = self.dwelt_under(face.as_ref());
         let edge = edge.map(|(_, _, p)| p);
