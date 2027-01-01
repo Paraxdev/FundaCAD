@@ -29,7 +29,7 @@ mod threemf_place;
 pub mod x3d;
 pub mod xbf_header;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use fundacad_core::face_colors;
@@ -139,6 +139,31 @@ fn reader_turned(shape: &Shape, node: usize, leaf: Option<usize>) -> Option<Step
     (n > 0).then(|| StepNote { node, leaf, text: turned_text(n) })
 }
 
+/// The leaves' canonical shapes at the first leaf that shows each, a part placed two hundred times is
+/// rewritten once. Shapes that share a face stay on one thread.
+fn canonical_leaves(leaves: &[StepLeaf]) -> HashMap<usize, Shape> {
+    let mut seen = HashSet::new();
+    let work: Vec<(usize, &Shape)> = leaves
+        .iter()
+        .enumerate()
+        .filter_map(|(i, leaf)| match &leaf.product {
+            Some((key, local)) => seen.insert(key.as_str()).then_some((i, local)),
+            None => (kernel::count(&leaf.shape, Kind::Solid) > 0).then_some((i, &leaf.shape)),
+        })
+        .collect();
+    let shapes: Vec<&Shape> = work.iter().map(|(_, shape)| *shape).collect();
+    let (beat, token) = (crate::heartbeat::current(), crate::cancel::token());
+    let groups = crate::par::share_groups(&shapes);
+    let shared = crate::par::Shared(shapes);
+    let done = crate::par::map_grouped(&groups, |k| {
+        let _beat = crate::heartbeat::install(beat.clone());
+        let _cancel = crate::cancel::install(token.clone());
+        crate::heartbeat::beat();
+        crate::bench::phase("canonicalize", || canonical::canonicalize(shared.get()[k]))
+    });
+    done.into_iter().filter_map(|(k, shape)| Some((work[k].0, shape?))).collect()
+}
+
 /// The leaves in order as one flat compound, their products as `nodes`, one `parts` row per leaf.
 /// A one body file leaves its node unnamed, `store_imported` gives it the file's name.
 pub fn assembly_payload(asm: &StepAssembly) -> Imported {
@@ -172,12 +197,13 @@ pub fn assembly_payload(asm: &StepAssembly) -> Imported {
         })
         .collect();
     type Colors = Option<Vec<Option<[u8; 3]>>>;
-    // per product solid, so a part placed two hundred times is rewritten once
-    let mut canonical_of: HashMap<String, Option<(Shape, Colors)>> = HashMap::new();
+    let mut canonical_of: HashMap<&str, Option<(Shape, Colors)>> = HashMap::new();
     let mut leaves: Vec<Option<Shape>> = Vec::with_capacity(asm.leaves.len());
     let mut parts = Vec::with_capacity(asm.leaves.len());
     let mut turned: Vec<StepNote> = Vec::new();
     let total = asm.leaves.len() as i64;
+    stage::report(stage::BUILD, 0, total);
+    let mut canonical = canonical_leaves(&asm.leaves);
     for (i, leaf) in asm.leaves.iter().enumerate() {
         stage::report(stage::BUILD, i as i64, total);
         turned.extend(reader_turned(&leaf.shape, leaf.node, Some(i)));
@@ -185,8 +211,8 @@ pub fn assembly_payload(asm: &StepAssembly) -> Imported {
         let mut placed = None;
         match &leaf.product {
             Some((key, local)) => {
-                let done = canonical_of.entry(key.clone()).or_insert_with(|| {
-                    crate::bench::phase("canonicalize", || canonical::canonicalize(local)).map(|result| {
+                let done = canonical_of.entry(key).or_insert_with(|| {
+                    canonical.remove(&i).map(|result| {
                         let realigned = match &colors {
                             Some(c) => canonical::realign_face_colors(local, &result, c),
                             None => None,
@@ -201,15 +227,14 @@ pub fn assembly_payload(asm: &StepAssembly) -> Imported {
                     }
                 }
             }
-            None if kernel::count(&leaf.shape, Kind::Solid) > 0 => {
-                if let Some(result) = canonical::canonicalize(&leaf.shape) {
+            None => {
+                if let Some(result) = canonical.remove(&i) {
                     if let Some(c) = &colors {
                         colors = canonical::realign_face_colors(&leaf.shape, &result, c);
                     }
                     placed = Some(result);
                 }
             }
-            None => {}
         }
         let shape = placed.as_ref().unwrap_or(&leaf.shape);
         let mut part = Map::new();
