@@ -119,6 +119,17 @@ fn the_picture_stays_up_while_the_kernel_of_a_new_material_is_built() {
     update(&mut host, "glass-frosted");
     update(&mut host, "glass-frosted");
     assert_eq!((host.shown.on, host.progress()), (false, at(0, false)), "a built kernel is not waited for");
+    show(host.mark, 3);
+    update(&mut host, "glass-frosted");
+    assert_eq!((host.shown.on, host.progress()), (false, at(3, false)), "Realtime stands in while it is noise");
+
+    // The first samples of the next look are in before the view is drawn again.
+    let mut host = plain();
+    built(&[0, 1, 2, 3]);
+    update(&mut host, "glass-frosted");
+    show(host.mark, 1);
+    update(&mut host, "glass-frosted");
+    assert!(!host.shown.on);
 }
 
 #[test]
