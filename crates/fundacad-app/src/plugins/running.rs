@@ -517,7 +517,7 @@ fn is_off(off: &BTreeSet<String>, id: &str) -> bool {
 /// Whether a found plugin's logic runs. A package whose id a native plugin carries lends that native its engine part
 /// and never runs, so the two never both claim its commands.
 pub fn runs(f: &Found, off: &BTreeSet<String>, safe: bool) -> bool {
-    !safe && !f.native && f.manifest.logic.is_some() && !off.contains(&f.manifest.id)
+    !safe && !f.native && f.manifest.logic.is_some() && !is_off(off, &f.manifest.id)
 }
 
 /// The palette ids package commands took, and which plugin took each.

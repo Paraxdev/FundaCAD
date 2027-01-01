@@ -324,7 +324,9 @@ fn discover_in(roots: &[PluginRoot]) -> Vec<Declared> {
                 .unwrap_or_else(|| dir.file_name().unwrap_or_default().to_string_lossy().into_owned());
             // The window names an installed plugin by its directory, which a manifest's own id need not match.
             let named = dir.file_name().unwrap_or_default().to_string_lossy();
-            if off.contains(&id) || off.contains(named.as_ref()) || out.iter().any(|d| d.id == id) {
+            // Case blind as in the app, since an update may spell its id in another case than the switch.
+            let is_off = off.iter().any(|o| o.eq_ignore_ascii_case(&id) || o.eq_ignore_ascii_case(&named));
+            if is_off || out.iter().any(|d| d.id.eq_ignore_ascii_case(&id)) {
                 continue;
             }
             let (official, installed) = if root.records { recorded(&dir) } else { (true, 0) };

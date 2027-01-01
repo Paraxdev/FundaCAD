@@ -620,6 +620,19 @@ fn a_name_belongs_to_one_plugin_and_an_official_one_owns_it_first() {
 }
 
 #[test]
+fn a_plugin_switched_off_stays_off_under_another_spelling_of_its_id() {
+    let root = temp_root("off-case");
+    let ids = |off: &str| {
+        std::fs::write(root.join(DISABLED), off).unwrap();
+        discovered_ids(&[PluginRoot { dir: root.clone(), records: true }])
+    };
+    put_installed(&root, "some.plugin", false, json!({"id": "some.plugin"}));
+    assert_eq!(ids("[]"), ["some.plugin"]);
+    assert!(ids(r#"["Some.Plugin"]"#).is_empty());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_name_stays_with_the_plugin_installed_first() {
     let root = temp_root("owner-first");
     std::fs::write(root.join(DISABLED), "[]").unwrap();
