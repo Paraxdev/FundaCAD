@@ -6,7 +6,6 @@ wit_bindgen::generate!({
     path: "../../../crates/fundacad-geom/wit",
 });
 
-mod presets;
 mod project;
 pub mod py;
 mod zipw;
@@ -15,7 +14,7 @@ use serde_json::{Map, Value};
 
 pub const EXPORTER: &str = "print-project-3mf";
 
-/// The settings a project carries when no slicer presets could be read: the
+/// The settings a project carries when the app sends none: the
 /// minimal keys Orca needs to pick the machine on "open as project".
 fn base_settings() -> Map<String, Value> {
     let mut m = Map::new();
@@ -25,9 +24,7 @@ fn base_settings() -> Map<String, Value> {
     m
 }
 
-/// register.py `export_project`: options {palette, bodyColors, bodyNames, settings?, presets?: {datadir,
-/// filamentCount}}. Unreadable presets are not an error, the project still carries the colours and `info.presets`
-/// says which happened.
+/// Options are {palette, bodyColors, bodyNames, settings?}. The app reads the slicer's presets and sends them as settings.
 fn export_project(bodies: &[ExportBody], options: &Value) -> Result<Value, String> {
     let (palette, colors, names) =
         project::sanitize_inputs(options.get("palette"), options.get("bodyColors"), options.get("bodyNames"));
@@ -37,23 +34,8 @@ fn export_project(bodies: &[ExportBody], options: &Value) -> Result<Value, Strin
             settings.insert(k.clone(), v.clone());
         }
     }
-    let mut info = Map::new();
-    if let Some(Value::Object(p)) = options.get("presets") {
-        match presets::project_settings(p.get("datadir"), p.get("filamentCount")) {
-            Ok(cfg) => {
-                for (k, v) in cfg {
-                    settings.insert(k, v);
-                }
-                info.insert("presets".into(), Value::Bool(true));
-            }
-            Err(e) => {
-                info.insert("presets".into(), Value::Bool(false));
-                info.insert("presetError".into(), Value::String(e.chars().take(300).collect()));
-            }
-        }
-    }
     project::write_project_3mf(bodies, &palette, &colors, &names, &settings)?;
-    Ok(Value::Object(info))
+    Ok(Value::Object(Map::new()))
 }
 
 struct Printing;
