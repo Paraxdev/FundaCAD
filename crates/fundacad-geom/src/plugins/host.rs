@@ -152,6 +152,9 @@ fn engine() -> &'static Engine {
     ENGINE.get_or_init(|| {
         let mut cfg = Config::new();
         cfg.wasm_component_model(true).epoch_interruption(true);
+        // iOS runs no code made on the device, wasmtime's own interpreter takes its place there.
+        #[cfg(target_os = "ios")]
+        cfg.target("pulley64").expect("the interpreter is built in");
         Engine::new(&cfg).expect("the wasmtime configuration is valid")
     })
 }

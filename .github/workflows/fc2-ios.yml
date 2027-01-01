@@ -1,0 +1,82 @@
+# A trial: FundaCAD 2 for iPhone and iPad. Builds an unsigned .ipa, starts the app in the simulator and keeps pictures of
+# it. Uses no secret and publishes nothing, the results are this run's artifacts.
+name: fc2-ios
+
+on:
+  push:
+    branches: [feat/ios-trial]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fc2-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The kernel and the engine, and in the simulator the same parts as the Mac's engine builds.
+  engine:
+    runs-on: macos-15
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [simulator, device]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set the work folder
+        run: echo "WORK=$GITHUB_WORKSPACE/target/ios" >> "$GITHUB_ENV"
+
+      # The version env.sh pins, here for the cache's key.
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.100.1
+
+      - name: Cache Cargo
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: fc2-ios-engine-${{ matrix.kind }}
+          cache-on-failure: true
+          workspaces: . -> target/ios/target-engine
+
+      - name: Cache the static OpenCASCADE build
+        id: kernel
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/ios/kernel
+          key: occt-fc2-ios-${{ matrix.kind }}-${{ hashFiles('packaging/fc2/ios/env.sh', 'third_party/opencascade-rs/crates/occt-sys/src/lib.rs', 'third_party/opencascade-rs/crates/opencascade-sys/build.rs', 'third_party/opencascade-rs/crates/opencascade-sys/Cargo.toml') }}
+
+      - name: Build the engine
+        run: bash packaging/fc2/ios/build-engine.sh "$WORK" ${{ matrix.kind }}
+
+      # Saved now and not at the end, so a later step that fails does not cost the kernel.
+      - name: Keep the OpenCASCADE build
+        if: steps.kernel.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/ios/kernel
+          key: ${{ steps.kernel.outputs.cache-primary-key }}
+
+      - name: Cache the Mac's OpenCASCADE build
+        if: matrix.kind == 'simulator'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/OCCT
+            !target/OCCT/build
+          key: occt-fc2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('third_party/opencascade-rs/crates/occt-sys/src/lib.rs', 'third_party/opencascade-rs/crates/opencascade-sys/build.rs', 'third_party/opencascade-rs/crates/opencascade-sys/Cargo.toml') }}
+
+      - name: Compare it with the Mac's engine in the simulator
+        if: matrix.kind == 'simulator'
+        run: |
+          rustup target add wasm32-wasip2
+          python3 scripts/build-plugin-wasm.py FundaCAD.PrintToolbox
+          CARGO_TARGET_DIR=$WORK/target-mac cargo build --locked --release -p fundacad-cli
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; print(next(d["udid"] for r in json.load(sys.stdin)["devices"].values() for d in r if "iPhone" in d["name"]))')
+          xcrun simctl bootstatus "$device" -b
+          bash packaging/fc2/ios/check-engine.sh "$WORK" "$WORK/target-mac/release/fundacad-engine"

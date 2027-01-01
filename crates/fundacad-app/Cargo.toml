@@ -106,6 +106,9 @@ raw-window-handle = "0.6"
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui_macos = { package = "gpui-pre-macos", version = "=0.3.14" }
 
+[target.'cfg(target_os = "ios")'.dependencies]
+wasmtime = { version = "48", default-features = false, features = ["pulley"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
