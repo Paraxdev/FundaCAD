@@ -424,7 +424,7 @@ impl Viewport {
             return;
         }
         let Some((tool, arm)) = self.tool.as_ref().and_then(|t| Some((t, t.arm?))) else { return };
-        let cutting = arm == tools::cutters::CUTTERS;
+        let cutting = arm == tools::cutters::CUTTERS || tools::curve::crosses(arm.field);
         let value = if cutting { tools::cutters::entry(&pick) } else { tools::entry(&pick) };
         let Some(value) = value else { return };
         // The pushed face is clicked anywhere on it, not only at the point its selector holds.

@@ -427,6 +427,7 @@ impl Viewport {
                 },
                 PickKind::Face if self.arm_takes_plane() => self.plane_pick(position).or_else(|| face.clone()),
                 PickKind::Face | PickKind::Point => face.clone(),
+                PickKind::Body if self.arm_takes_plane() => self.plane_pick(position).or(body),
                 PickKind::Body => body,
                 PickKind::Area if arm == crate::tools::build::EMBOSS_PROFILE => {
                     // A thin profile may fall entirely inside the screen-space curve tolerance.

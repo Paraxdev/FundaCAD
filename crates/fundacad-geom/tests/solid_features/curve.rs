@@ -160,3 +160,70 @@ fn a_curve_that_cannot_be_drawn_says_why() {
     let said = refused(curve(json!({"kind": "helix", "points": at(&BENT)})));
     assert!(said.contains("\"helix\" is not a kind of curve"), "{said}");
 }
+
+fn cross(first: Value, second: Value) -> Value {
+    curve(json!({"kind": "cross", "first": first, "second": second}))
+}
+
+fn lines(r: &Rebuild) -> Vec<Vec<[f64; 3]>> {
+    quiet(r);
+    serde_json::from_value(r.datum_marks["c"]["lines"].clone()).unwrap()
+}
+
+/// How long drawn lines are, a hair under the curve.
+fn drawn(lines: &[Vec<[f64; 3]>]) -> f64 {
+    let step = |w: &[[f64; 3]]| glam::DVec3::from(w[0]).distance(w[1].into());
+    lines.iter().map(|l| l.windows(2).map(step).sum::<f64>()).sum()
+}
+
+/// A bar of radius 3 along X lying 1 off the middle of a cube.
+fn bar_in_cube(size: f64) -> [Value; 3] {
+    [
+        json!({"id": "b", "type": "box", "length": size, "width": 20, "height": 20}),
+        json!({"id": "k", "type": "cylinder", "radius": 3, "height": 80}),
+        json!({"id": "m", "type": "move", "bodies": ["body2"], "dx": 0, "dy": 0, "dz": 1, "rx": 0, "ry": 90, "rz": 0}),
+    ]
+}
+
+#[test]
+fn a_crossing_keeps_every_loop_and_follows_the_model() {
+    for size in [20.0, 30.0] {
+        let [b, k, m] = bar_in_cube(size);
+        let r = build(json!([b, k, m, cross(json!({"body": "body1"}), json!({"body": "body2"}))]));
+        let got = lines(&r);
+        assert_eq!((got.len(), r.bodies.len()), (2, 2));
+        close(drawn(&got), 2.0 * 6.0 * PI);
+        let side = |l: &Vec<[f64; 3]>| l.iter().all(|p| (p[0].abs() - size / 2.0).abs() < 1e-6);
+        assert!(got.iter().all(side), "{size}");
+    }
+}
+
+#[test]
+fn a_crossing_with_a_slanted_plane_carries_a_pipe() {
+    let [_, k, _] = bar_in_cube(20.0);
+    let slant = json!({"id": "d", "type": "datumPlane",
+        "plane": {"origin": [0, 0, 5], "normal": [0, -0.6, 0.8], "xdir": [1, 0, 0]}});
+    let thin = json!({"id": "p", "type": "pipe", "path": "c", "diameter": 1, "operation": "new"});
+    let r = build(json!([k, slant, cross(json!({"plane": "d"}), json!({"body": "body1"})), thin]));
+    let got = lines(&r);
+    let on = |p: &[f64; 3]| (0.8 * (p[2] - 5.0) - 0.6 * p[1]).abs() < 1e-6 && (p[0].hypot(p[1]) - 3.0).abs() < 1e-5;
+    assert!(got.len() == 1 && got[0].iter().all(on));
+    assert_eq!(r.bodies.len(), 2);
+    close(kernel::volume_precise(&r.bodies[1].shape), PI / 4.0 * drawn(&got));
+}
+
+#[test]
+fn a_crossing_that_is_none_says_why() {
+    let said = |second: Value, tz: f64| {
+        let [b, k, _] = bar_in_cube(20.0);
+        let m = json!({"id": "m", "type": "move", "bodies": ["body2"], "dx": 90, "dy": 0, "dz": tz, "rx": 0, "ry": 0, "rz": 0});
+        let r = build(json!([b, k, m, cross(json!({"body": "body1"}), second)]));
+        assert!(r.datum_marks.is_empty());
+        r.errors[0].message.clone()
+    };
+    assert!(said(json!({"body": "body2"}), 0.0).contains("do not cross"));
+    assert!(said(json!({"body": "body1"}), 0.0).contains("both sides are the same"));
+    assert!(said(json!({"body": "body7"}), 0.0).contains("no longer exists"));
+    let r = build(json!([cross(json!({"plane": "XY"}), json!({"plane": "XZ"}))]));
+    assert!(r.errors[0].message.contains("two planes"), "{}", r.errors[0].message);
+}

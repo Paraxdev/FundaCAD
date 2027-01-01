@@ -239,6 +239,9 @@ impl Run {
         if field == "upTo" && super::entries(doc, &self.feature, "face").contains(value) {
             return Some(i18n::t("tool.pressPull.stopSelf"));
         }
+        if super::curve::is(f) {
+            return super::curve::refuse(f, field, value);
+        }
         if f.get("type").and_then(Value::as_str) != Some("boolean") {
             return None;
         }

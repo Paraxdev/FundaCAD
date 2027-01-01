@@ -5,6 +5,7 @@ use serde_json::json;
 
 use super::datums::geom::{curve_points, Mark};
 use super::pipe_tool_tests::{place, ring, Bench};
+use crate::selection::Pick;
 use crate::shell::test_app::wait;
 use crate::tools::{along::ALONG, curve};
 
@@ -118,4 +119,43 @@ fn typed_points_have_rows_a_twin_is_refused_and_hiding_takes_the_line_away(app: 
     wait("the refusal", b.cx, |cx| !v.read(cx).feature_issues().is_empty());
     let said = b.read(|v| format!("{:?}", v.feature_issues()));
     assert!(said.contains("points 1 and 2"), "{said}");
+}
+
+#[gpui::test]
+fn a_body_and_a_plane_cross_and_the_curve_follows_the_body(app: &mut TestAppContext) {
+    let Some(mut b) = Bench::new(app, 0) else { return };
+    let plane = json!({"id": "d1", "type": "datumPlane",
+        "plane": {"origin": [5, -4, -13], "normal": [0, 0, 1], "xdir": [1, 0, 0]}});
+    let v = b.v.clone();
+    let add = move |d: &mut crate::tools::Doc| crate::tools::insert(d, plane.clone());
+    b.cx.update(|_, cx| v.update(cx, |v, cx| v.edit(add, cx)).unwrap());
+    b.holds(0.0);
+    let before = b.list();
+
+    b.run("curve-cross", vec![Pick::Plane { id: "d1".into() }]);
+    assert_eq!(b.read(|v| v.arm()), Some(curve::SECOND));
+    b.click(b.read(|v| v.scene.bounds().unwrap().0));
+    let last = b.last();
+    assert_eq!((&last["first"], &last["second"]), (&json!({"plane": "d1"}), &json!({"body": "body1"})));
+    let id = last["id"].as_str().unwrap().to_owned();
+    let long = |b: &mut Bench, at_least: f64| {
+        let (v, id) = (b.v.clone(), id.clone());
+        wait(&format!("a loop of {at_least}"), b.cx, move |cx| {
+            let line = v.read(cx).curve_line(&id).unwrap_or_default();
+            let round = line.windows(2).map(|w| w[0].distance(w[1])).sum::<f64>();
+            line.iter().all(|p| (p.z + 13.0).abs() < 1e-3) && (at_least..at_least + 40.0).contains(&round)
+        });
+    };
+    b.keys("enter");
+    assert_eq!(b.read(|v| (v.running().is_none(), v.feature_issues().to_vec())), (true, Vec::new()));
+    long(&mut b, 130.0);
+    let v = b.v.clone();
+    let wider = move |d: &mut crate::tools::Doc| {
+        crate::inspector::set_option(d, "b1", "width", &json!(50.0)).map_err(|e| e.to_string())
+    };
+    b.cx.update(|_, cx| v.update(cx, |v, cx| v.edit(wider, cx)).unwrap());
+    long(&mut b, 175.0);
+    let v = b.v.clone();
+    b.cx.update(|_, cx| v.update(cx, |v, cx| (v.undo(cx), v.undo(cx))));
+    assert_eq!(b.list(), before, "the curve is one step");
 }

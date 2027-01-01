@@ -120,7 +120,15 @@ fn targets_of(ty: &str) -> &'static [TargetField] {
             }
         }
         "sweep" | "loft" => const { &[ACTS_ON] },
-        "curve" => const { &[row("points", "selectionTarget.points", TargetKind::Point)] },
+        "curve" => {
+            const {
+                &[
+                    row("points", "selectionTarget.points", TargetKind::Point),
+                    row("first", "selectionTarget.crossFirst", TargetKind::Body),
+                    row("second", "selectionTarget.crossSecond", TargetKind::Body),
+                ]
+            }
+        }
         "pipe" => const { &[empty(EDGES, "selectionTarget.empty.none"), ACTS_ON] },
         "rib" => {
             const { &[empty(row("body", "selectionTarget.actsOn", TargetKind::Body), "selectionTarget.empty.reachedBody")] }
@@ -166,7 +174,7 @@ pub fn describe(field: &TargetField, entries: &[&Value]) -> String {
     if field.kind == TargetKind::Point {
         return PickKind::Point.words(entries.len());
     }
-    if field.field == CUTTERS.field {
+    if field.field == CUTTERS.field || crate::tools::curve::crosses(field.field) {
         let count = |k: PickKind| entries.iter().filter(|e| cutters::kind(e) == Some(k)).count();
         let kinds = [PickKind::Body, PickKind::Face, PickKind::Plane, PickKind::Sketch];
         let parts: Vec<_> = kinds.into_iter().map(|k| (k, count(k))).filter(|(_, n)| *n > 0).collect();

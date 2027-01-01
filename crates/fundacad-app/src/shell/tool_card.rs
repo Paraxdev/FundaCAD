@@ -403,6 +403,8 @@ fn target_of(field: &'static str, kind: model::TargetKind) -> Target {
             | "upToFace"
             | "upToFace2"
             | "axisEdge"
+            | "first"
+            | "second"
     );
     Target { field, kind, many: !single }
 }

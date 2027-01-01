@@ -1467,11 +1467,14 @@
    "notes": "Axis of a hole: {\"origin\":[0,0,0],\"dir\":[0,0,1],\"through\":{\"kind\":\"cylinder\",\"face\":<sel>}}. Traps: two parallel planes have no line, so the axis keeps origin/dir and adds a diagnostic; a datum named in `through` must be above this feature; the direction keeps the sign of the cached `dir`."
   },
   "curve": {
-   "summary": "A line in space through points, straight or smooth. It is no body: sweep, pipe and patternPath take it as their `path`.",
+   "summary": "A line in space, through points or where two parts cross. It is no body: sweep, pipe and patternPath take it as their `path`.",
    "fields": {
-    "points": "list of 2 or more {\"id\": \"p1\", \"x\": Num, \"y\": Num, \"z\": Num, \"on\": PointAt}, world mm. `id` is optional and unique in the list. The optional `on` makes the point follow the model, x, y and z then being the place it keeps when the reference is lost. PointAt as in datumPoint.at: an edge end or middle, a face center, a datum point, or a sketch point {\"sketch\": id, \"entity\": id, \"p\": n}",
+    "kind": "optional \"points\" (the default) or \"cross\", which runs where `first` and `second` meet and keeps every loop of it",
+    "points": "for kind \"points\", list of 2 or more {\"id\": \"p1\", \"x\": Num, \"y\": Num, \"z\": Num, \"on\": PointAt}, world mm. `id` is optional and unique in the list. The optional `on` makes the point follow the model, x, y and z then being the place it keeps when the reference is lost. PointAt as in datumPoint.at: an edge end or middle, a face center, a datum point, or a sketch point {\"sketch\": id, \"entity\": id, \"p\": n}",
     "smooth": "optional Bool, one bent line through every point instead of straight pieces. Default false",
     "closed": "optional Bool, runs back to the first point, which is not listed again. Needs 3 points. Default false",
+    "first": "for kind \"cross\", one of the two: {\"body\": id}, {\"face\": face Selector} or {\"plane\": \"XY\"|\"XZ\"|\"YZ\" or a datumPlane id}, at most one of them a plane",
+    "second": "for kind \"cross\", the other one, as `first`",
     "name": "optional label"
    },
    "example": {
@@ -1499,7 +1502,7 @@
     ],
     "smooth": true
    },
-   "notes": "A build lists no body for it and nothing of it is exported. Two points at the same place next to one another are refused. A sweep's profile has to stand at an end of the curve, square to it."
+   "notes": "A build lists no body for it and nothing of it is exported. Two points at the same place next to one another are refused. A sweep's profile has to stand at an end of the curve, square to it. A cross follows both parts, {\"id\": \"cv2\", \"type\": \"curve\", \"kind\": \"cross\", \"first\": {\"body\": \"body1\"}, \"second\": {\"plane\": \"XZ\"}}, and is refused when they do not meet. What follows a curve of several lines follows its longest one."
   },
   "patternLinear": {
    "summary": "Repeat bodies along an axis.",

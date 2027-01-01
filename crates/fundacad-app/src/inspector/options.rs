@@ -434,6 +434,8 @@ pub fn field_applies(ty: &str, field: &str, v: &Map<String, Value>) -> bool {
         ("loft", "endStrength") => or(v, "end", "free") != "free",
         ("pipe", "thickness") => present(v, "thickness"),
         // Two points draw the same line either way, and close to nothing.
+        ("curve", "first" | "second") => or(v, "kind", "points") == "cross",
+        ("curve", "points") => or(v, "kind", "points") == "points",
         ("curve", "smooth" | "closed") => {
             is_true(v, field) || v.get("points").and_then(Value::as_array).is_some_and(|p| p.len() > 2)
         }

@@ -114,7 +114,11 @@ pub const MODEL: &[Group] = &[
                 id: "point-curve",
                 label: "tool.family.pointCurve",
                 glyph: "curve",
-                children: &[tool("datum-point", "tool.datumPoint", "datumPoint"), tool("curve", "tool.curve", "curve")],
+                children: &[
+                    tool("datum-point", "tool.datumPoint", "datumPoint"),
+                    tool("curve", "tool.curve", "curve"),
+                    tool("curve-cross", "tool.curveCross", "curveCross"),
+                ],
             },
         ],
     },

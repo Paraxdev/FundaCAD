@@ -1,19 +1,69 @@
-//! 3D Curve: a line in space through points picked on the model or typed, the engine's `curve` feature.
+//! Lines in space, the engine's `curve` feature: a 3D Curve runs through points picked on the model or typed, an
+//! Intersection Curve where two parts cross.
 
 use glam::DVec3;
 use serde_json::{json, Value};
 
-use super::{build, feature_mut, Doc, Spot, Start, Target};
-use crate::selection::Selection;
+use super::{build, cutters, feature_mut, Doc, Spot, Start, Target};
+use crate::i18n;
+use crate::selection::{Pick, PickKind, Selection};
 
 /// A click goes through `add`, a point is kept as its place and what it follows, not as a selector.
 pub const POINTS: Target = build::HOLE_POINTS;
+
+/// The two an Intersection Curve crosses, each a body, a face or a plane, stored as a split stores what it cuts with.
+pub const FIRST: Target = Target { field: "first", kind: PickKind::Body, many: false };
+pub const SECOND: Target = Target { field: "second", kind: PickKind::Body, many: false };
 
 /// How far beside the last point a typed one starts.
 const STEP: f64 = 10.0;
 
 pub fn start(_: &Doc, _: &Selection) -> Result<Start, String> {
     Ok(Start { feature: json!({"type": "curve", "points": []}), need: vec![POINTS] })
+}
+
+/// Between what is picked, a face or an edge stands for its body.
+pub fn cross(_: &Doc, s: &Selection) -> Result<Start, String> {
+    let mut f = json!({"type": "curve", "kind": "cross"});
+    let sides = s.picks.iter().filter_map(|p| match p {
+        Pick::Plane { .. } => cutters::entry(p),
+        _ => Some(json!({"body": p.body()?})),
+    });
+    for side in sides {
+        let first = f.get(FIRST.field);
+        if first.is_none() {
+            f[FIRST.field] = side;
+        } else if first.and_then(|first| refuses(first, &side)).is_none() {
+            f[SECOND.field] = side;
+            break;
+        }
+    }
+    Ok(Start { feature: f, need: vec![FIRST, SECOND] })
+}
+
+/// Whether `field` holds one of the two that cross.
+pub fn crosses(field: &str) -> bool {
+    [FIRST.field, SECOND.field].contains(&field)
+}
+
+/// Why `value` cannot cross `other`.
+fn refuses(other: &Value, value: &Value) -> Option<String> {
+    let plane = |v: &Value| cutters::kind(v) == Some(PickKind::Plane);
+    match other == value {
+        _ if plane(other) && plane(value) => Some(i18n::t("tool.curve.twoPlanes")),
+        true => Some(i18n::t("tool.curve.sameBody")),
+        false => None,
+    }
+}
+
+/// Why the curve `f` cannot take `value` in `field`.
+pub fn refuse(f: &Value, field: &str, value: &Value) -> Option<String> {
+    let other = if field == FIRST.field { SECOND.field } else { FIRST.field };
+    refuses(f.get(other).filter(|_| crosses(field))?, value)
+}
+
+pub fn kind(f: &Value) -> &str {
+    f.get("kind").and_then(Value::as_str).unwrap_or("points")
 }
 
 pub fn is(f: &Value) -> bool {
@@ -33,7 +83,11 @@ pub fn least(f: &Value) -> usize {
 }
 
 pub fn stands(f: &Value) -> bool {
-    is(f) && points(f).len() >= least(f)
+    is(f)
+        && match kind(f) {
+            "points" => points(f).len() >= least(f),
+            _ => ![FIRST, SECOND].iter().any(|t| super::empty(f, t.field)),
+        }
 }
 
 /// Whether what the point sits on moves it, a typed one moves by its numbers.

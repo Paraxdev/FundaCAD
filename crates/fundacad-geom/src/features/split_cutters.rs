@@ -72,15 +72,19 @@ fn wide(body: &Shape, p: DVec3) -> f64 {
     corners(body).map(|c| c.distance(p)).fold(0.0, f64::max) * 1.1 + 1.0
 }
 
-fn plane(at: DVec3, normal: DVec3, body: &Shape) -> FResult<Tool> {
+/// A square of the plane that `body` cannot reach past.
+pub(super) fn plane_across(at: DVec3, normal: DVec3, body: &Shape) -> FResult<Shape> {
     let all: Vec<DVec3> = corners(body).collect();
     let mid = all.iter().sum::<DVec3>() / all.len().max(1) as f64;
     let on = mid - normal * (mid - at).dot(normal);
     let (x, half) = (normal.any_orthonormal_vector(), wide(body, on));
     let y = normal.cross(x);
     let corner = |a: f64, b: f64| (on + (x * a + y * b) * half).to_array();
-    let shape = kernel::polygon_face(&[corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0), corner(-1.0, 1.0)])?;
-    Ok(Tool { shape, front: Front::Plane { at, normal } })
+    Ok(kernel::polygon_face(&[corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0), corner(-1.0, 1.0)])?)
+}
+
+fn plane(at: DVec3, normal: DVec3, body: &Shape) -> FResult<Tool> {
+    Ok(Tool { shape: plane_across(at, normal, body)?, front: Front::Plane { at, normal } })
 }
 
 fn whole_face(f: &Shape, body: &Shape) -> FResult<Tool> {

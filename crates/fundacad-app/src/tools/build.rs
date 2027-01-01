@@ -292,6 +292,8 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
             let touch = if crate::ui::touch_prompt() { "yes" } else { "no" };
             Some(crate::i18n::tr!("tool.curve.points", touch = touch))
         }
+        (Some("curve"), "first") => Some(t("tool.curve.pickFirst")),
+        (Some("curve"), "second") => Some(t("tool.curve.pickSecond")),
         _ => None,
     }
 }
@@ -322,7 +324,10 @@ pub fn reopen(f: &Value) -> Option<(&'static str, Vec<Target>, Option<Target>)> 
         "fillSurface" => ("tool.fillSurface", vec![EDGES], Some(EDGES)),
         "hole" if has("face") && !has("sketch") => ("tool.hole", vec![HOLE_FACE, HOLE_POINTS], Some(HOLE_POINTS)),
         "pipe" => ("tool.pipe", Vec::new(), None),
-        "curve" => ("tool.curve", vec![super::curve::POINTS], Some(super::curve::POINTS)),
+        "curve" => match super::curve::kind(f) {
+            "cross" => ("tool.curveCross", vec![super::curve::FIRST, super::curve::SECOND], None),
+            _ => ("tool.curve", vec![super::curve::POINTS], Some(super::curve::POINTS)),
+        },
         "datumPlane" => ("tool.datumPlane", if has("through") { Vec::new() } else { vec![PLANE] }, None),
         _ => return None,
     })
@@ -379,7 +384,7 @@ pub fn placed(doc: &mut Doc, id: &str, target: Target, value: Value) -> Result<V
         f.insert("regions".into(), json!([point]));
         return Ok(json!(sketch));
     }
-    if takes_plane(doc, id, target.field) && !target.many {
+    if ty(doc, id) == "datumPlane" && target.field == PLANE.field {
         return Ok(plane_placed(doc, id, value));
     }
     if ty(doc, id) == "joint" {
@@ -438,9 +443,14 @@ pub fn placed(doc: &mut Doc, id: &str, target: Target, value: Value) -> Result<V
     }
 }
 
-/// Whether a click on a drawn plane fills `field`, a datum plane's own plane.
+/// Whether a click on a drawn plane fills `field`.
 pub fn takes_plane(doc: &Doc, id: &str, field: &str) -> bool {
-    ty(doc, id) == "datumPlane" && field == PLANE.field || ty(doc, id) == "split" && field == "cutters"
+    match ty(doc, id) {
+        "datumPlane" => field == PLANE.field,
+        "split" => field == "cutters",
+        "curve" => super::curve::crosses(field),
+        _ => false,
+    }
 }
 
 /// A face keeps its selector beside the plane, which after_pick writes from the face. A world plane is the plane, a
@@ -556,7 +566,7 @@ pub fn short(doc: &Doc, id: &str) -> Option<String> {
         "sweep" if super::empty(feature(doc, id)?, "path") => Some(t("tool.build.needPath")),
         "thread" => super::thread::short(feature(doc, id)?),
         "curve" => {
-            let f = feature(doc, id)?;
+            let f = feature(doc, id).filter(|f| super::curve::kind(f) == "points")?;
             let least = super::curve::least(f);
             (!super::curve::stands(f)).then(|| crate::i18n::tr!("tool.curve.few", n = least))
         }

@@ -1,6 +1,6 @@
 # 3D curve
 
-A 3D curve is a line in space. It makes no body, a sweep, a pipe and a path pattern follow it.
+A 3D curve is a line in space, through points or where two parts cross. It makes no body, a sweep, a pipe and a path pattern follow it.
 
 ## Draw one
 
@@ -15,6 +15,18 @@ From three points on, the step has two switches:
 
 1. **Smooth** draws one bend through all points. Without it the points are joined by straight lines.
 2. **Closed** leads the curve back to its first point.
+
+## Draw it where two parts cross
+
+Intersection Curve, in the same family, draws the line where two bodies meet, or a body and a plane.
+
+1. Choose Intersection Curve and click the first body or plane.
+2. Click the second one. Only one of the two can be a plane.
+3. Press Enter.
+
+What is selected when you start is taken at once. To use an origin plane, select it in Items first.
+
+The curve follows both parts. When they meet along several lines, all of them are drawn, and a pipe or a sweep follows the longest one. When the two do not cross, the step says so.
 
 ## Use it as a path
 

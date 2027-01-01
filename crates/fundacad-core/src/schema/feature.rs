@@ -486,11 +486,14 @@ feature_struct!(
     /// A line in space other features follow as their path. It is no body.
     Curve {
         #[serde(default, skip_serializing_if = "Option::is_none")] name: Option<String>,
-        /// What draws it: `points` (absent as well).
+        /// What draws it: `points` (absent as well) or `cross`.
         #[serde(default, skip_serializing_if = "Option::is_none")] kind: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")] points: Vec<CurvePoint>,
         #[serde(default, skip_serializing_if = "Option::is_none")] smooth: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")] closed: Option<bool>,
+        /// A `cross` runs where these two meet: a body, a face or a plane, no sketch.
+        #[serde(default, skip_serializing_if = "Option::is_none")] first: Option<SplitCutter>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] second: Option<SplitCutter>,
     }
 );
 
@@ -568,7 +571,7 @@ feature_struct!(
     }
 );
 
-/// One more thing a split cuts with. Read by its key, a face by its selector.
+/// One more thing a split cuts with, or a curve crosses. Read by its key, a face by its selector.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum SplitCutter {

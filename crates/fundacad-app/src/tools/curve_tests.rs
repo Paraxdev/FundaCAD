@@ -47,3 +47,31 @@ fn a_path_is_a_shown_curve_or_sketch_above_the_marker() {
     assert_eq!(build::path_candidates(d, false, None), ["a"]);
     assert_eq!(build::path_candidates(d, true, None), ["a", "hid"]);
 }
+
+#[test]
+fn a_crossing_takes_what_is_picked_but_no_part_twice_and_no_two_planes() {
+    let body = |b: &str| Pick::Body { body: b.into() };
+    let plane = |p: &str| Pick::Plane { id: p.into() };
+    let of = |picks: Vec<Pick>| {
+        let f = started(tool("curve-cross").unwrap(), &Doc::new(), &Selection { picks }).unwrap().1.feature;
+        (f["first"].clone(), f["second"].clone())
+    };
+    let (a, b, xy) = (json!({"body": "a"}), json!({"body": "b"}), json!({"plane": "XY"}));
+    assert_eq!(of(vec![]), (Value::Null, Value::Null));
+    assert_eq!(of(vec![body("a"), body("a"), body("b")]), (a.clone(), b));
+    assert_eq!(of(vec![plane("XY"), plane("XZ"), body("a")]), (xy, a));
+}
+
+#[test]
+fn the_second_side_of_a_crossing_is_refused_in_words() {
+    let f = json!({"id": "c1", "type": "curve", "kind": "cross", "first": {"body": "a"}});
+    let mut d = json!({"features": [f]}).as_object().unwrap().clone();
+    let mut r = crate::tools::run::Run::new(d.clone(), "".into(), "".into(), "c1".into(), vec![FIRST, SECOND]);
+    r.set_arm(&mut d, Some(SECOND));
+    let mut take = |v: Value| r.pick(&mut d, v, None);
+    assert_eq!(take(json!({"body": "a"})), Err(i18n::t("tool.curve.sameBody")));
+    assert_eq!(take(json!({"plane": "XZ"})), Ok(()));
+    assert!(stands(&d["features"][0]));
+    r.set_arm(&mut d, Some(FIRST));
+    assert_eq!(r.pick(&mut d, json!({"plane": "XY"}), None), Err(i18n::t("tool.curve.twoPlanes")));
+}

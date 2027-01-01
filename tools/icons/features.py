@@ -101,6 +101,15 @@ def curve():
     return s
 
 
+def crossed():
+    """A post cut by a slanted plane, and the line where the two meet."""
+    r, tilt = 6.2, 0.75
+    s = Scene().solid(frags_of(cyl(0, 0, 0, 19, r)), GREY)
+    ring = [(r * math.cos(a), r * math.sin(a), 9.5 + tilt * r * (math.sin(a) - math.cos(a)) / math.sqrt(2))
+            for a in (math.tau * i / 40 for i in range(41))]
+    return s.solid(pipe(ring, 1.5, 1, 14), MADE)
+
+
 def lofted():
     height, base = 12, 1.6
 
@@ -355,6 +364,7 @@ def build():
         "app/sweep": sweep(),
         "app/pipe": tube(),
         "app/curve": curve(),
+        "app/curveCross": crossed(),
         "app/loft": lofted(),
         "app/rib": rib(),
         "app/fillet": edge("fillet"),
