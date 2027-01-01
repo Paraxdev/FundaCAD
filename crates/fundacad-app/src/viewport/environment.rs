@@ -70,7 +70,9 @@ impl Viewport {
             if want.is_some() {
                 self.cancel_key_aim(cx);
             }
-            cx.notify();
+            // This runs while the view paints, where a notice is lost and the panels would stay a frame behind.
+            let view = cx.entity();
+            cx.defer(move |cx| view.update(cx, |_, cx| cx.notify()));
         }
         self.env_state.missing.retain(|m| panorama::held(*m).is_none());
         let Some(env) = env else { return };
