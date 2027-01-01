@@ -2533,7 +2533,7 @@
   "render.graph.value": "値",
   "render.ground.hint": "モデルの背後の色または環境と、モデルの影だけを映す、モデルの下の見えない床です。軽量描画では環境も床も表示されません。",
   "render.catcher.under": "モデルの下",
-  "render.catcher.placed": "配置",
+  "render.catcher.placed": "配置済み",
   "render.catcher.hint": "中心と一辺の長さ (mm)。モデルが変わってもその位置に残り、ドキュメントと一緒に保存されます。",
   "render.ground.none": "なし",
   "render.ground.shadow": "シャドウキャッチャー",

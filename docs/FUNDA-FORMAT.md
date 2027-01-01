@@ -63,6 +63,11 @@ document has imported bodies, one more top-level key comes last:
   shape). The engine never reads it. An entry the reader cannot read and unknown
   fields are kept, and a version without the key carries it as an unknown top
   level key.
+- `renderCatcher` is where the shadow catcher of the Render workspace lies,
+  absent while it lies under the model: `position` (the middle of the square as
+  `[x, y, z]`, mm) and `size` (its side, mm). Whether a floor shows at all is a
+  preference and not in the file. The engine never reads it. Unknown fields are
+  kept, and a version without the key carries it as an unknown top level key.
 - A sketch `bspline` entity is a control point curve: `poles` (`x`, `y`, each a
   number or a parameter name), `degree` (default 3, rounded and lowered to the
   pole count less one), `closed` (default false) and `knots`, the distinct knot
