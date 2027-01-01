@@ -5592,7 +5592,7 @@
   "updates.declined": "アップデートはインストールされませんでした。ダウンロード済みで、いつでもインストールできます。",
   "updates.noAnswer": "アップデートがインストールされたかどうか、Android から応答がありませんでした。もう一度お試しください。",
   "updates.notHigher": "アップデートがこのアプリより新しくないため、Android ではインストールされません。",
-  "updates.otherKey": "アップデートの署名鍵がこのアプリと異なるため、Android に拒否されました。{product} からファイルをコピーしてからアンインストールし、新しい APK をインストールしてください。",
+  "updates.otherKey": "このアップデートは別の鍵で署名されています。{product} からファイルをコピーしてアンインストールし、新しい APK をインストールしてください。",
   "updates.blocked": "Android がアップデートをブロックしました。Google Play プロテクトまたはこのデバイスのルールで許可されていません。",
   "updates.unfit": "このアップデートは、このデバイスまたはその Android のバージョンでは動作しません。",
   "updates.olderBodyDevice": "このデバイスの {product} {version} を置き換えます。ファイルと設定は残ります。",

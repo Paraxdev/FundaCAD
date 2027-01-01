@@ -5592,7 +5592,7 @@
   "updates.declined": "更新未安装。它已下载，可随时安装。",
   "updates.noAnswer": "Android 未说明是否已安装更新。请重试。",
   "updates.notHigher": "该更新并不比此应用新，因此 Android 不会安装它。",
-  "updates.otherKey": "该更新与此应用的签名密钥不同，因此 Android 拒绝安装。请先将文件从 {product} 中复制出来，再将其卸载并安装新的 APK。",
+  "updates.otherKey": "此更新使用了不同的密钥签名。请先将文件从 {product} 中复制出来，再将其卸载并安装新的 APK。",
   "updates.blocked": "Android 阻止了更新。Google Play 保护机制或此设备的规则不允许安装。",
   "updates.unfit": "该更新无法在此设备或其 Android 版本上运行。",
   "updates.olderBodyDevice": "它会替换此设备上的 {product} {version}。您的文件和设置会保留。",

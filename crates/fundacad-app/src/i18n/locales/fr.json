@@ -5592,7 +5592,7 @@
   "updates.declined": "La mise à jour n'a pas été installée. Elle est téléchargée et prête.",
   "updates.noAnswer": "Android n'a pas indiqué si la mise à jour a été installée. Réessayez.",
   "updates.notHigher": "La mise à jour n'est pas plus récente que cette application, Android ne l'installe donc pas.",
-  "updates.otherKey": "La mise à jour est signée avec une autre clé que cette application, Android la refuse donc. Copiez vos fichiers hors de {product}, désinstallez-le et installez le nouvel APK.",
+  "updates.otherKey": "Cette mise à jour est signée avec une autre clé. Copiez vos fichiers hors de {product}, désinstallez-le, puis installez le nouvel APK.",
   "updates.blocked": "Android a bloqué la mise à jour. Google Play Protect ou une règle de cet appareil ne l'autorise pas.",
   "updates.unfit": "La mise à jour ne fonctionne pas sur cet appareil ou sa version d'Android.",
   "updates.olderBodyDevice": "Elle remplace {product} {version} sur cet appareil. Vos fichiers et réglages sont conservés.",

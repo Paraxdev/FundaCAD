@@ -5592,7 +5592,7 @@
   "updates.declined": "The update was not installed. It is downloaded and ready.",
   "updates.noAnswer": "Android did not say whether it installed the update. Try again.",
   "updates.notHigher": "The update is not newer than this app, so Android does not install it.",
-  "updates.otherKey": "The update is signed with another key than this app, so Android refuses it. Copy your files out of {product}, uninstall it and install the new APK.",
+  "updates.otherKey": "This update is signed with another key. Copy your files out of {product}, uninstall it, then install the new APK.",
   "updates.blocked": "Android blocked the update. Google Play Protect or a rule of this device does not allow it.",
   "updates.unfit": "The update does not run on this device or its version of Android.",
   "updates.olderBodyDevice": "It replaces {product} {version} on this device. Your files and settings stay.",
