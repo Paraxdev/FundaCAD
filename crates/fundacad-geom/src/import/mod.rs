@@ -140,7 +140,7 @@ fn reader_turned(shape: &Shape, node: usize, leaf: Option<usize>) -> Option<Step
 }
 
 /// The leaves' canonical shapes at the first leaf that shows each, a part placed two hundred times is
-/// rewritten once. Shapes that share a face stay on one thread.
+/// rewritten once. Shapes that share even an edge stay on one thread, the healing writes into it.
 fn canonical_leaves(leaves: &[StepLeaf]) -> HashMap<usize, Shape> {
     let mut seen = HashSet::new();
     let work: Vec<(usize, &Shape)> = leaves
@@ -153,7 +153,7 @@ fn canonical_leaves(leaves: &[StepLeaf]) -> HashMap<usize, Shape> {
         .collect();
     let shapes: Vec<&Shape> = work.iter().map(|(_, shape)| *shape).collect();
     let (beat, token) = (crate::heartbeat::current(), crate::cancel::token());
-    let groups = crate::par::share_groups(&shapes);
+    let groups = crate::par::touch_groups(&shapes);
     let shared = crate::par::Shared(shapes);
     let done = crate::par::map_grouped(&groups, |k| {
         let _beat = crate::heartbeat::install(beat.clone());

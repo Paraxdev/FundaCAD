@@ -94,7 +94,7 @@ nothing, its time is in the placing.
 | The largest share group starts first | `par.rs` | the 87 placed copies of one part of A no longer start last |
 | The parsed file is freed after the transfer, before the walk copies and sews | `xcaf.hxx` | import peak, dev engine, three runs each: A 794 to 811 MiB to 746 to 749, D 2443 to 2479 MiB to 2403 to 2409 |
 | The solids of the file are transferred on all cores, each by a reader of its own, the serial transfer takes them and does the rest | `step_parallel.hxx` | Transfer of the 300 machined parts 33 s to 9 s |
-| The distinct products are canonicalized on all cores, shapes that share a face on one | `import/mod.rs` | bodies, names, colors and order unchanged, C spent 4.6 s there on one thread |
+| The distinct products are canonicalized on all cores, shapes that share a face or an edge on one | `import/mod.rs` | bodies, names, colors and order unchanged, C spent 4.6 s there on one thread |
 | The look for bodies that came out unsound runs on all cores | `builder/mod.rs` | 1.5 s to 0.6 s on A, 3.5 s to 1.3 s on an assembly of 655 bodies |
 | The reader no longer looks for layers, properties, tolerances, materials and views, which nothing uses | `xcaf.hxx` | Transfer of the same file 45 s to 33 s |
 | Cancel works while the file is read: the text comes in pieces and each batch of loaded records polls | `xcaf.hxx`, `step_refs.rs` | A, dev engine: answered at once in the text, within 5 s while its records load, where it was up to 11 s |

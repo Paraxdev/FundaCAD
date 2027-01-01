@@ -8,6 +8,12 @@ use opencascade::primitives::Shape;
 use opencascade_sys::face_query as fq;
 use rayon::prelude::*;
 
+use crate::kernel::Kind;
+
+#[cfg(test)]
+#[path = "par_tests.rs"]
+mod tests;
+
 /// OCCT readers are const and its handle counters atomic. The one writer, BRepMesh, writes into the
 /// faces it is given, and callers pass shapes that share no face, so no two threads reach one TShape.
 pub struct Shared<T>(pub T);
@@ -86,12 +92,26 @@ pub fn map_grouped<R: Send>(groups: &[Vec<usize>], f: impl Fn(usize) -> R + Sync
 
 /// Each shape's face `TShape` addresses.
 pub fn face_tshapes(shape: &Shape) -> Vec<u64> {
-    crate::kernel::subshapes(shape, crate::kernel::Kind::Face).iter().map(|f| fq::FQ_tshape(f.raw())).collect()
+    tshapes(shape, Kind::Face)
+}
+
+fn tshapes(shape: &Shape, kind: Kind) -> Vec<u64> {
+    crate::kernel::subshapes(shape, kind).iter().map(|s| fq::FQ_tshape(s.raw())).collect()
 }
 
 /// Groups that share no face, each in index order, ordered by first member. A placed copy keeps its
 /// product's TShape, so copies mesh in order on one thread while the rest run beside them.
 pub fn share_groups(shapes: &[&Shape]) -> Vec<Vec<usize>> {
+    groups_by(shapes, face_tshapes)
+}
+
+/// [`share_groups`] for work that heals, which writes into the edges and vertices of what it is given:
+/// groups that share none of those either.
+pub fn touch_groups(shapes: &[&Shape]) -> Vec<Vec<usize>> {
+    groups_by(shapes, |s| [Kind::Face, Kind::Edge, Kind::Vertex].iter().flat_map(|&kind| tshapes(s, kind)).collect())
+}
+
+fn groups_by(shapes: &[&Shape], parts: impl Fn(&Shape) -> Vec<u64>) -> Vec<Vec<usize>> {
     let mut parent: Vec<usize> = (0..shapes.len()).collect();
     fn find(parent: &mut [usize], mut i: usize) -> usize {
         while parent[i] != i {
@@ -102,7 +122,7 @@ pub fn share_groups(shapes: &[&Shape]) -> Vec<Vec<usize>> {
     }
     let mut owner: HashMap<u64, usize> = HashMap::new();
     for (i, s) in shapes.iter().enumerate() {
-        for t in face_tshapes(s) {
+        for t in parts(s) {
             match owner.entry(t) {
                 std::collections::hash_map::Entry::Occupied(e) => {
                     let (a, b) = (find(&mut parent, *e.get()), find(&mut parent, i));
