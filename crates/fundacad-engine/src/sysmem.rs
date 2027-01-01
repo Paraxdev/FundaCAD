@@ -1,10 +1,22 @@
 //! Available physical memory. Every probe answers None rather than guessing: refusing an import on a failed probe is
 //! worse than the out of memory kill the refusal is meant to prevent.
 
+#[cfg(not(target_os = "ios"))]
 use sysinfo::{MemoryRefreshKind, RefreshKind, System};
+
+/// What the app may still take before the system ends it, in bytes. The simulator does not limit an app and says 0.
+#[cfg(target_os = "ios")]
+pub fn available_bytes() -> Option<u64> {
+    unsafe extern "C" {
+        fn os_proc_available_memory() -> usize;
+    }
+    // SAFETY: takes nothing and only reads a count, on every iOS since 13.
+    Some(unsafe { os_proc_available_memory() } as u64).filter(|&left| left > 0)
+}
 
 /// Memory that can plausibly be allocated now, in bytes: MemAvailable on Linux (MemFree leaves out reclaimable page
 /// cache), free plus reclaimable pages on macOS, `ullAvailPhys` on Windows.
+#[cfg(not(target_os = "ios"))]
 pub fn available_bytes() -> Option<u64> {
     let sys = System::new_with_specifics(RefreshKind::nothing().with_memory(MemoryRefreshKind::nothing().with_ram()));
     if sys.total_memory() == 0 {
