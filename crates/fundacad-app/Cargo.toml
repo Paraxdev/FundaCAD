@@ -133,3 +133,4 @@ gpui-pre = { path = "../../third_party/gpui/gpui-pre" }
 gpui-pre-wgpu = { path = "../../third_party/gpui/gpui-pre-wgpu" }
 gpui-pre-windows = { path = "../../third_party/gpui/gpui-pre-windows" }
 gpui-pre-macos = { path = "../../third_party/gpui/gpui-pre-macos" }
+calloop-wayland-source = { path = "../../third_party/calloop-wayland-source" }

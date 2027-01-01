@@ -10,6 +10,7 @@ on:
     paths:
       - "crates/**"
       - "third_party/gpui/**"
+      - "third_party/calloop-wayland-source/**"
       - "packaging/fc2/**"
       - "plugins/**"
       - "tools/icons/**"
@@ -18,6 +19,7 @@ on:
     paths:
       - "crates/**"
       - "third_party/gpui/**"
+      - "third_party/calloop-wayland-source/**"
       - "packaging/fc2/**"
       - "plugins/**"
       - "tools/icons/**"
