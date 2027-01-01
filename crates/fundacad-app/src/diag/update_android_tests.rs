@@ -215,6 +215,7 @@ fn a_declined_update_can_be_tried_again_from_its_message(cx: &mut TestAppContext
     let (cx, dir, _overlay) = home(cx, "apk-again");
     let (_, flow, release, file) = downloaded(Fake { answer: Answer::Declined, ..Fake::default() }, APK, &dir);
     install(cx, flow, &release, &file);
+    install::POSE.set(Some(Target::Android { code: OWN }));
     cx.update(|window, cx| {
         settings::set(cx, CHANNEL_KEY, &Channel::Stable.id());
         cx.default_global::<State>().phase = Phase::Checking;
