@@ -7,7 +7,7 @@ use fundacad_tracer::{BodyDesc, Camera, Environment, Lamp, LampKind, Lamps, Ligh
 use std::f32::consts::FRAC_PI_2;
 
 /// Bump on any change here or in the tracer that alters the pixels, so cached previews are rendered again.
-pub const RENDER_VERSION: u32 = 8;
+pub const RENDER_VERSION: u32 = 9;
 pub const SIDE: u32 = 160;
 /// The wide picture at the head of the material's fields, the same object with more floor beside it.
 pub const WIDE: (u32, u32) = (384, 168);

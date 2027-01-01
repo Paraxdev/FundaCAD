@@ -174,8 +174,8 @@ fn the_material_reaches_the_ball_unchanged() {
 }
 
 #[test]
-fn the_render_is_version_eight_at_160_px_and_256_samples() {
-    assert_eq!((RENDER_VERSION, SIDE, SAMPLES), (8, 160, 256));
+fn the_render_is_version_nine_at_160_px_and_256_samples() {
+    assert_eq!((RENDER_VERSION, SIDE, SAMPLES), (9, 160, 256));
 }
 
 #[test]

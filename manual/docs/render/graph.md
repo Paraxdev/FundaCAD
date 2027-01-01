@@ -73,7 +73,7 @@ To bend a wave into marble, add a scaled noise to the position with Vector math 
 3. Set the pores. Oak and ash carry them in the pale part of a ring, walnut and beech all over it.
 4. Turn up Knots for rustic pine and fir.
 
-**Wood strands** lays flat pieces of wood over each other, for OSB and particle board. Bamboo and plywood in the library read their strips and plies from a script.
+**Wood strands** lays flat pieces of wood over each other, for OSB and particle board. Stacked along the shortest side they lie through a board, so its edges show the layers, and around any other shape. On a part smaller than a few strands the strands get smaller too. Bamboo and plywood in the library read their strips and plies from a script.
 
 ## Write a pattern as a script
 
