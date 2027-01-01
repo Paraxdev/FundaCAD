@@ -6,6 +6,7 @@ use glam::DVec3;
 use opencascade::primitives::{Shape, ShapeType};
 use opencascade::sewing::{Sewing, SewingOptions};
 use opencascade::topology::AncestorMap;
+use serde_json::json;
 
 use super::press_pull::solid_from_shell;
 use crate::builder::{Ctx, FResult, Fail};
@@ -84,7 +85,7 @@ pub fn handle(ctx: &mut Ctx, f: &FillSurface) -> FResult {
     let (face, name) = match flat {
         Some(Ok(face)) => (face, "Planar Patch"),
         Some(Err(e)) if boundary.in_one_plane() => return Err(e),
-        _ => (bent(ctx, &f.id, &edges, &meets, &beside)?, "Surface Patch"),
+        _ => (bent(ctx, &f.id, body, &edges, &meets, &beside)?, "Surface Patch"),
     };
     if !join {
         ctx.new_body(face, Some(name.into()), None);
@@ -179,7 +180,7 @@ fn flat(boundary: &Boundary, edges: usize) -> FResult<Shape> {
 }
 
 /// The smooth surface through every edge of the loop, with a note for each edge it cannot meet as asked.
-fn bent(ctx: &mut Ctx, id: &str, edges: &[Shape], meets: &[Meet], beside: &AncestorMap) -> FResult<Shape> {
+fn bent(ctx: &mut Ctx, id: &str, body: usize, edges: &[Shape], meets: &[Meet], beside: &AncestorMap) -> FResult<Shape> {
     let around = in_order(edges)?;
     let mut faces = Vec::with_capacity(edges.len());
     for &i in &around {
@@ -214,8 +215,15 @@ fn bent(ctx: &mut Ctx, id: &str, edges: &[Shape], meets: &[Meet], beside: &Ances
             continue;
         };
         let at = samples(&edges[i]).get(4).copied().unwrap_or_default();
-        let at = at.map(|v| format!("{v:.2}")).join(", ");
-        ctx.advise(id, "patchMisses", format!("the patch {what}, at the edge near ({at})"));
+        let near = at.map(|v| format!("{v:.2}")).join(", ");
+        ctx.advise(id, "patchMisses", format!("the patch {what}, at the edge near ({near})"));
+        let edge = json!({"kind": "edge", "body": ctx.bodies[body].id, "by": "nearest", "point": at});
+        if let Some(said) = ctx.diagnostics.last_mut() {
+            said["edge"] = edge;
+            if *slope > SLOPE {
+                said["slopeOff"] = json!(slope.to_degrees());
+            }
+        }
     }
     Ok(face)
 }

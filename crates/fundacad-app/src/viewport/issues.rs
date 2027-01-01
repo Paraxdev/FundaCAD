@@ -1,6 +1,7 @@
 use gpui::{App, Context};
 use serde_json::{Map, Value};
 
+use super::patch_marks::MISSES;
 use super::refusal::plain;
 use crate::i18n::{t, tr};
 use crate::plugins::Found;
@@ -64,7 +65,10 @@ fn advisories(result: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<Featu
             "wallLeavesLineOut" => t("tool.rib.leavesLineOut"),
             "wallLineInside" => t("tool.rib.lineInside"),
             "wallStopsShort" => t("tool.rib.stopsShort"),
-            "patchMisses" => t("feature.note.patchMisses"),
+            MISSES => {
+                let all = result.get("diagnostics").and_then(Value::as_array).into_iter().flatten();
+                tr!("feature.note.patchMisses", n = all.filter(|o| o["code"] == code && o["feature_id"] == id).count())
+            }
             "patchStaysOpen" => t("feature.note.patchStaysOpen"),
             "blendOverrun" => blend_overrun(reason),
             "blendCrease" => {
@@ -123,14 +127,23 @@ pub(super) struct Reported {
     quiet: Option<String>,
     /// The engine's message behind the one in the view, and that one.
     shown: Option<(String, String)>,
+    /// Edges a patch misses. A running pick rolls the model back to before its step, these stay from the build before it.
+    pub misses: Vec<Value>,
 }
 
 impl super::Viewport {
     /// Takes the issues of a rebuild, except of the step `quiet`.
     pub(super) fn issues_built(&mut self, result: &Map<String, Value>, quiet: Option<String>, cx: &App) {
         let kept = ["featureErrors", "skippedFeatures", "diagnostics"];
+        let misses = match self.arm() {
+            Some(_) => std::mem::take(&mut self.reported.misses),
+            None => {
+                let all = result.get("diagnostics").and_then(Value::as_array).into_iter().flatten();
+                all.filter(|d| d["code"] == MISSES).cloned().collect()
+            }
+        };
         let result = kept.iter().filter_map(|k| Some((k.to_string(), result.get(*k)?.clone()))).collect();
-        self.reported = Reported { result, quiet, shown: self.reported.shown.take(), ..Default::default() };
+        self.reported = Reported { result, quiet, shown: self.reported.shown.take(), misses, ..Default::default() };
         self.word_issues(cx);
     }
 

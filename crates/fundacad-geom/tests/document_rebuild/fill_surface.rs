@@ -238,6 +238,12 @@ fn each_edge_meets_its_face_its_own_way_and_a_miss_is_named() {
     assert!(r.errors.is_empty(), "{:?}", r.errors);
     let missed = notes(&r, "patchMisses");
     assert!(!missed.is_empty() && missed[0].contains("degrees, at the edge near ("), "{missed:?}");
+    for d in r.diagnostics.iter().filter(|d| d["code"] == "patchMisses") {
+        assert!(d["slopeOff"].as_f64().unwrap() > 0.5, "{d}");
+        let on =
+            |p: &[i32; 3]| (0..3).all(|i| (d["edge"]["point"][i].as_f64().unwrap() - f64::from(p[i])).abs() < 1e-6);
+        assert!(d["edge"]["body"] == "body1" && RIM.iter().any(on), "{d}");
+    }
 }
 
 #[test]

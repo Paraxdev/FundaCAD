@@ -198,7 +198,10 @@ Reply `result` is one of:
   is `notSolid`, said only when the feature was meant to give a solid and the bodies
   it worked on were closed solids facing outward: an import that does not close, a
   copy of a surface, and a surface a later feature was handed and passed on (what a
-  thicken starts from) are surfaces on purpose and say nothing.
+  thicken starts from) are surfaces on purpose and say nothing. `patchMisses` comes
+  once per edge of a `fillSurface` loop that does not reach its continuity, measured
+  on the made surface: `edge` is a selector of that edge, and `slopeOff` the largest
+  miss in degrees where the slope is off, absent where only the curvature is.
 - **Fatal**, nothing built at all: `{ "error": { "message": "...", "feature_id": "..." } }`.
 - **Stalled worker**, one operation ran past the stall timeout (60 s of no build
   progress): the engine returns
