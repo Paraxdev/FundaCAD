@@ -123,4 +123,24 @@ impl Viewport {
         self.edit_step(key, label, move |d| Ok(panorama::write(d, env.as_ref(), size)), cx)?;
         Ok(())
     }
+
+    /// Turns the built in room, as one undo step until the step is closed.
+    pub fn turn_room(&mut self, turn: f32, cx: &mut Context<Self>) {
+        let before = self.display().trace.turn;
+        if before == turn {
+            return;
+        }
+        // A running tool's own step takes in what happens during it.
+        if let Some(session) = self.session.as_ref().filter(|_| self.tool.is_none()) {
+            let doc = session.doc.clone();
+            self.undo.record_turn(doc, before, "environment:room".into(), t("render.undo.environment"));
+        }
+        self.show_room_turn(turn, cx);
+    }
+
+    pub(super) fn show_room_turn(&mut self, turn: f32, cx: &mut Context<Self>) {
+        let mut d = self.display().clone();
+        d.trace.turn = turn;
+        self.set_display(d, cx);
+    }
 }

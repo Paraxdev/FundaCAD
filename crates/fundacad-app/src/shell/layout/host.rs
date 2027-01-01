@@ -108,6 +108,13 @@ pub(super) fn stage() -> (f32, f32) {
     }
 }
 
+/// From where to where in the stage its floating panels reach into the lowest `high` of it.
+pub(in crate::shell) fn floating_low(high: Pixels) -> Vec<(f32, f32)> {
+    let s = STAGE.get();
+    let low = room::floats().into_iter().filter(|b| b.bottom() > s.bottom() - high);
+    low.map(|b| ((b.left() - s.left()).as_f32(), (b.right() - s.left()).as_f32())).collect()
+}
+
 /// The other panels shown in the column at `side`.
 fn others(side: Place, part: Part) -> Vec<Part> {
     now().at_side(side, |p| p.seat() != part.seat() && shown(p))

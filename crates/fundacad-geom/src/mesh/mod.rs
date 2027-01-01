@@ -252,7 +252,10 @@ fn body_payload_for(
     if b.uvs.is_some() {
         payload.insert("uvs".into(), Value::Null);
     }
-    let failed = claims.failures();
+    let mut failed = claims.failures();
+    if face_count == 0 {
+        failed.push(serde_json::json!({ FACELESS: "" }));
+    }
     if !failed.is_empty() {
         payload.insert(PASS_ERRORS.into(), Value::Array(failed));
     }
@@ -268,6 +271,9 @@ fn body_payload_for(
 /// The payload key a body's mesh pass failures ride on, through the mesh cache
 /// up to `mesh_result_full`, which lifts them off the bodies to the reply.
 pub const PASS_ERRORS: &str = "passErrors";
+
+/// The entry under `PASS_ERRORS` of a body none of whose faces kept a triangle, its value the body's id.
+pub const FACELESS: &str = "faceless";
 
 /// A displaced face's triangle budget on screen, an export gets `export::EXPORT_DENSITY_CAP_PER_FACE`.
 pub const VIEWPORT_DENSITY_CAP: u32 = 80_000;
@@ -665,6 +671,17 @@ fn built_payloads(
     (out, preview_passes || drafted.contains(&true))
 }
 
+/// A payload's failures as the reply takes them. A cached payload can be another body's, so the id goes in here.
+fn failures_of(body: &MeshBody<'_>, failed: Vec<Value>) -> impl Iterator<Item = Value> {
+    let id = Value::String(body.id.clone());
+    failed.into_iter().map(move |mut f| {
+        if let Some(of) = f.get_mut(FACELESS) {
+            *of = id.clone();
+        }
+        f
+    })
+}
+
 /// The payload loop, over `cache` and reporting each body to `on_body`.
 pub fn mesh_result_full(
     bodies: &[MeshBody<'_>],
@@ -686,7 +703,7 @@ pub fn mesh_result_full(
             // Read off the shared payload in the order the full path below takes them, so the reply bytes match.
             Some(Built::Hit(c)) if known.get(&body.id).and_then(Value::as_str) == Some(c.etag.as_str()) => {
                 if let Some(Value::Array(f)) = c.payload.fields.get(PASS_ERRORS) {
-                    failed.extend(f.iter().cloned());
+                    failed.extend(failures_of(body, f.clone()));
                 }
                 boxes.push(c.payload.fields.get("bbox").cloned().unwrap_or(Value::Null));
                 let mut stub = envelope(body, &c.etag);
@@ -697,7 +714,7 @@ pub fn mesh_result_full(
             Some(Built::Hit(c)) => with_etag(body, Arc::unwrap_or_clone(c.payload), &c.etag),
         };
         if let Some(Value::Array(f)) = full.fields.remove(PASS_ERRORS) {
-            failed.extend(f);
+            failed.extend(failures_of(body, f));
         }
         boxes.push(full.fields.get("bbox").cloned().unwrap_or(Value::Null));
         let tag = full.fields.get("etag").cloned().unwrap_or(Value::Null);

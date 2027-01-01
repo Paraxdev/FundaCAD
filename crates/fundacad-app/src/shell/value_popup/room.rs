@@ -91,6 +91,11 @@ pub fn cards() -> Vec<Bounds<Pixels>> {
     over.into_iter().chain(POPUP.get()).collect()
 }
 
+/// The panels somebody lifted off the columns.
+pub fn floats() -> Vec<Bounds<Pixels>> {
+    BOXES.with_borrow(|all| all.iter().filter(|(k, _, _)| k.starts_with("float-")).map(|(_, _, b)| *b).collect())
+}
+
 pub fn cube() -> Option<Bounds<Pixels>> {
     BOXES.with_borrow(|boxes| boxes.iter().find(|(k, _, _)| *k == "cube").map(|(_, _, b)| *b))
 }

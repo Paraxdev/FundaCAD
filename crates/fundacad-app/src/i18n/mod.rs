@@ -9,6 +9,7 @@ mod lookup;
 mod overrides;
 mod own_files;
 mod pseudo;
+pub mod sentences;
 
 #[cfg(test)]
 mod american_tests;

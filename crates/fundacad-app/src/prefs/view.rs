@@ -1019,7 +1019,7 @@ impl Render for PrefsWindow {
             .flex()
             .items_center()
             .justify_center()
-            .bg(hsla(0., 0., 0., 0.45))
+            .bg(t_.scrim_flat)
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, w, cx| close(w, cx))
             .child(reach::dialog(&self.focus, panel))

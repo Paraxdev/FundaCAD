@@ -666,7 +666,7 @@ impl Render for Shell {
                 rail,
                 sheet: shown,
                 column: self.view_controls(t, window, cx),
-                cube: self.view_cube(t, cx).into_any_element(),
+                cube: self.view_cube(t, window, cx).into_any_element(),
             };
             self.compact_stage(parts, t)
         } else {
@@ -773,7 +773,7 @@ impl Render for Shell {
                                 .top(px(view_cube::MARGIN - FLOAT_GAP))
                                 .right(relative(1.))
                                 .pr(px(view_cube::MARGIN))
-                                .child(self.view_cube(t, cx))
+                                .child(self.view_cube(t, window, cx))
                                 .child(value_popup::room::measure(value_popup::room::set_cube)),
                         )
                         .children(card.map(|c| {

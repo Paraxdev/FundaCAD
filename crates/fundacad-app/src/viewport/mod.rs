@@ -171,7 +171,7 @@ mod reach;
 pub mod refimages;
 mod reflect;
 mod refract;
-mod refusal;
+pub(crate) mod refusal;
 mod relief;
 mod renderer;
 pub mod repick;
@@ -1168,6 +1168,12 @@ impl Viewport {
             self.say(i18n::t(key), cx);
             return;
         }
+        if at_start || self.session.is_none() {
+            return;
+        }
+        if let Some(turn) = self.undo.swap_turn(undo, self.win.display.trace.turn) {
+            self.show_room_turn(turn, cx);
+        }
         let Some(session) = self.session.as_mut() else { return };
         let label = self.undo.label(undo, &session.doc);
         let taken = if undo { self.undo.undo(session.doc.clone()) } else { self.undo.redo(session.doc.clone()) };
@@ -1340,7 +1346,7 @@ impl Viewport {
                     self.carry.landing = None;
                     self.freeform_built(revision);
                     self.blend_reply(revision, None, cx);
-                    self.len_failed(revision, &message, cx);
+                    self.len_failed(revision, &refusal::plain(&message), cx);
                     if feature_id.is_none() || feature_id != self.depth_pending(revision) {
                         log::warn!("{message}");
                         if let Some(id) = &feature_id {
@@ -1350,7 +1356,7 @@ impl Viewport {
                     } else {
                         self.depth_hush(revision, message.clone());
                     }
-                    self.push_refused(revision, message, cx);
+                    self.push_refused(revision, refusal::plain(&message), cx);
                 }
                 Event::WorkerRestarted { cause, .. } => {
                     self.stop_asked = None;
@@ -2344,6 +2350,9 @@ impl Render for Viewport {
                     {
                         return;
                     }
+                    let mods = select::mods(&e.modifiers);
+                    let double =
+                        canvas_open::pair_opens(first, e.position, e.click_count, mods) && this.canvas_open_free();
                     if !this.arrow_press(e.position, cx)
                         && !this.rim_press(e.position, cx)
                         && !this.light_press(e.position, cx)
@@ -2353,14 +2362,12 @@ impl Render for Viewport {
                         && !this.joint_press(e.position, cx)
                         && !this.radial_press(e.position, cx)
                         && !this.gizmo_press(e.position, &e.modifiers, cx)
-                        && !this.area_knob_press(e, cx)
+                        && (double || !this.area_knob_press(e, cx))
                         && !this.ref_drag_press(e.position, e.modifiers.shift)
                     {
                         this.hole_press(e.position);
-                        let mods = select::mods(&e.modifiers);
                         this.picking.pressed = Some((e.position, mods));
-                        this.picking.double =
-                            canvas_open::pair_opens(first, e.position, e.click_count, mods) && this.canvas_open_free();
+                        this.picking.double = double;
                         if this.light.take().is_some() {
                             cx.notify();
                         }

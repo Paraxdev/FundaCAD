@@ -908,7 +908,7 @@ impl Viewport {
                         let code = e.get("code").and_then(Value::as_str);
                         let message = e.get("message").and_then(Value::as_str).unwrap_or_default();
                         let searching = e.get("searching") == Some(&Value::Bool(true));
-                        let reason = if searching { ed::waiting_reason } else { ed::refusal_reason };
+                        let reason = if searching { ed::waiting_reason } else { super::refusal::blend_reason };
                         let said = reason(kind, b.edges.len(), code, message);
                         if searching {
                             let (sent, edges) = (f.clone(), b.edges.len());
@@ -957,7 +957,8 @@ impl Viewport {
     pub(super) fn blend_fitted(&mut self, revision: u64, refusal: &Map<String, Value>, cx: &mut Context<Self>) {
         let Some(asked) = self.blend_fit.take_if(|a| a.revision == revision) else { return };
         let text = |k: &str| refusal.get(k).and_then(Value::as_str);
-        let why = ed::refusal_reason(asked.kind, asked.edges, text("code"), text("message").unwrap_or_default());
+        let why =
+            super::refusal::blend_reason(asked.kind, asked.edges, text("code"), text("message").unwrap_or_default());
         if let Some(b) = self.blend.as_mut() {
             b.outcomes.reword(&asked.sent, &why);
         }

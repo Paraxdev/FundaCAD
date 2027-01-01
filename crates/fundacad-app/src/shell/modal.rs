@@ -40,7 +40,7 @@ pub fn modal_wide(
     let root = focus.clone();
     let compact = compact::on();
     let scrim = div().absolute().inset_0().flex().items_center().justify_center();
-    compact::scrim(scrim, S_2).bg(hsla(0., 0., 0., 0.45)).occlude().child(reach::dialog(
+    compact::scrim(scrim, S_2).bg(t.scrim_flat).occlude().child(reach::dialog(
         focus,
         solid_card(t)
             .id("modal")

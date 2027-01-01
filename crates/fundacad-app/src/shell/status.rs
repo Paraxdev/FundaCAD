@@ -8,7 +8,7 @@ use std::cell::Cell;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use super::layout::{edge_rail, left_clear, right_clear};
+use super::layout::{floating_low, left_clear, right_clear};
 use super::value_popup::room;
 use crate::motion::{hover_wash, layer, Wash};
 use crate::overlay::{toast, Toast};
@@ -20,8 +20,7 @@ const READOUT_FS: f32 = 11.;
 const PROMPT_FS: f32 = 12.;
 /// `#viewport .prompt`: 36 px over the float gap, clear of the render readout.
 const PROMPT_LIFT: f32 = 36.;
-/// RoundTripReadout's `bottom: calc(var(--s-4) + 26px)`.
-const REBUILD_LIFT: f32 = 26.;
+/// From the middle to the selection on its right and the rebuild time on its left, so neither moves as the rate does.
 const SEL_OFFSET: f32 = 64.;
 
 thread_local! {
@@ -59,6 +58,65 @@ pub fn span(width: f32) -> (f32, f32) {
         }
     }
     (left, right)
+}
+
+/// The stretch of the bottom row no panel covers, the widest one between floating panels.
+fn free(width: f32) -> (f32, f32) {
+    let low = px(S_4) + line_normal(READOUT_FS) + px(2. * S_0 + 2.);
+    let mut open = vec![(left_clear(), width - right_clear())];
+    for (from, to) in floating_low(low) {
+        let around = |(lo, hi): (f32, f32)| [(lo, hi.min(from - FLOAT_GAP)), (lo.max(to + FLOAT_GAP), hi)];
+        open = open.into_iter().flat_map(around).filter(|(lo, hi)| lo < hi).collect();
+    }
+    open.into_iter().max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0))).unwrap_or((0., 0.))
+}
+
+/// Where each readout of the bottom row starts, None for one there is no room for.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Row {
+    rebuild: Option<f32>,
+    render: Option<f32>,
+    count: Option<f32>,
+    size: Option<f32>,
+}
+
+/// The rate in the middle of the stretch `lo` to `hi`, the rebuild time left of it and the selection right, given
+/// their widths and 0 for one that is not there. They give way to a wide selection, then the rebuild time goes first.
+fn row((lo, hi): (f32, f32), [mut rebuild, mut render, mut count, mut size]: [f32; 4]) -> Row {
+    let past = |w: f32, gap: f32| if w > 0. { w + gap } else { 0. };
+    let all = |r: f32, n: f32, c: f32, s: f32| past(r, S_2) + past(n, S_2) + past(c, S_1) + s;
+    for go in 0..4 {
+        if all(rebuild, render, count, size) <= hi - lo {
+            break;
+        }
+        *[&mut rebuild, &mut render, &mut count, &mut size][go] = 0.;
+    }
+    let middle = (lo + hi) / 2.;
+    let right = past(count, S_1) + size;
+    let most = if right > 0. { hi - right - S_2 } else { hi };
+    let at = (middle - render / 2.).min(most - render).max(lo + past(rebuild, S_2));
+    let end = (middle + SEL_OFFSET).max(at + past(render, S_2)).min(hi - right);
+    let shown = |w: f32, x: f32| (w > 0.).then_some(x);
+    Row {
+        rebuild: shown(rebuild, (middle - SEL_OFFSET).min(at - S_2) - rebuild).map(|x| x.max(lo)),
+        render: shown(render, at),
+        count: shown(count, end),
+        size: shown(size, end + past(count, S_1)),
+    }
+}
+
+/// How wide a pill of these words is.
+fn pill_w(line: &str, window: &Window) -> f32 {
+    let run = TextRun {
+        len: line.len(),
+        font: font(MONO_FONT),
+        color: Hsla::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line = window.text_system().layout_line(line, px(READOUT_FS), &[run], None);
+    line.width.as_f32().ceil() + 2. * S_3
 }
 
 pub struct Readouts {
@@ -104,12 +162,6 @@ fn measured(t: &Theme, (name, value): (String, String)) -> impl IntoElement {
     hover_wash("quick-measure-wash", pill, Wash::bg(layer(t.hover_wash, t.float_chip_bg)))
 }
 
-/// The selection and what it measures.
-fn selection_row(t: &Theme, count: Option<Div>, size: Option<(String, String)>) -> Option<Div> {
-    (count.is_some() || size.is_some())
-        .then(|| div().flex().items_center().gap(px(S_1)).children(count).children(size.map(|s| measured(t, s))))
-}
-
 pub fn readouts(t: &Theme, r: Readouts, window: &Window) -> Div {
     let width = super::stage_w(window);
     let (left, right) = span(width);
@@ -123,18 +175,26 @@ pub fn readouts(t: &Theme, r: Readouts, window: &Window) -> Div {
     }
     let info = r.render_info.clone();
     let dim: Hsla = t.text_dim.into();
-    let render = pill(t, dim, r.render).id("render-readout").tooltip(crate::ui::tooltip::text(info));
-    let middle = left + (width - left - right) / 2.;
+    let wide = |s: &str| pill_w(s, window);
+    let size_w = r.measured.as_ref().map_or(0., |(name, value)| {
+        let name = if name.is_empty() { 0. } else { wide(name) - 2. * S_3 + S_1 };
+        name + wide(value) + S_1 + READOUT_FS
+    });
+    let widths = [wide(&r.rebuild), wide(&r.render), r.selection.as_deref().map_or(0., wide), size_w];
+    let row = row(free(width), widths);
+    let at = |x: f32| div().absolute().left(px(x)).bottom(px(S_4));
+    let render = pill(t, dim, r.render)
+        .id("render-readout")
+        .debug_selector(|| "render-readout".into())
+        .tooltip(crate::ui::tooltip::text(info));
+    let rebuild = pill(t, dim, r.rebuild).debug_selector(|| "rebuild-readout".into());
     div()
         .absolute()
         .inset_0()
-        .child(div().absolute().left(px(left)).right(px(right)).bottom(px(S_4)).flex().justify_center().child(render))
-        .child(
-            div().absolute().right(px(S_4 + edge_rail())).bottom(px(S_4 + REBUILD_LIFT)).child(pill(t, dim, r.rebuild)),
-        )
-        .when_some(selection_row(t, r.selection.map(|s| pill(t, t.text.into(), s)), r.measured), |d, row| {
-            d.child(row.absolute().left(px(middle + SEL_OFFSET)).bottom(px(S_4)))
-        })
+        .children(row.render.map(|x| at(x).child(render)))
+        .children(row.rebuild.map(|x| at(x).child(rebuild)))
+        .children(row.count.zip(r.selection).map(|(x, s)| at(x).child(pill(t, t.text.into(), s))))
+        .children(row.size.zip(r.measured).map(|(x, s)| at(x).child(measured(t, s))))
         .when_some(r.prompt, |d, p| {
             d.child(
                 div()
@@ -225,7 +285,7 @@ mod measure_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{span, FLOAT_GAP, MAX_W};
+    use super::{row, span, FLOAT_GAP, MAX_W, SEL_OFFSET};
     use crate::shell::params::place::{LEFT_CLEAR, RIGHT_CLEAR};
 
     #[test]
@@ -240,5 +300,21 @@ mod tests {
         assert_eq!(1100. - left - right, MAX_W);
         let (left, right) = span(700.);
         assert_eq!((left, right), (700. - FLOAT_GAP - MAX_W, FLOAT_GAP));
+    }
+
+    #[test]
+    fn the_readouts_share_their_stretch_and_the_size_is_the_last_to_go() {
+        let widths = [90., 60., 70., 140.];
+        let wide = row((300., 1300.), widths);
+        assert_eq!((wide.render, wide.count), (Some(770.), Some(800. + SEL_OFFSET)));
+        for hi in (300..1400).step_by(20) {
+            let row = row((300., hi as f32), widths);
+            let shown = [row.rebuild, row.render, row.count, row.size];
+            let spots: Vec<_> = shown.iter().zip(widths).filter_map(|(x, w)| x.map(|x| (x, x + w))).collect();
+            assert!(spots.iter().all(|(a, b)| *a >= 300. && *b <= hi as f32 + 0.01), "{hi}: {spots:?}");
+            assert!(spots.windows(2).all(|s| s[0].1 < s[1].0), "{hi}: {spots:?}");
+            assert_eq!(row.size.is_some(), hi >= 440, "{hi}");
+            assert!(shown.windows(2).all(|s| s[0].is_none() || s[1].is_some()), "{hi}: {shown:?}");
+        }
     }
 }

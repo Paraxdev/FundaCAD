@@ -246,7 +246,15 @@ pub fn thumbnail(p: &Pano) -> image::RgbaImage {
     let small = fit(p, THUMB_WIDTH);
     let luma = |c: &[f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     let logs: f32 = small.rgb.iter().map(|c| (luma(c) + 1e-4).ln()).sum();
-    let k = 0.3 / (logs / small.rgb.len().max(1) as f32).exp();
+    toned(&small, 0.3 / (logs / small.rgb.len().max(1) as f32).exp())
+}
+
+/// A built in room as a tile shows it, all rooms under one exposure so a dark one looks dark beside a bright one.
+pub fn room_thumbnail(room: Room) -> image::RgbaImage {
+    toned(&drawn_room(room, THUMB_WIDTH), 1.0)
+}
+
+fn toned(small: &Pano, k: f32) -> image::RgbaImage {
     let byte = |v: f32| {
         let v = v * k;
         ((v / (1.0 + v)).powf(1.0 / 2.2) * 255.0).round() as u8

@@ -197,7 +197,7 @@ impl Overlay {
             .flex()
             .items_center()
             .justify_center()
-            .bg(t.scrim)
+            .bg(t.scrim_flat)
             .occlude()
             .child(crate::motion::glass_in("confirm-in", card));
         Some(deferred(scrim).with_priority(Z_MODAL).into_any_element())

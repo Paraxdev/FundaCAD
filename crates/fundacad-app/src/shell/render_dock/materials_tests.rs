@@ -1,4 +1,4 @@
-use super::mat_fields::depth_write;
+use super::super::{knob_moves, slider_value};
 use super::{apply_reason, matches, material, selected_bodies, selected_faces, usage, worn_by, worn_by_faces, Pick};
 use serde_json::json;
 
@@ -26,7 +26,11 @@ fn the_selection_wears_a_material_only_when_every_body_does() {
 }
 
 #[test]
-fn the_tint_depth_writes_whole_mm_only_when_it_moves() {
+fn a_slider_writes_only_when_its_knob_moves() {
+    let depth_write = |stored: f32, frac: f32| {
+        let (lo, hi) = material::TINT_DEPTH_RANGE;
+        Some(slider_value(lo, hi, 1.0, frac)).filter(|v| knob_moves(lo, hi, stored, *v))
+    };
     assert_eq!(depth_write(20.0, 0.25), Some(51.0));
     assert_eq!(depth_write(20.0, 19.0 / 199.0), None);
     assert_eq!(depth_write(20.0, 20.0 / 199.0), Some(21.0));

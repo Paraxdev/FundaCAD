@@ -26,6 +26,22 @@ fn boxed(features: Value) -> Doc {
 }
 
 #[test]
+fn a_box_joined_to_another_body_gets_no_move_of_that_body() {
+    let mut d = boxed(json!([
+        {"id": "a", "type": "box", "length": 10, "width": 6, "height": 2},
+        {"id": "b", "type": "box", "length": 4, "width": 6, "height": 20},
+        {"id": "u", "type": "boolean", "operation": "union", "targets": ["body1"], "tools": ["body2"]}
+    ]));
+    d.insert("bodyIds".into(), json!({"a:0": "body1", "b:0": "body2", "u:0": "body1"}));
+    let top = |d: &Doc, owner: &str, z: f32| grip(d, owner, B1, Vec3::Z, Vec3::new(0.0, 0.0, z)).unwrap();
+    let joined = top(&d, "b", 10.0);
+    assert_eq!((joined.shift.clone(), joined.rate), (None, 2.0));
+    joined.apply(&mut d, 24.0).unwrap();
+    assert_eq!(d["features"].as_array().unwrap().len(), 3);
+    assert!(top(&d, "a", 1.0).shift.is_some_and(|s| s.new.is_some()));
+}
+
+#[test]
 fn the_far_cap_grips_the_distance() {
     let d = doc(json!(12));
     let g = grip(&d, "ex1", B1, Vec3::Z, Vec3::new(1.0, 1.0, 12.0)).unwrap();
@@ -97,7 +113,7 @@ fn a_placed_box_face_grows_and_shifts_its_move() {
     ]));
     let g = grip(&d, "b", B1, -Vec3::X, Vec3::new(0.0, 0.0, 4.0)).unwrap();
     assert_eq!((g.driver.clone(), g.start, g.rate, g.mirror), (field("b", "length"), 10.0, 1.0, None));
-    assert_eq!(g.shift, Some(Shift { driver: field("m", "dx"), start: 5.0, per_value: -0.5 }));
+    assert_eq!(g.shift, Some(Shift { driver: field("m", "dx"), start: 5.0, per_value: -0.5, new: None }));
     g.apply(&mut d, 14.0).unwrap();
     assert_eq!((d["features"][0]["length"].clone(), d["features"][1]["dx"].clone()), (json!(14.0), json!(3.0)));
 
@@ -112,12 +128,27 @@ fn a_placed_box_face_grows_and_shifts_its_move() {
 }
 
 #[test]
-fn an_unplaced_box_grows_from_its_centre() {
-    let d = boxed(json!([{"id": "b", "type": "box", "length": 10, "width": 6, "height": 2}]));
-    let g = grip(&d, "b", B1, Vec3::X, Vec3::new(5.0, 1.0, 0.0)).unwrap();
-    assert_eq!((g.rate, g.shift.clone(), g.mirror), (2.0, None, Some(Vec3::new(0.0, 1.0, 0.0))));
-    assert_eq!(g.value(1.0), 12.0);
-    assert_eq!(g.travel(12.0), 1.0);
+fn an_unplaced_box_gets_a_move_that_keeps_the_opposite_face() {
+    let mut d = boxed(json!([
+        {"id": "b", "type": "box", "length": 10, "width": 6, "height": 2},
+        {"id": "s", "type": "shell", "thickness": 1}
+    ]));
+    d.insert("rollback".into(), json!(2));
+    let before = d.clone();
+    let at = Vec3::new(-5.0, 1.0, 0.0);
+    let g = grip(&d, "b", B1, -Vec3::X, at).unwrap();
+    assert_eq!((g.rate, g.mirror, g.value(2.0)), (1.0, None, 12.0));
+    for (value, x) in [(12.0, -1.0), (13.0, -1.5)] {
+        g.apply(&mut d, value).unwrap();
+        assert_eq!((d["features"][0]["length"].as_f64(), d["features"][1]["dx"].as_f64()), (Some(value), Some(x)));
+        assert_eq!(d["features"][1]["bodies"], json!(["body1"]));
+        assert_eq!((d["features"].as_array().unwrap().len(), &d["rollback"]), (3, &json!(3)));
+    }
+    g.apply(&mut d, 10.0).unwrap();
+    assert_eq!((ids(&d), &d["rollback"]), (ids(&before), &before["rollback"]), "back at its start the move is gone");
+
+    let both = g.from_middle(-Vec3::X, at);
+    assert_eq!((both.rate, both.shift, both.mirror), (2.0, None, Some(Vec3::new(0.0, 1.0, 0.0))));
 }
 
 #[test]
@@ -574,7 +605,7 @@ fn a_cone_side_drags_the_nearer_end_and_keeps_the_point_under_the_cursor() {
     assert_eq!(high.driver, field("k", "topRadius"));
     assert!(near(high.rate, 1.0 / (0.75 * cos)));
     let cap = grip(&d, "k", B1, Vec3::Z, Vec3::new(0.0, 0.0, 5.0)).unwrap();
-    assert_eq!((cap.driver, cap.rate), (field("k", "height"), 2.0));
+    assert_eq!((cap.driver, cap.rate, cap.mirror), (field("k", "height"), 1.0, None));
 }
 
 fn turned(angle: Value) -> Doc {

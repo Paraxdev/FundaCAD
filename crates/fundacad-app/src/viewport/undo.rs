@@ -8,6 +8,9 @@ struct Step {
     key: Option<String>,
     /// What the step did, when its maker knows better than a diff of the two documents.
     label: Option<String>,
+    /// How far the built in room was turned on the other side of the step, for one that turned it. It is a view
+    /// setting, so the documents hold nothing of it.
+    turn: Option<f32>,
 }
 
 /// Undo and redo of whole documents. Steps with the same merge key in a row are one step, so repeated drags of one
@@ -37,15 +40,25 @@ fn limit() -> usize {
 
 impl UndoStack {
     /// The document changed from `before`. A `key` equal to the open one folds the change into the last step.
-    pub fn record(&mut self, mut before: Doc, key: Option<String>, label: Option<String>) {
+    pub fn record(&mut self, before: Doc, key: Option<String>, label: Option<String>) {
+        self.push(Step { doc: before, key, label, turn: None });
+    }
+
+    /// The built in room was turned from `turn`, the document stays `doc`.
+    pub fn record_turn(&mut self, doc: Doc, turn: f32, key: String, label: String) {
+        self.push(Step { doc, key: Some(key), label: Some(label), turn: Some(turn) });
+    }
+
+    fn push(&mut self, mut step: Step) {
+        let key = step.key.clone();
         if key.is_some() && key == self.open && !self.done.is_empty() {
             return;
         }
         let own = self.mark.as_ref().map_or(0, |m| m.done);
         let over = (self.done.len() - own).saturating_sub(limit() - 1);
         self.done.drain(own..own + over);
-        lighten(&mut before);
-        self.done.push(Step { doc: before, key: key.clone(), label });
+        lighten(&mut step.doc);
+        self.done.push(step);
         let mut undone = std::mem::take(&mut self.undone);
         let below = self.mark.as_mut().map_or(0, |m| std::mem::take(&mut m.undone));
         if let Some(m) = self.mark.as_mut().filter(|_| below > 0) {
@@ -150,7 +163,7 @@ impl UndoStack {
         let mut doc = step.doc;
         carry_history(&mut doc, &now);
         lighten(&mut now);
-        self.undone.push(Step { doc: now, key: step.key, label: step.label });
+        self.undone.push(Step { doc: now, key: step.key, label: step.label, turn: step.turn });
         self.open = None;
         Some(doc)
     }
@@ -164,9 +177,16 @@ impl UndoStack {
         let mut doc = step.doc;
         carry_history(&mut doc, &now);
         lighten(&mut now);
-        self.done.push(Step { doc: now, key: step.key, label: step.label });
+        self.done.push(Step { doc: now, key: step.key, label: step.label, turn: step.turn });
         self.open = None;
         Some(doc)
+    }
+
+    /// Called before an undo or a redo that can go: the turn the room goes to when that step turned it. The step then
+    /// holds `now` for the way back.
+    pub fn swap_turn(&mut self, undo: bool, now: f32) -> Option<f32> {
+        let step = if undo { self.done.last_mut() } else { self.undone.last_mut() };
+        step?.turn.as_mut().map(|t| std::mem::replace(t, now))
     }
 
     /// The words of the step an undo or a redo would take, given the document shown now, as "Fillet 2".

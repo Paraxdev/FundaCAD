@@ -4,6 +4,7 @@
 use serde_json::{Map, Value};
 
 use crate::i18n::{t, tr};
+use crate::viewport::refusal::plain;
 
 #[cfg(test)]
 #[path = "clash_tests.rs"]
@@ -67,10 +68,10 @@ pub fn read(reply: &Map<String, Value>) -> Report {
         .iter()
         .map(|u| {
             let name = if s(u, "name").is_empty() { s(u, "id") } else { s(u, "name") };
-            format!("{name}: {}", s(u, "reason"))
+            format!("{name}: {}", plain(s(u, "reason")))
         })
         .collect();
-    let note = reply.get("message").and_then(Value::as_str).map(str::to_string);
+    let note = reply.get("message").and_then(Value::as_str).map(plain);
     Report { rows, unchecked, note }
 }
 

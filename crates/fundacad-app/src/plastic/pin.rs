@@ -7,6 +7,8 @@ use fundacad_core::params::edit;
 use glam::Vec3;
 use serde_json::{json, Map, Value};
 
+use crate::i18n::{sentences::parameter_problem, t, tr};
+
 use super::{bound, grip, number, plain, Driver, Faces, Shift, ALIGNED};
 
 #[cfg(test)]
@@ -111,7 +113,8 @@ pub fn distance(doc: &Doc, a: &Face, b: &Face, d: f64) -> Option<Target> {
         return None;
     }
     [(a, b), (b, a)].into_iter().find_map(|(fixed, moving)| {
-        let g = grip(doc, moving.owner?, moving.body, moving.normal, moving.at).ok()?;
+        let g =
+            grip(doc, moving.owner?, moving.body, moving.normal, moving.at).ok()?.from_middle(moving.normal, moving.at);
         if g.press_pull.is_some() {
             return None;
         }
@@ -164,7 +167,7 @@ fn free_name(defs: &Map<String, Value>, hint: &str) -> String {
 /// Pins `t` as a new parameter holding the size it has now and binds the field to it. Gives back the name.
 pub fn pin(doc: &mut Doc, t: &Target) -> Result<String, String> {
     if let Some(name) = t.driven_by(doc) {
-        return Err(format!("{name} already drives this"));
+        return Err(tr!("inspect.pin.driven", name = name));
     }
     let mut trial = doc.clone();
     let had = edit::recompute(&mut doc.clone()).issues;
@@ -174,7 +177,7 @@ pub fn pin(doc: &mut Doc, t: &Target) -> Result<String, String> {
     bind(&mut trial, &t.driver, &expr(&name, t.scale), now)?;
     if let Some(s) = &t.shift {
         if s.driver.param().is_some_and(|p| !is_model(&trial, p)) {
-            return Err(format!("{} places this body and is a parameter of its own", s.driver.param().unwrap_or("")));
+            return Err(tr!("inspect.pin.places", name = s.driver.param().unwrap_or("")));
         }
         let at = field_value(&trial, &s.driver)?;
         let base = at - s.per_value * now;
@@ -184,7 +187,7 @@ pub fn pin(doc: &mut Doc, t: &Target) -> Result<String, String> {
     }
     let r = edit::recompute(&mut trial);
     if let Some((which, why)) = r.issues.into_iter().find(|(k, why)| had.get(k) != Some(why)) {
-        return Err(format!("{which}: {why}"));
+        return Err(format!("{which}: {}", parameter_problem(why)));
     }
     *doc = trial;
     Ok(name)
@@ -211,16 +214,16 @@ fn bind(doc: &mut Doc, driver: &Driver, e: &str, now: f64) -> Result<(), String>
     let (feature, field) = match driver {
         Driver::Field { feature, field } => (feature.clone(), field.clone()),
         Driver::Param(model) if is_model(doc, model) => {
-            return edit::set_param_expr(doc, model, e).map(drop);
+            return edit::set_param_expr(doc, model, e).map(drop).map_err(parameter_problem);
         }
-        _ => return Err("this size is already a parameter".into()),
+        _ => return Err(t("inspect.pin.already")),
     };
     if let Some((model, def)) = bound(doc, &feature, &field) {
         let model = model.clone();
         if !def.get("expr").and_then(Value::as_str).is_some_and(plain) {
-            return Err(format!("{feature} {field} already follows an expression"));
+            return Err(tr!("inspect.pin.follows", feature = feature, field = field));
         }
-        return edit::set_param_expr(doc, &model, e).map(drop);
+        return edit::set_param_expr(doc, &model, e).map(drop).map_err(parameter_problem);
     }
     let mut defs = edit::table(doc);
     let model = edit::next_d_name(&defs);

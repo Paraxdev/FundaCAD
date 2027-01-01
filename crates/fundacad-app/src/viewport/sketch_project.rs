@@ -387,7 +387,7 @@ pub(super) fn projected_curves(
 }
 
 fn error_text(e: &Value) -> String {
-    e.get("message").and_then(Value::as_str).or(e.as_str()).map_or_else(|| e.to_string(), str::to_string)
+    e.get("message").and_then(Value::as_str).or(e.as_str()).map_or_else(|| e.to_string(), super::refusal::plain)
 }
 
 #[cfg(test)]

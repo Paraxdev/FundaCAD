@@ -304,11 +304,12 @@ pub(crate) fn viewport_source() -> String {
     [include_str!("shader.wgsl"), fundacad_tracer::PRINT_WGSL, include_str!("srgb.wgsl")].join("\n")
 }
 
-/// The studio pipelines' module: the shared declarations, the studio passes and the material graph interpreter.
+#[cfg(test)]
 pub(crate) fn studio_source() -> String {
     studio_source_with(super::area_lights::shader_on())
 }
 
+/// The studio pipelines' module: the shared declarations, the studio passes and the material graph interpreter.
 pub(crate) fn studio_source_with(area_lights: bool) -> String {
     let area = if area_lights { include_str!("area_lights.wgsl") } else { include_str!("area_lights_off.wgsl") };
     let walk = include_str!("glass_walk.wgsl");
@@ -326,6 +327,39 @@ pub(crate) fn studio_source_with(area_lights: bool) -> String {
         fundacad_tracer::LOBES_WGSL,
     ];
     parts.join("\n")
+}
+
+/// The rows of graph programs a frame may hold in a uniform buffer, all that WebGL2's limits let one bind.
+const UNIFORM_ROWS: usize = 1024;
+
+/// False on OpenGL 3.3 and GLES 3.0 devices, which gpui opens with WebGL2's limits.
+fn has_storage(device: &wgpu::Device) -> bool {
+    device.limits().max_storage_buffers_per_shader_stage > 0
+}
+
+/// [`studio_source_with`] reading the graph programs as [`body_layout`] binds them on `device`.
+pub(super) fn studio_source_on(device: &wgpu::Device, area_lights: bool) -> String {
+    let source = studio_source_with(area_lights);
+    if has_storage(device) {
+        return source;
+    }
+    let rows = format!("var<uniform> graph_rows: array<vec4<f32>, {UNIFORM_ROWS}>;");
+    source.replace("var<storage, read> graph_rows: array<vec4<f32>>;", &rows)
+}
+
+/// What `place` puts into `rows`, or no graph when that would be more than `most` of them.
+fn placed_within(
+    rows: &mut Vec<[f32; 4]>,
+    most: usize,
+    place: impl FnOnce(&mut Vec<[f32; 4]>) -> [f32; 4],
+) -> [f32; 4] {
+    let first = rows.len();
+    let graph = place(rows);
+    if rows.len() <= most {
+        return graph;
+    }
+    rows.truncate(first);
+    [0.0; 4]
 }
 
 #[repr(C)]
@@ -1098,6 +1132,10 @@ pub struct Renderer {
 
 /// The bindings of one body, group 1 of the plain and the studio pipelines.
 pub(super) fn body_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let rows = match has_storage(device) {
+        true => wgpu::BufferBindingType::Storage { read_only: true },
+        false => wgpu::BufferBindingType::Uniform,
+    };
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("viewport body"),
         entries: &[
@@ -1115,11 +1153,7 @@ pub(super) fn body_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             wgpu::BindGroupLayoutEntry {
                 binding: 2,
                 visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
+                ty: wgpu::BindingType::Buffer { ty: rows, has_dynamic_offset: false, min_binding_size: None },
                 count: None,
             },
         ],
@@ -1907,6 +1941,7 @@ impl Renderer {
         }
         self.ensure_body_slots(slots.max(self.bodies.len()));
         let mut rows: Vec<[f32; 4]> = Vec::new();
+        let most_rows = if has_storage(&self.device) { usize::MAX } else { UNIFORM_ROWS };
         if let Some((buffer, _, _)) = &self.body_uniforms {
             let stride = self.body_stride as usize;
             self.body_uniform_bytes.resize(stride * slots.max(self.bodies.len()), 0);
@@ -2000,8 +2035,11 @@ impl Renderer {
                     dye,
                     lobes,
                     place,
-                    graph: graph
-                        .map_or([0.0; 4], |g| g.place(picture_box(worn_edges), number, near(worn_edges), &mut rows)),
+                    graph: graph.map_or([0.0; 4], |g| {
+                        placed_within(&mut rows, most_rows, |rows| {
+                            g.place(picture_box(worn_edges), number, near(worn_edges), rows)
+                        })
+                    }),
                     wear: worn_edges,
                     draft: [overlay.draft_lows.get(i).map_or(0.0, |low| low + lifted), 0.0, 0.0, 0.0],
                 };
@@ -2014,7 +2052,9 @@ impl Renderer {
                     let worn_edges = graph.map_or([0.0; 4], |g| wear(g, *slot));
                     let u = BodyUniforms {
                         graph: graph.map_or([0.0; 4], |g| {
-                            g.place(picture_box(worn_edges), number, near(worn_edges), &mut rows)
+                            placed_within(&mut rows, most_rows, |rows| {
+                                g.place(picture_box(worn_edges), number, near(worn_edges), rows)
+                            })
                         }),
                         wear: worn_edges,
                         glow: [glow[0], glow[1], solid(material), glow[3]],
@@ -3287,10 +3327,14 @@ fn face_runs(vertices: &[super::scene::Vertex], indices: &[u32]) -> Vec<(u32, st
 type Boxes = (u64, Vec<(usize, Vec<super::area_lights::Emitter>)>);
 
 pub(super) fn graph_rows(device: &wgpu::Device, rows: usize) -> wgpu::Buffer {
+    let (rows, of) = match has_storage(device) {
+        true => (rows, wgpu::BufferUsages::STORAGE),
+        false => (UNIFORM_ROWS, wgpu::BufferUsages::UNIFORM),
+    };
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("viewport graph programs"),
         size: 16 * rows as u64,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        usage: of | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
 }

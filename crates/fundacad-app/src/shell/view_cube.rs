@@ -14,7 +14,7 @@ use super::Shell;
 use crate::commands;
 use crate::i18n::{t, t_with};
 use crate::overlay::{self, MenuItem, MenuRow};
-use crate::theme::{Rgb, Theme, W_SEMIBOLD};
+use crate::theme::{Rgb, Theme, UI_FONT, W_SEMIBOLD};
 use crate::ui::compact;
 use crate::viewport::Viewport;
 
@@ -33,6 +33,8 @@ const EDGE_NUB: f32 = 0.16;
 const CORNER_NUB: f32 = 0.18;
 const NUB_IDLE_OPACITY: f32 = 0.35;
 const NUB_HOVER_OPACITY: f32 = 0.95;
+/// A plate seen straight on, px of the box.
+const PLATE_W: f32 = PLATE * SIZE / (2. * FRAME);
 const LABEL_W: f32 = 60.;
 const LABEL_H: f32 = 16.;
 /// FC1 paintLabel's dot under the label of a redefined side.
@@ -72,15 +74,8 @@ impl Side {
         }
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Side::Front => "FRONT",
-            Side::Back => "BACK",
-            Side::Right => "RIGHT",
-            Side::Left => "LEFT",
-            Side::Top => "TOP",
-            Side::Bottom => "BOTTOM",
-        }
+    pub fn label(self) -> String {
+        t_with("viewport.cube.face", &[("side", self.command().into())])
     }
 
     /// The view command a click on the face runs.
@@ -99,7 +94,7 @@ impl Side {
 /// FC1 viewCube openMenu: set the side from a model face, and reset, greyed while the side is its default.
 pub fn side_menu(side: Side, redefined: bool, viewport: Entity<Viewport>) -> Vec<MenuRow> {
     let key = side.command();
-    let name = t_with("viewport.cube.face", &[("side", key.into())]);
+    let name = side.label();
     let v = viewport.clone();
     let set = MenuItem::call(t_with("viewport.cube.setFromFace", &[("side", name.into())]), move |_, cx| {
         v.update(cx, |v, cx| v.begin_cube_pick(key, cx))
@@ -254,14 +249,31 @@ pub fn rotation(cam: &crate::viewport::Camera) -> Mat3 {
     Mat3::from_mat4(cam.view())
 }
 
+/// How wide a word on `side` may be, px of the box: its plate straight on, and the turned face once that is narrower.
+fn label_room(rot: Mat3, side: Side) -> f32 {
+    let (u, v) = spans(side.normal());
+    let steepest = (rot * u).y.abs().max((rot * v).y.abs()).max(1e-4);
+    let across = (rot * side.normal()).z.abs() / steepest;
+    (BODY * SIZE / (2. * FRAME) * across).min(PLATE_W)
+}
+
+/// The size of `word` in px of the box, made smaller where it is wider than `room`.
+fn label_size(word: &str, facing: f32, room: f32, window: &Window) -> f32 {
+    let size = 9. + 2. * facing;
+    let run = TextRun { len: word.len(), font: Font { weight: W_SEMIBOLD, ..font(UI_FONT) }, ..Default::default() };
+    let width = window.text_system().layout_line(word, px(size), &[run], None).width.as_f32();
+    size * (room / width.max(room))
+}
+
 #[derive(Debug, Default)]
 pub(super) struct CubeState {
     hovered: Option<Part>,
 }
 
 impl Shell {
-    pub(super) fn view_cube(&self, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let cube = layout(rotation(self.viewport.read(cx).camera()));
+    pub(super) fn view_cube(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let rot = rotation(self.viewport.read(cx).camera());
+        let cube = layout(rot);
         let hovered = self.cube.hovered;
         let size = size();
         let k = size / SIZE;
@@ -318,6 +330,7 @@ impl Shell {
         .size_full();
         let labels = cube.labels.iter().filter(|(_, _, facing)| *facing > 0.3).map(|(side, at, facing)| {
             let lit = hovered == Some(Part::Plate(*side));
+            let word = side.label();
             div()
                 .absolute()
                 .left(px((at.x - LABEL_W / 2.) * k))
@@ -327,11 +340,11 @@ impl Shell {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px((9. + 2. * facing) * k))
+                .text_size(px(label_size(&word, *facing, label_room(rot, *side), window) * k))
                 .font_weight(W_SEMIBOLD)
                 .text_color(if lit { hot_ink } else { ink })
                 .opacity(((facing - 0.3) / 0.4).clamp(0., 1.))
-                .child(side.label())
+                .child(word)
                 .when(redefined.contains(side), |d| {
                     d.child(
                         div()

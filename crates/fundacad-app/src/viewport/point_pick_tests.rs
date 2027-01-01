@@ -170,7 +170,7 @@ fn strip(r: f32, sweep: f32, eye: Vec3) -> Body {
 }
 
 #[gpui::test]
-fn the_centre_of_a_round_face_carries_no_reference(app: &mut TestAppContext) {
+fn a_round_face_takes_the_point_on_its_surface_and_not_its_centre(app: &mut TestAppContext) {
     let (cx, v) = viewport(app);
     cx.update(|_, cx| {
         v.update(cx, |v, _| {
@@ -181,10 +181,11 @@ fn the_centre_of_a_round_face_carries_no_reference(app: &mut TestAppContext) {
                 v.built = vec![body.clone()];
                 v.show(&[body]);
                 let centre = place(LO) + d * r * (1.0 - (sweep / 2.0).sin() / (sweep / 2.0));
-                let spot = v.point_snap(screen(v, centre) + point(px(4.0), px(2.0))).unwrap();
-                assert!(spot.at.distance(centre) < 0.02, "{sweep}: {spot:?} is not {centre}");
-                assert_eq!(spot.by, None, "{sweep}");
-                assert_eq!(v.point_snap_kind(screen(v, centre)).unwrap().1, PointKind::Centre, "{sweep}: still a snap");
+                let at = screen(v, centre) + point(px(4.0), px(2.0));
+                let (spot, kind) = v.point_snap_kind(at).unwrap();
+                let (o, dir) = v.ray_at(at);
+                let hit = v.pick_ray(o, dir).unwrap().point;
+                assert_eq!((spot.at, spot.by, kind), (hit, None, PointKind::Surface), "{sweep}");
             }
         })
     });

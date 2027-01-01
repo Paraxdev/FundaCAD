@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 #[path = "shader_patterns_tests.rs"]
-pub(super) mod tests;
+pub(in crate::viewport) mod tests;
 
 use super::*;
 use crate::viewport::shader_graph::{Socket::Color, Socket::Float, Spec, FADE_WAYS, POSITION, TILE_SHAPES};

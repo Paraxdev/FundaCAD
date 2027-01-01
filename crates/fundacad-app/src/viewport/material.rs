@@ -1081,18 +1081,27 @@ fn tint(r: [f32; 3]) -> [f32; 3] {
 
 /// The scatter radius as the colour its row shows, each channel's reach as that channel's brightness.
 pub fn scatter_colour(f: &Finish) -> u32 {
-    let [r, g, b] = f.subsurface_radius.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u32);
+    let [r, g, b] = scatter_channels(f.subsurface_radius);
     (r << 16) | (g << 8) | b
 }
 
-/// Sets `subsurfaceRadius` from a colour, each channel to [0.01, 1] in steps of 0.01. The default leaves the entry.
+fn scatter_channels(radius: [f32; 3]) -> [u32; 3] {
+    radius.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u32)
+}
+
+/// Sets `subsurfaceRadius` from a colour, each channel to [0.01, 1] in steps of 0.01. A channel the colour leaves as
+/// shown keeps its radius, also one past 1. The default leaves the entry.
 pub fn set_scatter_colour(doc: &mut Doc, material: &str, rgb: u32) -> Result<(), String> {
     let lib = library_mut(doc);
     let m = lib.iter_mut().find(|m| id_of(m) == Some(material)).and_then(Value::as_object_mut);
     let m = m.ok_or("the material is gone")?;
+    let (held, shown) = (radius(m), scatter_channels(radius(m)));
     let r = [16, 8, 0].map(|shift| {
-        let c = f64::from((rgb >> shift) & 0xff) / 255.0;
-        (c.clamp(0.01, 1.0) * 100.0).round() / 100.0
+        let (byte, channel) = ((rgb >> shift) & 0xff, 2 - shift / 8);
+        if held[channel] > 1.0 && shown[channel] == byte {
+            return m["subsurfaceRadius"][channel].as_f64().unwrap_or(1.0);
+        }
+        ((f64::from(byte) / 255.0).clamp(0.01, 1.0) * 100.0).round() / 100.0
     });
     if r.iter().zip(SUBSURFACE_RADIUS).all(|(a, b)| (a - f64::from(b)).abs() < 1e-6) {
         m.remove("subsurfaceRadius");

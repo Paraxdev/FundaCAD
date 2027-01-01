@@ -108,8 +108,7 @@ pub struct HoleDims {
     pub lead_in: Option<f64>,
 }
 
-/// `standard_dims` as the engine reads it: an unknown fit is the normal one,
-/// where the app's picker falls back to close.
+/// An unknown fit is the normal one.
 pub fn standard_dims(hole_type: &str, standard: Option<&str>, size: Option<&str>, fit: Option<&str>) -> HoleDims {
     let mut out = HoleDims::default();
     let size = size.unwrap_or("");

@@ -535,6 +535,28 @@ fn datum() -> Value {
 }
 
 #[gpui::test]
+fn a_double_click_on_a_profile_opens_its_sketch_where_the_extrude_arrow_stands(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let circle = json!({"id": "s2", "type": "sketch", "plane": "XY", "entities":
+        [{"id": "a", "type": "circle", "x": 45.0, "y": 0.0, "radius": 9.0}]});
+    load(&v, cx, doc(&[circle]));
+    let at = cx.update(|_, cx| {
+        let v = v.read(cx);
+        let p = v.project(glam::Vec3::new(45., 0., 0.)).unwrap();
+        v.win.bounds.origin + point(px(p.x), px(p.y))
+    });
+    click(&v, cx, at);
+    let (knob, first) = cx.update(|_, cx| (v.read(cx).area_on_knob(at), v.read(cx).selection().picks.clone()));
+    assert!(knob && matches!(first.as_slice(), [Pick::Area { .. }]), "{knob} {first:?}");
+    let (button, modifiers) = (MouseButton::Left, Modifiers::default());
+    cx.simulate_event(MouseDownEvent { position: at, button, modifiers, click_count: 2, first_mouse: false });
+    cx.simulate_event(MouseUpEvent { position: at, button, modifiers, click_count: 2 });
+    settled(&v, cx);
+    assert_eq!(running(&v, cx), None);
+    assert!(cx.update(|_, cx| v.read(cx).sketching()));
+}
+
+#[gpui::test]
 fn esc_on_a_step_opened_from_items_throws_the_typed_value_away(app: &mut TestAppContext) {
     let Some((_files, v, cx)) = open(app, None) else { return };
     load(&v, cx, doc(&[datum()]));
@@ -750,4 +772,25 @@ fn emboss_moves_on_the_same_face_in_one_pick_and_cancel_restores_the_anchor(app:
     assert_eq!(moved["point"], moved["face"]["point"]);
     keys(&v, cx, "escape");
     assert_eq!(step(&v, cx, "mark"), before);
+}
+
+#[gpui::test]
+fn a_press_pull_on_a_round_face_offers_no_taper_and_no_mode(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let mut round = crate::files::new_document();
+    round.insert("features".into(), json!([{"id": "c1", "type": "cylinder", "radius": 14.0, "height": 40.0}]));
+    load(&v, cx, round);
+    for (normal_z, shaped) in [(1.0, true), (0.0, false)] {
+        let of = |p: &Pick| matches!(p, Pick::Face { normal, .. } if (normal[2] - normal_z).abs() < 0.05);
+        let (_, face) = spot(&v, cx, of);
+        cx.update(|_, cx| v.update(cx, |v, cx| v.set_selection(vec![face], cx)));
+        start(&v, cx, "presspull");
+        let id = running(&v, cx).expect("the tool runs").0;
+        let mut shown = |name: String| cx.debug_bounds(Box::leak(name.into_boxed_str())).is_some();
+        assert!(shown(format!("tool:{id}:field:0")));
+        // The settings chip stands last, so a second chip is the mode's.
+        assert_eq!((shown(format!("tool:{id}:field:1")), shown("popup-chip-1".into())), (shaped, shaped));
+        keys(&v, cx, "escape");
+        keys(&v, cx, "escape");
+    }
 }

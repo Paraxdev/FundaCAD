@@ -7,11 +7,10 @@ use gpui::Context;
 use super::session::ToolRun;
 use super::Viewport;
 use crate::edgedrag::{self, Treatment};
+use crate::i18n::sentences::{said, Known};
 use crate::i18n::{t, tr};
-use crate::tools;
 
-/// A part of the engine's sentence and the words that say the same.
-const REASONS: [(&str, &str); 32] = [
+const REASONS: [Known; 246] = [
     ("Shell: thickness must not be 0", "tool.refused.wallZero"),
     ("Draft: angle must be between", "tool.refused.draftRange"),
     ("draft failed for these faces", "tool.refused.draftFolds"),
@@ -44,21 +43,275 @@ const REASONS: [(&str, &str); 32] = [
     ("every hole misses the body", MISSES),
     ("nothing was hollowed", SOLID),
     ("needs an existing body", "tool.refused.noBody"),
+    ("the target body no longer exists", "tool.refused.bodyGone"),
+    ("the target body {_} no longer exists", "tool.refused.bodyGone"),
+    ("the body it sits on no longer exists", "tool.refused.bodyGone"),
+    ("the body to thread no longer exists", "tool.refused.bodyGone"),
+    ("a body it cuts with no longer exists", "tool.refused.bodyGone"),
+    ("no body called {_} exists", "tool.refused.bodyGone"),
+    ("target body already consumed", "tool.refused.bodyGone"),
+    ("tool bodies already consumed", "tool.refused.bodyGone"),
+    ("the body to position is missing", "tool.refused.bodyGone"),
+    (": no such body", "tool.refused.bodyGone"),
+    ("the body of the target {_} no longer exists", "tool.refused.targetGone"),
+    ("the target face was not found", "tool.refused.targetGone"),
+    ("the target vertex was not found", "tool.refused.targetGone"),
+    ("datum point {_} does not exist", "tool.refused.targetGone"),
+    ("the 'up to' target surface wasn't found", "tool.refused.targetGone"),
+    ("is no longer in the model", "tool.refused.faceGone"),
+    ("no face found to", "tool.refused.faceGone"),
+    ("the face was not found", "tool.refused.faceGone"),
+    ("the edge this was picked on is gone", "tool.refused.edgeGone"),
+    ("their edges are gone", "tool.refused.edgeGone"),
+    ("no edge found to", "tool.refused.edgeGone"),
+    ("are equally close (", "tool.refused.pickTied"),
+    ("it was recovered by the surface it still lies in", "tool.refused.pickMoved"),
+    ("was split or reshaped and no face facing that way", "tool.refused.pickSplit"),
+    ("no flat face faces the way this one did", "tool.refused.pickSplit"),
+    ("sits on has tilted, so the", "tool.refused.planeTilted"),
+    ("face reference no longer identifies one face", "tool.refused.planeLost"),
+    ("sits on is gone, so the", "tool.refused.planeLost"),
+    ("no longer resolves, kept where it was", "tool.refused.planeLost"),
+    ("did not build, fix that sketch first", "tool.refused.sketchFailed"),
+    ("in the timeline, and a feature can only use what is above it", "tool.refused.tooEarly"),
+    ("({_}) is a reference scan", "tool.refused.scan"),
+    ("came out as a surface, not a solid", "tool.refused.surface"),
+    ("is inside out, its faces point", "tool.refused.insideOut"),
+    ("because the faces almost touched", "tool.refused.almostTouch"),
+    ("on a second try with the shapes the other way round", "tool.refused.secondTry"),
+    ("with the tool split into {n} pieces", "tool.refused.inPieces"),
+    ("Join failed: nothing to join to", "tool.refused.joinNothing"),
+    ("came out smaller than the body it started from", "tool.refused.joinTouches"),
+    ("Join added no material", "tool.refused.joinInside"),
+    ("Cut would remove all of", "tool.refused.cutAll"),
+    ("may have left part of its tool uncut", "tool.refused.cutUnsure"),
+    ("This cut closed a cavity inside the body", "tool.refused.cutCavity"),
+    ("the profile doesn't overlap it", "tool.refused.intersectMisses"),
+    ("a body cannot be both the target and the tool", "tool.refused.combineSelf"),
+    ("no tool body overlaps the one being kept", "tool.refused.toolsMiss"),
+    ("the tools cover all of it", "tool.refused.toolsCover"),
+    ("the tools don't overlap the body", "tool.refused.toolsApart"),
+    ("no longer in the model, the other tools were applied", "tool.refused.toolsGone"),
+    ("can't heal after removing that face", "tool.refused.faceHeal"),
+    ("no closed profile to", "tool.refused.noProfile"),
+    ("has no closed area", "tool.refused.noProfile"),
+    ("has no closed section", "tool.refused.noProfile"),
+    ("no profile found under", "tool.refused.areaGone"),
+    ("could not taper this", "tool.refused.taperCloses"),
+    ("Emboss needs a closed sketch area", "tool.refused.engraveOpen"),
+    ("the outline is too complex", "tool.refused.engraveComplex"),
+    ("the face must be flat, a cylinder or a cone", "tool.refused.engraveFace"),
+    ("wrap all the way around", "tool.refused.engraveWraps"),
+    ("runs all the way round the", "tool.refused.engraveWraps"),
+    ("goes past the axis of", "tool.refused.engraveDeep"),
+    ("reaches the axis of the inside face", "tool.refused.engraveDeep"),
+    ("the engraving cuts through the wall", "tool.refused.engraveThrough"),
+    ("runs past the face edge", "tool.refused.engravePastEdge"),
+    ("runs past the edge of its face", "tool.refused.engravePastEdge"),
+    ("does not fit the face or wall", "tool.refused.engravePastEdge"),
+    ("could not be laid on the face and were left out", "tool.refused.engraveLeftOut"),
+    ("could not be laid on this face", "tool.refused.engraveRefused"),
+    ("no letter could be laid on the face", "tool.refused.engraveRefused"),
+    ("could not lay the letters on the face", "tool.refused.engraveRefused"),
+    ("the text is empty", "tool.refused.textEmpty"),
+    ("removed the whole body", "tool.refused.wholeBody"),
+    ("would remove the whole body", "tool.refused.wholeBody"),
+    ("the push leaves nothing of", "tool.refused.wholeBody"),
+    ("runs past the whole body", "tool.refused.wholeBody"),
+    ("can't offset this face by that amount", "tool.refused.offsetFar"),
+    ("that offset ran past what this surface can hold", "tool.refused.offsetFar"),
+    ("could not move the face that far", "tool.refused.offsetFar"),
+    ("meet before it gets that far", "tool.refused.offsetFar"),
+    ("past the sharp corner it rounds", "tool.refused.offsetFar"),
+    ("it is freeform and wraps around", "tool.refused.pushWraps"),
+    ("the face turns back on itself along the axis", "tool.refused.pushWraps"),
+    ("it leaves no valid solid", "tool.refused.pushInvalid"),
+    ("into a valid solid", "tool.refused.pushInvalid"),
+    ("it's a single mesh facet", "tool.refused.facet"),
+    ("the face is parallel to the 'up to' surface", "tool.refused.pushParallel"),
+    ("'up to' offset reaches back past the face", "tool.refused.endBeforeStart"),
+    ("already lies on its 'up to' target", "tool.refused.pushOnTarget"),
+    ("the face runs along the axis", "tool.refused.pushSideways"),
+    ("do not all run along one axis", "tool.refused.pushNoAxis"),
+    ("has no walls around it to run along", "tool.refused.pushNoAxis"),
+    ("the offset broke through the outside of", "tool.refused.brokeThrough"),
+    ("distance must not be 0", "tool.refused.offsetZero"),
+    ("can't round this corner again", "tool.refused.cornerLost"),
+    ("can't find the wall again on the sharp corner", "tool.refused.cornerLost"),
+    ("the corner's edge is gone", "tool.refused.cornerLost"),
+    ("to that size, the result wouldn't be a valid solid", "tool.refused.sizeInvalid"),
+    ("would no longer meet it. Turn on Tangent faces follow", "tool.refused.sizeAlone"),
+    ("it goes on its own is R{size}", "tool.refused.sizeFollow"),
+    ("the tube can't be wider than its ring", "tool.refused.tubeWide"),
+    ("the tube radius must be smaller than the ring radius", "tool.refused.tubeWide"),
+    ("radius has to stay above zero", "tool.refused.sizeZero"),
+    ("that size cuts the body apart", "tool.refused.sizeApart"),
+    ("can't resize these faces together", "tool.refused.sizeTogether"),
+    ("at that size the face disappears", "tool.refused.sizeVanish"),
+    ("would leave a step in the face", "tool.refused.sizeStep"),
+    ("the two radii must differ", "tool.refused.coneEqual"),
+    ("Revolve: angle must not be 0", "tool.refused.turnZero"),
+    ("probably crosses the axis of revolution", "tool.refused.axisCrossed"),
+    ("every turn would run into the one before", "tool.refused.pitchLow"),
+    ("a climbing revolve needs a profile that sits off to one side", "tool.refused.climbCentered"),
+    ("the climbing sweep failed", "tool.refused.climbFailed"),
+    ("loft needs at least two profiles", "tool.refused.loftTwo"),
+    ("the kernel cannot hold the ends of these profiles", "tool.refused.loftEnds"),
+    ("the skin folds over itself with this strength", "tool.refused.loftStrength"),
+    ("Loft failed to blend these profiles", "tool.refused.loftFailed"),
+    ("so it has nothing to be tangent to", "tool.refused.loftTangent"),
+    ("has no curve to follow", "tool.refused.pathEmpty"),
+    ("of the path branch,", "tool.refused.pathBranches"),
+    ("of the path sketch branch", "tool.refused.pathBranches"),
+    ("the path edges branch", "tool.refused.pathBranches"),
+    ("pick edges that follow one another", "tool.refused.pathApart"),
+    ("the path falls into pieces", "tool.refused.pathApart"),
+    ("the path sketch has {n} separate lines of curves", "tool.refused.pathLongest"),
+    ("no edge was found for the path", "tool.refused.pathGone"),
+    ("its path edges are on is not there", "tool.refused.pathGone"),
+    (": pick a path to follow", "tool.refused.pathMissing"),
+    ("the path turns straight back on itself", "tool.refused.pathBack"),
+    ("the path has a point without a direction", "tool.refused.pathPoint"),
+    ("a bend radius of {size} does not fit", "tool.refused.bendRadius"),
+    ("a bend radius of {size} is too tight", "tool.refused.bendRadius"),
+    ("joins curves that do not lie in one plane", "tool.refused.bendFlat"),
+    ("the path bends with a radius of {radius}, a pipe {_} wide needs more than {needs}.", "tool.refused.pipeBend"),
+    ("is too short for the corners on its ends", "tool.refused.pipeShort"),
+    ("the pipe runs into itself", "tool.refused.pipeSelf"),
+    ("leaves no hole in a pipe {_} wide, it has to be thinner than {size}.", "tool.refused.pipeWall"),
+    ("the kernel could not build this pipe", "tool.refused.pipeFailed"),
+    ("Round it to twist or scale the sweep", "tool.refused.sweepCorner"),
+    ("a closed path has no end to twist or scale towards", "tool.refused.sweepClosed"),
+    ("to twist or scale it, it is {away} away.", "tool.refused.sweepAway"),
+    ("the path starts within the plane of the profile", "tool.refused.sweepFlat"),
+    ("the profile folds over itself where the path bends", "tool.refused.sweepFolds"),
+    ("the kernel could not build this sweep", "tool.refused.sweepFailed"),
+    ("the copies overlap and could not be fused", "tool.refused.copiesOverlap"),
+    ("Pattern: {_} must be at most {n} (got", "tool.refused.copiesMany"),
+    ("{missed} of {total} copies miss", "tool.refused.copiesMiss"),
+    ("the path has room for {fit} over", "tool.refused.copiesRoom"),
+    ("the offsets leave nothing of the path", "tool.refused.copiesOffsets"),
+    ("this pattern turns about no longer resolves", "tool.refused.copiesAxis"),
+    ("has no cut or join to repeat", "tool.refused.copiesNothing"),
+    ("to repeat.", "tool.refused.copiesNothing"),
+    ("the line never meets the part", "tool.refused.ribMisses"),
+    ("the part is open on the far side", "tool.refused.ribOpen"),
+    ("lies inside the part, there is nothing to fill", "tool.rib.lineInside"),
+    ("needs a thickness greater than 0", "tool.refused.thicknessZero"),
+    ("the thickness is zero", "tool.refused.thicknessZero"),
+    ("needs a thickness2 greater than 0", "tool.refused.thicknessZero"),
+    ("needs a depth greater than 0", "tool.refused.depthZero"),
+    ("the depth must be greater than 0", "tool.refused.depthZero"),
+    ("has only closed areas, a", "tool.rib.onlyAreas"),
+    ("the wall is too thick for curve", "tool.refused.wallCurve"),
+    ("the wall is thicker than the radius of", "tool.refused.wallCurve"),
+    ("meet at too sharp an angle for a wall", "tool.refused.wallSharp"),
+    ("does not close into one outline", "tool.refused.wallOutline"),
+    ("the kernel could not merge the wall into the body", "tool.refused.wallMerge"),
+    ("is not in sketch", "tool.refused.curveGone"),
+    ("has no curves for", "tool.refused.noCurves"),
+    ("a sketch it cuts with has no curves", "tool.refused.noCurves"),
+    ("this sketch has no curves to divide", "tool.refused.noCurves"),
+    (": select faces of one body", "tool.refused.oneBody"),
+    ("needs a flat or a regularly-curved face", "tool.refused.regularFace"),
+    ("Split needs a plane, face, sketch or body", "tool.refused.splitTool"),
+    ("the plane does not intersect the body", "tool.refused.splitMisses"),
+    ("the cutters do not go through the body", "tool.refused.splitMisses"),
+    ("a cutter ends inside the body", "tool.refused.splitShort"),
+    ("a body cannot be cut by itself", "tool.refused.splitSelf"),
+    ("the surface of the picked face cannot be used to cut", "tool.refused.splitFailed"),
+    ("a body it cuts with is not solid", "tool.refused.splitFailed"),
+    ("the kernel could not cut the body this way", "tool.refused.splitFailed"),
+    ("could not be imprinted onto the face", "tool.refused.splitFailed"),
+    ("no piece lies in front of every cutter", "tool.refused.splitFront"),
+    ("these curves don't divide the face", "tool.refused.divideShort"),
+    ("there is nothing to separate", "tool.refused.separateOne"),
+    ("Separate found no body made of several solids", "tool.refused.separateOne"),
+    ("it has to be narrower than the {pitch} mm pitch", "tool.refused.threadWide"),
+    ("deeper than the shaft's radius", "tool.refused.threadDeep"),
+    ("the thread split the body in two", "tool.refused.threadDeep"),
+    ("leaves no length of the face to thread", "tool.refused.threadShort"),
+    ("shorter than one groove of this profile", "tool.refused.threadShort"),
+    ("has no length along its axis", "tool.refused.threadShort"),
+    ("the face must be round, a shaft or a bore", "tool.refused.threadRound"),
+    ("could not sweep the thread into the body", "tool.refused.threadFailed"),
+    ("select one closed loop without gaps or branches", "tool.refused.patchLoop"),
+    ("select a loop that lies in one plane", "tool.refused.patchFlat"),
+    ("reselect the boundary edges on one body", "tool.refused.patchPicks"),
+    ("its faces do not close into a solid", "tool.refused.freeformFolds"),
+    ("its faces could not be sewn", "tool.refused.freeformFolds"),
+    ("four sided ones are the most one body can have", "tool.refused.freeformMany"),
+    ("an open surface cannot join, cut or intersect", "tool.refused.freeformOpen"),
+    ("its faces lie up to {off} mm off the smooth surface", "tool.refused.freeformCoarse"),
+    ("in this sketch has a radius of", "tool.refused.sketchZero"),
+    ("in this sketch has a zero", "tool.refused.sketchZero"),
+    ("no font was found on this device", "tool.refused.noFont"),
+    ("no installed font could draw the text", "tool.refused.noFont"),
+    ("a mate reference no longer resolves", "tool.refused.mateLost"),
+    ("stored geometry is not a valid", "tool.refused.importBroken"),
+    ("stored geometry decoded to an empty shape", "tool.refused.importBroken"),
+    ("payload is not a valid BREP", "tool.refused.importBroken"),
+    ("imported body has no geometry", "tool.refused.importBroken"),
+    ("falling back to unnamed bodies", "tool.refused.importNames"),
+    ("it would collapse the body flat", "tool.refused.scaleZero"),
+    ("must be greater than 0", "tool.refused.notPositive"),
+    ("at least one radius must be greater", "tool.refused.notPositive"),
+    ("radii must not be negative", "tool.refused.notPositive"),
 ];
 /// The two that come as a note, since the body still builds.
 const MISSES: &str = "tool.refused.holeMisses";
 const SOLID: &str = "tool.refused.wallSolid";
 
 /// The engine's sentence as the app says it, unchanged where it is none of the known ones.
-pub(super) fn plain(message: &str) -> String {
+pub(crate) fn plain(message: &str) -> String {
     if let Some((_, rest)) = message.split_once("Shell failed with a wall of ") {
         let size = rest.split("mm").next().and_then(|n| n.parse::<f64>().ok());
         if let Some(size) = size {
             return tr!("tool.refused.wallThick", size = edgedrag::fmt_length(size));
         }
     }
-    let known = REASONS.iter().find(|(part, _)| message.contains(part));
-    known.map_or_else(|| message.to_owned(), |(_, key)| t(key))
+    if message.starts_with("The body came out with no faces") {
+        return tr!("document.faceless", far = if message.contains("within 1 km") { "yes" } else { "no" });
+    }
+    blend(message).or_else(|| said(&REASONS, message)).unwrap_or_else(|| message.to_owned())
+}
+
+/// Why a running fillet or chamfer of `n` edges is refused.
+pub(super) fn blend_reason(kind: Treatment, n: usize, code: Option<&str>, message: &str) -> String {
+    let coded = edgedrag::refusal_reason(kind, n, code, message);
+    if message.ends_with(&coded) {
+        Some(plain(message)).filter(|p| p != message).unwrap_or(coded)
+    } else {
+        coded
+    }
+}
+
+/// A failed fillet or chamfer, whose sentence names the edges it could not take.
+fn blend(message: &str) -> Option<String> {
+    let kind = match () {
+        _ if ["Fillet failed on ", "can't fillet ", "Fillet changed "].iter().any(|s| message.contains(s)) => {
+            Treatment::Fillet
+        }
+        _ if ["Chamfer failed on ", "can't chamfer ", "Chamfer changed "].iter().any(|s| message.contains(s)) => {
+            Treatment::Chamfer
+        }
+        _ if message.contains("the fillet used its plain rounded section") => return Some(t("tool.fillet.plainHere")),
+        _ => return None,
+    };
+    let has = |part: &str| message.contains(part);
+    let n = if has("selected edges") || has("of the edges") { 2 } else { 1 };
+    let code = match () {
+        _ if has(" is a seam") || has(" are seams") => "edgeIsSeam",
+        _ if has("already smooth") => "edgeAlreadySmooth",
+        _ if has("a sliver left") => return Some(t("tool.fillet.sliver")),
+        _ if has("changed nothing on") => return Some(tr!("tool.fillet.changedNothing", kind = kind.kind(), n = n)),
+        _ if has("folds back over") => "blendFoldsOver",
+        _ if has("fits up to") || has("maller value") => "blendTooLarge",
+        _ if has("No size fits") || has("at ANY size") => "blendHasNoEnd",
+        _ if has("mm ") => return Some(tr!("pick.blendNotAtSize", kind = kind.kind(), n = n)),
+        _ => return None,
+    };
+    Some(edgedrag::refusal_reason(kind, n, Some(code), message))
 }
 
 /// An OK whose build is still to come, kept so a refusal opens the tool again.
@@ -78,16 +331,7 @@ impl Viewport {
 
     /// Why the running tool's step does not build as it stands, for the box or the card that holds its values.
     pub fn tool_refusal(&self) -> Option<String> {
-        let id = &self.tool.as_ref()?.feature;
-        let why = self.step_refusal(id)?;
-        let f = tools::feature(self.doc()?, id)?;
-        let kind = match f["type"].as_str() {
-            Some("fillet") => Treatment::Fillet,
-            Some("chamfer") => Treatment::Chamfer,
-            _ => return Some(why.to_owned()),
-        };
-        let edges = f["edges"].as_array().map_or(1, Vec::len);
-        Some(edgedrag::refusal_reason(kind, edges, None, why))
+        self.step_refusal(&self.tool.as_ref()?.feature).map(str::to_owned)
     }
 
     /// Whether OK has to keep the tool open: the build on screen refuses what it would write. A step that was broken

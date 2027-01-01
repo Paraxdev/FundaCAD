@@ -5,6 +5,7 @@ pub mod builder;
 pub mod cache;
 pub mod cancel;
 pub mod export;
+mod faceless;
 pub mod faces;
 pub mod features;
 pub mod fem;

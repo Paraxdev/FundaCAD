@@ -67,6 +67,14 @@ fn a_hole_fit_rewrites_only_the_diameter() {
 }
 
 #[test]
+fn a_fit_nobody_knows_is_the_normal_one_as_the_engine_cuts_it() {
+    let f = json!({ "type": "hole", "holeType": "simple", "size": "M3", "fit": "snug", "extent": "through" });
+    let engine = fundacad_core::hole_standards::standard_dims("simple", None, Some("M3"), Some("snug")).diameter;
+    assert_eq!((Some(hole::diameter(&f)), engine), (Some(3.4), Some(3.4)));
+    assert_eq!(hole_patch(f, "size", json!("M4"))["diameter"], json!(4.5));
+}
+
+#[test]
 fn a_bound_hole_diameter_is_left_to_its_parameter() {
     let f = obj(json!({ "type": "hole", "size": "M3", "diameter": 3.4, "extent": "through" }));
     let p = set(hole::choice_patch(&f, "size", &json!("M5"), |k| k == "diameter"));
