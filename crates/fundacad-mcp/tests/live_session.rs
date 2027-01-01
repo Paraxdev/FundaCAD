@@ -431,6 +431,7 @@ async fn a_bare_save_after_the_app_opened_another_document_leaves_the_first_file
     // The control: the same document, moved on by the user, still saves to its file.
     host.doc = a_document(2, "edited-in-the-app");
     host.rev += 1;
+    host.tick().await;
     let (mcp, again) = while_pumping(mcp, &mut host, "doc_save", json!({}), 3.0).await;
     assert!(!again.is_error && again.text.contains("mine.funda"), "{}", again.text);
     let saved = std::fs::read(&mine).unwrap();
@@ -439,6 +440,7 @@ async fn a_bare_save_after_the_app_opened_another_document_leaves_the_first_file
     host.session = Some("doc-b".into());
     host.doc = a_document(3, "another-document");
     host.rev += 1;
+    host.tick().await;
     let (_mcp, bare) = while_pumping(mcp, &mut host, "doc_save", json!({}), 3.0).await;
     assert!(bare.is_error && bare.text.contains("No path given"), "{}", bare.text);
     assert_eq!(std::fs::read(&mine).unwrap(), saved, "another document was written over the saved file");
@@ -463,6 +465,7 @@ async fn a_bare_save_after_the_user_undid_a_doc_open_leaves_the_opened_file_alon
 
     host.doc = mine;
     host.rev += 1;
+    host.tick().await;
     let (_mcp, bare) = while_pumping(mcp, &mut host, "doc_save", json!({}), 3.0).await;
     assert!(bare.is_error && bare.text.contains("No path given"), "{}", bare.text);
     assert_eq!(std::fs::read(&theirs).unwrap(), bytes);
