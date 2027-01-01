@@ -39,6 +39,8 @@ pub struct Manifest {
     pub id: String,
     pub name: String,
     pub version: String,
+    /// The host API a package was built against, a plugin that is not one has none.
+    pub host_api: Option<String>,
     pub kind: String,
     pub summary: String,
     pub enabled_by_default: bool,
@@ -213,6 +215,7 @@ impl Manifest {
         Ok(Manifest {
             name: text(&v, "name")?,
             version: text(&v, "version")?,
+            host_api: v.get("hostApi").and_then(Value::as_str).map(str::to_owned),
             summary: v.get("summary").and_then(Value::as_str).unwrap_or_default().to_owned(),
             enabled_by_default,
             grants,

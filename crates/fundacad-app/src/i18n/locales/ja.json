@@ -5481,6 +5481,7 @@
   "plugins.sandbox.core": "FundaCAD の一部です。リストは使用するものです。",
   "plugins.sandbox.package": "サンドボックスで動作し、リストにあることだけができます。",
   "plugins.logicFailed": "ウィンドウ側が起動しませんでした: {why}",
+  "plugins.logicNewer": "より新しい FundaCAD 用に作られています (ホスト API {api}、この FundaCAD は {offered})",
   "plugins.logicStopped": "プラグインが停止しました: {why}",
   "plugins.grant.secrets.can": "システムのキーチェーンに鍵を保存",
   "plugins.sandbox.asks": "アドレスへの初回接続時とプログラムの初回起動時に確認します。",

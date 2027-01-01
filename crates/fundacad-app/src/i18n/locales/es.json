@@ -5481,6 +5481,7 @@
   "plugins.sandbox.core": "Parte de FundaCAD, la lista es lo que usa.",
   "plugins.sandbox.package": "Se ejecuta aislado y solo puede hacer lo que se lista.",
   "plugins.logicFailed": "Su parte de ventana no se inició: {why}",
+  "plugins.logicNewer": "está hecho para un FundaCAD más nuevo (API de host {api}, este tiene {offered})",
   "plugins.logicStopped": "El plugin se detuvo: {why}",
   "plugins.grant.secrets.can": "Guardar sus claves en el llavero del sistema",
   "plugins.sandbox.asks": "Le pregunta antes de conectarse por primera vez a una dirección o iniciar un programa.",

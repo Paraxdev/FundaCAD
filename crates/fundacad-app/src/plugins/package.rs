@@ -179,13 +179,25 @@ fn read_within(bytes: &[u8], max: u64) -> Result<BTreeMap<String, Vec<u8>>, Stri
     Ok(out)
 }
 
-pub fn host_api_ok(v: &str) -> bool {
+fn host_api(v: &str) -> Option<(u64, u64)> {
     let mut parts = v.split('.').map(str::parse::<u64>);
-    match (parts.next(), parts.next()) {
-        (Some(Ok(major)), Some(Ok(minor))) => major == HOST_API.0 && minor <= HOST_API.1,
-        (Some(Ok(major)), None) => major == HOST_API.0,
-        _ => false,
+    Some((parts.next()?.ok()?, parts.next().unwrap_or(Ok(0)).ok()?))
+}
+
+pub fn host_api_ok(v: &str) -> bool {
+    host_api(v).is_some_and(|(major, minor)| major == HOST_API.0 && minor <= HOST_API.1)
+}
+
+/// Why the logic of a package on disk may not start here, for one an older FundaCAD finds after a newer one took it.
+pub fn host_api_refusal(v: &str) -> Option<String> {
+    if host_api_ok(v) {
+        return None;
     }
+    let offered = format!("{}.{}", HOST_API.0, HOST_API.1);
+    Some(match host_api(v) {
+        Some(api) if api > HOST_API => tr!("plugins.logicNewer", api = v, offered = offered),
+        _ => tr!("plugins.manifest.hostApi", api = v, offered = offered),
+    })
 }
 
 /// The manifest, with the package's own rules on top of the plugin's.

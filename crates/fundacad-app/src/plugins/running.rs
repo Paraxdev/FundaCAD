@@ -391,6 +391,9 @@ pub fn forget_settings(id: &str) -> Result<(), String> {
 
 fn start_one(f: &Found, cx: &mut App) -> Result<Running, String> {
     let doc = Arc::new(Mutex::new(Snapshot::default()));
+    if let Some(why) = f.manifest.host_api.as_deref().and_then(super::package::host_api_refusal) {
+        return Err(why);
+    }
     let bytes = logic_bytes(f)?;
     let Some(dir) = &f.dir else { return Err("no logic.wasm".into()) };
     let id = f.manifest.id.clone();

@@ -47,6 +47,36 @@ fn a_running_packages_steps_can_be_edited(cx: &mut gpui::TestAppContext) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[gpui::test]
+fn a_package_for_a_newer_host_says_so_and_keeps_its_geometry(cx: &mut gpui::TestAppContext) {
+    let (major, minor) = super::package::HOST_API;
+    let start = |api: String, cx: &mut gpui::TestAppContext| {
+        let root = temp("newer-host");
+        let dir = put(&root, "knurls", {
+            let mut m = plugin("A.Knurl");
+            m["format"] = 1.into();
+            m["hostApi"] = api.into();
+            m["logic"] = "logic.wasm".into();
+            m
+        });
+        std::fs::write(dir.join("geometry.wasm"), b"").unwrap();
+        std::fs::write(dir.join("logic.wasm"), super::logic::tests::probe()).unwrap();
+        let mut found = discover(&[Root { dir: root.clone(), records: false }], &[]);
+        let said = cx.update(|cx| {
+            super::running::sync(&mut found, &Default::default(), cx);
+            let (problem, runs) = (found[0].problem.clone(), super::running::running(cx, "A.Knurl").is_some());
+            cx.set_global(Host { found, ..Default::default() });
+            (problem, runs, edits(cx, "knurl"))
+        });
+        let _ = std::fs::remove_dir_all(&root);
+        said
+    };
+    let (problem, runs, builds) = start(format!("{major}.99"), cx);
+    assert!(problem.is_some_and(|p| p.contains("newer FundaCAD") && p.contains(&format!("{major}.99"))));
+    assert_eq!((runs, builds), (false, true));
+    assert_eq!(start(format!("{major}.{minor}"), cx), (None, true, true));
+}
+
 #[test]
 fn a_release_build_bundles_only_the_core() {
     let ids: Vec<String> = NATIVES.iter().map(|n| Manifest::parse(n.manifest).unwrap().id).collect();
