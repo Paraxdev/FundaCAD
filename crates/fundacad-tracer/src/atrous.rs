@@ -42,6 +42,43 @@ fn trust(w: usize, h: usize, depth: &[f32]) -> Vec<bool> {
     t
 }
 
+/// Drops the pixels on an edge between two surfaces, whose mixed guides would smear one into the other. Where no
+/// neighbour lies on one surface, as out of focus, nothing else is left to go by and they stay.
+fn drop_mixed(w: usize, h: usize, surface: &[[f32; 4]], trust: &mut [bool]) {
+    let whole = |i: usize| surface[i][2] >= 1.0;
+    for i in (0..w * h).filter(|&i| !whole(i)) {
+        let (x, y) = (i % w, i / w);
+        let mut rows = y.saturating_sub(1)..(y + 2).min(h);
+        if rows.any(|v| (x.saturating_sub(1)..(x + 2).min(w)).any(|u| whole(v * w + u))) {
+            trust[i] = false;
+        }
+    }
+}
+
+/// The luminance stop on glass, in standard deviations of a pixel's own mean.
+const GLASS_STOPS: f32 = 2.0;
+
+/// Per pixel the error of its mean luminance where the surface is glass, which shows things no guide knows of, and
+/// None elsewhere. Spread over the neighbours, as one pixel's estimate is rough.
+fn glass(input: &Input, samples: u32) -> Vec<Option<f32>> {
+    let (w, h) = (input.width, input.height);
+    let Some(surface) = &input.surface else { return vec![None; w * h] };
+    let is = |i: usize| surface[i][0] >= 8_388_608.0 && surface[i][0] as u32 & 1 == 1;
+    let variance = |i: usize| {
+        let l = luma([input.color[i * 3], input.color[i * 3 + 1], input.color[i * 3 + 2]]);
+        let a = luma(albedo_at(&input.albedo, i));
+        (surface[i][3] - l * l).max(0.0) / samples.max(1) as f32 / (a * a)
+    };
+    let near = |i: usize| {
+        let (x, y) = (i % w, i / w);
+        let rows = y.saturating_sub(1)..(y + 2).min(h);
+        let all = rows.flat_map(|v| (x.saturating_sub(1)..(x + 2).min(w)).map(move |u| v * w + u));
+        let (sum, count) = all.filter(|&q| is(q)).fold((0.0, 0.0), |(s, n), q| (s + variance(q), n + 1.0));
+        (sum / count as f32).sqrt()
+    };
+    (0..w * h).map(|i| is(i).then(|| near(i))).collect()
+}
+
 fn pass(
     w: usize,
     h: usize,
@@ -49,6 +86,7 @@ fn pass(
     cur: &[[f32; 3]],
     input: &Input,
     trust: &[bool],
+    glass: &[Option<f32>],
     step: i32,
     sigma: f32,
     out: &mut [[f32; 3]],
@@ -70,7 +108,7 @@ fn pass(
                     let qx = (x as i32 + i * step).clamp(0, w as i32 - 1) as usize;
                     let qy = (y as i32 + j * step).clamp(0, h as i32 - 1) as usize;
                     let q = qy * w + qx;
-                    if !trust[q] {
+                    if !trust[q] || glass[q].is_some() != glass[p].is_some() {
                         continue;
                     }
                     let zq = d[q];
@@ -79,7 +117,8 @@ fn pass(
                     let reach = (step as f32 * ((i * i + j * j) as f32).sqrt()).min(DEPTH_REACH);
                     let wz = (-(zp - zq).abs() / (DEPTH_SIGMA * zp.min(zq) * reach + 1e-4)).exp();
                     let lq = luma(cur[q]);
-                    let wl = (-(lp - lq).abs() / ((lp.max(lq) + 1e-3) * sigma)).exp();
+                    let stop = glass[p].map_or((lp.max(lq) + 1e-3) * sigma, |e| GLASS_STOPS * e + 1e-6);
+                    let wl = (-(lp - lq).abs() / stop).exp();
                     let wt = KERNEL[i.unsigned_abs() as usize] * KERNEL[j.unsigned_abs() as usize] * wn * wz * wl;
                     for k in 0..3 {
                         s[k] += cur[q][k] * wt;
@@ -133,7 +172,10 @@ pub fn filter(input: &Input, samples: u32) -> Vec<f32> {
     if w == 0 || h == 0 {
         return Vec::new();
     }
-    let trust = trust(w, h, &input.depth);
+    let mut trust = trust(w, h, &input.depth);
+    if let Some(surface) = &input.surface {
+        drop_mixed(w, h, surface, &mut trust);
+    }
     let mut cur: Vec<[f32; 3]> = (0..w * h)
         .map(|i| {
             let c = [input.color[i * 3], input.color[i * 3 + 1], input.color[i * 3 + 2]];
@@ -146,6 +188,7 @@ pub fn filter(input: &Input, samples: u32) -> Vec<f32> {
         .collect();
     let sigma =
         (LUMA_SIGMA / (samples.max(1) as f32).sqrt()).min(NOISE_STOPS * noise(w, h, &cur, &trust, &input.normal));
+    let glass = glass(input, samples);
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(h);
     let band = h.div_ceil(threads);
     for step in STEPS {
@@ -153,8 +196,8 @@ pub fn filter(input: &Input, samples: u32) -> Vec<f32> {
         std::thread::scope(|sc| {
             for (b, chunk) in next.chunks_mut(band * w).enumerate() {
                 let rows = b * band..(b * band + band).min(h);
-                let (cur, trust) = (&cur, &trust);
-                sc.spawn(move || pass(w, h, rows, cur, input, trust, step, sigma, chunk));
+                let (cur, trust, glass) = (&cur, &trust, &glass);
+                sc.spawn(move || pass(w, h, rows, cur, input, trust, glass, step, sigma, chunk));
             }
         });
         cur = next;
