@@ -189,6 +189,36 @@ fn the_added_step_stays_in_view_as_the_busy_chip_shows(app: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn a_click_or_the_keyboard_presses_cancel_on_the_busy_chip(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, sketches(2)) else { return };
+    r.settle();
+    r.cx.update(|_, cx| {
+        let opened = r.v.update(cx, |v, _| {
+            v.set_building(true);
+            v.build_seen().opened
+        });
+        let long_ago = std::time::Instant::now().checked_sub(Duration::from_secs(5)).unwrap();
+        r.s.update(cx, |s, _| s.timeline.build.observe(Some(opened), long_ago));
+    });
+    r.redraw();
+    let stopping = |r: &mut Rig| r.cx.read(|cx| r.v.read(cx).build_stopping());
+    assert!(!stopping(&mut r));
+    r.cx.update(|window, cx| window.blur(cx));
+    r.keys("shift-tab");
+    r.keys("enter");
+    // A focused control is pressed on the key's release.
+    r.cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse("enter").unwrap() });
+    r.redraw();
+    assert!(stopping(&mut r), "Cancel is the last Tab stop");
+    r.cx.update(|_, cx| r.v.update(cx, |v, _| v.forget_stop()));
+    r.redraw();
+    let at = r.at("history-build-stop");
+    r.cx.simulate_click(at, Modifiers::none());
+    r.redraw();
+    assert!(stopping(&mut r));
+}
+
+#[gpui::test]
 fn a_parameter_box_evaluates_units_and_keeps_what_it_refuses(app: &mut TestAppContext) {
     let Some(mut r) = rig(app, features()) else { return };
     let before = r.doc();

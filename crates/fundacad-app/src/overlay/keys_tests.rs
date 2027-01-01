@@ -1,7 +1,7 @@
 use gpui::prelude::*;
 use gpui::{div, px, Context, Entity, FocusHandle, IntoElement, Render, TestAppContext, VisualTestContext, Window};
 
-use super::{confirm, menu_open, open_menu, toggle_palette, Choice, MenuItem, MenuRow, Overlay};
+use super::{confirm, confirm_secret, fill, menu_open, open_menu, toggle_palette, Choice, MenuItem, MenuRow, Overlay};
 
 /// Two Tab stops behind the overlay, the first the one that asks.
 struct Bench {
@@ -76,6 +76,35 @@ fn tab_goes_round_the_answers_and_the_asker_gets_the_keys_back() {
         }
         assert_eq!(rx.try_recv(), Ok(answer), "{keys:?}");
         assert_eq!(focused(cx), Some(asker.clone()), "{keys:?}");
+    }
+}
+
+#[test]
+fn tab_goes_from_a_secret_to_the_buttons_and_back() {
+    let mut app = TestAppContext::single();
+    let (_, cx) = bench(&mut app);
+    for (secret, keys, answer) in [
+        ("", &["tab", "enter"][..], Some(1)),
+        ("", &["shift-tab", "space"], Some(1)),
+        ("", &["tab", "tab", "tab", "enter"], Some(1)),
+        ("abc", &["tab", "enter"], Some(0)),
+        ("abc", &["tab", "tab", "space"], Some(1)),
+        ("abc", &["tab", "right", "right", "right", "enter"], Some(1)),
+        ("abc", &["tab", "tab", "tab", "enter"], Some(0)),
+        ("abc", &["tab", "tab", "escape"], None),
+    ] {
+        let (rx, input) = cx.update(|window, cx| {
+            confirm_secret(window, cx, "The key?", vec![Choice::primary("Keep"), Choice::plain("Cancel")])
+        });
+        cx.update(|window, cx| fill(window, cx, secret));
+        draw(cx);
+        for k in keys {
+            assert!(rx.is_empty(), "{secret:?} {keys:?} answered before {k}");
+            cx.simulate_keystrokes(k);
+            draw(cx);
+        }
+        assert_eq!(rx.try_recv(), Ok(answer), "{secret:?} {keys:?}");
+        assert_eq!(cx.read(|cx| input.read(cx).value().to_string()), secret, "{keys:?}");
     }
 }
 

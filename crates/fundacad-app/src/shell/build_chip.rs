@@ -76,6 +76,7 @@ impl Shell {
             .icon("close")
             .variant(Variant::Danger)
             .disabled(stopping)
+            .tab_last()
             .on_click(move |_, _, cx| {
                 let _ = me.update(cx, |v, cx| v.stop_build(cx));
             });
@@ -104,6 +105,7 @@ impl Shell {
         let foot = div().flex().items_center().gap(px(S_2)).child(div().flex_1().min_w_0().child(bar)).child(
             div()
                 .id("history-build-stop")
+                .debug_selector(|| "history-build-stop".into())
                 .tooltip(crate::ui::tooltip::text(i18n::t("history.busy.stop")))
                 .child(cancel),
         );

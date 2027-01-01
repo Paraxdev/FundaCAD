@@ -155,7 +155,7 @@ pub struct Button {
     icon: Option<SharedString>,
     trail: Option<SharedString>,
     full: bool,
-    tab_stop: bool,
+    tab_stop: Option<isize>,
 }
 
 impl Button {
@@ -169,7 +169,7 @@ impl Button {
             icon: None,
             trail: None,
             full: false,
-            tab_stop: false,
+            tab_stop: None,
         }
     }
     pub fn variant(mut self, v: Variant) -> Self {
@@ -183,7 +183,12 @@ impl Button {
     }
     /// Takes part in the Tab order.
     pub fn tab_stop(mut self) -> Self {
-        self.tab_stop = true;
+        self.tab_stop = Some(0);
+        self
+    }
+    /// As `tab_stop`, after everything else in the window.
+    pub fn tab_last(mut self) -> Self {
+        self.tab_stop = Some(1);
         self
     }
     pub fn primary(self) -> Self {
@@ -223,9 +228,9 @@ impl RenderOnce for Button {
         if self.full {
             el = el.w_full().min_w_0();
         }
-        if self.tab_stop && !self.ctl.status.disabled {
+        if let Some(at) = self.tab_stop.filter(|_| !self.ctl.status.disabled) {
             let ring = look(&t, self.variant, self.size, Status::FOCUS).shadow;
-            el = el.tab_index(0).focus_visible(move |s| s.shadow(ring));
+            el = el.tab_index(at).focus_visible(move |s| s.shadow(ring));
         }
         let Button { ctl, label, sub, variant, size, icon, trail, .. } = self;
         stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {

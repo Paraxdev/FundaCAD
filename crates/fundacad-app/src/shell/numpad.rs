@@ -214,6 +214,9 @@ pub(crate) fn select_on_tab(cx: &mut App) {
         let from = window.focused(cx);
         window.defer(cx, move |window, cx| {
             let now = window.focused(cx).filter(|now| from.as_ref() != Some(now));
+            if now.is_some() {
+                crate::ui::reach::arrived(window, cx);
+            }
             BOUND.with_borrow_mut(|b| b.retain(|_, i| i.upgrade().is_some()));
             let inputs: Vec<_> = BOUND.with_borrow(|b| b.values().filter_map(|i| i.upgrade()).collect());
             if let Some(input) = inputs.into_iter().find(|i| now.as_ref() == Some(&i.focus_handle(cx))) {

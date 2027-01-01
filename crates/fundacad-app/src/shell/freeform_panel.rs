@@ -17,7 +17,7 @@ use crate::ui::button::Size;
 use crate::ui::choice_list::Choice;
 use crate::ui::controls::Segmented;
 use crate::ui::select::Select;
-use crate::ui::{chip, compact, text, tooltip, Button, Control as _};
+use crate::ui::{chip, compact, reach, text, tooltip, Button, Control as _};
 use crate::viewport::{FreeformView, Viewport};
 
 const SIZES: [&str; 3] = ["freeform.size0", "freeform.size1", "freeform.size2"];
@@ -409,6 +409,7 @@ impl Shell {
             )));
         // Keep the title and the ends in reach while the rows scroll.
         let cap = super::layout::window_h(window) * 0.7;
+        let scroll = self.tool_rows.of(&v.id);
         let list = div()
             .id("freeform-rows")
             .flex()
@@ -418,6 +419,7 @@ impl Shell {
             .mx(px(-S_2))
             .px(px(S_2))
             .overflow_y_scroll()
+            .track_scroll(&scroll)
             .children(start)
             .child(shape)
             .child(body);
@@ -434,7 +436,7 @@ impl Shell {
             .gap(px(S_2))
             .occlude()
             .child(self.tool_header(t, head))
-            .when(!super::tool_float::folded(), |d| d.child(list))
+            .when(!super::tool_float::folded(), |d| d.child(reach::pane(&scroll, list)))
             .when(!phone, |d| d.child(foot));
         pop_in("freeform-card-in", card).into_any_element()
     }

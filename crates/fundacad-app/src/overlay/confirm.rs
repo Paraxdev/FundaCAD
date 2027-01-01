@@ -85,6 +85,10 @@ impl Entry {
         Entry { input, _enter: enter }
     }
 
+    fn typing(&self, window: &Window, cx: &App) -> bool {
+        self.input.focus_handle(cx).is_focused(window)
+    }
+
     fn empty(&self, cx: &App) -> bool {
         self.input.read(cx).value().trim().is_empty()
     }
@@ -139,31 +143,49 @@ impl Overlay {
     }
 
     pub(super) fn confirm_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(c) = &mut self.confirm else { return };
+        let Some(c) = &self.confirm else { return };
         let n = c.choices.len().max(1);
-        if c.field.is_some() && !matches!(key, "escape" | "enter") {
+        let typing = c.field.as_ref().is_some_and(|f| f.typing(window, cx));
+        let tab = matches!(key, "tab" | "shift-tab");
+        if typing && !tab && !matches!(key, "escape" | "enter") {
             return;
         }
-        match key {
+        let back = match key {
             "escape" => return self.answer(None, window, cx),
-            "enter" | "space" => {
-                let pick = c.active;
-                return self.answer(Some(pick), window, cx);
-            }
-            "left" | "up" => c.active = (c.active + n - 1) % n,
-            "right" | "down" | "tab" => c.active = (c.active + 1) % n,
+            "enter" | "space" => return self.answer(Some(if typing { 0 } else { c.active }), window, cx),
+            "left" | "up" | "shift-tab" => true,
+            "right" | "down" | "tab" => false,
             _ => return,
+        };
+        // The field is the stop after the last button, for Tab alone.
+        let stops = n + usize::from(tab && c.field.is_some());
+        let unfilled = c.field.as_ref().is_some_and(|f| f.empty(cx));
+        let step = |at: usize| (at + if back { stops - 1 } else { 1 }) % stops;
+        let mut to = step(if typing { n } else { c.active });
+        if to == 0 && unfilled {
+            to = step(to);
+        }
+        if to == n {
+            self.enter_field(window, cx);
+        } else {
+            if typing {
+                window.focus(&self.focus, cx);
+            }
+            if let Some(c) = &mut self.confirm {
+                c.active = to;
+            }
         }
         cx.notify();
     }
 
-    pub(super) fn render_confirm(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_confirm(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let c = self.confirm.as_ref()?;
         let mut row = div().flex().flex_wrap().gap(px(S_2)).mt(px(S_5));
         let unfilled = c.field.as_ref().is_some_and(|f| f.empty(cx));
+        let lit = if c.field.as_ref().is_some_and(|f| f.typing(window, cx)) { 0 } else { c.active };
         for (i, choice) in c.choices.iter().enumerate() {
             row = row.child(
-                button(t, i, choice, (i == c.active, unfilled && i == 0))
+                button(t, i, choice, (i == lit, unfilled && i == 0))
                     .on_click(cx.listener(move |this, _, window, cx| this.answer(Some(i), window, cx))),
             );
         }

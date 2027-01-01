@@ -19,7 +19,7 @@ use crate::motion::{self, mix, Transition};
 use crate::theme::{inner_radius, Theme, FLOAT_CHIP_RADIUS, FS_SMALL, R_LG, R_PILL, S_0, S_1, S_2, S_3};
 use crate::ui::field::Check;
 use crate::ui::tokens::{line_normal, BORDER, FS_11, PARAM_VALUE_W};
-use crate::ui::{self, compact, icon, text, tooltip, Select};
+use crate::ui::{self, compact, icon, reach, text, tooltip, Select};
 
 #[derive(Default)]
 pub(super) struct Ui {
@@ -536,6 +536,7 @@ impl Shell {
         let key = text_key(id, field);
         let input = self.fields.get(&key).map(|f| f.input.clone());
         let focused = input.as_ref().is_some_and(|i| i.focus_handle(cx).is_focused(window));
+        let probe = input.as_ref().map(|i| reach::Probe(i.focus_handle(cx)));
         let shown = match input {
             Some(input) => div()
                 .flex_1()
@@ -565,7 +566,9 @@ impl Shell {
             .rounded(px(R_LG))
             .squircle()
             .border_1()
-            .child(shown);
+            .relative()
+            .child(shown)
+            .children(probe);
         let field = motion::toggle(field_id, focused, field, crate::ui::field::paint(t, check));
         div()
             .flex()
@@ -686,6 +689,7 @@ impl Shell {
             }
             None => d.child(n.label.clone()),
         });
+        let probe = input.map(|i| reach::Probe(i.focus_handle(cx)));
         let shown = match (input, &n.expr) {
             (Some(input), None) => super::numpad::bind(div(), input, n.kind)
                 .flex_1()
@@ -721,7 +725,9 @@ impl Shell {
             .rounded(px(R_LG))
             .squircle()
             .border_1()
+            .relative()
             .child(shown)
+            .children(probe)
             .when(!unit.is_empty(), |d| d.child(div().px(px(S_1)).py(px(2.)).text_color(t.text_mute).child(unit)));
         let field = motion::toggle(field_id, focused, field, crate::ui::field::paint(t, check));
         div()

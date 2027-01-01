@@ -19,7 +19,7 @@ use crate::overlay::{self, Toast};
 use crate::selection::{Filter, Pick, PickKind, Selection};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::tools::{self, Target};
-use crate::ui::{chip, compact, text};
+use crate::ui::{chip, compact, reach, text};
 use crate::viewport::{CanvasOpen, FreeformMade, GizmoGrab, MechanismMade, PointsPicked, Viewport};
 
 pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx: &mut App) {
@@ -433,6 +433,24 @@ pub(super) fn forget_committing() {
     COMMITTING.set(None);
 }
 
+/// The scroll of the running tool's rows, a fresh one for each run.
+#[derive(Default)]
+pub(super) struct Rows(RefCell<(String, ScrollHandle)>);
+
+impl Rows {
+    pub fn of(&self, tool: &str) -> ScrollHandle {
+        let mut held = self.0.borrow_mut();
+        if held.0 != tool {
+            *held = (tool.to_string(), ScrollHandle::new());
+        }
+        held.1.clone()
+    }
+
+    fn forget(&self) {
+        self.0.take();
+    }
+}
+
 impl Shell {
     /// Selects the step a toolbox tool added once its run is over, and forgets a cancelled one.
     pub(super) fn select_committed(&mut self, cx: &App) {
@@ -556,7 +574,10 @@ impl Shell {
             let rows = self.beside_popup(cx).filter(|_| tool_float::shown() && !m.rows.is_empty())?;
             return Some(self.blend_panel(t, m, &rows, window, cx));
         }
-        let s = v.running()?;
+        let Some(s) = v.running() else {
+            self.tool_rows.forget();
+            return None;
+        };
         let popup = self.runs_a_popup(cx);
         let beside = if popup { Some(self.beside_popup(cx).filter(|_| tool_float::shown())?) } else { None };
         let folded = tool_float::folded();
@@ -658,18 +679,22 @@ impl Shell {
         // The padding keeps the target rows' outset borders inside the scroll clip, the margin cancels it.
         let phone = compact::on();
         let (picking, picked) = if phone && !folded { (None, picking) } else { (picking, None) };
+        let scroll = self.tool_rows.of(&format!("{title}:{feature}"));
         let rows = ((!rows.is_empty() || picked.is_some()) && !folded).then(|| {
-            div()
+            let rows = div()
                 .id("tool-rows")
+                .debug_selector(|| "tool-rows".into())
                 .flex()
                 .flex_col()
                 .gap(px(S_2))
                 .min_h_0()
                 .overflow_y_scroll()
+                .track_scroll(&scroll)
                 .mx(px(-S_2))
                 .px(px(S_2))
                 .children(picked)
-                .children(rows)
+                .children(rows);
+            reach::pane(&scroll, rows)
         });
         let card = chip(t)
             .id("tool-card")
