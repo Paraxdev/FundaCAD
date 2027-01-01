@@ -338,3 +338,82 @@ fn a_picture_is_set_by_its_path_and_saved_inside_the_document() {
     );
     _ = std::fs::remove_dir_all(&dir);
 }
+
+fn reopened(mcp: &mut Mcp, name: &str) -> Value {
+    let path = std::env::temp_dir().join(format!("mcp-materials-{}-{name}.funda", std::process::id()));
+    ok(mcp.call("doc_save", json!({"path": path})));
+    ok(mcp.call("doc_open", json!({"path": path})));
+    _ = std::fs::remove_file(&path);
+    ok(mcp.call("build", json!({})));
+    saved_document(mcp, name)
+}
+
+#[test]
+fn both_halves_of_a_split_keep_the_body_and_face_materials_as_in_the_app() {
+    let top = json!({"kind": "face", "by": "nearest", "point": [0, 0, 5], "body": "body1"});
+    let split = json!({"feature": {"id": "sp", "type": "split", "plane": "YZ", "keep": "both"}});
+    let dressed = |doc: &Value| {
+        let worn = |k: &str| doc[k].as_object().cloned().unwrap_or_default();
+        let faces: Vec<_> =
+            worn("faceMaterials").iter().map(|(k, m)| (k.split('#').next().unwrap().to_owned(), m.clone())).collect();
+        (worn("bodyMaterial"), faces)
+    };
+    for first_build in [true, false] {
+        let mut mcp = Mcp::start(&BTreeMap::new(), &std::env::temp_dir());
+        box_part(&mut mcp);
+        ok(mcp.call("material_assign", json!({"material": "steel", "bodies": ["body1"]})));
+        ok(mcp.call("material_assign", json!({"material": "glass", "faces": [top]})));
+        if !first_build {
+            let path = std::env::temp_dir().join(format!("mcp-materials-{}-whole.funda", std::process::id()));
+            ok(mcp.call("doc_save", json!({"path": path})));
+            ok(mcp.call("doc_open", json!({"path": path})));
+            _ = std::fs::remove_file(&path);
+        }
+        ok(mcp.call("feature_add", split.clone()));
+        ok(mcp.call("build", json!({})));
+        let saved = saved_document(&mut mcp, "halves");
+        let (bodies, mut faces) = dressed(&saved);
+        faces.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(bodies.len(), 2, "{saved}");
+        assert!(bodies.values().all(|m| m == "steel"), "{saved}");
+        assert_eq!(faces.len(), 2, "{saved}");
+        assert!(faces[0].0 != faces[1].0 && faces.iter().all(|(_, m)| m == "glass"), "{saved}");
+        for (key, print) in saved["facePrints"].as_object().unwrap() {
+            assert_eq!(print["normal"], json!([0, 0, 1]), "{key}: {print}");
+        }
+        let again = reopened(&mut mcp, "halves-again");
+        for key in ["bodyMaterial", "faceMaterials"] {
+            assert_eq!(again[key], saved[key], "{key}");
+        }
+    }
+}
+
+#[test]
+fn the_cap_of_a_boss_that_is_cut_away_does_not_dress_the_floor_of_the_pit() {
+    let mut mcp = Mcp::start(&BTreeMap::new(), &std::env::temp_dir());
+    box_part(&mut mcp);
+    for feature in [
+        json!({"id": "sk", "type": "sketch", "plane": "XY",
+               "entities": [{"type": "circle", "id": "c", "x": 0, "y": 0, "radius": 5}]}),
+        json!({"id": "boss", "type": "extrude", "sketch": "sk", "distance": 15, "operation": "join"}),
+    ] {
+        ok(mcp.call("feature_add", json!({"feature": feature})));
+    }
+    let cap = json!({"kind": "face", "by": "nearest", "point": [0, 0, 15], "body": "body1"});
+    ok(mcp.call("material_assign", json!({"material": "glass", "faces": [cap]})));
+    let whole = saved_document(&mut mcp, "boss");
+    let pit = json!({"id": "pit", "type": "extrude", "sketch": "sk", "distance": 20, "operation": "cut"});
+    ok(mcp.call("feature_add", json!({"feature": pit})));
+    let built = ok(mcp.call("build", json!({})));
+    assert!(built.contains("warning: On no face since a rebuild"), "{built}");
+    reopened(&mut mcp, "pit");
+    let list = ok(mcp.call("material_list", json!({})));
+    assert!(list.contains("On no face since a rebuild, so drawn nowhere: body1"), "{list}");
+
+    ok(mcp.call("feature_remove", json!({"id": "pit"})));
+    ok(mcp.call("build", json!({})));
+    let back = saved_document(&mut mcp, "boss-back");
+    assert_eq!(back["faceMaterials"], whole["faceMaterials"]);
+    let list = ok(mcp.call("material_list", json!({})));
+    assert!(!list.contains("On no face"), "{list}");
+}

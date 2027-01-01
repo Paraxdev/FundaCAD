@@ -447,13 +447,14 @@ fn a_face_moves_to_its_new_number_unless_the_timeline_is_not_whole() {
     };
 
     let mut whole = doc(json!({}));
-    rekey_faces(&mut whole, std::slice::from_ref(&mesh));
+    let mesh = std::sync::Arc::new(vec![mesh]);
+    fundacad_mcp::face_prints::Looks::of(&whole).follow(&mut whole, &mesh, &json!({}));
     assert_eq!(whole["faceMaterials"], json!({"body1#0": "m-a"}));
     assert_eq!(whole["facePrints"], json!({"body1#0": lower}));
 
     for off in [json!({"rollback": 1}), json!({"suppressed": ["f1"]})] {
         let mut held = doc(off);
-        rekey_faces(&mut held, std::slice::from_ref(&mesh));
+        fundacad_mcp::face_prints::Looks::of(&held).follow(&mut held, &mesh, &json!({}));
         assert_eq!(held["faceMaterials"], json!({"body1#1": "m-a"}));
     }
 }

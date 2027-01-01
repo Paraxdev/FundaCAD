@@ -1,7 +1,9 @@
 //! The face prints the app keeps face materials on, shared through fundacad-core, read off the MCP's own mesh.
 
+use std::sync::Arc;
+
 pub use fundacad_core::face_prints::Placed;
-use fundacad_core::face_prints::{self as shared, FaceMesh};
+use fundacad_core::face_prints::{self as shared, Bodies, FaceMesh, Follower};
 use serde_json::{Map, Value};
 
 use crate::mesh::MeshBody;
@@ -42,4 +44,61 @@ pub fn rekeyed(
     mesh: &[MeshBody],
 ) -> (Map<String, Value>, Map<String, Value>) {
     shared::rekeyed(materials, prints, mesh)
+}
+
+/// The looks of the private document from build to build, as the app's view keeps them.
+#[derive(Debug, Default)]
+pub struct Looks {
+    bodies: Bodies,
+    follower: Follower,
+    built: Arc<Vec<MeshBody>>,
+    /// A dressed document as it came in, until its first build.
+    opened: Option<Map<String, Value>>,
+}
+
+impl Looks {
+    pub fn of(doc: &Map<String, Value>) -> Looks {
+        let worn = ["bodyMaterial", "bodyColors", "faceMaterials"];
+        let dressed = worn.iter().any(|k| doc.get(*k).and_then(Value::as_object).is_some_and(|m| !m.is_empty()));
+        Looks { opened: dressed.then(|| doc.clone()), ..Default::default() }
+    }
+
+    /// The document as it came in when its steps changed before any build. The app always shows a file before an edit,
+    /// so that build comes first and the edit's parts take their looks from it.
+    pub fn unseen(&mut self, doc: &Map<String, Value>) -> Option<Map<String, Value>> {
+        let changed = |d: &Map<String, Value>| ["features", "parameters"].iter().any(|k| d.get(*k) != doc.get(*k));
+        self.opened.take().filter(changed)
+    }
+
+    /// Moves every look in `doc` to where it is in this build and hands the parts of a split the looks of the whole.
+    /// Returns how many dressed faces the build lost. Face numbers wait while the timeline is not whole.
+    pub fn follow(&mut self, doc: &mut Map<String, Value>, mesh: &Arc<Vec<MeshBody>>, result: &Value) -> usize {
+        self.opened = None;
+        let errors = result.get("featureErrors").and_then(Value::as_array).into_iter().flatten();
+        let failed = mesh.is_empty() || errors.into_iter().any(|e| e["code"] != "mesh-pass");
+        let off = crate::materials_doc::faces_unreliable(doc).is_some();
+        let parted =
+            self.bodies.built(Some(doc), mesh.iter().map(MeshBody::id), result.get("splitFrom"), failed || off);
+        if off {
+            if let Some(p) = parted {
+                p.dress(doc);
+            }
+            return 0;
+        }
+        let lost = self.follower.follow(doc, &self.built, mesh, parted.as_ref(), failed);
+        self.keep(doc, mesh);
+        lost
+    }
+
+    /// Takes in faces dressed or cleared on the build last followed.
+    pub fn edited(&mut self, doc: &mut Map<String, Value>, mesh: &Arc<Vec<MeshBody>>) {
+        if crate::materials_doc::faces_unreliable(doc).is_none() && !mesh.is_empty() {
+            self.follower.follow(doc, &[], mesh, None, false);
+            self.keep(doc, mesh);
+        }
+    }
+
+    fn keep(&mut self, doc: &Map<String, Value>, mesh: &Arc<Vec<MeshBody>>) {
+        self.built = if doc.contains_key("faceMaterials") { mesh.clone() } else { Arc::default() };
+    }
 }
