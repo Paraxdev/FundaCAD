@@ -5418,7 +5418,7 @@
   "prefs.updates.checkedDays": "{n, plural, one {Zuletzt vor # Tag geprüft} other {Zuletzt vor # Tagen geprüft}}",
   "prefs.updates.checkedToday": "Zuletzt heute geprüft",
   "prefs.updates.manual.flatpak": "Diese Installation wird über Flatpak aktualisiert.",
-  "prefs.updates.manual.apk": "Diese APK stammt nicht aus einer FundaCAD-Version zum Herunterladen und aktualisiert sich daher nicht selbst.",
+  "prefs.updates.manual.apk": "Diese APK ist keine von FundaCAD veröffentlichte Version und aktualisiert sich daher nicht selbst.",
   "prefs.updates.manual.folder": "Diese Kopie aktualisiert sich nicht selbst. Neue Versionen gibt es auf der Downloadseite.",
   "prefs.updates.manual.package": "Diese Installation wird über Ihre Paketverwaltung aktualisiert.",
   "prefs.updates.never": "Noch nicht geprüft",

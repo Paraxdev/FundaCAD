@@ -897,7 +897,7 @@ jobs:
               printf -- '- **macOS (Apple silicon)**: open `fundacad-2-experimental-macos-arm64.dmg` and drag FundaCAD 2 to Applications. It is signed ad hoc only, so run `xattr -dr com.apple.quarantine "/Applications/FundaCAD 2.app"` once before the first start.\n'
             fi
             if [ -f fundacad-2-experimental-android-arm64.apk ]; then
-              printf -- '- **Android**: `fundacad-2-experimental-android-arm64.apk` needs Android 10 or later on a 64 bit ARM phone or tablet. Open it on the device and allow the install. It updates itself, an APK without Check for Updates in its Preferences has to be replaced by hand once.\n'
+              printf -- '- **Android**: `fundacad-2-experimental-android-arm64.apk` needs Android 10 or later on a 64 bit ARM phone or tablet. Open it on the device and allow the install. It updates itself. An installed one that says under Preferences > Updates that it does not has to be replaced by hand once.\n'
             fi
             printf -- '- **Plugins**: each `.fplugin` file is one plugin for every system. Open it in FundaCAD 2 or drop it on the window, and it asks before it installs. `fundacad-2-plugins.json` lists them.\n'
             printf -- '- **Updates**: the setup, portable, AppImage, macOS and Android builds update themselves on the Develop channel, Preferences > Updates. `latest.json` and the `.sig` files are for that.\n\n'

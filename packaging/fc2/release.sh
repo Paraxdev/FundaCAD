@@ -80,7 +80,7 @@ notes() {
   bash "$here/changelog.sh" "$SHA" "$KIND" || echo "::warning::no changelog for these notes" >&2
   printf 'The [install page](https://fundacad.dev/start/install/) says which file to take for Windows, macOS and Linux.\n\n'
   if [ -f fundacad-2-experimental-android-arm64.apk ]; then
-    printf -- '- `fundacad-2-experimental-android-arm64.apk` is for Android 10 and later on 64 bit ARM. It updates itself, an APK without Check for Updates in its Preferences has to be replaced by hand once.\n'
+    printf -- '- `fundacad-2-experimental-android-arm64.apk` is for Android 10 and later on 64 bit ARM. It updates itself. An installed one that says under Preferences > Updates that it does not has to be replaced by hand once.\n'
   fi
   printf -- '- The setup, portable, AppImage, macOS and Android builds update themselves, Preferences > Updates. `latest.json` and the `.sig` files are for that.\n'
   printf -- '- Each `.fplugin` file is one plugin for every system. Open it in FundaCAD 2, and it asks before it installs.\n'

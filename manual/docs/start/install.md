@@ -64,7 +64,7 @@ The Android app comes with the Develop builds. It needs Android 10 or later on a
 1. On the device, open the [download page](https://fundacad.dev/download/), choose Show development builds and download `fundacad-2-experimental-android-arm64.apk`.
 2. Open the file, and allow the install when Android asks.
 
-Later versions install from inside the app, see [Updates on Android](#updates-on-android). Builds from before January 2027 cannot do that yet, so install the first newer APK over them by hand once. Your files stay.
+Later versions install from inside the app, see [Updates on Android](#updates-on-android). FundaCAD 2.0 and the builds before it cannot do that yet, their Updates page says that they do not update themselves. Install a newer APK over them by hand once. Your files stay.
 
 ## Plugins
 
