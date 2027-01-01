@@ -8,7 +8,7 @@ pub(crate) mod tests;
 
 mod clock;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
@@ -40,6 +40,10 @@ const HARD_FACTOR: u32 = 10;
 const WALL_LIMIT: Duration = Duration::from_secs(2);
 /// Overruns in a row before the plugin is unloaded.
 pub const MAX_OVERRUNS: u32 = 3;
+/// What nobody at the window started, timers and replies and the renders after them, may keep its thread this long out
+/// of the last [`BUSY_WINDOW`], half of it. Each call may be within its budget and the window still stand still.
+const BUSY_LIMIT: Duration = Duration::from_millis(2500);
+const BUSY_WINDOW: Duration = Duration::from_secs(5);
 pub const MEMORY_LIMIT: usize = 256 << 20;
 const MAX_ASSET: u64 = 64 << 20;
 const MAX_SETTINGS: usize = 256;
@@ -910,6 +914,10 @@ pub struct Logic {
     store: Store<State>,
     world: World,
     overruns: u32,
+    /// Whether the last event was one nobody at the window started.
+    unasked: bool,
+    /// How long such calls ran and when each ended.
+    busy: VecDeque<(Instant, Duration)>,
     dead: Option<String>,
 }
 
@@ -967,7 +975,7 @@ impl Logic {
         let _t = Ticking::start();
         arm(&mut store, EVENT_BUDGET);
         let world = World::instantiate(&mut store, &component, &linker).map_err(text)?;
-        Ok(Logic { store, world, overruns: 0, dead: None })
+        Ok(Logic { store, world, overruns: 0, unasked: false, busy: VecDeque::new(), dead: None })
     }
 
     /// Why it stopped running, a trap or repeated overruns. A dead instance answers every call with this.
@@ -1010,7 +1018,8 @@ impl Logic {
         let _t = Ticking::start();
         arm(&mut self.store, budget);
         let result = f(&self.world, &mut self.store);
-        let overran = self.store.data().ran() > budget;
+        let ran = self.store.data().ran();
+        let overran = ran > budget;
         let id = self.store.data().setup.id.clone();
         // Written once the call returns, so the disk's pace never counts against the plugin's budget.
         let s = self.store.data_mut();
@@ -1030,6 +1039,9 @@ impl Logic {
                 } else {
                     self.overruns = 0;
                 }
+                if self.unasked {
+                    self.busy.push_back((Instant::now(), ran));
+                }
                 Ok(r)
             }
             Err(e) => {
@@ -1040,6 +1052,23 @@ impl Logic {
                 Err(why)
             }
         }
+    }
+
+    /// Looked at after an event, since a render has no one to tell why the plugin stopped.
+    fn stop_when_too_busy(&mut self) {
+        while self.busy.front().is_some_and(|(ended, _)| ended.elapsed() > BUSY_WINDOW) {
+            self.busy.pop_front();
+        }
+        if self.dead.is_some() || self.busy.iter().map(|(_, ran)| *ran).sum::<Duration>() <= BUSY_LIMIT {
+            return;
+        }
+        let why = format!(
+            "the plugin ran past its time budget, its timers and replies kept the window busy for {} of {} s",
+            BUSY_LIMIT.as_secs_f32(),
+            BUSY_WINDOW.as_secs()
+        );
+        log::warn!("plugin {}: {why}", self.store.data().setup.id);
+        self.dead = Some(why);
     }
 
     pub fn activate(&mut self, locale: &str) -> Result<(), String> {
@@ -1055,10 +1084,16 @@ impl Logic {
     }
 
     pub fn on_event(&mut self, event: &Event) -> Result<(), String> {
-        self.call(EVENT_BUDGET, |w, s| w.call_on_event(s, event))
+        self.unasked = matches!(event, Event::Timer(_) | Event::Reply(_));
+        let r = self.call(EVENT_BUDGET, |w, s| w.call_on_event(s, event));
+        if self.unasked {
+            self.stop_when_too_busy();
+        }
+        r
     }
 
     pub fn on_view(&mut self, event: &Event) -> Result<(), String> {
+        self.unasked = false;
         self.store.data_mut().in_view = true;
         let r = self.call(VIEW_BUDGET, |w, s| w.call_on_event(s, event));
         self.store.data_mut().in_view = false;

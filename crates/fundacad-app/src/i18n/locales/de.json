@@ -5327,6 +5327,7 @@
   "plugins.candidate.replaces": "ersetzt Version {version}",
   "plugins.candidate.file": "{file}, {size}, Prüfsumme {digest}",
   "plugins.candidate.more": "Danach: {names}",
+  "plugins.candidate.taken": "„{other}“ stellt {names} bereits bereit. Solange es eingeschaltet ist, kann dieses Plug-in seine Schritte, Formen und Exporte nicht erstellen.",
   "plugins.sandbox.core": "Teil von FundaCAD, die Liste zeigt, was es nutzt.",
   "plugins.sandbox.package": "Läuft in einer Sandbox und kann nur das Aufgeführte.",
   "plugins.logicFailed": "Sein Fensterteil ist nicht gestartet: {why}",

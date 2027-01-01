@@ -68,6 +68,10 @@ fn main() {
             a_new_environment_waits_for_the_build_and_says_nothing,
         ),
         ("an_unchanged_environment_keeps_the_worker", an_unchanged_environment_keeps_the_worker),
+        (
+            "a_size_search_the_old_engine_never_gave_up_leaves_the_new_one_alone",
+            a_size_search_the_old_engine_never_gave_up_leaves_the_new_one_alone,
+        ),
     ];
     let only = std::env::args().skip(1).find(|a| !a.starts_with('-'));
     let mut ran = 0;
@@ -483,6 +487,22 @@ fn an_unchanged_environment_keeps_the_worker() {
     f.client.set_env(vec![("FC_FAKE_SCRIPT", Some("ok,ok".into())), ("FC_FAKE_UNSET", None)]);
     f.grow();
     assert!(!f.mesh().timing.full_send, "the worker still holds the document");
+}
+
+fn a_size_search_the_old_engine_never_gave_up_leaves_the_new_one_alone() {
+    let f = fake("ok");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.client.find_fit(1, doc("held"), "f7");
+    std::thread::sleep(Duration::from_millis(400));
+    f.client.set_env(vec![("FC_FAKE_SCRIPT", Some("ok,ok,ok".into()))]);
+    f.grow();
+    assert!(matches!(f.event(), Event::Mesh(m) if m.revision == 2 && m.timing.full_send), "the new engine builds it");
+    // Past the time the old engine had to answer the cancel.
+    std::thread::sleep(Duration::from_millis(10_500));
+    f.grow();
+    assert!(matches!(f.event(), Event::Mesh(m) if m.revision == 3 && !m.timing.full_send), "the same engine goes on");
+    let _ = std::fs::remove_file(f.log.with_extension("cx"));
 }
 
 fn a_second_crash_fails_that_revision_only() {

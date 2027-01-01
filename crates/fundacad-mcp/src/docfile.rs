@@ -264,6 +264,48 @@ pub fn optional_geometry(doc: &Map<String, Value>) -> Vec<String> {
     out
 }
 
+/// The blobs `doc` names or may name that the store at `root` does not have.
+pub fn lacking(doc: &Map<String, Value>, root: &Path) -> Vec<String> {
+    // The history's own ids are hash shaped too, and no blob.
+    let history = doc.get("versions").and_then(|v| v.get("objects")).and_then(Value::as_object);
+    let mut out = referenced_geometry(doc);
+    out.extend(optional_geometry(doc).into_iter().filter(|h| history.is_none_or(|o| !o.contains_key(h))));
+    out.retain(|h| local_blob(root, h).is_none());
+    out
+}
+
+/// The hash and a name of every picture `doc` shows: its reference images, the environment and those in materials.
+pub fn pictures(doc: &Map<String, Value>) -> Vec<(String, String)> {
+    fn nodes(v: &Value, name: &str, out: &mut Vec<(String, String)>) {
+        match v {
+            Value::Array(a) => a.iter().for_each(|v| nodes(v, name, out)),
+            Value::Object(o) => {
+                if o.get("type").and_then(Value::as_str) == Some("picture") {
+                    let image = o.get("params").and_then(|p| p.get("image")).and_then(Value::as_str);
+                    out.extend(image.map(|h| (h.to_string(), format!("a picture in the material '{name}'"))));
+                }
+                o.values().for_each(|v| nodes(v, name, out));
+            }
+            _ => {}
+        }
+    }
+    let list = |key: &str| doc.get(key).and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    let str_of = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_string);
+    let mut out = Vec::new();
+    for r in list("referenceImages") {
+        let name = str_of(r, "name").or_else(|| str_of(r, "id")).unwrap_or_else(|| "a reference image".into());
+        out.extend(str_of(r, "image").map(|h| (h, name)));
+    }
+    let panorama = doc.get("environment").and_then(|e| e.get("hdr")).and_then(|h| str_of(h, "image"));
+    out.extend(panorama.map(|h| (h, "the environment's panorama".to_string())));
+    for m in list("materials") {
+        nodes(m, &str_of(m, "name").unwrap_or_default(), &mut out);
+    }
+    out.retain(|(h, _)| is_hash(h));
+    out.dedup_by(|a, b| a == b);
+    out
+}
+
 fn importing_features(doc: &Map<String, Value>, digests: &[String]) -> String {
     doc.get("features")
         .and_then(Value::as_array)

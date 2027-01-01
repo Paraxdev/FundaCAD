@@ -83,6 +83,18 @@ struct Job {
     began: Instant,
     far: (u64, Option<u64>),
     stop: Arc<AtomicBool>,
+    engine: Option<export::Asked>,
+}
+
+impl Job {
+    fn end(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some((client, of)) = &self.engine {
+            if let Some(client) = client.upgrade() {
+                client.of(*of).cancel();
+            }
+        }
+    }
 }
 
 struct Asked {
@@ -118,7 +130,7 @@ impl Calls {
     /// Ends everything under way, as when the plugin stops.
     pub fn stop(&self) {
         self.asked.borrow_mut().clear();
-        self.jobs.borrow_mut().drain(..).for_each(|j| j.stop.store(true, Ordering::Relaxed));
+        self.jobs.borrow_mut().drain(..).for_each(|j| j.end());
     }
 }
 
@@ -286,7 +298,15 @@ fn job<T: Send + 'static>(
     workers.fetch_add(1, Ordering::Relaxed);
     let stop = Arc::new(AtomicBool::new(false));
     let began = Instant::now();
-    r.calls.jobs.borrow_mut().push(Job { request, text, item, began, far: (0, None), stop: stop.clone() });
+    r.calls.jobs.borrow_mut().push(Job {
+        request,
+        text,
+        item,
+        began,
+        far: (0, None),
+        stop: stop.clone(),
+        engine: None,
+    });
     let (tx, rx) = async_channel::unbounded();
     let task = cx.background_spawn(async move {
         let last = Cell::new(Instant::now());
@@ -342,7 +362,7 @@ fn tell(weak: &Weak<Running>, request: u64, (done, total): (u64, Option<u64>), c
 /// Stops a job or takes back a call that still waits for its answer. The plugin hears it was cancelled.
 pub fn cancel(r: &Rc<Running>, request: u64, cx: &mut App) {
     if let Some(j) = r.calls.take(request) {
-        j.stop.store(true, Ordering::Relaxed);
+        j.end();
         if let Some((_, item)) = &j.item {
             lock(r.ledger()).did(ledger::DID_REQUEST, item, false, j.began.elapsed().as_millis() as u64, j.far.0);
         }
@@ -390,8 +410,8 @@ fn http(r: &Rc<Running>, request: u64, mut ask: net::Ask, cx: &mut App) {
 }
 
 fn write(r: &Rc<Running>, request: u64, ask: &export::Ask, cx: &mut App) {
-    let work = match export::prepare(r, ask, cx) {
-        Ok(work) => work,
+    let (work, asked) = match export::prepare(r, ask, cx) {
+        Ok(prepared) => prepared,
         Err(why) => return later(r, request, cx, |_, _| Err(why)),
     };
     let text = crate::i18n::t("plugins.job.export").to_string();
@@ -400,7 +420,7 @@ fn write(r: &Rc<Running>, request: u64, ask: &export::Ask, cx: &mut App) {
         request,
         (text, None),
         cx,
-        |_, _| work(),
+        |stop, _| work(stop),
         move |r, written, took| {
             let w = written?;
             let file = w.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -410,6 +430,9 @@ fn write(r: &Rc<Running>, request: u64, ask: &export::Ask, cx: &mut App) {
             Ok(body)
         },
     );
+    if let Some(j) = r.calls.jobs.borrow_mut().iter_mut().find(|j| j.request == request) {
+        j.engine = Some(asked);
+    }
 }
 
 fn start(r: &Rc<Running>, path: &Path, args: Vec<programs::Arg>, once: bool) -> Result<String, String> {

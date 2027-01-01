@@ -5327,6 +5327,7 @@
   "plugins.candidate.replaces": "remplace la version {version}",
   "plugins.candidate.file": "{file}, {size}, empreinte {digest}",
   "plugins.candidate.more": "Ensuite : {names}",
+  "plugins.candidate.taken": "« {other} » fournit déjà {names}. Tant qu'elle est activée, l'extension que vous installez ne peut pas créer ses étapes, ses formes ni ses exports.",
   "plugins.sandbox.core": "Fait partie de FundaCAD, la liste montre ce qu'il utilise.",
   "plugins.sandbox.package": "S'exécute isolé et ne peut faire que ce qui est listé.",
   "plugins.logicFailed": "Sa partie fenêtre n'a pas démarré : {why}",

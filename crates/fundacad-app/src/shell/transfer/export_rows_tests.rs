@@ -86,6 +86,17 @@ fn both_body_rows_reach_every_scope() {
 }
 
 #[test]
+fn several_files_and_every_obj_go_into_one_zip() {
+    let each = [BodyScope::Separate, BodyScope::SelectedSeparate];
+    let one = [BodyScope::All, BodyScope::Selected, BodyScope::Body("body2".into())];
+    for f in FORMATS.map(|f| f.format) {
+        let flat = matches!(f, Dxf | Svg);
+        assert!(each.iter().all(|s| zips(f, s) != flat), "{f:?}");
+        assert!(one.iter().all(|s| zips(f, s) == (f == Obj)), "{f:?}");
+    }
+}
+
+#[test]
 fn the_quality_line_says_how_far_off_the_shape_is() {
     let mut s = ExportSettings::default();
     s.pick_refinement(Refinement::High);

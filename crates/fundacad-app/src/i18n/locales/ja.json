@@ -5327,6 +5327,7 @@
   "plugins.candidate.replaces": "バージョン {version} を置き換え",
   "plugins.candidate.file": "{file}、{size}、ダイジェスト {digest}",
   "plugins.candidate.more": "この後: {names}",
+  "plugins.candidate.taken": "「{other}」がすでに {names} を提供しています。それがオンの間、このプラグインはステップ、形状、エクスポートを作成できません。",
   "plugins.sandbox.core": "FundaCAD の一部です。リストは使用するものです。",
   "plugins.sandbox.package": "サンドボックスで動作し、リストにあることだけができます。",
   "plugins.logicFailed": "ウィンドウ側が起動しませんでした: {why}",
