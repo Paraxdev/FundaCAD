@@ -22,7 +22,8 @@ Phase meaning:
 | Phase | What runs |
 |---|---|
 | ReadFile | STEP text parse (OCCT, one thread) |
-| Transfer | STEP entities to shapes and the XCAF document (OCCT, one thread) |
+| Ahead | `step ahead`, the solids turned into shapes on all cores before Transfer |
+| Transfer | the rest of the STEP entities to shapes and the XCAF document, Ahead included (OCCT, one thread) |
 | Walk | assembly walk: colors, names, placements, sewing and healing of loose faces |
 | Rest of import | canonicalize products, write the blob |
 | Rebuild | bind the assembly, tessellate, edges, face owners, soundness, checkpoint save |
@@ -55,6 +56,32 @@ same answer in all 12 runs (dev engine).
 
 ReadFile and Transfer did not change, they swing by up to 20% between runs on this machine.
 
+### Solids on several threads
+
+Measured later, dev engine, while other builds ran, so the times swing. The made file is 100 MB with 300 copies of one
+machined part (600 bodies, 56,100 faces). C and D did not fit in the free memory of that day and wait for their turn.
+
+| Model | Run | Ahead | Transfer | Import | Import and rebuild | Engine peak |
+|---|---|---|---|---|---|---|
+| 300 machined parts | before | none | 44.8 | 64.6 | 94.2 | 861 |
+| | after, `FUNDACAD_THREADS=1` | none | 33.2 | 52.1 | | 863 |
+| | after | 6.0 | 9.2 | 24.8 | 53.5 | 891 |
+| `printer_3000`, 35 solids placed 3000 times | before | none | 1.6 | 2.7 | | |
+| | after | 0.05 | 1.9 | | | |
+| A | before | none | 38.9 | 69.6 | | 751 |
+| | after | 21.1 | 24.6 | 59.1 | | 818 |
+| B | before | none | 61.0 | 102.7 | 141.2 | 1529 |
+| | after | 13.7 | 17.3 | 57.4 | 95.8 | 1529 |
+| An assembly of 36 MB, 776 bodies | before | none | 39.1 | 50.5 | 65.7 | 312 |
+| | after | 18.3 | 19.3 | 27.1 | 37.2 | 371 |
+| An assembly of 78 MB, 4352 bodies | before | none | 8.1 | 16.6 | 42.6 | 499 |
+| | after | 1.9 | 3.6 | 13.7 | 30.1 | 499 |
+| An assembly of 45 MB, 655 bodies | before | none | 15.3 | 25.0 | | 233 |
+| | after | 3.9 | 5.3 | 16.9 | | 304 |
+
+The reply hash and the mesh hash are the same in every row of a model. A file of a few solids placed many times gains
+nothing, its time is in the placing.
+
 ## What changed
 
 | Fix | Where | Effect |
@@ -66,6 +93,10 @@ ReadFile and Transfer did not change, they swing by up to 20% between runs on th
 | Checkpoint save writes and fingerprints bodies in parallel | `cache/checkpoint.rs` | `after_feature` 4 to 15 s down to 1 to 2 s on the assemblies |
 | The largest share group starts first | `par.rs` | the 87 placed copies of one part of A no longer start last |
 | The parsed file is freed after the transfer, before the walk copies and sews | `xcaf.hxx` | import peak, dev engine, three runs each: A 794 to 811 MiB to 746 to 749, D 2443 to 2479 MiB to 2403 to 2409 |
+| The solids of the file are transferred on all cores, each by a reader of its own, the serial transfer takes them and does the rest | `step_parallel.hxx` | Transfer of the 300 machined parts 33 s to 9 s |
+| The distinct products are canonicalized on all cores, shapes that share a face or an edge on one | `import/mod.rs` | bodies, names, colors and order unchanged, C spent 4.6 s there on one thread |
+| The look for bodies that came out unsound runs on all cores | `builder/mod.rs` | 1.5 s to 0.6 s on A, 3.5 s to 1.3 s on an assembly of 655 bodies |
+| The reader no longer looks for layers, properties, tolerances, materials and views, which nothing uses | `xcaf.hxx` | Transfer of the same file 45 s to 33 s |
 | Cancel works while the file is read: the text comes in pieces and each batch of loaded records polls | `xcaf.hxx`, `step_refs.rs` | A, dev engine: answered at once in the text, within 5 s while its records load, where it was up to 11 s |
 
 ## The Items card
@@ -78,27 +109,24 @@ reuses it. A folded folder builds none of its rows, and a folded Bodies folder s
 
 | Cost | Size | Notes |
 |---|---|---|
-| Transfer | 29 to 129 s, half or more of every import | OCCT, one thread |
+| Transfer | A 25 s and B 17 s with threads on the solids, C and D still to be measured again | placing and coloring stay on one thread, and so does a single big body |
 | ReadFile | 9 to 30 s | OCCT parse, one thread |
 | Rebuild `edges` | C 117 s CPU | per body edge polylines |
 | Rebuild `body_payload` | C 333 s CPU, D 14 s on one body | meshing, bands and payload per body |
 | `face_bands` | B 34 s CPU | |
-| `note_unsound` | C 13 s, serial | |
 | D checkpoint | `after_feature` 6.9 s for one body | one big blob, one thread |
 | Engine peak | 2.3 to 3.3 GB | the XCAF document and the shapes stay alive through the walk, the parsed file no longer does |
 
 ## Plan
 
-1. Transfer: transfer the root's products in parallel (one `STEPCAFControl_Reader` pass per subtree, or
-   `XSControl_TransferReader` per entity range), and try turning off reader modes we never use (layers, props, GD&T,
-   materials, views). Biggest win left, every model spends half its import here. Only once a race checker has passed
-   the reader on several threads, a wrong model is worse than a slow one.
+1. Transfer: the solids run on all cores now. OCCT's shared state was checked in its source and by repeated runs, not by
+   a race checker, which needs OCCT built for it. Run one before the next kernel update. `FUNDACAD_THREADS=1` reads on
+   one thread as before.
 2. Placed copies: mesh one product once and send its placements, instead of a full payload per copy. Cuts rebuild CPU,
    reply size and client memory on the assemblies.
 3. Edges and face bands: profile `edges` on the C and `face_bands` on the B, both scale with face count.
 4. Stream bodies to the app as they mesh, so the first parts show while the rest build.
-5. Canonicalize products in parallel during import (C 4.6 s, serial).
-6. Single big body: split the D's checkpoint blob and `body_payload` by face ranges so one body uses more than one
+5. Single big body: split the D's checkpoint blob and `body_payload` by face ranges so one body uses more than one
    core.
-7. Free the XCAF document as soon as the walk is done, as the parsed file is now freed after the transfer. The
+6. Free the XCAF document as soon as the walk is done, as the parsed file is now freed after the transfer. The
    transfer holds both, so measure first whether it still sets the peak.

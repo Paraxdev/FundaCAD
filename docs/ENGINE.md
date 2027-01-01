@@ -700,8 +700,11 @@ one thread, in body order; the groups run beside each other.
   14 s of a 25 s corpus rebuild. It is a chain of dependent kernel steps
   (sections, sweep, boolean, then solid classification to verify), and its cost
   is OCCT's.
-- **The STEP reader.** `STEPCAFControl_Reader` is one parse of one file and is
-  not thread safe. It is the largest single number left in an import.
+- **The STEP reader, except its solids.** `STEPCAFControl_Reader` is one parse of
+  one file and is not thread safe. `step_parallel.hxx` transfers the solids
+  before it on OCCT's pool, each with its own actor and transfer process over
+  the read only model, and binds the results the reader then finds. Solids that
+  share a curve or a face, and every rare case, are left to the reader.
 
 One copy is still left on the reply path, and is left on purpose. The
 supervisor reads a frame into a `Vec` (`stdio::read_message_limited`) and
