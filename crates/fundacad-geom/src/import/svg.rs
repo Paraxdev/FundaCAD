@@ -208,6 +208,8 @@ struct Ctx<'a> {
     nesting: usize,
     /// Width and height of the innermost viewport in user units, where the file tells them.
     view: [Option<f64>; 2],
+    /// The `<use>` the `<svg>` walked next is drawn by, which may give it another size.
+    sized_by: Option<Node<'a, 'a>>,
 }
 
 struct Group {
@@ -340,7 +342,8 @@ impl<'a> Ctx<'a> {
             "g" | "a" | "switch" => self.walk_children(n, m, &style, depth, out)?,
             "svg" => {
                 let m = m.then(&Aff::translate(user(n, "x"), user(n, "y")));
-                self.walk_viewport(n, None, m, &style, depth, out)?;
+                let by = self.sized_by.take();
+                self.walk_viewport(n, by, m, &style, depth, out)?;
             }
             "use" => {
                 if depth >= MAX_USE_DEPTH {
@@ -356,7 +359,9 @@ impl<'a> Ctx<'a> {
                     let style = self.style(target, &style);
                     self.walk_viewport(target, Some(n), m, &style, depth + 1, out)?;
                 } else {
+                    self.sized_by = (target.tag_name().name() == "svg").then_some(n);
                     self.walk(target, m, &style, depth + 1, out)?;
+                    self.sized_by = None;
                 }
             }
             _ => {
@@ -809,6 +814,7 @@ fn read(data: &[u8]) -> Result<SvgRead, String> {
             Some(vb) => [Some(vb.w), Some(vb.h)],
             None => ["width", "height"].map(|a| length_mm(root.attribute(a)).map(|v| v / PX)),
         },
+        sized_by: None,
     };
     let m = root_matrix(root);
     let base = Style { fill: Paint::Color("black".into()), evenodd: false, stroke: false, visible: true };

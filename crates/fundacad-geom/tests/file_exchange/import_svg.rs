@@ -265,6 +265,22 @@ fn a_view_box_inside_the_drawing_fills_the_size_it_is_given() {
             symbol(r#"preserveAspectRatio="none""#) + r##"<use href="#s" x="30" y="50" width="200" height="100"/>"##,
             [30.0, 50.0, 230.0, 150.0],
         ),
+        (
+            "drawing_used",
+            format!(
+                r##"<defs><svg id="s" width="48" height="48" viewBox="-12 6 24 24">{full}</svg></defs>
+                <use href="#s" x="30" y="50" width="100" height="100"/>"##
+            ),
+            [30.0, 50.0, 130.0, 150.0],
+        ),
+        (
+            "drawing_in_a_used_group",
+            format!(
+                r##"<defs><g id="s"><svg width="48" height="48" viewBox="-12 6 24 24">{full}</svg></g></defs>
+                <use href="#s" x="30" y="50" width="100" height="100"/>"##
+            ),
+            [30.0, 50.0, 78.0, 98.0],
+        ),
         ("own_size", symbol("") + r##"<use href="#s"/>"##, [0.0, 0.0, 400.0, 400.0]),
         (
             "nested",
