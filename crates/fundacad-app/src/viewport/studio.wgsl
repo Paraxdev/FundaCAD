@@ -346,8 +346,8 @@ fn lamp_tap(k: i32, n: i32, spin: f32) -> vec2<f32> {
 const LAMP_SEARCH: i32 = 6;
 const LAMP_BISECT: i32 = 5;
 const LAMP_TAPS: i32 = 12;
-// Caps how far a huge lamp's taps spread across a map.
-const LAMP_REACH: f32 = 0.08;
+// Caps how far a huge lamp's taps spread, as a share of the way to the lamp.
+const LAMP_REACH: f32 = 0.5;
 
 // u.light.w is the still frame index, so the accumulation averages the tap noise away.
 fn lamp_spin(frag: vec2<f32>) -> f32 {
@@ -382,6 +382,38 @@ fn cube_face(d: vec3<f32>) -> i32 {
   return select(5, 4, d.z > 0.0);
 }
 
+// One tap of a lamp's shadow. Blockers are told by their share of the way from the lamp to the receiver.
+struct LampTap {
+  uv: vec2<f32>,
+  layer: i32,
+  // The map depth in mm of the whole way, and the share at which the way meets the receiver's own plane.
+  depth: f32,
+  plane: f32,
+}
+
+fn lamp_layer(slot: vec4<f32>, d: vec3<f32>) -> i32 {
+  return i32(slot.x) + select(0, cube_face(d), slot.y > 1.5);
+}
+
+// The way `v` from lamp i to the receiver `q`, moved by `off` at the receiver. Each tap picks its own cube face, so
+// a soft shadow runs on over the edge between two.
+fn lamp_tap_at(i: i32, q: vec3<f32>, v: vec3<f32>, off: vec3<f32>, n: vec3<f32>, dr: f32) -> LampTap {
+  let slot = lamp_shadow.slot[i];
+  let ortho = slot.w > 0.5;
+  let layer = lamp_layer(slot, v + off);
+  let p = lamp_shadow.view_proj[layer] * vec4<f32>(q + off, 1.0);
+  let uv = p.xy / max(p.w, 1e-6) * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
+  let facing = dot(v, n);
+  let met = dot(v + off, n);
+  var plane = 1.0;
+  if (ortho) {
+    plane = 1.0 - dot(off, n) / select(min(facing, -1e-4), max(facing, 1e-4), facing > 0.0);
+  } else if (facing * met > 0.0) {
+    plane = facing / met;
+  }
+  return LampTap(uv, layer, select(p.w, dr, ortho), plane);
+}
+
 // lamp_shadow.info.x means what key_lit's params.x does.
 fn lamp_lit(i: i32, world: vec3<f32>, n: vec3<f32>, need: f32, spin: f32) -> f32 {
   let slot = lamp_shadow.slot[i];
@@ -390,13 +422,11 @@ fn lamp_lit(i: i32, world: vec3<f32>, n: vec3<f32>, need: f32, spin: f32) -> f32
   }
   let fit = lamp_shadow.fit[i];
   let ortho = slot.w > 0.5;
-  var layer = i32(slot.x);
-  if (slot.y > 1.5) {
-    layer += cube_face(world - studio.lamps[i * 3].xyz);
-  }
-  let m = lamp_shadow.view_proj[layer];
+  let lamp = studio.lamps[i * 3].xyz;
+  let m = lamp_shadow.view_proj[lamp_layer(slot, world - lamp)];
   let texel = fit.w * select((m * vec4<f32>(world, 1.0)).w, 1.0, ortho);
-  let p = m * vec4<f32>(world + n * texel * 1.5, 1.0);
+  let q = world + n * texel * 1.5;
+  let p = m * vec4<f32>(q, 1.0);
   if (p.w <= 0.0) {
     return 1.0;
   }
@@ -406,55 +436,82 @@ fn lamp_lit(i: i32, world: vec3<f32>, n: vec3<f32>, need: f32, spin: f32) -> f32
     return 1.0;
   }
   let dr = lamp_depth(ndc.z, fit, ortho);
-  let zref = lamp_ndc(dr - texel, fit, ortho);
-  let side = textureDimensions(lamp_maps).x;
-  let one = 1.0 / f32(side);
+  let v = select(q - lamp, -lamp * dr, ortho);
+  let way = max(length(v), 1e-4);
+  let axis = v / way;
+  let across = normalize(cross(axis, select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), abs(axis.z) > 0.9)));
+  let down = cross(axis, across);
+  let front = 1.0 - texel / max(dr, 1e-4);
   let size = slot.z;
-  var radius = one * 1.5;
+  let fine = texel * 1.5;
+  var radius = fine;
   if (size > 0.0) {
-    var search = size * dr * fit.z;
+    var search = size * dr;
     if (!ortho) {
-      search = size * (dr - fit.x) / (dr * max(fit.x, 1e-6)) * fit.z;
+      search = size * (dr - fit.x) / max(fit.x, 1e-6);
     }
-    search = clamp(search, one * 2.0, LAMP_REACH);
+    search = clamp(search, texel * 2.0, max(way * LAMP_REACH, texel * 2.0));
+    let side = f32(textureDimensions(lamp_maps).x);
     var sum = 0.0;
     var count = 0.0;
     for (var k = 0; k < LAMP_SEARCH; k++) {
-      let t = uv + lamp_tap(k, LAMP_SEARCH, spin) * search;
-      let at = clamp(vec2<i32>(t * f32(side)), vec2<i32>(0), vec2<i32>(i32(side) - 1));
+      // Denser towards the middle, so both a near blocker and a far one are found.
+      let share = (f32(k) + 0.5) / f32(LAMP_SEARCH);
+      let t = lamp_tap(k, LAMP_SEARCH, spin) * sqrt(share) * search;
+      let tap = lamp_tap_at(i, q, v, across * t.x + down * t.y, n, dr);
       // GLSL can neither load a depth texture nor give it a second sampler, so the blocker depth is bisected with
       // compares at the texel centre.
-      let st = (vec2<f32>(at) + 0.5) / f32(side);
-      if (textureSampleCompareLevel(lamp_maps, key_cmp, st, layer, zref) < 0.5) {
-        var lo = lamp_depth(0.0, fit, ortho);
-        var hi = dr - texel;
+      let st = (floor(clamp(tap.uv, vec2<f32>(0.0), vec2<f32>(0.99999)) * side) + 0.5) / side;
+      var hi = min(tap.plane, 1.0) * front;
+      let zref = lamp_ndc(hi * tap.depth, fit, ortho);
+      if (textureSampleCompareLevel(lamp_maps, key_cmp, st, tap.layer, zref) < 0.5) {
+        var lo = 0.0;
         for (var b = 0; b < LAMP_BISECT; b++) {
           let mid = 0.5 * (lo + hi);
-          if (textureSampleCompareLevel(lamp_maps, key_cmp, st, layer, lamp_ndc(mid, fit, ortho)) < 0.5) {
+          let z = lamp_ndc(mid * tap.depth, fit, ortho);
+          if (textureSampleCompareLevel(lamp_maps, key_cmp, st, tap.layer, z) < 0.5) {
             hi = mid;
           } else {
             lo = mid;
           }
         }
-        sum += 0.5 * (lo + hi);
-        count += 1.0;
+        let at = 0.5 * (lo + hi);
+        // A blocker the lamp is too small to be hidden by counts little.
+        let w = clamp(lamp_spread(at, size, dr, ortho) / max(length(t), 1e-6), 1e-3, 1.0);
+        sum += at * w;
+        count += w;
       }
     }
     if (count == 0.0) {
       return 1.0;
     }
-    let db = sum / count;
-    var pen = (dr - db) * size * fit.z;
-    if (!ortho) {
-      pen = size * (dr - db) / max(db, 1e-6) * fit.z / dr;
-    }
-    radius = clamp(pen, one * 1.5, LAMP_REACH);
+    radius = clamp(lamp_spread(sum / count, size, dr, ortho), fine, max(way * LAMP_REACH, fine));
   }
   var lit = 0.0;
   for (var k = 0; k < LAMP_TAPS; k++) {
-    lit += textureSampleCompareLevel(lamp_maps, key_cmp, uv + lamp_tap(k, LAMP_TAPS, spin) * radius, layer, zref);
+    let t = lamp_tap(k, LAMP_TAPS, spin) * radius;
+    let tap = lamp_tap_at(i, q, v, across * t.x + down * t.y, n, dr);
+    // Only what lies on a way from the receiver to the lamp's own disc hides it, so no slanted face shades itself.
+    let wide = max(length(t) - fine, 0.0);
+    var cone = 1.0 - wide / max(size * dr, 1e-6);
+    if (!ortho) {
+      cone = size / max(size + wide, 1e-6);
+      if (size <= 0.0) {
+        cone = 1.0;
+      }
+    }
+    let ref_depth = min(min(tap.plane, 1.0) * front, cone) * tap.depth;
+    lit += textureSampleCompareLevel(lamp_maps, key_cmp, tap.uv, tap.layer, lamp_ndc(ref_depth, fit, ortho));
   }
   return lit / f32(LAMP_TAPS);
+}
+
+// How far round the way to the lamp a blocker at the share `at` of it still hides a part of the lamp, in mm.
+fn lamp_spread(at: f32, size: f32, dr: f32, ortho: bool) -> f32 {
+  if (ortho) {
+    return size * dr * (1.0 - at);
+  }
+  return size * (1.0 - at) / max(at, 1e-4);
 }
 
 // A sharper finish would show the corners of a glowing body's box, so what no march saw reflects no sharper than this.

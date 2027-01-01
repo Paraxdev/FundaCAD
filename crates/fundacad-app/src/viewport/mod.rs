@@ -131,6 +131,9 @@ pub mod inspecting;
 mod issues;
 mod jitter;
 pub mod key_aim;
+#[cfg(test)]
+#[path = "lamp_seam_tests.rs"]
+mod lamp_seam_tests;
 mod lamp_shadows;
 pub mod light_gizmo;
 pub mod lights;
