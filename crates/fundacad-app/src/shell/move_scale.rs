@@ -125,6 +125,12 @@ impl Shell {
             return super::freeform_panel::rows(&f);
         }
         let mut out = crate::inspector::rows(doc, id, v.feature_issues());
+        let told =
+            |why: &String| out.iter().any(|r| matches!(r, Row::Note { text, warning } if !warning || text == why));
+        let refused = v.running().filter(|r| r.feature == id).and_then(|_| v.tool_refusal()).filter(|why| !told(why));
+        if let Some(text) = refused {
+            out.insert(0, Row::Note { text, warning: false });
+        }
         if crate::tools::feature(doc, id).is_some_and(crate::tools::sketch_move::carries) {
             out.retain(|r| !matches!(r, Row::Toggle { field: "copy", .. } | Row::Target { .. }));
         }

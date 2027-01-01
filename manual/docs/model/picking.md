@@ -41,7 +41,7 @@ Click empty space or press F6 until focus is on the view, then use these keys. T
 | Key | What it does |
 | --- | --- |
 | `]`, `[` | Light the next or previous row. The line at the bottom of the view names it |
-| Shift+`]`, Shift+`[` | Switch between Faces, Edges and Planes |
+| Shift+`]`, Shift+`[` | Switch between Faces, Edges, Vertices and Planes |
 | Enter | Select the lit row, or start a sketch on a lit plane |
 | Space | Add the lit row or take it out again |
 | Esc | Put the light out and clear the selection |
@@ -52,7 +52,7 @@ A tool that waits for a pick takes the lit row with Enter too. To fillet two edg
 2. Step to the first edge and press Enter, step to the second and press Space.
 3. Press F, type a radius and press Enter.
 
-Next Face, Previous Face, Next Edge and Previous Edge in the command palette (Ctrl+K) select the row straight away. You can [give them a key](../reference/shortcuts.md#change-a-key). Corner points cannot be stepped to, a click is the way to pick those.
+Next Face, Previous Face, Next Edge and Previous Edge in the command palette (Ctrl+K) select the row straight away. You can [give them a key](../reference/shortcuts.md#change-a-key).
 
 ## The view as text
 

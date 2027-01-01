@@ -34,7 +34,7 @@ impl Viewport {
         if let Some(face) = self.mirror_face_datum() {
             marks.retain(|m| m.id() != face);
         }
-        if self.mirror_shows_all_planes() {
+        if self.mirror_shows_all_planes() || self.datum_asks_plane() {
             return super::mirror::with_origin_planes(marks);
         }
         if let Some(lit) = self.picking.lit_plane.as_deref() {
@@ -115,9 +115,11 @@ impl Viewport {
     pub(super) fn datum_triangles(&self) -> (Vec<DatumVertex>, usize, bool) {
         let mut out = Vec::new();
         let mut rest = Vec::new();
-        let marks = self.datum_marks();
+        let mut marks = self.datum_marks();
+        marks.extend(self.datum_ghost());
         let on_top = self.sketch_ui.picking
             || self.section_aiming()
+            || self.datum_asks_plane()
             || self.tool.as_ref().and_then(|t| t.arm).is_some_and(|a| a.kind == PickKind::Plane);
         if marks.is_empty() {
             return (out, 0, on_top);

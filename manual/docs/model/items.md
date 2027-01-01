@@ -35,19 +35,20 @@ Clicking an element selects every body inside it, and its eye hides or shows the
 
 ## The Geometry tab
 
-The Geometry tab, beside Items, lists the faces and edges of one body and the planes of the document. Use it to see what a body is made of, or to find a face something else covers. Browse Faces and Edges in the command palette (Ctrl+K) opens it.
+The Geometry tab, beside Items, lists the faces, edges and vertices of one body and the planes of the document. Use it to see what a body is made of, or to find a face something else covers. Browse Faces and Edges in the command palette (Ctrl+K) opens it.
 
 1. Body picks the body to list.
-2. Faces, Edges and Planes pick the list.
-3. Type and Facing narrow it, for example to flat faces that face up. Edges have no Facing, and planes have only Facing.
+2. Faces, Edges, Vertices and Planes pick the list. A vertex is where edges end.
+3. Type and Facing narrow it, for example to flat faces that face up. Edges have no Facing, planes have only Facing, and vertices have neither.
 
 | Row | Beside it |
 | --- | --- |
 | Flat face 4 | its area, the way it faces and the step that made it |
 | Straight edge 11 | its length |
 | Round edge 3 | its diameter, or its radius when it is an arc |
+| Vertex 3 | its X, Y and Z |
 | XY plane | origin |
 
 Hover a row to light it in the view. The number is the row's place on its body, and it can change after a build. A list shows 100 rows at a time, and Previous and Next turn the page.
 
-A click on a row marks it, and gives it to a sketch that waits for its plane. To select a face or an edge from this list, step to it with [the bracket keys](picking.md#pick-with-keys).
+A click on a row marks it, and gives it to a sketch that waits for its plane. To select a face or an edge from this list, step to it with [the bracket keys](picking.md#pick-with-keys). Datum Point, Datum Axis and Plane, 3 Pts take a vertex row too.

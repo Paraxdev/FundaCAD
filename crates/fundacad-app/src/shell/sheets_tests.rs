@@ -766,7 +766,7 @@ fn every_pick_without_a_card_has_a_cancel_button_on_a_phone_and_a_tablet() {
         ("section", |v, cx| v.aim_section(cx)),
         ("cube", |v, cx| v.begin_cube_pick("top", cx)),
         ("light", |v, cx| v.start_key_aim(cx)),
-        ("points", |v, cx| v.start_point_pick("measure", 2, cx).unwrap()),
+        ("points", |v, cx| v.start_point_pick("measure", 2, Vec::new(), cx).unwrap()),
     ];
     let mut app = TestAppContext::single();
     let (v, _, cx) = bare(&mut app);

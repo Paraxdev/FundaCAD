@@ -4,8 +4,8 @@ use serde_json::json;
 use super::*;
 use crate::plastic::grip;
 
-const B1: Faces = Faces { id: "body1", owners: &[] };
-const B2: Faces = Faces { id: "body2", owners: &[] };
+const B1: Faces = Faces { id: "body1", owners: &[], spots: &[] };
+const B2: Faces = Faces { id: "body2", owners: &[], spots: &[] };
 
 fn doc(features: Value) -> Doc {
     json!({"parameters": {"h": 12}, "features": features}).as_object().unwrap().clone()

@@ -22,11 +22,23 @@ const MEMBER_PREFERENCE_PX: f32 = 6.0;
 /// A saved edge's point lies on its edge to the selector's rounding, so a line this close is that edge.
 const ON_EDGE: f32 = 1e-3;
 
-/// The running blend's edges as the card lists them: its type, and per saved edge whether the build draws its body.
+/// The edges one gesture added, a row of the card and what its remove button drops.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MemberRow {
+    /// The first of them in the feature's list.
+    pub at: usize,
+    pub edges: usize,
+    /// How many of them the build no longer draws.
+    pub lost: usize,
+    /// Under the pointer, in the view or on the card.
+    pub lit: bool,
+}
+
+/// The running blend's edges as the card lists them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Members {
     pub kind: String,
-    pub resolved: Vec<bool>,
+    pub rows: Vec<MemberRow>,
     /// Add edge armed, clicks on the model add or drop edges.
     pub adding: bool,
 }
@@ -40,6 +52,8 @@ pub struct Ghosts {
     pub chains: Chains,
     /// The members a click would drop, drawn in the hover colour.
     hover: Vec<Value>,
+    /// The card's row that lit them, by its first edge.
+    row: Option<usize>,
 }
 
 impl Ghosts {
@@ -181,8 +195,30 @@ impl Viewport {
             return None;
         }
         let entries = tools::entries(doc, &tool.feature, "edges");
-        let resolved = entries.iter().map(|e| resolve(&self.scene, self.picking.lines(), e).is_some()).collect();
-        Some(Members { kind: kind.into(), resolved, adding: tool.arm == Some(EDGES) })
+        let ghosts = &self.picking.ghosts;
+        let lost = |i: &&usize| resolve(&self.scene, self.picking.lines(), &entries[**i]).is_none();
+        let row = |run: Vec<usize>| MemberRow {
+            at: run[0],
+            edges: run.len(),
+            lost: run.iter().filter(lost).count(),
+            lit: run.iter().any(|i| ghosts.hover.contains(&entries[*i])),
+        };
+        let rows = ghosts.chains.runs(&entries).into_iter().map(row).collect();
+        Some(Members { kind: kind.into(), rows, adding: tool.arm == Some(EDGES) })
+    }
+
+    /// The pointer came over the card's row of edge `i` or left it, which lights what its remove button drops.
+    pub fn blend_row_hover(&mut self, i: usize, over: bool, cx: &mut Context<Self>) {
+        let entries = self.blend_entries().unwrap_or_default();
+        let ghosts = &mut self.picking.ghosts;
+        if over {
+            (ghosts.hover, ghosts.row) = (ghosts.chains.mates(&entries, i), Some(i));
+        } else if ghosts.row == Some(i) {
+            (ghosts.hover, ghosts.row) = (Vec::new(), None);
+        } else {
+            return;
+        }
+        cx.notify();
     }
 
     /// Tab: the running blend becomes the other treatment, and the step OK records is named for it.
@@ -197,6 +233,7 @@ impl Viewport {
     pub fn drop_blend_edge(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(entries) = self.blend_entries() else { return };
         let chain = self.picking.ghosts.chains.mates(&entries, i);
+        self.blend_row_hover(i, false, cx);
         if let Some(Err(why)) = self.run_edit(|r, d| drop_entries(r, d, &chain), cx) {
             self.say(why, cx);
         }
@@ -276,7 +313,8 @@ impl Viewport {
 
     /// The cursor left the view, the members it lit go back to their own colour.
     pub(super) fn blend_left(&mut self, cx: &mut Context<Self>) {
-        if !self.picking.ghosts.hover.is_empty() {
+        // The view hears of the leave after the row that lit them, so the row's own leave puts them out.
+        if !self.picking.ghosts.hover.is_empty() && self.picking.ghosts.row.is_none() {
             self.picking.ghosts.hover.clear();
             cx.notify();
         }
@@ -437,19 +475,32 @@ impl Viewport {
         let lit = !hover.is_empty();
         if hover != self.picking.ghosts.hover {
             self.picking.ghosts.hover = hover;
+            self.picking.ghosts.row = None;
             cx.notify();
         }
         lit
     }
 
     /// The members' lines over the model while no pick is armed, as FC1 draws its ghosts through the part. An armed
-    /// pick's rolled back build lights them itself.
+    /// pick's rolled back build lights them itself, all but the hovered ones.
     pub(super) fn paint_blend_ghosts(&self, bounds: Bounds<Pixels>, color: Hsla, hover: Hsla, window: &mut Window) {
-        if self.arm().is_some() || self.blend_entries().is_none() {
+        if self.blend_entries().is_none() {
             return;
         }
+        let armed = self.arm().is_some();
         let project = self.screen();
-        for (entry, line, _) in &self.picking.ghosts.lines {
+        let ghosts = &self.picking.ghosts;
+        for (_, at) in ghosts.hover.iter().filter(|e| ghosts.line(e).is_none()).filter_map(entry_point) {
+            if let Some(s) = project(at) {
+                let at = Vec2::new(bounds.origin.x.as_f32() + s.x, bounds.origin.y.as_f32() + s.y);
+                super::point_pick::dot(window, at, 4.5, hover);
+            }
+        }
+        for (entry, line, _) in &ghosts.lines {
+            let lit = ghosts.hover.contains(entry);
+            if armed && !lit {
+                continue;
+            }
             let pts: Vec<_> = line
                 .iter()
                 .filter_map(|p| project(*p))
@@ -462,7 +513,7 @@ impl Viewport {
                 path.line_to(*p);
             }
             if let Ok(path) = path.build() {
-                window.paint_path(path, if self.picking.ghosts.hover.contains(entry) { hover } else { color });
+                window.paint_path(path, if lit { hover } else { color });
             }
         }
     }

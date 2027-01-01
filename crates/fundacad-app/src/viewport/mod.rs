@@ -36,6 +36,7 @@ mod context;
 mod cover;
 mod crease;
 mod cut_lines;
+mod datum_refs;
 mod datums;
 mod demo;
 pub mod device;
@@ -547,6 +548,7 @@ pub struct Viewport {
     before_model: Option<Vec<Arc<scene::Body>>>,
     unproved: Option<refusal::Unproved>,
     faces: face_follow::FaceFollow,
+    valued: Option<refusal::Valued>,
     stream: Option<stream::Stream>,
     highlight: Option<(String, u32)>,
     sketch: Option<crate::sketch::Editor>,
@@ -679,6 +681,7 @@ impl Viewport {
             before_model: None,
             unproved: None,
             faces: Default::default(),
+            valued: None,
             stream: None,
             highlight: None,
             sketch: None,
@@ -1670,6 +1673,9 @@ impl Viewport {
         if let Some(lit) = self.mirror_lit_under(hit, pushable) {
             return lit;
         }
+        if self.mirror_hover_plane().is_some() {
+            return None;
+        }
         let face = (hit.body, hit.face, pushable);
         let whole_body = (hit.body, renderer::WHOLE, false);
         // The face, unless the click would take the edge in reach instead.
@@ -1940,7 +1946,7 @@ impl Viewport {
         let Some(s) = &self.session else { return Err(i18n::t("viewport.pushNeedsDocument")) };
         let body = &self.scene.bodies[hit.body];
         let shape = drag::shape(body, hit.face, hit.normal, hit.point);
-        let faces = plastic::Faces { id: &body.source.id, owners: &body.source.face_owners };
+        let faces = body.faces();
         let mut grip = plastic::pick(&s.doc, body.owner(hit.face), faces, hit.normal, hit.point, shape)?;
         let chosen = grip.ask().and_then(|(target, _)| self.free_picks.get(target)).cloned();
         if let Some(name) = chosen {

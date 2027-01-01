@@ -263,7 +263,7 @@ impl Viewport {
                 if (press && wanted.is_some_and(|w| Some(w) != owner)) || (!press && owner.is_none()) {
                     continue;
                 }
-                let faces = plastic::Faces { id: &body.source.id, owners: &body.source.face_owners };
+                let faces = body.faces();
                 let grip = match press {
                     true => plastic::pick(doc, owner, faces, normal, point, drag::shape(body, face, normal, point))
                         .and_then(|g| if g.adds() { Ok(g) } else { Err("it pushes, no press pull".into()) }),

@@ -26,6 +26,8 @@ fn a_plane_tool_leaves_a_curved_selected_face_out_and_asks_for_a_pick() {
     let flat = |p: &Pick| matches!(p, Pick::Face { face: 1, .. });
     assert_eq!(plane_picks("offset-plane", &sel, flat).picks, vec![face(1), Pick::Plane { id: "XY".into() }]);
     assert_eq!(plane_picks("datum-plane", &sel, flat).picks.len(), 2);
+    assert_eq!(plane_picks("midplane", &sel, flat).picks, vec![face(1), Pick::Plane { id: "XY".into() }]);
+    assert_eq!(plane_picks("axis-cylinder", &sel, flat).picks[0], face(2), "only a round face has an axis");
     assert_eq!(plane_picks("extrude", &sel, flat), sel);
 }
 

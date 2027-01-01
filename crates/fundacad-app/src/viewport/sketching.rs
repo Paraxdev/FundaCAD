@@ -1319,6 +1319,7 @@ impl Viewport {
             || self.draft_escape(cx)
             || self.ref_escape(cx)
             || self.stop_pick_escape(cx)
+            || self.datum_escape(cx)
             || self.carry_cancel(cx)
             || self.hook_escape(cx)
             || self.sketch_escape(crate::ui::for_fingers(cx), cx)
@@ -1961,7 +1962,7 @@ impl Viewport {
             );
         }
         let hint = self.sketch.as_ref().and_then(|e| {
-            let kind = e.line_axis_hint().or_else(|| Some(e.along_hint()?.0.kind))?;
+            let kind = e.line_axis_hint().or_else(|| Some(crate::sketch::relations::icon(e.along_hint()?.0.kind)))?;
             Some((kind, e.cursor.as_ref()?.p, &e.plane))
         });
         if let Some(s) = hint.and_then(|(k, at, plane)| Some((k, self.to_screen(plane.to_3d(at).as_vec3())?))) {
@@ -2283,7 +2284,7 @@ impl Viewport {
             for (from, to) in [(a, a - past), (b, b + past)] {
                 line(&[from, to], &plane, 1.0, rgb_a(SNAP, 0.6), true, window);
             }
-            line(&[along.span.0, along.span.1], &plane, 3.0, rgb(self.sketch_pick()).into(), false, window);
+            line(&along.path, &plane, 3.0, rgb(self.sketch_pick()).into(), false, window);
         }
         for pv in e.modify_preview() {
             if let Some(pts) = preview_points(pv, &e.params) {

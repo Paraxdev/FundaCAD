@@ -88,6 +88,7 @@ pub struct SceneBody {
     pub(super) closed: bool,
     sharp: Arc<OnceLock<super::edge_sharp::Sharpness>>,
     runs: OnceLock<super::face_runs::Runs>,
+    spots: OnceLock<Vec<Option<Vec3>>>,
 }
 
 impl SceneBody {
@@ -137,6 +138,7 @@ impl SceneBody {
             closed,
             sharp: Arc::default(),
             runs: OnceLock::new(),
+            spots: OnceLock::new(),
         }
     }
 
@@ -174,6 +176,21 @@ impl SceneBody {
 
     pub fn owner(&self, face: u32) -> Option<&str> {
         self.source.face_owners.get(face as usize)?.as_deref()
+    }
+
+    /// The body as a push reads it.
+    pub fn faces(&self) -> crate::plastic::Faces<'_> {
+        let owners = &self.source.face_owners;
+        let spots = self.spots.get_or_init(|| {
+            let mut spots = vec![None; owners.len()];
+            for v in &self.vertices {
+                if let Some(spot) = spots.get_mut(v.face as usize) {
+                    spot.get_or_insert(v.position());
+                }
+            }
+            spots
+        });
+        crate::plastic::Faces { id: &self.source.id, owners, spots }
     }
 }
 

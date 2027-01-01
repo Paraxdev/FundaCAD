@@ -227,7 +227,7 @@ fn clicks_take_points_esc_steps_back_and_the_third_finishes(app: &mut TestAppCon
     let got = listen(cx, &v);
     cx.update(|_, cx| {
         v.update(cx, |v, cx| {
-            v.start_point_pick("plane-points", 3, cx).unwrap();
+            v.start_point_pick("plane-points", 3, Vec::new(), cx).unwrap();
             assert_eq!(v.point_pick_prompt().unwrap(), "Select three points for the plane · 0 of 3 · Esc");
             let (near, _) = front_and_back(v);
             let a = screen(v, place(near));
@@ -266,14 +266,32 @@ fn esc_with_nothing_taken_ends_the_pick_and_a_running_tool_refuses_one(app: &mut
     let (cx, v) = viewport(app);
     cx.update(|_, cx| {
         v.update(cx, |v, cx| {
-            v.start_point_pick("datum-axis", 2, cx).unwrap();
+            v.start_point_pick("datum-axis", 2, Vec::new(), cx).unwrap();
             assert_eq!(v.point_pick_prompt().unwrap(), "Select two points for the datum axis · 0 of 2 · Esc");
             assert!(v.escape_local(cx));
             assert!(!v.point_picking());
             assert!(!v.point_pick_press(point(px(100.0), px(100.0))));
 
             v.tool = Some(ToolRun::new(Default::default(), "Fillet".into(), "Fillet".into(), "f1".into(), vec![]));
-            assert!(v.start_point_pick("datum-point", 1, cx).is_err());
+            assert!(v.start_point_pick("datum-point", 1, Vec::new(), cx).is_err());
+            assert!(!v.point_picking());
+        })
+    });
+}
+
+#[gpui::test]
+fn a_selected_edge_is_the_first_point(app: &mut TestAppContext) {
+    let (cx, v) = viewport(app);
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            let (near, _) = front_and_back(v);
+            let mid = (place(near) + place(across(near, 0))) / 2.0;
+            let held = Pick::Edge { body: "body1".into(), edge: 0, mid: mid.to_array(), dir: None };
+            let taken = crate::tools::points_held("datum-axis", &Selection { picks: vec![held] });
+            v.start_point_pick("datum-axis", 2, taken, cx).unwrap();
+            assert_eq!(v.point_pick_prompt().unwrap(), "Select two points for the datum axis · 1 of 2 · Esc");
+            let at = screen(v, place(across(near, 1)));
+            click(v, at, cx);
             assert!(!v.point_picking());
         })
     });
@@ -292,7 +310,7 @@ fn undo_and_redo_drop_the_taken_points_and_keep_the_pick(app: &mut TestAppContex
             v.open_doc(crate::files::new_document(), cx).unwrap();
             v.built = vec![slanted()];
             v.show(&[slanted()]);
-            v.start_point_pick("plane-points", 3, cx).unwrap();
+            v.start_point_pick("plane-points", 3, Vec::new(), cx).unwrap();
             let taken = |v: &Viewport| v.point_pick.as_ref().map(|p| p.taken.len());
             let at = screen(v, place(front_and_back(v).0));
             click(v, at, cx);

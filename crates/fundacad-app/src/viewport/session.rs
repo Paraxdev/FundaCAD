@@ -206,6 +206,7 @@ impl Viewport {
             return Err(i18n::t("freeform.busy"));
         }
         self.blend_before_step(cx);
+        let failing = self.failing();
         let session = self.session.as_mut().ok_or_else(|| i18n::t("files.openDocumentFirst"))?;
         let before = session.doc.clone();
         let mut opened = before.clone();
@@ -220,6 +221,7 @@ impl Viewport {
         crate::diag::trail::tool(kind, if self.before_model.is_some() { "started" } else { "reopened" });
         let mut run = ToolRun::new(before, title, label, feature, need);
         run.broken = broken;
+        run.failing = failing;
         run.moved = tools::feature(&opened, &run.feature).filter(|f| tools::sketch_move::carries(f)).and_then(|f| {
             let bodies = (!tools::sketch_move::alone(f)).then(|| tools::sources_extent(f, &self.shown_bodies()));
             tools::sketch_move::Moved::of(&run.before, f, bodies.flatten()).map(Arc::new)
@@ -415,6 +417,9 @@ impl Viewport {
         self.drop_held(cx);
         if let Some(lost) = self.tool.as_ref().and_then(super::repick::waits).cloned() {
             return self.repick_with(&lost, &pick, cx);
+        }
+        if self.datum_take(&pick, cx) {
+            return;
         }
         if let Some(arm) = self.arm().filter(tools::places) {
             return self.place_target(arm, pick, cx);

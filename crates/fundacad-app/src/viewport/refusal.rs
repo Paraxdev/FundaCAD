@@ -9,6 +9,7 @@ use super::Viewport;
 use crate::edgedrag::{self, Treatment};
 use crate::i18n::sentences::{said, Known};
 use crate::i18n::{t, tr};
+use crate::tools;
 
 const REASONS: [Known; 246] = [
     ("Shell: thickness must not be 0", "tool.refused.wallZero"),
@@ -321,6 +322,13 @@ pub(super) struct Unproved {
     pub key: String,
 }
 
+/// A value written straight into a step, held against the later steps until the document changes again.
+pub(super) struct Valued {
+    feature: String,
+    revision: u64,
+    failing: Option<Vec<String>>,
+}
+
 impl Viewport {
     /// Why the latest build refused the step `id`, or what a note says when the step did nothing.
     pub(super) fn step_refusal(&self, id: &str) -> Option<&str> {
@@ -329,9 +337,53 @@ impl Viewport {
         Some(&found.message)
     }
 
+    /// The steps the build of this very document refused, None while there is no whole one.
+    pub fn failing(&self) -> Option<Vec<String>> {
+        let whole = !self.engine_behind() && self.build_seen.unbuilt.is_none();
+        whole.then(|| self.issues.iter().filter(|i| !i.warning).map(|i| i.feature_id.clone()).collect())
+    }
+
+    /// The first step after `id` that fails now and did not when `failing` was read.
+    pub(super) fn later_refusal(&self, id: &str, failing: Option<&[String]>) -> Option<String> {
+        let (doc, failing) = (self.doc()?, failing?);
+        let after = doc.get("features")?.as_array()?.iter().skip(tools::index_of(doc, id)? + 1);
+        let (step, why) = after
+            .filter_map(|f| f["id"].as_str())
+            .filter(|id| !failing.iter().any(|f| f == id))
+            .find_map(|id| self.issues.iter().find(|i| i.feature_id == id && !i.warning).map(|i| (id, &i.message)))?;
+        let name = crate::timeline::labels::name_of(doc, step);
+        Some(tr!("field.problem.laterFails", name = name, message = why))
+    }
+
+    /// Holds the edit of `revision` to `feature` against the steps after it. `failing` is what failed before it.
+    pub fn watch_value(&mut self, feature: String, revision: u64, failing: Option<Vec<String>>) {
+        let was = self.valued.take().filter(|v| v.feature == feature && v.revision < revision);
+        let failing = match (failing, was) {
+            // The value right before may be what broke a step, so only one that failed ahead of both counts.
+            (Some(mut now), Some(Valued { revision: last, failing: Some(was), .. })) if last + 1 == revision => {
+                now.retain(|id| was.contains(id));
+                Some(now)
+            }
+            (now, was) => now.or_else(|| was?.failing),
+        };
+        self.valued = Some(Valued { feature, revision, failing });
+    }
+
+    /// The later step the value last written into `feature` breaks.
+    pub fn value_refusal(&self, feature: &str) -> Option<String> {
+        let sent = self.session.as_ref()?.sent;
+        let v = self.valued.as_ref().filter(|v| v.feature == feature && v.revision == sent)?;
+        self.later_refusal(feature, v.failing.as_deref()).filter(|_| !self.engine_behind())
+    }
+
     /// Why the running tool's step does not build as it stands, for the box or the card that holds its values.
     pub fn tool_refusal(&self) -> Option<String> {
-        self.step_refusal(&self.tool.as_ref()?.feature).map(str::to_owned)
+        let run = self.tool.as_ref()?;
+        let id = &run.feature;
+        match self.step_refusal(id) {
+            Some(why) => Some(why.to_owned()),
+            None => self.later_refusal(id, run.failing.as_deref()),
+        }
     }
 
     /// Whether OK has to keep the tool open: the build on screen refuses what it would write. A step that was broken
@@ -357,9 +409,9 @@ impl Viewport {
         let Some(u) = self.unproved.take() else { return };
         let sent = self.session.as_ref().map(|s| s.sent);
         let free = sent == Some(u.revision) && self.editing_step().is_none() && self.push.is_none();
-        let Some(why) = self.step_refusal(&u.run.feature).map(str::to_owned).filter(|_| free && !u.run.broken) else {
-            return;
-        };
+        let own = self.step_refusal(&u.run.feature).map(str::to_owned);
+        let why = own.or_else(|| self.later_refusal(&u.run.feature, u.run.failing.as_deref()));
+        let Some(why) = why.filter(|_| free && !u.run.broken) else { return };
         if self.undo.take_open(&u.key).is_none() {
             return;
         }

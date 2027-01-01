@@ -11,6 +11,7 @@ pub mod carry;
 #[path = "carry_tests.rs"]
 mod carry_tests;
 pub mod cutters;
+pub mod datum;
 pub mod freeform;
 pub mod joint;
 pub mod mechanism;
@@ -32,7 +33,7 @@ pub use starters::thread;
 pub use starters::tool;
 pub use starters::whole;
 pub use starters::TOOLS;
-pub use starters::{edge_at, from_points, points_needed, points_plane, Spot};
+pub use starters::{edge_at, from_points, points_held, points_needed, points_plane, Spot};
 pub use starters::{fit, sources_extent, Fitted};
 pub use starters::{offer, place, places, MIRROR_BODIES, PLANE_PICK};
 pub use starters::{press, pull_axis, replace};
@@ -58,9 +59,28 @@ impl Start {
 /// Tools kept off the command list until the view can show what they make.
 pub const HELD: &[&str] = &[];
 
+/// What a feature's field holds, `through.edge` being the `edge` inside `through`.
+pub fn at<'a>(feature: &'a Value, field: &str) -> Option<&'a Value> {
+    field.split('.').try_fold(feature, |v, key| v.get(key))
+}
+
+/// Writes a field `at` reads, or drops it for null.
+fn put(feature: &mut Value, field: &str, value: Value) {
+    let (inside, key) = field.rsplit_once('.').map_or((None, field), |(a, b)| (Some(a), b));
+    let held = match inside {
+        Some(k) => feature.get_mut(k),
+        None => Some(feature),
+    };
+    let Some(f) = held.and_then(Value::as_object_mut) else { return };
+    match value.is_null() {
+        true => f.remove(key),
+        false => f.insert(key.into(), value),
+    };
+}
+
 /// Whether a feature's field holds nothing.
 pub fn empty(feature: &Value, field: &str) -> bool {
-    match feature.get(field) {
+    match at(feature, field) {
         None | Some(Value::Null) => true,
         Some(Value::Array(a)) => a.is_empty(),
         Some(Value::String(s)) => s.is_empty(),
@@ -70,7 +90,7 @@ pub fn empty(feature: &Value, field: &str) -> bool {
 
 /// What a field holds, a single value as a list of one.
 pub fn entries(doc: &Doc, id: &str, field: &str) -> Vec<Value> {
-    match feature(doc, id).and_then(|f| f.get(field)) {
+    match feature(doc, id).and_then(|f| at(f, field)) {
         Some(Value::Array(a)) => a.clone(),
         None | Some(Value::Null) => Vec::new(),
         Some(one) => vec![one.clone()],
@@ -182,12 +202,15 @@ pub fn put_entry(doc: &mut Doc, id: &str, field: &str, index: usize, value: Valu
     Ok(())
 }
 
-pub(crate) fn feature_mut<'a>(doc: &'a mut Doc, id: &str) -> Result<&'a mut Map<String, Value>, String> {
+pub(crate) fn value_mut<'a>(doc: &'a mut Doc, id: &str) -> Result<&'a mut Value, String> {
     doc.get_mut("features")
         .and_then(Value::as_array_mut)
         .and_then(|fs| fs.iter_mut().find(|f| f.get("id").and_then(Value::as_str) == Some(id)))
-        .and_then(Value::as_object_mut)
         .ok_or_else(|| format!("the document has no feature {id}"))
+}
+
+pub(crate) fn feature_mut<'a>(doc: &'a mut Doc, id: &str) -> Result<&'a mut Map<String, Value>, String> {
+    value_mut(doc, id)?.as_object_mut().ok_or_else(|| format!("the document has no feature {id}"))
 }
 
 /// What a pick stores in a target field: a selector for a face or an edge, the id of a body.
@@ -203,6 +226,10 @@ pub fn entry(pick: &Pick) -> Option<Value> {
 
 /// Adds `value` to a list field or sets a single one, or takes it out again when `drop`.
 pub fn set_target(doc: &mut Doc, id: &str, field: &str, value: Value, many: bool, drop: bool) -> Result<(), String> {
+    if field.contains('.') {
+        put(value_mut(doc, id)?, field, if drop { Value::Null } else { value });
+        return Ok(());
+    }
     let f = feature_mut(doc, id)?;
     if !many {
         if drop && field == "profile" && f["type"] == "sweep" {

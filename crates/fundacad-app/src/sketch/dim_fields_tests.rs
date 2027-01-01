@@ -88,6 +88,31 @@ fn a_held_diameter_puts_the_rim_toward_the_cursor_at_half_of_it() {
 }
 
 #[test]
+fn a_center_rectangle_is_measured_across_and_a_two_point_circle_from_rim_to_rim() {
+    let c = A + DVec2::new(-6., 8.);
+    assert_eq!(live(Tool::CenterRectangle, &[A], c), vec![12., 16.]);
+    let wide = end(Tool::CenterRectangle, &[A], c, |n| (n == Name::Width).then_some(30.));
+    assert_eq!(wide, A + DVec2::new(-15., 8.));
+    assert_eq!(live(Tool::Circle2, &[A], c), vec![10.]);
+    assert!(near(end(Tool::Circle2, &[A], c, |_| Some(25.)), A + DVec2::new(-15., 20.)));
+}
+
+#[test]
+fn a_three_point_rectangle_takes_its_edge_and_then_its_height_on_the_side_of_the_cursor() {
+    let b = A + DVec2::new(8., 6.);
+    let names = |pts: &[DVec2]| {
+        let d = DimFields::new(Tool::Rectangle3, pts, A + DVec2::ONE).unwrap();
+        d.fields.iter().map(|f| f.name).collect::<Vec<_>>()
+    };
+    assert_eq!((names(&[A]), names(&[A, b])), (vec![Name::Width, Name::Angle], vec![Name::Height]));
+    let edge = end(Tool::Rectangle3, &[A], b, |n| (n == Name::Width).then_some(20.));
+    assert!(near(edge, A + DVec2::new(16., 12.)));
+    let below = b + DVec2::new(3., -4.);
+    assert!((live(Tool::Rectangle3, &[A, b], below)[0] - 5.).abs() < 1e-9);
+    assert!(near(end(Tool::Rectangle3, &[A, b], below, |_| Some(10.)), A + DVec2::new(6., -8.)));
+}
+
+#[test]
 fn typing_replaces_the_live_value_and_holds_it_while_the_cursor_drives_the_rest() {
     let mut d = fields(Tool::Line, A + DVec2::new(3., 4.));
     assert!(!d.touched());

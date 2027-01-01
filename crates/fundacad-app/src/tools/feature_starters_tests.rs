@@ -181,12 +181,8 @@ fn an_offset_plane_follows_a_face_a_plane_or_waits_for_one() {
 }
 
 #[test]
-fn reference_datums_need_their_selection() {
+fn reference_datums_take_their_selection() {
     let d = doc(json!({}));
-    assert_eq!(
-        run("midplane", &d, vec![face("b1", 1, [0., 0., 0.])]).unwrap_err(),
-        "Select two flat faces or planes, then Midplane"
-    );
     let (_, s) = run("midplane", &d, vec![face("b1", 1, [2., 0., 4.]), face("b1", 2, [2., 0., 10.])]).unwrap();
     assert_eq!(s.feature["plane"]["origin"], json!([2.0, 0.0, 7.0]));
     assert_eq!(s.feature["through"]["kind"], json!("mid"));
@@ -196,7 +192,6 @@ fn reference_datums_need_their_selection() {
     assert_eq!(s.feature["plane"]["origin"], json!([1.0, 0.0, 2.0]), "between XY and the first face, as stored");
     let picks = vec![Pick::Plane { id: "d1".into() }, face("b1", 1, [2., 0., 4.]), face("b1", 2, [2., 0., 10.])];
     assert_eq!(run("midplane", &d, picks).unwrap().1.feature["plane"], json!("XY"));
-    assert!(run("axis-cylinder", &d, vec![]).is_err());
     let axis_words = "Select two edges to run the axis through, then Datum Axis";
     assert_eq!(run("datum-axis", &d, vec![]).unwrap_err(), axis_words);
     assert_eq!(run("datum-axis", &d, vec![edge("b1", 4, [1., 2., 13.])]).unwrap_err(), axis_words);
@@ -265,11 +260,10 @@ fn every_tool_id_is_its_own() {
 }
 
 #[test]
-fn an_axis_on_edge_follows_a_straight_edge_and_refuses_a_curved_one() {
+fn an_axis_on_edge_follows_a_straight_edge_and_leaves_a_curved_one() {
     let d = doc(json!({}));
-    let words = "Select a straight edge, then Axis on Edge";
-    assert_eq!(run("datum-axis-edge", &d, vec![]).unwrap_err(), words);
-    assert_eq!(run("datum-axis-edge", &d, vec![edge("b1", 2, [3., -1., 6.])]).unwrap_err(), words);
+    let (_, s) = run("datum-axis-edge", &d, vec![edge("b1", 2, [3., -1., 6.])]).unwrap();
+    assert!(empty(&s.feature, "axisEdge"));
     let tilted = Pick::Edge { body: "b1".into(), edge: 2, mid: [3., -1., 6.], dir: Some([0.6, 0.0, -0.8]) };
     let (_, s) = run("datum-axis-edge", &d, vec![tilted]).unwrap();
     assert_eq!(

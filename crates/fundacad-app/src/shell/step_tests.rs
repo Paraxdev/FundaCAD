@@ -126,7 +126,7 @@ fn brackets_light_faces_body_after_body_and_enter_and_space_take_them() {
 }
 
 #[test]
-fn shift_turns_the_brackets_to_edges_and_planes_and_enter_on_a_plane_starts_a_sketch() {
+fn shift_turns_the_brackets_to_edges_vertices_and_planes_and_enter_on_a_plane_starts_a_sketch() {
     let mut app = TestAppContext::single();
     let Some((v, shell, cx)) = open(&mut app) else { return };
     keys(cx, "] shift-]");
@@ -134,6 +134,12 @@ fn shift_turns_the_brackets_to_edges_and_planes_and_enter_on_a_plane_starts_a_sk
     assert_eq!(cx.read(|cx| shell.read(cx).items.geo.kind()), GeomKind::Edges);
     keys(cx, "] ] enter");
     assert_eq!(picks(&shell, cx), ["e:a:1"]);
+    keys(cx, "} ]");
+    assert_eq!(lit(&shell, cx).as_deref(), Some("v:a:0"));
+    assert_eq!(said(&v, cx).as_deref(), Some("Lid: Vertex 1, X 3.5, Y -7.25, Z 1.5 mm"));
+    keys(cx, "enter");
+    assert_eq!((lit(&shell, cx).as_deref(), picks(&shell, cx).len()), (Some("v:a:0"), 1), "no tool takes it");
+    assert!(cx.read(crate::overlay::toasts)[0].starts_with("A vertex is taken by Datum Point"));
     keys(cx, "} ]");
     assert_eq!(lit(&shell, cx).as_deref(), Some("p:o:XY"));
     keys(cx, "] enter");
@@ -145,6 +151,56 @@ fn shift_turns_the_brackets_to_edges_and_planes_and_enter_on_a_plane_starts_a_sk
     assert_eq!(plane, (true, json!("XZ")));
     keys(cx, "]");
     assert_eq!(lit(&shell, cx), None, "an open sketch keeps the brackets");
+}
+
+#[test]
+fn a_tool_that_asks_for_points_steps_the_vertices_and_takes_them() {
+    let mut app = TestAppContext::single();
+    let Some((v, shell, cx)) = open(&mut app) else { return };
+    cx.update(|_, cx| crate::shell::start_tool(&v, crate::tools::tool("datum-axis").unwrap(), cx));
+    keys(cx, "] enter");
+    assert!(cx.read(|cx| v.read(cx).point_picking()));
+    keys(cx, "]");
+    assert_eq!(lit(&shell, cx).as_deref(), Some("v:a:1"), "it goes on from the vertex taken");
+    keys(cx, "enter");
+    let axis = feature(&v, cx);
+    assert_eq!(axis["type"], "datumAxis");
+    let ends = cx.read(|cx| v.read(cx).doc().unwrap()["features"][0].to_string());
+    assert!(ends.contains("start") && ends.contains("end"), "{ends}");
+}
+
+#[test]
+fn the_pointer_going_down_the_vertex_rows_lights_each_one() {
+    let mut app = TestAppContext::single();
+    let Some((v, shell, cx)) = open(&mut app) else { return };
+    run_id(cx, "browse-geometry");
+    cx.update(|_, cx| {
+        shell.update(cx, |s, cx| {
+            s.items.geo.set_kind(GeomKind::Vertices);
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    for tool in [None, Some("datum-axis")] {
+        if let Some(tool) = tool {
+            cx.update(|_, cx| crate::shell::start_tool(&v, crate::tools::tool(tool).unwrap(), cx));
+            cx.run_until_parked();
+        }
+        let spot = |at| crate::tools::Spot { at, by: None };
+        let (first, second) = (spot(Vec3::new(3.5, -7.25, 1.5)), spot(Vec3::new(9., 4., 2.5)));
+        for (row, spot) in
+            [("geo-v:a:0", &first), ("geo-v:a:1", &second), ("geo-v:a:0", &first), ("geo-v:a:1", &second)]
+        {
+            let at = cx.debug_bounds(row).expect(row).center();
+            cx.simulate_mouse_move(at, None, Modifiers::none());
+            cx.run_until_parked();
+            assert!(cx.read(|cx| v.read(cx).spot_lit(spot)), "{row} {tool:?}");
+        }
+    }
+    cx.simulate_mouse_move(point(px(811.), px(5.)), None, Modifiers::none());
+    cx.run_until_parked();
+    let last = crate::tools::Spot { at: Vec3::new(9., 4., 2.5), by: None };
+    assert!(!cx.read(|cx| v.read(cx).spot_lit(&last)), "nor the one lit before the tool began");
 }
 
 #[test]

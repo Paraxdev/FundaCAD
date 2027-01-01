@@ -68,6 +68,19 @@ fn edge_rows_read_the_wire_polylines() {
 }
 
 #[test]
+fn a_corner_where_edges_meet_is_one_vertex_and_a_rim_has_none() {
+    let corner = Vec3::new(4., 0.1 + 0.2, -0.001);
+    let lines = [vec![Vec3::ZERO, corner], vec![corner + Vec3::splat(1e-5), Vec3::Y * 9.], ring(2., 16, true)];
+    let found = vertices(&lines);
+    assert_eq!(found.iter().map(|v| (v.edge, v.last)).collect::<Vec<_>>(), [(0, false), (0, true), (1, true)]);
+    let mut body = block(Vec3::ZERO, Vec3::ONE, "ex1");
+    body.edges.points = lines[0].iter().flat_map(|p| p.to_array()).collect();
+    body.edges.counts = vec![2];
+    let rows = vertex_rows(&body);
+    assert_eq!((rows[1].label.as_str(), rows[1].hint.as_str()), ("Vertex 2", "X 4, Y 0.3, Z 0 mm"));
+}
+
+#[test]
 fn planes_are_the_origin_then_unsuppressed_datums() {
     let doc = json!({"features": [{"id": "a", "type": "datumPlane"}, {"id": "b", "type": "datumPlane", "name": "Mid"}],
         "suppressed": ["a"]});

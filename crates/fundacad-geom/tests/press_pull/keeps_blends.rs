@@ -216,16 +216,108 @@ fn two_faces_pushed_at_once_both_carry_their_fillets() {
     }
 }
 
-/// Fillets on two sides of the top and chamfers on the other two do not come off together, so the face is pushed as
-/// it would be without keepBlends.
-#[test]
-fn a_ring_of_fillets_and_chamfers_falls_back() {
+/// Fillets on two sides of the top and chamfers on the other two.
+fn mixed_ring() -> Vec<Value> {
     let edges = top_edges();
     let mut features = cube_with(json!({"id": "round", "type": "fillet", "radius": 2.0, "edges": edges[..2]}));
     features.push(json!({"id": "bevel", "type": "chamfer", "distance": 1.5, "edges": edges[2..]}));
+    features
+}
+
+/// The cube with all its edges rounded.
+fn rounded_all_over() -> Vec<Value> {
+    let side = [[TOP, TOP], [TOP, -TOP], [-TOP, TOP], [-TOP, -TOP]];
+    let edges: Vec<Value> = (0..3)
+        .flat_map(|axis| {
+            side.map(|[a, b]| {
+                if axis == 0 {
+                    [0.0, a, b]
+                } else if axis == 1 {
+                    [a, 0.0, b]
+                } else {
+                    [a, b, 0.0]
+                }
+            })
+        })
+        .map(|p| json!({"kind": "edge", "by": "nearest", "point": p}))
+        .collect();
+    cube_with(json!({"id": "round", "type": "fillet", "radius": 2.0, "edges": edges}))
+}
+
+fn lifted(features: Vec<Value>, distance: f64) -> Value {
+    let mut raw = dragged(features, distance);
+    let last = raw["features"].as_array_mut().and_then(|f| f.last_mut()).expect("the press-pull");
+    last["liftBlends"] = json!(true);
+    raw
+}
+
+/// The body moved `d` at the top has the blends it had, at their size, and `section` more of it per mm.
+fn check_lifted(features: Vec<Value>, section: f64, d: f64) {
+    let before = build(&json!({"parameters": {}, "features": features.clone()}));
+    let after = build(&lifted(features, d));
+    let (b0, b1) = (kernel::bbox(&before).unwrap(), kernel::bbox(&after).unwrap());
+    assert!((b1[5] - (TOP + d)).abs() < 1e-6, "top at {}", b1[5]);
+    assert!((0..5).all(|i| (b1[i] - b0[i]).abs() < 1e-6), "the rest stays: {b0:?} to {b1:?}");
+    let grown = kernel::volume(&after) - kernel::volume(&before);
+    assert!((grown - section * d).abs() < 1e-3, "the whole section moves: {grown}");
+    assert_eq!(kernel::count(&after, Kind::Face), kernel::count(&before, Kind::Face), "the walls stay whole");
+    let level = |s: &Shape, z: f64| {
+        let mut out: Vec<[i64; 2]> = blend_faces(s)
+            .iter()
+            .filter_map(|f| Some((kernel::bbox(f)?, kernel::area(f))))
+            .filter(|(b, _)| (b[5] - z).abs() < 1e-6)
+            .map(|(b, area)| [((b[5] - b[2]) * 1e4).round() as i64, (area * 1e3).round() as i64])
+            .collect();
+        out.sort();
+        out
+    };
+    assert!(!level(&before, TOP).is_empty());
+    assert_eq!(level(&before, TOP), level(&after, TOP + d), "a blend changed or stayed behind");
+}
+
+#[test]
+fn a_ring_of_fillets_and_chamfers_moves_with_the_face() {
+    // The chamfers run on over the ends of the fillets and down the four upright edges.
+    let section = SIDE * SIDE - 4.0 * 1.5 * 1.5 / 2.0;
+    check_lifted(mixed_ring(), section, 5.0);
+    check_lifted(mixed_ring(), section, -6.0);
+}
+
+#[test]
+fn a_box_rounded_all_over_grows_and_shrinks_with_its_rounds() {
+    let section = SIDE * SIDE - (4.0 - std::f64::consts::PI) * 4.0;
+    check_lifted(rounded_all_over(), section, 5.0);
+    check_lifted(rounded_all_over(), section, -7.5);
+}
+
+/// Past the straight walls there is nothing left to shrink.
+#[test]
+fn a_push_through_the_blends_at_the_other_end_does_not_lift() {
+    let raw = lifted(rounded_all_over(), -17.0);
+    let mut plain = raw.clone();
+    plain["features"][2].as_object_mut().unwrap().remove("liftBlends");
+    assert!((kernel::volume(&build(&raw)) - kernel::volume(&build(&plain))).abs() < 1e-6);
+}
+
+#[test]
+fn two_faces_of_a_box_rounded_all_over_move_at_once() {
+    let faces = json!([tracked([1.0, 1.0, TOP], [0.0, 0.0, 1.0]), tracked([TOP, 1.0, 1.0], [1.0, 0.0, 0.0])]);
+    let mut raw = press_pull(rounded_all_over(), faces, 3.0, true);
+    raw["features"][2]["liftBlends"] = json!(true);
+    let shape = build(&raw);
+    let b = kernel::bbox(&shape).unwrap();
+    assert!((b[3] - TOP - 3.0).abs() < 1e-6 && (b[5] - TOP - 3.0).abs() < 1e-6, "{b:?}");
+    let rounds = cylinders(&shape);
+    assert_eq!(rounds.len(), 12, "{rounds:?}");
+    assert!(rounds.iter().all(|(r, _)| (r - 2.0).abs() < 1e-6), "{rounds:?}");
+}
+
+/// Press-pulls saved before blends were lifted build as they did.
+#[test]
+fn a_mixed_ring_without_the_lift_is_pushed_inside_its_blends() {
     let top = tracked([1.0, 1.0, TOP], [0.0, 0.0, 1.0]);
-    let kept = build(&press_pull(features.clone(), top.clone(), 5.0, true));
-    let plain = build(&press_pull(features, top, 5.0, false));
+    let kept = build(&press_pull(mixed_ring(), top.clone(), 5.0, true));
+    let plain = build(&press_pull(mixed_ring(), top, 5.0, false));
     assert!((kernel::volume(&kept) - kernel::volume(&plain)).abs() < 1e-6);
     assert_eq!(kernel::count(&kept, Kind::Face), kernel::count(&plain, Kind::Face));
 }

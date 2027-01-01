@@ -257,6 +257,9 @@ feature_struct!(PressPull {
     /// A flat face's fillets and chamfers come off and go back on at their size. Absent means false, the face
     /// rises or sinks inside them.
     #[serde(default, skip_serializing_if = "Option::is_none")] keep_blends: Option<bool>,
+    /// With `keep_blends`, blends that do not come off move with the end of the body they are on. Absent means false,
+    /// as such a face was pushed before.
+    #[serde(default, skip_serializing_if = "Option::is_none")] lift_blends: Option<bool>,
 });
 
 feature_struct!(DeleteFace {

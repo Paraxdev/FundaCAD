@@ -91,7 +91,9 @@ pub fn of_run(v: &Viewport, cx: &App) -> Option<ToolChrome> {
             None => super::value_popup::tools::carry_prompt(f, run.pinned, v.carries_on()),
         },
     });
-    let own = crate::viewport::repick::prompt(run).or(edited);
+    let follows = f.zip(run.arm.as_ref()).filter(|(f, arm)| crate::tools::datum::follows(f, arm.field));
+    let datum = follows.and_then(|(f, arm)| crate::tools::datum::ask(f, arm)).map(crate::i18n::t);
+    let own = crate::viewport::repick::prompt(run).or(datum).or(edited);
     let prompt = match (own, run.arm.as_ref(), v.gizmo_prompt()) {
         (Some(line), _, _) => Prompt::parse(&line),
         (None, Some(arm), _) => {

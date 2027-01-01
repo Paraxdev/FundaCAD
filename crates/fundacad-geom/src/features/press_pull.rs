@@ -18,6 +18,7 @@ use super::boolean::combine;
 use super::extent;
 use super::extrude::prisms;
 use super::keep_blends;
+use super::lift_blends;
 use super::regrow;
 use super::resize::{self, Bad, Resize};
 use super::solid_ops::{faces_of, guard_offsetable, offsettable_curved, resolve_field, surface_type};
@@ -421,7 +422,7 @@ fn press_pull_shape(
     taper: f64,
     follow: bool,
     body: Option<(u64, u64)>,
-    blends: Option<&mut keep_blends::Owned>,
+    blends: Option<(&mut keep_blends::Owned, bool)>,
 ) -> FResult<Shape> {
     if d.abs() < 1e-9 {
         return Ok(part.clone());
@@ -437,9 +438,12 @@ fn press_pull_shape(
         if dd.abs() < 1e-9 {
             return Ok(part.clone());
         }
-        if let (true, Some(owned), Some(inside)) = (taper == 0.0, blends, inner_point(face)) {
+        if let (true, Some((owned, lift)), Some(inside)) = (taper == 0.0, blends, inner_point(face)) {
             let sharp = |s: &Shape, f: &Shape| press_pull_shape(s, f, dd, false, 0.0, follow, None, None).ok();
             if let Some(out) = keep_blends::push(part, face, normal(face), inside, dd, owned, sharp) {
+                return Ok(out);
+            }
+            if let Some(out) = lift.then(|| lift_blends::lift(part, face, normal(face), inside, dd, owned)).flatten() {
                 return Ok(out);
             }
         }
@@ -579,6 +583,7 @@ pub fn press_pull(ctx: &mut Ctx, f: &PressPull) -> FResult {
     let targets: Option<Vec<String>> = f.targets.clone();
     let follow = f.follow_tangent.unwrap_or(true);
     let keep = f.keep_blends.unwrap_or(false);
+    let lift = f.lift_blends.unwrap_or(false);
     let mut act_shape = ctx.bodies[act].shape().clone();
     let mut warned = false;
     let mut skip = vec![false; sels.len()];
@@ -706,7 +711,7 @@ pub fn press_pull(ctx: &mut Ctx, f: &PressPull) -> FResult {
                 taper,
                 follow,
                 identity_of(ctx, act, &act_shape),
-                if keep { Some(&mut owned) } else { None },
+                keep.then_some((&mut owned, lift)),
             )?
         };
         let may_break_out = along_axis || surface_type(&src) != Some(SurfaceType::Plane);
@@ -813,7 +818,7 @@ fn fixed_order(id: &str, part: &Shape, sels: &[Selector], order: Vec<usize>) -> 
 }
 
 /// A point inside the face's trimmed boundary.
-fn inner_point(face: &Shape) -> Option<DVec3> {
+pub(super) fn inner_point(face: &Shape) -> Option<DVec3> {
     let f = face.as_face()?;
     let b = f.uv_bounds().ok()?;
     let at = |s: f64, t: f64| (b.u_min + s * (b.u_max - b.u_min), b.v_min + t * (b.v_max - b.v_min));

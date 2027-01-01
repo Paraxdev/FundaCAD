@@ -7,10 +7,10 @@ use gpui::{Context, FocusHandle};
 use super::views::View;
 use super::{popup_spot, PopupCommit, Viewport};
 use crate::i18n::t;
-use crate::items::geometry::{GeomKind, GeomRow};
+use crate::items::geometry::{vertices, GeomKind, GeomRow};
 use crate::overlay::{self, Toast};
 use crate::selection::{Mods, Pick, PickKind};
-use crate::tools::Target;
+use crate::tools::{edge_at, Spot, Target};
 
 /// Within about 2.5 degrees, as FundaCAD 1's standardViewOf.
 const STANDARD_COS: f32 = 0.999;
@@ -51,7 +51,7 @@ impl Viewport {
     /// The number of the running tool among all started. Note: a step's id does not tell two runs apart, one canceled
     /// leaves its id to the next.
     pub fn tool_run(&self) -> Option<u64> {
-        self.running().map(|_| self.win.runs)
+        (self.running().is_some() || self.point_picking()).then_some(self.win.runs)
     }
 
     /// Whether a click still gives the running tool picks, or takes them back, with no pick armed.
@@ -85,7 +85,20 @@ impl Viewport {
                 let id = row.key.strip_prefix("p:o:").or_else(|| row.key.strip_prefix("p:"))?;
                 Some(Pick::Plane { id: id.to_string() })
             }
+            GeomKind::Vertices => None,
         }
+    }
+
+    /// The vertex `row` of `body` as a pick of points takes it. None for every other row.
+    pub fn row_spot(&self, body: Option<&str>, row: &GeomRow) -> Option<Spot> {
+        if row.kind != GeomKind::Vertices {
+            return None;
+        }
+        let bi = self.scene.body_index(body?)?;
+        let v = vertices(self.picking.lines().get(bi)?).get(row.index).copied()?;
+        let edge = self.edge_pick(bi, v.edge)?.selector()?;
+        let by = edge_at(edge, if v.last { "end" } else { "start" }, v.at.to_array());
+        Some(Spot { at: v.at, by: Some(by) })
     }
 
     /// `pick` as the armed field takes it.
