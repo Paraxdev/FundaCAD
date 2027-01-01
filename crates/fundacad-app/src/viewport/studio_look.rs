@@ -164,6 +164,20 @@ pub fn floor_at(lo: Vec3, hi: Vec3, placed: Option<Place>) -> Option<Floor> {
     })
 }
 
+/// The part of [`floor_at`] Realtime draws. Its shadow maps span the floor, so a placed one far larger than the model
+/// would leave few texels for the shadow: it ends where the model is near no more.
+pub fn floor_drawn(lo: Vec3, hi: Vec3, placed: Option<Place>) -> Option<Floor> {
+    let f = floor_at(lo, hi, placed)?;
+    let under = floor_of(lo, hi)?;
+    let side = under.extent + 4.0 * f.height;
+    if placed.is_none() || f.extent <= side {
+        return Some(f);
+    }
+    let slack = (f.extent - side) * 0.5;
+    let centre = [0, 1].map(|k| under.centre[k].clamp(f.centre[k] - slack, f.centre[k] + slack));
+    Some(Floor { centre, extent: side, ..f })
+}
+
 fn corners(lo: Vec3, hi: Vec3) -> [Vec3; 8] {
     std::array::from_fn(|i| {
         Vec3::new(
@@ -349,7 +363,7 @@ pub fn uniforms(look: StudioLook, bounds: Option<(Vec3, Vec3)>) -> StudioUniform
     let rig = if alone.is_some() || look.key == [0.0; 3] { 0.0 } else { 1.0 };
     let fill = Vec3::from(FILL_DIRECTION).normalize();
     let key = Vec3::from(look.key).try_normalize().unwrap_or(Vec3::Z);
-    let floor = bounds.and_then(|(lo, hi)| floor_at(lo, hi, look.placed));
+    let floor = bounds.and_then(|(lo, hi)| floor_drawn(lo, hi, look.placed));
     let (key_view_proj, texel) = bounds.map_or((Mat4::IDENTITY, 0.0), |(lo, hi)| key_fit(lo, hi, floor, key));
     let contact = floor.map_or(Mat4::IDENTITY, contact_fit);
     let f = floor.unwrap_or(Floor { centre: [0.0; 2], z: 0.0, extent: 0.0, height: 0.0 });

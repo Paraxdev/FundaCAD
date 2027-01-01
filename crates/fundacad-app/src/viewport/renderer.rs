@@ -2359,7 +2359,7 @@ impl Renderer {
                     axis: Vec3::new(axis[0], axis[1], axis[2]),
                     ortho: axis[3] > 0.5,
                     floor: floor
-                        .and_then(|(l, (lo, hi))| super::studio_look::floor_at(lo, hi, l.placed))
+                        .and_then(|(l, (lo, hi))| super::studio_look::floor_drawn(lo, hi, l.placed))
                         .map(|f| [f.z, f.centre[0], f.centre[1], f.extent * 0.5]),
                     size: device_size,
                 })
@@ -2390,7 +2390,7 @@ impl Renderer {
                 }
             }),
             mirror: floor
-                .and_then(|(l, (lo, hi))| super::studio_look::floor_at(lo, hi, l.placed))
+                .and_then(|(l, (lo, hi))| super::studio_look::floor_drawn(lo, hi, l.placed))
                 .map(|f| (f.z, super::reflect::mirror_size(device_size))),
             gain: uniforms.light[0],
         };

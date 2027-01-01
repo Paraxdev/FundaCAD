@@ -1,5 +1,5 @@
 use super::*;
-use crate::viewport::studio_look::floor_at;
+use crate::viewport::studio_look::{floor_at, floor_drawn};
 use glam::Vec3;
 
 const PLACED: Catcher = Catcher { position: [5.0, -3.0, -20.0], size: 80.0 };
@@ -40,4 +40,15 @@ fn the_floor_lies_where_it_was_placed_and_sees_the_whole_model_above_it() {
     let above = Catcher { position: [0.0, 0.0, 40.0], ..PLACED };
     assert_eq!(floor_at(lo, hi, Some(above.place())).unwrap().height, 0.0);
     assert_eq!(floor_at(Vec3::INFINITY, Vec3::NEG_INFINITY, Some(PLACED.place())), None, "no model casts nothing");
+}
+
+#[test]
+fn realtime_draws_a_huge_catcher_only_round_the_model_and_never_past_its_edge() {
+    let (lo, hi) = (Vec3::new(-10.0, -10.0, 0.0), Vec3::new(10.0, 10.0, 30.0));
+    let drawn = |c: Catcher| floor_drawn(lo, hi, Some(c.place())).unwrap();
+    assert_eq!(Some(drawn(PLACED)), floor_at(lo, hi, Some(PLACED.place())), "a small one is drawn whole");
+    let huge = drawn(Catcher { size: 5000.0, ..PLACED });
+    assert_eq!((huge.centre, huge.z, huge.extent, huge.height), ([0.0, 0.0], -20.0, 232.0, 50.0));
+    let beside = drawn(Catcher { position: [2000.0, 0.0, -20.0], size: 4000.0 });
+    assert_eq!((beside.centre, beside.extent), ([116.0, 0.0], 232.0));
 }

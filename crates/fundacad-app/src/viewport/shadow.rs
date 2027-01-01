@@ -1067,7 +1067,7 @@ impl StudioGpu {
         }
         if look.floor {
             let scale = bounds
-                .and_then(|(lo, hi)| studio_look::floor_at(lo, hi, look.placed))
+                .and_then(|(lo, hi)| studio_look::floor_drawn(lo, hi, look.placed))
                 .map_or(1.0, studio_look::height_scale);
             let b = Bake { view_proj: u.contact_view_proj, floor: [u.floor[2], u.params[3], scale, 0.0] };
             queue.write_buffer(&self.contact_bake.0, 0, bytemuck::bytes_of(&b));
@@ -1126,7 +1126,7 @@ impl StudioGpu {
         scene: &Scene<'_>,
     ) -> bool {
         let on = lamp_shadows::enabled() && (look.shadows || look.floor);
-        let floor = bounds.filter(|_| look.floor).and_then(|(lo, hi)| studio_look::floor_at(lo, hi, look.placed));
+        let floor = bounds.filter(|_| look.floor).and_then(|(lo, hi)| studio_look::floor_drawn(lo, hi, look.placed));
         let plan = if on { lamp_shadows::plan(scene.lights, bounds, floor) } else { Vec::new() };
         let count = lamp_shadows::layers(&plan);
         let mut changed = false;
