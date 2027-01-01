@@ -201,7 +201,7 @@ fn a_fundacad_1_document_opens_with_its_panorama_behind_and_the_backdrop_chips_c
     let (_, cx) = app.add_window_view(|window, cx| {
         crate::shell::Shell::new(view, crate::document::Document::named("old".into()), window, cx)
     });
-    cx.simulate_resize(gpui::size(px(1440.), px(2400.)));
+    cx.simulate_resize(gpui::size(px(1440.), px(3200.)));
     cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(fundacad_1_document(), cx).unwrap()));
     cx.update(|window, cx| crate::commands::run("render-tab-environment", window, cx));
     cx.run_until_parked();
@@ -270,7 +270,7 @@ fn environment_tab(app: &mut TestAppContext) -> (Entity<Viewport>, &mut VisualTe
     let (_, cx) = app.add_window_view(|window, cx| {
         crate::shell::Shell::new(view, crate::document::Document::named("env".into()), window, cx)
     });
-    cx.simulate_resize(gpui::size(px(1440.), px(2400.)));
+    cx.simulate_resize(gpui::size(px(1440.), px(3200.)));
     (vp, cx)
 }
 
