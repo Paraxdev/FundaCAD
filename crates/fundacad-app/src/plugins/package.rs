@@ -136,11 +136,10 @@ pub fn read_entries(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
 /// The sizes a zip declares are not trusted: what is read counts against `max`, and an entry that unpacks to another
 /// size than it declares is refused.
 fn read_within(bytes: &[u8], max: u64) -> Result<BTreeMap<String, Vec<u8>>, String> {
-    let too_big = || format!("it unpacks to more than {} MB", max >> 20);
-    let mut zip =
-        zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| format!("not a plugin package: {e}"))?;
+    let too_big = || tr!("plugins.package.tooBig", mb = max >> 20);
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|_| t("plugins.package.notPackage"))?;
     if zip.len() > MAX_ENTRIES {
-        return Err(format!("it holds more than {MAX_ENTRIES} files"));
+        return Err(tr!("plugins.package.tooMany", count = MAX_ENTRIES));
     }
     let mut out = BTreeMap::new();
     let mut folded = std::collections::BTreeSet::new();
@@ -149,16 +148,16 @@ fn read_within(bytes: &[u8], max: u64) -> Result<BTreeMap<String, Vec<u8>>, Stri
         let mut f = zip.by_index(i).map_err(|e| e.to_string())?;
         let name = f.name().map_err(|e| e.to_string())?.into_owned();
         if f.is_symlink() {
-            return Err(format!("{name} is a link"));
+            return Err(tr!("plugins.package.isLink", name = name));
         }
         if f.is_dir() {
             continue;
         }
         if !name_ok(&name) {
-            return Err(format!("{name:?} is not a safe path"));
+            return Err(tr!("plugins.package.unsafePath", name = format!("{name:?}")));
         }
         if !folded.insert(name.to_lowercase()) {
-            return Err(format!("{name} is in it twice"));
+            return Err(tr!("plugins.package.entryTwice", name = name));
         }
         let declared = f.size();
         let left = max - total;
@@ -172,7 +171,7 @@ fn read_within(bytes: &[u8], max: u64) -> Result<BTreeMap<String, Vec<u8>>, Stri
             return Err(too_big());
         }
         if got != declared {
-            return Err(format!("{name} is not the size the package says"));
+            return Err(tr!("plugins.package.wrongSize", name = name));
         }
         total += got;
         out.insert(name, buf);
@@ -215,15 +214,16 @@ pub fn check_manifest(entries: &BTreeMap<String, Vec<u8>>) -> Result<Manifest, S
     }
     if let Some(path) = m.logic.as_deref() {
         if !logic_path_ok(path) {
-            return Err(format!("logic names {path}, which is not a plain .wasm path"));
+            return Err(tr!("plugins.package.logicPath", path = path));
         }
-        super::logic::check(&entries[path]).map_err(|e| format!("{path} does not load: {e}"))?;
+        super::logic::check(&entries[path])
+            .map_err(|e| tr!("plugins.package.logicLoad", path = path, why = e.to_string()))?;
     }
     Ok(m)
 }
 
-fn b64(s: &str) -> Result<Vec<u8>, String> {
-    base64::engine::general_purpose::STANDARD.decode(s.trim()).map_err(|e| e.to_string())
+fn b64(s: &str) -> Option<Vec<u8>> {
+    base64::engine::general_purpose::STANDARD.decode(s.trim()).ok()
 }
 
 /// The key that signed it and its signer name, None when unsigned. A signature that does not verify refuses it.
@@ -232,20 +232,21 @@ pub fn check_signature(
     digest: &[u8; 32],
 ) -> Result<Option<(String, String)>, String> {
     let Some(bytes) = entries.get(SIGNATURE) else { return Ok(None) };
-    let v: Value = serde_json::from_slice(bytes).map_err(|e| format!("{SIGNATURE}: {e}"))?;
+    let unread = || t("plugins.package.signatureUnread");
+    let v: Value = serde_json::from_slice(bytes).map_err(|_| unread())?;
     if v.get("alg").and_then(Value::as_str) != Some("ed25519") {
-        return Err(format!("{SIGNATURE} names an unknown algorithm"));
+        return Err(unread());
     }
-    let field = |k: &str| v.get(k).and_then(Value::as_str).ok_or(format!("{SIGNATURE} has no {k}"));
+    let field = |k: &str| v.get(k).and_then(Value::as_str).ok_or_else(unread);
     let key = field("publicKey")?.to_owned();
-    let key_bytes: [u8; 32] = b64(&key)?.try_into().map_err(|_| "the public key is not 32 bytes".to_owned())?;
-    let sig: [u8; 64] = b64(field("signature")?)?.try_into().map_err(|_| "the signature is not 64 bytes".to_owned())?;
-    let vk = ed25519_dalek::VerifyingKey::from_bytes(&key_bytes).map_err(|e| e.to_string())?;
+    let key_bytes: [u8; 32] = b64(&key).and_then(|b| b.try_into().ok()).ok_or_else(unread)?;
+    let sig: [u8; 64] = b64(field("signature")?).and_then(|b| b.try_into().ok()).ok_or_else(unread)?;
+    let vk = ed25519_dalek::VerifyingKey::from_bytes(&key_bytes).map_err(|_| unread())?;
     vk.verify_strict(digest, &ed25519_dalek::Signature::from_bytes(&sig))
-        .map_err(|_| "its signature does not match, the file was changed after signing".to_owned())?;
+        .map_err(|_| t("plugins.package.signatureWrong"))?;
     let signer = v.get("signer").and_then(Value::as_str).unwrap_or_default();
     if signer.chars().count() > MAX_SIGNER || signer.chars().any(char::is_control) {
-        return Err(format!("{SIGNATURE} has a signer name that is too long"));
+        return Err(t("plugins.package.signerLong"));
     }
     Ok(Some((key, signer.to_owned())))
 }
@@ -326,7 +327,7 @@ pub fn older(new: &str, old: &str) -> bool {
 pub fn inspect(file: &Path, root: &Path, natives: &[String]) -> Result<Candidate, String> {
     let size = std::fs::metadata(file).map_err(|e| e.to_string())?.len();
     if size > MAX_FILE {
-        return Err("the file is larger than 64 MB".into());
+        return Err(tr!("plugins.package.fileBig", mb = MAX_FILE >> 20));
     }
     let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
     let entries = read_entries(&bytes)?;
@@ -411,7 +412,7 @@ fn read_tree(dir: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
             let ty = e.file_type().map_err(|e| e.to_string())?;
             let path = e.path();
             if ty.is_symlink() {
-                return Err(format!("{} is a link", path.display()));
+                return Err(tr!("plugins.package.isLink", name = path.display().to_string()));
             }
             if ty.is_dir() {
                 todo.push(path);
@@ -445,9 +446,9 @@ fn files_record(dir: &Path, m: &Manifest) -> Result<Value, String> {
 /// Refuses an installed package whose manifest or logic changed since the install recorded them.
 pub fn files_unchanged(dir: &Path, m: &Manifest) -> Result<(), String> {
     let record = std::fs::read(dir.join(RECORD)).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
-    let agreed = record.as_ref().and_then(|r| r.get("files")).ok_or("its install record keeps no file digests")?;
+    let agreed = record.as_ref().and_then(|r| r.get("files")).ok_or_else(|| t("plugins.package.noDigests"))?;
     if *agreed != files_record(dir, m)? {
-        return Err("its files changed since the install was agreed to".into());
+        return Err(t("plugins.package.changedSince"));
     }
     Ok(())
 }
@@ -505,7 +506,7 @@ pub fn install(c: &Candidate) -> Result<PathBuf, String> {
 /// Deletes an installed plugin's folder. Only a folder an install wrote a record into can go, never a checkout's.
 pub fn uninstall(dir: &Path) -> Result<(), String> {
     if !dir.join(RECORD).is_file() {
-        return Err("it was not installed from a package".into());
+        return Err(t("plugins.package.notFromPackage"));
     }
     std::fs::remove_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))
 }

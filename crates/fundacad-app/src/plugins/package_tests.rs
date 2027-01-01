@@ -78,6 +78,9 @@ fn an_unsafe_entry_is_refused() {
         assert!(read_entries(&z).is_err(), "{bad}");
     }
     assert!(read_entries(b"not a zip").is_err());
+    crate::i18n::speak("de");
+    assert_eq!(read_entries(b"not a zip").unwrap_err(), "es ist kein Plug-in-Paket");
+    assert_eq!(read_entries(&zip_of(&[("../x", b"1")])).unwrap_err(), "\"../x\" ist kein sicherer Pfad");
 }
 
 #[test]
