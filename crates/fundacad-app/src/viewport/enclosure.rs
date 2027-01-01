@@ -39,7 +39,10 @@ pub(crate) const REFUSALS: [Known; 61] = [
     ("post {n} does not stand on {floor} with its whole foot, at {at}", "toolbox.refused.boss.offFloor"),
     ("something on {floor} is in the way above post {n}", "toolbox.refused.boss.blocked"),
     ("the posts do not hold on to {floor}", "toolbox.refused.boss.loose"),
-    ("{wall} mm of wall is left around the hole, {size} holds well from {good} mm", "toolbox.refused.boss.weakWall"),
+    (
+        "Screw boss: {wall} mm of wall is left around the hole, {size} holds well from {good} mm",
+        "toolbox.refused.boss.weakWall",
+    ),
     ("Lip and groove: both faces are on {body},", "toolbox.refused.lip.oneBody"),
     ("pick the rim that gets the lip, then", "toolbox.refused.lip.pick"),
     ("pick two rims", "toolbox.refused.lip.pick"),

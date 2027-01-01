@@ -11,8 +11,9 @@ fn every_sentence_of_an_enclosure_tool_is_said_by_its_own_line() {
             while let Some((head, tail)) = sentence.split_once('{') {
                 sentence = format!("{head}7{}", tail.split_once('}').unwrap().1);
             }
-            let own = crate::i18n::sentences::said(&[(shape, key)], &sentence);
-            assert!(own.is_some() && plain(&sentence) == own.unwrap(), "{sentence}");
+            let own = crate::i18n::sentences::said(&[(shape, key)], &sentence).unwrap_or_default();
+            assert!(!own.is_empty() && plain(&sentence) == own, "{sentence}");
+            assert!(!own.contains(label), "{own} takes the label for a value");
         }
     }
 }
