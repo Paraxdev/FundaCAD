@@ -393,7 +393,7 @@ impl Overlay {
             cx.stop_propagation();
         }
         if self.confirm.is_some() {
-            self.confirm_key(if tab == Some(true) { "left" } else { key }, window, cx);
+            self.confirm_key(if tab == Some(true) { "shift-tab" } else { key }, window, cx);
         } else if self.menu.is_some() {
             let typed = &event.keystroke;
             let letter = typed.key_char.as_deref().unwrap_or(key);
@@ -428,6 +428,6 @@ impl Render for Overlay {
             .when_some(self.render_point_menu(t, window, cx), |d, m| d.child(m))
             .when_some(self.render_radial(t, cx), |d, r| d.child(r))
             .when_some(self.render_palette(t, window, cx), |d, p| d.child(p))
-            .when_some(self.render_confirm(t, cx), |d, c| d.child(c))
+            .when_some(self.render_confirm(t, window, cx), |d, c| d.child(c))
     }
 }
