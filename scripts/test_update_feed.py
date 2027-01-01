@@ -127,6 +127,27 @@ class FeedTests(unittest.TestCase):
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_an_apk_from_a_checkout_without_history_needs_its_version_code_set(self):
+        script = os.path.join("packaging", "fc2", "android", "build-apk.sh")
+        with tempfile.TemporaryDirectory() as tmp:
+            git = ["git", "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"]
+            full, shallow = os.path.join(tmp, "full"), os.path.join(tmp, "shallow")
+            os.makedirs(os.path.dirname(os.path.join(full, script)))
+            shutil.copy(os.path.join(REPO, script), os.path.join(full, script))
+            subprocess.run([*git, "init", "-q", full], check=True)
+            subprocess.run([*git, "-C", full, "add", "."], check=True, capture_output=True)
+            for _ in range(2):
+                subprocess.run([*git, "-C", full, "commit", "-q", "--allow-empty", "-m", "a"], check=True)
+            url = "file:///" + full.replace("\\", "/").lstrip("/")
+            subprocess.run([*git, "clone", "-q", "--depth", "1", url, shallow], check=True)
+            for repo, code, refused in ((shallow, "", True), (shallow, "100300", False), (full, "", False)):
+                path = os.path.join(repo, script).replace("\\", "/")
+                work = os.path.join(repo, "work").replace("\\", "/")
+                # There is no build-engine.sh beside this copy, so nothing gets built.
+                got = subprocess.run([BASH, path, work], capture_output=True, encoding="utf-8", env={**os.environ, "VERSION_CODE": code})
+                self.assertNotEqual(got.returncode, 0)
+                self.assertEqual("Set VERSION_CODE" in got.stderr, refused, got.stderr)
+
     def test_the_guard_refuses_fundacad_1s_tags_and_a_latest_with_a_suffix(self):
         cases = [
             ("v2-experimental", "2.0.0-indev.9", "false", 0),
