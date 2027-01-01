@@ -38,7 +38,8 @@ fn a_seed_and_the_pattern_change_the_noise_and_the_same_seed_repeats_it() {
     let seeded = traced(&mut t, Look { seed: 999_999, ..look() });
     let random = traced(&mut t, Look { random_pattern: true, ..look() });
     let again = traced(&mut t, Look { seed: 999_999, ..look() });
-    assert!(plain != seeded && plain != random && seeded != random);
+    assert!(plain != seeded && seeded != random);
+    assert_eq!(plain == random, t.on_cpu(), "a software adapter samples with plain random numbers anyway");
     assert_eq!(seeded, again);
     let mean = |v: &[[f32; 3]]| v.iter().flatten().sum::<f32>() / v.len() as f32;
     for other in [&seeded, &random] {
