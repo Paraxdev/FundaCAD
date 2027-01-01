@@ -67,7 +67,7 @@ impl Viewport {
         let tenth = |v: f32| (f64::from(v) * 10.0).round() / 10.0;
         match self.scene.aabb().and_then(|(lo, hi)| floor_of(lo, hi)) {
             Some(f) => Catcher {
-                position: [tenth(f.centre[0]), tenth(f.centre[1]), tenth(f.z)],
+                position: [tenth(f.centre[0]), tenth(f.centre[1]), (f64::from(f.z) * 1e3).round() / 1e3],
                 size: tenth(f.extent).clamp(SIDE.0, SIDE.1),
             },
             None => Catcher { position: [0.0; 3], size: 100.0 },
