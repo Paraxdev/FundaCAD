@@ -1334,6 +1334,11 @@ impl Renderer {
         true
     }
 
+    /// The live view draws the plain look until the driver has built Realtime.
+    pub fn preparing(&self) -> bool {
+        self.waiting && self.building.is_some()
+    }
+
     fn studio_targets(&self) -> super::shadow::Targets {
         super::shadow::Targets { format: self.format, depth: DEPTH, samples: SAMPLES, float: self.float_targets }
     }

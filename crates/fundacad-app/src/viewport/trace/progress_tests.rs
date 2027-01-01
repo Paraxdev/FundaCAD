@@ -15,9 +15,10 @@ fn progress_shows_only_while_samples_or_a_denoise_are_still_to_come() {
 #[test]
 fn the_status_line_names_the_samples_then_the_denoise() {
     let at = |denoising| Some(Progress { samples: 12, total: 256, denoising, preparing: false });
-    assert_eq!(line("60 fps", None), "60 fps");
-    assert_eq!(line("60 fps", at(false)), "60 fps · 12 of 256 samples");
-    assert_eq!(line("60 fps", at(true)), "60 fps · Denoising");
+    assert_eq!(line("60 fps", false, None), "60 fps");
+    assert_eq!(line("60 fps", true, None), "60 fps · Preparing Realtime");
+    assert_eq!(line("60 fps", false, at(false)), "60 fps · 12 of 256 samples");
+    assert_eq!(line("60 fps", true, at(true)), "60 fps · Denoising");
     let preparing = of(TraceState::Trace, 0, false, 256, true, true);
-    assert_eq!(line("60 fps", preparing), "60 fps · Preparing the renderer");
+    assert_eq!(line("60 fps", true, preparing), "60 fps · Preparing the renderer");
 }

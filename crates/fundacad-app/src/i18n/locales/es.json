@@ -5352,6 +5352,8 @@
   "viewport.status.rebuild": "reconstrucción {ms, number} ms",
   "viewport.status.rebuildWaiting": "reconstrucción ...",
   "viewport.status.renderIdle": "render inactivo",
+  "viewport.status.preparingRealtime": "Preparando Tiempo real",
+  "viewport.status.preparingRealtime.why": "El controlador gráfico genera la vista en tiempo real una vez tras cada actualización, lo que puede tardar medio minuto. Hasta entonces los modelos se muestran con un aspecto sencillo",
   "viewport.status.fps": "{fps, number} fps · {ms} ms",
   "viewport.status.selected": "Selección: {what}",
   "viewport.status.triangles": "{n, plural, one {# triángulo} other {# triángulos}}",

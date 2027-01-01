@@ -1,6 +1,7 @@
 //! The column's Screenshot button, FundaCAD 1's ViewportControls screenshot().
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use gpui::*;
 
@@ -29,6 +30,32 @@ fn document_path(cx: &App) -> Option<PathBuf> {
     crate::files::current(cx).and_then(|f| f.read(cx).path().map(Path::to_path_buf))
 }
 
+const READY_POLL: Duration = Duration::from_millis(100);
+
+/// Runs `then` once `ready`, so a picture waits for Realtime without holding the window up. False when it runs at
+/// once, which is left to the caller.
+pub(in crate::shell) fn wait_for(
+    mut ready: impl FnMut(&mut App) -> bool + 'static,
+    window: &mut Window,
+    cx: &mut App,
+    then: impl FnOnce(&mut Window, &mut App) + 'static,
+) -> bool {
+    if ready(cx) {
+        return false;
+    }
+    window
+        .spawn(cx, async move |cx| loop {
+            cx.background_executor().timer(READY_POLL).await;
+            match cx.update(|_, cx| ready(cx)) {
+                Ok(false) => {}
+                Ok(true) => break drop(cx.update(then)),
+                Err(_) => break,
+            }
+        })
+        .detach();
+    true
+}
+
 /// Draws the view first, as FundaCAD 1 reads the pixels before it awaits the dialog, then asks where to save it. The
 /// view as it stands, or at `chosen`'s scale with its options.
 pub fn screenshot(
@@ -40,6 +67,16 @@ pub fn screenshot(
 ) {
     if saving.get() {
         return;
+    }
+    let (v, held, same) = (viewport.clone(), saving.clone(), chosen.clone());
+    let again = move |window: &mut Window, cx: &mut App| {
+        held.set(false);
+        screenshot(&v, held, same, window, cx);
+    };
+    let v = viewport.clone();
+    if wait_for(move |cx| v.update(cx, |v, _| v.realtime_ready()), window, cx, again) {
+        saving.set(true);
+        return cx.refresh_windows();
     }
     let accent = cx.theme().accent.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
     let picture = match chosen {

@@ -1225,6 +1225,7 @@ impl Viewport {
     pub fn render_info(&self) -> String {
         let mut parts = vec![tr!("viewport.status.triangles", n = self.drawn_triangles())];
         parts.extend(self.win.backend.clone());
+        parts.extend(self.realtime_preparing().then(|| i18n::t("viewport.status.preparingRealtime.why")));
         parts.join(
             "
 ",

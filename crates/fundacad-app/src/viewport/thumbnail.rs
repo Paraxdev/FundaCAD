@@ -227,6 +227,16 @@ impl Viewport {
         self.win.trace.progress()
     }
 
+    /// The plain look stands in for Realtime while the graphics driver builds it, once after each update.
+    pub fn realtime_preparing(&self) -> bool {
+        self.win.renderer.as_ref().is_some_and(|r| r.preparing())
+    }
+
+    /// Takes Realtime over once it is built, also while the window draws nothing.
+    pub fn realtime_ready(&mut self) -> bool {
+        self.win.renderer.as_mut().is_none_or(|r| !r.preparing() || r.studio_built())
+    }
+
     /// The first build of the open document is on screen.
     pub fn shows_model(&self) -> bool {
         self.fitted && self.scene.aabb().is_some()
