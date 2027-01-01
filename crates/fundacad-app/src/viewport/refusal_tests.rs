@@ -101,6 +101,37 @@ fn a_geometry_kernel_that_ended_says_why_in_the_readers_words() {
     assert!(stop_cause("exit code: 0xc0000005").contains("0xc0000005"));
 }
 
+/// Whole sentences of the engine, so a generic line above the right one shows up here.
+#[test]
+fn the_rarer_refusals_come_out_in_german_too() {
+    crate::i18n::speak("de");
+    let apart = "mechanism: the joints cannot all be met, j2 stays less than 0.001 mm apart (body1 to body2)";
+    let reach = "mechanism: the linkage cannot reach angle 90 deg on j1, it locks near 41.5 deg";
+    let gives =
+        "mechanism: the linkage cannot reach offset 90 mm on j1, it locks near 41.5 mm where j2 stays 3 mm apart";
+    for (english, german) in [
+        ("3D Curve: points 2 and 3 are at the same place, move or remove one of them.", tr!("tool.refused.curveSame", a = 2, b = 3)),
+        ("3D Curve: a closed curve needs at least 3 points, it has 2.", tr!("tool.refused.curvePoints", n = 3)),
+        ("Bridge Curve: the start strength must be more than 0 and at most 10, it is 12.", tr!("tool.refused.bridgeStrength", most = 10)),
+        ("Bridge Curve: two curves meet at the first end, pick an end that is free.", t("tool.refused.bridgeMeets")),
+        ("Intersection Curve: the two do not cross. Move one of them or pick another one.", t("tool.refused.crossMisses")),
+        ("Pattern: countX times countY makes 90000 copies, at most 400 are possible, lower one of them", tr!("tool.refused.copiesMany", n = 400)),
+        ("Pattern: Fillet 1 is a fillet, which cannot be patterned. Only a feature that cuts or joins material can be patterned. To repeat a whole body, pattern the body instead.", t("tool.refused.copiesKind")),
+        ("Cut split Body 1 into 3 pieces", tr!("tool.refused.bodyPieces", n = 3)),
+        ("the plane does not reach Body 2, move the plane to split there", t("tool.refused.splitSome")),
+        ("Body 1 is not a closed solid, 4 of its edges bound only one face, so it has no inside", t("tool.refused.surface")),
+        ("mechanism: joints[j1].a is on body4, which is missing or was consumed", t("tool.refused.bodyGone")),
+        ("mechanism: the angle 20 deg on j1 is below its lowest value, 30.5 deg", "Der Antrieb liegt unter seinem kleinsten Wert, 30,5°".into()),
+        (apart, tr!("tool.refused.mechApart", joint = "j2")),
+        (reach, "Das Gestänge erreicht diesen Wert nicht, es sperrt bei etwa 41,5°".into()),
+        (gives, "Das Gestänge erreicht diesen Wert nicht, es sperrt bei etwa 41,5 mm".into()),
+        ("Fillet failed on Body 1: the blend came back with a hollow inside the body filled in, so it was refused. Try a smaller size.", "Radius zu groß für die Flächen an dieser Kante".into()),
+        ("Chamfer failed on Body 1: 2 of the edges could not be blended at this size", tr!("pick.blendNotAtSize", kind = "chamfer", n = 2)),
+    ] {
+        assert_eq!(plain(english), german, "{english}");
+    }
+}
+
 /// A sentence that lost its place in the table would show the wrong reason, so each one finds its own line.
 #[test]
 fn every_known_sentence_is_said_by_its_own_line() {
