@@ -20,7 +20,19 @@ pub const MAX_DWELL_MS: u64 = 2000;
 /// FundaCAD 1's `fundacad.hoverDwellMs`.
 pub const DWELL_KEY: &str = "hoverDwellMs";
 
+#[cfg(not(test))]
 static DWELL_MS: AtomicU64 = AtomicU64::new(800);
+
+// Tests run side by side in one process, so each thread has a delay of its own.
+#[cfg(test)]
+thread_local!(static DWELL_MS: AtomicU64 = const { AtomicU64::new(800) });
+
+fn chosen<R>(f: impl FnOnce(&AtomicU64) -> R) -> R {
+    #[cfg(not(test))]
+    return f(&DWELL_MS);
+    #[cfg(test)]
+    DWELL_MS.with(f)
+}
 
 /// FundaCAD 1's asDwellMs: a number or a numeric string, rounded into the slider's range, None for anything else.
 pub fn as_dwell_ms(v: &serde_json::Value) -> Option<u64> {
@@ -34,20 +46,20 @@ pub fn as_dwell_ms(v: &serde_json::Value) -> Option<u64> {
 
 /// The hover delay the person chose.
 pub fn hover_dwell() -> Duration {
-    Duration::from_millis(DWELL_MS.load(Ordering::Relaxed))
+    Duration::from_millis(chosen(|ms| ms.load(Ordering::Relaxed)))
 }
 
 /// Puts the stored hover delay on the view, at startup.
 pub fn apply_stored() {
     let stored = crate::settings::read::<serde_json::Value>(DWELL_KEY);
     let ms = stored.as_ref().and_then(as_dwell_ms).unwrap_or(HOVER_DWELL.as_millis() as u64);
-    DWELL_MS.store(ms, Ordering::Relaxed);
+    chosen(|d| d.store(ms, Ordering::Relaxed));
 }
 
 /// Stores a new hover delay, kept in range.
 pub fn set_dwell_ms(ms: u64) {
     let ms = ms.clamp(MIN_DWELL_MS, MAX_DWELL_MS);
-    DWELL_MS.store(ms, Ordering::Relaxed);
+    chosen(|d| d.store(ms, Ordering::Relaxed));
     crate::settings::write(DWELL_KEY, &ms);
 }
 /// The timer fires a little after the delay so the repaint finds it elapsed.
