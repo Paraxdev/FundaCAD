@@ -77,6 +77,7 @@ pub struct View<'a> {
     pub background: [u8; 3],
     /// The shadow catcher floor under the model.
     pub floor: bool,
+    pub placed: Option<super::studio_look::Place>,
     /// The Printed look's layer height, 0 while it is off.
     pub printed: f32,
     pub sectioned: bool,
@@ -428,7 +429,7 @@ impl Host {
         }
         let background = feed::background_of(v.background);
         let around = v.reliefs.aabb(v.scene, &v.apart);
-        let floor = around.filter(|_| v.floor).and_then(|(lo, hi)| super::studio_look::floor_of(lo, hi));
+        let floor = around.filter(|_| v.floor).and_then(|(lo, hi)| super::studio_look::floor_at(lo, hi, v.placed));
         let mut look = feed::traced_look(
             feed::look_of(v.brightness, v.key, background, floor, v.lamps.clone(), feed::Env::of(&v.prefs)),
             &v.limits,

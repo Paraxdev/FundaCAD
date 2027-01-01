@@ -211,6 +211,7 @@ fn lamp_shadows_bake_and_draw_on_a_real_device() {
             key: [0.4, -0.6, 1.0],
             shadows: true,
             floor: true,
+            placed: None,
             bloom: 0.0,
             refraction: Default::default(),
             rich: true,

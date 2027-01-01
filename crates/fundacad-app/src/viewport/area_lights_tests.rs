@@ -411,6 +411,7 @@ fn the_area_lights_build_on_every_backend() {
             key: [0.4, -0.6, 1.0],
             shadows: true,
             floor: true,
+            placed: None,
             bloom: 0.0,
             refraction: Default::default(),
             rich: true,

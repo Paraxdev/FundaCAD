@@ -32,6 +32,7 @@ fn update(host: &mut Host, worn: &str) {
         key: [0.36, 0.48, 0.8],
         background: [30, 34, 40],
         floor: false,
+        placed: None,
         printed: 0.0,
         sectioned: false,
         xray: false,

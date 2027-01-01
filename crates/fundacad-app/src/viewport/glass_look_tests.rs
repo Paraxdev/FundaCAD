@@ -277,6 +277,7 @@ fn studio(c: &Case, refraction: Refraction) -> StudioLook {
         key: super::studio::Studio::default().key(),
         shadows: true,
         floor: true,
+        placed: None,
         bloom: 0.0,
         refraction,
         rich: true,

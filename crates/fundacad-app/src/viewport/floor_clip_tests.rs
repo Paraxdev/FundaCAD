@@ -88,6 +88,7 @@ fn overlay(c: &Case, floor: bool) -> Overlay {
         key: [0.4, -0.6, 1.0],
         shadows: true,
         floor,
+        placed: None,
         bloom: 0.0,
         refraction: Default::default(),
         rich: true,

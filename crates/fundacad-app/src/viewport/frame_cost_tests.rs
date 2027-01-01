@@ -123,6 +123,7 @@ fn overlay(c: &Case) -> Overlay {
         key: super::studio::Studio::default().key(),
         shadows: true,
         floor: true,
+        placed: None,
         bloom: 0.0,
         refraction: super::refract::Refraction::Full,
         rich: std::env::var_os("FUNDA_COST_MODEL").is_none(),

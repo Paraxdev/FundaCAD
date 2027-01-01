@@ -76,6 +76,8 @@ pub struct Studio {
     pub shadows: bool,
     /// renderPrefs.ts groundRender.
     pub ground: Ground,
+    /// Where the open document has its shadow catcher, None under the model.
+    pub placed: Option<super::studio_look::Place>,
     pub key_azimuth: f32,
     pub key_elevation: f32,
     /// The Printed look: the bodies drawn as an FDM print, layer lines and all, in the lit views. Display only.
@@ -90,6 +92,7 @@ impl Default for Studio {
             brightness: 1.0,
             shadows: false,
             ground: Ground::None,
+            placed: None,
             key_azimuth: DEFAULT_KEY_AZIMUTH,
             key_elevation: DEFAULT_KEY_ELEVATION,
             printed: false,
@@ -137,6 +140,7 @@ impl Studio {
             brightness: as_brightness(settings::read(BRIGHTNESS_KEY)),
             shadows: settings::read(SHADOWS_KEY).unwrap_or(false),
             ground: settings::read(GROUND_KEY).unwrap_or_default(),
+            placed: None,
             key_azimuth,
             key_elevation,
             printed: settings::read(PRINTED_KEY).unwrap_or(false),

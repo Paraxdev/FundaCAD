@@ -41,6 +41,8 @@ pub struct StudioLook {
     pub key: [f32; 3],
     pub shadows: bool,
     pub floor: bool,
+    /// Where the floor lies instead of under the model.
+    pub placed: Option<Place>,
     /// renderPrefs.ts bloom, the slider's 0 to 1.
     pub bloom: f32,
     pub refraction: super::refract::Refraction,
@@ -143,6 +145,37 @@ pub fn floor_of(lo: Vec3, hi: Vec3) -> Option<Floor> {
         extent: (side * EXTENT_SCALE).max(MIN_EXTENT),
         height: (hi.z - lo.z).max(0.0),
     })
+}
+
+/// Where a floor the user placed lies, millimetres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    pub centre: [f32; 2],
+    pub z: f32,
+    pub extent: f32,
+}
+
+/// The floor for the model box `lo` to `hi`, under it or where it was `placed`.
+pub fn floor_at(lo: Vec3, hi: Vec3, placed: Option<Place>) -> Option<Floor> {
+    let under = floor_of(lo, hi)?;
+    Some(match placed {
+        Some(p) => Floor { centre: p.centre, z: p.z, extent: p.extent, height: (hi.z - p.z).max(0.0) },
+        None => under,
+    })
+}
+
+/// The part of [`floor_at`] Realtime draws. Its shadow maps span the floor, so a placed one far larger than the model
+/// would leave few texels for the shadow: it ends where the model is near no more.
+pub fn floor_drawn(lo: Vec3, hi: Vec3, placed: Option<Place>) -> Option<Floor> {
+    let f = floor_at(lo, hi, placed)?;
+    let under = floor_of(lo, hi)?;
+    let side = under.extent + 4.0 * f.height;
+    if placed.is_none() || f.extent <= side {
+        return Some(f);
+    }
+    let slack = (f.extent - side) * 0.5;
+    let centre = [0, 1].map(|k| under.centre[k].clamp(f.centre[k] - slack, f.centre[k] + slack));
+    Some(Floor { centre, extent: side, ..f })
 }
 
 fn corners(lo: Vec3, hi: Vec3) -> [Vec3; 8] {
@@ -330,7 +363,7 @@ pub fn uniforms(look: StudioLook, bounds: Option<(Vec3, Vec3)>) -> StudioUniform
     let rig = if alone.is_some() || look.key == [0.0; 3] { 0.0 } else { 1.0 };
     let fill = Vec3::from(FILL_DIRECTION).normalize();
     let key = Vec3::from(look.key).try_normalize().unwrap_or(Vec3::Z);
-    let floor = bounds.and_then(|(lo, hi)| floor_of(lo, hi));
+    let floor = bounds.and_then(|(lo, hi)| floor_drawn(lo, hi, look.placed));
     let (key_view_proj, texel) = bounds.map_or((Mat4::IDENTITY, 0.0), |(lo, hi)| key_fit(lo, hi, floor, key));
     let contact = floor.map_or(Mat4::IDENTITY, contact_fit);
     let f = floor.unwrap_or(Floor { centre: [0.0; 2], z: 0.0, extent: 0.0, height: 0.0 });
