@@ -287,13 +287,23 @@ fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// The numeric parts of `major.minor.patch`, then whether it is a release, so `1.0.0-rc` sorts under `1.0.0`.
-fn version_key(v: &str) -> (Vec<u64>, bool) {
+/// A dotted part of a prerelease, where semver puts numbers under words.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Pre {
+    Number(u64),
+    Word(String),
+}
+
+/// The numeric parts of `major.minor.patch`, then whether it is a release, so `1.0.0-rc` sorts under `1.0.0`, then
+/// the parts of its prerelease.
+fn version_key(v: &str) -> (Vec<u64>, bool, Vec<Pre>) {
     let core = v.split('+').next().unwrap_or_default();
     let (nums, pre) = match core.split_once('-') {
-        Some((n, _)) => (n, true),
-        None => (core, false),
+        Some((n, pre)) => (n, Some(pre)),
+        None => (core, None),
     };
+    let of = |p: &str| p.parse().map_or_else(|_| Pre::Word(p.to_owned()), Pre::Number);
+    let pre: Vec<Pre> = pre.map(|p| p.split('.').map(of).collect()).unwrap_or_default();
     let mut parts: Vec<u64> = nums
         .split('.')
         .map(|p| p.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0))
@@ -301,7 +311,7 @@ fn version_key(v: &str) -> (Vec<u64>, bool) {
     while parts.last() == Some(&0) {
         parts.pop();
     }
-    (parts, !pre)
+    (parts, pre.is_empty(), pre)
 }
 
 /// Whether `new` is an older version than `old`.

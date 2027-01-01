@@ -245,6 +245,7 @@ fn a_package_that_declares_a_name_of_another_one_says_so_and_comes_after_it() {
 fn an_older_version_or_a_signature_on_an_unsigned_install_is_refused() {
     assert!(older("1.2.0", "1.10"));
     assert!(older("1.0.0-rc.1", "1.0.0"));
+    assert!(older("1.0.0-rc.1", "1.0.0-rc.2"));
     assert!(!older("1.0", "1.0.0"));
     assert!(!older("2.0.0", "1.9.9"));
     let dir = temp("versions");
