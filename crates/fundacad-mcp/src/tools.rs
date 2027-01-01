@@ -445,7 +445,7 @@ pub fn material_set() -> JsonObject {
         "color": {"type": "string", "description": "base color, \"#rrggbb\""},
         "metalness": number("0 to 1, 0 is plastic or paint, 1 is bare metal"),
         "roughness": number("0 to 1, 0 is a mirror, 1 is chalk"),
-        "opacity": number("0 to 1, 1 is solid, glass about 0.25"),
+        "opacity": number("0 to 1, fades the whole surface out. Glass keeps 1 and takes transmissionWeight"),
         "emissive": number("0 to 1, glow in the material's own color"),
         "clearcoat": number("0 to 1, a gloss coat, as on car paint"),
         "ior": number("1 to 2.5: water 1.33, glass 1.5"),
