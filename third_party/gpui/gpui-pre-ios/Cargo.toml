@@ -91,6 +91,7 @@ features = [
     "NSGeometry",
     "NSNull",
     "NSObjCRuntime",
+    "NSPathUtilities",
     "NSObject",
     "NSProcessInfo",
     "NSRange",
