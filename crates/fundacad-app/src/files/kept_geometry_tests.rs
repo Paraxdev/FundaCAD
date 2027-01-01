@@ -5,7 +5,7 @@ use fundacad_client::Doc;
 use fundacad_format::container::hash_bytes;
 use serde_json::json;
 
-use super::hand_out;
+use super::{bring_back, hand_out};
 use crate::refimage::blob_path;
 
 fn folders(tag: &str) -> (PathBuf, PathBuf) {
@@ -44,5 +44,15 @@ fn a_document_hands_its_parts_and_pictures_to_the_shared_store_once() {
     std::fs::write(&there, b"half").unwrap();
     hand_out(&doc(&part, &picture), &session, &store, &go);
     assert_eq!(std::fs::read(&there).unwrap(), b"a bracket", "a file that was cut off stays useless");
+    std::fs::remove_dir_all(session.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_material_picture_that_is_gone_is_named_by_the_save() {
+    let (session, _) = folders("material");
+    let (part, picture) = (hash_bytes(b"a bracket"), hash_bytes(b"some oak"));
+    std::fs::write(blob_path(&session, &part), b"a bracket").unwrap();
+    let names = bring_back(&doc(&part, &picture), Some(&session), &[], None);
+    assert_eq!(names, [crate::i18n::t("shader.node.picture")]);
     std::fs::remove_dir_all(session.parent().unwrap()).unwrap();
 }

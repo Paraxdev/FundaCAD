@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::i18n::t;
 use crate::refimage;
+use crate::viewport::material::LIBRARY_KEY;
 use crate::viewport::{panorama, pictures};
 
 #[cfg(test)]
@@ -45,8 +46,8 @@ fn needed(doc: &Doc) -> BTreeMap<String, String> {
     if let Some(hash) = doc.get(panorama::KEY).and_then(|e| e["hdr"]["image"].as_str()) {
         out.entry(hash.to_owned()).or_insert_with(|| t("render.environment.label"));
     }
-    let materials = doc.get("materials").and_then(Value::as_object).into_iter().flat_map(|m| m.values());
-    for hash in pictures::named(materials) {
+    let materials = doc.get(LIBRARY_KEY).and_then(Value::as_array);
+    for hash in pictures::named(materials.into_iter().flatten()) {
         out.entry(hash).or_insert_with(|| t("shader.node.picture"));
     }
     out.retain(|hash, _| refimage::is_hash(hash));
