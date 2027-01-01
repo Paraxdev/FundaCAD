@@ -3,11 +3,8 @@
 use std::io;
 
 use fundacad_spnav::{apply_button, connect, serve, Device, Event, NoDaemon, Served, SOCKETS};
-use hidapi::HidApi;
 
-use super::{
-    describe, open_best, publish, read_device, set_buttons, set_motion, wanted, Blocked, Handle, Inventory, Opened,
-};
+use super::{open_any, publish, read_device, set_buttons, set_motion, wanted, Blocked, Handle, Inventory, Opened};
 
 struct Hid(Opened);
 
@@ -30,25 +27,20 @@ pub fn through_daemon(shared: &Handle, last: &mut Option<String>) -> Result<(), 
     super::lock(shared).device = Some(format!("spacenavd {path}"));
     let mut first_try = true;
     let open_device = || {
-        let api = HidApi::new().ok();
-        let opened = api.as_ref().map(open_best);
+        let (found, opened) = open_any();
         if std::mem::take(&mut first_try) {
-            let note = match opened.as_ref().map(|(_, o)| o) {
-                Some(Ok(o)) => {
+            let note = match &opened {
+                Ok(o) => {
                     Some(format!("{} is readable directly too, the first of the two to send is used", o.described))
                 }
-                Some(Err(Blocked::Unreadable { name, detail })) => {
+                Err(Blocked::Unreadable { name, detail }) => {
                     Some(format!("\"{name}\" is not readable directly ({detail}), only spacenavd can send"))
                 }
                 _ => None,
             };
-            publish(&Inventory {
-                picked: Some(format!("spacenavd {path}")),
-                seen: api.iter().flat_map(|a| a.device_list().map(describe)).collect(),
-                note,
-            });
+            publish(&Inventory { picked: Some(format!("spacenavd {path}")), seen: found.seen, note });
         }
-        opened.and_then(|(_, o)| o.ok()).map(Hid)
+        opened.ok().map(Hid)
     };
     let mut mask = 0u32;
     let served = serve(stream, open_device, wanted, |event| match event {

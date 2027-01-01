@@ -1,6 +1,8 @@
 //! Reads a 3D mouse through `spacenavd` on Linux, so no udev rule is needed and `spnavcfg` settings carry over. A
 //! daemon can run without supporting the device, so until either sends the device is read too and the first is kept.
 
+pub mod evdev;
+
 use std::io::{self, Read};
 use std::time::{Duration, Instant};
 

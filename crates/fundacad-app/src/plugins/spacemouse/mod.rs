@@ -334,14 +334,6 @@ fn section(t_: &Theme, cx: &App) -> AnyElement {
             .child(tr!("spacemouse.panel.suppressed", axis = axis_label(*a)))
             .into_any_element()
     }));
-    if let Some(h) = reader::blocked_hint(reader::in_flatpak(), None) {
-        axes.push(
-            text(t_, FS_MICRO)
-                .text_color(t_.warn)
-                .child(tr!("spacemouse.panel.flatpak", hint = hint_text(h)))
-                .into_any_element(),
-        );
-    }
     let mapping = Action::ALL.into_iter().filter(|a| *a != Action::Roll).map(|a| {
         let b = cfg.binding(a);
         let chips = Axis::ALL.into_iter().map(move |src| {

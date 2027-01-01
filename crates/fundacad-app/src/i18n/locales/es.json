@@ -3988,7 +3988,6 @@
   "spacemouse.mode.object": "Modo de objeto",
   "spacemouse.panel.axesHint": "Empuje, incline o gire el puck y vea qué barra reacciona, luego asígnela al lado.",
   "spacemouse.panel.axesTitle": "Ejes en directo, mueva el puck",
-  "spacemouse.panel.flatpak": "Para acceder a un ratón 3D desde el Flatpak, {hint}",
   "spacemouse.panel.flip": "invertir",
   "spacemouse.panel.mappingTitle": "Asignación de ejes",
   "spacemouse.panel.suppressed": "{axis}: suprimido por el filtro de ejes cruzados",

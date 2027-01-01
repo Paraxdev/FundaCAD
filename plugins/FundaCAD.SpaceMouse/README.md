@@ -21,7 +21,8 @@ FundaCAD 2's camera has no roll, so the roll axis drives nothing.
 
 `crates/fundacad-app/src/plugins/spacemouse`. A reader thread opens the device
 through HID only while the plugin is on. On Linux it asks spacenavd first
-(`crates/fundacad-spnav`) and falls back to HID.
+(`crates/fundacad-spnav`), then reads the kernel's input events
+(`/dev/input/event*`), and falls back to HID.
 
 ## Why these grants
 

@@ -3988,7 +3988,6 @@
   "spacemouse.mode.object": "Object mode",
   "spacemouse.panel.axesHint": "Push/tilt/twist and watch which bar reacts, then map it beside.",
   "spacemouse.panel.axesTitle": "Live axes, move the puck",
-  "spacemouse.panel.flatpak": "To reach a 3D mouse from the Flatpak, {hint}",
   "spacemouse.panel.flip": "flip",
   "spacemouse.panel.mappingTitle": "Axis mapping",
   "spacemouse.panel.suppressed": "{axis}: suppressed by the cross-axis filter",

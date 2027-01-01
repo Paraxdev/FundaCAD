@@ -3988,7 +3988,6 @@
   "spacemouse.mode.object": "Mode objet",
   "spacemouse.panel.axesHint": "Poussez, inclinez ou tournez le capuchon et regardez quelle barre réagit, puis associez-la à côté.",
   "spacemouse.panel.axesTitle": "Axes en direct, bougez le capuchon",
-  "spacemouse.panel.flatpak": "Pour atteindre une souris 3D depuis le Flatpak, {hint}",
   "spacemouse.panel.flip": "inverser",
   "spacemouse.panel.mappingTitle": "Association des axes",
   "spacemouse.panel.suppressed": "{axis} : ignoré par le filtre d'axes croisés",

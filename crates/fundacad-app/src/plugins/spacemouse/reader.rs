@@ -1,5 +1,5 @@
 //! FundaCAD 1's src-tauri/src/spacemouse.rs: a thread reads the 3D mouse over HID and leaves the latest motion and
-//! buttons in `Shared` for the UI's frame loop. Linux reads spacenavd first (`spnav`).
+//! buttons in `Shared` for the UI's frame loop. Linux asks spacenavd first (`spnav`), then the input events (`evdev`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -10,6 +10,8 @@ use hidapi::{DeviceInfo, HidApi};
 
 use super::config::Motion;
 
+#[cfg(target_os = "linux")]
+mod evdev;
 #[cfg(target_os = "linux")]
 mod spnav;
 
@@ -101,7 +103,8 @@ pub enum Hint {
     Absent,
     /// spacenavd does not answer.
     Refused,
-    /// The Flatpak shares no hidraw node, so only spacenavd or a device override helps.
+    /// The Flatpak shares no hidraw node, so once the event node cannot be read either, only spacenavd or a device
+    /// override helps.
     Flatpak,
 }
 
@@ -293,18 +296,58 @@ fn proves_multi_axis(dev: &hidapi::HidDevice) -> Proof {
     }
 }
 
+enum Source {
+    Hid(hidapi::HidDevice),
+    #[cfg(target_os = "linux")]
+    Events(evdev::Events),
+}
+
+impl Source {
+    fn read_timeout(&mut self, buf: &mut [u8], ms: i32) -> Result<usize, String> {
+        match self {
+            Source::Hid(dev) => dev.read_timeout(buf, ms).map_err(|e| e.to_string()),
+            #[cfg(target_os = "linux")]
+            Source::Events(dev) => dev.read_timeout(buf, ms).map_err(|e| e.to_string()),
+        }
+    }
+}
+
 struct Opened {
-    dev: hidapi::HidDevice,
+    dev: Source,
     name: String,
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     described: String,
 }
 
 fn stream(shared: &Handle, last: &mut Option<String>) -> Result<(), Blocked> {
-    let api = HidApi::new().map_err(|e| Blocked::Other(e.to_string()))?;
-    let (inventory, opened) = open_best(&api);
+    let (inventory, opened) = open_any();
     publish_on_change(last, inventory);
     read_device(shared, opened?, None)
+}
+
+#[cfg(target_os = "linux")]
+fn open_any() -> (Inventory, Result<Opened, Blocked>) {
+    match evdev::open() {
+        Some(Ok(o)) => (Inventory { picked: Some(o.described.clone()), seen: Vec::new(), note: None }, Ok(o)),
+        // What keeps the event node shut says more than that no hidraw node is there.
+        Some(Err(blocked)) => match open_hid() {
+            (inventory, Err(_)) => (inventory, Err(blocked)),
+            opened => opened,
+        },
+        None => open_hid(),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn open_any() -> (Inventory, Result<Opened, Blocked>) {
+    open_hid()
+}
+
+fn open_hid() -> (Inventory, Result<Opened, Blocked>) {
+    match HidApi::new() {
+        Ok(api) => open_best(&api),
+        Err(e) => (Inventory { picked: None, seen: Vec::new(), note: None }, Err(Blocked::Other(e.to_string()))),
+    }
 }
 
 /// Only the best is tried, never a lower one after it fails: on Linux a failed open means a missing udev rule, and
@@ -349,7 +392,7 @@ fn open_best(api: &HidApi) -> (Inventory, Result<Opened, Blocked>) {
         (Some(b), _) => Err(b),
         (None, None) => Err(Blocked::NoDevice),
         (None, Some((info, dev))) => Ok(Opened {
-            dev,
+            dev: Source::Hid(dev),
             name: info.product_string().unwrap_or("SpaceMouse").to_string(),
             described: describe(info),
         }),
@@ -400,7 +443,7 @@ pub(super) fn set_buttons(shared: &Handle, mask: u32) {
 
 fn read_device(shared: &Handle, opened: Opened, first: Option<Vec<u8>>) -> Result<(), Blocked> {
     let debug = std::env::var_os("FUNDACAD_SPACEMOUSE_DEBUG").is_some();
-    let Opened { dev, name, .. } = opened;
+    let Opened { mut dev, name, .. } = opened;
     log::info!("[spacemouse] connected \"{name}\"");
     lock(shared).device = Some(name);
     let (mut t, mut r) = ([0f32; 3], [0f32; 3]);
@@ -417,7 +460,7 @@ fn read_device(shared: &Handle, opened: Opened, first: Option<Vec<u8>>) -> Resul
                 n
             }
             // A read failure after a good open is an unplug, not a permissions problem, so it reconnects quietly.
-            None => dev.read_timeout(&mut buf, 1000).map_err(|e| Blocked::Other(e.to_string()))?,
+            None => dev.read_timeout(&mut buf, 1000).map_err(Blocked::Other)?,
         };
         if n == 0 {
             continue;

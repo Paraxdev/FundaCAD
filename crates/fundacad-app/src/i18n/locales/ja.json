@@ -3988,7 +3988,6 @@
   "spacemouse.mode.object": "オブジェクトモード",
   "spacemouse.panel.axesHint": "押す、傾ける、ひねるなどして、どのバーが反応するかを確認し、横で割り当ててください。",
   "spacemouse.panel.axesTitle": "リアルタイムの軸、パックを動かしてください",
-  "spacemouse.panel.flatpak": "Flatpak から 3D マウスを使うには、{hint}",
   "spacemouse.panel.flip": "反転",
   "spacemouse.panel.mappingTitle": "軸の割り当て",
   "spacemouse.panel.suppressed": "{axis}: クロス軸フィルターにより抑制されています",

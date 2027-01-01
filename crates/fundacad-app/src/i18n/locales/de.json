@@ -3988,7 +3988,6 @@
   "spacemouse.mode.object": "Objektmodus",
   "spacemouse.panel.axesHint": "Drücken, kippen oder drehen Sie die Kappe und sehen Sie, welcher Balken reagiert, ordnen Sie ihn dann daneben zu.",
   "spacemouse.panel.axesTitle": "Live-Achsen, bewegen Sie die Kappe",
-  "spacemouse.panel.flatpak": "Damit das Flatpak eine 3D-Maus erreicht, {hint}",
   "spacemouse.panel.flip": "umkehren",
   "spacemouse.panel.mappingTitle": "Achsenzuordnung",
   "spacemouse.panel.suppressed": "{axis}: vom Achsenfilter unterdrückt",

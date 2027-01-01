@@ -3988,7 +3988,6 @@
   "spacemouse.mode.object": "对象模式",
   "spacemouse.panel.axesHint": "推动、倾斜或扭转控制帽，观察哪个条形会有反应，然后在旁边进行映射。",
   "spacemouse.panel.axesTitle": "实时轴向，请移动控制帽",
-  "spacemouse.panel.flatpak": "要在 Flatpak 中使用 3D 鼠标，{hint}",
   "spacemouse.panel.flip": "反转",
   "spacemouse.panel.mappingTitle": "轴映射",
   "spacemouse.panel.suppressed": "{axis}：被交叉轴过滤器抑制",
