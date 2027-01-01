@@ -309,9 +309,7 @@ fn discover_in(roots: &[PluginRoot]) -> Vec<Declared> {
             if dir.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) {
                 continue;
             }
-            let Some(man) =
-                std::fs::read(dir.join("manifest.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            else {
+            let Some(man) = read_manifest(&dir) else {
                 continue;
             };
             if root.records && !consented(&dir, &man) {
@@ -355,6 +353,23 @@ fn discover_in(roots: &[PluginRoot]) -> Vec<Declared> {
     out.sort_by_key(|d| (!d.official, d.installed));
     settle_owners(&mut out);
     out
+}
+
+/// None too for a manifest that does not read, which is said once, as every look at the disk comes by here.
+fn read_manifest(dir: &Path) -> Option<Value> {
+    static TOLD: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    let path = dir.join("manifest.json");
+    let bytes = std::fs::read(&path).ok()?;
+    // Windows editors may save a byte order mark, which the app reads past too.
+    match serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)) {
+        Ok(man) => Some(man),
+        Err(e) => {
+            if TOLD.lock().unwrap_or_else(|e| e.into_inner()).insert(path.clone()) {
+                eprintln!("[plugin-geometry] {} does not read, its plugin is left out: {e}", path.display());
+            }
+            None
+        }
+    }
 }
 
 /// Whether an installed plugin is by FundaCAD, and when it was installed.

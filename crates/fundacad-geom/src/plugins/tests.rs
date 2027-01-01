@@ -633,6 +633,17 @@ fn a_plugin_switched_off_stays_off_under_another_spelling_of_its_id() {
 }
 
 #[test]
+fn a_manifest_saved_with_a_byte_order_mark_is_found() {
+    let root = temp_root("bom");
+    std::fs::create_dir_all(root.join("Some.Plugin")).unwrap();
+    let man = "\u{feff}{\"id\": \"Some.Plugin\", \"featureTypes\": [\"marked\"]}";
+    std::fs::write(root.join("Some.Plugin/manifest.json"), man).unwrap();
+    let found = discover_in(&checkout(&root));
+    assert_eq!(found.iter().map(|d| d.types.join(",")).collect::<Vec<_>>(), ["marked"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_name_stays_with_the_plugin_installed_first() {
     let root = temp_root("owner-first");
     std::fs::write(root.join(DISABLED), "[]").unwrap();
