@@ -89,9 +89,32 @@ Rules the installer enforces, any failure refuses the whole file:
 | `geometryWasm` | no | Path of the engine component inside the zip. |
 | `logic` | no | Path of the app component inside the zip. |
 | `formerIds` | no | Older ids, for a renamed plugin. |
+| `contributes` | no | `{ "tools": [...] }`, the tools to offer for what is selected. See [Tools for the selection](#tools-for-the-selection). Older versions of FundaCAD ignore it, so it needs no higher `hostApi`. |
 | `translations` | no | `{ "<lang>": { "name", "summary" } }`. A bad entry is dropped, not fatal. |
 
 `kind` and `enabledByDefault` belong to FundaCAD 1 manifests and are ignored in a package: installing is switching on.
+
+### Tools for the selection
+
+A command the logic registers is always in the command palette. Listed here, it is also offered while it fits what is selected: in the selection rail, in the right click menus of an edge, a face and a body, in the menu of a body row, and first in an empty palette search.
+
+```json
+"contributes": {
+  "tools": [
+    { "command": "knurl", "feature": "knurl" },
+    { "command": "compare", "fits": [{ "pick": "bodies", "min": 2, "max": 2 }], "icon": "compare" }
+  ]
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `command` | The id the logic gives `command.register`. The name shown is the command's own, one that is not registered is not offered. |
+| `feature` | One of the manifest's `featureTypes`. The tool is offered for the kinds of pick its form `ui/<featureType>.json` takes, with the form's icon. |
+| `fits` | In place of `feature`, for a command without a form: 1 to 4 entries of `pick` (`faces`, `edges` or `bodies`) with `min` (1 without it) and `max` (no limit without it). One that fits is enough. |
+| `icon` | With `fits`, a file in the package's `icons/`. Without it the command's own name is looked for, see [Icons for a plugin](plugin-icons.md). |
+
+What is selected stays selected when the command runs, `selection.get` reads it. When edges, faces and bodies are selected together, the rail goes by the edges, then the faces. At most 64 tools, in the order listed, each command once. An entry that does not read refuses the package at its install, and the message names it. FundaCAD.PrintToolbox and FundaCAD.Texture are examples to copy.
 
 ## Grants
 
@@ -298,5 +321,5 @@ Tests hold this: `crates/fundacad-app/plugin-fixtures/frozen` keeps a component 
 
 1. Pick an id `Publisher.Name` and the fewest grants.
 2. Write the geometry crate against `plugin.wit`, test it with the engine's wasm host as the examples do.
-3. Write `manifest.json` with `format` 1, `hostApi` the lowest minor that has everything it calls (the `hostApi` row under [Manifest](#manifest) lists what each one added), every feature type the component builds, `geometryWasm`.
+3. Write `manifest.json` with `format` 1, `hostApi` the lowest minor that has everything it calls (the `hostApi` row under [Manifest](#manifest) lists what each one added), every feature type the component builds, `geometryWasm`, and `contributes.tools` for what should be offered on a selection.
 4. Pack, then open the file in FundaCAD, accept, and use the feature. No warnings in the log, the row shows no problem line.

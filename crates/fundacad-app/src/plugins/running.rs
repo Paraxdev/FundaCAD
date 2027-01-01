@@ -473,6 +473,7 @@ pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
     let safe = crate::safe_mode::active().is_some();
     super::icons::mark_all(found);
     read_forms(found, off, cx);
+    super::offers::sync(found, cx);
     let wanted = |f: &Found| runs(f, off, safe);
     let mut keep = Vec::new();
     for r in std::mem::take(&mut cx.default_global::<Packages>().0) {

@@ -12,6 +12,7 @@ Put them in the package's `icons/` folder.
 | `glyph.svg` | Any tool of the plugin that has no icon of its own |
 | `<featureType>.svg` | The tool and the History steps of that feature type |
 | `<name>.svg` | A form that names it: `"form": { "glyph": "<name>" }` in `ui/<featureType>.json` |
+| `<command>.svg`, or the `icon` named there | A tool the manifest lists under [`contributes.tools`](plugin-api.md#tools-for-the-selection) with `fits` |
 
 An icon is two files, `name.svg` in the ink color and `name.accent.svg` over it in the accent color. The app colors both, so they follow the light and dark themes and any accent. The second is optional. When all of the icon is accent, `name.svg` holds an empty `<svg>`.
 

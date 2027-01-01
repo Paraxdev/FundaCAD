@@ -3,7 +3,7 @@
   "hostApi": "1.4",
   "id": "FundaCAD.PrintToolbox",
   "name": "3D Printing Toolbox",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "kind": "builtin",
   "summary": "Print-friendly holes without supports: teardrop and flat-roof holes, bridged counterbores, and sacrificial layers you drill out after printing. For printed cases: lip and groove, screw bosses and snap hooks.",
   "enabledByDefault": true,
@@ -25,6 +25,21 @@
     "screwBoss",
     "snapHook"
   ],
+  "contributes": {
+    "tools": [
+      { "command": "print-teardrop", "feature": "teardropHole" },
+      { "command": "print-roof-bridge", "feature": "roofBridge" },
+      { "command": "print-counterbore-bridge", "feature": "counterboreBridge" },
+      { "command": "print-sacrificial-layer", "feature": "sacrificialLayer" },
+      { "command": "print-thread-ribs", "feature": "threadRibs" },
+      { "command": "print-zip-tie-channel", "feature": "zipTieChannel" },
+      { "command": "print-elephant-foot-chamfer", "feature": "elephantFootChamfer" },
+      { "command": "print-vertical-fillet", "feature": "verticalFillet" },
+      { "command": "print-lip-groove", "feature": "lipGroove" },
+      { "command": "print-screw-boss", "feature": "screwBoss" },
+      { "command": "print-snap-hook", "feature": "snapHook" }
+    ]
+  },
   "geometryWasm": "geometry.wasm",
   "logic": "logic.wasm",
   "translations": {

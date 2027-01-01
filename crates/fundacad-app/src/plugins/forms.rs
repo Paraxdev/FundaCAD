@@ -230,6 +230,10 @@ impl Form {
         n.label_when.iter().find(|(c, _)| c.holds(&values)).map(|(_, l)| text(self.strings.t(l)))
     }
 
+    pub fn picks(&self, kind: PickKind) -> bool {
+        self.aim(kind).is_some()
+    }
+
     fn target(&self, pick: PickKind) -> Option<&'static str> {
         self.aim(pick).map(|t| t.field)
     }

@@ -243,6 +243,10 @@ impl Shell {
                         .filter_map(model::ribbon_tool)
                         .map(|t| Entry::Tool(model::tool(&t, &hint))),
                 );
+                if let Some((kind, n)) = counts.primary() {
+                    let offers = crate::plugins::offers::tools_for(cx, &built, kind.pick(), n);
+                    out.extend(model::plugin_tiles(offers, &hint));
+                }
                 if counts.primary().is_some_and(|(k, _)| k == model::Kind::Body) && has("isolate") {
                     out.push(Entry::Tool(Tool {
                         action: "isolate".into(),

@@ -188,15 +188,6 @@ fn the_print_tile_lists_the_toolbox_ahead_of_the_printing_commands() {
     assert_eq!(actions, ["print-vertical-fillet", "send-to-printer"]);
 }
 
-#[test]
-fn a_selection_offers_the_toolbox_by_what_it_consumes() {
-    use crate::shell::rail::model::{offers, Counts};
-    let faces = offers(Counts { face: 1, ..Default::default() });
-    assert!(faces.contains(&"print-teardrop") && !faces.contains(&"print-vertical-fillet"));
-    let bodies = offers(Counts { body: 1, ..Default::default() });
-    assert!(bodies.contains(&"print-elephant-foot-chamfer") && !bodies.contains(&"print-zip-tie-channel"));
-}
-
 /// Builds plugins/FundaCAD.PrintToolbox/logic-rs for wasm32-wasip2 once per test run.
 pub(super) fn toolbox_logic() -> &'static [u8] {
     static WASM: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
@@ -272,9 +263,6 @@ fn the_tools_for_cases_have_an_icon_and_the_same_name_on_the_rail_in_every_langu
             let app = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("src/i18n/locales/{lang}.json"));
             assert_eq!(own[&format!("tool.{ty}")], read(app)[item.label], "{ty} {lang}");
         }
-        let offered =
-            crate::shell::rail::model::offers(crate::shell::rail::model::Counts { face: 2, ..Default::default() });
-        assert!(offered.contains(id), "two picked faces offer {id}");
     }
 }
 

@@ -81,7 +81,7 @@ A plugin with neither `logic.wasm` nor `geometry.wasm` is valid (a pure form, a 
 | `contributes` | see below | What it adds, so the consent dialog can say it before anything runs. |
 | `formerIds` | | Kept, for renamed plugins and FC1 settings. |
 
-`contributes` holds `commands` (id, label key, group), `railTools`, `featureTypes` (each with `form: "ui/<type>.json"`), `shapeGenerators`, `exporters`, `panels`, `settings` (`ui/settings.json`). `kind` and `enabledByDefault` are dropped: every plugin is the same kind, and installing one is turning it on.
+`contributes` holds `tools`, the commands offered for what is selected, see [plugin-api.md](plugin-api.md#tools-for-the-selection). `featureTypes`, `shapeGenerators` and `exporters` are keys of their own, and commands and panels are registered by the logic. `kind` and `enabledByDefault` are dropped: every plugin is the same kind, and installing one is turning it on.
 
 ### Digest and signature
 
