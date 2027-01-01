@@ -47,6 +47,7 @@ fn placed(op: &Op) -> bool {
         || !cell_given
             && [patterns::TILES, patterns::CELL_MORE, patterns::RANDOM, patterns::FLAKES, patterns::GROWN]
                 .contains(&code)
+        || [grain::TIMBER, grain::STRANDS].contains(&code)
 }
 
 fn three(n: &Node, base: &str) -> [f32; 3] {

@@ -287,7 +287,19 @@ impl Run<'_> {
                 let (t, [x, y, by]) = self.nums(a)?;
                 (t, self.blend(x, y, by))
             }
-            ("step" | "aastep", _) => {
+            ("aastep", _) => {
+                let (t, [edge, x]) = self.nums(a)?;
+                let wide = self.b.wide(x);
+                if self.b.known(wide) == Some([0.0; 3]) {
+                    let v = self.b.two(Two::Less, x, edge);
+                    return Ok(Some(Val::Num(real(t), self.b.not(v))));
+                }
+                let (past, half) = (self.b.two(Two::Sub, x, edge), self.b.num(0.5));
+                let by = self.b.two(Two::Div, past, wide);
+                let by = self.b.two(Two::Add, by, half);
+                (t, self.b.one(One::Hold, by))
+            }
+            ("step", _) => {
                 let (t, [edge, x]) = self.nums(a)?;
                 let v = self.b.two(Two::Less, x, edge);
                 (t, self.b.not(v))
@@ -311,8 +323,8 @@ impl Run<'_> {
             ("isnan" | "isinf", _) => return Ok(Some(self.int(false))),
             ("isfinite", _) => return Ok(Some(self.int(true))),
             ("filterwidth", _) => {
-                let (t, [_]) = self.nums(a)?;
-                (t, self.b.num(0.0))
+                let (t, [x]) = self.nums(a)?;
+                (t, self.b.wide(x))
             }
             _ => return Ok(None),
         };

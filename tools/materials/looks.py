@@ -1,5 +1,9 @@
 """The node graphs the shipped materials are made of. `a` to `b` are colors, `lo` to `hi` a gloss."""
 
+from pathlib import Path
+
+PATTERNS = Path(__file__).resolve().parents[2] / "crates/fundacad-osl/src/patterns"
+
 
 def node(id, kind, params=None, **links):
     out = {"id": id, "type": kind}
@@ -10,8 +14,9 @@ def node(id, kind, params=None, **links):
     return out
 
 
-def noise(id, scale, detail=3, rough=0.55, **more):
-    return node(id, "noise", {"scale": scale, "detail": detail, "roughness": rough, **more})
+def noise(id, scale, detail=3, rough=0.55, position=None, **more):
+    at = {"position": position} if position else {}
+    return node(id, "noise", {"scale": scale, "detail": detail, "roughness": rough, **more}, **at)
 
 
 def mix(id, t, a, b):
@@ -96,24 +101,19 @@ def layers(height, depth, lo, hi):
     ], normal="bump", roughness="rough")
 
 
-def wood(ring, warp, tones, lo, hi):
+def solid(pale, dark, pore, ray, rough, relief=0.1, **wood):
+    """Solid wood. `rough` is the gloss of the wood and of its pores."""
     return graph([
-        node("rings", "wave", {"profile": "rings", "scale": ring, "distortion": warp}),
-        node("fibres", "brushed", {"scale": 40}),
-        blend("grain", 0.3, "rings", "fibres"),
-        noise("drift", 45, 2, 0.5),
-        blend("figure", 0.25, "grain", "drift"),
-        stops("tone", "figure", *tones),
-        mix("rough", "figure", hi, lo),
-        bump("bump", "figure", 0.5, 0.06),
-    ], baseColor="tone", roughness="rough", normal="bump")
+        node("wood", "solidwood", {"colorA": pale, "colorB": dark, "poreColor": pore, "rayColor": ray, **wood}),
+        mix("rough", "wood.pores", *rough),
+        bump("bump", "wood.height", 0.6, relief),
+    ], baseColor="wood", roughness="rough", normal="bump")
 
 
-def fine_wood(ring, wander, a, b, lo, hi):
-    return graph([
-        node("wood", "wood", {"ring": ring, "wander": wander, "colorA": a, "colorB": b, "axis": "alongX"}),
-        mix("rough", "wood.value", hi, lo),
-    ], baseColor="wood", roughness="rough")
+def script(id, pattern, params=None, **links):
+    """One of our own patterns in Open Shading Language, its text goes into the material."""
+    code = (PATTERNS / f"{pattern}.osl").read_text(encoding="utf-8")
+    return node(id, "script", {"code": code, "unit": 1, **(params or {})}, **links)
 
 
 def metallic(size, a, b):
@@ -200,17 +200,70 @@ def chopped(scale, tones, lo, hi, strength=0.0, depth=0.05, long=(1, 1, 1)):
     return graph(nodes, **links)
 
 
+def threads(woven, depth, low, high):
+    """Threads woven over each other, `low` the gloss between them and `high` on top of them."""
+    return graph([
+        script("weave", "weave", woven),
+        mix("rough", "weave.height", low, high),
+        bump("bump", "weave.height", 0.7, depth),
+    ], baseColor="weave.Color", roughness="rough", normal="bump")
+
+
+def sponge(large, small, open_, deep, skin, depth):
+    """Foam with open cells of two sizes."""
+    def holes(id, scale):
+        return [
+            node(id, "voronoi", {"scale": scale}),
+            mix(f"{id}size", f"{id}.random", 0, open_),
+            node(f"{id}wall", "math", {"op": "subtract"}, a=id, b=f"{id}size"),
+        ]
+    return graph([
+        *holes("large", large),
+        *holes("small", small),
+        node("wall", "math", {"op": "min"}, a="largewall", b="smallwall"),
+        stops("open", "wall", (0, "#000000"), (0.12, "#ffffff")),
+        ramp("tone", "open", deep, skin),
+        node("depth", "remap", {"fromMin": -0.35, "fromMax": 0.15}, value="wall"),
+        bump("bump", "depth", 0.9, depth),
+    ], baseColor="tone", normal="bump")
+
+
+def bent(size, by, detail=3, roughness=0.5):
+    """`bent` is the place moved about by up to `by` mm in swirls of `size` mm."""
+    return [
+        node("place", "position"),
+        noise("swirl", size, detail, roughness),
+        node("middle", "vectormath", {"op": "subtract", "bX": 0.5, "bY": 0.5, "bZ": 0.5}, a="swirl"),
+        node("push", "vectormath", {"op": "scale", "t": 2 * by}, a="middle"),
+        node("bent", "vectormath", {"op": "add"}, a="place", b="push"),
+    ]
+
+
+def veined(deep, cloud, vein, scale, thin):
+    """Marble that broke and healed: the cracks swell and run out, fine ones between broad ones."""
+    return graph([
+        *bent(0.9 * scale, 0.3 * scale, 5, 0.6),
+        node("broad", "voronoi", {"feature": "edge", "scale": 1.7 * scale}, position="bent"),
+        node("fine", "voronoi", {"feature": "edge", "scale": 0.55 * scale}, position="bent"),
+        noise("patches", 0.8 * scale, 4),
+        stops("swell", "patches", (0.4, "#1c1c1c"), (0.68, "#ffffff")),
+        node("wide", "math", {"op": "divide"}, a="broad", b="swell"),
+        node("narrow", "math", {"op": "divide"}, a="fine", b="swell"),
+        stops("crack", "wide", (0, "#ffffff"), (thin, "#9a9a9a"), (2.5 * thin, "#1c1c1c"), (6 * thin, "#000000")),
+        stops("hair", "narrow", (0, "#7a7a7a"), (0.6 * thin, "#2a2a2a"), (1.5 * thin, "#000000")),
+        node("all", "math", {"op": "max"}, a="crack", b="hair"),
+        ramp("ground", "patches", deep, cloud),
+        node("light", "rgb", {"color": vein}),
+        node("tone", "blend", None, a="ground", b="light", t="all"),
+    ], baseColor="tone")
+
+
 def speckled(scale, a, b, strength, depth, detail=3):
     return graph([
         noise("grain", scale, detail, 0.65),
         ramp("tone", "grain", a, b),
         bump("bump", "grain", strength, depth),
     ], baseColor="tone", normal="bump")
-
-
-def marbled(scale, wander, vein, a, b):
-    return graph([node("marble", "marble", {"scale": scale, "wander": wander, "vein": vein, "colorA": a, "colorB": b})],
-                 baseColor="marble")
 
 
 def tiled(kind, params, depth, joint_rough, rough):

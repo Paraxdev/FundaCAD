@@ -12,6 +12,8 @@ mod tests;
 pub mod blend;
 #[path = "shader_coords.rs"]
 pub mod coords;
+#[path = "shader_grain.rs"]
+pub mod grain;
 #[path = "shader_patterns.rs"]
 pub mod patterns;
 #[path = "shader_script.rs"]

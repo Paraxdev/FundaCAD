@@ -115,6 +115,14 @@ fn with_room<R: Send>(line: u32, f: impl FnOnce() -> Result<R> + Send) -> Result
 /// A short pattern to start from.
 pub const STARTER: &str = include_str!("starter.osl");
 
+/// Patterns to pick from by name, all with one unit being 1 mm.
+pub const PATTERNS: [(&str, &str); 4] = [
+    ("bamboo", include_str!("patterns/bamboo.osl")),
+    ("plies", include_str!("patterns/plies.osl")),
+    ("weave", include_str!("patterns/weave.osl")),
+    ("leather", include_str!("patterns/leather.osl")),
+];
+
 /// What an input takes or an output gives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {

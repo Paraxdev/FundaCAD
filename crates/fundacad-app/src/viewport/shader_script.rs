@@ -318,6 +318,7 @@ impl<'a> Compiler<'a> {
                 let p = self.out(coords::PROJECT, None, None, [2.0 * 8.0, 0.0, 0.0, 0.0])?;
                 self.linear(p, 1.0 / unit, [0.0; 3])
             }
+            Step::Global(Global::Foot) => self.out(grain::FOOT, None, None, [1.0 / unit, 0.0, 0.0, 0.0]),
             Step::Global(Global::N) => self.out(FACING, None, None, [0.0; 4]),
             Step::Global(Global::I) => {
                 let v = self.out(VIEW, None, None, [0.0; 4])?;

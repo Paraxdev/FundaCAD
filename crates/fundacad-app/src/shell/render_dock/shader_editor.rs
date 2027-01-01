@@ -1267,7 +1267,7 @@ fn socket_of(n: &Node, output: &str) -> Socket {
 }
 
 /// The outputs named for what they give rather than for their kind.
-const NAMED_OUTPUTS: [&str; 21] = [
+const NAMED_OUTPUTS: [&str; 28] = [
     "alpha",
     "random",
     "joint",
@@ -1289,6 +1289,13 @@ const NAMED_OUTPUTS: [&str; 21] = [
     "x",
     "y",
     "z",
+    "pores",
+    "rays",
+    "fiber",
+    "height",
+    "turn",
+    "along",
+    "knot",
 ];
 
 pub(super) fn output_label(n: &Node, key: &str, s: Socket) -> String {
@@ -1297,6 +1304,7 @@ pub(super) fn output_label(n: &Node, key: &str, s: Socket) -> String {
     }
     t_(match s {
         _ if NAMED_OUTPUTS.contains(&key) => return t_(&format!("shader.out.{key}")),
+        _ if n.kind == "solidwood" && key == "value" => "shader.out.value",
         Socket::Vector if key != "normal" => "shader.out.vector",
         Socket::Float | Socket::Whole | Socket::Switch => "shader.out.fac",
         Socket::Color => "shader.out.color",

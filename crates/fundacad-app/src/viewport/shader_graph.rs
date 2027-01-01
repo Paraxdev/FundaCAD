@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 
 use super::material::{Colour, Field, Finish, Flag};
 use super::shader_frames::{Frame, FRAMES_KEY};
-use super::shader_program::{coords, patterns, script};
+use super::shader_program::{coords, grain, patterns, script};
 
 pub const GRAPH_KEY: &str = "surfaceGraph";
 pub const PRINCIPLED: &str = "principled";
@@ -862,7 +862,7 @@ const LEGACY_OUTPUT: [Input; 3] =
 
 /// Every node, those of the built patterns after the others.
 pub fn specs() -> impl Iterator<Item = &'static Spec> {
-    SPECS.iter().chain(&coords::SPECS).chain(&patterns::SPECS).chain(&script::SPECS)
+    SPECS.iter().chain(&coords::SPECS).chain(&patterns::SPECS).chain(&grain::SPECS).chain(&script::SPECS)
 }
 
 pub fn spec(kind: &str) -> Option<&'static Spec> {
