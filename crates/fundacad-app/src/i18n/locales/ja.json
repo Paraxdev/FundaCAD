@@ -4708,6 +4708,7 @@
   "tool.mechanism.range.locks": "リンクはこれ以上届きません",
   "tool.mechanism.range.looking": "最初の接触を探しています…",
   "tool.mechanism.range.lowest": "最小",
+  "tool.mechanism.range.playTip": "駆動を可動範囲の端まで動かします。端でもう一度再生すると逆向きに戻ります",
   "tool.mechanism.range.set": "制限に設定",
   "tool.mechanism.revolute": "回転（ピン）",
   "tool.mechanism.rigid": "剛性",

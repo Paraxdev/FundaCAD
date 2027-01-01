@@ -4708,6 +4708,7 @@
   "tool.mechanism.range.locks": "The linkage reaches no further",
   "tool.mechanism.range.looking": "Looking for the first contact…",
   "tool.mechanism.range.lowest": "Lowest",
+  "tool.mechanism.range.playTip": "Runs the drive to where the range ends, and back when played again from there",
   "tool.mechanism.range.set": "Set as limits",
   "tool.mechanism.revolute": "Revolute (pin)",
   "tool.mechanism.rigid": "Rigid",

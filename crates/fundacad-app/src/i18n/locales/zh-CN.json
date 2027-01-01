@@ -4708,6 +4708,7 @@
   "tool.mechanism.range.locks": "连杆无法继续运动",
   "tool.mechanism.range.looking": "正在查找首次接触…",
   "tool.mechanism.range.lowest": "最小",
+  "tool.mechanism.range.playTip": "让驱动运动到范围的尽头，在那里再次播放则反向返回",
   "tool.mechanism.range.set": "设为限制",
   "tool.mechanism.revolute": "旋转（销）",
   "tool.mechanism.rigid": "刚性",

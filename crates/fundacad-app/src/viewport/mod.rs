@@ -50,6 +50,7 @@ mod dispose_tests;
 mod doc_list;
 mod drag;
 mod drag_chip;
+mod drive_play;
 pub(crate) mod dwell;
 mod edge_band;
 mod edge_drag;
@@ -1824,6 +1825,7 @@ impl Viewport {
                 || self.gizmo_dragging()
                 || self.revolve_held()
                 || self.joint_held()
+                || self.drive_playing()
                 || self.radial_held()
                 || self.prop_dragging(),
             size: size(
