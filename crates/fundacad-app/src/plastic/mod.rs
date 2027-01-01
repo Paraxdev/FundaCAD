@@ -355,6 +355,7 @@ pub fn press_pull(doc: &Doc, body: &str, normal: Vec3, at: Vec3) -> Result<Grip,
         // An offset of a curved face has no use for it, the engine carries blends around a flat one.
         pp.feature["keepBlends"] = json!(true);
         pp.feature["liftBlends"] = json!(true);
+        pp.feature["readBlends"] = json!(true);
     }
     Ok(g)
 }

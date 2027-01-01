@@ -439,6 +439,7 @@ fn press_pull_shape(
             return Ok(part.clone());
         }
         if let (true, Some((owned, lift)), Some(inside)) = (taper == 0.0, blends, inner_point(face)) {
+            owned.read_rounds(part, face);
             let sharp = |s: &Shape, f: &Shape| press_pull_shape(s, f, dd, false, 0.0, follow, None, None).ok();
             if let Some(out) = keep_blends::push(part, face, normal(face), inside, dd, owned, sharp) {
                 return Ok(out);
@@ -634,17 +635,19 @@ pub fn press_pull(ctx: &mut Ctx, f: &PressPull) -> FResult {
     if mode == "auto" && order.len() > 1 {
         order = fixed_order(&f.id, &act_shape, &sels, order);
     }
-    let made: std::collections::HashMap<&str, keep_blends::Made> = ctx
-        .timeline
-        .iter()
-        .filter_map(|s| match s.kind.as_str() {
-            "fillet" => Some((s.id.as_str(), keep_blends::Made::Round)),
-            "chamfer" => Some((s.id.as_str(), keep_blends::Made::Bevel)),
-            _ => None,
-        })
-        .collect();
+    let kinds: std::collections::HashMap<&str, &str> =
+        ctx.timeline.iter().map(|s| (s.id.as_str(), s.kind.as_str())).collect();
+    let owners = || ctx.bodies[act].owners.iter().filter_map(|(k, o)| Some((k.clone(), *kinds.get(o.as_str())?)));
+    let made = |(k, kind)| match kind {
+        "fillet" => Some((k, keep_blends::Made::Round)),
+        "chamfer" => Some((k, keep_blends::Made::Bevel)),
+        _ => None,
+    };
+    let read = f.read_blends.unwrap_or(false) && owners().any(|(_, kind)| kind == "import");
+    let modeled = |(k, kind)| (!matches!(kind, "import" | "press-pull" | "offset-face" | "joint")).then_some(k);
     let mut owned = keep_blends::Owned::new(
-        ctx.bodies[act].owners.iter().filter_map(|(k, o)| made.get(o.as_str()).map(|m| (k.clone(), *m))).collect(),
+        owners().filter_map(made).collect(),
+        read.then(|| owners().filter_map(modeled).collect()),
     );
     let mut moved = false;
     let mut act_id = ctx.bodies[act].id.clone();

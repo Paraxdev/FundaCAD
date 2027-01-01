@@ -55,7 +55,7 @@ A curved face tangent to the pushed face that no blend feature made, like the ro
 |---|---|---|
 | Uneven chamfer (two distances) | Lifted over straight walls, old press/pull over leaning ones | Keep the side with `bl_chamfer_sides` |
 | Ring mixing fillets and chamfers | Defeaturing both at once leaves a wrong body, so lifted over straight walls, old press/pull over leaning ones | Take the chamfers and the cones they cut into the fillets off first |
-| Blends on an imported body | No owner, old press/pull | Recognize blends by shape when nothing owns them |
+| Chamfers on an imported body | No owner, old press/pull, or the slopes are carried on. Fillets are known by shape with `readBlends: true` | Tell a chamfer from a slope by its width |
 | Blends chained past the ring (all 12 cube edges) | Corner patches block the defeature, so lifted over straight walls, old press/pull over leaning ones | Take the whole smooth chain off, map edges by their walls |
 | Variable radius, G2 / G3 blends | Old press/pull, `regrow` covers G2 when picked with a wall | Read the law from the fillet feature |
 | Curved face move | Unchanged (`resize`) | Same ring logic around a resized face |

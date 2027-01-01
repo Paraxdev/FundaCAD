@@ -312,6 +312,62 @@ fn two_faces_of_a_box_rounded_all_over_move_at_once() {
     assert!(rounds.iter().all(|(r, _)| (r - 2.0).abs() < 1e-6), "{rounds:?}");
 }
 
+/// The body `features` build, as a file would bring it in.
+fn imported(features: Vec<Value>) -> Vec<Value> {
+    use base64::Engine;
+    let text = build(&json!({"parameters": {}, "features": features}))
+        .to_brep_text(Default::default(), &opencascade::progress::ProgressRange::detached())
+        .expect("a brep");
+    let from = text.find("CASCADE").expect("the header");
+    let data = base64::engine::general_purpose::STANDARD.encode(&text[from..]);
+    vec![json!({"id": "imp", "type": "import", "name": "part", "format": "step", "brep": data})]
+}
+
+fn read(features: Vec<Value>, distance: f64) -> Value {
+    let mut raw = lifted(features, distance);
+    raw["features"].as_array_mut().and_then(|f| f.last_mut()).expect("the press-pull")["readBlends"] = json!(true);
+    raw
+}
+
+#[test]
+fn the_fillets_of_an_imported_body_move_with_the_face() {
+    for (make, d) in [(filleted as fn(f64) -> Vec<Value>, 5.0), (filleted, -6.0), (|_| rounded_all_over(), 5.0)] {
+        let here = build(&lifted(make(2.0), d));
+        let there = build(&read(imported(make(2.0)), d));
+        assert!((kernel::volume(&here) - kernel::volume(&there)).abs() < 1e-3, "{d}");
+        assert_eq!(cylinders(&here).len(), cylinders(&there).len());
+        assert_eq!(kernel::count(&here, Kind::Face), kernel::count(&there, Kind::Face));
+    }
+    let old = build(&lifted(imported(filleted(2.0)), 5.0));
+    assert!(
+        kernel::volume(&old) < kernel::volume(&build(&lifted(filleted(2.0), 5.0))) - 1.0,
+        "saved before, as before"
+    );
+}
+
+/// A second pull finds the rounds the first one put back, and a slot's round ends stay design geometry.
+#[test]
+fn an_imported_body_is_pulled_again_and_keeps_its_slot_ends() {
+    let mut twice = read(imported(filleted(2.0)), 5.0);
+    let mut next = twice["features"][1].clone();
+    next["id"] = json!("pp2");
+    next["face"]["point"][2] = json!(TOP + 5.0);
+    twice["features"].as_array_mut().unwrap().push(next);
+    let want = build(&lifted(filleted(2.0), 10.0));
+    assert!((kernel::volume(&build(&twice)) - kernel::volume(&want)).abs() < 1e-3);
+
+    let slot = vec![
+        json!({"id": "sk", "type": "sketch", "plane": "XY", "entities": [
+            {"type": "slot", "id": "s", "x1": -10, "y1": 0, "x2": 10, "y2": 0, "width": 10}]}),
+        json!({"id": "bar", "type": "extrude", "sketch": "sk", "distance": 10, "operation": "new"}),
+    ];
+    let side = tracked([0.0, 5.0, 5.0], [0.0, 1.0, 0.0]);
+    let plain = build(&press_pull(slot.clone(), side.clone(), 3.0, false));
+    let mut raw = press_pull(imported(slot), side, 3.0, true);
+    raw["features"][1]["readBlends"] = json!(true);
+    assert!((kernel::volume(&build(&raw)) - kernel::volume(&plain)).abs() < 1e-6);
+}
+
 /// Press-pulls saved before blends were lifted build as they did.
 #[test]
 fn a_mixed_ring_without_the_lift_is_pushed_inside_its_blends() {

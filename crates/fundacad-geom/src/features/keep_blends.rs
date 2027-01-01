@@ -1,10 +1,11 @@
 //! A flat face ringed by fillets or chamfers pushed as a direct edit: the blends come off, the face moves on the
 //! sharp body and each blend goes back on at the size it had, so it follows the face undistorted.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glam::{dvec3, DVec3};
 use opencascade::primitives::{Shape, ShapeType, SurfaceType};
+use opencascade::topology::AncestorMap;
 
 use super::blend::ops::{self as blend_ops, Built};
 use super::solid_ops::{faces_of, surface_type};
@@ -29,20 +30,72 @@ pub enum Made {
 
 /// The faces of a body a fillet or chamfer feature made, by face key. Faces put back here are added, so a later
 /// face of the same press-pull still knows them.
-pub struct Owned(HashMap<String, Made>);
+pub struct Owned {
+    made: HashMap<String, Made>,
+    /// On a body from a file, the faces modeled here, whose rounds are design geometry.
+    modeled: Option<HashSet<String>>,
+}
 
 impl Owned {
-    pub fn new(keys: HashMap<String, Made>) -> Owned {
-        Owned(keys)
+    pub fn new(made: HashMap<String, Made>, modeled: Option<HashSet<String>>) -> Owned {
+        Owned { made, modeled }
     }
 
     pub fn made(&self, f: &Shape) -> Option<Made> {
-        face_key(f).and_then(|k| self.0.get(&k).copied())
+        face_key(f).and_then(|k| self.made.get(&k).copied())
     }
 
     pub fn note(&mut self, key: String, made: Made) {
-        self.0.insert(key, made);
+        self.made.insert(key, made);
     }
+
+    /// No feature here made the fillets of a body from a file, so those running on from `face` are known by shape.
+    pub fn read_rounds(&mut self, part: &Shape, face: &Shape) {
+        let Some(modeled) = &self.modeled else { return };
+        let faces = part.ancestor_map(ShapeType::Edge, ShapeType::Face);
+        let mut run = vec![face.clone()];
+        let mut at = 0;
+        while let Some(f) = run.get(at).cloned() {
+            for other in kernel::subshapes(&f, Kind::Edge).iter().flat_map(|e| faces.ancestors(e)) {
+                if run.iter().any(|r| r.is_same(&other)) {
+                    continue;
+                }
+                let Some(key) = face_key(&other).filter(|k| !modeled.contains(k)) else { continue };
+                if self.made.contains_key(&key) || is_round(&faces, &other) {
+                    self.made.entry(key).or_insert(Made::Round);
+                    run.push(other);
+                }
+            }
+            at += 1;
+        }
+    }
+}
+
+/// How far a fillet turns at most, in degrees. The round end of a slot turns 180.
+const TURN: f64 = 150.0;
+
+/// Whether `f` rounds a corner: it leaves two faces smoothly, turning from one to the other, or is the ball where
+/// such rounds meet.
+fn is_round(faces: &AncestorMap, f: &Shape) -> bool {
+    let ball = match surface_type(f) {
+        Some(SurfaceType::Cylinder | SurfaceType::Torus) => false,
+        Some(SurfaceType::Sphere) => true,
+        _ => return false,
+    };
+    let normal = |f: &Shape, p: DVec3| f.as_face().map(|f| f.normal_at(p).normalize_or_zero());
+    let mut smooth: Vec<DVec3> = Vec::new();
+    for edge in kernel::subshapes(f, Kind::Edge) {
+        let Some(other) = faces.ancestors(&edge).into_iter().find(|o| !o.is_same(f)) else { continue };
+        let Some(p) = EdgeEnt::new(edge).ok().map(|e| e.mid) else { continue };
+        let (Some(a), Some(b)) = (normal(f, p), normal(&other, p)) else { continue };
+        if a.dot(b).abs() > SMOOTH_EDGE_DEG.to_radians().cos() {
+            smooth.push(a);
+        } else if ball {
+            return false;
+        }
+    }
+    let turns = |a: &DVec3, b: &DVec3| (1.0..TURN).contains(&a.dot(*b).clamp(-1.0, 1.0).acos().to_degrees());
+    smooth.iter().enumerate().any(|(i, a)| smooth[..i].iter().any(|b| turns(a, b)))
 }
 
 #[derive(Clone, Copy)]

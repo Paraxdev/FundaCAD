@@ -301,6 +301,7 @@ fn a_join_cap_pushed_past_its_sketch_cuts_on_with_a_press_pull() {
         "body": "body1",
         "keepBlends": true,
         "liftBlends": true,
+        "readBlends": true,
     });
     assert_eq!(e["features"][5], want);
     g.apply(&mut e, g.value(-8.3)).unwrap();
