@@ -2,7 +2,7 @@ use glam::{vec3, Vec3};
 use serde_json::{json, Map, Value};
 
 use super::*;
-use crate::viewport::shader_program::patterns::tests::{colors, one, At, HI, LO};
+use crate::viewport::shader_program::patterns::tests::{color_of, colors, one, At, HI, LO};
 
 /// Points over a slanted face through the body's middle.
 fn over(count: usize, side: f32, foot: f32) -> Vec<At> {
@@ -87,12 +87,17 @@ fn the_grain_runs_along_the_side_that_was_picked() {
 
 #[test]
 fn a_highlight_lies_across_fibers_that_run_in_the_surface() {
-    let all = [":along", ":turn"].map(|o| one("solidwood", json!({"grain": "alongX", "figure": 0}), o));
+    // A color ends at 1, so the turn is read as a share of half a turn.
+    let all = ["k:along", "share"].map(|from| {
+        let wood = json!({"id": "k", "type": "solidwood", "params": {"grain": "alongX", "figure": 0}});
+        let by = json!({"op": "multiply", "b": 1.0 / 180.0});
+        color_of(json!([wood, {"id": "share", "type": "math", "in": {"a": "k:turn"}, "params": by}]), from)
+    });
     let places = [(vec3(105.0, 4.0, 43.0), Vec3::Z, 0.1), (vec3(130.0, 4.0, 30.0), Vec3::X, 0.1)];
     let Some(got) = colors(&all, &places) else { return };
     assert!(got[0][0].x > 0.95 && got[0][1].x < 0.05, "long grain and end grain: {:?}", got[0]);
-    let turn = got[1][0].x;
-    assert!((0.0..=180.0).contains(&turn) && (turn - 90.0).abs() < 12.0, "{turn}");
+    let turn = 180.0 * got[1][0].x;
+    assert!((turn - 90.0).abs() < 12.0, "{turn}");
 }
 
 #[test]

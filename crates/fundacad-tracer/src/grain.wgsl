@@ -129,11 +129,14 @@ fn g_timber(p: vec3f, face: vec3f, way: vec3f, c: vec3f, k: vec4f, a: vec4f, b: 
     let tip = 2.0 * fract(row) - 1.0;
     let early = 1.0 - smoothstep(0.1, 0.32, f);
     let gate = clamp(a.x, 0.0, 1.0) * mix(mix(0.12, 1.0, early), 0.75 - 0.5 * f * (1.0 - spread), spread) * (1.0 - knot);
-    let round = 0.5 * wide / step * mix(0.55, 1.0, s.y) * mix(mix(0.45, 1.0, early), 1.0, spread) * sqrt(max(1.0 - tip * tip * tip * tip, 0.0));
+    let size = mix(mix(0.45, 1.0, early), 1.0, spread);
+    let round = 0.5 * wide / step * mix(0.55, 1.0, s.y) * size * sqrt(max(1.0 - tip * tip * tip * tip, 0.0));
     let d = length(at - cell - 0.32 - 0.36 * r.xy);
     let soft = max(0.5 * foot / step, 0.35 * round);
     let hole = (1.0 - smoothstep(round - soft, round + soft, d)) * g_below(s.x, gate);
-    pore = mix(gate * 1.9 * wide * wide / (step * step) * 0.25, hole, g_shown(1.2 * wide));
+    let year_through = (1.0 - knot) * clamp(a.x, 0.0, 1.0) * mix(0.2, 0.75, spread * spread);
+    let taken = mix(year_through, gate * size * size, g_shown(0.8 * across));
+    pore = mix(taken * 0.39 * wide * wide / (step * step), hole, g_shown(1.2 * wide));
   }
   // Rays: thin sheets that run out from the heart, dashes on one face and wide flecks on the next.
   var ray = 0.0;
