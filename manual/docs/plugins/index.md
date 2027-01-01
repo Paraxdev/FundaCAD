@@ -22,6 +22,10 @@ A plugin adds something not everyone needs, such as screws, gears or real textur
 
 If you have a `.fplugin` file, drop it on the window, or press Choose a file under Add a plugin. Nothing runs until you install it.
 
+## Use its tools
+
+Select an edge, a face or a body. The plugin tools that work on it are in the tool rail and in the right click menu, beside FundaCAD's own. Press Ctrl+K for every tool, the ones for your selection come first.
+
 ## Turn one off, or remove it
 
 Each plugin on the Installed tab has a switch. Off deletes nothing, a design that uses the plugin still builds and your work comes back when you switch it on again.

@@ -7,6 +7,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use super::{score, Overlay};
 use crate::commands;
 use crate::motion::{self, Paint};
+use crate::plugins::offers;
 use crate::theme::{inner_radius, Rgb, Theme, FLOAT_RADIUS, FS_BODY, FS_SMALL, S_1, S_2, S_3, S_4, S_5};
 use crate::ui::tokens::{BORDER, Z_MODAL};
 use crate::ui::{compact, text};
@@ -104,7 +105,8 @@ impl Overlay {
         let Some(p) = &self.palette else { return Vec::new() };
         let query = p.input.read(cx).value();
         let mut cmds = commands::available(cx);
-        cmds.sort_by_key(|c| !leads(c.group));
+        let offered = if query.trim().is_empty() { offers::for_selection(cx, &cmds) } else { Vec::new() };
+        cmds.sort_by_key(|c| (!leads(c.group), !offered.contains(&c.id)));
         let rows = cmds
             .into_iter()
             .map(|c| Hit { id: c.id, english: c.english(), label: c.label, group: c.group.label() })
