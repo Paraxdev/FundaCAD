@@ -412,3 +412,32 @@ fn an_empty_document_says_how_to_start(app: &mut TestAppContext) {
     r.settle();
     assert!(r.drawn("history-empty"));
 }
+
+#[gpui::test]
+fn plugin_tools_stand_in_the_rail_and_in_the_menus_of_what_they_take(app: &mut TestAppContext) {
+    use crate::plugins::offers::offer_for_test;
+    use crate::selection::{Pick, PickKind};
+    use crate::viewport::{CanvasClick, CanvasTarget};
+    let Some(mut r) = built(app) else { return };
+    let face = Pick::Face { body: "body1".into(), face: 0, point: [0.; 3], normal: [0., 0., 1.] };
+    let edge = Pick::Edge { body: "body1".into(), edge: 0, mid: [0.; 3], dir: None };
+    for (pick, kind, target) in [
+        (edge.clone(), PickKind::Edge, CanvasTarget::Edge(edge)),
+        (face.clone(), PickKind::Face, CanvasTarget::Face(face)),
+        (Pick::Body { body: "body1".into() }, PickKind::Body, CanvasTarget::Body("body1".into())),
+    ] {
+        r.cx.update(|_, cx| {
+            offer_for_test(cx, &["A.Probe.go"], kind);
+            r.v.update(cx, |v, cx| v.set_selection(vec![pick], cx));
+        });
+        r.redraw();
+        assert!(r.drawn("rail:A.Probe.go"), "{kind:?}");
+        let at = point(px(700.), px(300.));
+        r.cx.update(|_, cx| r.v.update(cx, |_, cx| cx.emit(CanvasClick { at, target })));
+        r.redraw();
+        assert!(r.drawn("menu-A.Probe.go"), "{kind:?}");
+        r.keys("escape");
+    }
+    r.right_click("row-b:body1");
+    assert!(r.drawn("menu-A.Probe.go"), "the row of a body");
+}
