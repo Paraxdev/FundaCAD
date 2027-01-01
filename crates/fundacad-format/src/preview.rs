@@ -200,3 +200,15 @@ pub(crate) fn cut(text: &str) -> Option<String> {
     let end = behind.trim_ascii() == b"}" && of == sum(Blake2b128::new_with_prefix(&text[..at]), &jpeg);
     end.then(|| format!("{}\n}}\n", &text[..at]))
 }
+
+/// A readable document that is no longer valid text without its picture, as the damage may be in there alone.
+pub(crate) fn cut_broken(text: &[u8]) -> Option<String> {
+    let find = |from: usize, what: &str| text[from..].windows(what.len()).position(|w| w == what.as_bytes());
+    let at = find(0, &format!(",{}", preview_start()))?;
+    let (mut out, rest) = match find(at, &format!("\n  \"{EMBEDDED_GEOMETRY_KEY}\": {{")) {
+        Some(geometry) => ([&text[..at], b","].concat(), at + geometry),
+        None => (text[..at].to_vec(), text.iter().rposition(|b| *b == b'}')?),
+    };
+    out.extend_from_slice(&text[rest..]);
+    String::from_utf8(out).ok()
+}
