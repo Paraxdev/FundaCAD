@@ -1090,8 +1090,14 @@ fn fs_bounce_capture(given: Varying) -> Capture {
   let back = dot(in.normal, to_eye(in.world)) < 0.0;
   let gain = max(u.light.x, 1e-3);
   let foot = print_foot(in.world);
-  let open = capture_cap(studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0)) / gain);
-  let shut = min(capture_cap(studio_light(in, foot, 0.0, vec4<f32>(0.0), vec3<f32>(0.0)) / gain), open);
+  // A loop, as drivers compile the whole surface again for each call.
+  var open = vec3<f32>(0.0);
+  var shut = vec3<f32>(0.0);
+  for (var k = 0; k < 2; k++) {
+    open = shut;
+    shut = capture_cap(studio_light(in, foot, f32(1 - k), vec4<f32>(0.0), vec3<f32>(0.0)) / gain);
+  }
+  shut = min(shut, open);
   return Capture(vec4<f32>(shut, select(1.0, 2.0, back)), vec4<f32>(open - shut, 1.0));
 }
 
@@ -1212,26 +1218,26 @@ fn unoct(e: vec2<f32>) -> vec3<f32> {
   return normalize(n);
 }
 
+fn bent_solid() -> bool {
+  return body.glow.z > 0.5 && dot(u.clip.xyz, u.clip.xyz) <= 0.0;
+}
+
+// The cut away part, and a closed body's far side.
+fn bent_hidden(in: Varying) -> bool {
+  if (dot(u.clip.xyz, u.clip.xyz) > 0.0 && cut(in.world)) {
+    return true;
+  }
+  return body.selected.w <= 0.5 && bent_solid() && dot(normalize(in.normal), to_eye(in.world)) < 0.0;
+}
+
 // glassThickness.ts on MeshPhysicalMaterial transmission: one bend over the body's mean thickness into the solid
 // scene, blurred by roughness. Performance mode, open bodies and section cuts take it, the rest glass_walk.wgsl.
-fn bent_glass(in: Varying) -> vec4<f32> {
-  let foot = print_foot(in.world);
-  let clipping = dot(u.clip.xyz, u.clip.xyz) > 0.0;
-  if (clipping && cut(in.world)) {
-    discard;
-  }
-  if (body.selected.w > 0.5) {
-    return vec4<f32>(encode(behind_pixel(in.world)), 1.0);
-  }
+// `own` is studio_light's, which also leaves the material the graph gives this point in `shown`.
+fn bent_glass(in: Varying, own: vec3<f32>) -> vec4<f32> {
   let raw = normalize(in.normal);
   let v = to_eye(in.world);
-  let solid = body.glow.z > 0.5 && !clipping;
-  if (solid && dot(raw, v) < 0.0) {
-    discard;
-  }
+  let solid = bent_solid();
   let n = select(raw, -raw, dot(raw, v) < 0.0);
-  // First, as it leaves the material the graph gives this point in `shown`.
-  let own = studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0));
   let ior = max(shown.ior, 1.0);
   let here = screen_uv(in.world);
   var at = here;
@@ -1275,8 +1281,16 @@ fn bent_glass(in: Varying) -> vec4<f32> {
 }
 
 @fragment
-fn fs_studio_glass(in: Varying) -> @location(0) vec4<f32> {
-  return bent_glass(drawn(in));
+fn fs_studio_glass(given: Varying) -> @location(0) vec4<f32> {
+  let in = drawn(given);
+  let foot = print_foot(in.world);
+  if (bent_hidden(in)) {
+    discard;
+  }
+  if (body.selected.w > 0.5) {
+    return vec4<f32>(encode(behind_pixel(in.world)), 1.0);
+  }
+  return bent_glass(in, studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0)));
 }
 
 // The bloom's source (bloom.rs): the same light before the tone map, through UnrealBloomPass's high pass at the
