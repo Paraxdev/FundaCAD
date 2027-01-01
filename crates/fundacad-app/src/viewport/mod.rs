@@ -2005,7 +2005,7 @@ impl Viewport {
         let body = &self.scene.bodies[hit.body];
         let shape = drag::shape(body, hit.face, hit.normal, hit.point);
         let faces = body.faces();
-        let mut grip = plastic::pick(&s.doc, body.owner(hit.face), faces, hit.normal, hit.point, shape)?;
+        let mut grip = plastic::pull(&s.doc, body.owner(hit.face), faces, hit.normal, hit.point, shape)?;
         let chosen = grip.ask().and_then(|(target, _)| self.free_picks.get(target)).cloned();
         if let Some(name) = chosen {
             grip.choose(&name);

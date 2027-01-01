@@ -331,6 +331,16 @@ pub fn pick(doc: &Doc, owner: Option<&str>, body: Faces, normal: Vec3, at: Vec3,
     }
 }
 
+/// [`pick`] for a drag, where only the face held may move. A primitive that joins or cuts has no move of its own to
+/// make up for growing from its middle, so its flat faces press-pull.
+pub fn pull(doc: &Doc, owner: Option<&str>, body: Faces, normal: Vec3, at: Vec3, shape: Shape) -> Result<Grip, String> {
+    let g = pick(doc, owner, body, normal, at, shape)?;
+    match shape == Shape::Flat && g.motion == Motion::Slide && g.rate.abs() == 2.0 {
+        true => press_pull(doc, body.id, normal, at),
+        false => Ok(g),
+    }
+}
+
 /// A press-pull of the flat face of `body` facing `normal` through `at`, added at the rollback marker.
 pub fn press_pull(doc: &Doc, body: &str, normal: Vec3, at: Vec3) -> Result<Grip, String> {
     let normal = normal.normalize_or_zero();
