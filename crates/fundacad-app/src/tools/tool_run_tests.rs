@@ -255,19 +255,16 @@ fn a_parameter_the_running_step_reads_is_an_edit_of_its_own() {
 
     let run = Run::new(with.clone(), "t".into(), "l".into(), "b1".into(), Vec::new());
     let beside = run.beside(&with, &thicker).expect("an edit of its own");
-    assert_eq!(
-        (&beside.now["features"][0]["width"], &beside.before["features"][0]["width"]),
-        (&json!(6.0), &json!(6.0))
-    );
+    assert_eq!((&beside.now["features"][0]["width"], &beside.before["features"][0]["width"]), (&json!(6), &json!(6)));
     let retyped = |d: &mut Doc| fundacad_core::params::edit::set_param_expr(d, "d1", "9").map(drop);
     assert!(run.beside(&with, &retyped).is_none(), "the step's own value belongs to the tool");
 
     let new = doc(json!({"features": [], "paramDefs": wall(2.0), "parameters": {"wall": 2.0}}));
     let run = Run::new(new, "t".into(), "l".into(), "b1".into(), Vec::new());
     let beside = run.beside(&with, &thicker).expect("an edit of its own");
-    assert_eq!(beside.now["features"][0]["width"], json!(6.0));
+    assert_eq!(beside.now["features"][0]["width"], json!(6));
     assert_eq!(beside.before["features"], json!([]), "Cancel still takes the new step out");
-    assert_eq!(beside.before["parameters"], json!({"wall": 3.0}));
+    assert_eq!(beside.before["parameters"], json!({"wall": 3}));
 }
 
 #[test]
