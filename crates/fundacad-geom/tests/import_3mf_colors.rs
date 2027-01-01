@@ -142,6 +142,9 @@ fn objects_are_built_where_and_as_large_as_the_file_says() {
     assert_eq!(inches[0].1, [25.4, 0.0, 0.0, 254.0, 228.6, 228.6]);
     assert!((inches[0].2 - 228.6_f64.powi(3)).abs() < 1.0, "{inches:?}");
 
+    let shouted = bodies("shouted", r#"unit="Inch""#, &cube_at(3, "", 1.0), "");
+    assert_eq!(shouted[0].1, inches[0].1);
+
     let twice = r#"<build><item objectid="3"/><item objectid="3" transform="1 0 0 0 1 0 0 0 1 50 0 7"/></build>"#;
     let two = bodies("twice", "", &[cube_at(3, r#"name="Peg""#, 0.0), cube_at(4, "", 500.0)].concat(), twice);
     assert_eq!(
