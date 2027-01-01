@@ -145,6 +145,19 @@ fn a_file_that_reads_becomes_the_document_with_its_geometry(app: &mut TestAppCon
 }
 
 #[gpui::test]
+fn work_done_while_the_file_is_read_is_asked_about_before_it_goes(app: &mut TestAppContext) {
+    let Some((files, v, cx)) = open(app, None) else { return };
+    import(file("edited", "Part.STL", STL), cx);
+    cx.run_until_parked();
+    unsaved_work(&v, cx);
+    wait("the question", cx, |cx| overlay::asking(cx).is_some());
+    assert_eq!(shown(&files, &v, cx), (json!({"keepMe": 12.5}), vec![], None, true));
+    press("escape", cx);
+    wait("the word on it", cx, |cx| !overlay::toasts(cx).is_empty());
+    assert_eq!(shown(&files, &v, cx), (json!({"keepMe": 12.5}), vec![], None, true));
+}
+
+#[gpui::test]
 fn an_import_with_only_a_mesh_on_screen_keeps_it_until_the_file_is_read(app: &mut TestAppContext) {
     let Some((files, v, cx)) = open(app, None) else { return };
     let mesh = file("looked-at", "Look.stl", "");

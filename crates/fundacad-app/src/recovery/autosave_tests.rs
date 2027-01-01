@@ -291,6 +291,31 @@ mod app {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[gpui::test]
+    fn recover_asks_before_work_done_meanwhile_goes(app: &mut TestAppContext) {
+        let Some((files, v, cx)) = open(app, None) else { return };
+        let dir = temp("recover-over-work");
+        leave(&dir, "65-3", store::now_ms() - 60_000);
+        cx.update(|window, cx| install_in(dir.clone(), &v, &files, window, cx));
+        cx.run_until_parked();
+        let edit = |d: &mut fundacad_client::Doc| {
+            d.insert("parameters".into(), json!({"width": 40.0}));
+            Ok(())
+        };
+        cx.update(|_, cx| v.update(cx, |v, cx| v.edit(edit, cx))).unwrap();
+        cx.run_until_parked();
+        cx.update(|window, cx| press(window, cx, "enter"));
+        cx.run_until_parked();
+        let asked = cx.update(|_, cx| asking(cx)).map(|(q, _)| q.to_string());
+        assert!(asked.is_some_and(|q| q.contains("Discard unsaved changes")), "the new width went without a word");
+        cx.update(|window, cx| press(window, cx, "escape"));
+        cx.run_until_parked();
+        assert_eq!(cx.update(|_, cx| v.read(cx).doc().unwrap()["parameters"]["width"].clone()), json!(40.0));
+        assert!(dir.join("65-3.funda").is_file(), "it is offered again at the next start");
+        cx.update(|_, cx| give_up(cx));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn autosave(cx: &mut VisualTestContext) -> gpui::Entity<super::super::Autosave> {
         cx.update(|_, cx| cx.global::<Current>().0.clone())
     }

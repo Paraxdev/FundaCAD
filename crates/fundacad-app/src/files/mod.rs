@@ -28,7 +28,7 @@ pub mod originals;
 #[cfg(test)]
 #[path = "save_target_tests.rs"]
 mod save_target_tests;
-pub use kept_geometry::{bring_back, take_in};
+pub use kept_geometry::{bring_back, hand_out, take_in};
 pub mod recent;
 #[cfg(test)]
 #[path = "document_file_tests.rs"]
@@ -37,6 +37,9 @@ pub mod thumbnail;
 #[cfg(test)]
 #[path = "thumbnail_tests.rs"]
 mod thumbnail_tests;
+#[cfg(test)]
+#[path = "unsaved_work_tests.rs"]
+mod unsaved_work_tests;
 #[cfg(test)]
 #[path = "waiting_question_tests.rs"]
 mod waiting_question_tests;
@@ -730,7 +733,25 @@ async fn write_now(files: &Entity<Files>, path: PathBuf, cx: &mut AsyncWindowCon
     ok.unwrap_or(false)
 }
 
-async fn may_discard(files: &Entity<Files>, question: String, cx: &mut AsyncWindowContext) -> bool {
+/// The document open now and the count of its changes.
+pub(crate) fn work(files: &Entity<Files>, cx: &App) -> (u64, u64) {
+    let viewport = files.read(cx).viewport.read(cx);
+    (viewport.opened(), viewport.changes())
+}
+
+/// Whether the open document may still go after a wait that followed the question. Work done since it was `agreed`
+/// is asked about again.
+pub(crate) async fn may_still_go(
+    files: &Entity<Files>,
+    agreed: Option<(u64, u64)>,
+    question: String,
+    cx: &mut AsyncWindowContext,
+) -> bool {
+    written(files, cx).await;
+    cx.update(|_, cx| work(files, cx)).ok() == agreed || may_discard(files, question, cx).await
+}
+
+pub(crate) async fn may_discard(files: &Entity<Files>, question: String, cx: &mut AsyncWindowContext) -> bool {
     written(files, cx).await;
     let dirty = cx.update(|_, cx| files.read(cx).dirty).unwrap_or(false);
     ask_discard(dirty, question, Some(files), cx).await
@@ -789,7 +810,7 @@ pub fn open(files: Entity<Files>, window: &mut Window, cx: &mut App) {
             if !may_discard(&files, t("document.discard.openAnother"), cx).await {
                 return;
             }
-            let Ok(dialog) = cx.update(|window, _| file_dialog(window)) else { return };
+            let Ok((dialog, agreed)) = cx.update(|window, cx| (file_dialog(window), work(&files, cx))) else { return };
             let mut dialog = dialog
                 .set_title(Label::Command("command.open").text().to_string())
                 .add_filter(t("files.filter.allSupported"), &openable())
@@ -799,10 +820,19 @@ pub fn open(files: Entity<Files>, window: &mut Window, cx: &mut App) {
             if let Some(dir) = dir {
                 dialog = dialog.set_directory(dir);
             }
-            let Some(picked) = dialog.pick_file().await else { return };
-            let path = picked.path().to_path_buf();
+            #[cfg(test)]
+            let picked = {
+                drop(dialog);
+                dialog::scripted_pick().await
+            };
+            #[cfg(not(test))]
+            let picked = dialog.pick_file().await.map(|f| f.path().to_path_buf());
+            let Some(path) = picked else { return };
             if crate::plugins::package::is_package(&path) {
                 let _ = cx.update(|window, cx| crate::plugins::open_package(&path, window, cx));
+                return;
+            }
+            if !may_still_go(&files, Some(agreed), t("document.discard.openAnother"), cx).await {
                 return;
             }
             if imports(&path) {
@@ -957,7 +987,7 @@ async fn ask_place(
     #[cfg(test)]
     let typed = {
         drop(dialog);
-        dialog::scripted_save().await?
+        dialog::scripted_pick().await?
     };
     #[cfg(not(test))]
     let typed = dialog.save_file().await?.path().to_path_buf();
@@ -1104,7 +1134,7 @@ pub fn save(files: Entity<Files>, as_new: bool, window: &mut Window, cx: &mut Ap
         .detach();
 }
 
-pub(crate) async fn ask_close(question: String, cx: &mut AsyncWindowContext) -> Close {
+async fn ask_close(question: String, cx: &mut AsyncWindowContext) -> Close {
     let choices = vec![
         Choice::primary(t("command.save")).icon("save"),
         Choice::danger(t("unsaved.dontSave")).icon("trash").hint(t("unsaved.beforeCloseHint")),
@@ -1117,6 +1147,28 @@ pub(crate) async fn ask_close(question: String, cx: &mut AsyncWindowContext) -> 
         Some(0) => Close::Save,
         Some(1) => Close::Discard,
         _ => Close::Stay,
+    }
+}
+
+/// Asks to save before the app leaves the open document, again when it was edited while the save ran. True when it
+/// may leave in this same step.
+pub(crate) async fn may_leave(files: &Entity<Files>, cx: &mut AsyncWindowContext) -> bool {
+    loop {
+        written(files, cx).await;
+        let asks = cx.update(|_, cx| {
+            let f = files.read(cx);
+            f.dirty.then(|| tr!("unsaved.beforeClose", name = f.name().to_string()))
+        });
+        let question = match asks {
+            Ok(Some(question)) => question,
+            Ok(None) => return true,
+            Err(_) => return false,
+        };
+        match ask_close(question, cx).await {
+            Close::Save if save_async(files, false, cx).await => {}
+            Close::Discard => return true,
+            Close::Save | Close::Stay => return false,
+        }
     }
 }
 
@@ -1135,31 +1187,16 @@ pub fn should_close(files: &Entity<Files>, window: &mut Window, cx: &mut App) ->
     let files = files.clone();
     window
         .spawn(cx, async move |cx| {
-            written(&files, cx).await;
-            let asks = cx.update(|_, cx| {
-                let f = files.read(cx);
-                f.dirty.then(|| tr!("unsaved.beforeClose", name = f.name().to_string()))
-            });
-            let answer = match asks {
-                Ok(Some(question)) => ask_close(question, cx).await,
-                Ok(None) => Close::Discard,
-                Err(_) => Close::Stay,
-            };
-            let _ = cx.update(|_, cx| files.update(cx, |f, _| f.close_asked = false));
-            let go = match answer {
-                Close::Save => save_async(&files, false, cx).await,
-                Close::Discard => true,
-                Close::Stay => false,
-            };
-            if go {
-                let _ = cx.update(|window, cx| {
+            let go = may_leave(&files, cx).await;
+            let _ = cx.update(|window, cx| {
+                files.update(cx, |f, _| (f.close_asked, f.closing) = (false, go));
+                if go {
                     crate::recovery::give_up(cx);
-                    files.update(cx, |f, _| f.closing = true);
                     window.remove_window();
-                });
-            } else {
-                let _ = cx.update(|_, cx| cx.cancel_quit());
-            }
+                } else {
+                    cx.cancel_quit();
+                }
+            });
         })
         .detach();
     false

@@ -95,3 +95,30 @@ fn geometry_an_assistant_imported_comes_along_or_the_edit_is_refused(app: &mut T
     assert_eq!((there, shown), (false, Value::from("bracket")), "nothing was applied");
     std::fs::remove_dir_all(&store).unwrap();
 }
+
+/// Such files exist, and the material's own node says that its picture is missing.
+#[gpui::test]
+fn a_document_whose_material_lost_its_picture_is_taken_as_it_is(app: &mut TestAppContext) {
+    let Some((_files, viewport, cx)) = open(app, None) else { return };
+    let store = std::env::temp_dir().join(format!("fundacad-app-test-{}-live-looks", std::process::id()));
+    std::fs::create_dir_all(&store).unwrap();
+    let [held, lost] = [&b"some oak"[..], b"some ash"].map(fundacad_format::container::hash_bytes);
+    std::fs::write(blob_path(&store, &held), b"some oak").unwrap();
+    let material = |id: &str, image: &str| {
+        let graph = json!({"nodes": [{"id": "n1", "type": "picture", "params": {"image": image}}]});
+        json!({"id": id, "name": id, "surfaceGraph": graph})
+    };
+    let mut p = proposal("looks", 1, 21.5);
+    p["document"]["materials"] = json!([material("m1", &held), material("m2", &lost)]);
+    cx.update(|_, cx| {
+        cx.set_global(Live::default());
+        let doc = viewport.read(cx).doc().unwrap().clone();
+        cx.global_mut::<Live>().state.show("part", &doc, "part", true);
+        take(p, Mode::Edit, Some("part"), Some(&store), &viewport, cx);
+        assert_eq!(cx.global::<Live>().state.refused, Vec::<Value>::new());
+        let v = viewport.read(cx);
+        assert_eq!(v.doc().unwrap()["parameters"]["width"], json!(21.5));
+        assert!(blob_path(v.blob_dir().unwrap(), &held).is_file());
+    });
+    std::fs::remove_dir_all(&store).unwrap();
+}

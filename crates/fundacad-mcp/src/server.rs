@@ -1093,23 +1093,36 @@ The format comes from the extension unless given. A .gltf whose buffers sit in s
             }
         }
         let root = docfile::blob_dir();
-        let mut fetched = std::collections::HashMap::new();
-        let mut asking_failed = None;
         let link = st.link.clone();
-        for digest in docfile::referenced_geometry(&st.doc) {
-            if docfile::local_blob(&root, &digest).is_some() {
+        let mut lacking = docfile::lacking(&st.doc, &root);
+        let (mut fetched, asking_failed) = crate::blobs::fetch_held(&link, &lacking).await;
+        if let Some(e) = &asking_failed {
+            log(&format!("[mcp] could not ask the engine for all geometry: {e}"));
+        }
+        lacking.retain(|h| !fetched.contains_key(h));
+        // What is nowhere else may still be in the file this save replaces, or in the one the document came from.
+        let mut unreadable = None;
+        for from in [Some(&path), st.path.as_ref().filter(|p| **p != path)].into_iter().flatten() {
+            if lacking.is_empty() || !std::fs::metadata(from).is_ok_and(|m| m.is_file() && m.len() > 0) {
                 continue;
             }
-            match crate::blobs::fetch(&link, &digest).await {
-                Ok(Some(data)) => {
-                    fetched.insert(digest, data);
-                }
-                Ok(None) => {}
-                Err(e) => {
-                    log(&format!("[mcp] could not ask the engine for {digest}: {e}"));
-                    asking_failed = Some(e);
-                }
+            match docfile::read_document(from) {
+                Ok((_, blobs)) => fetched.extend(blobs.into_iter().filter(|(h, _)| lacking.contains(h))),
+                Err(e) if *from == path => unreadable = Some(e),
+                Err(_) => {}
             }
+            lacking.retain(|h| !fetched.contains_key(h));
+        }
+        let pictures = docfile::pictures(&st.doc).into_iter().filter(|(h, _)| lacking.contains(h));
+        let lost = pictures.map(|(_, name)| name).collect::<Vec<_>>().join(", ");
+        if let Some(e) = unreadable.filter(|_| !lost.is_empty() && !truthy(args.get("overwrite"))) {
+            return Ok(failure(format!(
+                "Nothing was written. Neither the engine nor {} has these pictures of the document: {lost}. {} may \
+                 hold them, but it cannot be read ({}). Give another path, or pass overwrite: true to replace it.",
+                root.display(),
+                path.display(),
+                e.0.trim_end_matches('.')
+            )));
         }
         // Judged after the geometry has come from the engine, right before the write.
         if !docfile::is_binary_path(&path) && !truthy(args.get("overwrite")) {
@@ -1119,14 +1132,20 @@ The format comes from the extension unless given. A .gltf whose buffers sit in s
         }
         let mut stamped = st.doc.clone();
         model::stamp_for_save(&mut stamped);
-        let embedded = match docfile::write_with(&path, &stamped, Some(&root), &fetched) {
-            Ok(n) => n,
-            Err(e) => {
-                let why = asking_failed.map_or_else(String::new, |e| format!("\n{}", crate::blobs::engine_problem(&e)));
-                return Ok(failure(format!("{e}{why}")));
-            }
-        };
+        if let Err(e) = docfile::write_with(&path, &stamped, Some(&root), &fetched) {
+            let why = asking_failed.map_or_else(String::new, |e| format!("\n{}", crate::blobs::engine_problem(&e)));
+            return Ok(failure(format!("{e}{why}")));
+        }
         st.path = Some(path.clone());
+        let lost = if lost.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "\nnote: these pictures of the document are not in the file, because neither the engine nor {} has \
+                 them: {lost}. If the document is open in FundaCAD, save it there to keep them.",
+                root.display()
+            )
+        };
         let left_out = if st.unread_sections.is_empty() {
             String::new()
         } else {
@@ -1136,10 +1155,11 @@ note: left out of the file, because this build cannot read them and a .funda has
                 std::mem::take(&mut st.unread_sections).join(", ")
             )
         };
+        let embedded = docfile::referenced_geometry(&st.doc).len();
         let geometry =
             if embedded > 0 { format!(", with {embedded} imported bodies' geometry") } else { String::new() };
         Ok(text(format!(
-            "Saved {} features to {}{geometry}.{left_out}",
+            "Saved {} features to {}{geometry}.{left_out}{lost}",
             model::features(&st.doc).len(),
             path.display()
         )))
