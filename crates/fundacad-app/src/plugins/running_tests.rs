@@ -113,6 +113,8 @@ fn a_call_that_traps_half_way_changes_nothing_and_says_so_once(app: &mut gpui::T
 
     cx.update(|_, cx| crate::shell::start_tool(&vp, &BOX, cx));
     view_hook::add(&r, "box", false);
+    let built = |cx: &gpui::App| !vp.read(cx).doc().unwrap()["bodyIds"].as_object().unwrap().is_empty();
+    crate::shell::test_app::wait("the built box, which adds its body id to the document", cx, built);
     let (before, toasts) = state(cx);
     cx.update(|_, cx| super::send(&r, Event::Command(r#"arm:tool-edit:{"length":77}"#.into()), cx));
     let down = Pointer::Down { shift: false, alt: false };
