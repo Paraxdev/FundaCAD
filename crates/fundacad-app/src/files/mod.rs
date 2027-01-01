@@ -38,6 +38,9 @@ pub mod thumbnail;
 #[path = "thumbnail_tests.rs"]
 mod thumbnail_tests;
 #[cfg(test)]
+#[path = "unsaved_work_tests.rs"]
+mod unsaved_work_tests;
+#[cfg(test)]
 #[path = "waiting_question_tests.rs"]
 mod waiting_question_tests;
 
@@ -730,7 +733,25 @@ async fn write_now(files: &Entity<Files>, path: PathBuf, cx: &mut AsyncWindowCon
     ok.unwrap_or(false)
 }
 
-async fn may_discard(files: &Entity<Files>, question: String, cx: &mut AsyncWindowContext) -> bool {
+/// The document open now and the count of its changes.
+pub(crate) fn work(files: &Entity<Files>, cx: &App) -> (u64, u64) {
+    let viewport = files.read(cx).viewport.read(cx);
+    (viewport.opened(), viewport.changes())
+}
+
+/// Whether the open document may still go after a wait that followed the question. Work done since it was `agreed`
+/// is asked about again.
+pub(crate) async fn may_still_go(
+    files: &Entity<Files>,
+    agreed: Option<(u64, u64)>,
+    question: String,
+    cx: &mut AsyncWindowContext,
+) -> bool {
+    written(files, cx).await;
+    cx.update(|_, cx| work(files, cx)).ok() == agreed || may_discard(files, question, cx).await
+}
+
+pub(crate) async fn may_discard(files: &Entity<Files>, question: String, cx: &mut AsyncWindowContext) -> bool {
     written(files, cx).await;
     let dirty = cx.update(|_, cx| files.read(cx).dirty).unwrap_or(false);
     ask_discard(dirty, question, Some(files), cx).await
@@ -789,7 +810,7 @@ pub fn open(files: Entity<Files>, window: &mut Window, cx: &mut App) {
             if !may_discard(&files, t("document.discard.openAnother"), cx).await {
                 return;
             }
-            let Ok(dialog) = cx.update(|window, _| file_dialog(window)) else { return };
+            let Ok((dialog, agreed)) = cx.update(|window, cx| (file_dialog(window), work(&files, cx))) else { return };
             let mut dialog = dialog
                 .set_title(Label::Command("command.open").text().to_string())
                 .add_filter(t("files.filter.allSupported"), &openable())
@@ -799,10 +820,19 @@ pub fn open(files: Entity<Files>, window: &mut Window, cx: &mut App) {
             if let Some(dir) = dir {
                 dialog = dialog.set_directory(dir);
             }
-            let Some(picked) = dialog.pick_file().await else { return };
-            let path = picked.path().to_path_buf();
+            #[cfg(test)]
+            let picked = {
+                drop(dialog);
+                dialog::scripted_pick().await
+            };
+            #[cfg(not(test))]
+            let picked = dialog.pick_file().await.map(|f| f.path().to_path_buf());
+            let Some(path) = picked else { return };
             if crate::plugins::package::is_package(&path) {
                 let _ = cx.update(|window, cx| crate::plugins::open_package(&path, window, cx));
+                return;
+            }
+            if !may_still_go(&files, Some(agreed), t("document.discard.openAnother"), cx).await {
                 return;
             }
             if imports(&path) {
@@ -957,7 +987,7 @@ async fn ask_place(
     #[cfg(test)]
     let typed = {
         drop(dialog);
-        dialog::scripted_save().await?
+        dialog::scripted_pick().await?
     };
     #[cfg(not(test))]
     let typed = dialog.save_file().await?.path().to_path_buf();

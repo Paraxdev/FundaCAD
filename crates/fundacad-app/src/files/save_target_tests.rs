@@ -36,7 +36,7 @@ fn a_name_typed_without_its_extension_asks_before_it_replaces_a_file(app: &mut T
     let theirs = dir.join("lid.funda");
     std::fs::write(&theirs, "theirs").unwrap();
     let Some((files, _, cx)) = open(app, None) else { return };
-    let picks = dialog::script_saves();
+    let picks = dialog::script_picks();
     for name in ["lid", "cup"] {
         picks.try_send(dir.join(name)).unwrap();
     }
@@ -55,7 +55,7 @@ fn a_name_typed_without_its_extension_asks_before_it_replaces_a_file(app: &mut T
 fn a_save_that_still_asks_for_its_place_does_not_write_the_document_opened_since(app: &mut TestAppContext) {
     let dir = scratch("opened");
     let Some((files, viewport, cx)) = open(app, None) else { return };
-    let picks = dialog::script_saves();
+    let picks = dialog::script_picks();
     widen(&files, cx);
     cx.update(|window, cx| save(files.clone(), false, window, cx));
     cx.run_until_parked();

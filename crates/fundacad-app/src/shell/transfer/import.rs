@@ -156,6 +156,7 @@ impl Shell {
             return Task::ready(());
         }
         let opened = self.viewport.read(cx).opened();
+        let agreed = crate::files::work(&self.bench.files, cx);
         cx.spawn_in(window, async move |this, cx| {
             let asking: Vec<&str> =
                 paths.iter().filter(|p| asks_for_unit(import_format(p))).map(|p| base_name(p)).collect();
@@ -179,7 +180,7 @@ impl Shell {
             };
             let run = this.update_in(cx, |s, window, cx| {
                 let left = s.left_behind(opened, tr!("import.stopped"), cx);
-                (!left).then(|| s.run_import(paths, unit, into, window, cx))
+                (!left).then(|| s.run_import(paths, unit, into, agreed, window, cx))
             });
             if let Ok(Some(run)) = run {
                 run.await;
@@ -192,6 +193,7 @@ impl Shell {
         paths: Vec<String>,
         unit: Option<&'static str>,
         into: ImportInto,
+        agreed: (u64, u64),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<()> {
@@ -216,6 +218,7 @@ impl Shell {
         };
         let (token, stop) = self.set_busy(label, link.client.clone(), window, cx);
         let opened = self.viewport.read(cx).opened();
+        let files = self.bench.files.clone();
         cx.spawn_in(window, async move |this, cx| {
             let mut landed = Landed::default();
             let mut read = Vec::new();
@@ -272,6 +275,15 @@ impl Shell {
                     landed.failed.push(import_failed(&file.path, tr!("import.noGeometry")));
                 } else {
                     read.push(file);
+                }
+            }
+            if into_new && !stop.is_set() && !read.is_empty() {
+                let edited = cx.update(|_, cx| crate::files::work(&files, cx) != agreed && files.read(cx).dirty());
+                if edited.unwrap_or(false) {
+                    let _ = this.update_in(cx, |s, window, cx| s.end_busy(token, window, cx));
+                }
+                if !crate::files::may_still_go(&files, Some(agreed), tr!("document.discard.newDocument"), cx).await {
+                    stop.set();
                 }
             }
             if into_new && !this.update(cx, |s, cx| s.viewport.read(cx).opened() == opened).unwrap_or(false) {
