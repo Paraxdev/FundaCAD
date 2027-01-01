@@ -480,5 +480,14 @@ document = "manual/tools/capture/documents/Knob.funda"
 wait = 20000
 steps = ["workspace-render", "toggle-history", "toggle-items", "fit", "insert-light-spot", "wait:3000"]
 crop = [10, 45, 900, 780]
-alt = "The card of a new spot light beside a knob, with Color, Power, Radius, Cone angle and Blend"
+alt = "The card of a new spot light beside a knob, with its Color, Power, Cone angle, Position and Aims at"
 uses = ["render/lights"]
+
+[[picture]]
+file = "manual/docs/img/prop-shelf.png"
+document = "manual/tools/capture/documents/Knob.funda"
+wait = 20000
+steps = ["workspace-render", "toggle-history", "toggle-items", "fit", "insert-prop-shelf", "wait:3000"]
+crop = [10, 45, 1080, 915]
+alt = "A knob standing on a shelf prop in Render, with the card of the shelf open"
+uses = ["render/props"]

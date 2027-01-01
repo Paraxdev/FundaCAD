@@ -15,9 +15,10 @@ use serde_json::{json, Value};
 use super::camera::{self, Camera, PITCH_LIMIT};
 use super::display::{self, straight_on, Projection};
 use super::picture_frame::{self, Size};
-use super::{clip, Viewport};
+use super::{clip, doc_list, Viewport};
 
 pub const KEY: &str = "renderCameras";
+const ID: &str = "camera-";
 /// Longest name kept, in letters.
 const MAX_NAME: usize = 60;
 /// The largest difference that still counts as the same view, of an angle in radians and of the distance.
@@ -35,10 +36,6 @@ pub struct Saved {
     pub projection: Projection,
     /// None for a picture in the view's own shape.
     pub picture: Option<Size>,
-}
-
-fn id_of(v: &Value) -> Option<&str> {
-    v.get("id").and_then(Value::as_str)
 }
 
 fn rounded(v: f32) -> f64 {
@@ -71,7 +68,7 @@ impl Saved {
         let &[x, y, z] = target.as_slice() else { return None };
         let projection = v.get("projection").and_then(Value::as_str);
         Some(Saved {
-            id: id_of(v)?.to_string(),
+            id: doc_list::id_of(v)?.to_string(),
             name: v.get("name").and_then(Value::as_str).unwrap_or_default().to_string(),
             camera: Camera {
                 target: Vec3::new(x, y, z),
@@ -118,51 +115,12 @@ impl Saved {
 
 /// The document's saved views in order, an entry this version cannot read left out.
 pub fn saved(doc: Option<&Doc>) -> Vec<Saved> {
-    let list = doc.and_then(|d| d.get(KEY)).and_then(Value::as_array);
-    list.into_iter().flatten().filter_map(Saved::from_json).collect()
+    doc_list::entries(doc, KEY).filter_map(Saved::from_json).collect()
 }
 
-/// The lowest number no entry has as its id yet, which names it too.
-fn fresh_number(doc: Option<&Doc>) -> usize {
-    let list = doc.and_then(|d| d.get(KEY)).and_then(Value::as_array);
-    let have: Vec<&str> = list.into_iter().flatten().filter_map(id_of).collect();
-    (1..).find(|n| !have.contains(&numbered(*n).as_str())).expect("unbounded")
-}
-
-fn numbered(n: usize) -> String {
-    format!("camera-{n}")
-}
-
-/// Writes `view` over the one with its id, or adds it at the end.
 fn put(doc: &mut Doc, view: &Saved) {
-    if !doc.get(KEY).is_some_and(Value::is_array) {
-        doc.insert(KEY.into(), Value::Array(vec![]));
-    }
-    let list = doc.get_mut(KEY).and_then(Value::as_array_mut).expect("just written");
     let Value::Object(fresh) = view.to_json() else { unreachable!("a view is an object") };
-    match list.iter_mut().find(|v| id_of(v) == Some(&view.id)) {
-        // Keys this build does not know, written by a newer one, stay.
-        Some(Value::Object(old)) => {
-            old.shift_remove("picture");
-            old.extend(fresh);
-        }
-        _ => list.push(Value::Object(fresh)),
-    }
-}
-
-fn rename(doc: &mut Doc, id: &str, name: &str) {
-    let list = doc.get_mut(KEY).and_then(Value::as_array_mut);
-    if let Some(v) = list.into_iter().flatten().find(|v| id_of(v) == Some(id)) {
-        v["name"] = json!(name);
-    }
-}
-
-fn remove(doc: &mut Doc, id: &str) {
-    let Some(list) = doc.get_mut(KEY).and_then(Value::as_array_mut) else { return };
-    list.retain(|v| id_of(v) != Some(id));
-    if list.is_empty() {
-        doc.shift_remove(KEY);
-    }
+    doc_list::put(doc, KEY, fresh, &["picture"]);
 }
 
 /// `typed` as a view's name, None when nothing is left of it.
@@ -210,9 +168,9 @@ impl Viewport {
 
     /// Saves the view on screen under the next free name.
     pub fn save_camera(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        let n = fresh_number(self.doc());
+        let n = doc_list::fresh_number(self.doc(), KEY, ID);
         let name = crate::i18n::tr!("render.cameras.named", n = n);
-        let view = self.view_now(numbered(n), name);
+        let view = self.view_now(format!("{ID}{n}"), name);
         self.edit_cameras("render.cameras.save", move |d| put(d, &view), cx)
     }
 
@@ -225,12 +183,12 @@ impl Viewport {
 
     pub fn rename_camera(&mut self, id: &str, name: String, cx: &mut Context<Self>) -> Result<(), String> {
         let id = id.to_string();
-        self.edit_cameras("render.cameras.rename", move |d| rename(d, &id, &name), cx)
+        self.edit_cameras("render.cameras.rename", move |d| doc_list::rename(d, KEY, &id, &name), cx)
     }
 
     pub fn delete_camera(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), String> {
         let id = id.to_string();
-        self.edit_cameras("render.cameras.delete", move |d| remove(d, &id), cx)
+        self.edit_cameras("render.cameras.delete", move |d| doc_list::remove(d, KEY, &id), cx)
     }
 
     /// Goes to the saved view with its lens and picture, which changes neither the document nor the settings' lens.

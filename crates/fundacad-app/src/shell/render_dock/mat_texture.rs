@@ -5,17 +5,21 @@
 mod tests;
 
 use std::rc::Rc;
+use std::sync::Arc;
 
+use glam::{Mat3, Quat, Vec3};
 use gpui::*;
 use serde_json::Value;
 
 use super::mat_fields::{grid, slide, static_id, value_box, Fold, Setter};
-use super::mat_state;
-use crate::i18n::t as t_;
+use super::{mat_library, mat_state, mat_target, Targets};
+use crate::i18n::{t as t_, t_with};
 use crate::overlay::{toast, Toast};
-use crate::shell::render_dock::{hint, shader_editor, slider_frac, slider_value};
+use crate::shell::render_dock::{chip, chips, hint, shader_editor, slider_frac, slider_value};
 use crate::theme::Theme;
+use crate::viewport::long_side;
 use crate::viewport::placement::{self, Placement, Refused, Row};
+use crate::viewport::scene::{bodies_box, Body};
 use crate::viewport::shader_graph::{Graph, Node};
 use crate::viewport::{material, Viewport};
 
@@ -68,11 +72,7 @@ fn value_at(row: Row, frac: f32) -> f32 {
 fn write(vp: &Entity<Viewport>, id: &str, row: Row, v: f32, done: bool, cx: &mut App) {
     mat_state::hold_open(KEY, cx);
     let Some(g) = material::entry(vp.read(cx).doc(), id).map(|m| Graph::of_material(&m)) else { return };
-    let stored = match placement::with(&g, row, v) {
-        Ok(next) => next.stored(),
-        Err(Refused::TooBig(inputs)) => return toast(cx, Toast::error(shader_editor::too_big(&inputs))),
-        Err(Refused::Other(why)) => return log::warn!("texture: {why}"),
-    };
+    let Some(stored) = taken(placement::with(&g, row, v), cx) else { return };
     let (step, id) = (format!("material:{id}:{}", row.key()), id.to_string());
     let edit = move |d: &mut material::Doc| material::set_graph(d, &id, stored.clone());
     let done = vp.update(cx, |vp, cx| {
@@ -85,6 +85,107 @@ fn write(vp: &Entity<Viewport>, id: &str, row: Row, v: f32, done: bool, cx: &mut
     if let Err(why) = done {
         toast(cx, Toast::error(why));
     }
+}
+
+/// How far off an axis the grain may run and still light its chip, as a cosine.
+const ON_AXIS: f32 = 0.9999;
+
+fn sides(body: Option<&Arc<Body>>) -> Vec3 {
+    body.and_then(|b| bodies_box([&**b])).map_or(Vec3::ONE, |(lo, hi)| hi - lo)
+}
+
+/// The one body picked, when it wears `id`.
+fn wearer(v: &Viewport, target: &Targets, id: &str) -> Option<Arc<Body>> {
+    let [one] = &target.bodies[..] else { return None };
+    let worn = target.faces.is_empty() && material::body_material(v.doc()?, one).as_deref() == Some(id);
+    v.bodies().iter().find(|b| worn && b.id == *one).cloned()
+}
+
+fn lay_along(vp: &Entity<Viewport>, id: &str, axis: Vec3, cx: &mut App) {
+    mat_state::hold_open(KEY, cx);
+    let v = vp.read(cx);
+    let Some(g) = material::entry(v.doc(), id).map(|m| Graph::of_material(&m)) else { return };
+    let sides = sides(wearer(v, &super::targets(v, cx), id).as_ref());
+    let frame = Mat3::from_quat(Quat::from_rotation_arc(Vec3::X, axis));
+    let Some(stored) = taken(placement::along(&g, frame, sides), cx) else { return };
+    let id = id.to_string();
+    let edit = move |d: &mut material::Doc| material::set_graph(d, &id, stored.clone());
+    mat_library::edit(vp, None, "render.tab.material", edit, cx);
+}
+
+/// The graph as the document keeps it, or a message that says why there is none.
+fn taken(g: Result<Graph, Refused>, cx: &mut App) -> Option<Option<Value>> {
+    match g {
+        Ok(next) => return Some(next.stored()),
+        Err(Refused::TooBig(inputs)) => toast(cx, Toast::error(shader_editor::too_big(&inputs))),
+        Err(Refused::Other(why)) => log::warn!("texture: {why}"),
+    }
+    None
+}
+
+/// Lays the grain along the longest side of the picked body, which gets a copy of its own when others wear the
+/// material too.
+fn lay_longest(vp: &Entity<Viewport>, id: &str, cx: &mut App) {
+    mat_state::hold_open(KEY, cx);
+    let v = vp.read(cx);
+    let target = super::targets(v, cx);
+    let (Some(m), Some(body)) = (material::entry(v.doc(), id), wearer(v, &target, id)) else { return };
+    let Some(frame) = long_side::frame(&body) else {
+        return toast(cx, Toast::info(t_("render.texture.noLongest")));
+    };
+    let copy = mat_target::reach(v, &target, id).is_some().then(|| {
+        let base = material::name_of(&m);
+        let base = base.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end();
+        let base = if base.is_empty() { material::name_of(&m) } else { base };
+        material::new_entry(v.doc(), Some(&m), &material::fresh_name(&material::library(v.doc()), base))
+    });
+    let called = mat_target::body_words(v, &target.bodies);
+    let Some(stored) = taken(placement::along(&Graph::of_material(&m), frame, sides(Some(&body))), cx) else { return };
+    let (on, own) = (target.bodies, copy.clone());
+    let wears = copy.as_ref().and_then(material::id_of).unwrap_or(id).to_string();
+    let to = wears.clone();
+    let edit = move |d: &mut material::Doc| {
+        if let Some(entry) = &own {
+            material::add(d, entry)?;
+            material::assign(d, &on, Some(&to));
+        }
+        material::set_graph(d, &to, stored.clone())
+    };
+    if !mat_library::edit(vp, None, "render.tab.material", edit, cx) {
+        return;
+    }
+    if let Some(entry) = copy {
+        if !mat_library::picks(cx).keys.is_empty() {
+            mat_library::set_picks(mat_library::only(&wears), cx);
+        }
+        let name = material::name_of(&entry).to_string();
+        toast(cx, Toast::info(t_with("render.texture.ownCopy", &[("body", called.into()), ("name", name.into())])));
+    }
+}
+
+fn grain_row(t: &Theme, vp: &Entity<Viewport>, id: &str, g: &Graph, cx: &App) -> Vec<AnyElement> {
+    let v = vp.read(cx);
+    let body = wearer(v, &super::targets(v, cx), id);
+    let runs = placement::runs(g, sides(body.as_ref()));
+    let axis = |(name, axis): (&'static str, Vec3)| {
+        let on = runs.dot(axis).abs() > ON_AXIS;
+        let (vp, id) = (vp.clone(), id.to_string());
+        let key = ElementId::from(SharedString::from(format!("rd-tex-grain-{name}")));
+        chip(t, key, name.into(), on, true).on_click(move |_, _, cx| lay_along(&vp, &id, axis, cx)).into_any_element()
+    };
+    let longest = chip(t, "rd-tex-grain-longest", t_("shader.op.longestSide"), false, body.is_some());
+    let longest = match &body {
+        Some(_) => {
+            let (vp, id) = (vp.clone(), id.to_string());
+            longest.on_click(move |_, _, cx| lay_longest(&vp, &id, cx))
+        }
+        None => longest,
+    };
+    let all = [("X", Vec3::X), ("Y", Vec3::Y), ("Z", Vec3::Z)].map(axis);
+    let all = chips(all.into_iter().chain([longest.into_any_element()])).into_any_element();
+    let row = grid(t, "tex-grain", t_("render.texture.grain"), 0., None, all, None).into_any_element();
+    let why = body.is_none().then(|| hint(t, t_("render.texture.needsBody")).into_any_element());
+    std::iter::once(row).chain(why).collect()
 }
 
 /// None for a material without a pattern.
@@ -105,7 +206,9 @@ pub(super) fn section(t: &Theme, vp: &Entity<Viewport>, m: &Value, g: &Graph, cx
         if at == Placement::Wired {
             return vec![hint(t, t_("render.texture.byNodes")).into_any_element()];
         }
-        Row::ALL.map(|row| draw_row(t, vp, id, row, node, cx)).into()
+        let mut rows: Vec<AnyElement> = Row::ALL.map(|row| draw_row(t, vp, id, row, node, cx)).into();
+        rows.splice(4..4, grain_row(t, vp, id, g, cx));
+        rows
     }))
 }
 

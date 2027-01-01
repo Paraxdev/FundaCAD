@@ -65,6 +65,8 @@ pub struct Light {
     pub position: [f64; 3],
     /// Unit, the way it shines.
     pub direction: [f64; 3],
+    /// The spot in mm it stays aimed at, None for the middle of the model.
+    pub target: Option<[f64; 3]>,
     /// sRGB.
     pub color: u32,
     /// Watts, a sun's strength in W/m².
@@ -91,6 +93,7 @@ impl Light {
             kind,
             position: [0.0, 0.0, 100.0],
             direction: [0.0, 0.0, -1.0],
+            target: None,
             color: 0xffffff,
             power: if kind.is_strength() { NEW_LIGHT_IRRADIANCE } else { 10.0 },
             radius: if kind == Kind::Area || kind == Kind::Sun { 0.0 } else { 5.0 },
@@ -124,8 +127,49 @@ impl Light {
         l
     }
 
+    /// Whether it shines one way, so that it can aim at something.
+    pub fn aims(&self) -> bool {
+        self.kind != Kind::Point
+    }
+
+    /// Turned toward `at`, as it was when it stands there itself.
+    fn turned_to(mut self, at: [f64; 3]) -> Light {
+        let to = [0, 1, 2].map(|k| at[k] - self.position[k]);
+        if self.aims() && to.iter().map(|v| v * v).sum::<f64>() > 1e-12 {
+            self.direction = normalize(to);
+        }
+        self
+    }
+
+    /// At `position`, still aimed at its spot, or at the model's middle at `centre` while it has none.
+    pub fn moved(&self, position: [f64; 3], centre: [f64; 3]) -> Light {
+        Light { position, ..self.clone() }.turned_to(self.target.unwrap_or(centre))
+    }
+
+    /// Aimed at the spot `target`, or at the model's middle at `centre` with None.
+    pub fn aimed(&self, target: Option<[f64; 3]>, centre: [f64; 3]) -> Light {
+        Light { target, ..self.clone() }.turned_to(target.unwrap_or(centre))
+    }
+
+    /// The spot it shines at now, as far off as `centre` is.
+    pub fn aims_at(&self, centre: [f64; 3]) -> [f64; 3] {
+        let far = (0..3).map(|k| (centre[k] - self.position[k]).powi(2)).sum::<f64>().sqrt().max(1.0);
+        [0, 1, 2].map(|k| ((self.position[k] + self.direction[k] * far) * 1e3).round() / 1e3 + 0.0)
+    }
+
+    /// Drops a target the light does not look at, which a version that knows no targets leaves when it turns one.
+    fn checked(mut self) -> Light {
+        let Some(at) = self.target else { return self };
+        let look = self.clone().turned_to(at).direction;
+        let along: f64 = (0..3).map(|k| look[k] * self.direction[k]).sum();
+        if along < 0.5f64.to_radians().cos() {
+            self.target = None;
+        }
+        self
+    }
+
     pub fn to_json(&self) -> Value {
-        json!({
+        let mut out = json!({
             "id": self.id,
             "name": self.name,
             "kind": self.kind.key(),
@@ -140,7 +184,11 @@ impl Light {
             "angle": self.angle,
             "visible": self.visible,
             "reflections": self.in_reflections,
-        })
+        });
+        if let Some(at) = self.target {
+            out["target"] = json!(at);
+        }
+        out
     }
 
     pub fn from_json(v: &Value) -> Option<Light> {
@@ -161,7 +209,9 @@ impl Light {
         let size = m.get("size").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_f64).collect());
         let size: Vec<f64> = size.unwrap_or_default();
         let dir = vec3("direction", d.direction);
-        Some(Light {
+        let at = vec3("target", [f64::NAN; 3]);
+        let light = Light {
+            target: at[0].is_finite().then_some(at),
             name: m.get("name").and_then(Value::as_str).unwrap_or_default().into(),
             kind,
             position: vec3("position", d.position),
@@ -176,7 +226,8 @@ impl Light {
             visible: m.get("visible").and_then(Value::as_bool).unwrap_or(true),
             in_reflections: m.get("reflections").and_then(Value::as_bool).unwrap_or(true),
             ..d
-        })
+        };
+        Some(light.checked())
     }
 
     /// The tracer's lamp for this light.
@@ -250,7 +301,10 @@ pub fn put(doc: &mut Doc, light: &Light) {
     let Value::Object(fresh) = light.to_json() else { unreachable!("a light is an object") };
     match at.map(|i| &mut list[i]) {
         // Keys this build does not know, written by a newer one, stay.
-        Some(Value::Object(old)) => old.extend(fresh),
+        Some(Value::Object(old)) => {
+            old.shift_remove("target");
+            old.extend(fresh);
+        }
         Some(slot) => *slot = Value::Object(fresh),
         None => list.push(Value::Object(fresh)),
     }

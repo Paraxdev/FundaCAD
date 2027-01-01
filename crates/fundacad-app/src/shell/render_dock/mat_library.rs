@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use gpui::*;
 use serde_json::Value;
 
-use super::{apply_picks, mat_groups, targets, usage};
+use super::{apply_picks, mat_groups, targets, usage, wearers};
 use crate::files::dialog::{file_dialog, may_replace, write_whole};
 use crate::i18n::{t as t_, tr};
 use crate::overlay::{self, Choice, MenuItem, MenuRow, Toast};
@@ -93,7 +93,7 @@ pub fn worn_among(usage: &HashMap<String, (usize, usize)>, ids: &[String]) -> Ve
 
 fn worn_now(vp: &Entity<Viewport>, ids: &[String], cx: &App) -> Vec<String> {
     let v = vp.read(cx);
-    worn_among(&usage(v.doc(), v.bodies().iter().map(|b| b.id.as_str())), ids)
+    worn_among(&usage(v.doc(), wearers(v).iter().map(String::as_str)), ids)
 }
 
 /// The undo step's words: the action's label without the ellipsis a button that opens a dialog carries.

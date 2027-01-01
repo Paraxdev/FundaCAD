@@ -1315,6 +1315,7 @@ impl Viewport {
             || self.point_pick_escape(cx)
             || self.mechanism_cancel(cx)
             || self.freeform_escape(cx)
+            || self.prop_escape(cx)
             || self.gizmo_escape(cx)
             || self.len_escape(cx)
             || self.push_escape(cx)

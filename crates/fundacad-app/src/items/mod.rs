@@ -46,12 +46,14 @@ pub enum Category {
     Planes,
     Datums,
     Lights,
+    Props,
 }
 
 impl Category {
     pub fn show_all_label(self) -> String {
         let what = match self {
             Category::Lights => return tr!("items.vis.showAllLights"),
+            Category::Props => return tr!("items.vis.showAllProps"),
             Category::Bodies => "bodies",
             Category::Sketches => "sketches",
             Category::Planes => "planes",
@@ -77,6 +79,7 @@ pub enum Section {
     Bodies,
     Sketches,
     Lights,
+    Props,
 }
 
 pub const FILTERS: [Filter; 4] = [Filter::All, Filter::Bodies, Filter::Planes, Filter::Sketches];
@@ -124,6 +127,7 @@ pub enum Rename {
     Element(String),
     /// A reference image, by its id under `referenceImages`.
     RefImage(String),
+    Prop(String),
 }
 
 /// What a plain double click on a row does, as FC1 did: a step opens for editing, anything else renames.
@@ -164,7 +168,7 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
     /// The row's key, also its collapse key on a folder: `f:Bodies`, `e:<element>`, `n:<feature>/<node>`, `b:<body>`,
-    /// `o:XY`, `p:`, `d:`, `j:`, `m:` or `s:<feature>`.
+    /// `o:XY`, `p:`, `d:`, `j:`, `m:` or `s:<feature>`, `l:<light>`, `pr:<prop>`.
     pub k: String,
     pub kind: Kind,
     pub depth: usize,
@@ -826,6 +830,26 @@ pub fn nodes(i: &Inputs) -> Vec<Node> {
     out
 }
 
+/// The folder of a picture's props, which only Render lists.
+pub fn prop_nodes(i: &Inputs) -> Vec<Node> {
+    let all = crate::viewport::props::props(Some(i.doc));
+    let mut out = Vec::new();
+    if all.is_empty() || !i.filter.shows(Section::Props) {
+        return out;
+    }
+    let rows = || {
+        let row = |p: &crate::viewport::props::Prop| Node {
+            dim: !p.visible,
+            eye: Some(eye(Category::Props, &p.id, p.visible)),
+            rename: Some(Rename::Prop(p.id.clone())),
+            ..Node::row(format!("pr:{}", p.id), 1, p.label(), "prop")
+        };
+        all.iter().map(row).collect()
+    };
+    folder(&mut out, i.collapse, ("Props", &t("items.folder.props"), "prop"), all.len(), "", rows);
+    out
+}
+
 /// A folder head, then its rows only when it is open, so a folded folder never builds them.
 pub(crate) fn folder(
     out: &mut Vec<Node>,
@@ -891,7 +915,7 @@ fn eye(category: Category, key: &str, visible: bool) -> Eye {
 
 /// Every glyph the list can draw.
 #[cfg(test)]
-pub const GLYPHS: [&str; 11] = [
+pub const GLYPHS: [&str; 12] = [
     "origin",
     "plane",
     "datumPoint",
@@ -903,6 +927,7 @@ pub const GLYPHS: [&str; 11] = [
     "mechanism",
     "sketch",
     "light",
+    "prop",
 ];
 
 #[cfg(test)]

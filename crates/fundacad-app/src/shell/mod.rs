@@ -36,6 +36,7 @@ pub(crate) mod offset_total;
 mod panel_keys;
 pub(crate) mod params;
 mod pick_list;
+mod prop_ui;
 pub(crate) mod radial;
 mod radial_size;
 pub(crate) mod rail;
@@ -332,6 +333,7 @@ impl Shell {
         ref_image::install(&viewport, cx);
         render_dock::picture_node::install(&viewport);
         light_ui::install(&viewport, cx);
+        prop_ui::install(&viewport, cx);
         crate::plugins::install(&viewport, window, cx);
         let mut shell = Self {
             viewport,
@@ -458,6 +460,7 @@ impl Shell {
         self.ensure_inspector_fields(window, cx);
         self.ensure_ref_fields(window, cx);
         self.ensure_light_fields(window, cx);
+        self.ensure_prop_fields(window, cx);
         self.ensure_screenshot_fields(window, cx);
         self.ensure_versions(window, cx);
         let Some(open) = self.open_step() else { return };
@@ -509,6 +512,7 @@ impl Shell {
         if self.inspector_commit(key, window, cx)
             || self.ref_commit(key, window, cx)
             || self.light_commit(key, window, cx)
+            || self.prop_commit(key, window, cx)
             || self.param_commit(key, window, cx)
             || self.dim_commit(key, cx)
             || self.screenshot_commit(key, cx)
@@ -597,6 +601,7 @@ impl Render for Shell {
             (Panel::SketchMirror, self.mirror_card(t, cx)),
             (Panel::Reference, self.ref_image_card(t, cx)),
             (Panel::Light, self.light_card(t, cx)),
+            (Panel::Prop, self.prop_card(t, cx)),
         ];
         let sketch = self.viewport.read(cx).sketch_rail().is_some();
         let card = if sketch && !compact { None } else { self.inspect_card(t, cx) };

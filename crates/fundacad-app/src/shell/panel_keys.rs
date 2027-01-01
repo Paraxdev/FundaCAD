@@ -45,7 +45,7 @@ pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx:
         if shell.update(cx, |s, cx| s.delete_items_picked(window, cx)).unwrap_or(false) {
             return;
         }
-        if v.update(cx, |v, cx| v.delete_selected_light(cx)) {
+        if v.update(cx, |v, cx| v.delete_selected_light(cx) || v.delete_selected_prop(cx)) {
             let _ = shell.update(cx, |s, cx| s.drop_history_picks(cx));
             return;
         }
@@ -80,8 +80,8 @@ impl Shell {
         let lights = crate::items::light_targets(&keys, None);
         let (steps, bodies, elements) = crate::items::delete_targets(&keys);
         if steps.is_empty() && bodies.is_empty() && elements.is_empty() {
-            if !lights.is_empty() {
-                self.act(items::Act::DeleteLights(None), window, cx);
+            if !lights.is_empty() || !crate::items::prop_targets(&keys, None).is_empty() {
+                self.act(items::Act::DeleteStaged(None), window, cx);
             }
             self.drop_history_after_items(cx);
         } else {
@@ -153,7 +153,7 @@ impl Shell {
         closed
     }
 
-    /// Drops every row picked in the panels and the selected light, as FundaCAD 1's Escape did.
+    /// Drops every row picked in the panels and the selected light or prop, as FundaCAD 1's Escape did.
     pub(super) fn clear_picked(&mut self, cx: &mut Context<Self>) {
         self.timeline.rows = Default::default();
         self.items.selection = Default::default();
@@ -161,6 +161,7 @@ impl Shell {
             if v.selected_light().is_some() {
                 v.select_light(None, cx);
             }
+            v.select_prop(None, cx);
         });
         cx.notify();
     }

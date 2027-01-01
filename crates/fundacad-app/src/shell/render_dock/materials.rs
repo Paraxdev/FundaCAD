@@ -127,7 +127,8 @@ fn focus(v: &Viewport, library: &[Value], cx: &App) -> (Rows, Option<String>, Op
 
 /// The bodies and faces selected, as the switch over the tab takes them.
 fn picked(v: &Viewport, cx: &App) -> (Vec<String>, Vec<(String, u32)>) {
-    let (bodies, faces) = (selected_bodies(&v.selection().picks), selected_faces(&v.selection().picks));
+    let (mut bodies, faces) = (selected_bodies(&v.selection().picks), selected_faces(&v.selection().picks));
+    bodies.extend(v.selected_prop().map(str::to_owned));
     mat_target::redirect(bodies, faces, v, cx)
 }
 
@@ -184,6 +185,11 @@ pub fn worn_by_faces(doc: Option<&material::Doc>, faces: &[(String, u32)]) -> Op
     let wears = |(b, f): &(String, u32)| worn.face(b, *f).or_else(|| worn.body(b));
     let first = wears(faces.first()?)?;
     faces.iter().all(|x| wears(x) == Some(first)).then(|| first.to_string())
+}
+
+/// The ids of all that can wear a material, the bodies and the props.
+pub(super) fn wearers(v: &Viewport) -> Vec<String> {
+    v.bodies().iter().map(|b| b.id.clone()).chain(v.prop_ids()).collect()
 }
 
 /// Bodies and faces wearing each material, two facts: six bodies is the part's plastic, two faces a dressed detail.
@@ -348,7 +354,7 @@ impl Shell {
         let v = self.viewport.read(cx);
         let library = material::library(v.doc());
         let (picks, picked, worn) = focus(v, &library, cx);
-        let usage = usage(v.doc(), v.bodies().iter().map(|b| b.id.as_str()));
+        let usage = usage(v.doc(), wearers(v).iter().map(String::as_str));
         let scope: Scope = (self.viewport.entity_id().as_u64(), v.opened());
         let mut looks: Vec<(String, Want)> = library
             .iter()

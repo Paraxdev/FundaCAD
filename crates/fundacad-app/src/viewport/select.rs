@@ -171,7 +171,9 @@ pub fn mods(m: &Modifiers) -> Mods {
 impl Viewport {
     pub(super) fn tint(&self) -> Vec<Selected> {
         let armed = self.arm_picks();
-        Picking::tinted(self.shown_picks().iter().chain(&armed), &self.scene)
+        let mut tinted = Picking::tinted(self.shown_picks().iter().chain(&armed), &self.scene);
+        tinted.extend(self.prop_tint());
+        tinted
     }
 
     pub fn selection(&self) -> &Selection {
@@ -197,6 +199,7 @@ impl Viewport {
         if self.picking.selection.picks != picks {
             if !picks.is_empty() {
                 self.light = None;
+                self.prop = Default::default();
             }
             self.picking.selection.picks = picks;
             self.picking.revision += 1;
@@ -405,9 +408,10 @@ impl Viewport {
     pub(super) fn click(&mut self, position: Point<Pixels>, mods: Mods, cx: &mut Context<Self>) {
         self.picking.choice = None;
         self.len_close();
-        if self.stress_click(position, mods, cx) {
+        if self.stress_click(position, mods, cx) || self.prop_click(position, cx) {
             return;
         }
+        self.select_prop(None, cx);
         let (face, ranked) = self.picks_ranked(position, self.edge_reach());
         let hit = ranked.as_ref().map(|(bi, ei, p, _)| (*bi, *ei, p.clone()));
         if self.inspect_takes_click() {

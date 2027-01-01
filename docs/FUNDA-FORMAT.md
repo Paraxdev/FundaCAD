@@ -68,6 +68,15 @@ document has imported bodies, one more top-level key comes last:
   `[x, y, z]`, mm) and `size` (its side, mm). Whether a floor shows at all is a
   preference and not in the file. The engine never reads it. Unknown fields are
   kept, and a version without the key carries it as an unknown top level key.
+- `renderProps` is the list of props, simple bodies that stand beside the model in
+  the Render workspace only, one entry per prop: `id` (`prop-1`, ...), `name`,
+  `kind` (`box`, `cylinder`, `sphere` or `backdrop`, a floor that bends up into a
+  wall at +Y), `position` (the middle of its box, mm), `turn` (degrees about X,
+  then Y, then Z), `size` (its box before the turn, mm) and `visible`, `false` when
+  hidden and absent otherwise. `bodyMaterial` and `bodyRender` name a prop by its
+  `id` as they name a body. The engine never reads it, so no prop is a body of the
+  model. An entry the reader cannot read and unknown fields are kept, and a version
+  without the key carries it as an unknown top level key.
 - A sketch `bspline` entity is a control point curve: `poles` (`x`, `y`, each a
   number or a parameter name), `degree` (default 3, rounded and lowered to the
   pole count less one), `closed` (default false) and `knots`, the distinct knot

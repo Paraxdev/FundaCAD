@@ -69,6 +69,8 @@ pub use prefs::TracePrefs;
 pub struct View<'a> {
     pub pathtraced: bool,
     pub scene: &'a Scene,
+    /// What stands beside the model in a picture, traced after its bodies.
+    pub props: &'a super::props::Shown,
     pub camera: &'a ViewCamera,
     pub prefs: TracePrefs,
     pub brightness: f32,
@@ -291,8 +293,9 @@ impl Host {
             self.seen_camera = Some(camera);
             self.moved_at = now;
         }
-        if self.seen_revision != Some(v.scene.revision) || self.seen_apart != v.apart {
-            self.seen_revision = Some(v.scene.revision);
+        let revision = v.props.with(v.scene.revision);
+        if self.seen_revision != Some(revision) || self.seen_apart != v.apart {
+            self.seen_revision = Some(revision);
             self.seen_apart = v.apart.clone();
             self.edited_at = now;
         }
@@ -371,7 +374,8 @@ impl Host {
         let mut out = Vec::new();
         let mut changed = false;
         let printed = v.printed > 0.0;
-        if self.sent.revision != Some(v.scene.revision)
+        let revision = v.props.with(v.scene.revision);
+        if self.sent.revision != Some(revision)
             || self.sent.materials.as_ref() != Some(&v.materials)
             || self.sent.faces.as_ref() != Some(&v.faces)
             || self.sent.reliefs.as_ref() != Some(&v.reliefs)
@@ -381,7 +385,7 @@ impl Host {
             || self.sent.printed != printed
         {
             self.sent.printed = printed;
-            self.sent.revision = Some(v.scene.revision);
+            self.sent.revision = Some(revision);
             self.sent.materials = Some(v.materials.clone());
             self.sent.faces = Some(v.faces.clone());
             self.sent.reliefs = Some(v.reliefs.clone());
@@ -402,6 +406,7 @@ impl Host {
                 v.scene
                     .bodies
                     .iter()
+                    .chain(v.props.bodies())
                     .enumerate()
                     .map(|(i, b)| worker::Dressed {
                         body: b.source.clone(),
@@ -429,7 +434,11 @@ impl Host {
         }
         let background = feed::background_of(v.background);
         let around = v.reliefs.aabb(v.scene, &v.apart);
-        let floor = around.filter(|_| v.floor).and_then(|(lo, hi)| super::studio_look::floor_at(lo, hi, v.placed));
+        let floor = v
+            .props
+            .around(around)
+            .filter(|_| v.floor)
+            .and_then(|(lo, hi)| super::studio_look::floor_at(lo, hi, v.placed));
         let mut look = feed::traced_look(
             feed::look_of(v.brightness, v.key, background, floor, v.lamps.clone(), feed::Env::of(&v.prefs)),
             &v.limits,

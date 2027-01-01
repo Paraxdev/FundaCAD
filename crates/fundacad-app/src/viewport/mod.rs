@@ -47,6 +47,7 @@ mod display;
 #[cfg(test)]
 #[path = "dispose_tests.rs"]
 mod dispose_tests;
+mod doc_list;
 mod drag;
 mod drag_chip;
 pub(crate) mod dwell;
@@ -138,6 +139,7 @@ mod lamp_seam_tests;
 mod lamp_shadows;
 pub mod light_gizmo;
 pub mod lights;
+pub mod long_side;
 pub mod look;
 pub mod material;
 pub mod material_drop;
@@ -178,6 +180,8 @@ mod popup_spot;
 pub mod power;
 mod profile_walk;
 mod profiles;
+mod prop_gizmo;
+pub mod props;
 mod push_faces;
 mod quick_measure;
 mod radial_drag;
@@ -413,6 +417,8 @@ impl Push {
 /// What belongs to the window and outlives the document it shows. The revisions and counts here only go up, so nothing
 /// that compares them takes a new document for the one before.
 pub(crate) struct ViewWindow {
+    /// What of the document's props is drawn, nothing outside Render.
+    props: props::Shown,
     camera: Camera,
     hooks: Vec<std::rc::Rc<dyn plugin_view::ViewHook>>,
     motion: motion::Motion,
@@ -458,6 +464,7 @@ pub(crate) struct ViewWindow {
 impl ViewWindow {
     fn new(display: Display) -> Self {
         Self {
+            props: Default::default(),
             camera: Camera::default(),
             hooks: Vec::new(),
             motion: Default::default(),
@@ -550,6 +557,7 @@ pub struct Viewport {
     /// The selected scene light, and the drag that moves it.
     light: Option<String>,
     light_drag: Option<light_gizmo::LightDrag>,
+    prop: prop_gizmo::PropPick,
     hole: hole_spots::HoleSpots,
     key_aim: Option<key_aim::KeyAim>,
     point_pick: Option<point_pick::PointPick>,
@@ -687,6 +695,7 @@ impl Viewport {
             stop_asked: None,
             light: None,
             light_drag: None,
+            prop: Default::default(),
             hole: Default::default(),
             key_aim: None,
             point_pick: None,
@@ -1218,6 +1227,7 @@ impl Viewport {
         self.reach = None;
         self.hover = None;
         self.light = None;
+        self.prop = Default::default();
         self.show_built();
         cx.notify();
     }
@@ -1518,6 +1528,12 @@ impl Viewport {
         if self.stress_hover(at, cx) {
             return;
         }
+        if !self.win.props.is_empty() {
+            let (origin, dir) = self.ray_at(at);
+            if self.prop_on_ray(origin, dir).is_some() {
+                return self.drop_hover(cx);
+            }
+        }
         self.hover_at(at, cx);
         self.mirror_hover(at, keep, cx);
         self.note_dwell(self.hover.as_ref().map(|(h, _)| h.body), cx);
@@ -1576,6 +1592,7 @@ impl Viewport {
             None => self.reach.as_ref().and_then(reach::Reach::stretch),
         };
         let (finishes, faces) = (self.body_finishes(), self.face_finishes());
+        let props = self.win.props.clone();
         let mut reliefs = self.reliefs(&finishes, &faces);
         if let Some((b, _)) = stretch {
             reliefs.clear(b);
@@ -1585,9 +1602,17 @@ impl Viewport {
         if let Some(s) = look.studio.as_mut().filter(|_| self.sketch.is_some()) {
             s.bloom = 0.0;
         }
+        let on_prop = self.on_prop(&reliefs);
+        if on_prop {
+            // One placed by hand lies where it was put, also beside a shelf.
+            if let Some(s) = look.studio.as_mut().filter(|s| s.placed.is_none()) {
+                s.floor = false;
+            }
+        }
         // The document's lamps and what they and the camera leave out belong to the picture, not to modelling.
         let picture = self.win.display.workspace == studio::Workspace::Render;
         Overlay {
+            props,
             reliefs,
             nears: self.nears(),
             hover,
@@ -1611,7 +1636,8 @@ impl Viewport {
             edges_pickable: self.arm().is_some_and(|a| a.kind == crate::selection::PickKind::Edge),
             thin_edges: 0.0,
             aliased: false,
-            grid: grid.filter(|_| self.sketch.is_none()),
+            // It would lie in the top of the prop and flicker.
+            grid: grid.filter(|_| self.sketch.is_none() && !on_prop),
             sketch_grid: self.sketch_grid(),
             triad,
             sketches: Vec::new(),
@@ -1626,12 +1652,10 @@ impl Viewport {
                 .iter()
                 .map(|faces| faces.iter().map(|(face, f)| (*face, material::gpu(Some(f)))).collect())
                 .collect(),
-            body_numbers: self.scene.bodies.iter().map(|b| fundacad_tracer::body_number(&b.source.id)).collect(),
+            body_numbers: self.drawn_ids().map(fundacad_tracer::body_number).collect(),
             graphs: finishes.iter().map(|f| f.as_ref().map(|f| f.graph.clone()).unwrap_or_default()).collect(),
             face_graphs: faces.iter().map(|faces| faces.iter().map(|(_, f)| f.graph.clone()).collect()).collect(),
-            flags: (self.scene.bodies.iter().filter(|_| picture))
-                .map(|b| lights::flags_of(self.doc(), &b.source.id))
-                .collect(),
+            flags: self.drawn_ids().filter(|_| picture).map(|id| lights::flags_of(self.doc(), id)).collect(),
             lights: lights::lights(self.doc()).into_iter().filter(|l| picture && l.visible).collect(),
         }
     }
@@ -1731,9 +1755,15 @@ impl Viewport {
         Some(if whole { whole_body } else { face })
     }
 
+    /// Whether the model stands on a prop, which takes the place of the shadow floor.
+    fn on_prop(&self, reliefs: &relief::Shown) -> bool {
+        !self.win.props.is_empty() && self.win.props.carry(reliefs.aabb(&self.scene, &self.apart()))
+    }
+
     /// Advances the camera and the fades by one frame, true while any of them has more to show.
     fn tick(&mut self, reduce: bool) -> bool {
         let now = std::time::Instant::now();
+        self.props_watch();
         self.isolate_watch(reduce);
         self.explode_watch(reduce);
         // The look casts through the viewport while the motion moves the camera, so both are lent out for the step.
@@ -1771,15 +1801,18 @@ impl Viewport {
         let b = self.win.bounds;
         let scale = self.win.trace_scale;
         let (materials, faces) = (self.body_finishes(), self.face_finishes());
+        let reliefs = self.reliefs(&materials, &faces);
         let view = trace::View {
             pathtraced: self.win.display.view_mode == ViewMode::Pathtraced,
             scene: &self.scene,
+            props: &self.win.props,
             camera: &self.win.camera,
             prefs: self.win.display.trace,
             brightness: look::Look::of(&self.win.display).gain(),
             key: self.win.display.studio.key(),
             background: self.win.background,
-            floor: self.win.display.studio.ground == studio::Ground::Shadow,
+            floor: self.win.display.studio.ground == studio::Ground::Shadow
+                && (self.win.display.studio.placed.is_some() || !self.on_prop(&reliefs)),
             placed: self.win.display.studio.placed,
             printed: look::Look::of(&self.win.display).printed,
             sectioned: self.clip_plane().is_some(),
@@ -1791,18 +1824,19 @@ impl Viewport {
                 || self.gizmo_dragging()
                 || self.revolve_held()
                 || self.joint_held()
-                || self.radial_held(),
+                || self.radial_held()
+                || self.prop_dragging(),
             size: size(
                 DevicePixels((b.size.width.as_f32() * scale).round() as i32),
                 DevicePixels((b.size.height.as_f32() * scale).round() as i32),
             ),
             scale,
-            reliefs: self.reliefs(&materials, &faces),
+            reliefs,
             nears: self.nears(),
             apart: self.apart(),
             materials,
             faces,
-            flags: self.scene.bodies.iter().map(|b| lights::flags_of(self.doc(), &b.source.id)).collect(),
+            flags: self.drawn_ids().map(|id| lights::flags_of(self.doc(), id)).collect(),
             lamps: lights::lamps(self.doc()),
             limits: trace::limits::current(trace::limits::Side::View),
         };
@@ -1934,6 +1968,7 @@ impl Viewport {
         self.paint_sketch_gizmo(window);
         self.paint_picture_frame(window);
         self.paint_lights(accent, window);
+        self.paint_prop_gizmo(window);
         self.paint_key_aim(window);
         had_backend != self.win.backend
     }
@@ -2148,7 +2183,7 @@ impl Viewport {
                 self.click(at, mods, cx);
                 self.edge_drag_hover(cx);
                 // The first click of the pair already selected what is under it, as FC1's dblclick follows two clicks.
-                if double && self.picking.choice.is_none() {
+                if double && self.picking.choice.is_none() && self.prop.id.is_none() {
                     self.canvas_open(at, cx);
                 } else if !mods.ctrl && !mods.shift {
                     self.picking.first_click = Some(at);
@@ -2387,6 +2422,7 @@ impl Render for Viewport {
                     if !this.arrow_press(e.position, cx)
                         && !this.rim_press(e.position, cx)
                         && !this.light_press(e.position, cx)
+                        && !this.prop_press(e.position, cx)
                         && !this.ref_calibrate_press(e.position, cx)
                         && !this.sketch_press(e.position, e.click_count, w, cx)
                         && !this.revolve_press(e.position, cx)
@@ -2431,6 +2467,7 @@ impl Render for Viewport {
                         || this.arrow_release(cx)
                         || this.rim_release(cx)
                         || this.light_release()
+                        || this.prop_release(cx)
                         || this.ref_release()
                         || this.carry_release(w, cx)
                         || this.revolve_release(cx)
@@ -2510,6 +2547,7 @@ impl Render for Viewport {
                     this.arrow_release(cx);
                     this.rim_release(cx);
                     this.light_release();
+                    this.prop_release(cx);
                     this.revolve_release(cx);
                     this.joint_release(cx);
                     this.radial_release(cx);
@@ -2548,6 +2586,7 @@ impl Render for Viewport {
                     || this.arrow_move(e, cx)
                     || this.rim_move(e, cx)
                     || this.light_move(e, cx)
+                    || this.prop_move(e, cx)
                     || this.ref_drag_move(e, cx)
                     || this.gesture_move(e, cx)
                     || this.revolve_move(e.position, e.modifiers.shift, cx)
@@ -2730,6 +2769,7 @@ impl Render for Viewport {
             .children(self.gizmo_layer(cx))
             .children(self.sketch_gizmo_layer(cx))
             .children(self.freeform_gizmo_layer(cx))
+            .children(self.prop_gizmo_layer(cx))
             .children(self.stress_layer(crate::theme::ActiveTheme::theme(&**cx)))
             .children(self.stress_rim_layer(crate::theme::ActiveTheme::theme(&**cx)))
             .children(self.stress_arrow_layer(crate::theme::ActiveTheme::theme(&**cx)))

@@ -552,6 +552,21 @@ fn edit(viewport: &Entity<Viewport>, cx: &mut App, f: impl FnOnce(&mut Display))
     });
 }
 
+/// Goes to a workspace, false when a sketch that could not be finished holds it back.
+pub(super) fn enter(v: &Entity<Viewport>, workspace: Workspace, cx: &mut App) -> bool {
+    // The sketch is finished first, render_dock() would put a sketching Render straight back to Model.
+    if workspace == Workspace::Render && v.read(cx).sketching() {
+        v.update(cx, |v, cx| v.end_editing(cx));
+        if v.read(cx).sketching() {
+            let why = t_("document.version.finishFirst");
+            crate::overlay::toast(cx, crate::overlay::Toast::warning(why));
+            return false;
+        }
+    }
+    edit(v, cx, |d| d.enter(workspace));
+    true
+}
+
 pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     let ids =
         ["workspace-model", "workspace-render", "materials", TRACER].into_iter().chain(Tab::ALL.map(Tab::command));
@@ -566,18 +581,12 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
         };
         let v = viewport.clone();
         crate::commands::register(cx, id, label, crate::commands::Group::View, move |_, cx| {
-            // The sketch is finished first, render_dock() would put a sketching Render straight back to Model.
-            if workspace == Workspace::Render && v.read(cx).sketching() {
-                v.update(cx, |v, cx| v.end_editing(cx));
-                if v.read(cx).sketching() {
-                    let why = t_("document.version.finishFirst");
-                    return crate::overlay::toast(cx, crate::overlay::Toast::warning(why));
-                }
-            }
             if let Some(tab) = tab {
                 cx.default_global::<DockState>().tab = tab;
             }
-            edit(&v, cx, |d| d.enter(workspace));
+            if !enter(&v, workspace, cx) {
+                return;
+            }
             tracer_panel::set_asked(id == TRACER, cx);
             if id == TRACER {
                 tracer_panel::reveal(cx);
@@ -681,7 +690,13 @@ fn tipped_row(
 }
 
 /// `.rd-chip`.
-fn chip(t: &Theme, id: impl Into<ElementId>, label: String, on: bool, enabled: bool) -> Transition<Stateful<Div>> {
+pub(super) fn chip(
+    t: &Theme,
+    id: impl Into<ElementId>,
+    label: String,
+    on: bool,
+    enabled: bool,
+) -> Transition<Stateful<Div>> {
     glyph_chip(t, id, None, label, on, enabled)
 }
 

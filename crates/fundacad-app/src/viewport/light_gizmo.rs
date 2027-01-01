@@ -1,5 +1,5 @@
 //! Scene lights in the viewport: a small glyph at each light, the selected one dragged in the view plane. A moved
-//! spot, area or sun light keeps aiming at the middle of the model.
+//! spot, area or sun light keeps aiming at its spot, or at the middle of the model.
 
 #[cfg(test)]
 #[path = "light_gizmo_tests.rs"]
@@ -32,19 +32,6 @@ pub(super) fn pick(glyphs: &[(String, Vec2)], at: Vec2) -> Option<String> {
         .filter(|(_, d)| *d <= HIT)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(id, _)| id.clone())
-}
-
-/// `light` at `position`, a light that aims turned to look at `centre`.
-pub(super) fn moved(light: &Light, position: Vec3, centre: Vec3) -> Light {
-    let mut l = light.clone();
-    l.position = position.to_array().map(f64::from);
-    if l.kind != Kind::Point {
-        let to = centre - position;
-        if to.length() > 1e-6 {
-            l.direction = lights::normalize(to.to_array().map(f64::from));
-        }
-    }
-    l
 }
 
 /// The polylines of a light's glyph at `c`, `aim` the screen direction it shines, `scale` 1 at rest.
@@ -119,6 +106,9 @@ impl Viewport {
         if id.is_some() && !self.picking.selection.picks.is_empty() {
             self.picking.selection.picks.clear();
             self.picking.revision += 1;
+        }
+        if id.is_some() {
+            self.select_prop(None, cx);
         }
         self.light = id;
         cx.notify();
@@ -249,9 +239,9 @@ impl Viewport {
         let view = self.win.camera.view();
         let (right, up) = (view.row(0).truncate().normalize(), view.row(1).truncate().normalize());
         let now = origin + free::snapped_in_plane(now - origin, right, up, step);
-        let (centre, _) = self.model_centre();
+        let (now, centre) = (now.to_array().map(f64::from), self.model_centre().0.to_array().map(f64::from));
         let key = Some(format!("light:{id}:move"));
-        self.edit_light(&id, key, t("light.move"), move |l| *l = moved(l, now, centre), cx);
+        self.edit_light(&id, key, t("light.move"), move |l| *l = l.moved(now, centre), cx);
         true
     }
 

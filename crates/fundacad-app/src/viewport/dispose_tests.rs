@@ -83,6 +83,7 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     v.computing = Some(8);
     v.stop_asked = Some(9);
     v.light = Some("lamp".into());
+    v.prop.id = Some("prop-1".into());
     v.key_aim = Some(Default::default());
     v.faces.builds = 6;
     v.stream = Some(stream::Stream {
@@ -228,6 +229,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         computing,
         stop_asked,
         light,
+        prop,
         light_drag,
         hole: _,
         key_aim,
@@ -316,6 +318,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("computing", computing.is_some()),
         ("stop_asked", stop_asked.is_some()),
         ("light", light.is_some()),
+        ("prop", prop.id.is_some()),
         ("light_drag", light_drag.is_some()),
         ("key_aim", key_aim.is_some()),
         ("point_pick", point_pick.is_some()),

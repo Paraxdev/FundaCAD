@@ -63,7 +63,10 @@ Texture sets how the patterns of a material lie on the part, without the node ed
 | Rotation | Turns it about the vertical. |
 | Tilt | Tips it up from flat. |
 | Roll | Turns it about its own length. |
+| Grain | Lays the grain along X, Y, Z or the longest side of the picked body. |
 | Move X, Move Y, Move Z | Shifts it, in mm. |
+
+Longest side needs one picked body that wears the material. When other bodies wear it too, the picked one gets a copy of its own, so the others stay as they are.
 
 The settings are the numbers of the Move, turn, scale node, which the first change adds to the material. When other nodes already place the pattern, the section says so and you change it there.
 
