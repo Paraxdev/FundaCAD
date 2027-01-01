@@ -346,6 +346,14 @@ fn went_well(lasted: bool) {
     }
 }
 
+/// This start makes way for another try of the same launch, so it does not count.
+pub fn call_off() {
+    let pending = SESSION.get().and_then(|s| s.pending.lock().unwrap_or_else(PoisonError::into_inner).take());
+    if let Some(p) = pending {
+        p.finish();
+    }
+}
+
 /// A quit within `EARLY` is no crash, but says nothing about a limit changed just before it.
 fn settle(dir: &Path, pending: Pending, lasted: bool) {
     pending.finish();

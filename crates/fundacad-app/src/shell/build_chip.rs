@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use gpui::*;
 
+use super::announce::Announcer;
 use super::Shell;
 use crate::i18n;
 use crate::theme::{inner_radius, Theme, FLOAT_RADIUS, FS_MICRO, FS_SMALL, S_1, S_2, W_SEMIBOLD};
@@ -43,10 +44,13 @@ impl Shell {
         .detach();
     }
 
-    fn clock_build(&mut self, cx: &App) -> bool {
+    fn clock_build(&mut self, cx: &mut App) -> bool {
         let v = self.viewport.read(cx);
+        let (stopping, opened) = (v.build_stopping(), v.opened());
         let building = (self.source.is_some() && v.building()).then(|| v.build_seen().opened);
         self.timeline.build.observe(building, Instant::now());
+        let long = self.timeline.build.shown(Instant::now()).is_some();
+        Announcer::build(&self.announcer, long, stopping, opened, cx);
         building.is_some()
     }
 

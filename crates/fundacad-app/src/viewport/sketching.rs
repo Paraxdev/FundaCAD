@@ -1470,7 +1470,7 @@ impl Viewport {
         true
     }
 
-    pub(super) fn sketch_do(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Editor) -> Option<String>) {
+    pub(crate) fn sketch_do(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Editor) -> Option<String>) {
         let Some(e) = &mut self.sketch else { return };
         let label = f(e);
         if e.tool != Tool::Select && self.sketch_ui.glyph_hover.take().is_some() {

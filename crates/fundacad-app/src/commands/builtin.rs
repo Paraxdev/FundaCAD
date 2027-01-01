@@ -80,6 +80,9 @@ pub fn install(viewport: &Entity<Viewport>, files: &Entity<Files>, cx: &mut App)
     }
 
     register(cx, "manual", Label::Command("command.manual"), Group::Help, |_, cx| cx.open_url(MANUAL_URL));
+    register(cx, "accessibility-manual", Label::Key("menu.help.accessibility"), Group::Help, |_, cx| {
+        cx.open_url(&format!("{MANUAL_URL}reference/accessibility/"))
+    });
     register(cx, "issues", Label::Key("menu.help.issueTracker"), Group::Help, |_, cx| cx.open_url(ISSUES_URL));
     register(cx, "suggest-idea", Label::Key("menu.help.suggestIdea"), Group::Help, |_, cx| cx.open_url(IDEA_URL));
     register(cx, "about", Label::With("menu.help.about", &[("name", "FundaCAD 2")]), Group::Help, |_, cx| {

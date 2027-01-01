@@ -152,6 +152,13 @@ impl Editor {
         }
     }
 
+    /// The cursor the arrows and Tab moved, the snap it stands on, and whether Tab is past its last stop.
+    pub fn walked(&self) -> Option<(DVec2, Option<String>, bool)> {
+        let c = self.cursor.as_ref().filter(|_| self.key_walk.engaged)?;
+        let past = self.key_walk.ring.as_ref().is_some_and(|r| r.at.is_none());
+        Some((c.p, snap::tag(c), past))
+    }
+
     pub fn pointer_pressed(&mut self) {
         self.key_walk = KeyWalk::default();
     }

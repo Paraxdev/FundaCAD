@@ -1,5 +1,6 @@
 //! The workspace: a 36px title bar over the stage, where the 3D view runs full bleed and every panel floats over it.
 
+pub(crate) mod announce;
 mod ask_delete;
 mod blend_panel;
 mod body_rows;
@@ -96,6 +97,7 @@ struct Field {
 
 pub struct Shell {
     viewport: Entity<Viewport>,
+    announcer: Entity<announce::Announcer>,
     doc: Document,
     /// The document `doc` was read from, to tell a real change from the viewport redrawing.
     source: Option<Doc>,
@@ -164,11 +166,21 @@ pub fn forget_document(cx: &mut App) {
 
 impl Shell {
     pub fn new(viewport: Entity<Viewport>, doc: Document, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.observe_global::<crate::i18n::Switched>(|this, cx| this.viewport.update(cx, |v, cx| v.reword_issues(cx)))
-            .detach();
+        let announcer = announce::install(cx);
+        cx.observe_global::<crate::i18n::Switched>(|this, cx| {
+            this.viewport.update(cx, |v, cx| v.reword_issues(cx));
+            announce::Announcer::anew(&this.announcer, &this.viewport, cx);
+        })
+        .detach();
+        // Note: a sketch tool puts its prompt up while the view draws, after the view told of its change.
+        cx.observe_global::<tool_chrome::Shown>(|this, cx| {
+            announce::Announcer::compare(&this.announcer, &this.viewport, cx);
+        })
+        .detach();
         cx.observe_in(&viewport, window, |this, _, window, cx| {
             this.sync(window, cx);
             this.watch_build(cx);
+            announce::Announcer::compare(&this.announcer, &this.viewport, cx);
             if this.viewport.read(cx).pick_choice().is_none() {
                 crate::overlay::close_menu_lit(window, cx);
             }
@@ -323,6 +335,7 @@ impl Shell {
         crate::plugins::install(&viewport, window, cx);
         let mut shell = Self {
             viewport,
+            announcer,
             doc,
             source: None,
             source_gen: 0,
@@ -552,6 +565,7 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let compact = crate::ui::compact::begin(window, cx).on;
+        announce::Announcer::follow(&self.announcer, &self.viewport, window, cx);
         let sketching = self.viewport.read(cx).sketch_rail().is_some();
         self.view_ctl.fold(layout::narrow(window), sketching);
         layout::begin(self.parts_shown(cx), cx);
@@ -1010,6 +1024,7 @@ impl Render for Shell {
             .child(self.bench.overlay.clone())
             .children(pad)
             .children(crate::guide::layer(t, &self.viewport, cx))
+            .child(self.announcer.clone())
     }
 }
 

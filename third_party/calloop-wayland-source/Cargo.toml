@@ -1,0 +1,16 @@
+[package]
+name = "calloop-wayland-source"
+version = "0.4.1"
+edition = "2021"
+rust-version = "1.65.0"
+authors = ["Kirill Chibisov <contact@kchibisov.com>"]
+description = "A wayland-rs client event source for callloop"
+license = "MIT"
+repository = "https://github.com/smithay/calloop-wayland-source"
+
+[dependencies]
+calloop = "0.14.0"
+log = { version = "0.4.19", optional = true }
+rustix = { version = "1.0.7", default-features = false, features = ["std"] }
+wayland-backend = "0.3.0"
+wayland-client = "0.31.1"

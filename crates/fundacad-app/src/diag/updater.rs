@@ -388,7 +388,7 @@ async fn restart(asked: Option<(u64, u64)>, start: impl FnOnce() -> Result<(), S
     cx.update(|cx| match started {
         Ok(()) => {
             crate::recovery::give_up(cx);
-            cx.quit();
+            crate::display_fallback::quit(cx);
         }
         Err(why) => {
             log::warn!("updated but not restarted: {why}");

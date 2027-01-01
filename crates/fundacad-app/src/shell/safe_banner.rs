@@ -54,7 +54,7 @@ fn restart(window: &mut Window, cx: &mut App) {
 
 fn leave(cx: &mut App) {
     match safe_mode::restart_normally() {
-        Ok(()) => cx.quit(),
+        Ok(()) => crate::display_fallback::quit(cx),
         Err(e) => overlay::toast(cx, Toast::error(tr!("safeMode.banner.restartFailed", error = e))),
     }
 }

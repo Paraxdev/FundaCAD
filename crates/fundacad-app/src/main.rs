@@ -12,6 +12,7 @@ use fundacad_android_keys as _;
 mod assets;
 mod commands;
 mod diag;
+mod display_fallback;
 mod document;
 mod edgedrag;
 mod engine;
@@ -109,8 +110,11 @@ fn app() {
     let no_window = std::rc::Rc::<std::cell::Cell<Option<String>>>::default();
     #[cfg(not(target_os = "android"))]
     let failed = no_window.clone();
+    let display = display_fallback::Watch::default();
+    let watch = display.clone();
     application.run(move |cx| {
         gpui_kit::init(cx);
+        watch.start(cx);
         ui::reach::init(cx);
         // FC1 draws grayscale text in WebView2, ClearType subpixel text leaves red and blue fringes on the dark UI.
         cx.set_text_rendering_mode(TextRenderingMode::Grayscale);
@@ -173,9 +177,11 @@ fn app() {
                     .expect("open the kit gallery");
             return shot::arm(window, cx);
         }
+        let first = watch.clone();
         let opened = gpui_kit::open_window(options, cx, move |window, cx| {
             prefs::apply_size(window, cx);
             window.on_next_frame(|_, cx| safe_mode::mounted(cx));
+            window.on_next_frame(move |_, _| first.drawn());
             let viewport = cx.new(|_| viewport::Viewport::new());
             cx.new(|cx| shell::Shell::new(viewport, doc, window, cx))
         });
@@ -185,6 +191,7 @@ fn app() {
                 log::error!("open the main window: {error:#}");
                 #[cfg(not(target_os = "android"))]
                 {
+                    watch.no_window();
                     failed.set(Some(format!("{error:#}")));
                     cx.quit();
                 }
@@ -218,6 +225,7 @@ fn app() {
         shot::arm(main_window, cx);
     });
     // Only now, as GPUI panics when a dialog runs its message loop inside the closure above.
+    display.settle();
     #[cfg(not(target_os = "android"))]
     if let Some(error) = no_window.take() {
         rfd::MessageDialog::new()

@@ -1,15 +1,17 @@
 # Accessibility
 
-You can use FundaCAD with a keyboard alone, with larger text, with more contrast and without animations. It does not work with a screen reader yet.
+You can use FundaCAD with a keyboard alone, with larger text, with more contrast and without animations. A screen reader hears prompts, results and errors, but cannot read the buttons and lists yet.
 
 ![The Accessibility page of Preferences with Contrast, Solid panels, Animations and Hover delay](../img/accessibility-page.png)
 
 ## Settings
 
-Open Preferences with Ctrl+, and pick Accessibility. Accessibility Settings… in the command palette (Ctrl+K) goes there too.
+Open Preferences with Ctrl+, and pick Accessibility. Accessibility Settings… in the command palette (Ctrl+K) goes there too. Help > Accessibility opens this page.
 
 | Setting | What it does |
 | --- | --- |
+| Screen reader preset | Apply sets Announcements to Verbose, turns Single key shortcuts off and Solid panels on, and keeps notifications until you close them |
+| Announcements | How much a screen reader is told: Off, Errors, Normal or Verbose. Normal tells prompts, results and errors, Verbose every change as well |
 | Contrast | Follow system, Standard, More or Maximum. Follow system is the default and uses the high contrast setting of your system. More brightens muted text and edges, Maximum draws everything in the full text color |
 | Solid panels | Panels and menus are opaque instead of glass. More and Maximum contrast turn it on |
 | Animations | Off makes menus, panels and camera moves jump at once |
@@ -32,7 +34,19 @@ A whole part can be made with keys: [draw with keys](../sketch/keyboard.md), the
 
 ## Screen readers
 
-FundaCAD 2 does not name its buttons, lists and boxes for a screen reader yet, so NVDA, Narrator, VoiceOver and Orca find little in its window. [Model without sight](../ai/without-sight.md) has a way that works today: you tell an AI assistant what to build and it answers with sizes and checks.
+NVDA, Narrator, VoiceOver and Orca speak what happens in the window without you looking for it:
+
+1. What a tool waits for, such as the face or edge to click next.
+2. What you selected, by name, or how many things there are.
+3. The step that was made, and what Undo took back.
+4. The end of a long rebuild.
+5. The step that failed and why.
+6. Messages and questions that come up.
+7. In a sketch, with Announcements on Verbose: each new shape, how many shapes can still move, and the cursor and its snaps when you [draw with keys](../sketch/keyboard.md).
+
+While no screen reader runs, nothing of this is worked out.
+
+The buttons, boxes and lists have no names for a screen reader yet, so you cannot read the window part by part. Describe Model… and Describe Selection in the command palette (Ctrl+K) tell the sizes in words. [Model without sight](../ai/without-sight.md) has a way that needs none of the buttons: you tell an AI assistant what to build and it answers with sizes and checks.
 
 ## Report a problem
 

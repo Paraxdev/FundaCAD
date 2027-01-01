@@ -68,11 +68,11 @@ impl Description {
     }
 }
 
-fn numbers(u: Unit, v: DVec3) -> [String; 3] {
+pub(super) fn numbers(u: Unit, v: DVec3) -> [String; 3] {
     v.to_array().map(|mm| spell(display_round(u.length(mm))))
 }
 
-fn spoken(n: String) -> String {
+pub(super) fn spoken(n: String) -> String {
     match n.strip_prefix(['-', '\u{2212}']) {
         Some(amount) => tr!("units.spoken.minus", amount = amount),
         None => n,
@@ -89,6 +89,22 @@ fn join(lines: Vec<String>) -> String {
 pub(super) fn labels(v: &Viewport) -> HashMap<String, String> {
     let refs: Vec<items::BodyRef> = v.bodies().iter().map(|b| items::BodyRef::of(b)).collect();
     items::body_labels(&refs, |id| v.doc().and_then(|d| items::user_body_name(d, id)))
+}
+
+/// One selected thing by name, "1 edge on Body 1".
+pub(super) fn pick_name(v: &Viewport, pick: &Pick) -> String {
+    let body = |id: &str| labels(v).remove(id).unwrap_or_else(|| id.to_owned());
+    let on = |kind: &'static str, id: &str| tr!("describe.selection.on", kind = kind, n = 1, body = body(id).as_str());
+    let step = |id: &str| v.doc().filter(|d| crate::tools::feature(d, id).is_some());
+    match pick {
+        Pick::Body { body: id } => body(id),
+        Pick::Face { body, .. } => on("face", body),
+        Pick::Edge { body, .. } => on("edge", body),
+        Pick::Sketch { feature: id } | Pick::Plane { id } => {
+            step(id).map_or_else(|| pick.kind().words(1), |d| crate::timeline::labels::name_of(d, id))
+        }
+        Pick::Area { .. } => pick.kind().words(1),
+    }
 }
 
 fn body_line(u: Unit, name: &str, b: &Body, material: Option<String>, hidden: bool) -> String {

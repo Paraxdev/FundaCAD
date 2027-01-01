@@ -119,7 +119,7 @@ pub fn arm(window: AnyWindowHandle, cx: &mut App) {
             Ok(Err(e)) => log::error!("shot: {e:#}"),
             Err(e) => log::error!("shot: {e:#}"),
         }
-        let _ = cx.update(|cx| cx.quit());
+        let _ = cx.update(|cx| crate::display_fallback::quit(cx));
     })
     .detach();
 }

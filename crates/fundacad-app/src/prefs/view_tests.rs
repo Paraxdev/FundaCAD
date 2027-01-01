@@ -307,6 +307,32 @@ fn a_segmented_row_is_one_stop_and_its_arrows_pick() {
 }
 
 #[test]
+fn the_screen_reader_preset_sets_its_four_choices_and_reset_takes_them_back() {
+    use crate::commands;
+    use crate::overlay::NoticeTime;
+    use crate::prefs::announcements::{current, Level};
+    let mut app = TestAppContext::single();
+    let cx = key_prefs(&mut app, Page::Access);
+    let now = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let solid = crate::theme::state(cx).settings().solid;
+            (current(), commands::single_keys(cx), solid, NoticeTime::saved())
+        })
+    };
+    let before = (Level::Normal, true, false, NoticeTime::Normal);
+    assert_eq!(now(cx), before);
+    assert!(tab_to(cx, "prefs-announcements-2"));
+    key(cx, "home");
+    assert_eq!(now(cx).0, Level::Off);
+    key(cx, "shift-tab");
+    assert!(focused_is(cx, "prefs-access-preset"));
+    key(cx, "enter");
+    assert_eq!(now(cx), (Level::Verbose, false, true, NoticeTime::UntilDismissed));
+    cx.update(|_, cx| super::super::reset_access(cx));
+    assert_eq!(now(cx), before);
+}
+
+#[test]
 fn resetting_accessibility_drops_that_pages_choices_and_no_other() {
     use crate::commands;
     use crate::overlay::{NoticeTime, NOTICE_TIME_KEY};

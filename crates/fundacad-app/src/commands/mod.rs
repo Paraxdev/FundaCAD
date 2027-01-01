@@ -208,7 +208,7 @@ pub(crate) const NOT_REPEATED: &[&str] = &[
     "save-as", "about", "check-updates", "console", "escape", "home", "issues", "plugins",
     "new", "open", "save", "saveas", "export", "import", "insert-document", "welcome", "ta-publish", "undo", "redo",
     "compute-all", "shortcut-help", "preferences", "accessibility-settings", "interface-size-up",
-    "interface-size-down", "interface-size-reset", "manual", "report-problem", "suggest-idea", "finish", "palette",
+    "interface-size-down", "interface-size-reset", "manual", "accessibility-manual", "report-problem", "suggest-idea", "finish", "palette",
     "construction", "fit", "reset-camera", "iso", "top", "front", "back", "left", "right", "bottom", "persp",
     "selmode", "selmode-auto", "selmode-faces", "selmode-bodies", "toggle-xray", "toggle-wireframe",
     "viewmode-matcap", "viewmode-realtime", "viewmode-pathtraced", "viewmode-cycle", "viewmode-cycle-back",

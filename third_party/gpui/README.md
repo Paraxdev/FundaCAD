@@ -32,6 +32,7 @@ pulls them in through `[patch.crates-io]`. The `examples` folder and its `[[exam
 | gpui-pre-wgpu | src/shaders_webgl.wgsl | the `Shadow` record read is 32 words, with `caster_bounds` |
 | gpui-pre | src/gpui.rs | the priority queue is there on Android too |
 | gpui-pre | src/interactive.rs, src/elements/div.rs, src/elements/list.rs | `ScrollEvent::starts_touch_along`: a container with room to scroll answers a finger's first scroll event along its axis with `prevent_default`, so gpui-pre-android tells a scroll from the drag of what the finger is on |
+| gpui-pre | src/elements/div.rs | `aria_live`: a screen reader says the element when it appears or its text changes |
 | gpui-pre-wgpu | src/cosmic_text_system.rs | `CosmicTextSystem::new_with_font_dir` reads the fonts of one folder, for Android |
 | gpui-pre-wgpu | src/wgpu_renderer.rs | a renderer can draw on a `CAMetalLayer` (`new_on_layer`, `recover_on_layer`); on macOS a transparent window also takes the premultiplied alpha mode's post multiplied sibling, the only one Metal has, and text keeps the coverage Core Graphics gives it, without gamma or contrast correction |
 | gpui-pre-wgpu | src/wgpu_context.rs | macOS uses the Metal backend |

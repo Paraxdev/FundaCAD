@@ -2,6 +2,7 @@
 // Modified by FundaCAD: a scroll container answers a finger's first scroll event with `prevent_default`.
 // Modified by FundaCAD: an element that acts on a press marks its hitbox for `Window::set_press_reach`, and a
 //               scroll container follows `Window::reveal_focus`.
+// Modified by FundaCAD: `aria_live`.
 //! Div is the central, reusable element that most GPUI trees will be built from.
 //! It functions as a container for other elements, and provides a number of
 //! useful features for laying out and styling its children as well as binding
@@ -1546,6 +1547,13 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Announce this element when it appears or its text changes: at once with `Assertive`, after what the screen
+    /// reader says now with `Polite`.
+    fn aria_live(mut self, live: accesskit::Live) -> Self {
+        self.interactivity().aria.live = Some(live);
+        self
+    }
+
     /// Register a handler for an accessibility action on this element.
     /// The handler is called when a screen reader requests the given action.
     ///
@@ -2225,6 +2233,7 @@ pub(crate) struct AriaProperties {
     pub(crate) column_index: Option<usize>,
     pub(crate) row_count: Option<usize>,
     pub(crate) column_count: Option<usize>,
+    pub(crate) live: Option<accesskit::Live>,
 }
 
 /// The interactivity struct. Powers all of the general-purpose
@@ -3731,6 +3740,9 @@ impl Interactivity {
         }
         if let Some(count) = self.aria.column_count {
             node.set_column_count(count);
+        }
+        if let Some(live) = self.aria.live {
+            node.set_live(live);
         }
         if !self.click_listeners.is_empty() {
             node.add_action(accesskit::Action::Click);
@@ -5498,6 +5510,14 @@ mod tests {
         assert_eq!(node.min_numeric_value(), Some(6.0));
         assert_eq!(node.max_numeric_value(), Some(72.0));
         assert_eq!(node.numeric_value_step(), Some(1.0));
+    }
+
+    #[test]
+    fn aria_live_reaches_the_node() {
+        let mut said = div().id("said").aria_live(accesskit::Live::Assertive);
+        let mut node = accesskit::Node::new(accesskit::Role::Label);
+        said.interactivity().write_a11y_info(&mut node);
+        assert_eq!(node.live(), Some(accesskit::Live::Assertive));
     }
 
     /// Two focusable, clickable elements ("a" and "b") used to exercise the

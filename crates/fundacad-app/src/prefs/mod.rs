@@ -1,6 +1,7 @@
 //! Preferences: what FundaCAD 1's PreferencesDialog set that FundaCAD 2 has something behind, kept in the settings
 //! store under FundaCAD 1's names and applied the moment it changes.
 
+pub mod announcements;
 pub mod direct_edit;
 pub mod label_size;
 mod language;
@@ -43,7 +44,8 @@ const ANIMATIONS_KEY: &str = "animations";
 const TARGETS_KEY: &str = "largeTargets";
 const SOLID_KEY: &str = "solidPanels";
 /// What Reset on the Accessibility page drops.
-const ACCESS_KEYS: [&str; 8] = [
+const ACCESS_KEYS: [&str; 9] = [
+    announcements::KEY,
     CONTRAST_KEY,
     SOLID_KEY,
     ANIMATIONS_KEY,
@@ -312,6 +314,15 @@ pub fn set_theme(cx: &mut App, f: impl FnOnce(&mut theme::Settings)) {
 /// Whether the Accessibility page holds a choice Reset would drop.
 pub fn access_chosen() -> bool {
     ACCESS_KEYS.into_iter().any(settings::is_set)
+}
+
+/// The choices of the Accessibility page that help with a screen reader.
+pub fn preset_for_speech(cx: &mut App) {
+    settings::set(cx, announcements::KEY, &announcements::Level::Verbose.id());
+    settings::set(cx, crate::overlay::NOTICE_TIME_KEY, &crate::overlay::NoticeTime::UntilDismissed.id());
+    commands::set_single_keys(cx, false);
+    set_theme(cx, |s| s.solid = true);
+    cx.refresh_windows();
 }
 
 /// Every choice of the Accessibility page back to its default.
