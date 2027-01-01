@@ -321,8 +321,12 @@ impl Shell {
                 .when_some(vertex, |d, (body, row)| {
                     d.on_hover(move |on, _, cx| {
                         lights.update(cx, |v, cx| {
-                            let spot = on.then(|| v.row_spot(body.as_deref(), &row)).flatten();
-                            v.light_spot(spot, cx);
+                            let spot = v.row_spot(body.as_deref(), &row);
+                            if *on {
+                                v.light_spot(spot, cx);
+                            } else if spot.is_none_or(|s| v.spot_lit(&s)) {
+                                v.light_spot(None, cx);
+                            }
                         });
                     })
                 })

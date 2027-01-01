@@ -107,6 +107,7 @@ impl Viewport {
         self.light = None;
         self.hover = None;
         self.picking.hover_edge = None;
+        self.picking.lit_spot = None;
         self.set_highlight(None, cx);
         self.point_pick = Some(PointPick { tool, need, taken, live: None, down: None });
         cx.notify();
@@ -165,6 +166,10 @@ impl Viewport {
             pick.live = live;
             cx.notify();
         }
+    }
+
+    pub(super) fn point_live(&self) -> Option<Vec3> {
+        self.point_pick.as_ref()?.live.as_ref().map(|(s, _)| s.at)
     }
 
     /// Undo and redo may take away what the taken points sit on, so the pick starts over.

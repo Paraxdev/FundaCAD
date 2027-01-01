@@ -170,6 +170,40 @@ fn a_tool_that_asks_for_points_steps_the_vertices_and_takes_them() {
 }
 
 #[test]
+fn the_pointer_going_down_the_vertex_rows_lights_each_one() {
+    let mut app = TestAppContext::single();
+    let Some((v, shell, cx)) = open(&mut app) else { return };
+    run_id(cx, "browse-geometry");
+    cx.update(|_, cx| {
+        shell.update(cx, |s, cx| {
+            s.items.geo.set_kind(GeomKind::Vertices);
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    for tool in [None, Some("datum-axis")] {
+        if let Some(tool) = tool {
+            cx.update(|_, cx| crate::shell::start_tool(&v, crate::tools::tool(tool).unwrap(), cx));
+            cx.run_until_parked();
+        }
+        let spot = |at| crate::tools::Spot { at, by: None };
+        let (first, second) = (spot(Vec3::new(3.5, -7.25, 1.5)), spot(Vec3::new(9., 4., 2.5)));
+        for (row, spot) in
+            [("geo-v:a:0", &first), ("geo-v:a:1", &second), ("geo-v:a:0", &first), ("geo-v:a:1", &second)]
+        {
+            let at = cx.debug_bounds(row).expect(row).center();
+            cx.simulate_mouse_move(at, None, Modifiers::none());
+            cx.run_until_parked();
+            assert!(cx.read(|cx| v.read(cx).spot_lit(spot)), "{row} {tool:?}");
+        }
+    }
+    cx.simulate_mouse_move(point(px(811.), px(5.)), None, Modifiers::none());
+    cx.run_until_parked();
+    let last = crate::tools::Spot { at: Vec3::new(9., 4., 2.5), by: None };
+    assert!(!cx.read(|cx| v.read(cx).spot_lit(&last)), "nor the one lit before the tool began");
+}
+
+#[test]
 fn a_waiting_sketch_command_takes_the_lit_flat_face() {
     let mut app = TestAppContext::single();
     let Some((v, shell, cx)) = open(&mut app) else { return };

@@ -381,6 +381,11 @@ impl Viewport {
         }
     }
 
+    /// Whether `spot` is the one lit. A row further down hears the pointer come before the last one hears it leave.
+    pub fn spot_lit(&self, spot: &crate::tools::Spot) -> bool {
+        self.point_live().or(self.picking.lit_spot) == Some(spot.at)
+    }
+
     pub(super) fn hover_edge_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let hit = match self.picking.filter {
             Filter::Bodies => None,
