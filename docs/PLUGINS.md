@@ -493,7 +493,7 @@ folder.
 - **It is sandboxed**, because it can be: no network, no environment, a memory
   cap and a time budget, an export writes only to the path the host chose, and
   files are read only through the `files` import, which is refused unless the
-  manifest grants `files.read` (a heightmap image, a slicer's own presets).
+  manifest grants `files.read` (a heightmap image).
   That is a property of the format, not a promise the plugin makes.
 - Every in-repo plugin with engine geometry ships a component: PrintToolbox,
   Screws, Printing and Texture. Each was held to the sidecar half it replaced on

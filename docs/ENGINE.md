@@ -188,8 +188,7 @@ use for them).
     catalog family at both ends of its table, the threads, drives and
     refusals): solids, validity and face counts exact, volumes to 1e-6, the
     preview mesh vertex for vertex, and a stored blob rebuilt as an import.
-  - Printing, the slicer project exporter, with the person's slicer presets
-    read through `files`: `corpus_printing_ops.json`, 14 `exportWith` cases
+  - Printing, the slicer project exporter: `corpus_printing_ops.json`, 6 `exportWith` cases
     compared entry by entry inside the zip.
   - Texture, the feature and its mesh pass: `corpus_texture.json`, 84
     documents (every kind, every control, planes, cylinders, cones, spheres,
