@@ -250,6 +250,8 @@ pub fn describe(m: &Manifest) -> (Vec<String>, Vec<String>) {
     for g in super::manifest::GRANTS {
         let held = m.grants.iter().any(|h| h == g);
         match (g, held) {
+            // The engine opens any path a geometry component names, picked or not.
+            ("files.read", true) if m.geometry_wasm.is_some() => can.push(t("plugins.grant.files.read.any")),
             ("network", true) => can.push(tr!("plugins.grant.network.hosts", hosts = m.hosts.join(", "))),
             ("input.remap" | "process.spawn", true) => can.push(t(&format!("plugins.grant.{g}"))),
             (_, true) => can.push(t(&format!("plugins.grant.{g}.can"))),

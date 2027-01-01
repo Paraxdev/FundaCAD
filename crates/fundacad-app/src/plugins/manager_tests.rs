@@ -2,8 +2,10 @@ use std::path::PathBuf;
 
 use gpui::TestAppContext;
 
-use super::{accept, cancel, open_packages, Page};
+use super::{accept, cancel, describe, open_packages, Page};
 use crate::overlay;
+use crate::plugins::browse;
+use crate::plugins::manifest::Manifest;
 use crate::plugins::package::tests::{manifest, zip_of, WASM};
 use crate::plugins::package::{installed_dir, Candidate};
 
@@ -52,4 +54,16 @@ fn several_packages_are_asked_about_one_after_the_other() {
     let there = |id: &str| installed_dir(&crate::plugins::user_root().unwrap(), id).is_some();
     assert_eq!(["Acme.One", "Acme.Two", "Acme.Three"].map(there), [false, true, true]);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_package_with_geometry_says_that_it_reads_any_file() {
+    let said = |geometry: &str| {
+        let m = format!(r#"{{"id":"A.B","name":"x","version":"1","kind":"panel","grants":["files.read"]{geometry}}}"#);
+        describe(&Manifest::parse(&m).unwrap()).0
+    };
+    let [any, picked] = ["any", "can"].map(|w| crate::i18n::t(&format!("plugins.grant.files.read.{w}")));
+    assert_eq!(said(r#","geometryWasm":"geometry.wasm""#), [any.clone()]);
+    assert_eq!(said(""), [picked]);
+    assert_eq!(browse::intent("files.read"), any, "the list does not say whether there is geometry");
 }

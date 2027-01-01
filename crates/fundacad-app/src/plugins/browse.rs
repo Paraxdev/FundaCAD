@@ -176,6 +176,8 @@ fn address_input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
 pub fn intent(g: &str) -> String {
     match g {
         "input.remap" | "process.spawn" => t(&format!("plugins.grant.{g}")),
+        // The list does not say whether a plugin has geometry, which may read any file.
+        "files.read" => t("plugins.grant.files.read.any"),
         g if super::manifest::GRANTS.contains(&g) => t(&format!("plugins.grant.{g}.can")),
         g => g.to_owned(),
     }
