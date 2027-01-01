@@ -206,6 +206,20 @@ fn trap_text(e: wasmtime::Error) -> String {
     format!("the plugin crashed: {s}")
 }
 
+pub(super) fn linker() -> Result<Linker<State>, String> {
+    let mut linker: Linker<State> = Linker::new(engine());
+    wasmtime_wasi::p2::add_to_linker_sync(&mut linker).map_err(text)?;
+    // A wait inside a host call is out of reach of epoch interruption, so no budget or cancel would end it.
+    linker.allow_shadowing(true);
+    let mut poll = linker.instance("wasi:io/poll@0.2.12").map_err(text)?;
+    for name in ["poll", "[method]pollable.block"] {
+        poll.func_new(name, |_, _, _, _| Err(wasmtime::Error::msg("a plugin may not wait"))).map_err(text)?;
+    }
+    linker.allow_shadowing(false);
+    Plugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s).map_err(text)?;
+    Ok(linker)
+}
+
 /// A store whose calls end with `budget` or the state's cancel token, and beat until then: the plugin's own budget is
 /// the limit that counts, not the shorter one the engine gives a job that shows no life.
 pub(super) fn store_for(state: State, budget: Duration) -> Store<State> {
@@ -231,10 +245,7 @@ pub(super) fn store_for(state: State, budget: Duration) -> Store<State> {
 impl Component {
     pub fn load(path: &Path, files_read: bool) -> Result<Component, String> {
         let component = wasmtime::component::Component::from_file(engine(), path).map_err(text)?;
-        let mut linker: Linker<State> = Linker::new(engine());
-        wasmtime_wasi::p2::add_to_linker_sync(&mut linker).map_err(text)?;
-        Plugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s).map_err(text)?;
-        let pre = PluginPre::new(linker.instantiate_pre(&component).map_err(text)?).map_err(text)?;
+        let pre = PluginPre::new(linker()?.instantiate_pre(&component).map_err(text)?).map_err(text)?;
         let mut c = Component {
             pre,
             registration: Registration {

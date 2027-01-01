@@ -492,6 +492,25 @@ fn a_plugin_call_shows_life_until_its_own_budget_ends_it() {
     assert!(e.contains("cancelled") && beaten == 0, "{beaten} beats, {e}");
 }
 
+/// A component whose `f` asks `wasi:io/poll` for an empty list of pollables.
+const POLLS: &[u8] = b"\0asm\x0d\0\x01\0\x07+\x01B\x06\x04\0\x08pollable\x03\x01\x01h\0\x01p\x01\x01py\x01@\x01\x02in\
+\x02\0\x03\x04\0\x04poll\x01\x04\x0a\x18\x01\0\x13wasi:io/poll@0.2.12\x05\0\x01/\0asm\x01\0\0\0\x01\x09\x01`\x04\x7f\x7f\x7f\
+\x7f\x01\x7f\x03\x02\x01\0\x05\x03\x01\0\x01\x07\x09\x02\x01m\x02\0\x01r\0\0\x0a\x06\x01\x04\0A\0\x0b\x02\x04\x01\0\0\0\x06\x15\
+\x03\x01\0\0\x04poll\0\x02\x01\0\x01m\0\0\x01\0\x01r\x08\x09\x01\x01\0\0\x02\x03\0\x04\0\x016\0asm\x01\0\0\0\x01\x0a\x02`\
+\x03\x7f\x7f\x7f\0`\0\0\x02\x07\x01\x01h\x01p\0\0\x03\x02\x01\x01\x07\x05\x01\x01f\0\x01\x0a\x0c\x01\x0a\0A\0A\0A\x10\x10\0\
+\x0b\x02\x0e\x02\x01\x01\x01p\0\x01\0\x01\x01\x01h\x12\x01\x07\x05\x01@\0\x01\0\x06\x07\x01\0\0\x01\x02\x01f\x08\x06\x01\0\0\
+\x02\0\x01\x0b\x07\x01\0\x01f\x01\x01\0";
+
+#[test]
+fn a_plugin_may_not_wait_where_no_budget_reaches_it() {
+    let mut store = host::store_for(host::State::bare(), Duration::from_secs(10));
+    let component = wasmtime::component::Component::new(store.engine(), POLLS).unwrap();
+    let instance = host::linker().unwrap().instantiate(&mut store, &component).unwrap();
+    let f = instance.get_typed_func::<(), ()>(&mut store, "f").unwrap();
+    let e = format!("{:#}", f.call(&mut store, ()).unwrap_err());
+    assert!(e.contains("may not wait"), "{e}");
+}
+
 #[test]
 fn a_plugin_call_stores_shapes_only_within_its_blob_budget() {
     let root = temp_root("blob-budget");
