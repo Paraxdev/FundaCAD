@@ -469,6 +469,40 @@ async fn a_bare_save_after_the_user_undid_a_doc_open_leaves_the_opened_file_alon
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_undone_doc_open_is_told_from_an_edit_of_the_opened_document() {
+    let engine = RealEngine::start();
+    let mut host = Host::new(engine.socket().await);
+    host.session = Some("doc-a".into());
+    host.tick().await;
+    let mine = host.doc.clone();
+    let dir = tempfile::Builder::new().prefix("live-edited-open-").tempdir().unwrap();
+    let theirs = dir.path().join("theirs.funda");
+    std::fs::write(&theirs, serde_json::to_vec(&a_document(3, "theirs")).unwrap()).unwrap();
+    let draw = |doc: &mut Value, id: &str| {
+        let more = json!({"id": id, "type": "box", "width": 7.0, "height": 3.0, "depth": 2.0});
+        doc["features"].as_array_mut().unwrap().push(more);
+    };
+
+    let mcp = Mcp::start(&engine.mcp_env("auto", true), dir.path());
+    let open = json!({"path": theirs.to_string_lossy()});
+    let (mcp, opened) = while_pumping(mcp, &mut host, "doc_open", open, 3.0).await;
+    assert!(!opened.is_error, "{}", opened.text);
+    draw(&mut host.doc, "drawn");
+    host.rev += 1;
+    let (mcp, kept) = while_pumping(mcp, &mut host, "doc_save", json!({}), 3.0).await;
+    assert!(!kept.is_error, "{}", kept.text);
+    let bytes = std::fs::read(&theirs).unwrap();
+    assert!(String::from_utf8_lossy(&bytes).contains("drawn"));
+
+    host.doc = mine;
+    draw(&mut host.doc, "other");
+    host.rev += 1;
+    let (_mcp, bare) = while_pumping(mcp, &mut host, "doc_save", json!({}), 3.0).await;
+    assert!(bare.is_error && bare.text.contains("No path given"), "{}", bare.text);
+    assert_eq!(std::fs::read(&theirs).unwrap(), bytes);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_refused_private_edit_does_not_keep_the_assistant_from_the_app_that_opens_next() {
     let engine = RealEngine::start();
     let mut host = Host::new(engine.socket().await);

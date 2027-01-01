@@ -319,6 +319,21 @@ fn doc_file(st: &State) -> Option<PathBuf> {
     }
 }
 
+/// Whether `now` is the document from before a `doc_open`, maybe changed since, and not `seen`, the opened one. Where
+/// that cannot be told it is, since a `doc_save` that asks for a path is better than one over the opened file.
+fn went_back(was: &Doc, seen: &Doc, now: &Doc) -> bool {
+    if was == now {
+        return true;
+    }
+    let only = |a: &Doc, b: &Doc| {
+        let not_in_b = model::features(a).iter().filter(|f| !model::features(b).contains(f));
+        let kept = not_in_b.clone().filter(|f| model::features(now).contains(f)).count();
+        (not_in_b.count(), kept)
+    };
+    let ((_, of_was), (opened, of_opened)) = (only(was, seen), only(seen, was));
+    of_was > of_opened || opened > 0 && of_opened == 0
+}
+
 struct State {
     doc: Doc,
     path: Option<PathBuf>,
@@ -832,9 +847,10 @@ impl FundaCad {
             let session = live.identity();
             st.belongs_to(session);
             st.change_stands = false;
-            st.doc = pulled.unwrap_or_else(model::new_document);
-            model::fill_defaults(&mut st.doc);
-            if st.replaced.as_ref() == Some(&st.doc) {
+            let mut now = pulled.unwrap_or_else(model::new_document);
+            model::fill_defaults(&mut now);
+            let seen = std::mem::replace(&mut st.doc, now);
+            if st.replaced.as_ref().is_some_and(|was| went_back(was, &seen, &st.doc)) {
                 st.replaced = None;
                 st.path = None;
                 st.unread_sections.clear();
