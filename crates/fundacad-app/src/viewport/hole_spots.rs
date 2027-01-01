@@ -46,6 +46,8 @@ impl FaceFrame {
 #[derive(Default)]
 pub(super) struct HoleSpots {
     frame: RefCell<Option<Known>>,
+    /// The frames of the spots on a curved face, by the step and the spot, from before a hole was cut there.
+    pub(super) round: RefCell<(String, Vec<(DVec3, FaceFrame)>)>,
     grab: Option<Grab>,
     hot: Option<usize>,
 }
@@ -64,6 +66,8 @@ struct Grab {
     from: DVec3,
     on: Vec3,
     frame: FaceFrame,
+    /// The body and the curved face the spot slides over.
+    round: Option<(usize, u32)>,
     moved: bool,
 }
 
@@ -146,6 +150,39 @@ impl Viewport {
         frame
     }
 
+    /// The body and the curved face the spots lie on, while the picks show it without its holes.
+    fn hole_round(&self) -> Option<(usize, u32)> {
+        let armed = self.tool.as_ref()?.arm.is_some();
+        let face = self.hole_run()?.get("face").filter(|_| armed && self.hole_frame().is_none())?;
+        match super::resolve::resolve(&self.scene, &[], face)? {
+            Pick::Face { body, face, .. } => Some((self.scene.body_index(&body)?, face)),
+            _ => None,
+        }
+    }
+
+    /// The frame the hole at `p` stands in: its flat face's, or the one of the curved face right there.
+    fn spot_frame(&self, p: DVec3) -> Option<FaceFrame> {
+        if let Some(flat) = self.hole_frame() {
+            return Some(flat);
+        }
+        let step = &self.tool.as_ref()?.feature;
+        let mut known = self.hole.round.borrow_mut();
+        if known.0 != *step {
+            *known = (step.clone(), Vec::new());
+        }
+        if let Some((_, frame)) = known.1.iter().find(|(at, _)| *at == p) {
+            return Some(*frame);
+        }
+        let body = self.hole_run()?.get("face")?.get("body")?;
+        let on = json!({"kind": "face", "by": "nearest", "body": body, "point": p.to_array()});
+        let Pick::Face { normal, .. } = super::resolve::resolve(&self.scene, &[], &on)? else { return None };
+        let normal = Vec3::from(normal).as_dvec3().try_normalize()?;
+        let x = tools::face_x(normal);
+        let frame = FaceFrame { centre: p, normal, x, y: normal.cross(x) };
+        known.1.push((p, frame));
+        Some(frame)
+    }
+
     /// The first spot's X and Y from the face centre.
     pub fn hole_offset(&self) -> Option<[f64; 2]> {
         let first = self.hole_spots().first().copied().filter(|p| p.is_finite())?;
@@ -183,10 +220,12 @@ impl Viewport {
 
     fn hole_spot_at(&self, position: Point<Pixels>) -> Option<(usize, DVec3, Vec3)> {
         let reach = self.hole_reach(self.hole_run()?);
-        let normal = self.hole_frame()?.normal.as_vec3();
+        if self.hole_frame().is_none() {
+            self.hole_round()?;
+        }
         let (o, d) = self.ray_at(position);
         let near = |(i, p): (usize, DVec3)| {
-            let on = view_plane_point(o, d, p.as_vec3(), normal)?;
+            let on = view_plane_point(o, d, p.as_vec3(), self.spot_frame(p)?.normal.as_vec3())?;
             Some((i, p, on, on.as_dvec3().distance(p)))
         };
         let spots = self.hole_spots();
@@ -198,10 +237,12 @@ impl Viewport {
     /// Holds the spot under a press. The press itself goes on as a click, which drops the spot unless it is dragged.
     pub(super) fn hole_press(&mut self, position: Point<Pixels>) {
         self.hole.grab = None;
-        let (Some((index, from, on)), Some(frame)) = (self.hole_spot_at(position), self.hole_frame()) else { return };
+        let Some((index, from, on)) = self.hole_spot_at(position) else { return };
+        let Some(frame) = self.spot_frame(from) else { return };
+        let round = self.hole_round();
         let Some(feature) = self.tool.as_ref().map(|t| t.feature.clone()) else { return };
         self.hole.hot = Some(index);
-        self.hole.grab = Some(Grab { feature, index, press: position, from, on, frame, moved: false });
+        self.hole.grab = Some(Grab { feature, index, press: position, from, on, frame, round, moved: false });
     }
 
     /// Drags the held spot along the face, else lights the one under the cursor. True when it took the move.
@@ -228,8 +269,16 @@ impl Viewport {
             self.picking.double = false;
             self.hover = None;
         }
-        let (index, from, on, frame) = (g.index, g.from, g.on, g.frame);
+        let (index, from, on, frame, round) = (g.index, g.from, g.on, g.frame, g.round);
         let (o, d) = self.ray_at(e.position);
+        if let Some(face) = round {
+            if let Some(hit) = self.pick_ray(o, d).filter(|h| (h.body, h.face) == face) {
+                if let Err(why) = self.put_hole_spot(index, |_| hit.point.as_dvec3(), cx) {
+                    self.say(why, cx);
+                }
+            }
+            return true;
+        }
         let Some(now) = view_plane_point(o, d, from.as_vec3(), frame.normal.as_vec3()) else { return true };
         let step = match loose(&e.modifiers) {
             true => 0.0,
@@ -275,9 +324,10 @@ impl Viewport {
 
     /// A ring as wide as the hole at each spot, faint where the model hides it.
     pub(super) fn paint_holes(&self, [idle, hot, bg]: [Hsla; 3], window: &mut Window) {
-        let (Some(f), Some(frame)) = (self.hole_run(), self.hole_frame()) else { return };
+        let Some(f) = self.hole_run() else { return };
         let radius = crate::inspector::hole_diameter(f) / 2.0;
         for (i, p) in self.hole_spots().into_iter().enumerate().filter(|(_, p)| p.is_finite()) {
+            let Some(frame) = self.spot_frame(p) else { continue };
             let at = |k: usize| {
                 let (s, c) = (k as f64 / RING_SEGMENTS as f64 * std::f64::consts::TAU).sin_cos();
                 let q = self.to_screen((p + frame.x * (c * radius) + frame.y * (s * radius)).as_vec3())?;

@@ -53,7 +53,7 @@ const REASONS: [Known; 249] = [
     ("Hole: the countersink diameter (", "tool.refused.sinkNarrow"),
     ("Hole: the countersink angle must be", "tool.refused.sinkAngle"),
     ("Hole: the countersink is deeper", "tool.refused.sinkDeep"),
-    ("Hole: the face must be flat", "tool.hole.curved"),
+    ("Hole: no one spot of the curved face", "tool.refused.holeAxis"),
     ("Hole: the face to drill is no longer", "tool.refused.faceGone"),
     ("the holes removed the whole body", "tool.refused.holeWhole"),
     ("the holes miss the body", MISSES),

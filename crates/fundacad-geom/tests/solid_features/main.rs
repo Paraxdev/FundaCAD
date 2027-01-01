@@ -7,6 +7,7 @@ mod curve;
 mod extrude_extents;
 mod helical_cut_whole;
 mod hole_follows_face;
+mod hole_on_round_face;
 mod hole_plate_chamfer;
 mod loft_cut_volume;
 mod loft_ends;

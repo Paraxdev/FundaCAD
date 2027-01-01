@@ -61,6 +61,14 @@ A study from an older file keeps its material and gives the result it gave then,
 
 ## More options
 
-More options holds Mesh size, how finely the part is split for the calculation. Leave it blank and FundaCAD picks one. A smaller number is finer and slower, so set one only when a warning in the results asks for it.
+More options holds Mesh detail, how closely a run looks at the part.
+
+1. Coarse: one quick pass, for a first look.
+2. Standard: runs again on a finer mesh where the stress is high, until the peak stops moving. This is the usual choice.
+3. Fine: starts on a finer mesh and may use more of it, for thin walls and small details. It takes longer.
+
+Mesh size sets how large one piece of the mesh is. Leave it blank and FundaCAD picks one. A smaller number is finer and slower.
+
+When a part is too thin or too detailed for the usual run, the line at the bottom says so and **Run with finer detail** shows about how long that one run takes. When a warning in the results may go away with a finer mesh, **Run again with finer detail** stands under it. It sets Mesh detail to Fine and runs the study again.
 
 While it runs, the panel shows Analyzing… with a Cancel button.

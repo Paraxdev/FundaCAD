@@ -17,7 +17,7 @@ The rings on the plane tilt and spin it in 5° steps. Hold Shift for 1° steps, 
 
 | Tool | What you pick |
 | --- | --- |
-| Datum Plane | A plane or face, then the same arrow and rings, with no sketch. A round face gives the plane touching it. |
+| Datum Plane | A plane or face, then the same arrow and rings, with no sketch. A curved face gives the plane that touches it where you click. |
 | Midplane | Two faces or planes, for the plane halfway between them. |
 | Plane, 3 Pts | Three points. |
 | Normal to Edge | An edge or path. The plane crosses it at its middle, and Position in its row slides it along, from 0 to 1. |

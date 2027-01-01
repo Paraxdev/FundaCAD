@@ -211,10 +211,11 @@ pub fn loft(_: &Doc, s: &Selection) -> Result<Start, String> {
             }
         }
     }
-    let need = vec![Target { field: "profiles", kind: PickKind::Area, many: true }];
+    let need = vec![PROFILES];
     Ok(Start { feature: json!({"type": "loft", "profiles": profiles, "operation": "new"}), need })
 }
 
+pub const PROFILES: Target = Target { field: "profiles", kind: PickKind::Area, many: true };
 pub const PROFILE: Target = Target { field: "profile", kind: PickKind::Area, many: false };
 pub const PATH: Target = Target { field: "path", kind: PickKind::Sketch, many: false };
 
@@ -332,6 +333,10 @@ pub fn reopen(f: &Value) -> Option<(&'static str, Vec<Target>, Option<Target>)> 
             "bridge" => ("tool.curveBridge", super::curve::needs(f), None),
             _ => ("tool.curve", super::curve::needs(f), Some(super::curve::POINTS)),
         },
+        "sweep" => ("tool.sweep", vec![PROFILE, PATH], None),
+        // The whole sketch form of older documents has no areas to pick again, its value rows take it.
+        "loft" if has("profiles") => ("tool.loft", vec![PROFILES], None),
+        "split" => ("tool.splitBody", Vec::new(), None),
         "datumPlane" => ("tool.datumPlane", if has("through") { Vec::new() } else { vec![PLANE] }, None),
         _ => return None,
     })
@@ -460,7 +465,7 @@ pub fn takes_plane(doc: &Doc, id: &str, field: &str) -> bool {
 /// A face keeps its selector beside the plane, which after_pick writes from the face. A world plane is the plane, a
 /// datum plane is named by planeId, as the starter writes for a plane picked first.
 fn plane_placed(doc: &mut Doc, id: &str, value: Value) -> Value {
-    for k in ["face", "at", "planeId"] {
+    for k in ["face", "at", "tangent", "planeId"] {
         if let Some(f) = doc.get_mut("features").and_then(Value::as_array_mut).and_then(|fs| {
             fs.iter_mut().find(|f| f.get("id").and_then(Value::as_str) == Some(id)).and_then(Value::as_object_mut)
         }) {

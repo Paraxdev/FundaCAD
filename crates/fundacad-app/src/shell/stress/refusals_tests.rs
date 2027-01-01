@@ -44,7 +44,7 @@ const GERMAN: [(&str, &str); 9] = [
 fn a_refused_study_speaks_the_language_of_the_app() {
     speak("de");
     for (english, german) in GERMAN {
-        let said = refusal(english);
+        let said = refusal(english, false);
         if german.is_empty() {
             assert!(said.starts_with("Zu wenig Arbeitsspeicher") || said.contains("Speicher"), "{said}");
             assert!(said.contains("Außerdem ist ein Schritt fehlgeschlagen"), "{said}");
@@ -57,5 +57,5 @@ fn a_refused_study_speaks_the_language_of_the_app() {
 
 #[test]
 fn a_refusal_nothing_knows_still_names_the_rows_as_the_panel_does() {
-    assert_eq!(refusal("load 2 (loads[1]) is new to the panel"), "Load 2 is new to the panel.");
+    assert_eq!(refusal("load 2 (loads[1]) is new to the panel", false), "Load 2 is new to the panel.");
 }

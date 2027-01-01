@@ -271,6 +271,8 @@ fn sweep_asks_the_profile_in_the_view_then_the_path_when_several_could_be_it() {
     );
     assert_eq!((r.arm, r.missing(&now)), (None, None));
     assert_eq!(pick_prompt(&json!({"type": "loft"}), &PROFILE), None);
+    assert_eq!(reopen(&last(&now)), Some(("tool.sweep", vec![PROFILE, PATH], None)));
+    assert_eq!(reopen(&json!({"type": "loft", "sketches": ["s1", "s2"]})), None, "the form of older documents");
 }
 
 #[test]

@@ -7,7 +7,7 @@ use opencascade::primitives::Shape;
 use opencascade::select_access::{self as sa, CurveType, SurfaceType};
 use serde_json::Value;
 
-use super::face_anchor::{agree_with, cylinder_axis, plane_from_point_normal, unit, with_x_dir, Placement};
+use super::face_anchor::{agree_with, cylinder_axis, foot, plane_from_point_normal, unit, with_x_dir, Placement};
 use super::path::Path;
 use super::sketch::path_chains;
 use super::solid_ops::faces_of;
@@ -314,6 +314,22 @@ pub fn plane_through(ctx: &mut Ctx, f: &DatumPlane, through: &PlaneThrough) -> F
             _ => None,
         },
     };
+    if found.is_none() {
+        lost(ctx, &f.id, look.done(), "Plane");
+    }
+    Ok(found)
+}
+
+/// The plane that touches the face at the spot nearest the datum's `at`, `None` (with a diagnostic) to keep the cache.
+pub fn touching(ctx: &mut Ctx, f: &DatumPlane) -> FResult<Option<Placement>> {
+    let (Some(face), Some(at)) = (&f.face, &f.at) else { return Ok(None) };
+    let cached = plane_of(PlaneRef::from(&f.plane), &ctx.datums)?;
+    let at = DVec3::new(at[0].get(), at[1].get(), at[2].get());
+    let mut look = Look::new(&*ctx, &f.id);
+    let found = look.face(face).and_then(|s| foot(&s.as_face()?, at)).and_then(|(p, n)| {
+        let on = with_x_dir(plane_from_point_normal(p, n)?, DVec3::from(cached.x));
+        Some(Placement { origin: p.to_array(), ..on })
+    });
     if found.is_none() {
         lost(ctx, &f.id, look.done(), "Plane");
     }

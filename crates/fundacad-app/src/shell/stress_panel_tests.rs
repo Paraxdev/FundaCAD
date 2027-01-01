@@ -106,11 +106,47 @@ fn what_the_engine_says_of_a_load_names_the_row_it_has_in_the_panel() {
     cx.update(|_, cx| {
         p.update(cx, |p, cx| {
             p.answered(Ok(json!({"warnings": [said]}).as_object().unwrap().clone()), ran(), &[], cx);
-            let shown = verdict::plain_warning(&p.result.as_ref().unwrap().warnings[0]);
+            let shown = verdict::plain_warning(&p.result.as_ref().unwrap().warnings[0], true);
             assert!(shown.starts_with("Load 2 is only on fixed faces"), "{shown}");
             let error = json!({"error": {"message": "spot 1 of load 1 (loads[0]) touches nothing"}});
             p.answered(Ok(error.as_object().unwrap().clone()), ran(), &[], cx);
             assert_eq!(p.error.as_deref(), Some("Spot 1 of Load 2 touches nothing."));
         })
     });
+}
+
+#[test]
+fn a_part_too_thin_for_the_usual_mesh_offers_one_run_with_finer_detail() {
+    let mut app = TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    let v = cx.update(|_, cx| cx.new(|_| Viewport::new()));
+    let p = cx.update(|w, cx| cx.new(|cx| StressPanel::new(v, w, cx)));
+    let refused = |finer: serde_json::Value| {
+        let message = "the body could not be meshed, the part is thinner than 0.5 mm, the thinnest wall is about 0.45 mm thick, near (1, 2, 3) mm";
+        json!({"error": {"message": message, "finer": finer}}).as_object().unwrap().clone()
+    };
+    let setup = Setup::new(Some("body1".into()));
+    let ran = || Ran { setup: setup.clone(), model: json!(null) };
+    cx.update(|_, cx| {
+        p.update(cx, |p, cx| {
+            p.setup = Some(setup.clone());
+            p.answered(Ok(refused(json!(null))), ran(), &[], cx);
+            let without = p.error.clone().unwrap();
+            assert_eq!(p.finer, None);
+            p.answered(Ok(refused(json!({"elements": 90000, "seconds": 120}))), ran(), &[], cx);
+            assert_eq!(p.finer, Some(120.));
+            assert_ne!(p.error.as_ref(), Some(&without), "the button is the fix, not a thicker wall");
+            p.edit(|s| s.gravity.on = true, cx);
+            assert_eq!((p.finer, p.error.as_ref()), (None, None), "its time was for the setup that ran");
+        })
+    });
+    assert_eq!(
+        [2., 83., 90., 155.].map(super::finer_label),
+        [
+            "Run with finer detail (about 10 seconds)",
+            "Run with finer detail (about 85 seconds)",
+            "Run with finer detail (about 2 min)",
+            "Run with finer detail (about 3 min)"
+        ]
+    );
 }

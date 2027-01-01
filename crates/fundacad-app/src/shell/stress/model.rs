@@ -277,6 +277,42 @@ pub struct Load {
     pub pressure: f64,
 }
 
+/// How closely the run looks at the part, the engine's `refine`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Detail {
+    Coarse,
+    #[default]
+    Standard,
+    Fine,
+}
+
+impl Detail {
+    pub const ALL: [Detail; 3] = [Detail::Coarse, Detail::Standard, Detail::Fine];
+    /// FundaCAD 1's FINE_MAX_ELEMENTS.
+    const FINE_ELEMENTS: u32 = 60_000;
+
+    /// What a study and a request say, nothing for Standard.
+    fn word(self) -> Option<&'static str> {
+        match self {
+            Detail::Coarse => Some("off"),
+            Detail::Standard => None,
+            Detail::Fine => Some("fine"),
+        }
+    }
+
+    pub fn label(self) -> String {
+        t(match self {
+            Detail::Coarse => "stress.mesh.coarse",
+            Detail::Standard => "stress.mesh.standard",
+            Detail::Fine => "stress.mesh.fine",
+        })
+    }
+
+    fn of(word: Option<&str>) -> Detail {
+        Self::ALL.into_iter().find(|d| d.word() == word).unwrap_or_default()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gravity {
     pub on: bool,
@@ -318,6 +354,7 @@ pub struct Setup {
     /// A preset's name or [`CUSTOM`].
     pub material: String,
     pub custom: CustomMaterial,
+    pub detail: Detail,
     /// Element size in mm, None for the engine's own. NaN while its field does not read as a number.
     pub size: Option<f64>,
 }
@@ -397,6 +434,7 @@ impl Setup {
                 density: defaults::DENSITY,
                 elongation: None,
             },
+            detail: Detail::Standard,
             size: None,
         }
     }
@@ -462,6 +500,7 @@ impl Setup {
                 density: num(c.and_then(|c| c.get("density")), base.custom.density),
                 elongation: c.and_then(|c| c.get("elongation")).and_then(Value::as_f64).filter(|e| *e > 0.),
             },
+            detail: Detail::of(study.get("refine").and_then(Value::as_str)),
             size: study.get("size").and_then(Value::as_f64).filter(|s| s.is_finite() && *s > 0.),
         }
     }
@@ -528,6 +567,9 @@ impl Setup {
         });
         if let Some(e) = self.custom.elongation.filter(|e| e.is_finite() && *e > 0.) {
             study["custom"]["elongation"] = json!(e);
+        }
+        if let Some(word) = self.detail.word() {
+            study["refine"] = json!(word);
         }
         if let Some(made) = self.made {
             study["made"] = json!(made.word());
@@ -697,6 +739,12 @@ impl Setup {
         }
         if self.gravity.on {
             out.insert("gravity".into(), json!(gravity_vector(self.gravity.direction)));
+        }
+        if let Some(word) = self.detail.word() {
+            out.insert("refine".into(), json!(word));
+        }
+        if self.detail == Detail::Fine {
+            out.insert("maxElements".into(), json!(Detail::FINE_ELEMENTS));
         }
         if let Some(size) = self.size {
             if !(size.is_finite() && size > 0.) {

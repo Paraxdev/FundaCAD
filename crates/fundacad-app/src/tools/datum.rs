@@ -60,6 +60,13 @@ pub fn start(tool: &str, s: &Selection) -> Result<Start, String> {
     Ok(Start { feature: f, need })
 }
 
+/// Has the datum plane `f` on a curved face touch it where it was clicked.
+pub fn touch(f: &mut Value, curved: bool) {
+    if curved && f["type"] == "datumPlane" && f["face"].is_object() {
+        f["tangent"] = json!(true);
+    }
+}
+
 /// Whether `field` of `f` is a reference its datum follows.
 pub fn follows(f: &Value, field: &str) -> bool {
     match f.get("type").and_then(Value::as_str) {

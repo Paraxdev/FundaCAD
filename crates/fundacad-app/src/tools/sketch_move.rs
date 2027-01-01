@@ -190,7 +190,7 @@ impl Moved {
             if let Some((_, p)) = self.planes.iter().find(|(s, _)| s == id) {
                 f["plane"] = spec(&frame(p, m));
                 let o = f.as_object_mut().expect("a feature is an object");
-                for k in ["planeId", "face", "at"] {
+                for k in ["planeId", "face", "at", "tangent"] {
                     o.remove(k);
                 }
                 for e in f.get_mut("entities").and_then(Value::as_array_mut).into_iter().flatten() {
@@ -222,8 +222,8 @@ impl Moved {
                 }
                 if let (Some(p), Some(t)) = (Plane::from_spec(&was["plane"]), t) {
                     let (from, to) = match on {
-                        Some(_) => (p.following_face(), frame(&p, t).following_face()),
-                        None => (p, frame(&p, t)),
+                        Some(_) if was["tangent"] != true => (p.following_face(), frame(&p, t).following_face()),
+                        _ => (p, frame(&p, t)),
                     };
                     f["plane"] = spec(&to);
                     by.insert(id, matrix(&to) * matrix(&from).inverse());

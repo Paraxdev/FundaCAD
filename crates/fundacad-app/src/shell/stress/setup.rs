@@ -4,7 +4,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::model::{
-    face_count_label, made_label, material_label, materials, preset, Axis, Direction, Layers, LoadKind, Setup,
+    face_count_label, made_label, material_label, materials, preset, Axis, Detail, Direction, Layers, LoadKind, Setup,
     SupportKind, GRAVITY_COLOR, LOAD_COLOR,
 };
 use super::{caption, Key, StressPanel, Target};
@@ -196,7 +196,22 @@ impl StressPanel {
                 })),
         );
         if open {
+            let detail = self
+                .select(
+                    t,
+                    "stress-detail",
+                    opts(Detail::ALL.map(|d| (d, d.label()))),
+                    Some(s.detail),
+                    true,
+                    cx,
+                    |s, d| s.detail = d,
+                )
+                .flex_1()
+                .min_w_0()
+                .tooltip(crate::ui::tooltip::text(tx("stress.setup.meshDetailTip")));
             col = col
+                .child(labelled(t, &tx("stress.setup.meshDetail")).child(detail))
+                .child(text(t, FS_SMALL).text_color(t.text_mute).child(tx("stress.setup.meshHint")))
                 .child(labelled(t, &tx("stress.setup.meshSize")).child(self.field(
                     t,
                     Key::Size,

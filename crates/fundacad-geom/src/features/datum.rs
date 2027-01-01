@@ -19,11 +19,13 @@ pub fn datum_plane(ctx: &mut Ctx, f: &DatumPlane) -> FResult {
     let parent = f.plane_id.as_deref().filter(|p| !p.is_empty() && *p != f.id).and_then(|p| ctx.datums.get(p).copied());
     let followed = match &f.through {
         Some(t) => super::datum_refs::plane_through(ctx, f, t)?,
+        None if f.tangent == Some(true) && parent.is_none() => super::datum_refs::touching(ctx, f)?,
         None => None,
     };
     let spec = match (followed, parent) {
         (Some(p), _) => PlaneRef::Record(p.record()),
         (None, Some(rec)) => PlaneRef::Record(rec),
+        (None, None) if f.tangent == Some(true) => PlaneRef::from(&f.plane),
         (None, None) => match face_anchor_plane(ctx, &f.id, f.face.as_ref(), f.at.as_ref(), &f.plane, "Plane") {
             Some(p) => PlaneRef::Record(p.record()),
             None => PlaneRef::from(&f.plane),

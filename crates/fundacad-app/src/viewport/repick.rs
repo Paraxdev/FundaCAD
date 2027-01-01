@@ -116,6 +116,12 @@ impl Viewport {
             |r, d| {
                 let old = tools::feature_mut(d, &r.feature).ok()?.values_mut().find_map(|v| find(v, lost))?;
                 *old = replacement(old, pick, flat)?;
+                let f = tools::value_mut(d, &r.feature).ok()?;
+                if f["tangent"] == true {
+                    f.as_object_mut()?.remove("tangent");
+                    tools::build::after_pick(d, &r.feature, "face", pick);
+                    tools::datum::touch(tools::value_mut(d, &r.feature).ok()?, !flat);
+                }
                 Some(())
             },
             cx,
