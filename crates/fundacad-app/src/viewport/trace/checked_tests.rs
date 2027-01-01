@@ -1,4 +1,5 @@
-use super::checked::{key_of, passed_in, remember_in, OWN_BVH, PASSED};
+use super::checked::{failed_in, key_of, passed_in, remember_failed_in, remember_in, OWN_BVH, PASSED};
+use super::start::Fail;
 
 fn dir(name: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!("fundacad-app-test-{}-checked-{name}", std::process::id()));
@@ -50,5 +51,19 @@ fn the_cards_with_an_own_bvh_are_a_list_of_their_own_beside_an_older_file() {
     remember_in(&d, "card", OWN_BVH).unwrap();
     assert!(passed_in(&d, "old", PASSED) && passed_in(&d, "card", OWN_BVH));
     assert!(!passed_in(&d, "card", PASSED) && !passed_in(&d, "old", OWN_BVH));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_failed_trial_is_known_to_the_next_start_until_it_passes() {
+    let d = dir("failed");
+    remember_failed_in(&d, "slow", &Fail::WarmUp("out of memory".into())).unwrap();
+    assert_eq!(failed_in(&d, "slow"), None, "what may be gone on the next start is tried again");
+    remember_failed_in(&d, "warp", &Fail::CpuCrashed("0xc0000005".into())).unwrap();
+    remember_failed_in(&d, "black", &Fail::CpuDrew("all black".into())).unwrap();
+    assert!(failed_in(&d, "warp").is_some_and(|f| f.avail().can_retry()));
+    assert!(failed_in(&d, "black").is_some_and(|f| !f.avail().can_retry()));
+    remember_in(&d, "warp", PASSED).unwrap();
+    assert_eq!(failed_in(&d, "warp"), None);
     let _ = std::fs::remove_dir_all(&d);
 }

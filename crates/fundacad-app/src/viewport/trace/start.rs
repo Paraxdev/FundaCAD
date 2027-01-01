@@ -15,6 +15,8 @@ pub enum Fail {
     Refused(Refusal),
     /// The software adapter did not get its kernels ready.
     WarmUp(String),
+    /// The software adapter ended its trial process.
+    CpuCrashed(String),
     /// The software adapter drew the self check wrong.
     CpuDrew(String),
 }
@@ -23,14 +25,14 @@ impl Fail {
     pub fn text(&self) -> String {
         match self {
             Fail::Refused(r) => r.to_string(),
-            Fail::WarmUp(why) | Fail::CpuDrew(why) => why.clone(),
+            Fail::WarmUp(why) | Fail::CpuCrashed(why) | Fail::CpuDrew(why) => why.clone(),
         }
     }
 
     pub fn avail(&self) -> Avail {
         let (class, storage) = match self {
             Fail::Refused(r) => (r.class(), r.storage_buffers()),
-            Fail::WarmUp(_) => (Some("warmup"), None),
+            Fail::WarmUp(_) | Fail::CpuCrashed(_) => (Some("warmup"), None),
             Fail::CpuDrew(_) => (Some("cpucheck"), None),
         };
         Avail::Refused { class, storage, text: self.text() }
