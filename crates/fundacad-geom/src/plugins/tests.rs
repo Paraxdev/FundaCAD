@@ -462,6 +462,22 @@ fn a_plugin_opens_a_network_path_only_when_its_step_names_it() {
     }
 }
 
+#[test]
+fn a_mesh_pass_names_only_the_network_paths_of_its_step() {
+    use host::feature::Host as _;
+    let mut ctx = crate::builder::Ctx::detached();
+    ctx.new_body(k::make_box((0.0, 0.0, 0.0), (10.0, 10.0, 10.0)).unwrap(), None, None);
+    let step = json!({"type": "texture", "imagePath": r"\\127.0.0.1\art\Oak.png"});
+    let mut st = host::State::building(&mut ctx, &step);
+    let mut stash = |path: &str| st.stash_pass(0, json!({"pass": "texture", "imagePath": path}).to_string()).unwrap();
+    assert_eq!(stash(r"\\127.0.0.1\art\Oak.png"), Ok(()));
+    assert_eq!(stash(r"C:\art\oak.png"), Ok(()));
+    let why = stash(r"\\127.0.0.1\none\secret").unwrap_err();
+    assert!(why.contains("on the network"), "{why}");
+    drop(st);
+    assert_eq!(ctx.bodies[0].mesh_passes.len(), 2);
+}
+
 /// `(module (func (export "f") (loop br 0)))`
 const SPIN: &[u8] =
     b"\0asm\x01\0\0\0\x01\x04\x01`\0\0\x03\x02\x01\0\x07\x05\x01\x01f\0\0\x0a\x09\x01\x07\0\x03@\x0c\0\x0b\x0b";

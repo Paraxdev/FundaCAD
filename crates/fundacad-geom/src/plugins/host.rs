@@ -393,6 +393,12 @@ impl State {
         s
     }
 
+    #[cfg(test)]
+    pub(super) fn building(ctx: &mut Ctx, raw: &Value) -> Self {
+        let scope = Scope::Feature(FeatureScope { ctx: ctx as *mut Ctx, raw: raw.clone(), feature_id: None });
+        Self { scope, ..Self::reading(raw) }
+    }
+
     pub(super) fn may_open(&self, path: &str) -> Result<(), String> {
         if !self.files_read {
             return Err(NO_FILES.into());
@@ -1095,9 +1101,20 @@ impl feature::Host for State {
     }
 
     fn stash_pass(&mut self, body: u32, spec: String) -> wasmtime::Result<Result<(), String>> {
+        let v: Value = match serde_json::from_str(&spec) {
+            Ok(v) => v,
+            Err(e) => return Ok(Err(text(e))),
+        };
+        // The pass may open what its spec names, and the plugin writes the spec, so it names no more than the step does.
+        let mut named = Vec::new();
+        if self.files_read {
+            shares_in(&v, &mut named);
+        }
+        if let Some(why) = named.iter().find_map(|path| self.may_open(path).err()) {
+            return Ok(Err(why));
+        }
         Ok(self.feature().and_then(|(ctx, _, _)| {
             let i = body_index(ctx, body)?;
-            let v: Value = serde_json::from_str(&spec).map_err(text)?;
             if v.get("pass").and_then(Value::as_str).is_none() {
                 return Err("a mesh pass spec needs a \"pass\" name".into());
             }
