@@ -12,6 +12,7 @@ Open Preferences with Ctrl+, and pick Accessibility. Accessibility Settings… i
 | --- | --- |
 | Screen reader preset | Apply sets Announcements to Verbose, turns Single key shortcuts off and Solid panels on, and keeps notifications until you close them |
 | Announcements | How much a screen reader is told: Off, Errors, Normal or Verbose. Normal tells prompts, results and errors, Verbose every change as well |
+| Units spoken in full | A screen reader hears millimeters instead of mm in messages and measurements. On by default |
 | Contrast | Follow system, Standard, More or Maximum. Follow system is the default and uses the high contrast setting of your system. More brightens muted text and edges, Maximum draws everything in the full text color |
 | Solid panels | Panels and menus are opaque instead of glass. More and Maximum contrast turn it on |
 | Animations | Off makes menus, panels and camera moves jump at once |

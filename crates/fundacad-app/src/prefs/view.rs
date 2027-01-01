@@ -15,7 +15,7 @@ use super::own_color::{self, Own};
 use super::render_mode::{self, RenderMode};
 use super::rotation::{self, Rotation};
 use super::units::{self, Unit};
-use super::{direct_edit, quick_measure};
+use super::{direct_edit, quick_measure, spoken_units};
 use super::{Background, SIZES};
 use crate::commands::{self, MODAL};
 use crate::diag::logfile::{self, Level as LogLevel};
@@ -714,6 +714,13 @@ impl PrefsWindow {
             super::preset_for_speech(cx);
             overlay::toast(cx, Toast::info(t("prefs.access.presetNote")));
         });
+        let appearance = button("prefs-access-theme", t("prefs.access.theme.open"))
+            .icon("palette")
+            .on_click(cx.listener(|this, _, w, cx| this.turn_to(Page::Appearance, w, cx)));
+        let manual = button("prefs-access-manual", t("prefs.accessibility.manualLink"))
+            .icon("web")
+            .on_click(|_, w, cx| commands::run("accessibility-manual", w, cx));
+        let units = spoken_units::on();
         let single = commands::single_keys(cx);
         let wait = dwell::hover_dwell().as_millis() as u64;
         let last = (DWELLS.len() - 1) as f32;
@@ -735,6 +742,15 @@ impl PrefsWindow {
                 PrefsCard::new("pc-announcements", t("prefs.verbosity.title"))
                     .control(speech)
                     .hint(t("prefs.verbosity.hint")),
+            ),
+            wide(switch_card("units-full", t("prefs.unitsFull.title"), t("prefs.unitsFull.hint"), units, move |cx| {
+                crate::settings::set(cx, spoken_units::KEY, &!units);
+                cx.refresh_windows();
+            })),
+            wide(
+                PrefsCard::new("pc-access-theme", t("prefs.access.theme.title"))
+                    .control(appearance)
+                    .hint(t("prefs.access.theme.hint")),
             ),
             wide(PrefsCard::new("pc-contrast", t("prefs.contrast.title")).control(contrast).hint(contrast_hint)),
             cell(solid_card),
@@ -770,6 +786,7 @@ impl PrefsWindow {
                     .control(reset)
                     .hint(t("prefs.access.resetBody")),
             ),
+            wide(div().flex().child(manual)),
         ]
     }
 

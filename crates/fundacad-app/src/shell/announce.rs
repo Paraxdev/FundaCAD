@@ -341,7 +341,8 @@ pub fn question(question: &str, cx: &mut App) {
 }
 
 impl Announcer {
-    fn say(&mut self, said: Said, door: Door, cx: &mut Context<Self>) {
+    fn say(&mut self, mut said: Said, door: Door, cx: &mut Context<Self>) {
+        said.text = crate::prefs::spoken_units::say(&said.text);
         self.lines.say(said, door, announcements::current(), cx.background_executor().now());
         self.arm(cx);
         cx.notify();

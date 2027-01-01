@@ -15,6 +15,7 @@ pub mod radial;
 pub mod render_mode;
 pub mod rotation;
 pub mod shortcuts;
+pub mod spoken_units;
 #[cfg(test)]
 #[path = "appearance_tests.rs"]
 mod tests;
@@ -44,7 +45,7 @@ const ANIMATIONS_KEY: &str = "animations";
 const TARGETS_KEY: &str = "largeTargets";
 const SOLID_KEY: &str = "solidPanels";
 /// What Reset on the Accessibility page drops.
-const ACCESS_KEYS: [&str; 9] = [
+const ACCESS_KEYS: [&str; 10] = [
     announcements::KEY,
     CONTRAST_KEY,
     SOLID_KEY,
@@ -54,6 +55,7 @@ const ACCESS_KEYS: [&str; 9] = [
     commands::SINGLE_KEYS,
     crate::overlay::NOTICE_TIME_KEY,
     label_size::KEY,
+    spoken_units::KEY,
 ];
 const BACKGROUND_KEY: &str = "background";
 const TANGENT_KEY: &str = "tangentEdges";
