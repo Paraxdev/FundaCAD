@@ -1745,7 +1745,13 @@ inline std::pair<int, std::vector<TopoDS_Shape>> edge_tool(const TopoDS_Shape &s
   auto misfit = [&](double k) {
     double sz = size * k, sz2 = std::isnan(size2) ? size2 : size2 * k;
     for (int j = 0; j < 2; ++j) sides[j]->planar = meridian[j];
-    if (bent) return bent_misfit(probes.front(), sz);
+    if (bent) {
+      for (const Frame &f : probes) {
+        Misfit why = bent_misfit(f, sz);
+        if (why != Misfit::None) return why;
+      }
+      return Misfit::None;
+    }
     if (axis) {
       bool on[2] = {false, false}, off[2] = {false, false};
       for (const Frame &f : probes) {
@@ -2120,10 +2126,11 @@ inline std::vector<TopoDS_Shape> ball_corners(const TopoDS_Shape &shape,
       bool planes = true;
       for (const TopoDS_Face &f : faces) planes = planes && BRepAdaptor_Surface(f).GetType() == GeomAbs_Plane;
       if (!planes) {
+        if (cont < 2) continue;
         bool bends = false;
         for (const TopoDS_Shape &a : around)
           for (const TopoDS_Face &f : faces_of(shape, a)) bends = bends || !flat_across(TopoDS::Edge(a), f, r);
-        if (cont >= 2 && bends) {
+        if (bends) {
           Creases &c = last_creases();
           if (c.n++ == 0) c.at = BRep_Tool::Pnt(v);
         }

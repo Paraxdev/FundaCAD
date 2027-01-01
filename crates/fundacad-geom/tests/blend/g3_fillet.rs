@@ -251,6 +251,20 @@ fn g2_and_g3_take_up_the_curve_of_a_half_ball() {
     }
 }
 
+/// A rod on the ball a quarter turn from the rim's seam stands where a 2 mm round would end.
+#[test]
+fn a_rod_beside_the_rim_of_a_half_ball_keeps_the_round_off() {
+    let mut rod = half_ball();
+    let side = json!({"origin": [0, 0, 0], "normal": [0, 1, 0], "xdir": [1, 0, 0]});
+    let circle = json!({"type": "circle", "id": "c", "x": 0, "y": -2.5, "radius": 1});
+    rod.push(json!({"id": "h", "type": "sketch", "plane": side, "entities": [circle]}));
+    rod.push(json!({"id": "x", "type": "extrude", "sketch": "h", "distance": 25, "operation": "join"}));
+    let round = |r: f64| [rod.clone(), vec![fillet(&[[16.0, -12.0, 0.0]], r, "G3")]].concat();
+    let msg = refusal(round(2.0));
+    assert!(msg.contains("a G3 round of this size runs past the end of a face"), "{msg:?}");
+    healthy(&built(round(0.9)), 0.9, "G3");
+}
+
 #[test]
 fn g2_and_g3_take_up_the_curve_of_a_pulled_spline() {
     let spline = json!({"type": "spline", "id": "a0",
