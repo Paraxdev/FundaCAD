@@ -81,15 +81,17 @@ pub fn trace_state(i: &Inputs) -> TraceState {
 }
 
 /// The share of the view's device pixels traced: `stored` when above 0, else FundaCAD 1's three quarters, half on a
-/// dense or tall screen.
-pub fn render_scale(dpr: f32, css_height: f32, stored: f32) -> f32 {
+/// dense or tall screen. A print is traced whole, its lines fade out in a smaller picture sooner than in Realtime.
+pub fn render_scale(dpr: f32, css_height: f32, stored: f32, printed: bool) -> f32 {
     if let Some(k) = scale_env() {
         return k;
     }
     if stored > 0.0 {
         return stored.min(1.0);
     }
-    if dpr > 1.5 || css_height * dpr > 1440.0 {
+    if printed {
+        1.0
+    } else if dpr > 1.5 || css_height * dpr > 1440.0 {
         0.5
     } else {
         0.75

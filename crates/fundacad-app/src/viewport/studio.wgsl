@@ -956,17 +956,17 @@ fn studio_lit(in: Varying, foot: vec3<f32>, ao_in: f32, ssr: vec4<f32>, bounce: 
   // The fill stands in for the room's soft light, so the room's occlusion dims it too.
   let fill_in = max(dot(n, fill), 0.0) * studio.fill.w * ao;
   var c = highlight(n, v, key, f0, rough) * key_in + highlight(n, v, fill, f0, rough) * fill_in;
-  if (print || sss > 0.0) {
+  if (sss > 0.0) {
     // Light travels a little way under the surface: wrapped diffuse, tinted past the terminator by the scatter colour.
-    let wrap = max(select(0.0, 0.35, print), 0.7 * sss);
+    let wrap = 0.7 * sss;
     let wk = clamp((dot(n, key) + wrap) / (1.0 + wrap), 0.0, 1.0);
     let wf = clamp((dot(n, fill) + wrap) / (1.0 + wrap), 0.0, 1.0);
-    let deep = select(diffuse * diffuse, diffuse * shown.scatter, sss > 0.0);
+    let deep = diffuse * shown.scatter;
     let carried = diffuse + deep * 0.5 * (1.0 - wk);
     c += carried / PI * (wk * studio.key.w * mix(1.0, lit, wk) + wf * studio.fill.w);
     let over = vec3<f32>(0.0);
     c += (soft(n, v, key, over) * key_in + soft(n, v, fill, over) * fill_in) / PI;
-    if (!print && body.glow.z > 0.5 && body.lobes.w > 0.0) {
+    if (body.glow.z > 0.5 && body.lobes.w > 0.0) {
       // Light that comes in at the far side of a thin body.
       let deepest = exp(-body.glow.w / max(body.lobes.w * shown.scatter, vec3<f32>(1e-4)));
       let behind_in = max(-dot(n, key), 0.0) * studio.key.w + max(-dot(n, fill), 0.0) * studio.fill.w * ao;
