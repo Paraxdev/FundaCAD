@@ -186,9 +186,9 @@ add(G, "carbon", "Carbon fiber, gloss", "#1c1d20", cloth("twill", 2, *FIBER, 0.4
 add(G, "carbon-satin", "Carbon fiber, satin", "#232427", cloth("twill", 2, *FIBER, 0.46, 0.58, 0.75), metalness=1, roughness=0.46, **{**RESIN, "clearcoatRoughness": 0.32})
 add(G, "carbon-plain", "Carbon fiber, plain weave", "#1c1d20", cloth("plain", 2.5, *FIBER, 0.46, 0.58, 0.75), metalness=1, roughness=0.46, **RESIN)
 add(G, "carbon-red", "Carbon fiber, red thread", "#5a1a1e", hybrid(2, "#3e3f43", "#a31119", 0.46, 0.45), metalness=1, roughness=0.46, **RESIN)
-add(G, "carbon-forged", "Carbon fiber, forged", "#26272a", pressed(12, 4.6, "#0b0c0d", "#424348", 0.44, 0.58, 0.75), metalness=1, roughness=0.44, **RESIN)
+add(G, "carbon-forged", "Carbon fiber, forged", "#26272a", pressed(13, 4.8, "#050506", "#6e6f75", 0.42, 0.58, 0.75, metallic="chips.cover"), metalness=1, roughness=0.44, specularIntensity=0, **RESIN)
 add(G, "aramid", "Aramid fiber", "#a88a2c", cloth("twill", 2, "#b5861c", "#b5861c", 0.42, 0.55, 0.75, strands=32, gap=0.03, bulge=0.5), metalness=0.35, roughness=0.45, **RESIN)
-add(G, "fiberglass", "Fiberglass", "#c4cdb6", pressed(12, 1.6, "#a9b79a", "#d3dbc6", 0.4, 0.5, 0.4, strands=12, layers=1, tilt=0.12), metalness=0, roughness=0.4, **RESIN, subsurfaceWeight=0.4, subsurfaceRadius=[0.9, 1, 0.8])
+add(G, "fiberglass", "Fiberglass", "#c4cdb6", pressed(12, 1.6, "#a9b79a", "#d3dbc6", 0.4, 0.5, 0.4, strands=30, layers=1, tilt=0.12, uneven=0.25), metalness=0, roughness=0.4, **RESIN, subsurfaceWeight=0.4, subsurfaceRadius=[0.9, 1, 0.8])
 add(G, "glass-laminate", "Glass laminate", "#b9b571", cloth("plain", 0.8, "#8c8d60", "#989869", 0.4, 0.5, 0.4, strands=16, gap=0, bulge=0.3), metalness=0, roughness=0.42, **{**RESIN, "clearcoatRoughness": 0.28}, subsurfaceWeight=0.3, subsurfaceRadius=[0.9, 1, 0.5])
 add(G, "circuit-board", "Circuit board", "#17593a", woven(0.7, "#134d32", "#1d6845", 0.015, 0.24, 0.34), metalness=0, roughness=0.3, clearcoat=0.5)
 
