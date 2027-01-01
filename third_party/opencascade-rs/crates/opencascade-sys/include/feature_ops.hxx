@@ -9,6 +9,7 @@
 #include <BRepBuilderAPI_TransitionMode.hxx>
 #include <BRepFill_CompatibleWires.hxx>
 #include <BRepLib.hxx>
+#include <BRepOffsetAPI_MakeFilling.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BSplCLib.hxx>
 #include <ChFi2d_FilletAPI.hxx>
@@ -16,13 +17,16 @@
 #include <GeomConvert.hxx>
 #include <GeomFill_Profiler.hxx>
 #include <GeomLib_IsPlanarSurface.hxx>
+#include <GeomAPI_Interpolate.hxx>
 #include <Geom_BSplineCurve.hxx>
+#include <Geom_BezierCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_Curve.hxx>
 #include <Geom2d_Line.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <Geom_CylindricalSurface.hxx>
 #include <Geom_TrimmedCurve.hxx>
+#include <ShapeAnalysis_Surface.hxx>
 #include <TColStd_Array2OfReal.hxx>
 #include <TColgp_Array2OfPnt.hxx>
 #include <TopTools_SequenceOfShape.hxx>
@@ -30,6 +34,7 @@
 #include <TopoDS_Solid.hxx>
 #include <gp_Mat.hxx>
 
+#include <algorithm>
 #include <climits>
 #include <cmath>
 
@@ -323,6 +328,249 @@ inline BoShape fo_corner_arc(const TopoDS_Shape &first, const TopoDS_Shape &seco
   BO_GUARD(
       gp_Pnt p(px, py, pz);
       return fo_corner_arc_impl(TopoDS::Edge(first), TopoDS::Edge(second), p, gp_Pln(p, gp_Dir(nx, ny, nz)), radius);)
+}
+
+// --- curves in space ----------------------------------------------------------
+
+// One smooth edge through the points, flat xyz. A closed one runs back to the first, which is not repeated.
+inline BoShape fo_curve_through(rust::Slice<const double> xyz, bool closed) {
+  BO_GUARD(
+      const int n = (int)(xyz.size() / 3);
+      Handle(TColgp_HArray1OfPnt) pts = new TColgp_HArray1OfPnt(1, n);
+      for (int i = 0; i < n; ++i) pts->SetValue(i + 1, gp_Pnt(xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]));
+      GeomAPI_Interpolate ip(pts, closed, 1e-6);
+      ip.Perform();
+      if (!ip.IsDone()) throw std::runtime_error("StdFail_NotDone");
+      BRepBuilderAPI_MakeEdge mk(ip.Curve());
+      return bo_own(mk.Edge());)
+}
+
+inline BoShape fo_bezier(rust::Slice<const double> xyz) {
+  BO_GUARD(
+      const int n = (int)(xyz.size() / 3);
+      TColgp_Array1OfPnt poles(1, n);
+      for (int i = 0; i < n; ++i) poles.SetValue(i + 1, gp_Pnt(xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]));
+      Handle(Geom_BezierCurve) c = new Geom_BezierCurve(poles);
+      BRepBuilderAPI_MakeEdge mk(c);
+      return bo_own(mk.Edge());)
+}
+
+// --- a face over a loop that is not flat ----------------------------------------
+
+// How a surface lies across a curve on it: its normal and how it bends at right angles to the curve.
+inline bool fo_lies_across(const Handle(Geom_Surface) &s, const gp_Pnt2d &uv, const gp_Vec &curve, gp_Vec &normal,
+                           double &bend) {
+  gp_Pnt p;
+  gp_Vec du, dv, duu, dvv, duv;
+  s->D2(uv.X(), uv.Y(), p, du, dv, duu, dvv, duv);
+  normal = du.Crossed(dv);
+  const double e = du.Dot(du), f = du.Dot(dv), g = dv.Dot(dv), det = e * g - f * f;
+  if (det < 1e-16 || curve.Magnitude() < 1e-12) return false;
+  normal.Normalize();
+  const gp_Vec across = normal.Crossed(curve.Normalized());
+  const double a = (g * across.Dot(du) - f * across.Dot(dv)) / det, b = (e * across.Dot(dv) - f * across.Dot(du)) / det;
+  bend = normal.Dot(duu) * a * a + 2.0 * normal.Dot(duv) * a * b + normal.Dot(dvv) * b * b;
+  return true;
+}
+
+// An edge of the loop and, where the patch has to follow it, the face beside it.
+struct FoRim {
+  BRepAdaptor_Curve along;
+  double lo, hi;
+  int order;
+  Handle(Geom_Surface) side;
+  Handle(Geom2d_Curve) on;
+  double turn = 1.0;
+
+  FoRim(const TopoDS_Edge &edge, const TopoDS_Shape &face, int asked)
+      : along(edge), lo(along.FirstParameter()), hi(along.LastParameter()), order(asked) {
+    if (order == 0) return;
+    side = BRep_Tool::Surface(TopoDS::Face(face));
+    on = BRep_Tool::CurveOnSurface(edge, TopoDS::Face(face), lo, hi);
+    if (on.IsNull()) throw std::runtime_error("StdFail_NotDone");
+    for (TopExp_Explorer x(face.Oriented(TopAbs_FORWARD), TopAbs_EDGE); x.More(); x.Next())
+      if (x.Current().IsSame(edge)) turn = x.Current().Orientation() == TopAbs_REVERSED ? -1.0 : 1.0;
+  }
+
+  double at(double share) const { return lo + (hi - lo) * share; }
+
+  // The way the face runs out over its edge.
+  bool leaves(double t, gp_Pnt &p, gp_Vec &out, gp_Vec &normal, double &bend) const {
+    gp_Vec d;
+    along.D1(t, p, d);
+    if (on.IsNull() || !fo_lies_across(side, on->Value(t), d, normal, bend)) return false;
+    out = d.Crossed(normal).Normalized() * turn;
+    return true;
+  }
+};
+
+inline std::vector<FoRim> fo_rims(const TopoDS_Shape &loop, const TopoDS_Shape &beside, rust::Slice<const int32_t> order) {
+  std::vector<FoRim> out;
+  TopoDS_Iterator f(beside);
+  for (TopoDS_Iterator e(loop); e.More() && out.size() < order.size(); e.Next(), f.Next())
+    out.emplace_back(TopoDS::Edge(e.Value()), f.Value(), order[out.size()]);
+  return out;
+}
+
+// Per edge how far `made` stays off it in mm, and off the slope and the bend of the face beside, -1 where nothing was
+// asked. Returns the mean of all misses, each as a part of what is allowed.
+inline double fo_fill_off(const TopoDS_Face &made, const std::vector<FoRim> &rims, double size, std::vector<double> &off) {
+  const Handle(Geom_Surface) got = BRep_Tool::Surface(made);
+  ShapeAnalysis_Surface find(got);
+  const int steps = 24;
+  double sum = 0.0;
+  off.clear();
+  for (const FoRim &rim : rims) {
+    double gap = 0.0, slope = rim.order > 0 ? 0.0 : -1.0, bend = rim.order > 1 ? 0.0 : -1.0;
+    for (int k = 0; k <= steps; ++k) {
+      const double t = rim.at((double)k / steps);
+      gp_Pnt p;
+      gp_Vec d, here, there;
+      double bends, asked;
+      rim.along.D1(t, p, d);
+      const gp_Pnt2d uv = find.ValueOfUV(p, 1e-6);
+      const double away = p.Distance(got->Value(uv.X(), uv.Y()));
+      gap = std::max(gap, away);
+      sum += away / 1e-2;
+      // At a corner two faces ask at once, the edge is judged between them.
+      if (rim.order == 0 || k == 0 || k == steps || !fo_lies_across(got, uv, d, here, bends) ||
+          !fo_lies_across(rim.side, rim.on->Value(t), d, there, asked))
+        continue;
+      if (here.Dot(there) < 0.0) {
+        there.Reverse();
+        asked = -asked;
+      }
+      slope = std::max(slope, here.Angle(there));
+      sum += here.Angle(there) / 1e-2;
+      if (rim.order > 1) {
+        const double miss = std::abs(bends - asked) / std::max(std::abs(asked), 1.0 / size);
+        bend = std::max(bend, miss);
+        sum += miss / 5e-2;
+      }
+    }
+    off.insert(off.end(), {gap, slope, bend});
+  }
+  return sum / (rims.size() * (steps + 1));
+}
+
+// A point in the middle of the loop, raised by `lift` of its radius the way the faces beside it run out.
+inline bool fo_fill_top(const std::vector<FoRim> &rims, double lift, gp_Pnt &top) {
+  std::vector<gp_Pnt> around;
+  gp_XYZ mid(0.0, 0.0, 0.0);
+  gp_Vec up(0.0, 0.0, 0.0);
+  for (const FoRim &rim : rims) {
+    const double length = GCPnts_AbscissaPoint::Length(rim.along);
+    for (int k = 0; k < 8; ++k) {
+      gp_Pnt p;
+      gp_Vec out, normal;
+      double bend;
+      if (rim.leaves(rim.at((k + 0.5) / 8), p, out, normal, bend)) up += out * length;
+      around.push_back(p);
+      mid += p.XYZ();
+    }
+  }
+  if (up.Magnitude() < 1e-9) return false;
+  mid /= (double)around.size();
+  double radius = 0.0;
+  for (const gp_Pnt &p : around) radius += p.Distance(gp_Pnt(mid)) / around.size();
+  top = gp_Pnt(mid).Translated(up.Normalized() * (lift * radius));
+  return true;
+}
+
+// Points up to `reach` past the edges that ask for a bend, where the face would be if it ran on with it.
+inline void fo_run_on(BRepOffsetAPI_MakeFilling &mk, const std::vector<FoRim> &rims, double reach, int rows) {
+  const int n = std::max(8, 64 / (int)(rims.size() + 1));
+  for (const FoRim &rim : rims) {
+    for (int k = 0; rim.order > 1 && k < n; ++k) {
+      gp_Pnt p;
+      gp_Vec out, normal;
+      double bend;
+      if (!rim.leaves(rim.at((k + 0.5) / n), p, out, normal, bend)) continue;
+      for (int r = 1; r <= rows; ++r) {
+        const double s = reach * r / rows;
+        const bool flat = std::abs(bend) < 1e-9;
+        mk.Add(p.Translated(out * (flat ? s : std::sin(bend * s) / bend) +
+                            normal * (flat ? 0.0 : (1.0 - std::cos(bend * s)) / bend)));
+      }
+    }
+  }
+}
+
+// The face through the edges of `loop`. `order` holds, per edge, 0 to meet it, 1 to leave along and 2 to bend like the
+// face `beside` lists at the edge's place. `off` gets what fo_fill_off says of it.
+//
+// Three weak spots of the kernel shape the tries. It gives up on some loops with one spread of points and takes them
+// with the next. It starts from a flat face and cannot leave along a wall that stands upright on that, so some tries
+// start from a raised one. Its own bend constraint ends up flat across the edge, so points past the edge stand in.
+inline BoShape fo_fill_loop_impl(const TopoDS_Shape &loop, const TopoDS_Shape &beside, rust::Slice<const int32_t> order,
+                                 rust::Slice<double> off) {
+  struct Try {
+    int points, rounds;
+    double lift, reach;
+    int rows;
+  };
+  const Try tries[] = {{20, 3, 0.0, 0.08, 2}, {15, 2, 0.0, 0.04, 3}, {30, 2, 0.0, 0.08, 2}, {10, 1, 0.0, 0.04, 3},
+                       {20, 3, 0.6, 0.08, 2}, {15, 2, 0.6, 0.04, 3}, {20, 3, 0.3, 0.08, 2}, {20, 3, 1.0, 0.08, 2}};
+  const std::vector<FoRim> rims = fo_rims(loop, beside, order);
+  const bool bends = std::any_of(rims.begin(), rims.end(), [](const FoRim &r) { return r.order > 1; });
+  Bnd_Box box;
+  BRepBndLib::Add(loop, box);
+  const double size = std::sqrt(box.SquareExtent());
+  TopoDS_Shape best;
+  double least = 0.0;
+  bool holds = false;
+  std::string failed = "StdFail_NotDone";
+  std::vector<double> found;
+  for (const Try &t : tries) {
+    if (t.lift == 0.0 && holds && !bends) continue;
+    try {
+      BRepOffsetAPI_MakeFilling mk(bends ? 4 : 3, t.points, t.rounds, false, 1e-5, 1e-4, 1e-2, 0.1, 8, 15);
+      if (t.lift > 0.0) {
+        gp_Pnt top;
+        if (!fo_fill_top(rims, t.lift, top)) break;
+        BRepOffsetAPI_MakeFilling raised(3, 15, 2);
+        for (TopoDS_Iterator e(loop); e.More(); e.Next()) raised.Add(TopoDS::Edge(e.Value()), GeomAbs_C0);
+        raised.Add(top);
+        raised.Build();
+        if (!raised.IsDone() || raised.Shape().ShapeType() != TopAbs_FACE) continue;
+        mk.LoadInitSurface(TopoDS::Face(raised.Shape()));
+      }
+      size_t i = 0;
+      TopoDS_Iterator f(beside);
+      for (TopoDS_Iterator e(loop); e.More() && i < order.size(); e.Next(), f.Next(), ++i) {
+        if (order[i] == 0) mk.Add(TopoDS::Edge(e.Value()), GeomAbs_C0);
+        else mk.Add(TopoDS::Edge(e.Value()), TopoDS::Face(f.Value()), GeomAbs_G1);
+      }
+      fo_run_on(mk, rims, t.reach * size, t.rows);
+      mk.Build();
+      if (!mk.IsDone()) continue;
+      const TopoDS_Shape made = mk.Shape();
+      if (made.IsNull() || made.ShapeType() != TopAbs_FACE || !fo_valid(made)) continue;
+      double mean = fo_fill_off(TopoDS::Face(made), rims, size, found), gap = 0.0, worst = 0.0;
+      for (size_t k = 0; k < found.size(); k += 3) {
+        gap = std::max(gap, found[k]);
+        worst = std::max({worst, found[k] / 1e-2, found[k + 1] / 1e-2, found[k + 2] / 5e-2});
+      }
+      if (gap > 2e-2) mean += 1e6 * gap;
+      // A raise the edges did not ask for is only worth it when it brings the surface much nearer.
+      if (best.IsNull() || mean < (t.lift > 0.0 ? 0.5 : 1.0) * least) {
+        best = made;
+        least = mean;
+        holds = gap <= 2e-2;
+        std::copy(found.begin(), found.end(), off.begin());
+      }
+      if (worst < 1.0) break;
+    } catch (Standard_Failure &e) {
+      failed = e.DynamicType()->Name();
+    }
+  }
+  if (best.IsNull()) throw std::runtime_error(failed);
+  return bo_own(best);
+}
+
+inline BoShape fo_fill_loop(const TopoDS_Shape &loop, const TopoDS_Shape &beside, rust::Slice<const int32_t> order,
+                            rust::Slice<double> off) {
+  BO_GUARD(return fo_fill_loop_impl(loop, beside, order, off);)
 }
 
 // --- skins through rows of one outline ---------------------------------------

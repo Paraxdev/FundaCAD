@@ -292,6 +292,7 @@
     "offsetFace": [["distance", "length"]],
     "thicken": [["thickness", "length"]],
     "loft": [["startStrength", "count"], ["endStrength", "count"]],
+    "curve": [["startStrength", "count"], ["endStrength", "count"]],
     "sweep": [["twist", "angle"], ["endScale", "count"]],
     "pipe": [["diameter", "length"], ["thickness", "length"], ["bendRadius", "length"]],
     "rib": [["thickness", "length"], ["depth", "length"]],

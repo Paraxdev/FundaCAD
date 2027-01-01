@@ -347,6 +347,7 @@ impl Viewport {
             self.before_model = Some(self.built.clone());
         }
         super::mirror::preview(tool, &mut doc);
+        tool.follow_curve(&mut doc);
         if let Some(m) = &tool.moved {
             m.apply(&mut doc);
         }
@@ -424,6 +425,9 @@ impl Viewport {
         if let Some(arm) = self.arm().filter(tools::places) {
             return self.place_target(arm, pick, cx);
         }
+        if self.bridge_picking() {
+            return self.bridge_row(&pick, cx);
+        }
         if let (Pick::Sketch { feature }, true) = (&pick, self.picks_path()) {
             if let Some(Err(why)) = self.run_edit(|r, d| tools::along::follow(r, d, feature), cx) {
                 self.say(why, cx);
@@ -431,7 +435,7 @@ impl Viewport {
             return;
         }
         let Some((tool, arm)) = self.tool.as_ref().and_then(|t| Some((t, t.arm?))) else { return };
-        let cutting = arm == tools::cutters::CUTTERS;
+        let cutting = arm == tools::cutters::CUTTERS || tools::curve::crosses(arm.field);
         let value = if cutting { tools::cutters::entry(&pick) } else { tools::entry(&pick) };
         let Some(value) = value else { return };
         // The pushed face is clicked anywhere on it, not only at the point its selector holds.
@@ -523,9 +527,9 @@ impl Viewport {
         run.arm == Some(tools::along::ALONG) && tools::feature(doc, &run.feature).is_some_and(tools::along::is)
     }
 
-    /// The sketch whose curve is under the cursor while a pattern's path is picked.
-    pub(super) fn path_curve(&self, position: gpui::Point<gpui::Pixels>) -> Option<Pick> {
-        self.picks_path().then(|| self.sketch_curve_pick(position)).flatten()
+    /// The sketch or the curve in space whose line is under the cursor, as a path is clicked.
+    pub(super) fn path_pick(&self, position: gpui::Point<gpui::Pixels>) -> Option<Pick> {
+        self.curve_under(position).or_else(|| self.sketch_curve_pick(position))
     }
 
     /// What the armed list takes or gives back with `pick` besides its own entry, as its face may be stored in several
@@ -631,6 +635,13 @@ impl Viewport {
     /// None for a field of sketch areas, points or planes, which the editor never listed.
     pub fn target_rows(&self) -> Option<Vec<(String, bool)>> {
         let (tool, doc) = (self.tool.as_ref()?, self.doc()?);
+        if let Some(f) = tools::feature(doc, &tool.feature).filter(|_| self.curve_picking()) {
+            let row = |(i, p): (usize, &serde_json::Value)| {
+                let key = if tools::curve::follows(p) { "tool.curve.follows" } else { "stress.results.point" };
+                (tr!(key, i = i + 1), true)
+            };
+            return Some(tools::curve::points(f).iter().enumerate().map(row).collect());
+        }
         let arm = tool.arm.filter(|a| matches!(a.kind, PickKind::Body | PickKind::Face | PickKind::Edge))?;
         let refs: Vec<items::BodyRef> = self.built.iter().map(|b| items::BodyRef::of(b)).collect();
         let names = items::body_labels(&refs, |id| items::user_body_name(doc, id));
@@ -639,7 +650,12 @@ impl Viewport {
         Some(
             entries
                 .iter()
-                .map(|e| match resolve(&self.scene, self.picking.lines(), e) {
+                .map(|e| (e, tools::joint::face_of(e)))
+                .map(|(end, e)| match resolve(&self.scene, self.picking.lines(), e) {
+                    _ if tools::curve::step_of(end).is_some() => {
+                        let id = tools::curve::step_of(end).unwrap_or_default();
+                        (crate::timeline::labels::name_of(doc, id), tools::feature(doc, id).is_some())
+                    }
                     Some(Pick::Plane { id }) => (super::mirror::plane_label(doc, &id), self.plane_of(&id).is_some()),
                     Some(Pick::Sketch { feature: id }) => {
                         (crate::timeline::labels::name_of(doc, &id), tools::feature(doc, &id).is_some())

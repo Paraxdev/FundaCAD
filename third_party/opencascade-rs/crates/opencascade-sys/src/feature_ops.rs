@@ -38,6 +38,14 @@ mod inner {
             nz: f64,
             radius: f64,
         ) -> Result<UniquePtr<TopoDS_Shape>>;
+        pub fn fo_curve_through(xyz: &[f64], closed: bool) -> Result<UniquePtr<TopoDS_Shape>>;
+        pub fn fo_bezier(xyz: &[f64]) -> Result<UniquePtr<TopoDS_Shape>>;
+        pub fn fo_fill_loop(
+            loop_edges: &TopoDS_Shape,
+            beside: &TopoDS_Shape,
+            order: &[i32],
+            off: &mut [f64],
+        ) -> Result<UniquePtr<TopoDS_Shape>>;
         pub fn fo_axial_extent(
             s: &TopoDS_Shape,
             ox: f64,

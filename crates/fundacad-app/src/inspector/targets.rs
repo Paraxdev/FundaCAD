@@ -15,6 +15,7 @@ pub enum TargetKind {
     Body,
     /// A closed sketch region, the word the extrude prompts use.
     Area,
+    Point,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,7 +58,23 @@ const FACES: TargetField = row("faces", "selectionTarget.faces", TargetKind::Fac
 /// `FEATURE_TARGETS`: declaration order is row order, what is kept before what is consumed.
 fn targets_of(ty: &str) -> &'static [TargetField] {
     match ty {
-        "fillet" | "chamfer" | "fillSurface" => const { &[EDGES] },
+        "fillet" | "chamfer" => const { &[EDGES] },
+        "fillSurface" => {
+            const {
+                &[
+                    EDGES,
+                    empty(row("touch", "selectionTarget.touchEdges", TargetKind::Edge), "selectionTarget.empty.none"),
+                    empty(
+                        row("tangent", "selectionTarget.tangentEdges", TargetKind::Edge),
+                        "selectionTarget.empty.none",
+                    ),
+                    empty(
+                        row("curvature", "selectionTarget.curvatureEdges", TargetKind::Edge),
+                        "selectionTarget.empty.none",
+                    ),
+                ]
+            }
+        }
         "press-pull" => {
             const {
                 &[
@@ -119,6 +136,17 @@ fn targets_of(ty: &str) -> &'static [TargetField] {
             }
         }
         "sweep" | "loft" => const { &[ACTS_ON] },
+        "curve" => {
+            const {
+                &[
+                    row("points", "selectionTarget.points", TargetKind::Point),
+                    row("first", "selectionTarget.crossFirst", TargetKind::Body),
+                    row("second", "selectionTarget.crossSecond", TargetKind::Body),
+                    row("from", "selectionTarget.bridgeFrom", TargetKind::Edge),
+                    row("to", "selectionTarget.bridgeTo", TargetKind::Edge),
+                ]
+            }
+        }
         "pipe" => const { &[empty(EDGES, "selectionTarget.empty.none"), ACTS_ON] },
         "rib" => {
             const { &[empty(row("body", "selectionTarget.actsOn", TargetKind::Body), "selectionTarget.empty.reachedBody")] }
@@ -161,7 +189,13 @@ pub fn describe(field: &TargetField, entries: &[&Value]) -> String {
     if entries.is_empty() {
         return t(field.when_empty.unwrap_or("selectionTarget.empty.nothing"));
     }
-    if field.field == CUTTERS.field {
+    if field.kind == TargetKind::Point {
+        return PickKind::Point.words(entries.len());
+    }
+    if entries.iter().any(|e| crate::tools::curve::step_of(e).is_some()) {
+        return t("tool.curve.oneEnd");
+    }
+    if field.field == CUTTERS.field || crate::tools::curve::crosses(field.field) {
         let count = |k: PickKind| entries.iter().filter(|e| cutters::kind(e) == Some(k)).count();
         let kinds = [PickKind::Body, PickKind::Face, PickKind::Plane, PickKind::Sketch];
         let parts: Vec<_> = kinds.into_iter().map(|k| (k, count(k))).filter(|(_, n)| *n > 0).collect();
@@ -190,7 +224,7 @@ pub fn describe(field: &TargetField, entries: &[&Value]) -> String {
             TargetKind::Edge => "edge",
             TargetKind::Face => "face",
             TargetKind::Body => "body",
-            TargetKind::Area => "area",
+            TargetKind::Area | TargetKind::Point => "area",
         };
         parts.push(tr!("selectionTarget.count", kind = kind, n = picks));
     }

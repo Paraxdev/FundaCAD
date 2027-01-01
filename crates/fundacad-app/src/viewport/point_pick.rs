@@ -5,11 +5,12 @@
 #[path = "point_pick_tests.rs"]
 pub(super) mod tests;
 
+use fundacad_sketch::model::{Curve, Entity};
 use glam::{Vec2, Vec3};
 use gpui::{
     fill, point, px, size, Bounds, Context, EventEmitter, Hsla, MouseButton, MouseMoveEvent, Pixels, Point, Window,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::datums::geom::Mark;
 use super::gizmo::parts::PointKind;
@@ -42,6 +43,7 @@ enum Source {
     Edge(usize, usize, &'static str),
     Face(usize, u32, Vec3, Vec3),
     Datum(String),
+    Sketch(String, String, i64),
     Bare,
 }
 
@@ -61,7 +63,7 @@ fn level(b: &SceneBody, face: u32, centre: Vec3) -> bool {
     normal != Vec3::ZERO && on.iter().all(|p| (*p - centre).dot(normal).abs() <= slack)
 }
 
-fn vec2(p: Point<Pixels>) -> Vec2 {
+pub(super) fn vec2(p: Point<Pixels>) -> Vec2 {
     Vec2::new(p.x.as_f32(), p.y.as_f32())
 }
 
@@ -70,7 +72,7 @@ pub(super) fn dot(window: &mut Window, at: Vec2, r: f32, color: Hsla) {
     window.paint_quad(fill(bounds, color).corner_radii(px(r)));
 }
 
-fn ring(window: &mut Window, at: Vec2, r: f32, width: f32, color: Hsla) {
+pub(super) fn ring(window: &mut Window, at: Vec2, r: f32, width: f32, color: Hsla) {
     let pts: Vec<Vec2> = (0..=24).map(|i| at + Vec2::from_angle(i as f32 / 24.0 * std::f32::consts::TAU) * r).collect();
     stroke(window, &pts, width, color);
 }
@@ -213,13 +215,63 @@ impl Viewport {
         self.pick_ray(o, d).is_some_and(|h| (h.point - o).dot(d) < (p - o).dot(d) - slack)
     }
 
+    /// The points a sketch curve can be named by, as the engine counts them.
+    fn sketch_spots(&self) -> Vec<(Vec3, Source)> {
+        let Some(doc) = self.doc() else { return Vec::new() };
+        let editors = crate::sketch::areas::shown_editors(doc, false, None);
+        editors
+            .flat_map(|e| {
+                let named = |x: &Entity| match x {
+                    Entity::Bspline { closed: true, .. } | Entity::Projected { curve: Curve::Poly(_), .. } => 0,
+                    Entity::Bspline { .. } => 2,
+                    _ => i64::MAX,
+                };
+                let spots = e.solved.entities.iter().flat_map(|x| {
+                    let points = x.dim_ref_points().into_iter().filter(|(k, _)| *k < named(x));
+                    points.map(|(k, q)| (x.id().to_string(), k, e.plane.to_3d(glam::DVec2::new(q.x, q.y)).as_vec3()))
+                });
+                spots.map(|(id, k, at)| (at, Source::Sketch(e.feature.clone(), id, k))).collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// The two ends of the sketch curve under `position` as a bridge names them, none of a closed one.
+    pub(super) fn sketch_ends(&self, position: Point<Pixels>) -> Vec<(Value, Vec3)> {
+        let Some(doc) = self.doc() else { return Vec::new() };
+        let shown: Vec<_> = crate::sketch::areas::shown_editors(doc, false, None).collect();
+        let (o, d) = self.ray_at(position);
+        let tol = crate::sketch::snap::PIXEL_TOL / self.px_per_mm();
+        let Some((sketch, entity)) = crate::sketch::project::curve_at(&shown, o, d, tol) else { return Vec::new() };
+        let on = self.sketch_spots().into_iter().filter_map(|(at, source)| match source {
+            Source::Sketch(s, e, p) if s == sketch && e == entity => Some((p, at)),
+            _ => None,
+        });
+        let on: Vec<(i64, Vec3)> = on.collect();
+        // A circle has its middle alone, a rectangle four corners.
+        if !on.iter().any(|(p, _)| *p == 1) || on.iter().any(|(p, _)| *p > 2) {
+            return Vec::new();
+        }
+        let named = |(p, at)| (json!({"sketch": sketch, "entity": entity, "p": p}), at);
+        on.into_iter().filter(|(p, _)| *p < 2).map(named).collect()
+    }
+
+    /// Where the sketch point `named` stands.
+    pub(super) fn sketch_place(&self, named: &Value) -> Option<Vec3> {
+        self.sketch_spots().into_iter().find_map(|(at, source)| match source {
+            Source::Sketch(s, e, p) => {
+                (named["sketch"] == json!(s) && named["entity"] == json!(e) && named["p"] == json!(p)).then_some(at)
+            }
+            _ => None,
+        })
+    }
+
     pub(super) fn point_snap(&self, position: Point<Pixels>) -> Option<Spot> {
         self.point_snap_kind(position).map(|(spot, _)| spot)
     }
 
     /// pointSnap.ts: a corner, edge middle, datum point or a flat face's centre near the cursor, else the surface
-    /// under it.
-    fn point_snap_kind(&self, position: Point<Pixels>) -> Option<(Spot, PointKind)> {
+    /// under it. A curve takes the points of sketches too.
+    pub(super) fn point_snap_kind(&self, position: Point<Pixels>) -> Option<(Spot, PointKind)> {
         let cursor = vec2(position);
         let to = self.projector();
         let near = |p: Vec3| {
@@ -244,6 +296,13 @@ impl Viewport {
                 let p = at.as_vec3();
                 if let Some(away) = near(p) {
                     found.push((PointKind::Corner, away, p, Source::Datum(id)));
+                }
+            }
+        }
+        if self.curve_picking() {
+            for (p, source) in self.sketch_spots() {
+                if let Some(away) = near(p) {
+                    found.push((PointKind::Corner, away, p, source));
                 }
             }
         }
@@ -273,6 +332,7 @@ impl Viewport {
                 pick.selector().map(|face| json!({ "face": face }))
             }
             Source::Datum(id) => Some(json!({ "datum": id })),
+            Source::Sketch(sketch, entity, p) => Some(json!({ "sketch": sketch, "entity": entity, "p": p })),
             Source::Bare => None,
         };
         Some((Spot { at, by }, kind))

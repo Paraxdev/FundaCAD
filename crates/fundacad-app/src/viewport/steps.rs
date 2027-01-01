@@ -109,6 +109,7 @@ impl Viewport {
             PickKind::Face => kind == PickKind::Face || kind == PickKind::Plane && self.arm_takes_plane(),
             PickKind::Plane => matches!(kind, PickKind::Face | PickKind::Plane),
             PickKind::Point => kind == PickKind::Face,
+            PickKind::Body if kind == PickKind::Plane => self.arm_takes_plane(),
             PickKind::Body => return pick.body().map(|b| Pick::Body { body: b.to_string() }),
             PickKind::Area | PickKind::Sketch => false,
         };

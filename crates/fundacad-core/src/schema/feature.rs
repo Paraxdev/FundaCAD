@@ -96,6 +96,10 @@ open_enum! {
     pub enum LoftEnd { Free = "free", Straight = "straight", Tangent = "tangent" }
 }
 open_enum! {
+    /// How a bridge meets a curve: at its end, running on along it, or bending on like it.
+    pub enum BridgeEnd { Touch = "touch", Tangent = "tangent", Curvature = "curvature" }
+}
+open_enum! {
     pub enum SplitKeep { Top = "top", Bottom = "bottom", Both = "both" }
 }
 
@@ -189,8 +193,18 @@ pub enum PointRef {
 }
 
 feature_struct!(
-    /// One closed, planar loop on a single body. Produces a separate surface.
-    FillSurface { edges: OneOrMany<Selector> }
+    /// A surface over one closed loop on a single body, a separate one unless it joins.
+    FillSurface {
+        edges: OneOrMany<Selector>,
+        /// How the edges meet the face beside them: `touch` (absent), `tangent` or `curvature`.
+        #[serde(default, skip_serializing_if = "Option::is_none")] continuity: Option<String>,
+        /// The edges of the loop that touch whatever `continuity` says, and those that do one of the others.
+        #[serde(default, skip_serializing_if = "Option::is_none")] touch: Option<OneOrMany<Selector>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] tangent: Option<OneOrMany<Selector>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] curvature: Option<OneOrMany<Selector>>,
+        /// Sews the patch into the open surface its edges are on.
+        #[serde(default, skip_serializing_if = "Option::is_none")] join: Option<bool>,
+    }
 );
 
 feature_struct!(
@@ -437,8 +451,9 @@ pub enum PlaneOf {
     Named { plane: String },
 }
 
-/// A point a datum is built from. On an edge, `end` (start, end or mid) or else the fraction `t`, with `point` telling
-/// which end was meant when an edit reverses the edge. On a face, its centre.
+/// A point a datum or a curve is built from. On an edge, `end` (start, end or mid) or else the fraction `t`, with
+/// `point` telling which end was meant when an edit reverses the edge. On a face, its centre. In a sketch, point `p` of
+/// an entity, counted as the sketch's constraints count it. On a curve, `end` (start or end) of its longest line.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum PointAt {
@@ -457,6 +472,17 @@ pub enum PointAt {
     Datum {
         datum: String,
     },
+    Sketch {
+        sketch: String,
+        entity: String,
+        #[serde(default)]
+        p: i64,
+    },
+    Curve {
+        curve: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end: Option<String>,
+    },
 }
 
 feature_struct!(DatumPoint {
@@ -465,6 +491,43 @@ feature_struct!(DatumPoint {
     /// The model point it follows, `point` being the cache.
     #[serde(default, skip_serializing_if = "Option::is_none")] at: Option<PointAt>,
 });
+
+plain_struct!(
+    /// A point a curve runs through, typed or the last place of the model point `on` it follows. A parameter drives a
+    /// typed one by its `id`.
+    CurvePoint {
+        #[serde(default, skip_serializing_if = "Option::is_none")] id: Option<String>,
+        x: Num,
+        y: Num,
+        z: Num,
+        #[serde(default, skip_serializing_if = "Option::is_none")] on: Option<PointAt>,
+    }
+);
+
+feature_struct!(
+    /// A line in space other features follow as their path. It is no body.
+    Curve {
+        #[serde(default, skip_serializing_if = "Option::is_none")] name: Option<String>,
+        /// What draws it: `points` (absent as well), `cross` or `bridge`.
+        #[serde(default, skip_serializing_if = "Option::is_none")] kind: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")] points: Vec<CurvePoint>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] smooth: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] closed: Option<bool>,
+        /// A `cross` runs where these two meet: a body, a face or a plane, no sketch.
+        #[serde(default, skip_serializing_if = "Option::is_none")] first: Option<SplitCutter>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] second: Option<SplitCutter>,
+        /// A `bridge` joins these two ends of edges, sketch curves or curves.
+        #[serde(default, skip_serializing_if = "Option::is_none")] from: Option<PointAt>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] to: Option<PointAt>,
+        /// How it leaves `from`, absent means tangent.
+        #[serde(default, skip_serializing_if = "Option::is_none")] start: Option<BridgeEnd>,
+        /// How far `start` reaches as a share of the way across. Absent means 1.
+        #[serde(default, skip_serializing_if = "Option::is_none")] start_strength: Option<Num>,
+        /// How it arrives at `to`, absent means tangent.
+        #[serde(default, skip_serializing_if = "Option::is_none")] end: Option<BridgeEnd>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] end_strength: Option<Num>,
+    }
+);
 
 feature_struct!(DatumAxis {
     origin: Vec3,
@@ -540,7 +603,7 @@ feature_struct!(
     }
 );
 
-/// One more thing a split cuts with. Read by its key, a face by its selector.
+/// One more thing a split cuts with, or a curve crosses. Read by its key, a face by its selector.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum SplitCutter {
@@ -873,6 +936,7 @@ tagged_enum! {
         DatumPlane(DatumPlane) = "datumPlane",
         DatumPoint(DatumPoint) = "datumPoint",
         DatumAxis(DatumAxis) = "datumAxis",
+        Curve(Curve) = "curve",
         Import(Import) = "import",
         Split(Split) = "split",
         Separate(Separate) = "separate",
@@ -926,6 +990,7 @@ macro_rules! each_known {
             Feature::DatumPlane($f) => $e,
             Feature::DatumPoint($f) => $e,
             Feature::DatumAxis($f) => $e,
+            Feature::Curve($f) => $e,
             Feature::Import($f) => $e,
             Feature::Split($f) => $e,
             Feature::Separate($f) => $e,

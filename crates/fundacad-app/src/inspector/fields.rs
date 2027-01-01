@@ -78,7 +78,7 @@ fn table(ty: &str) -> Option<Fields> {
         "offsetFace" => &[("distance", "field.distance", L)],
         "thicken" => &[("thickness", "field.thickness", L)],
         "rib" => &[("thickness", "field.thickness", L), ("depth", "field.ribDepth", L)],
-        "loft" => &[("startStrength", "field.startStrength", C), ("endStrength", "field.endStrength", C)],
+        "loft" | "curve" => &[("startStrength", "field.startStrength", C), ("endStrength", "field.endStrength", C)],
         "sweep" => &[("twist", "field.twist", A), ("endScale", "field.endScale", C)],
         "pipe" => &[
             ("diameter", "field.outerDiameter", L),
@@ -169,6 +169,9 @@ pub fn num_fields(ty: &str, values: &Map<String, Value>, params: &HashMap<String
     if let Some(k) = crate::plugins::features::kind(ty) {
         out.extend(k.more(values).into_iter().map(|(key, label, kind)| NumField::new(key, label, kind)));
     }
+    if ty == "curve" {
+        out.extend(point_fields(values));
+    }
     if ty == "split" && !super::options::modify::split_takes_offset(values) {
         out.retain(|n| n.key != "offset");
     }
@@ -186,6 +189,20 @@ pub fn num_fields(ty: &str, values: &Map<String, Value>, params: &HashMap<String
         out.push(NumField::new("activeWhen", t("field.activeWhen"), C));
     }
     out
+}
+
+/// The places of a 3D Curve's typed points, one on the model stands where that puts it.
+fn point_fields(values: &Map<String, Value>) -> Vec<NumField> {
+    let points = values.get("points").and_then(Value::as_array).into_iter().flatten().enumerate();
+    let typed = points.filter(|(_, p)| !crate::tools::curve::follows(p));
+    let row = |n: usize, id: &str, axis: &str| {
+        let label = tr!("field.pointAxis", n = n + 1, axis = axis.to_uppercase());
+        NumField::new(format!("points.{id}.{axis}"), label, Kind::Length)
+    };
+    typed
+        .filter_map(|(n, p)| Some((n, p.get("id")?.as_str()?)))
+        .flat_map(|(n, id)| ["x", "y", "z"].map(|axis| row(n, id, axis)))
+        .collect()
 }
 
 /// Ids, the type and geometry selections are skipped: a number box over one would corrupt the feature.
@@ -279,7 +296,10 @@ pub fn absent_value(ty: &str, field: &str) -> Option<f64> {
     if let Some(k) = crate::plugins::features::kind(ty) {
         return k.absent(field);
     }
-    if matches!((ty, field), ("emboss", "scale") | ("sweep", "endScale") | ("loft", "startStrength" | "endStrength")) {
+    if matches!(
+        (ty, field),
+        ("emboss", "scale") | ("sweep", "endScale") | ("loft" | "curve", "startStrength" | "endStrength")
+    ) {
         return Some(1.);
     }
     let pose = ty == "datumPlane" && matches!(field, "offset" | "tiltX" | "tiltY" | "spin" | "shiftX" | "shiftY");
@@ -361,7 +381,7 @@ pub fn value_rule(ty: &str, field: &str) -> Rule {
     if (ty, field) == ("fillet", "profile") {
         return Rule { at_least: Some(0.), at_most: Some(1.), ..Rule::default() };
     }
-    if matches!((ty, field), ("loft", "startStrength" | "endStrength")) {
+    if matches!((ty, field), ("loft" | "curve", "startStrength" | "endStrength")) {
         return Rule { positive: true, at_most: Some(10.), ..Rule::default() };
     }
     let min = int_min(field);

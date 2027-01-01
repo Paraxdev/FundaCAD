@@ -11,7 +11,7 @@ use crate::shell::test_app::{open, wait};
 use crate::tools::along::ALONG;
 
 const XDIR: [f64; 3] = [1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0];
-const LONG: f64 = 45.0;
+pub(super) const LONG: f64 = 45.0;
 const BLOCK: f64 = 60.0 * 14.0 * 9.0;
 
 /// A line on a slanted plane off the origin, `v` up its own y axis.
@@ -19,6 +19,12 @@ fn sketch(id: &str, v: f64) -> Value {
     json!({"id": id, "type": "sketch",
         "plane": {"origin": [-21.0, 33.0, 22.0], "normal": [2.0 / 3.0, -2.0 / 3.0, 1.0 / 3.0], "xdir": XDIR},
         "entities": [{"id": "l", "type": "line", "x1": -35.0, "y1": v, "x2": 10.0, "y2": v}]})
+}
+
+/// A spot of the sketch planes.
+pub(super) fn place(u: f64, v: f64) -> glam::Vec3 {
+    let (x, n) = (glam::DVec3::from(XDIR), glam::DVec3::new(2.0 / 3.0, -2.0 / 3.0, 1.0 / 3.0));
+    (glam::DVec3::new(-21.0, 33.0, 22.0) + x * u + n.cross(x) * v).as_vec3()
 }
 
 fn volume(v: &Viewport) -> f64 {
@@ -30,17 +36,17 @@ fn volume(v: &Viewport) -> f64 {
     six / 6.0
 }
 
-fn ring(outer: f64, inner: f64) -> f64 {
+pub(super) fn ring(outer: f64, inner: f64) -> f64 {
     PI / 4.0 * (outer * outer - inner * inner)
 }
 
-struct Bench<'a> {
-    v: gpui::Entity<Viewport>,
-    cx: &'a mut VisualTestContext,
+pub(super) struct Bench<'a> {
+    pub(super) v: gpui::Entity<Viewport>,
+    pub(super) cx: &'a mut VisualTestContext,
 }
 
 impl<'a> Bench<'a> {
-    fn new(app: &'a mut TestAppContext, lines: usize) -> Option<Self> {
+    pub(super) fn new(app: &'a mut TestAppContext, lines: usize) -> Option<Self> {
         let (_files, v, cx) = open(app, None)?;
         let mut list = vec![
             json!({"id": "b1", "type": "box", "length": 60, "width": 14, "height": 9}),
@@ -61,7 +67,7 @@ impl<'a> Bench<'a> {
     }
 
     /// Waits until the model holds `more` than the block. A round wall's mesh is a little short of the true volume.
-    fn holds(&mut self, more: f64) {
+    pub(super) fn holds(&mut self, more: f64) {
         let v = self.v.clone();
         wait(&format!("{more} mm3 of pipe"), self.cx, |cx| {
             (volume(v.read(cx)) - BLOCK - more).abs() < 0.1 + more * 0.02
@@ -69,33 +75,37 @@ impl<'a> Bench<'a> {
         self.read(|v| assert!(v.feature_issues().is_empty()));
     }
 
-    fn read<R>(&self, f: impl FnOnce(&Viewport) -> R) -> R {
+    pub(super) fn read<R>(&self, f: impl FnOnce(&Viewport) -> R) -> R {
         self.cx.read(|cx| f(self.v.read(cx)))
     }
 
     fn start(&mut self, picks: Vec<Pick>) {
+        self.run("pipe", picks);
+    }
+
+    pub(super) fn run(&mut self, tool: &'static str, picks: Vec<Pick>) {
         let v = self.v.clone();
         self.cx.update(|window, cx| {
             v.update(cx, |v, cx| v.set_selection(picks, cx));
-            crate::commands::run("pipe", window, cx);
+            crate::commands::run(tool, window, cx);
         });
         self.cx.run_until_parked();
     }
 
-    fn list(&self) -> Value {
+    pub(super) fn list(&self) -> Value {
         self.read(|v| v.doc().unwrap()["features"].clone())
     }
 
-    fn last(&self) -> Value {
+    pub(super) fn last(&self) -> Value {
         self.list().as_array().unwrap().last().unwrap().clone()
     }
 
-    fn keys(&mut self, keys: &str) {
+    pub(super) fn keys(&mut self, keys: &str) {
         self.cx.simulate_keystrokes(keys);
         self.cx.run_until_parked();
     }
 
-    fn option(&mut self, field: &'static str, value: Value) {
+    pub(super) fn option(&mut self, field: &'static str, value: Value) {
         let (v, id) = (self.v.clone(), self.last()["id"].as_str().unwrap().to_owned());
         self.cx.update(|_, cx| {
             v.update(cx, |v, cx| {
@@ -107,6 +117,13 @@ impl<'a> Bench<'a> {
                 }
             })
         });
+        self.cx.run_until_parked();
+    }
+
+    pub(super) fn click(&mut self, at: glam::Vec3) {
+        let spot = self.read(|v| v.to_screen(at).unwrap());
+        self.cx.simulate_mouse_move(spot, None, Modifiers::none());
+        self.cx.simulate_click(spot, Modifiers::none());
         self.cx.run_until_parked();
     }
 
@@ -174,14 +191,7 @@ fn it_waits_for_its_path_takes_a_clicked_line_and_esc_leaves_nothing(app: &mut T
     let before = b.list();
     b.start(Vec::new());
     assert_eq!(b.read(|v| v.arm()), Some(ALONG));
-    let at = {
-        let (x, n) = (glam::DVec3::from(XDIR), glam::DVec3::new(2.0 / 3.0, -2.0 / 3.0, 1.0 / 3.0));
-        (glam::DVec3::new(-21.0, 33.0, 22.0) + x * -5.0 + n.cross(x) * 12.0).as_vec3()
-    };
-    let spot = b.read(|v| v.to_screen(at).unwrap());
-    b.cx.simulate_mouse_move(spot, None, Modifiers::none());
-    b.cx.simulate_click(spot, Modifiers::none());
-    b.cx.run_until_parked();
+    b.click(place(-5.0, 12.0));
     assert_eq!((b.read(|v| v.arm()), &b.last()["path"]), (None, &json!("s1")));
     b.holds(ring(10.0, 0.0) * LONG);
     b.keys("escape");

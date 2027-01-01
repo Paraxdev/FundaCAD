@@ -122,14 +122,8 @@ fn straight(profile: &Shape, from: DVec3, to: DVec3, scale: f64) -> FResult<Shap
     Ok(kernel::compound(&out))
 }
 
-pub(super) fn sweep(profile: &Shape, plane: &Frame, wire: &Shape, (twist, scale): (f64, f64)) -> FResult<Shape> {
-    let path = from_profile(wire, profile, plane)?;
-    let failed = || Fail::msg("Sweep: the kernel could not build this sweep. Try less twist or a smoother path.");
-    let start = path.at(0.0).ok_or_else(failed)?.0;
-    let line = path.legs.iter().all(|l| l.is_line());
-    if line && twist == 0.0 {
-        return straight(profile, start, path.at(path.length).ok_or_else(failed)?.0, scale);
-    }
+/// Where the rows of a skin along `path` stand, and which of them end a leg.
+fn rows_along(path: &Path, twist: f64) -> (Vec<f64>, Vec<usize>) {
     let (mut stations, mut joints) = (vec![0.0], vec![0]);
     for leg in &path.legs {
         let bend = if leg.is_line() { 0.0 } else { leg.turned(64) };
@@ -138,6 +132,38 @@ pub(super) fn sweep(profile: &Shape, plane: &Frame, wire: &Shape, (twist, scale)
         stations.extend((1..=n).map(|k| leg.from + leg.length * k as f64 / n as f64));
         joints.push(stations.len() - 1);
     }
+    (stations, joints)
+}
+
+/// `profile`, standing at the start of a closed `path` without corners, once around and home the way it left. Two
+/// halves that share their flat ends, for one skin cannot close on itself.
+pub(super) fn around(profile: &Shape, path: &Path) -> FResult<Shape> {
+    let lost = || Fail::msg("the path has a point without a direction");
+    let (stations, mut joints) = rows_along(path, 0.0);
+    let from = path.at(0.0).ok_or_else(lost)?.0;
+    let carried = path.stations(&stations, true).ok_or_else(lost)?;
+    let rows: Vec<[f64; 12]> =
+        carried.into_iter().map(|(to, turn)| Place { turn: DMat3::from_quat(turn), from, to }.rows()).collect();
+    let half = if joints.len() > 2 { joints[joints.len() / 2] } else { stations.len() / 2 };
+    if !joints.contains(&half) {
+        joints.insert(1, half);
+    }
+    let part = |from: usize, to: usize| {
+        let ends: Vec<usize> = joints.iter().filter(|j| (from..=to).contains(*j)).map(|j| j - from).collect();
+        kernel::sweep_rows(profile, &rows[from..=to], &stations[from..=to], &ends)
+    };
+    Ok(kernel::boolean_op(&part(0, half)?, &[&part(half, rows.len() - 1)?], BoolKind::Fuse)?)
+}
+
+pub(super) fn sweep(profile: &Shape, plane: &Frame, wire: &Shape, (twist, scale): (f64, f64)) -> FResult<Shape> {
+    let path = from_profile(wire, profile, plane)?;
+    let failed = || Fail::msg("Sweep: the kernel could not build this sweep. Try less twist or a smoother path.");
+    let start = path.at(0.0).ok_or_else(failed)?.0;
+    let line = path.legs.iter().all(|l| l.is_line());
+    if line && twist == 0.0 {
+        return straight(profile, start, path.at(path.length).ok_or_else(failed)?.0, scale);
+    }
+    let (stations, joints) = rows_along(&path, twist);
     let carried = path.stations(&stations, true).ok_or_else(failed)?;
     let mut places = Vec::with_capacity(stations.len());
     for (s, (to, turn)) in stations.iter().zip(carried) {

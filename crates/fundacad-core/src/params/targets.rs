@@ -47,6 +47,7 @@ pub const FEATURE_NUM_FIELDS: &[(&str, &[(&str, FieldKind)])] = &[
     ("torus", &[("majorRadius", Length), ("minorRadius", Length)]),
     ("shell", &[("thickness", Length)]),
     ("loft", &[("startStrength", Count), ("endStrength", Count)]),
+    ("curve", &[("startStrength", Count), ("endStrength", Count)]),
     ("sweep", &[("twist", Angle), ("endScale", Count)]),
     ("pipe", &[("diameter", Length), ("thickness", Length), ("bendRadius", Length)]),
     ("rib", &[("thickness", Length), ("depth", Length)]),
@@ -103,6 +104,9 @@ pub fn feature_num_fields(kind: &str, values: &Map<String, Value>) -> Vec<(Strin
         Some((_, own)) => own.iter().map(|(f, k)| ((*f).to_owned(), *k)).collect(),
         None => raw_num_fields(values),
     };
+    if kind == "curve" {
+        rows.extend(point_fields(values));
+    }
     for (field, k) in COMMON_NUM_FIELDS {
         if values.contains_key(*field) {
             rows.push(((*field).to_owned(), *k));
@@ -116,6 +120,16 @@ pub fn feature_num_fields(kind: &str, values: &Map<String, Value>) -> Vec<(Strin
         rows.extend(limits.map(|f| (f.to_owned(), k)));
     }
     rows
+}
+
+/// The places of a 3D Curve's typed points, one on the model stands where that puts it.
+fn point_fields(values: &Map<String, Value>) -> Vec<(String, FieldKind)> {
+    let points = values.get("points").and_then(Value::as_array).into_iter().flatten();
+    let typed = points.filter(|p| p.get("on").is_none_or(Value::is_null));
+    typed
+        .filter_map(|p| p.get("id")?.as_str())
+        .flat_map(|id| ["x", "y", "z"].map(|axis| (format!("points.{id}.{axis}"), Length)))
+        .collect()
 }
 
 /// `rawNumFields`: every number on the feature, and every number in a list of

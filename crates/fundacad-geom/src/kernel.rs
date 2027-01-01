@@ -1037,6 +1037,32 @@ pub fn sweep_rows(profile: &Shape, rows: &[[f64; 12]], at: &[f64], joints: &[usi
     )
 }
 
+/// One smooth edge through the points. A closed one runs back to the first, which is not repeated.
+pub fn curve_through(points: &[[f64; 3]], closed: bool) -> KResult<Shape> {
+    run(
+        "GeomAPI_Interpolate",
+        || format!("{} points {points:?}, closed={closed}", points.len()),
+        || fo::fo_curve_through(points.as_flattened(), closed),
+    )
+}
+
+/// The curve its poles pull, touching the first and the last.
+pub fn bezier(poles: &[[f64; 3]]) -> KResult<Shape> {
+    run("Geom_BezierCurve", || format!("{poles:?}"), || fo::fo_bezier(poles.as_flattened()))
+}
+
+/// The surface over the edges of `around`, which run one after another. `order` asks 0 touch, 1 tangent or 2 curvature
+/// against the face in the same place of `beside`. Per edge how far it is off that, in mm, radians and part of the bend.
+pub fn fill_loop(around: &Shape, beside: &Shape, order: &[i32]) -> KResult<(Shape, Vec<[f64; 3]>)> {
+    let mut off = vec![0.0; order.len() * 3];
+    let face = run(
+        "BRepOffsetAPI_MakeFilling",
+        || format!("{} edges, continuity {order:?}", order.len()),
+        || fo::fo_fill_loop(around.raw(), beside.raw(), order, &mut off),
+    )?;
+    Ok((face, off.as_chunks::<3>().0.to_vec()))
+}
+
 /// The part of an edge between two fractions of its length.
 pub fn edge_part(edge: &Shape, from: f64, to: f64) -> KResult<Shape> {
     run(

@@ -66,7 +66,7 @@ fn an_advisory_with_a_reason_is_a_note_and_a_failed_feature_has_none() {
 }
 
 #[test]
-fn a_wall_note_is_said_in_every_language() {
+fn a_wall_or_patch_note_is_said_in_every_language() {
     let notes = [
         ("wallFillsHole", "tool.rib.fillsHole", "The wall fills a hole it passes over"),
         ("wallLeavesLineOut", "tool.rib.leavesLineOut", "A line has no floor under it and makes no wall"),
@@ -75,6 +75,11 @@ fn a_wall_note_is_said_in_every_language() {
             "wallStopsShort",
             "tool.rib.stopsShort",
             "Depth ends above the floor under a line, so that line makes no wall",
+        ),
+        (
+            "patchStaysOpen",
+            "feature.note.patchStaysOpen",
+            "The body is still an open surface, close its other gaps too",
         ),
     ];
     for (code, key, english) in notes {
