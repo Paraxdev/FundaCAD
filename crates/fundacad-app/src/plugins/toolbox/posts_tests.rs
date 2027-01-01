@@ -20,6 +20,8 @@ fn logic() -> Logic {
         settings: None,
         broker: Box::new(NoDocument),
         generators: Default::default(),
+        hosts: vec![],
+        ledger: Default::default(),
     };
     let mut l = Logic::load(toolbox_logic(), setup).unwrap();
     l.activate("en").unwrap();
