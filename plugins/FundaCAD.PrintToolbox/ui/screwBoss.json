@@ -1,0 +1,203 @@
+{
+  "type": "column",
+  "id": "screwBoss",
+  "label": "tool.screwBoss",
+  "form": {
+    "glyph": "toolbox/screwBoss",
+    "reopens": true
+  },
+  "children": [
+    {
+      "type": "target",
+      "id": "faces",
+      "field": "faces",
+      "label": "selectionTarget.faces",
+      "pick": "faces",
+      "min": 1,
+      "hint": "pick.screwBoss"
+    },
+    {
+      "type": "choice",
+      "id": "fastener",
+      "field": "fastener",
+      "label": "field.fastener",
+      "options": [
+        {
+          "value": "insert",
+          "label": "field.fastener.insert"
+        },
+        {
+          "value": "selfTapping",
+          "label": "field.fastener.selfTapping"
+        }
+      ],
+      "default": "insert"
+    },
+    {
+      "type": "choice",
+      "id": "size",
+      "field": "size",
+      "label": "field.size",
+      "options": [
+        {
+          "value": "M2",
+          "label": "M2"
+        },
+        {
+          "value": "M2.5",
+          "label": "M2.5"
+        },
+        {
+          "value": "M3",
+          "label": "M3"
+        },
+        {
+          "value": "M4",
+          "label": "M4"
+        },
+        {
+          "value": "M5",
+          "label": "M5"
+        }
+      ],
+      "default": "M3"
+    },
+    {
+      "type": "number",
+      "id": "outerDiameter",
+      "field": "outerDiameter",
+      "label": "field.outerDiameter",
+      "kind": "length",
+      "default": 0,
+      "min": 0,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "height",
+      "field": "height",
+      "label": "field.postHeight",
+      "kind": "length",
+      "default": 10,
+      "positive": true,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "holeDepth",
+      "field": "holeDepth",
+      "label": "field.holeDepth",
+      "kind": "length",
+      "default": 0,
+      "min": 0,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "foot",
+      "field": "foot",
+      "label": "field.footRadius",
+      "kind": "length",
+      "default": 1,
+      "min": 0,
+      "bindable": true
+    },
+    {
+      "type": "choice",
+      "id": "head",
+      "field": "head",
+      "label": "field.head",
+      "options": [
+        {
+          "value": "none",
+          "label": "field.head.none"
+        },
+        {
+          "value": "countersunk",
+          "label": "field.head.countersunk"
+        },
+        {
+          "value": "counterbore",
+          "label": "field.head.counterbore"
+        }
+      ],
+      "default": "none"
+    },
+    {
+      "type": "choice",
+      "id": "place",
+      "field": "place",
+      "label": "field.place",
+      "options": [
+        {
+          "value": "corners",
+          "label": "field.place.corners"
+        },
+        {
+          "value": "points",
+          "label": "field.place.points"
+        }
+      ],
+      "default": "corners"
+    },
+    {
+      "type": "number",
+      "id": "inset",
+      "field": "inset",
+      "label": "field.inset",
+      "kind": "length",
+      "default": 6,
+      "positive": true,
+      "visibleWhen": {
+        "field": "place",
+        "is": [
+          "corners"
+        ]
+      },
+      "bindable": true
+    },
+    {
+      "type": "repeat",
+      "id": "points",
+      "field": "points",
+      "key": "key",
+      "default": [],
+      "children": [
+        {
+          "type": "number",
+          "id": "post-x",
+          "field": "x",
+          "label": "field.post",
+          "labelArgs": {
+            "axis": "X"
+          },
+          "kind": "length",
+          "visibleWhen": {
+            "field": "place",
+            "is": [
+              "points"
+            ]
+          },
+          "bindable": true
+        },
+        {
+          "type": "number",
+          "id": "post-y",
+          "field": "y",
+          "label": "field.post",
+          "labelArgs": {
+            "axis": "Y"
+          },
+          "kind": "length",
+          "visibleWhen": {
+            "field": "place",
+            "is": [
+              "points"
+            ]
+          },
+          "bindable": true
+        }
+      ]
+    }
+  ]
+}

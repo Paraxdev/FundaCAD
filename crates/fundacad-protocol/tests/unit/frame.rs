@@ -38,7 +38,9 @@ fn frame_layout_decodes() {
 
 #[test]
 fn decoded_frame_is_the_text_reply() {
-    let res = MeshResult { fields: Map::new(), bodies: vec![WireBody::Full(body())] };
+    let mut laid = body();
+    laid.uvs = Some(vec![0.25, -1.5, 0.0, 1.0, 2.0, 0.5]);
+    let res = MeshResult { fields: Map::new(), bodies: vec![WireBody::Full(body()), WireBody::Full(laid)] };
     let frame = encode_binary_reply(&json!("r"), &res, &Limits::default()).expect("fits");
     let decoded = decode_frame(&frame).expect("decodes");
     let text: Value =

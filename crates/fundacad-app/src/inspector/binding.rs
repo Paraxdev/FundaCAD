@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 
 use super::{expr::Known, fields, parse, Kind, NumRow};
 use crate::document::Target;
+use crate::i18n::sentences::parameter_problem;
 use crate::timeline::ops::CONDITION;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -82,6 +83,18 @@ pub fn parse_condition(typed: &str) -> Result<Option<(f64, Option<Formula>)>, St
     (!typed.is_empty()).then(|| parse_edit(Kind::Count, typed, 1., &super::expr::known())).transpose()
 }
 
+/// No parameter writes the field any more, and the one that did goes unless something else reads it.
+pub fn unbind(doc: &mut Doc, id: &str, key: &str) -> Result<(), String> {
+    let Some(name) = super::binding(doc, id, key).map(|(name, _)| name.clone()) else { return Ok(()) };
+    if let Some(def) = doc["paramDefs"][&name].as_object_mut() {
+        def.remove("target");
+    }
+    if edit::delete_blockers(doc, &name).is_none() {
+        edit::delete_param(doc, &name)?;
+    }
+    Ok(())
+}
+
 /// Writes the number or formula that skips the step while it is 0. None removes it, with the parameter behind it
 /// unless something else reads that.
 pub fn set_condition(doc: &mut Doc, id: &str, edit: Option<&(f64, Option<Formula>)>) -> Result<(), String> {
@@ -91,14 +104,7 @@ pub fn set_condition(doc: &mut Doc, id: &str, edit: Option<&(f64, Option<Formula
         let target = Target::Field { feature: id.into(), key: CONDITION.into() };
         bind_field(&mut trial, &target, Kind::Count, formula)?;
     } else {
-        if let Some(name) = super::binding(&trial, id, CONDITION).map(|(name, _)| name.clone()) {
-            if let Some(def) = trial["paramDefs"][&name].as_object_mut() {
-                def.remove("target");
-            }
-            if edit::delete_blockers(&trial, &name).is_none() {
-                edit::delete_param(&mut trial, &name)?;
-            }
-        }
+        unbind(&mut trial, id, CONDITION)?;
         let f = super::feature_mut(&mut trial, id)?;
         match edit {
             Some((value, _)) => f.insert(CONDITION.into(), crate::document::number(*value)),
@@ -145,7 +151,7 @@ pub fn check_bound_angles(before: &Doc, after: &Doc) -> Result<(), String> {
 /// Commit only after the name, expression and target all check out. An older binding keeps its place and metadata.
 pub fn store_formula(doc: &mut Doc, target: &Value, unit: &str, formula: &Formula) -> Result<Vec<String>, String> {
     if !target_resolves(crate::tools::features(doc), target) {
-        return Err(edit::TARGET_GONE.to_owned());
+        return Err(parameter_problem(edit::TARGET_GONE.to_owned()));
     }
     let mut trial = doc.clone();
     let mut defs = edit::table(doc);
@@ -153,18 +159,18 @@ pub fn store_formula(doc: &mut Doc, target: &Value, unit: &str, formula: &Formul
     let name = formula.name.clone().or_else(|| existing.clone()).unwrap_or_else(|| edit::next_d_name(&defs));
     if let Some(old) = existing {
         if old != name {
-            edit::rename_param(&mut trial, &old, &name)?;
+            edit::rename_param(&mut trial, &old, &name).map_err(parameter_problem)?;
         }
     } else {
         if formula.name.is_some() {
-            edit::validate_name(&defs, &name)?;
+            edit::validate_name(&defs, &name).map_err(parameter_problem)?;
         }
         defs.insert(name.clone(), json!({"unit": unit, "target": target, "expr": "0", "value": 0}));
         trial.insert("paramDefs".into(), Value::Object(defs));
     }
-    let changes = edit::set_param_expr(&mut trial, &name, &formula.expr)?;
+    let changes = edit::set_param_expr(&mut trial, &name, &formula.expr).map_err(parameter_problem)?;
     if let Some(why) = changes.issues.get(&name) {
-        return Err(why.clone());
+        return Err(parameter_problem(why.clone()));
     }
     check_bound_angles(doc, &trial)?;
     let released = crate::sketch::solve::resolve_changed(&mut trial, &changes.sketches)?;

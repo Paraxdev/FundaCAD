@@ -7,5 +7,6 @@ mod support;
 
 mod inspect_ops;
 mod measure_op;
+mod motion_range;
 mod printability_op;
 mod projection_parity;

@@ -277,6 +277,12 @@ pub(crate) fn draw_list(
 /// How long the studio's pipelines wait for the tracer to have its device.
 const HOLD_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// Whether the plain look is all there is on `device`. Note: OpenGL drivers on Windows take up to 40 s for a single
+/// studio pipeline on each start, and the window stands still meanwhile.
+pub fn studio_off(device: &wgpu::Device) -> bool {
+    cfg!(windows) && device.adapter_info().backend == wgpu::Backend::Gl
+}
+
 /// Turns the solid bodies round. The studio's test lets an equal depth through, so of two faces in one place the body
 /// drawn last shows, which stays the one that comes first in the order.
 fn last_wins(list: &mut [(usize, Draw)]) {
@@ -299,16 +305,23 @@ pub(crate) fn hatch(scale: f32) -> [f32; 4] {
     [9.0 * scale, 2.0 * scale, 0.0, 0.0]
 }
 
-/// The studio pipelines' module: the shared declarations, the studio passes and the material graph interpreter.
+/// The module of the pipelines that light the bodies without a room.
+pub(crate) fn viewport_source() -> String {
+    [include_str!("shader.wgsl"), fundacad_tracer::PRINT_WGSL, include_str!("srgb.wgsl")].join("\n")
+}
+
+#[cfg(test)]
 pub(crate) fn studio_source() -> String {
     studio_source_with(super::area_lights::shader_on())
 }
 
+/// The studio pipelines' module: the shared declarations, the studio passes and the material graph interpreter.
 pub(crate) fn studio_source_with(area_lights: bool) -> String {
     let area = if area_lights { include_str!("area_lights.wgsl") } else { include_str!("area_lights_off.wgsl") };
     let walk = include_str!("glass_walk.wgsl");
     let parts = [
         include_str!("shader.wgsl"),
+        fundacad_tracer::PRINT_WGSL,
         include_str!("studio.wgsl"),
         include_str!("wear_map.wgsl"),
         walk,
@@ -320,6 +333,39 @@ pub(crate) fn studio_source_with(area_lights: bool) -> String {
         fundacad_tracer::LOBES_WGSL,
     ];
     parts.join("\n")
+}
+
+/// The rows of graph programs a frame may hold in a uniform buffer, all that WebGL2's limits let one bind.
+const UNIFORM_ROWS: usize = 1024;
+
+/// False on OpenGL 3.3 and GLES 3.0 devices, which gpui opens with WebGL2's limits.
+fn has_storage(device: &wgpu::Device) -> bool {
+    device.limits().max_storage_buffers_per_shader_stage > 0
+}
+
+/// [`studio_source_with`] reading the graph programs as [`body_layout`] binds them on `device`.
+pub(super) fn studio_source_on(device: &wgpu::Device, area_lights: bool) -> String {
+    let source = studio_source_with(area_lights);
+    if has_storage(device) {
+        return source;
+    }
+    let rows = format!("var<uniform> graph_rows: array<vec4<f32>, {UNIFORM_ROWS}>;");
+    source.replace("var<storage, read> graph_rows: array<vec4<f32>>;", &rows)
+}
+
+/// What `place` puts into `rows`, or no graph when that would be more than `most` of them.
+fn placed_within(
+    rows: &mut Vec<[f32; 4]>,
+    most: usize,
+    place: impl FnOnce(&mut Vec<[f32; 4]>) -> [f32; 4],
+) -> [f32; 4] {
+    let first = rows.len();
+    let graph = place(rows);
+    if rows.len() <= most {
+        return graph;
+    }
+    rows.truncate(first);
+    [0.0; 4]
 }
 
 #[repr(C)]
@@ -424,6 +470,8 @@ pub struct Overlay {
     pub stress: Option<super::stress_overlay::StressDraw>,
     /// The body glow's accent, sRGB.
     pub accent: u32,
+    /// The color of what is picked, sRGB, None for `highlight::SELECT` and the accent's glow.
+    pub select: Option<u32>,
     /// Each body's material rows by scene index, [`super::material::gpu`].
     pub materials: Vec<super::material::Rows>,
     /// Per body, the faces that wear a material of their own and its rows, over the body's.
@@ -709,7 +757,7 @@ impl Pipelines {
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("viewport"),
-            source: wgpu::ShaderSource::Wgsl(concat!(include_str!("shader.wgsl"), include_str!("srgb.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(viewport_source().into()),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("viewport"),
@@ -1083,13 +1131,19 @@ pub struct Renderer {
     bounce_epoch: u64,
     bounce_settle: super::bounce::Settle,
     taa: super::taa::State,
-    building: Option<std::sync::mpsc::Receiver<(super::shadow::StudioGpu, super::taa::State)>>,
+    building:
+        Option<(std::sync::mpsc::Receiver<(super::shadow::StudioGpu, super::taa::State)>, Option<super::turns::Turns>)>,
     /// The frame drawn last is a stand-in until the studio is built.
     waiting: bool,
+    studio_off: bool,
 }
 
 /// The bindings of one body, group 1 of the plain and the studio pipelines.
 pub(super) fn body_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let rows = match has_storage(device) {
+        true => wgpu::BufferBindingType::Storage { read_only: true },
+        false => wgpu::BufferBindingType::Uniform,
+    };
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("viewport body"),
         entries: &[
@@ -1107,11 +1161,7 @@ pub(super) fn body_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             wgpu::BindGroupLayoutEntry {
                 binding: 2,
                 visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
+                ty: wgpu::BindingType::Buffer { ty: rows, has_dynamic_offset: false, min_binding_size: None },
                 count: None,
             },
         ],
@@ -1122,6 +1172,7 @@ impl Renderer {
     pub fn new(context: &WgpuContext, context_generation: u64, texture_index: u32) -> Self {
         let gpu = (context.device.clone(), context.queue.clone());
         let float = super::shadow::float_targets(&context.adapter);
+        super::panorama::set_card_side(context.device.limits().max_texture_dimension_2d);
         Self::on(gpu, float, context.color_texture_format(), context_generation, texture_index)
     }
 
@@ -1133,6 +1184,7 @@ impl Renderer {
         context_generation: u64,
         texture_index: u32,
     ) -> Self {
+        let studio_off = studio_off(&device);
         let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("viewport uniforms"),
             size: std::mem::size_of::<Uniforms>() as u64,
@@ -1225,41 +1277,54 @@ impl Renderer {
             taa: Default::default(),
             building: None,
             waiting: false,
+            studio_off,
         }
     }
 
     /// Builds the studio's pipelines on a thread of their own, which takes many seconds the first time a driver sees
     /// them, once `hold` says no more. A frame that needs them before draws the plain look.
     pub fn build_aside(&mut self, hold: impl Fn() -> bool + Send + 'static) {
-        if self.studio.is_some() || self.building.is_some() {
+        if self.studio_off || self.studio.is_some() || self.building.is_some() {
             return;
         }
         let (device, queue) = (self.device.clone(), self.queue.clone());
         let (layout, body) = (self.layout.clone(), self.body_layout.clone());
         let targets = self.studio_targets();
         let (tx, rx) = std::sync::mpsc::channel();
+        let (turns, gate) = (self.device.adapter_info().backend == wgpu::Backend::Gl).then(super::turns::pair).unzip();
         let made = std::thread::Builder::new().name("studio pipelines".into()).spawn(move || {
             let asked = std::time::Instant::now();
             while hold() && asked.elapsed() < HOLD_LIMIT {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
             let began = std::time::Instant::now();
-            let mut taa = super::taa::State::default();
-            if targets.float {
-                taa.ready(&device);
-            }
-            let studio = super::shadow::StudioGpu::new(&device, &queue, &layout, &body, targets);
+            let built = super::turns::build(gate, || {
+                let mut taa = super::taa::State::default();
+                if targets.float {
+                    taa.ready(&device);
+                }
+                (super::shadow::StudioGpu::new(&device, &queue, &layout, &body, targets), taa)
+            });
             log::info!("realtime pipelines built in {:.0} ms", began.elapsed().as_secs_f64() * 1e3);
-            let _ = tx.send((studio, taa));
+            let _ = tx.send(built);
         });
-        self.building = made.is_ok().then_some(rx);
+        self.building = made.is_ok().then_some((rx, turns));
     }
 
     /// Takes over what `build_aside` made, false while it still builds. A picture waits for it.
     pub fn studio_built(&mut self) -> bool {
         use std::sync::mpsc::TryRecvError;
-        let Some(rx) = &self.building else { return true };
-        let made = if self.still { rx.recv().map_err(|_| TryRecvError::Disconnected) } else { rx.try_recv() };
+        let still = self.still;
+        let Some((rx, turns)) = &mut self.building else { return !self.studio_off };
+        if let Some(turns) = turns {
+            while turns.give(still) {
+                if !still {
+                    return false;
+                }
+            }
+        }
+        let made =
+            if still || turns.is_some() { rx.recv().map_err(|_| TryRecvError::Disconnected) } else { rx.try_recv() };
         match made {
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => {}
@@ -1556,6 +1621,18 @@ impl Renderer {
     }
 
     pub fn picture(&mut self, scene: &Scene, camera: &Camera, overlay: &Overlay, size: Size<DevicePixels>) -> Picture {
+        self.picture_middle(scene, camera, overlay, size, size)
+    }
+
+    /// The middle `part` of the picture drawn at `size`.
+    pub fn picture_middle(
+        &mut self,
+        scene: &Scene,
+        camera: &Camera,
+        overlay: &Overlay,
+        size: Size<DevicePixels>,
+        part: Size<DevicePixels>,
+    ) -> Picture {
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_SRC;
@@ -1590,17 +1667,23 @@ impl Renderer {
         self.selection = selection;
         self.drawn = None;
         self.selected_stale = true;
-        self.read_out(&texture)
+        self.read_out(&texture, part)
     }
 
     /// The live frame as it stands.
     #[cfg(test)]
     pub(crate) fn shown(&self) -> Picture {
-        self.read_out(self.targets.as_ref().expect("a frame was drawn").resolve.texture())
+        let shown = self.targets.as_ref().expect("a frame was drawn").resolve.texture();
+        let whole = shown.size();
+        self.read_out(shown, gpui::size(DevicePixels(whole.width as i32), DevicePixels(whole.height as i32)))
     }
 
-    fn read_out(&self, texture: &wgpu::Texture) -> Picture {
-        let extent = texture.size();
+    fn read_out(&self, texture: &wgpu::Texture, part: Size<DevicePixels>) -> Picture {
+        let whole = texture.size();
+        let side = |part: DevicePixels, whole: u32| (part.0.max(1) as u32).min(whole);
+        let (width, height) = (side(part.width, whole.width), side(part.height, whole.height));
+        let extent = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+        let origin = wgpu::Origin3d { x: (whole.width - width) / 2, y: (whole.height - height) / 2, z: 0 };
         let row = super::thumbnail::padded_row(extent.width);
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("picture readback"),
@@ -1610,12 +1693,7 @@ impl Renderer {
         });
         let mut encoder = self.device.create_command_encoder(&Default::default());
         encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
+            wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin, aspect: wgpu::TextureAspect::All },
             wgpu::TexelCopyBufferInfo {
                 buffer: &buffer,
                 layout: wgpu::TexelCopyBufferLayout {
@@ -1626,10 +1704,11 @@ impl Renderer {
             },
             extent,
         );
-        self.queue.submit(Some(encoder.finish()));
+        let submission = self.queue.submit(Some(encoder.finish()));
         Picture {
             device: self.device.clone(),
             buffer,
+            submission,
             width: extent.width,
             height: extent.height,
             row,
@@ -1693,12 +1772,12 @@ impl Renderer {
         selected: &[Selected],
         size: Size<DevicePixels>,
     ) -> u32 {
-        let waiting = overlay.look.studio.is_some() && !self.studio_built();
+        let unlit = overlay.look.studio.is_some() && !self.studio_built();
         // A picture made in between leaves the live view waiting.
         if !self.still {
-            self.waiting = waiting;
+            self.waiting = unlit && !self.studio_off;
         }
-        let plain = waiting.then(|| Overlay { look: look::Look { studio: None, ..overlay.look }, ..overlay.clone() });
+        let plain = unlit.then(|| Overlay { look: look::Look { studio: None, ..overlay.look }, ..overlay.clone() });
         let overlay = plain.as_ref().unwrap_or(overlay);
         self.set_samples(overlay.aliased && !self.traced);
         self.ensure_targets(size);
@@ -1762,9 +1841,9 @@ impl Renderer {
             },
             light: overlay.look.light(),
             hover_colour: look::linear(highlight::HOVER, highlight::FACE_OVER_GLOW),
-            select_colour: look::linear(highlight::SELECT, 1.0),
+            select_colour: look::linear(overlay.select.unwrap_or(highlight::SELECT), 1.0),
             glow: {
-                let [r, g, b, _] = look::linear(overlay.accent, 1.0);
+                let [r, g, b, _] = look::linear(overlay.select.unwrap_or(overlay.accent), 1.0);
                 [r, g, b, highlight::GLOW_POWER]
             },
             view_axis: view_axis(camera, projection),
@@ -1898,6 +1977,7 @@ impl Renderer {
         }
         self.ensure_body_slots(slots.max(self.bodies.len()));
         let mut rows: Vec<[f32; 4]> = Vec::new();
+        let most_rows = if has_storage(&self.device) { usize::MAX } else { UNIFORM_ROWS };
         if let Some((buffer, _, _)) = &self.body_uniforms {
             let stride = self.body_stride as usize;
             self.body_uniform_bytes.resize(stride * slots.max(self.bodies.len()), 0);
@@ -1948,8 +2028,10 @@ impl Renderer {
                     .map(|b| (b, fundacad_tracer::wear::reach(p.used())))
                 {
                     Some((b, [outer, inner])) if outer + inner > 0.0 => {
-                        // The wear map keeps only the look, so a graph that drives more runs in the scene itself.
-                        let number = if p.drives() { 0.0 } else { super::wear_map::number(edge_revision, slot) };
+                        // The wear map keeps only the look, so a graph that drives more, or shows a picture by the
+                        // body's own coordinates, runs in the scene itself.
+                        let number =
+                            if p.drives() || p.carried() { 0.0 } else { super::wear_map::number(edge_revision, slot) };
                         [b as f32, outer, inner, number]
                     }
                     _ => [0.0; 4],
@@ -1989,8 +2071,11 @@ impl Renderer {
                     dye,
                     lobes,
                     place,
-                    graph: graph
-                        .map_or([0.0; 4], |g| g.place(picture_box(worn_edges), number, near(worn_edges), &mut rows)),
+                    graph: graph.map_or([0.0; 4], |g| {
+                        placed_within(&mut rows, most_rows, |rows| {
+                            g.place(picture_box(worn_edges), number, near(worn_edges), rows)
+                        })
+                    }),
                     wear: worn_edges,
                     draft: [overlay.draft_lows.get(i).map_or(0.0, |low| low + lifted), 0.0, 0.0, 0.0],
                 };
@@ -2003,7 +2088,9 @@ impl Renderer {
                     let worn_edges = graph.map_or([0.0; 4], |g| wear(g, *slot));
                     let u = BodyUniforms {
                         graph: graph.map_or([0.0; 4], |g| {
-                            g.place(picture_box(worn_edges), number, near(worn_edges), &mut rows)
+                            placed_within(&mut rows, most_rows, |rows| {
+                                g.place(picture_box(worn_edges), number, near(worn_edges), rows)
+                            })
                         }),
                         wear: worn_edges,
                         glow: [glow[0], glow[1], solid(material), glow[3]],
@@ -3230,6 +3317,7 @@ pub struct Picture {
     pub height: u32,
     row: u32,
     bgra: bool,
+    submission: wgpu::SubmissionIndex,
     /// The same picture over white where this one is over black, for one with nothing behind it.
     white: Option<Box<Picture>>,
 }
@@ -3242,18 +3330,33 @@ impl Picture {
 
     /// Waits for the GPU and returns the picture as RGBA rows, None when the device failed.
     pub fn read(self) -> Option<Vec<u8>> {
+        self.read_by(None)
+    }
+
+    /// `read`, None too when the GPU has not drawn it within `limit`.
+    pub fn read_within(self, limit: std::time::Duration) -> Option<Vec<u8>> {
+        self.read_by(Some(std::time::Instant::now() + limit))
+    }
+
+    fn read_by(self, end: Option<std::time::Instant>) -> Option<Vec<u8>> {
         let slice = self.buffer.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        self.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
-        rx.recv().ok()?.ok()?;
+        let timeout = end.map(|t| t.saturating_duration_since(std::time::Instant::now()));
+        self.device.poll(wgpu::PollType::Wait { submission_index: Some(self.submission), timeout }).ok()?;
+        // Another thread that polls may have taken the answer along and hand it over only now.
+        let mapped = match end {
+            Some(end) => rx.recv_timeout(end.saturating_duration_since(std::time::Instant::now())).ok(),
+            None => rx.recv().ok(),
+        };
+        mapped?.ok()?;
         let rgba =
             super::thumbnail::unpad(&slice.get_mapped_range().ok()?, self.row, self.width, self.height, self.bgra);
         self.buffer.unmap();
         match self.white {
-            Some(white) => Some(super::thumbnail::see_through(&rgba, &white.read()?)),
+            Some(white) => Some(super::thumbnail::see_through(&rgba, &white.read_by(end)?)),
             None => Some(rgba),
         }
     }
@@ -3276,10 +3379,14 @@ fn face_runs(vertices: &[super::scene::Vertex], indices: &[u32]) -> Vec<(u32, st
 type Boxes = (u64, Vec<(usize, Vec<super::area_lights::Emitter>)>);
 
 pub(super) fn graph_rows(device: &wgpu::Device, rows: usize) -> wgpu::Buffer {
+    let (rows, of) = match has_storage(device) {
+        true => (rows, wgpu::BufferUsages::STORAGE),
+        false => (UNIFORM_ROWS, wgpu::BufferUsages::UNIFORM),
+    };
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("viewport graph programs"),
         size: 16 * rows as u64,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        usage: of | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
 }

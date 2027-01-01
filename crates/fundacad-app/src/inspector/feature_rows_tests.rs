@@ -67,6 +67,14 @@ fn a_hole_fit_rewrites_only_the_diameter() {
 }
 
 #[test]
+fn a_fit_nobody_knows_is_the_normal_one_as_the_engine_cuts_it() {
+    let f = json!({ "type": "hole", "holeType": "simple", "size": "M3", "fit": "snug", "extent": "through" });
+    let engine = fundacad_core::hole_standards::standard_dims("simple", None, Some("M3"), Some("snug")).diameter;
+    assert_eq!((Some(hole::diameter(&f)), engine), (Some(3.4), Some(3.4)));
+    assert_eq!(hole_patch(f, "size", json!("M4"))["diameter"], json!(4.5));
+}
+
+#[test]
 fn a_bound_hole_diameter_is_left_to_its_parameter() {
     let f = obj(json!({ "type": "hole", "size": "M3", "diameter": 3.4, "extent": "through" }));
     let p = set(hole::choice_patch(&f, "size", &json!("M5"), |k| k == "diameter"));
@@ -164,6 +172,45 @@ fn a_mechanism_drives_its_movable_joints_and_shows_the_value_it_reads() {
     assert_eq!(c.current, "slide1");
     assert!(number(&rows, "offset").is_some());
     assert!(number(&rows, "angle").is_none());
+}
+
+fn limited() -> Map<String, Value> {
+    let mut d = mechanism("pin1");
+    d["features"][0].as_object_mut().unwrap().extend(obj(json!({"min": 5, "max": 40, "activeWhen": 1})));
+    d
+}
+
+#[test]
+fn the_limits_of_a_drive_hold_its_value_alone() {
+    let rows = rows(&limited(), "mech", &[]);
+    assert!(number(&rows, "activeWhen").unwrap().parse_edit("0").is_ok());
+    for (field, wrong, right) in [("angle", "41", "40"), ("min", "11", "10"), ("max", "9", "10")] {
+        let n = number(&rows, field).unwrap();
+        assert!(n.parse_edit(wrong).is_err() && n.parse_edit(right).is_ok(), "{field}");
+    }
+}
+
+#[test]
+fn only_another_drive_lets_go_of_the_limits() {
+    let mut d = limited();
+    set_option(&mut d, "mech", "drive", &json!("pin1")).unwrap();
+    assert_eq!(feature(&d, "mech")["max"], json!(40));
+    set_option(&mut d, "mech", "drive", &json!("slide1")).unwrap();
+    assert!(feature(&d, "mech").get("max").is_none());
+}
+
+#[test]
+fn a_limit_takes_a_formula_until_it_is_removed() {
+    let mut d = limited();
+    fundacad_core::params::edit::add_param(&mut d, "stop", "30", "deg").unwrap();
+    expr::know(Some(&d));
+    let n = number(&rows(&d, "mech", &[]), "max").unwrap().clone();
+    let (value, formula) = n.parse_edit("stop / 2").unwrap();
+    apply_edit(&mut d, n.target.as_ref().unwrap(), n.kind, "stop / 2", value, formula.as_ref()).unwrap();
+    assert_eq!(feature(&d, "mech")["max"], json!(15));
+    crate::tools::mechanism::set_limits(&mut d, "mech", [None, None]).unwrap();
+    fundacad_core::params::edit::set_param_expr(&mut d, "stop", "50").unwrap();
+    assert!(feature(&d, "mech").get("max").is_none(), "no formula writes a removed limit back");
 }
 
 #[test]

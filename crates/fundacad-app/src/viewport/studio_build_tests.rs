@@ -31,11 +31,16 @@ fn now<F: std::future::Future>(f: F) -> F::Output {
 }
 
 pub(super) fn renderer() -> Renderer {
+    renderer_with(wgpu::Backends::VULKAN | wgpu::Backends::METAL, |a| a.limits())
+}
+
+fn renderer_with(backends: wgpu::Backends, limits: impl Fn(&wgpu::Adapter) -> wgpu::Limits) -> Renderer {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-    desc.backends = wgpu::Backends::VULKAN | wgpu::Backends::METAL;
+    desc.backends = backends;
     let instance = wgpu::Instance::new(desc);
     let adapter = now(instance.request_adapter(&Default::default())).expect("an adapter");
-    let (device, queue) = now(adapter.request_device(&Default::default())).expect("a device");
+    let asked = wgpu::DeviceDescriptor { required_limits: limits(&adapter), ..Default::default() };
+    let (device, queue) = now(adapter.request_device(&asked)).expect("a device");
     let float = super::shadow::float_targets(&adapter);
     let mut r = Renderer::on((Arc::new(device), Arc::new(queue)), float, wgpu::TextureFormat::Bgra8Unorm, 0, 0);
     r.set_background([0xb0, 0xb4, 0xba]);
@@ -159,6 +164,20 @@ fn a_picture_waits_for_the_studio_built_aside() {
 }
 
 #[test]
+#[cfg(windows)]
+#[ignore = "needs a GPU"]
+fn opengl_on_windows_stays_with_the_plain_look() {
+    let v = view(&[body("a", Vec3::ZERO, Vec3::new(30.0, 20.0, 15.0))]);
+    let mut r = renderer_with(wgpu::Backends::GL, |a| a.limits());
+    let want = pictured(&mut r, &v, &overlay(&[0x2f66d0], false));
+    r.build_aside(|| false);
+    let began = Instant::now();
+    let got = pictured(&mut r, &v, &overlay(&[0x2f66d0], true));
+    assert_eq!(apart(&got, &want), (0.0, 0));
+    assert!(!r.studio_built() && began.elapsed() < Duration::from_secs(1), "nothing was compiled");
+}
+
+#[test]
 #[ignore = "needs a GPU"]
 fn of_two_bodies_in_one_place_the_first_shows_and_a_hidden_one_does_not() {
     let at = |lo: Vec3, hi: Vec3, id: &str| body(id, lo, hi);
@@ -176,4 +195,22 @@ fn of_two_bodies_in_one_place_the_first_shows_and_a_hidden_one_does_not() {
     let inner = at(lo + 4.0, hi - 4.0, "c");
     let (red, blue) = red_shows(&[inner, at(lo, hi, "d")], &[0x2020d0, 0xd02020]);
     assert!(red > 3000 && blue == 0, "{red} red, {blue} blue");
+}
+
+/// As gpui opens a device of OpenGL 3.3 or GLES 3.0, and wgpu refuses whatever goes past it.
+#[test]
+#[ignore = "needs a GPU"]
+fn a_device_without_storage_buffers_draws_the_same_picture() {
+    let mut small = renderer_with(wgpu::Backends::VULKAN | wgpu::Backends::METAL, |a| {
+        wgpu::Limits::downlevel_webgl2_defaults().using_resolution(a.limits()).using_alignment(a.limits())
+    });
+    let mut full = renderer();
+    let v = view(&[body("a", Vec3::ZERO, Vec3::new(30.0, 20.0, 15.0)), body("b", Vec3::X * 40.0, Vec3::splat(55.0))]);
+    let checked = super::shader_program::patterns::tests::one("brick", serde_json::json!({"rounded": 0}), "");
+    for realtime in [false, true] {
+        let mut over = overlay(&[0x2f66d0, 0xd02020], realtime);
+        over.graphs = vec![checked.clone(), Default::default()];
+        let (got, want) = (pictured(&mut small, &v, &over), pictured(&mut full, &v, &over));
+        assert!(apart(&got, &want).0 < 0.5, "realtime {realtime}, {:?}", apart(&got, &want));
+    }
 }

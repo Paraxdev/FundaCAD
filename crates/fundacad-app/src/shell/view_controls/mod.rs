@@ -13,6 +13,7 @@ pub(super) mod screenshot;
 #[path = "popover_tests.rs"]
 mod tests;
 pub mod units;
+pub(super) mod versions;
 pub(super) mod widgets;
 
 use std::rc::Rc;
@@ -46,6 +47,7 @@ pub(super) enum Pop {
     Views,
     Display,
     Screenshot,
+    Versions,
 }
 
 impl Pop {
@@ -56,6 +58,7 @@ impl Pop {
             Pop::Views => "views",
             Pop::Display => "display",
             Pop::Screenshot => "screenshot",
+            Pop::Versions => "versions",
         }
     }
 }
@@ -73,6 +76,7 @@ pub(super) struct State {
     drawer: Option<(Option<Sheet>, bool)>,
     saving: std::rc::Rc<std::cell::Cell<bool>>,
     shot: screenshot::State,
+    versions: versions::State,
     pub(super) sheets: Sheets,
 }
 
@@ -235,15 +239,21 @@ pub(super) fn install(viewport: &Entity<Viewport>, cx: &mut App) {
     });
 }
 
-/// Screenshot options has no key of its own, the command opens the options a held Screenshot button does.
+/// Commands for the popovers worth finding by name.
 pub(super) fn install_options(shell: WeakEntity<Shell>, cx: &mut App) {
-    let label = Label::Key("viewControls.screenshot.options");
-    register(cx, "screenshot-options", label, Group::View, move |_, cx| {
-        let _ = shell.update(cx, |s, cx| {
-            s.view_ctl.toggle(Pop::Screenshot, Instant::now());
-            cx.notify();
+    let pops = [
+        ("screenshot-options", "viewControls.screenshot.options", Pop::Screenshot),
+        ("versions", "versions.title", Pop::Versions),
+    ];
+    for (id, label, pop) in pops {
+        let shell = shell.clone();
+        register(cx, id, Label::Key(label), Group::View, move |_, cx| {
+            let _ = shell.update(cx, |s, cx| {
+                s.view_ctl.toggle(pop, Instant::now());
+                cx.notify();
+            });
         });
-    });
+    }
 }
 
 #[cfg(feature = "shot")]
@@ -394,6 +404,13 @@ impl Shell {
             Pop::Screenshot,
             open(Pop::Screenshot).then(|| self.screenshot_rows(t, window, cx)),
         );
+        let versions = anchored(
+            self.pop_button(t, Pop::Versions, "versions", tr!("viewControls.versions"), cx)
+                .debug_selector(|| "vc-versions".into())
+                .into_any_element(),
+            Pop::Versions,
+            open(Pop::Versions).then(|| self.version_rows(t, cx)),
+        );
         let reset = column_button(t, "view-reset", format!("{} (Shift+Home)", tr!("viewControls.resetCamera")), false)
             .on_click(|_, window, cx| commands::run("reset-camera", window, cx));
 
@@ -435,16 +452,7 @@ impl Shell {
             .children(line())
             .child(group().children(modes))
             .children(line())
-            .child(
-                group()
-                    .child(display)
-                    .child(shot)
-                    .child(
-                        column_button(t, "versions", tr!("viewControls.versions"), false)
-                            .on_click(|_, _, cx| capture::versions(cx)),
-                    )
-                    .children(history),
-            )
+            .child(group().child(display).child(shot).child(versions).children(history))
             .children(line())
             .child(
                 group().child(

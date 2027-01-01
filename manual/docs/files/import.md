@@ -26,7 +26,9 @@ From Home, the file starts a new document named after it. If the document behind
 | STL, 3MF, OBJ, PLY, OFF, AMF | Mesh | An AMF file keeps each object's name and color. |
 | glTF (.glb, .gltf), VRML (.wrl, .wrz), X3D (.x3d, .x3dz) | Mesh | None of them say their unit, so FundaCAD asks. |
 | FBX (.fbx), 3DS (.3ds) | Mesh | One body per mesh or object. A 3DS file is read as millimeters. |
+| .blend | Mesh | One body per mesh object, with its name, material and pictures. Curves and text are left out. |
 | A mesh over 150,000 triangles | Solid or reference scan | FundaCAD checks dense STL and OBJ parts for flat faces. Reference scans are read only, up to about 10 million triangles. |
+| A strongly curved mesh of any size | Reference scan | Its History step says so. |
 | DXF (.dxf), SVG (.svg) | Sketch | One sketch per layer or top level group, in millimeters. |
 
 ## Dense STL and OBJ parts
@@ -45,7 +47,7 @@ A part that stays open comes in as a surface. Its import step in the History not
 
 A reference scan is for looking and measuring. You can snap to it, but you cannot edit it or use it in a boolean.
 
-To work on it as a solid, reduce the mesh below 150,000 triangles in a mesh program first.
+To work on it as a solid, reduce the mesh in a mesh program first, below 150,000 triangles and with fewer of them on curved areas, or raise the limit under [Preferences, Experimental](../reference/preferences.md#experimental).
 
 ## DXF and SVG
 

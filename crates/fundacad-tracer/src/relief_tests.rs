@@ -161,3 +161,16 @@ fn a_stopped_split_gives_nothing() {
     let (p, n, i) = block(Vec3::ONE);
     assert_eq!(refine(&p, &n, &i, &[true; 12], 0.1, 1 << 20, &|| true), None);
 }
+
+#[test]
+fn split_triangles_carry_the_texture_coordinates_on() {
+    let (p, n, i) = block(Vec3::new(9.0, 4.0, 6.0));
+    let own: Vec<[f32; 2]> = p.iter().zip(&n).map(|(p, n)| [p.x * 0.3 - p.y * 0.1 + n.z, p.z * 0.25 + p.y]).collect();
+    let f = refine(&p, &n, &i, &[true; 12], 1.0, 1 << 20, &ON).unwrap();
+    let got = f.carried(&own);
+    assert!(got.len() == f.positions.len() && got.len() > 300, "{}", got.len());
+    for ((uv, p), n) in got.iter().zip(&f.positions).zip(&f.normals) {
+        let want = [p.x * 0.3 - p.y * 0.1 + n.z, p.z * 0.25 + p.y];
+        assert!((0..2).all(|k| (uv[k] - want[k]).abs() < 1e-4), "{uv:?} {want:?}");
+    }
+}

@@ -17,6 +17,7 @@ use flate2::write::DeflateEncoder;
 use flate2::Compression;
 use reed_solomon_erasure::galois_8::ReedSolomon;
 
+use crate::preview::PREVIEW_KEY;
 use crate::{par, pread, segments};
 
 pub const MAGIC: &[u8; 8] = b"FUNDACAD";
@@ -32,6 +33,8 @@ pub const KIND_GEOMETRY: u8 = 2;
 pub const KIND_MESH: u8 = 3;
 /// Where the segments of the big sections start, see `segments`.
 pub const KIND_SEGMENTS: u8 = 4;
+/// The picture of the model, see `preview`.
+pub const KIND_PREVIEW: u8 = 5;
 
 pub const CODEC_RAW: u8 = 0;
 pub const CODEC_DEFLATE: u8 = 1;
@@ -141,7 +144,11 @@ pub fn json_to_cbor(json: &str) -> Result<Vec<u8>, String> {
 }
 
 pub fn cbor_to_json(cbor: &[u8]) -> Result<String, String> {
-    let value: serde_json::Value = ciborium::from_reader(cbor).map_err(|_| DAMAGED.to_string())?;
+    let mut value: serde_json::Value = ciborium::from_reader(cbor).map_err(|_| DAMAGED.to_string())?;
+    // An older version that opened a .funda takes its picture for a part of the document.
+    if let Some(document) = value.as_object_mut() {
+        document.shift_remove(PREVIEW_KEY);
+    }
     serde_json::to_string(&value).map_err(|e| e.to_string())
 }
 
@@ -474,7 +481,7 @@ fn decode_table(t: &[u8]) -> Option<Vec<Entry>> {
 }
 
 /// The bytes a section takes on disk: its shards, then its CRC table. None when the declared sizes overflow.
-fn span(e: &Entry) -> Option<(u64, u64)> {
+pub(crate) fn span(e: &Entry) -> Option<(u64, u64)> {
     let shards = e
         .stored_len
         .div_ceil(e.layout.shard_size as u64 * e.layout.data_shards as u64)
@@ -485,7 +492,16 @@ fn span(e: &Entry) -> Option<(u64, u64)> {
 
 /// The section table, from whichever copy of the header and table survives.
 pub fn read_index(f: &mut File, report: &mut RepairReport) -> Result<Vec<Entry>, String> {
-    let len = f.metadata().map_err(io)?.len();
+    read_index_within(f, report, 64 << 20)
+}
+
+/// `read_index`, refusing a table of more than `max_table` bytes.
+pub(crate) fn read_index_within<R: Read + Seek>(
+    f: &mut R,
+    report: &mut RepairReport,
+    max_table: u64,
+) -> Result<Vec<Entry>, String> {
+    let len = f.seek(SeekFrom::End(0)).map_err(io)?;
     if len < HEADER_LEN * 2 {
         return Err(DAMAGED.to_string());
     }
@@ -505,7 +521,7 @@ pub fn read_index(f: &mut File, report: &mut RepairReport) -> Result<Vec<Entry>,
     let headers = [parse_header(&head, MAGIC), parse_header(&tail, TAIL_MAGIC)];
     for (hi, h) in headers.iter().enumerate() {
         let Some(h) = h else { continue };
-        if h.table_len > 64 << 20 {
+        if h.table_len > max_table {
             continue;
         }
         for (ti, off) in [h.table_a, h.table_b].into_iter().enumerate() {
@@ -721,7 +737,7 @@ pub struct Carried {
 
 /// Only a codec this version can decode can be verified and written back.
 pub fn carries(e: &Entry) -> bool {
-    e.kind > KIND_SEGMENTS && matches!(e.codec, CODEC_RAW | CODEC_DEFLATE)
+    e.kind > KIND_PREVIEW && matches!(e.codec, CODEC_RAW | CODEC_DEFLATE)
 }
 
 pub struct Opened {
@@ -1113,7 +1129,7 @@ pub fn verify(path: &Path) -> Result<RepairReport, String> {
     let mut f = File::open(path).map_err(io)?;
     let mut report = RepairReport::default();
     let entries = read_index(&mut f, &mut report)?;
-    for e in entries.iter().filter(|e| e.kind <= KIND_SEGMENTS || carries(e)) {
+    for e in entries.iter().filter(|e| e.kind <= KIND_PREVIEW || carries(e)) {
         read_section(&f, e, &mut std::io::sink(), &mut report)?;
     }
     Ok(report)
@@ -1147,7 +1163,7 @@ pub fn document_sections<'a>(
     for (key, path) in meshes {
         out.push(SectionSpec { kind: KIND_MESH, name: key.clone(), source: Source::File(path), layout: LARGE_LAYOUT });
     }
-    for (c, path) in carried.iter().filter(|(c, _)| c.kind > KIND_SEGMENTS) {
+    for (c, path) in carried.iter().filter(|(c, _)| c.kind > KIND_PREVIEW) {
         out.push(SectionSpec { kind: c.kind, name: c.name.clone(), source: Source::File(path), layout: LARGE_LAYOUT });
     }
     out
@@ -1222,12 +1238,13 @@ mod tests {
         read_index(&mut File::open(path).unwrap(), &mut RepairReport::default()).unwrap()
     }
 
-    fn set_codec(path: &Path, kind: u8, codec: u8) {
+    /// Changes the table rows of `kind` in place, with both CRCs right again.
+    fn edit_entries(path: &Path, kind: u8, edit: impl Fn(&mut Entry)) {
         let mut bytes = std::fs::read(path).unwrap();
         let table_a = parse_header(&bytes[0..HEADER_LEN as usize], MAGIC).unwrap().table_a;
         let mut entries = index_of(path);
         for e in entries.iter_mut().filter(|e| e.kind == kind) {
-            e.codec = codec;
+            edit(e);
         }
         bytes.truncate(table_a as usize);
         let table = encode_table(&entries);
@@ -1244,13 +1261,40 @@ mod tests {
     fn a_section_in_an_unknown_codec_is_skipped() {
         let dir = tmpdir("codec");
         let (path, _) = future_file(&dir);
-        set_codec(&path, 9, 7);
+        edit_entries(&path, 9, |e| e.codec = 7);
         let carry = dir.join("sections");
         let opened = read_file(&path, &dir.join("blobs"), Some(&carry)).unwrap();
         assert!(same_json(&opened.document_json, r#"{"version":11,"features":[]}"#));
         assert!(opened.carried.is_empty());
         assert_eq!(std::fs::read_dir(&carry).unwrap().count(), 0);
         assert!(verify(&path).is_ok());
+    }
+
+    #[test]
+    fn a_table_that_lies_about_the_picture_gives_none() {
+        let dir = tmpdir("liar");
+        let jpeg = [&[0xFF, 0xD8, 0xFF][..], &[7; 900]].concat();
+        let none = BTreeMap::new();
+        let path = dir.join("part.fundab");
+        let read = || crate::preview::read(&mut File::open(&path).unwrap());
+        let lies: [fn(&mut Entry); 9] = [
+            |e| e.raw_len = 4 << 30,
+            |e| e.raw_len = 3,
+            |e| e.stored_len = 4 << 30,
+            |e| e.stored_len = 1,
+            |e| e.offset = 1 << 40,
+            |e| e.offset = u64::MAX,
+            |e| e.layout.shard_size = u32::MAX,
+            |e| e.codec = 7,
+            |e| e.raw_hash = [1; 16],
+        ];
+        for lie in lies {
+            crate::container::write_container(&path, r#"{"features":[]}"#, &none, &none, &[], Some(&jpeg), "t")
+                .unwrap();
+            assert_eq!(read(), Some(jpeg.clone()));
+            edit_entries(&path, KIND_PREVIEW, lie);
+            assert_eq!(read(), None);
+        }
     }
 
     const SEG: usize = 64 << 10;

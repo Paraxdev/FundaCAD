@@ -3,12 +3,12 @@
 #include "rust/cxx.h"
 #include <bindings_common.hxx>
 
+#include "b_rep_check.hxx"
 #include "edge_curvature.hxx"
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
-#include <BRepCheck_Analyzer.hxx>
 #include <BRepClass_FaceClassifier.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
@@ -140,7 +140,7 @@ inline TopoDS_Shape bl_split_false_degenerate(const TopoDS_Shape &shape) {
     TopoDS_Shape out = rs.Apply(shape);
     BRepLib::SameParameter(out, 1e-5, false);
     BRepLib::UpdateTolerances(out, false);
-    if (!BRepCheck_Analyzer(out).IsValid()) return shape;
+    if (!valid_shape(out)) return shape;
     return out;
   } catch (const Standard_Failure &) {
     return shape;
@@ -164,7 +164,7 @@ inline BlShape blend_fillet(const TopoDS_Shape &shape, const TopoDS_Shape &edges
     return BlShape(new TopoDS_Shape(at));
   }
   TopoDS_Shape out = bl_split_false_degenerate(mk.Shape());
-  status = BRepCheck_Analyzer(out).IsValid() ? 0 : 2;
+  status = valid_shape(out) ? 0 : 2;
   return BlShape(new TopoDS_Shape(out));
 }
 
@@ -509,7 +509,7 @@ inline BlShape blend_chamfer(const TopoDS_Shape &shape, const TopoDS_Shape &edge
     return BlShape(new TopoDS_Shape());
   }
   TopoDS_Shape out = bl_split_false_degenerate(mk.Shape());
-  status = BRepCheck_Analyzer(out).IsValid() ? 0 : 2;
+  status = valid_shape(out) ? 0 : 2;
   return BlShape(new TopoDS_Shape(out));
 }
 
@@ -622,7 +622,7 @@ inline rust::Vec<double> blend_face_triangles(const TopoDS_Shape &faces, double 
 
 inline bool blend_is_valid(const TopoDS_Shape &shape) {
   try {
-    return !shape.IsNull() && BRepCheck_Analyzer(shape).IsValid();
+    return !shape.IsNull() && valid_shape(shape);
   } catch (...) {
     return false;
   }

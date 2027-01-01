@@ -26,7 +26,7 @@ Under Appearance, Interface size makes everything larger, also with Ctrl+Plus, C
 2. Ctrl+K opens the command palette, which runs any command by its name.
 3. ? lists every key, and any of them [can be changed](shortcuts.md#change-a-key).
 4. Esc ends a tool.
-5. On a Mac, use Cmd for Ctrl.
+5. On a Mac, use Cmd for Ctrl. File, Edit, View, Tools and Help are in the menu bar of the system too.
 
 A whole part can be made with keys: [draw with keys](../sketch/keyboard.md), then [pick with keys](../model/picking.md#pick-with-keys). A few things still need a pointer, such as picking a corner point or a spot on a face, and moving through the rows of Items and History.
 

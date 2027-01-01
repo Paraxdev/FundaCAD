@@ -14,7 +14,7 @@ pub enum Avail {
     /// As Preparing, beside a graphics card that is Late.
     StandIn,
     Ready,
-    /// `class` is noadapter, cpu, limits or selfcheck, warmup, None for a device that failed.
+    /// `class` is noadapter, cpu, limits, selfcheck, cpucheck or warmup, None for a device that failed.
     Refused {
         class: Option<&'static str>,
         storage: Option<u32>,
@@ -91,6 +91,7 @@ pub fn block_of(a: &Avail) -> Option<(&'static str, Option<u32>)> {
             Some("cpu") => ("viewMode.blocked.cpu", None),
             Some("limits") => ("viewMode.blocked.limits", Some(storage.unwrap_or(0))),
             Some("selfcheck") => ("viewMode.blocked.selfCheck", None),
+            Some("cpucheck") => ("viewMode.blocked.cpuCheck", None),
             Some("warmup") => ("viewMode.blocked.warmUp", None),
             _ => ("viewMode.blocked.noGpu", None),
         }),

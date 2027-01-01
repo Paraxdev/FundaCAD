@@ -61,6 +61,8 @@ fn setup(grants: &[&str]) -> Setup {
         settings: None,
         broker: Box::new(Doc),
         generators: ["probe-gen".to_string()].into(),
+        hosts: Vec::new(),
+        ledger: Default::default(),
     }
 }
 
@@ -578,4 +580,37 @@ fn a_file_is_saved_behind_its_grant_under_a_plain_name() {
     assert_eq!(cmd(&mut l, "save:Plate 1.2.pdf"), "ok:1");
     let saves = l.take_outbox().saves;
     assert_eq!((saves[0].name.as_str(), saves[0].bytes.as_slice()), ("Plate 1.2.pdf", &b"page"[..]));
+}
+
+#[test]
+fn calls_that_leave_the_app_need_their_grant_and_a_named_host() {
+    let hosts = vec!["api.example.com".to_owned()];
+    let mut l = started(Setup { hosts: hosts.clone(), ..setup(&[]) });
+    for (call, grant) in [
+        ("http:https://api.example.com/", "network"),
+        ("http:http://192.168.1.20/", "network.local"),
+        ("key:http://192.168.1.20", "secrets"),
+        ("programs", "process.spawn"),
+        ("program-pick", "process.spawn"),
+        ("start:0", "process.spawn"),
+        ("info", "document.read"),
+        ("export:{}", "document.read"),
+    ] {
+        assert_eq!(cmd(&mut l, call), format!("refused:{grant}"), "{call}");
+    }
+    assert_eq!(cmd(&mut started(setup(&["document.read"])), "export:{}"), "refused:files.write");
+    assert_eq!(cmd(&mut started(setup(&["secrets"])), "key:http://192.168.1.20"), "refused:network.local");
+    let mut l = started(Setup {
+        hosts,
+        ..setup(&["network", "network.local", "secrets", "process.spawn", "document.read", "files.write"])
+    });
+    assert!(cmd(&mut l, "http:https://example.com/").starts_with("failed:"));
+    assert!(cmd(&mut l, "http-host:https://api.example.com/").starts_with("failed:"));
+    assert!(cmd(&mut l, "http-key:https://api.example.com/").starts_with("failed:no key"));
+    assert!(cmd(&mut l, "start:C:/Windows/System32/cmd.exe").starts_with("failed:"));
+    assert!(cmd(&mut l, "export:{}").starts_with("failed:"));
+    assert!(l.take_outbox().calls.is_empty());
+    assert_eq!(cmd(&mut l, "http:https://api.example.com/v1"), "ok:1");
+    assert_eq!(cmd(&mut l, "key:https://api.example.com"), "ok:2");
+    assert_eq!(l.take_outbox().calls.len(), 2);
 }

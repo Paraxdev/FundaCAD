@@ -1,11 +1,20 @@
 // The material graph's Picture op, in both renderers and the node previews. pictures.rs packs every picture of the
 // document into the layers of graph_pictures, which the host binds, with a table of where each lies in the first rows.
-// CAD bodies carry no texture coordinates, so a picture is projected on from the body's own box center, in mm.
+// A body rarely carries texture coordinates, so a picture is projected on from the body's own box center, in mm, unless
+// its node asks for the coordinates an imported mesh kept.
 
 // How many mm of surface the shaded sample covers, set by the host before graph_run; picks the smaller copies.
 var<private> g_foot: f32 = 0.0;
 // The node preview's flat square, every projection laid out on it.
 var<private> g_flat: bool = false;
+// The coordinates the body carries here, v down, past G_BARE where it has none, and the way u and v grow along the
+// surface per mm, set by the host before graph_run.
+const G_BARE: f32 = 1e20;
+var<private> g_uv: vec2f = vec2f(1e30);
+var<private> g_uv_x: vec3f = vec3f(0.0);
+var<private> g_uv_y: vec3f = vec3f(0.0);
+// How far graph_surface's bump stepped off that place.
+var<private> g_step: vec3f = vec3f(0.0);
 
 const G_REGS: u32 = 24u;
 
@@ -131,18 +140,60 @@ fn g_round(p: vec3f, axis: u32, half: vec3f, width: f32, repeat: u32, ball: bool
   }
   return GFace(u, v, vec2f(x, y));
 }
+// The picture by the body's own coordinates, `k` and `s` as g_picture has them. The turn goes as glTF turns a texture.
+fn g_carried(n: vec3f, pic: GPic, k: vec4f, s: vec4f, repeat: u32, sharp: bool, data: bool, bends: bool) -> vec4f {
+  let turn = g_dir(k.y);
+  let size = vec2f(s.w, s.y);
+  let at = (g_uv + vec2f(dot(g_step, g_uv_x), dot(g_step, g_uv_y))) * size;
+  let uv = vec2f(turn.x * at.x + turn.y * at.y, turn.x * at.y - turn.y * at.x) + k.zw;
+  if (pic.levels == 0) {
+    if (bends) { return vec4f(g_unturned(n), 1.0); }
+    let c = vec2i(floor(uv * 8.0));
+    return vec4f(vec3f(select(0.18, 0.42, ((c.x + c.y) & 1) == 0)), 1.0);
+  }
+  let x = g_uv_x * size.x;
+  let y = g_uv_y * size.y;
+  let along = turn.x * x + turn.y * y;
+  let down = turn.x * y - turn.y * x;
+  let texels = g_foot * max(length(along) * f32(pic.size.x), length(down) * f32(pic.size.y));
+  let lod = clamp(log2(max(texels, 1e-6)), 0.0, f32(max(pic.levels - 1, 0)));
+  let t = g_sample(pic, uv, lod, repeat, sharp, data);
+  if (!bends) {
+    return vec4f(select(t.rgb / max(t.a, 1e-5), t.rgb, data), t.a);
+  }
+  var slope = (t.xy * 2.0 - 1.0) / max(t.z * 2.0 - 1.0, 0.1) * s.z * t.a;
+  if (repeat == 1u) {
+    slope *= select(vec2f(1.0), vec2f(-1.0), (vec2i(floor(uv)) & vec2i(1)) == vec2i(1));
+  }
+  // The way the picture's right goes on the surface, and its up, which a mirrored half has on the other side.
+  var right = cross(down, n);
+  right *= sign(dot(right, along));
+  var up = cross(n, right);
+  up *= -sign(dot(up, down));
+  let l = length(right);
+  let bend = select(vec3f(0.0), (right * slope.x + up * slope.y) / max(l, 1e-20), l > 1e-20);
+  return vec4f(g_unturned(normalize(n + bend)), 1.0);
+}
 // `k` is (width, turn, offset x, offset y) and `s` (settings, blend, normal strength), the settings packed as
-// shader_program.rs picture_settings does. Gives the color with its alpha, or the bent normal of a normal map.
+// shader_program.rs picture_settings does. A width below 0 stands for the body's own coordinates: `k` then ends in
+// the shift along u and v, and `s` holds how often the picture repeats along v and u in y and w. Gives the color with
+// its alpha, or the bent normal of a normal map.
 fn g_picture(p0: vec3f, n: vec3f, k: vec4f, id: i32, s: vec4f, center: vec3f, half: vec3f) -> vec4f {
   let bits = u32(s.x);
+  let carried = k.x < 0.0;
   let way = bits & 3u;
   let axis = min((bits >> 2u) & 3u, 2u);
   let repeat = (bits >> 4u) & 3u;
   let sharp = (bits & 64u) != 0u;
   let data = (bits & 128u) != 0u;
   let bends = (bits & 256u) != 0u;
-  let width = max(k.x, 0.01);
+  let width = max(abs(k.x), 0.01);
   let pic = g_pic(id);
+  if (carried && !g_flat && abs(g_uv.x) < G_BARE) {
+    return g_carried(n, pic, k, s, repeat, sharp, data, bends);
+  }
+  let shift = select(k.zw, vec2f(0.0), carried);
+  let blend = select(s.y, 0.2, carried);
   let tall = width * f32(max(pic.size.y, 1)) / f32(max(pic.size.x, 1));
   let p = p0 - center;
   // How squarely the surface faces each side, cut off past the blend. A cylinder has its wall and its ends.
@@ -158,7 +209,7 @@ fn g_picture(p0: vec3f, n: vec3f, k: vec4f, id: i32, s: vec4f, center: vec3f, ha
   if (way == 2u) {
     w = vec3f(sqrt(max(1.0 - cap * cap, 0.0)), cap, 0.0);
   }
-  w = max(w - max(w.x, max(w.y, w.z)) + max(s.y, 2e-3), vec3f(0.0));
+  w = max(w - max(w.x, max(w.y, w.z)) + max(blend, 2e-3), vec3f(0.0));
   if ((way & 1u) == 1u || g_flat) {
     w = vec3f(1.0, 0.0, 0.0);
   }
@@ -182,7 +233,7 @@ fn g_picture(p0: vec3f, n: vec3f, k: vec4f, id: i32, s: vec4f, center: vec3f, ha
       let along = select(j, axis, way > 0u);
       f = g_side(p, along, dot(n, g_unit(along)) < 0.0);
     }
-    let q = f.at - k.zw;
+    let q = f.at - shift;
     let uv = vec2f(dot(q, turn) / width + 0.5, 0.5 - (q.y * turn.x - q.x * turn.y) / tall);
     if (pic.levels == 0) {
       if (side != 0u && any(abs(uv - vec2f(0.5)) > vec2f(0.5))) { continue; }
@@ -225,7 +276,8 @@ fn graph_surface(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
   var steps = 1u;
   g_driven = 0u;
   for (var i = 0u; i < steps; i++) {
-    let s = graph_run(p + select(vec3f(0.0), select(t2, t1, i == 1u), i > 0u) * e, n, v);
+    g_step = select(vec3f(0.0), select(t2, t1, i == 1u), i > 0u) * e;
+    let s = graph_run(p + g_step, n, v);
     if (i > 0u) {
       g += (s.height.x - o.height.x) / e * select(t2, t1, i == 1u);
       coat += (g_drive[17].x - top) / e * select(t2, t1, i == 1u);
@@ -239,6 +291,7 @@ fn graph_surface(p: vec3f, n: vec3f, v: vec3f) -> GraphOut {
     top = g_drive[17].x;
     steps = select(1u, 3u, o.height.y > 0.0 || raised);
   }
+  g_step = vec3f(0.0);
   if (o.height.y > 0.0) {
     o.normal = vec4f(normalize(o.normal.xyz - o.height.y * g), 1.0);
   }

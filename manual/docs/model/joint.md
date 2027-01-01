@@ -15,6 +15,8 @@ Both faces are remembered, so changing either part carries the joined body along
 
 To place a joint again, double-click it in History, or click it in Items. A joint whose offset or angle is bound to a parameter opens its values in History instead.
 
+While Stop at contact is on, a drag stops where the body first touches another one and names the two. Bodies that already touch before the drag, such as a pin in its hole, do not stop it. A typed value is taken as it is.
+
 ## Mechanism
 
 1. Click Mechanism, then click the ground body, the one that holds still.
@@ -26,3 +28,5 @@ To place a joint again, double-click it in History, or click it in Items. A join
 The card beside the view lists the joints so far. Its choices also answer to their number, or to the up and down arrows with Enter. Esc drops the whole mechanism.
 
 Double-click the mechanism in History or in Items to drive it. Drag the arrow or the dial, or type the value, and the linkage follows. A value the linkage cannot reach says so and leaves the parts where they last fit. If a parameter alone holds the value, dragging changes the parameter. With no drive, or a value held by an expression, its values open in History instead.
+
+Stop at contact works here as it does for a joint. The card also shows the range of motion, how far the drive goes each way and what stops it there. Set as limits keeps the drive between those two values from then on, and Remove limits lets it go further again. A value past a limit is refused.

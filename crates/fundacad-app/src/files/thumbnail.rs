@@ -1,6 +1,6 @@
 //! `fundacad-app --thumbnail <document> <out.png> [size]`, the file manager thumbnailer: writes the picture Home
-//! keeps for the document, scaled to fit `size`, and exits without opening a window. It fails when Home has no
-//! current picture of it, so the file manager falls back to the document icon.
+//! keeps for the document, or the one inside its file, scaled to fit `size`, and exits without opening a window. It
+//! fails when there is no current picture of it, so the file manager falls back to the document icon.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -34,10 +34,10 @@ pub fn parse(args: &[OsString]) -> Option<Result<Request, String>> {
     })
 }
 
-/// Writes the picture of the document at `input`, as Home's cache in `dir` holds it, to `output` as a PNG no larger
-/// than `size` on either side.
-pub fn write(dir: &Path, req: &Request) -> Result<(), String> {
-    let jpeg = crate::home::thumbs::get(dir, &req.input).ok_or("no current picture of this document")?;
+/// Writes the picture of the document at `input`, from Home's cache in `dir` or from the file itself, to `output` as a
+/// PNG no larger than `size` on either side.
+pub fn write(dir: Option<&Path>, req: &Request) -> Result<(), String> {
+    let jpeg = crate::home::thumbs::picture_of(dir, &req.input).ok_or("no current picture of this document")?;
     let img = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg).map_err(|e| e.to_string())?;
     let img = if img.width() > req.size || img.height() > req.size { img.thumbnail(req.size, req.size) } else { img };
     img.save_with_format(&req.output, image::ImageFormat::Png).map_err(|e| e.to_string())
@@ -52,8 +52,7 @@ pub fn dispatch() -> Option<ExitCode> {
             return Some(ExitCode::from(2));
         }
     };
-    let done = crate::home::thumbs::dir().ok_or_else(|| "no config folder".to_string()).and_then(|d| write(&d, &req));
-    Some(match done {
+    Some(match write(crate::home::thumbs::dir().as_deref(), &req) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{e}");

@@ -49,6 +49,8 @@ pub struct Picking {
     pub choice: Option<super::choice::PickChoice>,
     /// The edge a menu or pick list row names, drawn over everything.
     pub lit_edge: Option<(usize, usize)>,
+    /// The vertex such a row names.
+    pub(super) lit_spot: Option<Vec3>,
     /// The outline of the face or body such a row names, drawn as `lit_edge` is.
     pub(super) lit_through: Vec<Vec<Vec3>>,
     /// The plane the bracket keys light.
@@ -106,6 +108,7 @@ impl Picking {
         self.last_ray.set(None);
         self.choice = None;
         self.lit_edge = None;
+        self.lit_spot = None;
         self.lit_through = Vec::new();
         self.held_target = None;
         let before = self.selection.picks.clone();
@@ -367,6 +370,23 @@ impl Viewport {
         }
     }
 
+    /// Lights a vertex row, as the next point of a running pick of points, None puts it out.
+    pub fn light_spot(&mut self, spot: Option<crate::tools::Spot>, cx: &mut Context<Self>) {
+        if self.point_picking() {
+            return self.point_pick_show(spot.map(|s| (s, super::gizmo::parts::PointKind::Corner)), cx);
+        }
+        let at = spot.map(|s| s.at);
+        if at != self.picking.lit_spot {
+            self.picking.lit_spot = at;
+            cx.notify();
+        }
+    }
+
+    /// Whether `spot` is the one lit. A row further down hears the pointer come before the last one hears it leave.
+    pub fn spot_lit(&self, spot: &crate::tools::Spot) -> bool {
+        self.point_live().or(self.picking.lit_spot) == Some(spot.at)
+    }
+
     pub(super) fn hover_edge_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let hit = match self.picking.filter {
             Filter::Bodies => None,
@@ -516,9 +536,12 @@ impl Viewport {
 
     /// Draws the hovered edge and the selected ones over the model.
     pub(super) fn paint_edges(&self, bounds: Bounds<Pixels>, window: &mut Window) {
-        let (picked, hover) =
-            (Hsla::from(gpui::rgb(super::highlight::SELECT)), Hsla::from(gpui::rgb(super::highlight::HOVER)));
+        let ground = self.win.background.iter().fold(0, |c, b| c << 8 | u32::from(*b));
+        let picked =
+            self.win.select.map_or(super::highlight::SELECT, |own| super::pick_color::edge_select(own, ground));
+        let (picked, hover) = (Hsla::from(gpui::rgb(picked)), Hsla::from(gpui::rgb(super::highlight::HOVER)));
         let project = self.screen();
+        let origin = Vec2::new(bounds.origin.x.as_f32(), bounds.origin.y.as_f32());
         let mut stroke = |lines: &[Vec<Vec3>], at: Vec3, color: Hsla, width: f32| {
             let mut path = PathBuilder::stroke(px(width));
             let mut drawn = false;
@@ -564,6 +587,9 @@ impl Viewport {
             draw(bi, ei, hover, 4.0);
         }
         self.paint_blend_ghosts(bounds, picked, hover, window);
+        if let Some(s) = self.picking.lit_spot.and_then(&project) {
+            super::point_pick::mark(window, Vec2::new(s.x, s.y) + origin, hover);
+        }
     }
 }
 

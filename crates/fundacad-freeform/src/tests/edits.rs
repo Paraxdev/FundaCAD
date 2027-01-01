@@ -363,3 +363,21 @@ fn unsound_cages_are_told_apart() {
     };
     assert_eq!(bow.check(), Err(Problem::PinchedPoint { point: 0 }));
 }
+
+#[test]
+fn pieces_keep_their_own_points_and_creases() {
+    let mut cage = cube();
+    let n = cage.points.len() as u32;
+    let mut far = cube();
+    far.map_points(|[x, y, z]| [x + 100.0, y, z]);
+    // Mixed up, so no piece has its points in a row.
+    let (points, faces) = (far.points.clone(), far.faces.clone());
+    cage.points.extend(points);
+    cage.faces.splice(1..1, faces.iter().map(|f| f.iter().map(|v| v + n).collect::<Vec<_>>()));
+    let [a, b] = far.edges()[0];
+    cage.creases.push([a + n, b + n]);
+    let pieces = cage.pieces();
+    assert_eq!(pieces.len(), 2);
+    assert_eq!((&pieces[0].points, &pieces[0].faces, pieces[0].creases.len()), (&cube().points, &cube().faces, 0));
+    assert_eq!((&pieces[1].points, &pieces[1].faces, &pieces[1].creases), (&far.points, &faces, &vec![[a, b]]));
+}

@@ -1,6 +1,6 @@
 # Environment and camera
 
-The Environment tab of the Render workspace sets the room and the light around the part. The Camera tab sets the lens and saves a picture.
+The Environment tab of the Render workspace sets the room and the light around the part. The Camera tab keeps views, sets the lens and saves a picture.
 
 ![The Environment tab with six studios, Rotation, Brightness, Backdrop, Floor and Key light](../img/environment-tab.png)
 
@@ -45,13 +45,27 @@ Turn on Show as a print, under Printed look, to see layer lines and droop on the
 
 A straight on view has no lens, so neither does anything there.
 
+## Save a view
+
+A saved view keeps where the camera stands, the field of view, the projection and the shape of the picture. Saved views belong to the document, so they are there on another computer too.
+
+1. Set up the view, then press Save this view under Saved views in the Camera tab.
+2. Press a saved view to go back to it. The one on screen is highlighted.
+3. To name it, right-click it and pick Rename, or press F2 while it has the keys. Enter keeps the name, Escape drops it.
+4. To change it, go to the new view, right-click the saved one and pick Update to this view.
+5. To remove it, right-click it and pick Delete, or press Delete while it has the keys.
+
+Undo takes back saving, renaming, updating and deleting, one step each. Going to a saved view changes nothing in the document, and your own field of view and projection come back when you leave Render.
+
 ## Save a picture
 
 1. Frame the view as you want it.
-2. Under Picture, pick a size from 1× to 4× the view. The line below gives the size in pixels.
+2. Under Picture, pick a Shape. View takes the shape of the view, at 1× to 4× its size. 1:1, 4:3, 4:5, 16:9 and 9:16 take a size in pixels, the height follows the width you type. For any other shape, type the height too.
 3. For a traced picture, switch the view to [Path traced](view-modes.md) first and leave Path traced on under Picture. Samples per pixel is under Path tracer, on its Picture side.
 4. For a plain picture, stay in Realtime or Matcap. Edge lines adds the outlines.
 5. Press Save picture… and choose where the file goes.
+
+With a shape other than View, the view dims what the picture leaves out. The same frame counts for Matcap, Realtime and Path traced, and the size stays set for your next model. A picture too large for this computer is saved smaller in the same shape, the line under Size says so.
 
 While it traces, the button reads Cancel render. The grid, the origin arrows and the sketch planes are always left out.
 

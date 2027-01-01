@@ -9,6 +9,7 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use fundacad_client::NO_UV;
 use fundacad_tracer::graph_heights::GraphHeights;
 use fundacad_tracer::graph_preview::Failure;
 use fundacad_tracer::scene::Relief;
@@ -400,6 +401,9 @@ fn raise(
         return Ok(None);
     };
     let (ways, spots) = (fine.ways(), fine.spots());
+    let uvs = base.uvs.as_ref().map(|own| fine.carried(own));
+    let mut laid = vec![[NO_UV; 2]; uvs.as_ref().map_or(0, |_| fine.places)];
+    fine.weld.iter().zip(uvs.iter().flatten()).for_each(|(&w, &uv)| laid[w as usize] = uv);
     let mut heights = vec![0.0f32; fine.places];
     let mut parts = vec![0.0f32; fine.places];
     // A place between faces of different heights goes halfway, one beside a face that stays as well.
@@ -414,7 +418,8 @@ fn raise(
         program.place((lo, hi), fundacad_tracer::body_number(&origin.id), near, &mut rows);
         let point = |&p: &u32| (spots[p as usize].into(), ways[p as usize].normalize_or_zero().into());
         let points: Vec<([f32; 3], [f32; 3])> = places.iter().map(point).collect();
-        let found = gpu.heights(&rows, &edges, &points, edge, stop)?;
+        let laid: Vec<[f32; 2]> = places.iter().filter_map(|&p| laid.get(p as usize).copied()).collect();
+        let found = gpu.heights(&rows, &edges, &points, &laid, edge, stop)?;
         if found.len() != places.len() {
             return Ok(None);
         }
@@ -435,6 +440,7 @@ fn raise(
         indices: fine.indices,
         face_ids: fine.from.iter().map(|&t| face(t)).collect(),
         face_owners: origin.face_owners.clone(),
+        uvs: uvs.map(|t| t.concat()),
         ..Default::default()
     });
     let body = SceneBody::raised(source, &lifts, super::scene::closed(origin));

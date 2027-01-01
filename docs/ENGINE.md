@@ -181,15 +181,14 @@ use for them).
 - **Proof:** every in-repo plugin's geometry ships a component, each crate in
   its plugin's `geometry-rs`, and each checked against its own frozen corpus
   (section 5.1):
-  - PrintToolbox, eight feature types: `tests/golden/corpus/corpus_plugins.json`,
+  - PrintToolbox, its first eight feature types: `tests/golden/corpus/corpus_plugins.json`,
     40 documents, volumes and refusals alike.
   - Screws, the `fastener` generator with its modeled threads on the kernel's
     helical sweep: `corpus_screws_ops.json`, 127 `generateShape` cases (every
     catalog family at both ends of its table, the threads, drives and
     refusals): solids, validity and face counts exact, volumes to 1e-6, the
     preview mesh vertex for vertex, and a stored blob rebuilt as an import.
-  - Printing, the slicer project exporter, with the person's slicer presets
-    read through `files`: `corpus_printing_ops.json`, 14 `exportWith` cases
+  - Printing, the slicer project exporter: `corpus_printing_ops.json`, 6 `exportWith` cases
     compared entry by entry inside the zip.
   - Texture, the feature and its mesh pass: `corpus_texture.json`, 84
     documents (every kind, every control, planes, cylinders, cones, spheres,
@@ -236,7 +235,9 @@ use for them).
   sidecar's `fundacad-engine --ws` are now `crates/fundacad-engine`'s own
   tests. The engine answers a `testSleep` job under
   `FUNDACAD_ENGINE_TEST_OPS=1` and takes its clocks from
-  `FUNDACAD_STALL_TIMEOUT` and `FUNDACAD_JOB_TIMEOUT`, so a cancel test has
+  `FUNDACAD_STALL_TIMEOUT` and `FUNDACAD_JOB_TIMEOUT` (the import limits of
+  Preferences arrive the same way, as `FUNDACAD_IMPORT_TRIANGLES`,
+  `FUNDACAD_IMPORT_FACES` and `FUNDACAD_IMPORT_MB`), so a cancel test has
   something long to cancel and a reap can be watched without waiting a minute.
   Under the same switch `FUNDACAD_TEST_HOLD="import=20000,rebuild=6000"` holds
   every job of the named ops that long before it runs (a cancel ends the hold),

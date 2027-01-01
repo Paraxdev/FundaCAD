@@ -1198,6 +1198,7 @@ dependencies = [
  "quick-xml",
  "rayon",
  "roxmltree 0.21.1",
+ "ruzstd",
  "serde",
  "serde_json",
  "svgtypes",

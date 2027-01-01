@@ -266,6 +266,15 @@ fn the_scatter_colour_shows_the_stored_radii_and_old_entries_load_unchanged() {
 }
 
 #[test]
+fn a_scatter_colour_keeps_a_reach_past_one_where_it_stays_full() {
+    let mut d = lib_doc(json!([{"id": "m-a", "color": "#c08040", "subsurfaceRadius": [2.3, 0.5, 3.5]}]));
+    set_scatter_colour(&mut d, "m-a", 0xff33ff).unwrap();
+    assert_eq!(library(Some(&d))[0]["subsurfaceRadius"], json!([2.3, 0.2, 3.5]));
+    set_scatter_colour(&mut d, "m-a", 0x8033ff).unwrap();
+    assert_eq!(library(Some(&d))[0]["subsurfaceRadius"], json!([0.5, 0.2, 3.5]));
+}
+
+#[test]
 fn a_second_document_reads_its_own_radius() {
     let mut first = doc();
     assign(&mut first, &["b1".into()], Some("plastic-white"));

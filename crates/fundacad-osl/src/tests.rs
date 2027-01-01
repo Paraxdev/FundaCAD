@@ -2,10 +2,10 @@ use super::*;
 
 type X = [f32; 3];
 
-/// Where a script is drawn: P, N, I and Uv, then what its wired inputs hold.
+/// Where a script is drawn: P, N, I, Uv and how wide a sample is, then what its wired inputs hold.
 #[derive(Clone, Default)]
 struct At {
-    globals: [X; 4],
+    globals: [X; 5],
     wired: Vec<(usize, X)>,
 }
 
@@ -41,7 +41,7 @@ fn draw(f: &Flat, at: &At) -> Vec<X> {
 }
 
 fn at(p: X) -> At {
-    At { globals: [p, [0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [p[0], p[1], 0.0]], wired: vec![] }
+    At { globals: [p, [0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [p[0], p[1], 0.0], [0.5; 3]], wired: vec![] }
 }
 
 /// The first output of a shader whose statements are `body`, with `P` at `p`.
@@ -595,4 +595,53 @@ fn a_loop_without_a_test_ends_where_the_script_ends_it() {
     close(at_p(place, [1.5, 0.0, 0.0]), [2.0; 3], "by the place");
     let never = "shader s(output float o = 0) { for (;;) { o += 1; if (P[0] > o) break; } }";
     assert_eq!(why(never).1, "endless");
+}
+
+#[test]
+fn a_script_is_told_how_wide_a_sample_is() {
+    let p = [0.25, 2.0, -3.0];
+    for (e, want) in [
+        ("filterwidth(P[0])", 0.5),
+        ("filterwidth(4 * P[1] + 1)", 2.0),
+        ("filterwidth(P[0] * P[1])", 0.5 * 2.25),
+        ("filterwidth(P[0] - P[1])", 1.0),
+        ("filterwidth(floor(P[0]))", 0.0),
+        ("filterwidth(3)", 0.0),
+        ("filterwidth(u / 5)", 0.1),
+        // Half way over the edge at the edge, hard where the value is flat.
+        ("aastep(0.25, P[0])", 0.5),
+        ("aastep(0.5, P[0])", 0.0),
+        ("aastep(0.125, P[0])", 0.75),
+        ("aastep(0.5, 0.5)", 1.0),
+    ] {
+        close(at_p(&format!("o = {e};"), p), [want; 3], e);
+    }
+    let long = "float x = 0; for (int i = 0; i < 9000; i++) x = x * 0.5 + abs(P[0]); o = filterwidth(x);";
+    close(at_p(long, p), [1.0; 3], "a long sum");
+    let scaled = "shader s(float size = 1, output float o = 0) { o = filterwidth(3 * P[0] / size); }";
+    let f = Script::read(scaled).unwrap().flat(&|_| Given::Wired).unwrap();
+    close(draw(&f, &At { wired: vec![(0, [4.0; 3])], ..at(p) })[0], [0.375; 3], "over a wired size");
+}
+
+#[test]
+fn the_patterns_to_pick_from_read_and_draw() {
+    for (name, source) in PATTERNS {
+        let s = Script::read(source).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(s.inputs.iter().any(|i| i.kind == Kind::Color) || s.outputs.len() > 3, "{name}");
+        assert!(source.starts_with("// ") && source.contains("1 mm"), "{name} says what it is and its unit");
+        let f = s.flat(&|_| Given::Default).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let mut seen = vec![[f32::INFINITY, f32::NEG_INFINITY]; f.outputs.len()];
+        for i in 0..400 {
+            let t = i as f32;
+            for foot in [0.01, 0.3, 40.0] {
+                let mut a = at([(t * 7.31) % 90.0 - 45.0, (t * 3.17) % 38.0 - 19.0, (t * 1.39) % 7.0 - 3.5]);
+                a.globals[4] = [foot; 3];
+                for (o, v) in seen.iter_mut().zip(draw(&f, &a)) {
+                    assert!(v.iter().all(|x| x.is_finite() && (0.0..=1.6).contains(x)), "{name} at {i}: {v:?}");
+                    *o = [o[0].min(v[1]), o[1].max(v[1])];
+                }
+            }
+        }
+        assert!(seen.iter().all(|[lo, hi]| *hi > 1.2 * lo + 0.01), "{name} is flat: {seen:?}");
+    }
 }

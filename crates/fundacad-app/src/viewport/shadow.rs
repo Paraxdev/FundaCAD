@@ -500,6 +500,7 @@ impl StudioGpu {
                 attributes: &wgpu::vertex_attr_array![1 => Float32x3],
             }),
         ];
+        super::turns::next();
         let key_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("studio key bake"),
             layout: Some(&bake_pipeline_layout),
@@ -523,6 +524,7 @@ impl StudioGpu {
             cache: None,
         });
         let contact = |write_mask| {
+            super::turns::next();
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("studio contact bake"),
                 layout: Some(&bake_pipeline_layout),
@@ -567,6 +569,7 @@ impl StudioGpu {
                 entry(3, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
             ],
         });
+        super::turns::next();
         let sky_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("studio sky bake"),
             layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -607,7 +610,7 @@ impl StudioGpu {
         let studio_module = |area| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("studio"),
-                source: wgpu::ShaderSource::Wgsl(super::renderer::studio_source_with(area).into()),
+                source: wgpu::ShaderSource::Wgsl(super::renderer::studio_source_on(device, area).into()),
             })
         };
         let mut module = studio_module(area_on);
@@ -641,6 +644,7 @@ impl StudioGpu {
                    write,
                    bias,
                    blend| {
+            super::turns::next();
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),

@@ -9,7 +9,7 @@ use opencascade::primitives::Shape;
 
 use super::face_anchor::{face_anchor_plane, Placement};
 use super::thin::{Curve, Piece};
-use crate::builder::plane::{plane_of, PlaneRef};
+use crate::builder::plane::{plane_of, PlaneRecord, PlaneRef};
 use crate::builder::{py_g, Ctx, FResult, Fail, SketchEntry};
 use crate::kernel::{self, BoolKind, Frame, Kind};
 
@@ -640,17 +640,16 @@ fn face_of_loop(edge: &Shape) -> FResult<Shape> {
     Ok(kernel::face_from_wire(&wire)?)
 }
 
-/// `_faces_from_edges`: closed loops as faces turned to face +Z.
-fn faces_from_edges(edges: &[Shape]) -> Vec<Shape> {
+/// `_faces_from_edges`: closed loops as faces turned to face +Z, and the edges that join into none.
+fn faces_from_edges(edges: &[Shape]) -> (Vec<Shape>, Vec<Shape>) {
     let Ok(wires) = kernel::wires_from_edges(edges, 1e-9) else {
-        return Vec::new();
+        return (Vec::new(), edges.to_vec());
     };
-    let mut out = Vec::new();
+    let (mut out, mut open) = (Vec::new(), Vec::new());
     for w in wires {
-        if !kernel::wire_closed(&w) {
-            continue;
-        }
-        let Ok(face) = kernel::face_from_wire(&w) else {
+        let face = if kernel::wire_closed(&w) { kernel::face_from_wire(&w).ok() } else { None };
+        let Some(face) = face else {
+            open.extend(kernel::subshapes(&w, Kind::Edge));
             continue;
         };
         let up = match kernel::face_normal_mid(&face) {
@@ -659,11 +658,11 @@ fn faces_from_edges(edges: &[Shape]) -> Vec<Shape> {
         };
         out.push(up);
     }
-    out
+    (out, open)
 }
 
-/// The arrangement cells inside an odd number of the outlines.
-fn evenodd_cells(cells: &[Shape], outlines: &[Shape], edges: &[Shape]) -> Vec<Shape> {
+/// The arrangement cells whose count of outlines around them passes `keep`.
+fn cells_by_depth(cells: &[Shape], outlines: &[Shape], edges: &[Shape], keep: fn(usize) -> bool) -> Vec<Shape> {
     let boxes: Vec<Option<[f64; 6]>> = outlines.iter().map(kernel::bbox).collect();
     let margin = 1e-6 * kernel::bbox_diagonal(&kernel::compound(edges)).max(1.0);
     let mut kept = Vec::new();
@@ -686,7 +685,7 @@ fn evenodd_cells(cells: &[Shape], outlines: &[Shape], edges: &[Shape]) -> Vec<Sh
                     && kernel::face_contains(o, [x, y, 0.0], 1e-7)
             })
             .count();
-        if depth % 2 == 1 {
+        if keep(depth) {
             kept.push(cell);
         }
     }
@@ -831,13 +830,28 @@ pub fn build(ctx: &Ctx, f: &SketchFeature, followed: Option<Placement>) -> FResu
 
     let Parts { items, mut faces, edges, all_edges, text_local, curves } = parts(ctx, f)?;
 
+    let mut open = Vec::new();
     if !edges.is_empty() {
-        faces.extend(faces_from_edges(&edges));
+        let (closed, rest) = faces_from_edges(&edges);
+        faces.extend(closed);
+        open = rest;
     }
     let cells = if all_edges.is_empty() { Vec::new() } else { kernel::subdivide(&all_edges) };
-    if matches!(f.fill_rule, Some(FillRule::EvenOdd)) && !faces.is_empty() {
-        faces = evenodd_cells(&cells, &faces, &all_edges);
+    // Lines that cross without sharing their ends enclose an area too, and it counts where no closed shape
+    // lies. A sketch of nothing but lines takes every cell further down.
+    let mut crossed = Vec::new();
+    let closed = !faces.is_empty() || !text_local.is_empty();
+    if closed && !open.is_empty() {
+        let areas = kernel::subdivide(&open);
+        if !areas.is_empty() {
+            let inside = cells_by_depth(&cells, &areas, &all_edges, |n| n > 0);
+            crossed = cells_by_depth(&inside, &faces, &all_edges, |n| n == 0);
+        }
     }
+    if matches!(f.fill_rule, Some(FillRule::EvenOdd)) && !faces.is_empty() {
+        faces = cells_by_depth(&cells, &faces, &all_edges, |n| n % 2 == 1);
+    }
+    faces.extend(crossed);
     faces.extend(text_local.iter().cloned());
 
     let mut located: Vec<Shape> = Vec::new();
@@ -953,6 +967,16 @@ pub fn handle(ctx: &mut Ctx, f: &SketchFeature) -> FResult {
     }
     ctx.sketches.insert(f.id.clone(), entry);
     Ok(())
+}
+
+/// The sketch of a step that ran before this rebuild took over. The bodies have moved on since, so a face it
+/// follows is not looked up again, the plane it was found on then is the right one.
+pub fn restore(ctx: &mut Ctx, f: &SketchFeature) {
+    let found: Option<PlaneRecord> = ctx.sketch_planes.get(&f.id).and_then(|p| serde_json::from_value(p.clone()).ok());
+    let followed = found.map(|p| Placement { origin: p.origin, normal: p.normal, xdir: p.xdir });
+    if let Ok(entry) = build(ctx, f, followed) {
+        ctx.sketches.insert(f.id.clone(), entry);
+    }
 }
 
 /// `_require_sketch`.
@@ -1251,8 +1275,7 @@ fn outline_frame(
             let a = p.get(k)?.as_array()?;
             Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
         };
-        let rec =
-            crate::builder::plane::PlaneRecord { origin: v3("origin")?, xdir: v3("xdir")?, normal: v3("normal")? };
+        let rec = PlaneRecord { origin: v3("origin")?, xdir: v3("xdir")?, normal: v3("normal")? };
         return plane_of(PlaneRef::Record(rec), &built.datum_planes).ok();
     }
     match datum {

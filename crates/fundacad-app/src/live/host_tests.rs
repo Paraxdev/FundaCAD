@@ -53,7 +53,7 @@ fn a_live_engine_that_stalls_ends_itself_and_says_why() {
         assert!(Instant::now() < end, "the engine kept its stuck kernel call");
         std::thread::sleep(Duration::from_millis(50));
     };
-    assert_eq!(status.code(), Some(fundacad_engine::EXIT_BREACH));
+    assert_eq!(status.code(), Some(fundacad_client::EXIT_BREACH));
     drop(host);
     let _ = std::fs::remove_dir_all(dir);
 }

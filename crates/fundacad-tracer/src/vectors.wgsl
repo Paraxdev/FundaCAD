@@ -107,6 +107,7 @@ fn g_vectors(op: u32, p: vec3f, n: vec3f, v: vec3f, c: vec3f, k: vec4f, a: vec4f
     // The built patterns, in patterns.wgsl, and the places of coords.wgsl.
     case 60u, 61u, 62u, 63u, 64u, 65u, 66u, 67u, 68u, 69u: { return g_pattern(op, p, n, c, k, a); }
     case 70u, 71u: { return g_woven(op, n, k, a); }
+    case 80u, 81u, 82u, 83u: { return g_grain(op, p, n, c, k, a, b); }
     default: { return g_tools(op, a, b, k, t); }
   }
 }

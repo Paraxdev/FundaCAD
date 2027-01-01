@@ -122,6 +122,24 @@ fn a_four_bar_rocker_follows_its_crank() {
 }
 
 #[test]
+fn a_drive_stays_between_its_limits() {
+    let limited = |angle: f64| {
+        let mut f = four_bar(angle, true, &[], &[]);
+        let m = f.as_array_mut().unwrap().last_mut().unwrap();
+        (m["min"], m["max"]) = (json!(-15), json!(90));
+        build(f)
+    };
+    for angle in [-15.0, 30.0, 90.0] {
+        let r = limited(angle);
+        ok(&r);
+        four_bar_at(&r, angle, true);
+    }
+    let why = |angle| limited(angle).errors.into_iter().map(|e| e.message).collect::<Vec<_>>();
+    assert_eq!(why(95.0), ["mechanism: the angle 95 deg on crank is above its highest value, 90 deg"]);
+    assert_eq!(why(-20.0), ["mechanism: the angle -20 deg on crank is below its lowest value, -15 deg"]);
+}
+
+#[test]
 fn a_linkage_stays_on_the_branch_it_was_modelled_on() {
     // Modelled elbow down, the rocker stays below the ground line all the way
     // round, though the elbow up pose meets every joint as well.

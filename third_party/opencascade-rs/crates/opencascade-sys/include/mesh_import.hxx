@@ -17,6 +17,8 @@
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
 #include <GeomAbs_SurfaceType.hxx>
+#include <gp_Pnt2d.hxx>
+#include <gp_Vec3f.hxx>
 #include <ShapeFix_Face.hxx>
 #include <ShapeFix_Shape.hxx>
 #include <ShapeFix_Solid.hxx>
@@ -401,14 +403,19 @@ inline std::unique_ptr<TopoDS_Shape> planar_rebuild_finish(const PlanarRebuild &
 // BRepMesh leaves a surfaceless face alone and BRepTools::Clean skips it, so
 // the triangles survive every remesh and the BinTools v3 blob round trip.
 inline std::unique_ptr<TopoDS_Shape> mesh_import_triangulation_face(rust::Slice<const double> pos,
-                                                                    rust::Slice<const uint32_t> idx) {
+                                                                    rust::Slice<const uint32_t> idx,
+                                                                    rust::Slice<const float> uvs,
+                                                                    rust::Slice<const float> normals) {
   const size_t nvert = pos.size() / 3;
   const size_t ntri = idx.size() / 3;
   if (nvert < 3 || ntri < 1) {
     throw std::invalid_argument("a scan needs at least one triangle");
   }
-  Handle(Poly_Triangulation) tri =
-      new Poly_Triangulation(static_cast<Standard_Integer>(nvert), static_cast<Standard_Integer>(ntri), false);
+  if ((!uvs.empty() && uvs.size() != 2 * nvert) || (!normals.empty() && normals.size() != 3 * nvert)) {
+    throw std::invalid_argument("a scan needs its coordinates and normals for every vertex or for none");
+  }
+  Handle(Poly_Triangulation) tri = new Poly_Triangulation(
+      static_cast<Standard_Integer>(nvert), static_cast<Standard_Integer>(ntri), !uvs.empty(), !normals.empty());
   for (size_t v = 0; v < nvert; ++v) {
     tri->SetNode(static_cast<Standard_Integer>(v + 1), gp_Pnt(pos[3 * v], pos[3 * v + 1], pos[3 * v + 2]));
   }
@@ -421,7 +428,16 @@ inline std::unique_ptr<TopoDS_Shape> mesh_import_triangulation_face(rust::Slice<
                      Poly_Triangle(static_cast<Standard_Integer>(a + 1), static_cast<Standard_Integer>(b + 1),
                                    static_cast<Standard_Integer>(c + 1)));
   }
-  tri->ComputeNormals();
+  for (size_t v = 0; 2 * v < uvs.size(); ++v) {
+    tri->SetUVNode(static_cast<Standard_Integer>(v + 1), gp_Pnt2d(uvs[2 * v], uvs[2 * v + 1]));
+  }
+  for (size_t v = 0; 3 * v < normals.size(); ++v) {
+    tri->SetNormal(static_cast<Standard_Integer>(v + 1),
+                   gp_Vec3f(normals[3 * v], normals[3 * v + 1], normals[3 * v + 2]));
+  }
+  if (normals.empty()) {
+    tri->ComputeNormals();
+  }
   TopoDS_Face face;
   BRep_Builder builder;
   builder.MakeFace(face, tri);

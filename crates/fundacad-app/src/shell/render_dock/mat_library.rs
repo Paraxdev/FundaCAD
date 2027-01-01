@@ -412,11 +412,8 @@ pub fn with_library_ext(path: PathBuf) -> PathBuf {
 
 /// The name a material file is offered under, `name` without what a file name cannot hold.
 pub fn export_name(name: &str) -> String {
-    let safe: String =
-        name.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { ' ' } else { c }).collect();
-    let safe = safe.split_whitespace().collect::<Vec<_>>().join(" ");
-    let safe = safe.trim_end_matches('.');
-    let stem = if safe.is_empty() { "materials" } else { safe };
+    let safe = crate::files::safe_name(name);
+    let stem = if safe.is_empty() { "materials" } else { &safe };
     format!("{stem}.{}", material::LIBRARY_FILE_EXT)
 }
 

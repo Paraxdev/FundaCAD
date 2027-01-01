@@ -2,6 +2,9 @@
 //! kept for the tests that hold the package's ui forms to them. The package ships it now.
 
 #[cfg(test)]
+#[path = "posts_tests.rs"]
+mod posts_tests;
+#[cfg(test)]
 #[path = "toolbox_tests.rs"]
 mod tests;
 

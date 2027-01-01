@@ -1,5 +1,5 @@
 //! The bracket keys on the 3D view, FundaCAD 1's canvasPick.ts and geometryCommands.ts: ] and [ step a light through
-//! the faces, edges or planes on the Geometry tab, body after body, Enter and Space take the lit one.
+//! the faces, edges, vertices or planes on the Geometry tab, body after body, Enter and Space take the lit one.
 
 #[cfg(test)]
 #[path = "step_tests.rs"]
@@ -173,6 +173,27 @@ impl Shell {
         let Some(lit) = &self.step.lit else { return false };
         let v = self.viewport.read(cx);
         let run = v.tool_run();
+        if v.point_picking() || lit.row.kind == GeomKind::Vertices {
+            let spot = v.row_spot(lit.body.as_ref().map(|b| b.id.as_str()), &lit.row);
+            let why = match (v.point_picking(), lit.row.kind == GeomKind::Vertices) {
+                (false, _) => tr!(
+                    "geometry.step.vertexTool",
+                    point = t("tool.datumPoint"),
+                    axis = t("tool.datumAxis"),
+                    plane = t("tool.planePoints")
+                ),
+                (_, false) => t("geometry.commands.pickWaiting"),
+                _ => t("geometry.browser.rowChanged"),
+            };
+            let Some(spot) = spot.filter(|_| v.point_picking()) else {
+                toast(cx, Toast::info(why));
+                return true;
+            };
+            self.step.last = run.map(|run| (lit.row.key.clone(), run));
+            self.step_out(cx);
+            self.viewport.update(cx, |v, cx| v.take_spot(spot, cx));
+            return true;
+        }
         let (waits, plane) = (v.waits_for_pick() || v.takes_more(), lit.row.kind == GeomKind::Planes);
         let Some(pick) = v.row_pick(lit.body.as_ref().map(|b| b.id.as_str()), &lit.row) else {
             toast(cx, Toast::info(t("geometry.browser.rowChanged")));
@@ -226,16 +247,20 @@ impl Shell {
             let refused = self.on_view(window, cx) && self.viewport.update(cx, |v, cx| v.refuse_step(cx));
             return refused;
         }
-        if switches {
+        let points = self.viewport.read(cx).point_picking();
+        if switches || points && self.items.geo.kind() != GeomKind::Vertices {
             self.step_out(cx);
             self.step.last = None;
             let n = KINDS.len();
             let at = KINDS.iter().position(|k| *k == self.items.geo.kind()).unwrap_or(0);
-            let kind = KINDS[(at + if forward { 1 } else { n - 1 }) % n];
+            let next = KINDS[(at + if forward { 1 } else { n - 1 }) % n];
+            let kind = if points { GeomKind::Vertices } else { next };
             self.items.geo.set_kind(kind);
-            self.viewport.update(cx, |v, cx| v.say(kind.label(), cx));
             cx.notify();
-            return true;
+            if switches {
+                self.viewport.update(cx, |v, cx| v.say(kind.label(), cx));
+                return true;
+            }
         }
         let run = self.viewport.read(cx).tool_run();
         self.step.last.take_if(|(_, at)| Some(*at) != run);
@@ -266,6 +291,7 @@ impl Shell {
                 v.bring_into_view(body, *face, cx);
             }
             v.light(pick, cx);
+            v.light_spot(v.row_spot(body.as_ref().map(|b| b.id.as_str()), &row), cx);
             v.say(words, cx);
         });
         let opened = self.viewport.read(cx).opened();
@@ -441,7 +467,10 @@ impl Shell {
 
     pub(super) fn step_out(&mut self, cx: &mut Context<Self>) {
         if self.step.lit.take().is_some() {
-            self.viewport.update(cx, |v, cx| v.light(None, cx));
+            self.viewport.update(cx, |v, cx| {
+                v.light(None, cx);
+                v.light_spot(None, cx);
+            });
         }
     }
 

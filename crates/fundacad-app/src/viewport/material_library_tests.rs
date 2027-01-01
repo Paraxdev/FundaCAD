@@ -6,7 +6,9 @@ use super::super::material::{self, finish_of, id_of, library, name_of, own_finis
 use super::super::material_groups::{group_of, SHIPPED};
 use super::super::material_library::{built_in, retired, shipped, RETIRED_LENS, SET, SET_KEY};
 use super::super::shader_graph::{Graph, GRAPH_KEY};
-use super::super::shader_program::{blend::Whole, drawn, patterns, tools, vectors, weave, CODES};
+use super::super::shader_program::{
+    blend::Whole, coords, drawn, grain, patterns, script, tools, vectors, weave, CODES,
+};
 use super::{ASSIGN_KEY, LIBRARY_KEY};
 
 fn doc(list: Vec<Value>) -> Doc {
@@ -84,9 +86,17 @@ fn every_graph_of_a_built_in_material_is_drawn_whole() {
         assert!(linked.clone().all(|k| drawn(k)), "{id}: {:?}", linked.collect::<Vec<_>>());
         for i in 0..program.ops() {
             let code = program.0[1 + 2 * i][0];
-            let known = [&CODES[..], &vectors::CODES, &tools::CODES, &patterns::CODES, &weave::CODES]
-                .iter()
-                .any(|c| c.contains(&code));
+            let known = [
+                &CODES[..],
+                &vectors::CODES,
+                &tools::CODES,
+                &patterns::CODES,
+                &coords::CODES,
+                &grain::CODES,
+                &weave::CODES,
+            ]
+            .iter()
+            .any(|c| c.contains(&code));
             assert!(known, "{id} emits {code}");
             assert!(wgsl.contains(&format!("case {}u", code as u32)), "{id} op {code} is not interpreted");
         }
@@ -231,4 +241,21 @@ fn the_first_starter_set_with_its_old_glasses_gives_way() {
         set[at] = m;
     }
     assert_eq!(library(Some(&doc(set))), shipped());
+}
+
+#[test]
+fn a_material_file_keeps_the_scripts_of_its_materials() {
+    let scripts = |m: &Value| -> Vec<String> {
+        let nodes = m[GRAPH_KEY]["nodes"].as_array().into_iter().flatten();
+        nodes.filter_map(|n| n["params"][script::CODE].as_str().map(str::to_string)).collect()
+    };
+    let own: Vec<Value> = shipped().iter().filter(|m| !scripts(m).is_empty()).cloned().collect();
+    assert!(own.len() >= 3, "{:?}", ids(&own));
+    for code in own.iter().flat_map(&scripts) {
+        assert!(fundacad_osl::Script::read(&code).is_ok() && code.starts_with("// "));
+    }
+    let (back, problem) = material::parse_library(&material::serialize_library(&own), &[]);
+    assert!(problem.is_none());
+    assert_eq!(back.iter().map(scripts).collect::<Vec<_>>(), own.iter().map(scripts).collect::<Vec<_>>());
+    assert_eq!(ids(&back), ids(&own));
 }

@@ -263,6 +263,7 @@ fn tick(cx: &mut App) {
         live.failed = false;
         if live.host.is_some() || live.starting.is_some() {
             live.stop();
+            crate::guide::forget_agent(cx);
             cx.refresh_windows();
         }
         return;
@@ -274,14 +275,15 @@ fn tick(cx: &mut App) {
         let gate = live.generation.clone();
         let mine = *gate.lock().unwrap_or_else(|p| p.into_inner());
         std::thread::spawn(move || {
-            let started = live_engine().map(crate::plugins::worker).and_then(|engine| {
-                let engine = match blob_store() {
-                    Some(dir) => engine.env("FUNDACAD_BLOB_DIR", dir),
-                    None => engine,
-                };
-                let file = session_file::path().ok_or("the system names no folder for its session file")?;
-                host::Host::start(engine, file, shared, &gate, mine)
-            });
+            let started =
+                live_engine().map(crate::plugins::worker).map(crate::engine::limits::worker).and_then(|engine| {
+                    let engine = match blob_store() {
+                        Some(dir) => engine.env("FUNDACAD_BLOB_DIR", dir),
+                        None => engine,
+                    };
+                    let file = session_file::path().ok_or("the system names no folder for its session file")?;
+                    host::Host::start(engine, file, shared, &gate, mine)
+                });
             // A host nobody waits for any more is dropped here, which removes the file it wrote.
             let _ = tx.send(started);
         });
@@ -300,8 +302,9 @@ fn tick(cx: &mut App) {
     if let Some(status) = live.host.as_mut().and_then(host::Host::exited) {
         live.stop();
         // It ends itself over a stalled job, and the next tick starts another.
-        live.failed = status.code() != Some(fundacad_engine::EXIT_BREACH);
+        live.failed = status.code() != Some(fundacad_client::EXIT_BREACH);
         log::warn!("the live engine exited, {status}, sharing the open document again: {}", !live.failed);
+        crate::guide::forget_agent(cx);
         cx.refresh_windows();
         return;
     }
@@ -323,6 +326,7 @@ fn tick(cx: &mut App) {
         return;
     };
     let viewport = files.read(cx).viewport().clone();
+    guide(&viewport, cx);
     let doc_id = |cx: &App| {
         let dir = viewport.read(cx).blob_dir()?;
         Some(dir.file_name()?.to_string_lossy().into_owned())
@@ -350,6 +354,17 @@ fn tick(cx: &mut App) {
         }
     }
     live.publish();
+}
+
+/// Shows the steps assistants sent and hands back what became of them.
+fn guide(viewport: &Entity<crate::viewport::Viewport>, cx: &mut App) {
+    let shared = cx.global::<Live>().shared.clone();
+    let slot = || shared.guide.lock().unwrap_or_else(|p| p.into_inner());
+    let sent = std::mem::take(&mut slot().commands);
+    crate::guide::apply(&sent, viewport, cx);
+    if let Some(state) = crate::guide::state(cx) {
+        slot().state = state;
+    }
 }
 
 /// One assistant edit, applied as an undo step of its own, or refused by name.
@@ -393,7 +408,7 @@ fn take(
                     None,
                     Some(label),
                     move |d| {
-                        d.clone_from(&doc);
+                        crate::home::versions::put_back(d, &doc);
                         Ok(())
                     },
                     cx,

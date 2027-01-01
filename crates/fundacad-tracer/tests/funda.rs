@@ -104,6 +104,22 @@ fn flat_noise_keeps_its_mean_and_the_face_edge_stays_sharp() {
 }
 
 #[test]
+fn rough_glass_keeps_no_patches_of_its_strong_noise() {
+    let Some(gpu) = denoiser(false) else { return };
+    let mut input = picture();
+    let rare = |i: usize| 0.1 + (noise(i) + 0.5).powi(8);
+    input.color = (0..W * H).flat_map(|i| [rare(i); 3]).collect();
+    let mut left = |id: f32| {
+        for (i, s) in input.surface.as_mut().unwrap().iter_mut().enumerate() {
+            *s = [id, id, 1.0, rare(i).powi(2) + 0.0465 * SAMPLES as f32];
+        }
+        spread(&gpu.denoise(&input, Quality::Standard, Options::default()).expect("the denoise runs"), 0..W)
+    };
+    let (solid, glass) = (left(8_388_612.0), left(8_388_613.0));
+    assert!(glass < 0.7 * solid, "{glass} on rough glass, {solid} on a solid");
+}
+
+#[test]
 fn half_floats_denoise_like_full_ones() {
     let (Some(half), Some(full)) = (denoiser(false), denoiser(true)) else { return };
     let mut input = picture();

@@ -5,8 +5,10 @@ pub mod direct_edit;
 pub mod label_size;
 mod language;
 pub mod lighter;
+mod limit_card;
 pub mod mcp;
 pub mod navigation;
+pub mod own_color;
 pub mod quick_measure;
 pub mod radial;
 pub mod render_mode;
@@ -27,6 +29,9 @@ use crate::settings;
 use crate::theme::{self, custom, Contrast, Theme};
 use crate::viewport::look::Tangent;
 
+use own_color::Own;
+#[cfg(feature = "shot")]
+pub use view::scroll_for_shot;
 pub(crate) use view::{checkbox, chip, key_slider, row};
 pub use view::{open_at, view, Page};
 
@@ -179,14 +184,41 @@ pub fn set_tangent(t: Tangent, cx: &mut App) {
 
 /// Adds an uploaded palette, keeps its file and switches to it, as FundaCAD 1 does after an upload.
 pub fn add_theme(file_text: &str, file_name: &str, cx: &mut App) -> Result<(), custom::Problem> {
-    let taken: Vec<String> = theme::state(cx).custom().iter().map(|c| c.id.clone()).collect();
-    let (theme, stored) = custom::parse(file_text, file_name, &taken)?;
     let dir = custom::dir().ok_or_else(|| custom::Problem::Io(i18n::t("prefs.theme.noFolder")))?;
+    let (theme, stored) = custom::parse(file_text, file_name, &custom::stored_ids(&dir))?;
     custom::store_in(&dir, &theme.id, &stored)?;
     let id = theme.id.clone();
     theme::update(cx, |_, list| list.push(theme));
     set_theme(cx, |s| s.choice = id);
     Ok(())
+}
+
+/// `path` ending in .css, which a save dialog may have left off.
+fn css_path(path: &std::path::Path) -> std::path::PathBuf {
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("css")) {
+        return path.to_path_buf();
+    }
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    path.with_file_name(format!("{name}.css"))
+}
+
+/// Writes the theme in use, with the person's own colors in it, to `path`, whose name becomes the theme's.
+pub fn export_theme(path: &std::path::Path, cx: &App) -> Result<(), custom::Problem> {
+    let theme = theme::state(cx).exported();
+    let name = path.file_stem().map_or(theme.label, |s| s.to_string_lossy().into_owned());
+    std::fs::write(path, custom::write_css(&name, theme.mode, &theme.palette))
+        .map_err(|e| custom::Problem::Io(e.to_string()))
+}
+
+/// Moves a stored theme that left the list to what took its place, before the theme is first read.
+pub fn move_retired_theme() {
+    let Some(choice) = settings::read::<String>(THEME_KEY) else { return };
+    let Some(moved) = theme::retired::moved(&choice, custom::dir().as_deref()) else { return };
+    log::info!("the stored theme {choice} is now {}", moved.choice);
+    if moved.accent.is_some() && Own::Accent.stored().is_none() {
+        Own::Accent.store(moved.accent);
+    }
+    settings::write(THEME_KEY, &moved.choice);
 }
 
 /// Removes an uploaded palette and its file, the theme falling back to System when it was the one in use.
@@ -237,6 +269,7 @@ pub fn theme_from(
         large_targets: targets.unwrap_or(d.large_targets),
         glass: d.glass,
         solid: solid.unwrap_or(d.solid),
+        ..d
     }
 }
 
@@ -246,6 +279,8 @@ pub fn theme_settings() -> theme::Settings {
     let glass = render_mode::current() != render_mode::RenderMode::Potato;
     theme::Settings {
         glass,
+        accent: Own::Accent.stored(),
+        select: Own::Select.stored(),
         ..theme_from(
             settings::read(THEME_KEY),
             contrast.as_deref(),
@@ -304,6 +339,7 @@ pub fn reset_all(window: &mut Window, cx: &mut App) -> Result<std::path::PathBuf
     crate::viewport::trace::worker::set_pref(crate::viewport::trace::prefs::TracePrefs::load().tracer);
     commands::bind(cx);
     crate::diag::updater::forget(cx);
+    crate::engine::limits::pass_on();
     *crate::shell::transfer::prefs() = crate::shell::transfer::TransferPrefs::load();
     if let Some(viewport) = crate::files::current(cx).map(|f| f.read(cx).viewport().clone()) {
         viewport.update(cx, |v, cx| v.reload_display(cx));

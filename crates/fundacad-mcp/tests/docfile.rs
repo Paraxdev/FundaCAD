@@ -460,6 +460,20 @@ fn geometry_only_a_feature_this_version_does_not_know_names_is_kept() {
     assert_eq!(std::fs::read(fresh.join(format!("{d}.bbrep"))).unwrap(), data);
 }
 
+#[test]
+fn the_picture_the_app_puts_in_a_file_is_not_a_part_of_the_document() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = digest(&geometry());
+    let mut pictured = doc(&d);
+    pictured.insert("preview".into(), json!({"of": d, "jpeg": "/9j/"}));
+    let (json, binary) = (tmp.path().join("part.funda"), tmp.path().join("part.fundab"));
+    std::fs::write(&json, serde_json::to_string_pretty(&pictured).unwrap()).unwrap();
+    write_fundab(&binary, &pictured, &[]);
+    for path in [json, binary] {
+        assert_eq!(docfile::read(&path, None).unwrap().0, doc(&d), "{}", path.display());
+    }
+}
+
 async fn open_and_save(srv: &FundaCad, from: &Path, to: &Path) -> (bool, String) {
     let args = |p: &Path| json!({"path": p.to_string_lossy()}).as_object().cloned().unwrap();
     let r = srv.t_doc_open(args(from)).await.unwrap();
@@ -480,7 +494,7 @@ async fn a_json_save_names_the_sections_of_the_fundab_it_leaves_out() {
     let args = |p: &Path| json!({"path": p.to_string_lossy()}).as_object().cloned().unwrap();
 
     let plain = tmp.path().join("plain.fundab");
-    write_fundab(&plain, &doc(&d), &blobs);
+    write_fundab_with(&plain, &doc(&d), &blobs, &[(5, "preview", b"picture".to_vec())]);
     let (failed, reply) = open_and_save(&srv, &plain, &tmp.path().join("plain.funda")).await;
     assert!(!failed && !reply.contains("note: "), "{reply}");
 

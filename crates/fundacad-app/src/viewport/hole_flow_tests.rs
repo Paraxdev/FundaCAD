@@ -230,3 +230,19 @@ fn an_export_while_an_early_step_is_reopened_holds_every_step(app: &mut TestAppC
     assert_eq!(export("reopened.stl", cx), whole);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[gpui::test]
+fn a_hole_leaves_a_round_face_alone_and_says_why(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let mut round = crate::files::new_document();
+    round.insert("features".into(), json!([{"id": "c1", "type": "cylinder", "radius": 14.0, "height": 40.0}]));
+    load(&v, cx, round);
+    let (side, _) = spot(&v, cx, |p| matches!(p, Pick::Face { normal, .. } if normal[2].abs() < 0.05));
+    start(&v, cx, "hole");
+    let id = running(&v, cx).expect("a running hole").0;
+    let was = step(&v, cx, &id);
+    click(&v, cx, side);
+    assert_eq!(step(&v, cx, &id), was);
+    let said = v.read_with(cx, |v, _| v.said.clone());
+    assert_eq!(said, Some(crate::i18n::t("tool.hole.curvedEsc")));
+}

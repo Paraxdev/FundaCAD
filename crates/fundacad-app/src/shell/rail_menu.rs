@@ -17,6 +17,7 @@ use super::rail::{self, Button, COMPACT_GAP, COMPACT_TILE, GAP, SEP, SHADOW_ROOM
 use super::value_popup::room::{self, Side};
 use super::Shell;
 use crate::i18n::t;
+use crate::overlay::MenuRow;
 use crate::theme::{Theme, FLOAT_GAP, RAIL_TILE, S_2};
 use crate::ui::{tooltip, Control as _, Menu, MenuItem};
 
@@ -182,6 +183,36 @@ fn measure_rail(cell: Spot) -> impl IntoElement {
     .size_full()
 }
 
+fn model_entries(cx: &App) -> Vec<Entry> {
+    let hint = |a: &str| crate::commands::hint(cx, a);
+    let built: Vec<(&str, SharedString)> =
+        crate::commands::available(cx).into_iter().map(|c| (c.id, c.label)).collect();
+    let off = |a: &str| crate::plugins::RAIL_TOOLS.contains(&a) && !built.iter().any(|(b, _)| *b == a);
+    let mut out = model::without(model::model_rail(&hint), &off);
+    out.extend(model::print_family(&built, t("rail.print").into(), &hint).map(Entry::Family));
+    out
+}
+
+/// The rail's tools as menu rows, those of the sketch while one is open.
+pub(super) fn tool_rows(cx: &App) -> Vec<MenuRow> {
+    fn rows(entries: Vec<Entry>, live: &[crate::commands::Command]) -> Vec<MenuRow> {
+        let row = |e| match e {
+            Entry::Gap(_) => MenuRow::Separator,
+            Entry::Family(f) => MenuRow::Submenu { label: f.label, rows: rows(f.items, live) },
+            Entry::Tool(t) => {
+                let off = !live.iter().any(|c| *c.id == *t.action);
+                MenuRow::Item(crate::overlay::MenuItem::tool(t.action, t.label, t.keys).disabled(off))
+            }
+        };
+        entries.into_iter().map(row).collect()
+    }
+    let entries = match crate::commands::mode(cx) {
+        crate::commands::Mode::Model => model_entries(cx),
+        crate::commands::Mode::Sketch => model::sketch_rail(&|a| crate::commands::hint(cx, a)),
+    };
+    rows(entries, &crate::commands::available(cx))
+}
+
 impl Shell {
     fn rail_mode(&self, cx: &App) -> Mode {
         let v = self.viewport.read(cx);
@@ -192,14 +223,7 @@ impl Shell {
     fn rail_entries(&self, mode: Mode, cx: &App) -> Vec<Entry> {
         let hint = |a: &str| crate::commands::hint(cx, a);
         match mode {
-            Mode::Model => {
-                let built: Vec<(&str, SharedString)> =
-                    crate::commands::available(cx).into_iter().map(|c| (c.id, c.label)).collect();
-                let off = |a: &str| crate::plugins::RAIL_TOOLS.contains(&a) && !built.iter().any(|(b, _)| *b == a);
-                let mut out = model::without(model::model_rail(&hint), &off);
-                out.extend(model::print_family(&built, t("rail.print").into(), &hint).map(Entry::Family));
-                out
-            }
+            Mode::Model => model_entries(cx),
             Mode::Sketch => model::sketch_rail(&hint),
             Mode::Running => Vec::new(),
             Mode::Selection => {
@@ -397,7 +421,8 @@ impl Shell {
         if self.rail.point_at(at) {
             cx.notify();
         }
-        if self.rail.open.is_some() && !press_inside(&self.rail.rail, &self.rail.shown, at) {
+        let inside = press_inside(&self.rail.rail, &self.rail.shown, at) || crate::guide::holds(at);
+        if self.rail.open.is_some() && !inside {
             self.rail_cancel(cx);
         }
     }

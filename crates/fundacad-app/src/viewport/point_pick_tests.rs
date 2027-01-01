@@ -170,7 +170,7 @@ fn strip(r: f32, sweep: f32, eye: Vec3) -> Body {
 }
 
 #[gpui::test]
-fn the_centre_of_a_round_face_carries_no_reference(app: &mut TestAppContext) {
+fn a_round_face_takes_the_point_on_its_surface_and_not_its_centre(app: &mut TestAppContext) {
     let (cx, v) = viewport(app);
     cx.update(|_, cx| {
         v.update(cx, |v, _| {
@@ -181,10 +181,11 @@ fn the_centre_of_a_round_face_carries_no_reference(app: &mut TestAppContext) {
                 v.built = vec![body.clone()];
                 v.show(&[body]);
                 let centre = place(LO) + d * r * (1.0 - (sweep / 2.0).sin() / (sweep / 2.0));
-                let spot = v.point_snap(screen(v, centre) + point(px(4.0), px(2.0))).unwrap();
-                assert!(spot.at.distance(centre) < 0.02, "{sweep}: {spot:?} is not {centre}");
-                assert_eq!(spot.by, None, "{sweep}");
-                assert_eq!(v.point_snap_kind(screen(v, centre)).unwrap().1, PointKind::Centre, "{sweep}: still a snap");
+                let at = screen(v, centre) + point(px(4.0), px(2.0));
+                let (spot, kind) = v.point_snap_kind(at).unwrap();
+                let (o, dir) = v.ray_at(at);
+                let hit = v.pick_ray(o, dir).unwrap().point;
+                assert_eq!((spot.at, spot.by, kind), (hit, None, PointKind::Surface), "{sweep}");
             }
         })
     });
@@ -226,7 +227,7 @@ fn clicks_take_points_esc_steps_back_and_the_third_finishes(app: &mut TestAppCon
     let got = listen(cx, &v);
     cx.update(|_, cx| {
         v.update(cx, |v, cx| {
-            v.start_point_pick("plane-points", 3, cx).unwrap();
+            v.start_point_pick("plane-points", 3, Vec::new(), cx).unwrap();
             assert_eq!(v.point_pick_prompt().unwrap(), "Select three points for the plane · 0 of 3 · Esc");
             let (near, _) = front_and_back(v);
             let a = screen(v, place(near));
@@ -265,14 +266,32 @@ fn esc_with_nothing_taken_ends_the_pick_and_a_running_tool_refuses_one(app: &mut
     let (cx, v) = viewport(app);
     cx.update(|_, cx| {
         v.update(cx, |v, cx| {
-            v.start_point_pick("datum-axis", 2, cx).unwrap();
+            v.start_point_pick("datum-axis", 2, Vec::new(), cx).unwrap();
             assert_eq!(v.point_pick_prompt().unwrap(), "Select two points for the datum axis · 0 of 2 · Esc");
             assert!(v.escape_local(cx));
             assert!(!v.point_picking());
             assert!(!v.point_pick_press(point(px(100.0), px(100.0))));
 
             v.tool = Some(ToolRun::new(Default::default(), "Fillet".into(), "Fillet".into(), "f1".into(), vec![]));
-            assert!(v.start_point_pick("datum-point", 1, cx).is_err());
+            assert!(v.start_point_pick("datum-point", 1, Vec::new(), cx).is_err());
+            assert!(!v.point_picking());
+        })
+    });
+}
+
+#[gpui::test]
+fn a_selected_edge_is_the_first_point(app: &mut TestAppContext) {
+    let (cx, v) = viewport(app);
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            let (near, _) = front_and_back(v);
+            let mid = (place(near) + place(across(near, 0))) / 2.0;
+            let held = Pick::Edge { body: "body1".into(), edge: 0, mid: mid.to_array(), dir: None };
+            let taken = crate::tools::points_held("datum-axis", &Selection { picks: vec![held] });
+            v.start_point_pick("datum-axis", 2, taken, cx).unwrap();
+            assert_eq!(v.point_pick_prompt().unwrap(), "Select two points for the datum axis · 1 of 2 · Esc");
+            let at = screen(v, place(across(near, 1)));
+            click(v, at, cx);
             assert!(!v.point_picking());
         })
     });
@@ -291,7 +310,7 @@ fn undo_and_redo_drop_the_taken_points_and_keep_the_pick(app: &mut TestAppContex
             v.open_doc(crate::files::new_document(), cx).unwrap();
             v.built = vec![slanted()];
             v.show(&[slanted()]);
-            v.start_point_pick("plane-points", 3, cx).unwrap();
+            v.start_point_pick("plane-points", 3, Vec::new(), cx).unwrap();
             let taken = |v: &Viewport| v.point_pick.as_ref().map(|p| p.taken.len());
             let at = screen(v, place(front_and_back(v).0));
             click(v, at, cx);

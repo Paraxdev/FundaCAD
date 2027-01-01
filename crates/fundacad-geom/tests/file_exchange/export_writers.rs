@@ -98,10 +98,28 @@ fn writers_match_python_byte_for_byte() {
     let (sp, si) = arrays("sphere");
     let (cp, ci) = arrays("box_minus_cylinder");
     let meshes = [
-        glb::GlbMesh { name: Some("Box".into()), positions: &bp, indices: &bi, color: Some("#ff8800".into()) },
-        glb::GlbMesh { name: Some("Kugel \u{e9}t\u{e9} \"q\"".into()), positions: &sp, indices: &si, color: None },
-        glb::GlbMesh { name: Some(String::new()), positions: &[], indices: &[], color: Some("#00ff00".into()) },
-        glb::GlbMesh { name: None, positions: &cp, indices: &ci, color: Some("#123456".into()) },
+        glb::GlbMesh {
+            name: Some("Box".into()),
+            positions: &bp,
+            indices: &bi,
+            color: Some("#ff8800".into()),
+            ..Default::default()
+        },
+        glb::GlbMesh {
+            name: Some("Kugel \u{e9}t\u{e9} \"q\"".into()),
+            positions: &sp,
+            indices: &si,
+            color: None,
+            ..Default::default()
+        },
+        glb::GlbMesh {
+            name: Some(String::new()),
+            positions: &[],
+            indices: &[],
+            color: Some("#00ff00".into()),
+            ..Default::default()
+        },
+        glb::GlbMesh { name: None, positions: &cp, indices: &ci, color: Some("#123456".into()), ..Default::default() },
     ];
     let mut buf = Vec::new();
     glb::write(&meshes, &mut buf).unwrap();

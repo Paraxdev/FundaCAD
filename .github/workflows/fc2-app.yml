@@ -473,7 +473,13 @@ jobs:
         run: |
           set -euo pipefail
           # --device=input needs Flatpak 1.15.6, Ubuntu 24.04 ships 1.14, whose build-finish refuses it.
-          sudo add-apt-repository -y -n ppa:flatpak/stable
+          # It asks Launchpad for the key, which answers now and then with an error.
+          for try in 1 2 3; do
+            if sudo timeout -k 10 120 add-apt-repository -y -n ppa:flatpak/stable; then break; fi
+            [ "$try" -lt 3 ] || { echo "::error::add-apt-repository failed three times"; exit 1; }
+            echo "::warning::add-apt-repository failed, try $try of 3"
+            sleep 20
+          done
           bash scripts/ci-apt-update.sh -qq
           sudo timeout -k 10 900 apt-get install -y -qq flatpak flatpak-builder appstream desktop-file-utils
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo

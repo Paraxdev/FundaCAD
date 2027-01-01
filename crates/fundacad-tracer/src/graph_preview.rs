@@ -27,6 +27,8 @@ pub fn span(program: &[[f32; 4]], least: f32) -> f32 {
             TILES => Some(k[0] * 4.0),
             GROWN => Some(k[0] * if k[3] > 3.5 { 2.5 } else { 10.0 }),
             CHIPS => Some(k[0] * 3.0),
+            TIMBER => Some(k[0] * 14.0),
+            STRANDS => Some(k[0] * 2.0),
             FADE => Some(k[1]),
             crate::near::OP_NEAR => Some(k[0] * 2.0),
             op => PATTERNS.contains(&op).then_some(k[0] * 10.0),
@@ -43,6 +45,8 @@ pub fn features(program: &[[f32; 4]]) -> impl Iterator<Item = f32> + '_ {
             TILES => Some(k[0] * 0.25),
             GROWN => Some(k[0]),
             CHIPS => Some(k[1]),
+            TIMBER => Some(k[0]),
+            STRANDS => Some(k[1]),
             FADE => Some(k[1]),
             crate::near::OP_NEAR => Some(k[0]),
             op => PATTERNS.contains(&op).then_some(k[0]),
@@ -72,6 +76,8 @@ const FADE: f32 = 66.0;
 /// Woven cloth, and the chips of thread, whose width is in k.y.
 const WEAVE: f32 = 70.0;
 const CHIPS: f32 = 71.0;
+const TIMBER: f32 = 80.0;
+const STRANDS: f32 = 82.0;
 
 const MAIN: &str = r#"
 struct Params { side: u32, span: f32, pad0: u32, pad1: u32 }

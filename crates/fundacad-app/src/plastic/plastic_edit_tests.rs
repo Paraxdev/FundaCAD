@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::*;
 
-const B1: Faces = Faces { id: "body1", owners: &[] };
+const B1: Faces = Faces { id: "body1", owners: &[], spots: &[] };
 
 fn doc(distance: Value) -> Doc {
     let v = json!({
@@ -23,6 +23,22 @@ fn field(feature: &str, field: &str) -> Driver {
 fn boxed(features: Value) -> Doc {
     let v = json!({"parameters": {"w": 6, "lift": 4, "x": 1}, "features": features});
     v.as_object().unwrap().clone()
+}
+
+#[test]
+fn a_box_joined_to_another_body_gets_no_move_of_that_body() {
+    let mut d = boxed(json!([
+        {"id": "a", "type": "box", "length": 10, "width": 6, "height": 2},
+        {"id": "b", "type": "box", "length": 4, "width": 6, "height": 20},
+        {"id": "u", "type": "boolean", "operation": "union", "targets": ["body1"], "tools": ["body2"]}
+    ]));
+    d.insert("bodyIds".into(), json!({"a:0": "body1", "b:0": "body2", "u:0": "body1"}));
+    let top = |d: &Doc, owner: &str, z: f32| grip(d, owner, B1, Vec3::Z, Vec3::new(0.0, 0.0, z)).unwrap();
+    let joined = top(&d, "b", 10.0);
+    assert_eq!((joined.shift.clone(), joined.rate), (None, 2.0));
+    joined.apply(&mut d, 24.0).unwrap();
+    assert_eq!(d["features"].as_array().unwrap().len(), 3);
+    assert!(top(&d, "a", 1.0).shift.is_some_and(|s| s.new.is_some()));
 }
 
 #[test]
@@ -97,7 +113,7 @@ fn a_placed_box_face_grows_and_shifts_its_move() {
     ]));
     let g = grip(&d, "b", B1, -Vec3::X, Vec3::new(0.0, 0.0, 4.0)).unwrap();
     assert_eq!((g.driver.clone(), g.start, g.rate, g.mirror), (field("b", "length"), 10.0, 1.0, None));
-    assert_eq!(g.shift, Some(Shift { driver: field("m", "dx"), start: 5.0, per_value: -0.5 }));
+    assert_eq!(g.shift, Some(Shift { driver: field("m", "dx"), start: 5.0, per_value: -0.5, new: None }));
     g.apply(&mut d, 14.0).unwrap();
     assert_eq!((d["features"][0]["length"].clone(), d["features"][1]["dx"].clone()), (json!(14.0), json!(3.0)));
 
@@ -112,12 +128,27 @@ fn a_placed_box_face_grows_and_shifts_its_move() {
 }
 
 #[test]
-fn an_unplaced_box_grows_from_its_centre() {
-    let d = boxed(json!([{"id": "b", "type": "box", "length": 10, "width": 6, "height": 2}]));
-    let g = grip(&d, "b", B1, Vec3::X, Vec3::new(5.0, 1.0, 0.0)).unwrap();
-    assert_eq!((g.rate, g.shift.clone(), g.mirror), (2.0, None, Some(Vec3::new(0.0, 1.0, 0.0))));
-    assert_eq!(g.value(1.0), 12.0);
-    assert_eq!(g.travel(12.0), 1.0);
+fn an_unplaced_box_gets_a_move_that_keeps_the_opposite_face() {
+    let mut d = boxed(json!([
+        {"id": "b", "type": "box", "length": 10, "width": 6, "height": 2},
+        {"id": "s", "type": "shell", "thickness": 1}
+    ]));
+    d.insert("rollback".into(), json!(2));
+    let before = d.clone();
+    let at = Vec3::new(-5.0, 1.0, 0.0);
+    let g = grip(&d, "b", B1, -Vec3::X, at).unwrap();
+    assert_eq!((g.rate, g.mirror, g.value(2.0)), (1.0, None, 12.0));
+    for (value, x) in [(12.0, -1.0), (13.0, -1.5)] {
+        g.apply(&mut d, value).unwrap();
+        assert_eq!((d["features"][0]["length"].as_f64(), d["features"][1]["dx"].as_f64()), (Some(value), Some(x)));
+        assert_eq!(d["features"][1]["bodies"], json!(["body1"]));
+        assert_eq!((d["features"].as_array().unwrap().len(), &d["rollback"]), (3, &json!(3)));
+    }
+    g.apply(&mut d, 10.0).unwrap();
+    assert_eq!((ids(&d), &d["rollback"]), (ids(&before), &before["rollback"]), "back at its start the move is gone");
+
+    let both = g.from_middle(-Vec3::X, at);
+    assert_eq!((both.rate, both.shift, both.mirror), (2.0, None, Some(Vec3::new(0.0, 1.0, 0.0))));
 }
 
 #[test]
@@ -269,6 +300,7 @@ fn a_join_cap_pushed_past_its_sketch_cuts_on_with_a_press_pull() {
         "mode": "cut",
         "body": "body1",
         "keepBlends": true,
+        "liftBlends": true,
     });
     assert_eq!(e["features"][5], want);
     g.apply(&mut e, g.value(-8.3)).unwrap();
@@ -332,7 +364,7 @@ fn owned(ids: &[&str]) -> Vec<Option<String>> {
 fn a_cap_a_later_fillet_trimmed_pushes_the_extrude_that_made_it() {
     let d = bracket();
     let owners = owned(&["bracket", "corner", "gusset", "gEnds"]);
-    let body = Faces { id: "body1", owners: &owners };
+    let body = Faces { id: "body1", owners: &owners, spots: &[] };
     let g = grip(&d, "corner", body, Vec3::Y, Vec3::new(30.0, 12.0, 58.0)).unwrap();
     assert_eq!((g.feature.as_str(), g.driver.clone(), g.start), ("bracket", Driver::Param("half".into()), 12.0));
     assert_eq!(g.mirror, Some(Vec3::ZERO));
@@ -346,7 +378,7 @@ fn a_cap_a_later_fillet_trimmed_pushes_the_extrude_that_made_it() {
 fn a_trimmed_face_off_every_earlier_cap_is_refused() {
     let d = bracket();
     let owners = owned(&["bracket", "corner"]);
-    let body = Faces { id: "body1", owners: &owners };
+    let body = Faces { id: "body1", owners: &owners, spots: &[] };
     let off = grip(&d, "corner", body, Vec3::Y, Vec3::new(30.0, 7.0, 58.0)).unwrap_err();
     assert!(off.contains("fillet"), "{off}");
     assert!(grip(&d, "corner", body, Vec3::X, Vec3::new(5.0, 0.0, 30.0)).is_err());
@@ -364,14 +396,15 @@ fn a_cap_of_another_body_is_never_taken() {
     ]));
     let (top, at) = (Vec3::Z, Vec3::new(1.0, 1.0, 10.0));
     let owners = owned(&["a", "f"]);
-    let g = grip(&d, "f", Faces { id: "body1", owners: &owners }, top, at).unwrap();
+    let g = grip(&d, "f", Faces { id: "body1", owners: &owners, spots: &[] }, top, at).unwrap();
     assert_eq!(g.feature, "a");
-    assert!(grip(&d, "f", Faces { id: "body1", owners: &[] }, top, at).is_err());
+    assert!(grip(&d, "f", Faces { id: "body1", owners: &[], spots: &[] }, top, at).is_err());
 
     let mut d = bracket();
     d["features"][4]["targets"] = json!(["body2"]);
     let owners = owned(&["bracket", "gusset"]);
-    assert!(grip(&d, "gEnds", Faces { id: "body1", owners: &owners }, Vec3::Y, Vec3::new(20.0, 2.5, 45.0)).is_err());
+    assert!(grip(&d, "gEnds", Faces { id: "body1", owners: &owners, spots: &[] }, Vec3::Y, Vec3::new(20.0, 2.5, 45.0))
+        .is_err());
 }
 
 #[test]
@@ -379,7 +412,7 @@ fn a_suppressed_feature_is_skipped() {
     let mut d = bracket();
     d.insert("suppressed".into(), json!(["gusset"]));
     let owners = owned(&["bracket", "gusset"]);
-    let body = Faces { id: "body1", owners: &owners };
+    let body = Faces { id: "body1", owners: &owners, spots: &[] };
     assert!(grip(&d, "gEnds", body, Vec3::Y, Vec3::new(20.0, 2.5, 45.0)).is_err());
     d.insert("suppressed".into(), json!(["corner"]));
     assert_eq!(grip(&d, "gEnds", body, Vec3::Y, Vec3::new(20.0, 12.0, 45.0)).map(|g| g.feature), Ok("bracket".into()));
@@ -388,7 +421,7 @@ fn a_suppressed_feature_is_skipped() {
 #[test]
 fn a_feature_that_reshapes_or_moves_bodies_ends_the_search() {
     let owners = owned(&["bracket", "b"]);
-    let body = Faces { id: "body1", owners: &owners };
+    let body = Faces { id: "body1", owners: &owners, spots: &[] };
     for between in [
         json!({"id": "m", "type": "move", "dx": 0, "dy": 3, "dz": 0}),
         json!({"id": "s", "type": "scale", "factor": 2}),
@@ -417,7 +450,7 @@ fn a_feature_that_reshapes_or_moves_bodies_ends_the_search() {
 fn only_the_cap_on_the_side_the_extrude_went_matches() {
     let d = doc(json!(12));
     let owners = owned(&["ex1", "f1"]);
-    let body = Faces { id: "body1", owners: &owners };
+    let body = Faces { id: "body1", owners: &owners, spots: &[] };
     assert_eq!(grip(&d, "f1", body, Vec3::Z, Vec3::new(1.0, 1.0, 12.0)).map(|g| g.feature), Ok("ex1".into()));
     assert!(grip(&d, "f1", body, -Vec3::Z, Vec3::new(1.0, 1.0, -12.0)).is_err());
     assert!(grip(&d, "f1", body, -Vec3::Z, Vec3::new(1.0, 1.0, 12.0)).is_err());
@@ -435,7 +468,7 @@ fn an_owner_that_made_the_face_itself_does_not_hand_it_over() {
         {"id": "ex", "type": "extrude", "sketch": "sk", "distance": 20, "operation": "join", "targets": ["body1"]}
     ]));
     let owners = owned(&["b", "ex"]);
-    let body = Faces { id: "body1", owners: &owners };
+    let body = Faces { id: "body1", owners: &owners, spots: &[] };
     let wall = grip(&d, "ex", body, Vec3::X, Vec3::new(5.0, 0.0, 8.0)).unwrap_err();
     assert!(wall.contains("wall"), "{wall}");
     assert_eq!(grip(&d, "ex", body, Vec3::Z, Vec3::new(1.0, 1.0, 5.0)).map(|g| g.feature), Ok("b".into()));
@@ -445,7 +478,7 @@ fn an_owner_that_made_the_face_itself_does_not_hand_it_over() {
 fn a_join_on_a_cap_leaves_that_cap_to_the_feature_below() {
     let d = bossed(10.0);
     let owners = owned(&["ex1", "ex2"]);
-    let g = grip(&d, "ex2", Faces { id: "body1", owners: &owners }, Vec3::Z, Vec3::new(-4.0, 1.0, 5.0));
+    let g = grip(&d, "ex2", Faces { id: "body1", owners: &owners, spots: &[] }, Vec3::Z, Vec3::new(-4.0, 1.0, 5.0));
     assert_eq!(g.map(|g| g.feature), Ok("ex1".to_string()));
 }
 
@@ -458,11 +491,13 @@ fn a_trimmed_press_pull_face_pushes_its_distance() {
         {"id": "f", "type": "fillet", "radius": 0.5}
     ]));
     let owners = owned(&["b", "pp1", "f"]);
-    let body = Faces { id: "body1", owners: &owners };
+    let body = Faces { id: "body1", owners: &owners, spots: &[] };
     let g = grip(&d, "f", body, Vec3::Z, Vec3::new(2.0, 1.0, 4.0)).unwrap();
     assert_eq!((g.feature.as_str(), g.start), ("pp1", 3.0));
     assert_eq!(grip(&d, "f", body, Vec3::Z, Vec3::new(2.0, 1.0, 1.0)).map(|g| g.feature), Ok("b".into()));
-    assert!(grip(&d, "f", Faces { id: "body2", owners: &owners }, Vec3::Z, Vec3::new(2.0, 1.0, 4.0)).is_err());
+    assert!(
+        grip(&d, "f", Faces { id: "body2", owners: &owners, spots: &[] }, Vec3::Z, Vec3::new(2.0, 1.0, 4.0)).is_err()
+    );
 }
 
 /// A boss on a sketch that follows the top face of a box 5 tall.
@@ -492,6 +527,24 @@ fn a_boss_on_a_face_cuts_on_from_its_top() {
         (e["features"][4]["distance"].as_f64(), e["features"][4]["operation"].as_str()),
         (Some(-7.0), Some("cut"))
     );
+}
+
+/// The box grown to 25 carries the boss with it, its sketch still says 5.
+#[test]
+fn a_boss_on_a_face_that_moved_is_pushed_by_its_present_cap() {
+    let mut d = face_boss();
+    d["features"][1]["distance"] = json!(25.0);
+    let owners = owned(&["ex1", "ex2", "ex2", "ex2"]);
+    let spots = [0.0, 25.0, 27.0, 29.0].map(|z| Some(Vec3::new(1.0, 1.0, z)));
+    let body = Faces { id: "body1", owners: &owners, spots: &spots };
+    let gripped = |d: &Doc, z: f32| pick(d, Some("ex2"), body, Vec3::Z, Vec3::new(1.0, 1.0, z), Shape::Flat).unwrap();
+    assert_eq!(gripped(&d, 29.0).feature, "ex2");
+    assert_eq!(gripped(&d, 25.0).feature, "ex1", "the box top the boss was joined to");
+    d["features"][1]["distance"] = json!(2.0);
+    let spots = [0.0, 2.0, 4.0, 6.0].map(|z| Some(Vec3::new(1.0, 1.0, z)));
+    let body = Faces { id: "body1", owners: &owners, spots: &spots };
+    let cap = pick(&d, Some("ex2"), body, Vec3::Z, Vec3::new(1.0, 1.0, 6.0), Shape::Flat).unwrap();
+    assert_eq!(cap.feature, "ex2", "a cap that came down to where the sketch was drawn");
 }
 
 #[test]
@@ -574,7 +627,7 @@ fn a_cone_side_drags_the_nearer_end_and_keeps_the_point_under_the_cursor() {
     assert_eq!(high.driver, field("k", "topRadius"));
     assert!(near(high.rate, 1.0 / (0.75 * cos)));
     let cap = grip(&d, "k", B1, Vec3::Z, Vec3::new(0.0, 0.0, 5.0)).unwrap();
-    assert_eq!((cap.driver, cap.rate), (field("k", "height"), 2.0));
+    assert_eq!((cap.driver, cap.rate, cap.mirror), (field("k", "height"), 1.0, None));
 }
 
 fn turned(angle: Value) -> Doc {
@@ -611,7 +664,7 @@ fn holed(hole: Value) -> Doc {
 #[test]
 fn a_hole_wall_drags_its_diameter_and_its_floor_its_depth() {
     let d = holed(json!({"id": "h", "type": "hole", "diameter": 5, "depth": 8, "points": [[0, 0, 10]]}));
-    let body = Faces { id: "body1", owners: &owned(&["ex", "h"]) };
+    let body = Faces { id: "body1", owners: &owned(&["ex", "h"]), spots: &[] };
     let wall =
         grip_shaped(&d, "h", body, -Vec3::X, Vec3::new(2.5, 0.0, 6.0), round(Some(Vec3::Z), 2.5, false)).unwrap();
     assert_eq!((wall.driver, wall.rate, wall.motion), (field("h", "diameter"), -2.0, Motion::Radial));
@@ -625,7 +678,7 @@ fn a_hole_wall_drags_its_diameter_and_its_floor_its_depth() {
 fn a_counterbore_wall_drags_the_diameter_it_sits_at() {
     let d = holed(json!({"id": "h", "type": "hole", "holeType": "counterbore", "diameter": 5, "depth": 8,
         "cbDiameter": 9, "cbDepth": 3, "points": [[0, 0, 10]]}));
-    let body = Faces { id: "body1", owners: &owned(&["ex", "h"]) };
+    let body = Faces { id: "body1", owners: &owned(&["ex", "h"]), spots: &[] };
     let wide =
         grip_shaped(&d, "h", body, -Vec3::X, Vec3::new(4.5, 0.0, 8.0), round(Some(Vec3::Z), 4.5, false)).unwrap();
     assert_eq!(wide.driver, field("h", "cbDiameter"));

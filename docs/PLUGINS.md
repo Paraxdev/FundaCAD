@@ -99,9 +99,9 @@ hurts.
 | id | what it is | asks for | kind |
 | --- | --- | --- | --- |
 | `FundaCAD.ExtraParameters` | sliders, toggles and choices for parameters, groups, named configurations and checks | `document.read`, `document.write` | `builtin` |
-| `FundaCAD.PrintToolbox` | teardrop and bridged holes, counterbore bridges, sacrificial layers, thread-forming ribs, zip-tie channels, an elephant-foot chamfer and a vertical edge fillet, plus a bed fit check and a printability check, for printing without supports | `document.read`, `document.write`, `geometry.build` | `builtin` |
+| `FundaCAD.PrintToolbox` | teardrop and bridged holes, counterbore bridges, sacrificial layers, thread-forming ribs, zip-tie channels, an elephant-foot chamfer and a vertical edge fillet, a lip and groove, screw bosses and snap hooks for printed cases, plus a bed fit check and a printability check, for printing without supports | `document.read`, `document.write`, `geometry.build` | `builtin` |
 | `FundaCAD.Screws` | a library of standard and your own screws, nuts, washers and inserts, inserted as solid bodies | `document.read`, `document.write`, `geometry.build`, `files.read`, `files.write` | `builtin` |
-| `FundaCAD.Printing` | printers on your network, and opening a model in a slicer | `document.read`, `files.read`, `files.write`, `network.local`, `process.spawn` | `builtin` |
+| `FundaCAD.Printing` | opening a model in a slicer | `document.read`, `files.write`, `process.spawn` | `builtin` |
 | `FundaCAD.SpaceMouse` | navigating and moving with a 3D mouse | `device.input`, `document.read`, `document.write` | `builtin` |
 | `FundaCAD.Gamepad` | flying the view and running commands from a game controller or a Steam Deck | `device.input`, `document.read`, `document.write` | `builtin` |
 | `FundaCAD.MultiColor` | filament slots, per body and per texture color | `document.read`, `document.write` | `builtin` |
@@ -141,10 +141,6 @@ is the half worth keeping:
 - **Printing claims `process.spawn`.** Opening a model in a slicer starts
   another program on the machine, and that is the most consequential thing
   anything in this app does on the user's behalf.
-- **Printing claims `network.local`, not `network`.** It reaches printers on
-  the local network, and "connect to the internet" would be a worse description
-  rather than a more cautious one. The app side of that grant refuses anything
-  that is not a private or link-local address, so the sentence is also true.
 - **The 3D mouse claims `document.write`.** Its object mode moves the selected
   body, and a move is an edit. Omitting it because the edit arrives through a
   knob rather than a dialog would be describing the input device instead of the
@@ -497,7 +493,7 @@ folder.
 - **It is sandboxed**, because it can be: no network, no environment, a memory
   cap and a time budget, an export writes only to the path the host chose, and
   files are read only through the `files` import, which is refused unless the
-  manifest grants `files.read` (a heightmap image, a slicer's own presets).
+  manifest grants `files.read` (a heightmap image).
   That is a property of the format, not a promise the plugin makes.
 - Every in-repo plugin with engine geometry ships a component: PrintToolbox,
   Screws, Printing and Texture. Each was held to the sidecar half it replaced on

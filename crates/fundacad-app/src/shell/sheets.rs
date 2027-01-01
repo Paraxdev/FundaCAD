@@ -846,6 +846,7 @@ impl Shell {
             .id("compact-menu")
             .debug_selector(|| "compact-menu".into())
             .relative()
+            .children(crate::guide::spots::here("compact-menu", None))
             .h(px(TARGET))
             .px(px(S_2))
             .flex()

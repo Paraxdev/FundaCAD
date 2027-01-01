@@ -182,16 +182,31 @@ impl Cage {
                 of[b] = a;
             }
         }
-        let mut order = Vec::new();
         let mut out: Vec<Cage> = Vec::new();
+        let mut piece = vec![usize::MAX; self.points.len()];
         for face in &self.faces {
             let r = root(&mut of, face[0] as usize);
-            let at = order.iter().position(|&o| o == r).unwrap_or_else(|| {
-                order.push(r);
-                out.push(Cage { faces: Vec::new(), ..self.clone() });
-                out.len() - 1
-            });
-            out[at].faces.push(face.clone());
+            if piece[r] == usize::MAX {
+                piece[r] = out.len();
+                out.push(Cage::default());
+            }
+            for &v in face {
+                piece[v as usize] = piece[r];
+            }
+        }
+        let mut own = vec![0; self.points.len()];
+        for (i, &at) in piece.iter().enumerate().filter(|(_, at)| **at != usize::MAX) {
+            own[i] = out[at].points.len() as u32;
+            out[at].points.push(self.points[i]);
+        }
+        for face in &self.faces {
+            out[piece[face[0] as usize]].faces.push(face.iter().map(|&v| own[v as usize]).collect());
+        }
+        for &[a, b] in &self.creases {
+            let at = |v: u32| piece.get(v as usize).copied().unwrap_or(usize::MAX);
+            if at(a) == at(b) && at(a) != usize::MAX {
+                out[at(a)].creases.push([own[a as usize], own[b as usize]]);
+            }
         }
         for piece in &mut out {
             piece.tidy();

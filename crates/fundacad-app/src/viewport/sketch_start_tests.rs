@@ -263,7 +263,7 @@ fn what_is_changed_beside_a_running_tool_outlives_its_cancel_as_a_step_of_its_ow
                     Ok(())
                 };
                 v.edit(wall, cx).unwrap();
-                v.add_imported(vec![json!({"id": "i1", "type": "import", "name": "lid"})], cx).unwrap();
+                v.add_imported(vec![json!({"id": "i1", "type": "import", "name": "lid"})], None, cx).unwrap();
                 let deeper = json!({"id": "box1", "type": "box", "width": 12, "height": 7, "depth": 9});
                 v.edit(move |d| crate::tools::replace(d, "box1", deeper.clone()), cx).unwrap();
                 v.finish(ok, cx);

@@ -129,14 +129,15 @@ fn uuid_hex() -> String {
     hex(&b)
 }
 
-/// Publish a document at `dest` in the current format (format 2, fnda.rs),
-/// atomically: built at a sibling temp path, fsynced, then renamed over the target.
+/// Publish a document at `dest` in the current format (format 2, fnda.rs), with the JPEG `preview` of its model when
+/// there is one that fits, atomically: built at a sibling temp path, fsynced, then renamed over the target.
 pub fn write_container(
     dest: &Path,
     document_json: &str,
     blob_paths: &BTreeMap<String, PathBuf>,
     mesh_paths: &BTreeMap<String, PathBuf>,
     carried: &[(crate::fnda::Carried, PathBuf)],
+    preview: Option<&[u8]>,
     app: &str,
 ) -> Result<Manifest, String> {
     let info = crate::fnda::json_to_cbor(&serde_json::json!({ "app": app, "hashAlg": HASH_ALG }).to_string())?;
@@ -152,13 +153,18 @@ pub fn write_container(
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
     }
+    let picture = preview.filter(|p| crate::preview::fits(p)).map(|p| crate::preview::section(&document, p));
+    let mut sections = crate::fnda::document_sections(&info, &document, blob_paths, &meshes, &carried);
+    sections.extend(picture.as_deref().map(|bytes| crate::fnda::SectionSpec {
+        kind: crate::fnda::KIND_PREVIEW,
+        name: "preview".into(),
+        source: crate::fnda::Source::Bytes(bytes),
+        layout: crate::fnda::LARGE_LAYOUT,
+    }));
     let tmp = temp_sibling(dest);
     let build = || -> Result<Vec<crate::fnda::Entry>, String> {
         let mut file = std::io::BufWriter::new(File::create(&tmp).map_err(|e| e.to_string())?);
-        let entries = crate::fnda::write(
-            &mut file,
-            &crate::fnda::document_sections(&info, &document, blob_paths, &meshes, &carried),
-        )?;
+        let entries = crate::fnda::write(&mut file, &sections)?;
         let file = file.into_inner().map_err(|e| e.to_string())?;
         file.sync_all().map_err(|e| e.to_string())?;
         Ok(entries)
@@ -297,9 +303,9 @@ pub fn write_document(
     app: &str,
 ) -> Result<(), String> {
     if crate::json_doc::is_binary_doc_path(dest) {
-        write_container(dest, document_json, blob_paths, mesh_paths, carried, app).map(|_| ())
+        write_container(dest, document_json, blob_paths, mesh_paths, carried, None, app).map(|_| ())
     } else {
-        crate::json_doc::write_json_document(dest, document_json, blob_paths)
+        crate::json_doc::write_json_document(dest, document_json, blob_paths, None)
     }
 }
 

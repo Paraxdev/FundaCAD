@@ -206,6 +206,7 @@ impl Viewport {
             return Err(i18n::t("freeform.busy"));
         }
         self.blend_before_step(cx);
+        let failing = self.failing();
         let session = self.session.as_mut().ok_or_else(|| i18n::t("files.openDocumentFirst"))?;
         let before = session.doc.clone();
         let mut opened = before.clone();
@@ -216,8 +217,11 @@ impl Viewport {
         self.undo.close();
         self.before_model = tools::feature(&before, &feature).is_none().then(|| self.built.clone());
         let broken = self.step_refusal(&feature).is_some();
+        let kind = tools::feature(&opened, &feature).and_then(|f| f["type"].as_str()).unwrap_or("step");
+        crate::diag::trail::tool(kind, if self.before_model.is_some() { "started" } else { "reopened" });
         let mut run = ToolRun::new(before, title, label, feature, need);
         run.broken = broken;
+        run.failing = failing;
         run.moved = tools::feature(&opened, &run.feature).filter(|f| tools::sketch_move::carries(f)).and_then(|f| {
             let bodies = (!tools::sketch_move::alone(f)).then(|| tools::sources_extent(f, &self.shown_bodies()));
             tools::sketch_move::Moved::of(&run.before, f, bodies.flatten()).map(Arc::new)
@@ -414,6 +418,9 @@ impl Viewport {
         if let Some(lost) = self.tool.as_ref().and_then(super::repick::waits).cloned() {
             return self.repick_with(&lost, &pick, cx);
         }
+        if self.datum_take(&pick, cx) {
+            return;
+        }
         if let Some(arm) = self.arm().filter(tools::places) {
             return self.place_target(arm, pick, cx);
         }
@@ -459,6 +466,11 @@ impl Viewport {
         let picked = pick.clone();
         let threading = field == "face"
             && self.doc().and_then(|d| tools::feature(d, &tool.feature)).is_some_and(|f| f["type"] == "thread");
+        let drilling = field == "face"
+            && self.doc().and_then(|d| tools::feature(d, &tool.feature)).is_some_and(|f| f["type"] == "hole");
+        if drilling && had.is_none() && !self.flat_face(&pick) {
+            return self.say(i18n::t("tool.hole.curvedEsc"), cx);
+        }
         let round = threading.then(|| self.round_face(&pick)).flatten();
         let patches = self.patch_entries(&pick, had.as_ref());
         let edit = |r: &mut ToolRun, d: &mut tools::Doc| {
@@ -571,6 +583,7 @@ impl Viewport {
             Some(Ok(None)) => {}
         }
         let run = self.tool.take();
+        crate::diag::trail::tool("run", if ok { "kept" } else { "canceled" });
         let lent = run.as_ref().filter(|_| !ok).map(|t| t.lent.clone()).unwrap_or_default();
         let revision = self.session.as_ref().map_or(0, |s| s.sent);
         self.unproved = run.zip(unproved).map(|(run, key)| super::refusal::Unproved { run, revision, key });

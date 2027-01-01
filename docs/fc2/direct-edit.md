@@ -36,7 +36,8 @@ history that regenerates. This page maps what exists and picks how face moves ke
 
 1. If the face maps to a parameter (box size, extrude distance, press-pull distance) the drag edits it, as today.
 2. Otherwise the drag is a `press-pull` feature with `keepBlends: true`. On a flat face ringed by blends, `keep_blends::push` takes the blends off with defeaturing, pushes the face on the sharp body, and fillets or chamfers the new edges again.
-   `keepBlends` is opt in, so press-pulls saved before it keep rebuilding as the recess or boss inside the blends they were made as.
+   Where the blends do not come off, `liftBlends: true` has `lift_blends::lift` cut the end of the body off just below them, move it whole and let the straight walls under it grow or shrink. It needs walls that run along the push.
+   `keepBlends` and `liftBlends` are opt in, so press-pulls saved before it keep rebuilding as the recess or boss inside the blends they were made as.
 3. Anything it cannot do falls back to the old press/pull: no blends, a blend with no edge it can read, defeature fails, a sharp edge it cannot match for certain, a size that does not fit the corner, uneven chamfer, the sharp push fails, refillet fails.
 4. Each sharp edge is matched by running the way the blend's seam does (parallel line, or circle on the same center) and being clearly the nearest such edge, then checked against the blend's size, so a narrow face does not hand a blend its opposite edge.
 5. Blend faces are known by their owner. The faces put back are recorded under their new keys, so the next face of a multi face press-pull still finds them.
@@ -52,11 +53,26 @@ A curved face tangent to the pushed face that no blend feature made, like the ro
 
 | Case | Today | Next |
 |---|---|---|
-| Uneven chamfer (two distances) | Old press/pull | Keep the side with `bl_chamfer_sides` |
-| Ring mixing fillets and chamfers | Defeaturing both at once leaves a wrong body, old press/pull | Take the chamfers and the cones they cut into the fillets off first |
+| Uneven chamfer (two distances) | Lifted over straight walls, old press/pull over leaning ones | Keep the side with `bl_chamfer_sides` |
+| Ring mixing fillets and chamfers | Defeaturing both at once leaves a wrong body, so lifted over straight walls, old press/pull over leaning ones | Take the chamfers and the cones they cut into the fillets off first |
 | Blends on an imported body | No owner, old press/pull | Recognize blends by shape when nothing owns them |
-| Blends chained past the ring (all 12 cube edges) | Corner patches block the defeature, old press/pull | Take the whole smooth chain off, map edges by their walls |
+| Blends chained past the ring (all 12 cube edges) | Corner patches block the defeature, so lifted over straight walls, old press/pull over leaning ones | Take the whole smooth chain off, map edges by their walls |
 | Variable radius, G2 / G3 blends | Old press/pull, `regrow` covers G2 when picked with a wall | Read the law from the fillet feature |
 | Curved face move | Unchanged (`resize`) | Same ring logic around a resized face |
 | Drag preview | Moves only the flat cap until the rebuild lands | Preview from the rebuilt shape |
-| Move face (sideways) | Not yet | A `move-face` feature on the same take off and put back path |
+| Move face (sideways) | Not built, see below | Shear the rounds and bores around the face as well, then a `move-face` feature on that |
+
+## Moving a face sideways
+
+A face that slides in its own plane has to lean every wall around it. OCCT's draft does that one wall at a time, each about
+its far edge. Tried on a 20 mm cube with moves of 3 mm, 2.5 mm across and 13 mm:
+
+| Around the face | Result |
+|---|---|
+| Flat upright walls, also with a hole through them, shelled or with a square pocket in the face | Exact, the body stays valid with the same faces |
+| An upright chamfer, or a step under one side | Exact for the small moves, the draft does not build for the large one |
+| A wall that runs into a round at its foot | The draft refuses the wall |
+| A rounded upright edge, a ring of fillets, a round hole or a round body | No draft gives it, a cylinder leaned to one side is no cone |
+
+So only bodies without a round next to the face would move, and those are the ones a sketch or a box size already edits.
+The step waits until a leaned round can be made, for example as a ruled surface between its old foot and its moved rim.

@@ -221,7 +221,7 @@ fn enter_in_the_search_opens_nothing_beneath_the_drawer(app: &mut TestAppContext
     let Some((files, v, lid, _, cx)) = home(app, "keys-under") else { return };
     cx.simulate_input("li");
     settle(cx);
-    cx.update(|_, cx| super::drawer::show(cx, lid.clone(), "Lid".into(), false));
+    cx.update(|_, cx| super::drawer::show(cx, lid.clone(), "Lid".into()));
     settle(cx);
     // Not Ctrl+F, simulated keys also type Enter over the text it selects.
     cx.update(|window, cx| {

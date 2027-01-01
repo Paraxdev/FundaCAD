@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 
 use super::material::{Colour, Field, Finish, Flag};
 use super::shader_frames::{Frame, FRAMES_KEY};
-use super::shader_program::{coords, patterns, script, weave};
+use super::shader_program::{coords, grain, patterns, script, weave};
 
 pub const GRAPH_KEY: &str = "surfaceGraph";
 pub const PRINCIPLED: &str = "principled";
@@ -230,7 +230,8 @@ const WAVE: &[(&str, Param)] = &[
     ("distortion", Param::Float { lo: 0.0, hi: 10.0, default: 0.0 }),
 ];
 pub const PICTURE_USES: [&str; 3] = ["asColor", "asData", "asNormal"];
-pub const PROJECTIONS: [&str; 6] = ["box", "flat", "cylinder", "sphere", "decalPlus", "decalMinus"];
+/// "own" goes by the texture coordinates of an imported mesh and falls back to the box where a body has none.
+pub const PROJECTIONS: [&str; 7] = ["box", "flat", "cylinder", "sphere", "decalPlus", "decalMinus", "own"];
 /// The Projection node's, "fromView" laid on as a projector at the camera would.
 pub const PLACE_PROJECTIONS: [&str; 5] = ["box", "flat", "cylinder", "sphere", "fromView"];
 /// The way a flat picture is thrown, or the line a cylinder and a sphere turn around.
@@ -246,6 +247,10 @@ const PICTURE: &[(&str, Param)] = &[
     ("turn", Param::Float { lo: -3.15, hi: 3.15, default: 0.0 }),
     ("offsetX", Param::Float { lo: -250.0, hi: 250.0, default: 0.0 }),
     ("offsetY", Param::Float { lo: -250.0, hi: 250.0, default: 0.0 }),
+    ("tilesX", Param::Float { lo: -1000.0, hi: 1000.0, default: 1.0 }),
+    ("tilesY", Param::Float { lo: -1000.0, hi: 1000.0, default: 1.0 }),
+    ("shiftX", Param::Float { lo: -1.0, hi: 1.0, default: 0.0 }),
+    ("shiftY", Param::Float { lo: -1.0, hi: 1.0, default: 0.0 }),
     ("repeat", Param::Choice(&REPEATS)),
     ("pixels", Param::Choice(&PIXELS)),
     ("blend", Param::Float { lo: 0.0, hi: 1.0, default: 0.2 }),
@@ -891,7 +896,13 @@ const LEGACY_OUTPUT: [Input; 3] =
 
 /// Every node, those of the built patterns after the others.
 pub fn specs() -> impl Iterator<Item = &'static Spec> {
-    SPECS.iter().chain(&coords::SPECS).chain(&patterns::SPECS).chain(&weave::SPECS).chain(&script::SPECS)
+    SPECS
+        .iter()
+        .chain(&coords::SPECS)
+        .chain(&patterns::SPECS)
+        .chain(&grain::SPECS)
+        .chain(&weave::SPECS)
+        .chain(&script::SPECS)
 }
 
 pub fn spec(kind: &str) -> Option<&'static Spec> {
@@ -995,6 +1006,9 @@ impl Node {
         if self.kind == "noise" && self.choice("dims") != "4d" {
             out.retain(|i| i.key != "w");
         }
+        if self.kind == "picture" && self.choice("projection") == "own" {
+            out.clear();
+        }
         self.fit_vector_inputs(&mut out);
         if self.kind == OUTPUT {
             out.extend(LEGACY_OUTPUT.iter().filter(|i| self.links.contains_key(i.key)).copied());
@@ -1052,7 +1066,9 @@ impl Node {
             ("fade", "axis") => self.choice("way") != "ball",
             ("picture", "repeat") => !matches!(self.choice("projection"), "decalPlus" | "decalMinus"),
             ("projection", "axis") => !matches!(self.choice("projection"), "box" | "fromView"),
-            ("picture", "axis") => self.choice("projection") != "box",
+            ("picture", "axis") => !matches!(self.choice("projection"), "box" | "own"),
+            ("picture", "tilesX" | "tilesY" | "shiftX" | "shiftY") => self.choice("projection") == "own",
+            ("picture", "width" | "offsetX" | "offsetY") => self.choice("projection") != "own",
             ("picture", "blend") => matches!(self.choice("projection"), "box" | "cylinder"),
             ("picture", "strength") => self.choice("use") == "asNormal",
             ("noise", "offset") => matches!(self.choice("kind"), "ridged" | "hybrid" | "hetero"),

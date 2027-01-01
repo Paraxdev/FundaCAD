@@ -20,6 +20,7 @@ use crate::overlay::{self, Choice, Toast};
 use crate::theme::{Theme, S_2};
 use crate::viewport::env_library::{self, Saved};
 use crate::viewport::panorama::{self, shown_name, DocEnv, MAX_EXPOSURE, MIN_EXPOSURE};
+use crate::viewport::trace::rooms::Room;
 use crate::viewport::Viewport;
 
 const TURN_STEP: f32 = 5.;
@@ -235,34 +236,50 @@ fn delete(viewport: &Entity<Viewport>, name: &str, cx: &mut App) {
 
 type Pictures = Vec<(String, Option<Arc<RenderImage>>)>;
 
-/// The tiles' small pictures by panorama hash, None while one is read or could not be.
+/// The tiles' small pictures by panorama hash or room, None while one is read or could not be.
 static PICTURES: Mutex<Pictures> = Mutex::new(Vec::new());
 
 fn picture_of(hash: &str, file: Option<PathBuf>, cx: &App) -> Option<Arc<RenderImage>> {
-    let mut all = PICTURES.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, p)) = all.iter().find(|(h, _)| h == hash) {
-        return p.clone();
-    }
     let held = panorama::held(panorama::id_of(hash));
     if held.is_none() && !file.as_ref().is_some_and(|f| f.is_file()) {
-        return None;
+        return made(hash);
     }
-    all.push((hash.to_string(), None));
+    picture(hash, cx, move || match held {
+        Some(h) => Some(panorama::thumbnail(&h.light)),
+        None => Some(panorama::thumbnail(&panorama::decode(&std::fs::read(file?).ok()?).ok()?)),
+    })
+}
+
+/// The picture of a built in room, drawn from the room itself.
+pub(super) fn room_picture(room: Room, cx: &App) -> Option<Arc<RenderImage>> {
+    picture(&format!("room:{}", room.id()), cx, move || Some(panorama::room_thumbnail(room)))
+}
+
+fn made(key: &str) -> Option<Arc<RenderImage>> {
+    let all = PICTURES.lock().unwrap_or_else(|e| e.into_inner());
+    all.iter().find(|(k, _)| k == key).and_then(|(_, p)| p.clone())
+}
+
+/// The picture kept under `key`, made in the background the first time it is asked for.
+fn picture(
+    key: &str,
+    cx: &App,
+    draw: impl FnOnce() -> Option<image::RgbaImage> + Send + 'static,
+) -> Option<Arc<RenderImage>> {
+    let mut all = PICTURES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, p)) = all.iter().find(|(k, _)| k == key) {
+        return p.clone();
+    }
+    all.push((key.to_string(), None));
     drop(all);
-    let hash = hash.to_string();
+    let key = key.to_string();
     cx.spawn(async move |cx| {
         let made = cx
-            .background_spawn(async move {
-                let rgba = match held {
-                    Some(h) => panorama::thumbnail(&h.light),
-                    None => panorama::thumbnail(&panorama::decode(&std::fs::read(file?).ok()?).ok()?),
-                };
-                Some(Arc::new(RenderImage::new(vec![image::Frame::new(rgba)])))
-            })
+            .background_spawn(async move { Some(Arc::new(RenderImage::new(vec![image::Frame::new(draw()?)]))) })
             .await;
         cx.update(|cx| {
             let mut all = PICTURES.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some((_, p)) = all.iter_mut().find(|(h, _)| *h == hash) {
+            if let Some((_, p)) = all.iter_mut().find(|(k, _)| *k == key) {
                 *p = made;
             }
             cx.refresh_windows();
@@ -276,12 +293,7 @@ fn picture_of(hash: &str, file: Option<PathBuf>, cx: &App) -> Option<Arc<RenderI
 fn set_turn(v: &mut Viewport, turn: f32, cx: &mut Context<Viewport>) {
     match v.doc_env().filter(|_| !v.env_missing()) {
         Some(d) => drop(v.set_env(Some(DocEnv { turn, ..d }), None, Some("turn"), cx)),
-        None if v.display().trace.turn != turn => {
-            let mut d = v.display().clone();
-            d.trace.turn = turn;
-            v.set_display(d, cx)
-        }
-        None => {}
+        None => v.turn_room(turn, cx),
     }
 }
 

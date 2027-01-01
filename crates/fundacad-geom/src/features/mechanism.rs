@@ -7,7 +7,8 @@ mod solve;
 use std::collections::HashSet;
 
 use fundacad_core::schema::{JointMode, MateConnector, Mechanism};
-use glam::DVec3;
+use glam::{DMat3, DVec3};
+use opencascade::primitives::Shape;
 use serde_json::json;
 
 use super::joint;
@@ -148,6 +149,20 @@ pub fn handle(ctx: &mut Ctx, f: &Mechanism) -> FResult {
         _ => None,
     };
     let _ = other.as_ref().map(|n| ctx.val(n));
+    if let (Some(k), Some(value)) = (drive, target) {
+        let (word, unit) = if slide { ("offset", "mm") } else { ("angle", "deg") };
+        for (limit, side, way) in [(&f.min, "below its lowest", -1.0), (&f.max, "above its highest", 1.0)] {
+            let Some(limit) = limit.as_ref().map(|n| ctx.val(n)).transpose()? else { continue };
+            if (value - limit) * way > 1e-9 {
+                return Err(refuse(format!(
+                    "mechanism: the {word} {} {unit} on {} is {side} value, {} {unit}",
+                    py_g(value),
+                    entries[k].id,
+                    py_g(limit)
+                )));
+            }
+        }
+    }
 
     // Every body a joint moves, in the order the joints name them.
     let mut movers: Vec<String> = Vec::new();
@@ -272,6 +287,10 @@ pub fn handle(ctx: &mut Ctx, f: &Mechanism) -> FResult {
         ctx.advise(&f.id, "mechanism", reason);
     }
 
+    let moved = |shape: &Shape, rot: DMat3, shift: DVec3| {
+        kernel::rigid_moved(shape, rot.x_axis.to_array(), rot.z_axis.to_array(), shift.to_array())
+            .map_err(|e| Fail::Internal(e.0))
+    };
     // All or nothing: every body is placed before any is set.
     let mut placed = Vec::new();
     for (i, &index) in indices.iter().enumerate() {
@@ -279,18 +298,12 @@ pub fn handle(ctx: &mut Ctx, f: &Mechanism) -> FResult {
             continue;
         }
         let (rot, shift) = problem.placement(&pose, i);
-        let shape = kernel::rigid_moved(
-            ctx.bodies[index].shape(),
-            rot.x_axis.to_array(),
-            rot.z_axis.to_array(),
-            shift.to_array(),
-        )
-        .map_err(|e| Fail::Internal(e.0))?;
-        placed.push((index, shape, rot, shift));
+        placed.push((index, moved(ctx.bodies[index].shape(), rot, shift)?, rot, shift));
     }
     for (index, shape, rot, shift) in placed {
         let body = ctx.bodies[index].id.clone();
         ctx.set_shape(index, shape);
+        ctx.carry_tools(&body, |tool| moved(tool, rot, shift))?;
         ctx.rigid_moves.push(RigidMove { body, rot, shift });
     }
 

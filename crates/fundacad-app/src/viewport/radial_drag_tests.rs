@@ -70,7 +70,7 @@ fn the_fit_cache_keeps_two_features_apart() {
 
 #[test]
 fn the_arrow_stands_on_the_face_as_resized() {
-    let shaft = frame_of(fit(9.0), DVec3::new(4.0, 0.0, 7.0), 1.5).unwrap();
+    let shaft = frame_of(fit(9.0), DVec3::new(4.0, 0.0, 7.0), 1.5, None).unwrap();
     let want = RoundFrame {
         fit: fit(9.0),
         base: 5.0,
@@ -81,10 +81,10 @@ fn the_arrow_stands_on_the_face_as_resized() {
     assert!((shaft.anchor - want.anchor).length() < 1e-9 && (shaft.out - want.out).length() < 1e-9, "{shaft:?}");
     assert_eq!((shaft.fit, shaft.base, shaft.delta), (want.fit, want.base, want.delta));
     let bore = Fit { solid_inside: false, ..fit(9.0) };
-    let hole = frame_of(bore, DVec3::new(4.0, 0.0, 7.0), 1.5).unwrap();
+    let hole = frame_of(bore, DVec3::new(4.0, 0.0, 7.0), 1.5, None).unwrap();
     assert_eq!(hole.delta, -1.5);
     assert!((hole.anchor - DVec3::new(3.1, -1.2, 7.0)).length() < 1e-9, "{hole:?}");
-    assert_eq!(frame_of(fit(9.0), DVec3::new(1.0, -4.0, -3.0), 0.0), None, "on the axis");
+    assert_eq!(frame_of(fit(9.0), DVec3::new(1.0, -4.0, -3.0), 0.0, None), None, "on the axis");
 }
 
 /// A shaft of radius 2.5 round (5, 5) along Z as face 0 and a flat cap at z = 10 as face 1, the shaft owned by
@@ -207,7 +207,8 @@ fn the_selected_bore_arrow_matches_the_running_radius_handle_across_the_wall() {
     let body = pushed_c_wall(3.);
     let at = Vec3::new(-WALL.0, 0., 11.5);
     let idle = v.selected_round(&body, 2, at).unwrap();
-    let active = frame_of(round_of(&body, "new", at.as_dvec3(), 0.).unwrap(), at.as_dvec3(), 0.).unwrap();
+    let fit = round_of(&body, "new", at.as_dvec3(), 0.).unwrap();
+    let active = frame_of(fit, at.as_dvec3(), 0., rf::exact_base(fit, at.as_dvec3(), 0.)).unwrap();
     assert!(!idle.fit.solid_inside);
     assert_eq!(idle, active);
     assert!(idle.out.abs_diff_eq(DVec3::NEG_X, 1e-5));

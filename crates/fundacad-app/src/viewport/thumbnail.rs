@@ -10,7 +10,7 @@ use gpui::{size, DevicePixels, Size};
 
 use super::camera::Camera;
 use super::renderer::{Overlay, Picture};
-use super::Viewport;
+use super::{picture_frame, Viewport};
 
 /// FundaCAD 1's 480 by 300, the cards' 8 by 5.
 pub const WIDTH: u32 = 480;
@@ -71,9 +71,19 @@ pub fn see_through(black: &[u8], white: &[u8]) -> Vec<u8> {
 /// The most pixels a still has: with 4x MSAA colour and depth, the resolve and the readback, about 40 bytes each.
 pub const STILL_PIXELS: u64 = 4096 * 4096;
 
+/// Whether a still of this size fits the textures and the readback of the GPU and STILL_PIXELS.
+pub fn still_fits((w, h): (u32, u32), (max_side, max_buffer): (u32, u64)) -> bool {
+    let side = 1..=max_side;
+    side.contains(&w)
+        && side.contains(&h)
+        && u64::from(w) * u64::from(h) <= STILL_PIXELS
+        && u64::from(padded_row(w)) * u64::from(h) <= max_buffer
+}
+
 /// The size in device pixels of a still of a `w` by `h` view at `scale`, brought down until its texture fits
 /// `max_side`, its padded readback fits `max_buffer` and it holds at most STILL_PIXELS. None when nothing fits.
-pub fn still_size(w: f32, h: f32, scale: f32, (max_side, max_buffer): (u32, u64)) -> Option<(u32, u32)> {
+pub fn still_size(w: f32, h: f32, scale: f32, limits: (u32, u64)) -> Option<(u32, u32)> {
+    let (max_side, max_buffer) = limits;
     if !(w >= 1. && h >= 1. && scale > 0.) {
         return None;
     }
@@ -81,17 +91,9 @@ pub fn still_size(w: f32, h: f32, scale: f32, (max_side, max_buffer): (u32, u64)
     let area = w * h;
     let budget = STILL_PIXELS.min(max_buffer / 4) as f32;
     let mut k = scale.min(side / w).min(side / h).min((budget / area).sqrt());
-    let fits = |pw: u32, ph: u32| {
-        pw >= 1
-            && ph >= 1
-            && pw <= max_side
-            && ph <= max_side
-            && u64::from(pw) * u64::from(ph) <= STILL_PIXELS
-            && u64::from(padded_row(pw)) * u64::from(ph) <= max_buffer
-    };
     for _ in 0..64 {
         let (pw, ph) = ((w * k).round() as u32, (h * k).round() as u32);
-        if fits(pw, ph) {
+        if still_fits((pw, ph), limits) {
             return Some((pw, ph));
         }
         k *= 0.98;
@@ -102,6 +104,10 @@ pub fn still_size(w: f32, h: f32, scale: f32, (max_side, max_buffer): (u32, u64)
 impl Viewport {
     /// The picture of what is shown, queued on the GPU, None for an empty model or with no GPU.
     pub fn thumbnail(&mut self) -> Option<Picture> {
+        self.with_own_lens(Self::own_thumbnail)
+    }
+
+    fn own_thumbnail(&mut self) -> Option<Picture> {
         let cam = camera(self.scene.aabb()?)?;
         // Home cards and versions show the model, not the analysis on screen when it was saved.
         let mut look =
@@ -117,6 +123,18 @@ impl Viewport {
         let overlay = Overlay { look, edges: true, ..Default::default() };
         let px: Size<DevicePixels> = size(DevicePixels(WIDTH as i32), DevicePixels(HEIGHT as i32));
         Some(renderer.picture(&self.scene, &cam, &overlay, px))
+    }
+
+    /// The picture that goes into the file of the open document. None when it would show something else than what is
+    /// saved.
+    pub fn picture_for_file(&mut self) -> Option<Picture> {
+        // A build that failed or was canceled leaves the one before it on screen.
+        let built = self.build_seen.built.unwrap_or(0);
+        if self.building() || self.session.as_ref().is_some_and(|s| s.sent > built) {
+            return None;
+        }
+        let picture = self.thumbnail()?;
+        (!self.win.renderer.as_ref()?.uploading()).then_some(picture)
     }
 
     /// The view as shown, at `scale` device pixels per pixel, with edges and no hover: FundaCAD 1's
@@ -160,8 +178,9 @@ impl Viewport {
         Some(black.over_white(white))
     }
 
-    /// Render's Save picture: the view at `scale` times its size, as large as the GPU allows, without the grid, the
-    /// origin, the sketches and the hover, as FundaCAD 1's renderStill. None with no GPU or before the first frame.
+    /// Render's Save picture: the view at `scale` times its size or what its frame holds at the frame's size, as large
+    /// as the GPU allows, without the grid, the origin, the sketches and the hover, as FundaCAD 1's renderStill. None
+    /// with no GPU or before the first frame.
     pub fn render_still(&mut self, scale: f32, accent: u32, edges: bool, references: bool) -> Option<Picture> {
         let s = self.win.bounds.size;
         let (w, h) = (s.width.as_f32(), s.height.as_f32());
@@ -171,28 +190,36 @@ impl Viewport {
         let overlay = self.overlay(accent).for_render(edges, references);
         let background = self.win.background;
         self.renderer()?;
+        let part = self.picture_size(scale, false)?;
+        let whole = self.picture_wanted().map_or(part, |_| picture_frame::whole((w, h), part));
         let renderer = self.win.renderer.as_mut()?;
-        let (pw, ph) = still_size(w, h, scale, renderer.picture_limits())?;
         renderer.set_background(background);
-        let px = size(DevicePixels(pw as i32), DevicePixels(ph as i32));
-        Some(renderer.picture(&self.scene, &self.win.camera, &overlay, px))
+        let [px, part] = [whole, part].map(|(w, h)| size(DevicePixels(w as i32), DevicePixels(h as i32)));
+        Some(renderer.picture_middle(&self.scene, &self.win.camera, &overlay, px, part))
     }
 
     /// The size Save picture writes at `scale`, as the GPU will allow once it is known.
     pub fn still_size(&self, scale: f32) -> Option<(u32, u32)> {
         let s = self.win.bounds.size;
-        let limits = self.win.renderer.as_ref().map_or((u32::MAX, u64::MAX), |r| r.picture_limits());
-        still_size(s.width.as_f32(), s.height.as_f32(), scale, limits)
+        still_size(s.width.as_f32(), s.height.as_f32(), scale, self.still_limits())
+    }
+
+    pub(super) fn still_limits(&self) -> (u32, u64) {
+        self.win.renderer.as_ref().map_or((u32::MAX, u64::MAX), |r| r.picture_limits())
     }
 
     /// The size a path traced Save picture comes out at `scale`, None while Path traced is not running.
     pub fn traced_size(&self, scale: f32) -> Option<(u32, u32)> {
+        let s = self.win.bounds.size;
+        super::trace::picture::traced_size(s.width.as_f32(), s.height.as_f32(), scale, self.traced_limit()?)
+    }
+
+    /// The largest buffer the tracer binds, None while Path traced is not running.
+    pub(super) fn traced_limit(&self) -> Option<u64> {
         if self.win.display.view_mode != super::ViewMode::Pathtraced || !self.win.trace.picture_ready() {
             return None;
         }
-        let limit = super::trace::worker::worker().status().buffer_limit;
-        let s = self.win.bounds.size;
-        (limit > 0).then(|| super::trace::picture::traced_size(s.width.as_f32(), s.height.as_f32(), scale, limit))?
+        Some(super::trace::worker::worker().status().buffer_limit).filter(|limit| *limit > 0)
     }
 
     /// How far the path traced picture on screen is, None once it is finished.

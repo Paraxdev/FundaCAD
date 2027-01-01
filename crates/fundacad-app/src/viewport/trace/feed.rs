@@ -5,7 +5,9 @@ use crate::viewport::camera::Camera as ViewCamera;
 use crate::viewport::lights::Flags;
 use crate::viewport::material::{sheen_color, Finish};
 use crate::viewport::scene::Body;
-use fundacad_tracer::{Bloom, BodyDesc, Camera, Group, Lens, LightDesc, Lights, Look, Mesh, Ortho, PageMaterial};
+use fundacad_tracer::{
+    Bloom, BodyDesc, Camera, Group, Lens, LightDesc, Lights, Look, Mesh, Ortho, PageMaterial, Printed,
+};
 
 /// FundaCAD 1's render.ts BASE_COLOR and FINISH, the plain body's material.
 pub const BODY_COLOR: u32 = 0x9aa7b4;
@@ -132,6 +134,13 @@ pub fn page_material(finish: Option<&Finish>) -> PageMaterial {
     }
 }
 
+/// The Printed look on a body's materials: a picked one keeps its finish, else the body reads as PLA.
+pub fn print(materials: &mut [PageMaterial], worn: bool) {
+    for (i, m) in materials.iter_mut().enumerate() {
+        m.printed = if i == 0 && !worn { Printed::Plastic } else { Printed::Lines };
+    }
+}
+
 /// The body's triangles, split per triangle with its flat normal where the mesh sent none, as the viewport draws it.
 pub fn mesh_of(b: &Body, faces: &[(u32, Finish)]) -> Mesh {
     let tris = b.indices.len() / 3;
@@ -144,6 +153,7 @@ pub fn mesh_of(b: &Body, faces: &[(u32, Finish)]) -> Mesh {
         let i = v as usize * 3;
         [b.positions[i], b.positions[i + 1], b.positions[i + 2]]
     };
+    let carried = b.uvs.as_ref().filter(|t| t.len() / 2 == b.positions.len() / 3);
     if let Some(n) = b.normals.as_ref().filter(|n| n.len() == b.positions.len()) {
         return Mesh {
             positions: b.positions.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect(),
@@ -153,6 +163,7 @@ pub fn mesh_of(b: &Body, faces: &[(u32, Finish)]) -> Mesh {
             colors: None,
             faces,
             relief: None,
+            uvs: carried.map(|t| t.as_chunks().0.to_vec()),
         };
     }
     let mut positions = Vec::with_capacity(tris * 3);
@@ -166,7 +177,9 @@ pub fn mesh_of(b: &Body, faces: &[(u32, Finish)]) -> Mesh {
         normals.extend([n; 3]);
     }
     let indices = (0..positions.len() as u32).collect();
-    Mesh { indices, positions, normals, groups: group, colors: None, faces, relief: None }
+    let uvs =
+        carried.map(|t| b.indices[..tris * 3].iter().map(|&v| [t[v as usize * 2], t[v as usize * 2 + 1]]).collect());
+    Mesh { indices, positions, normals, groups: group, colors: None, faces, relief: None, uvs }
 }
 
 /// The view as the tracer frames it. An orthographic view starts its rays as far behind the eye as the viewport

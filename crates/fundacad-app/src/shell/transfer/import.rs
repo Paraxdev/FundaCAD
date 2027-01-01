@@ -23,6 +23,7 @@ use crate::files::drop::Plan;
 use crate::i18n::tr;
 use crate::overlay::{self, Choice, Toast};
 use crate::viewport::build_wait::{build_progress, BuildWait, Waited};
+use crate::viewport::import_looks::Looks;
 
 type Baked = (String, LinkStat, Map<String, Value>);
 
@@ -223,6 +224,7 @@ impl Shell {
                 if stop.is_set() {
                     break;
                 }
+                crate::diag::trail::file("imported", std::path::Path::new(&path));
                 let format = import_format(&path);
                 let fields = import_fields(&path, format, unit);
                 let (client, asked) = (link.client.clone(), stop.1);
@@ -379,7 +381,8 @@ impl Shell {
         if features.is_empty() {
             return Err(tr!("import.noGeometry"));
         }
-        self.viewport.update(cx, |v, cx| v.add_imported(features, cx))
+        let looks = Looks::of(reply);
+        self.viewport.update(cx, |v, cx| v.add_imported(features, looks, cx))
     }
 
     pub(super) fn start_insert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -500,7 +503,7 @@ impl Shell {
         }
     }
 
-    fn refresh_links(&mut self, ids: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::shell) fn refresh_links(&mut self, ids: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(link) = self.transfer_link(cx) else { return };
         let Some(doc) = self.viewport.read(cx).doc() else { return };
         let targets: Vec<(String, String)> =
@@ -510,6 +513,7 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let (mut done, mut failed) = (0, Vec::new());
             for (path, id) in targets {
+                let name = base_name(&path).to_owned();
                 let (client, blob_dir, read, task) =
                     (link.client.clone(), link.blob_dir.clone(), path.clone(), stop.clone());
                 let baked = cx.background_spawn(async move { read_and_bake(&client, &read, &blob_dir, &task) }).await;
@@ -518,7 +522,7 @@ impl Shell {
                     Ok(b) => b,
                     Err(e) if e.cancelled() => break,
                     Err(e) => {
-                        failed.push(insert_error_text(&e).unwrap_or_default());
+                        failed.push((name, insert_error_text(&e).unwrap_or_default()));
                         continue;
                     }
                 };
@@ -531,7 +535,7 @@ impl Shell {
                 });
                 match edited {
                     Ok(Some(Ok(_))) => done += 1,
-                    Ok(Some(Err(e))) => failed.push(e),
+                    Ok(Some(Err(e))) => failed.push((name, e)),
                     Ok(None) => {
                         stop.set();
                         break;
@@ -547,8 +551,8 @@ impl Shell {
                 if done > 0 {
                     overlay::toast(cx, Toast::info(tr!("insert.refreshed", n = done)));
                 }
-                for f in failed {
-                    overlay::toast(cx, Toast::error(f));
+                for (name, error) in failed {
+                    overlay::toast(cx, Toast::error(tr!("insert.updateFailed", name = name, error = error)));
                 }
             });
         })

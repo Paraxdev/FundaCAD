@@ -9,6 +9,7 @@ use gpui::*;
 
 use super::Overlay;
 use crate::commands;
+use crate::guide::spots::{here, MENU};
 use crate::motion::{self, mix};
 use crate::theme::{Rgb, Theme, FLOAT_TILE_RADIUS, FS_BODY, FS_MICRO, R_PILL, S_1, S_2, S_3, S_4};
 use crate::ui::tokens::{FLOAT_LIST_PAD, MENU_ITEM_RADIUS, Z_MENU};
@@ -49,17 +50,16 @@ impl MenuItem {
     }
 
     pub fn call(label: impl Into<SharedString>, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        let run = Run::Call(Rc::new(run));
-        Self {
-            label: label.into(),
-            hint: None,
-            disabled: false,
-            checked: None,
-            icon: None,
-            swatch: None,
-            danger: false,
-            run,
-        }
+        Self::plain(label.into(), None, Run::Call(Rc::new(run)))
+    }
+
+    /// A row for a tool under the name and key the rail shows it with.
+    pub fn tool(id: SharedString, label: SharedString, hint: Option<SharedString>) -> Self {
+        Self::plain(label, hint, Run::Command(id))
+    }
+
+    fn plain(label: SharedString, hint: Option<SharedString>, run: Run) -> Self {
+        Self { label, hint, disabled: false, checked: None, icon: None, swatch: None, danger: false, run }
     }
 
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
@@ -80,6 +80,10 @@ impl MenuItem {
             icon: self.icon,
             swatch: self.swatch,
             danger: self.danger,
+            command: match &self.run {
+                Run::Command(id) => Some(id.clone()),
+                Run::Call(_) => None,
+            },
         }
     }
 
@@ -399,7 +403,7 @@ impl Overlay {
             At::Point(p) => format!("menu-pop:{}:{}", f32::from(p.x) as i32, f32::from(p.y) as i32).into(),
             At::Bar(i) => format!("menu-pop:bar{i}").into(),
         };
-        let popup = motion::pop_in(key, div().child(self.popup(t, room, cx)));
+        let popup = motion::pop_in(key, div().relative().child(self.popup(t, room, cx)).children(here(MENU, None)));
         Some(
             deferred(anchored().position(position).snap_to_window_with_margin(compact::margin(S_1)).child(popup))
                 .with_priority(Z_MENU)
@@ -430,6 +434,9 @@ impl Overlay {
                 }
             }))
             .on_mouse_down_out(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                if crate::guide::holds(e.position) {
+                    return;
+                }
                 let on_sub = |m: &OpenMenu| m.sub.is_some() && m.sub_at.get().is_some_and(|b| b.contains(&e.position));
                 if this.menu.as_ref().is_some_and(on_sub) {
                     return;
@@ -555,6 +562,7 @@ impl Overlay {
             .ml(px(S_1))
             .child(card)
             .child(canvas(move |b, _, _| at.set(Some(b)), |_, _, _, _| {}).absolute().inset_0())
+            .children(here(MENU, None))
     }
 
     /// The pointer left the menu card: the row it lit stops being lit, unless a submenu it opened is where it went.
@@ -646,13 +654,16 @@ struct RowLook {
     icon: Option<&'static str>,
     swatch: Option<u32>,
     danger: bool,
+    command: Option<SharedString>,
 }
 
 /// `.ui-menu-item`: the check column, the icon, the label and the key.
 fn row_element(t: &Theme, id: impl Into<ElementId>, label: &SharedString, look: RowLook) -> Stateful<Div> {
-    let RowLook { hint, checked, disabled, icon: glyph, swatch, danger } = look;
+    let RowLook { hint, checked, disabled, icon: glyph, swatch, danger, command } = look;
     text(t, FS_BODY)
         .id(id)
+        .relative()
+        .children(here(format!("menu:/{label}"), command))
         .flex()
         .items_center()
         .gap(px(S_3))

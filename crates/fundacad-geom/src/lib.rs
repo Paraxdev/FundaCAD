@@ -5,6 +5,7 @@ pub mod builder;
 pub mod cache;
 pub mod cancel;
 pub mod export;
+mod faceless;
 pub mod faces;
 pub mod features;
 pub mod fem;
@@ -15,6 +16,7 @@ pub mod jobs;
 pub mod kernel;
 pub mod measure;
 pub mod mesh;
+pub mod motion;
 pub mod outline;
 pub mod par;
 #[cfg(feature = "plugins")]

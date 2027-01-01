@@ -444,8 +444,12 @@ impl<C: Started> Sessions<C> {
     }
 
     pub fn started(&mut self, model: PathBuf, program: PathBuf, child: C) {
-        self.open.retain(|(m, p, _)| !(*m == model && *p == program));
         self.open.push((model, program, child));
+    }
+
+    /// How many run, as of the last `next`.
+    pub fn count(&self) -> usize {
+        self.open.len()
     }
 }
 

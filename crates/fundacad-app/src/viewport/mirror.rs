@@ -344,7 +344,8 @@ impl Viewport {
     /// The datum or Origin plane under the cursor while the plane list takes plain clicks, and whether a keep
     /// modifier is held, both for the hover the next paint draws.
     pub(super) fn mirror_hover(&mut self, position: Point<Pixels>, keep: bool, cx: &mut Context<Self>) {
-        let on_plane = self.mirror_feature().is_some_and(|(run, _)| run.arm.is_some_and(|a| a.field == "plane"));
+        let on_plane = self.datum_asks_plane()
+            || self.mirror_feature().is_some_and(|(run, _)| run.arm.is_some_and(|a| a.field == "plane"));
         let plane = match on_plane && !keep {
             true => self.plane_pick(position).and_then(|p| match p {
                 Pick::Plane { id } => Some(id),
@@ -360,7 +361,7 @@ impl Viewport {
     }
 
     pub(super) fn mirror_hover_plane(&self) -> Option<&str> {
-        self.picking.hover_plane.as_deref().filter(|_| self.mirroring())
+        self.picking.hover_plane.as_deref().filter(|_| self.mirroring() || self.datum_asks_plane())
     }
 
     /// The hover over `hit` while mirroring, None when no mirror runs.

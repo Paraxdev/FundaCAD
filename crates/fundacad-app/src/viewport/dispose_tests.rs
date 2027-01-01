@@ -116,6 +116,7 @@ fn use_all(v: &mut Viewport, cx: &mut Context<Viewport>) {
     let run = || ToolRun::new(Default::default(), "Move".into(), "Add Move 3".into(), "move3".into(), vec![]);
     v.tool = Some(run());
     v.unproved = Some(refusal::Unproved { run: run(), revision: 7, key: "k".into() });
+    v.watch_value("f2".into(), 7, None);
     v.inspect.card = Some(inspecting::Card::Measure);
     v.inspect.isolate = Some(vec!["old".into()]);
     v.before_model = Some(Vec::new());
@@ -218,6 +219,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         message: _,
         said,
         unproved,
+        valued,
         blend_fit,
         hinted,
         rebuild_ms,
@@ -304,6 +306,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         ("undo", undo.open_key().is_some()),
         ("said", said.is_some()),
         ("unproved", unproved.is_some()),
+        ("valued", valued.is_some()),
         ("blend_fit", blend_fit.is_some()),
         ("hinted", *hinted),
         ("rebuild_ms", rebuild_ms.is_some()),

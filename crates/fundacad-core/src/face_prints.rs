@@ -6,6 +6,9 @@
 #[path = "face_prints_tests.rs"]
 mod tests;
 
+mod parts;
+pub use parts::{follow_parted, Parting};
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -166,7 +169,17 @@ struct FaceGeom {
 
 struct BodyGeom {
     faces: Vec<FaceGeom>,
+    lo: Vec3,
+    hi: Vec3,
     diag: f64,
+}
+
+impl BodyGeom {
+    /// Whether a face of `other` can come near enough to one of these for `stay_put`.
+    fn meets(&self, other: &BodyGeom) -> bool {
+        let near = 0.51 + 1e-3 * self.diag;
+        (0..3).all(|a| other.hi[a] >= self.lo[a] - near && other.lo[a] <= self.hi[a] + near)
+    }
 }
 
 fn sample(tris: &[f64], centroid: &Vec3) -> Vec<f64> {
@@ -290,7 +303,7 @@ fn measure(body: &dyn FaceMesh) -> BodyGeom {
         }
     }
     let diag = if lo[0].is_finite() { len(&sub(&hi, &lo)) } else { 0.0 };
-    BodyGeom { faces, diag }
+    BodyGeom { faces, lo, hi, diag }
 }
 
 /// The print of each of the body's faces, by local face index.
@@ -385,6 +398,9 @@ fn stay_put(o: &Print, g: &BodyGeom) -> Vec<Claim> {
             continue;
         }
         cands.push(face);
+    }
+    if cands.is_empty() {
+        return vec![];
     }
     // Each point counts for the nearest face only: a face narrower than the
     // tolerance would otherwise hand its material to its neighbours.
@@ -610,6 +626,8 @@ pub struct Followed {
     pub track: FaceTrack,
     /// Every lost face's key where it was last seen and its material.
     pub lost: Vec<(String, Value)>,
+    /// Those of `lost` that another body of a split shows in the same material.
+    pub elsewhere: Vec<String>,
     /// The lost faces whose key a found face took, which the saved form cannot hold, for the next follow to place.
     pub held: Held,
 }
@@ -712,7 +730,7 @@ pub fn follow_held(
     for (key, (_, at, _)) in next.refs.iter_mut() {
         *at = out_prints.get(key).and_then(Print::from_value);
     }
-    Followed { materials: out_materials, prints: out_prints, track: next, lost, held: out_held }
+    Followed { materials: out_materials, prints: out_prints, track: next, lost, elsewhere: vec![], held: out_held }
 }
 
 /// `faceMaterials` and `facePrints` as the app saves them after a first build of `mesh`.

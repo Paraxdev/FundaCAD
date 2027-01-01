@@ -30,7 +30,7 @@ pub(super) struct Target {
     other_cost: Option<Duration>,
     spent: Duration,
     cap: u32,
-    bind: Option<wgpu::BindGroup>,
+    bind: Option<(u64, wgpu::BindGroup)>,
     resolve_bind: Option<wgpu::BindGroup>,
     chain: Option<Chain>,
     held: Option<Held>,
@@ -69,6 +69,19 @@ impl Picture {
         self.target.look = look;
         self.target.tuning = tuning;
         self.target.sampling = Some(sampling);
+    }
+
+    /// Keeps the middle `share` of the view's height, the width following the picture's shape. Before its first sample.
+    pub fn crop(&mut self, share: f32) {
+        // Not through the tangents and back for the whole view, which rounds.
+        if share == 1.0 {
+            return;
+        }
+        let c = &mut self.target.camera;
+        c.fov = 2.0 * (share * (c.fov.to_radians() * 0.5).tan()).atan().to_degrees();
+        if let Some(o) = c.ortho.as_mut() {
+            o.half_height *= share;
+        }
     }
 
     /// Ends it with the samples it has, false while it has none. The next `trace_picture` reads the denoise input.
@@ -168,7 +181,7 @@ impl Tracer {
             held: None,
             job: None,
             camera: self.camera,
-            look: self.look,
+            look: self.look.clone(),
             bloom: self.bloom,
             quality,
             tuning: self.tuning,

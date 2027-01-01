@@ -171,6 +171,12 @@ pub fn label(cx: &App, id: &str) -> SharedString {
         .map_or_else(|| SharedString::from(id.to_string()), |s| keys::label_text(s.label).into())
 }
 
+/// The English label of a command, for a name an assistant writes whatever the window's language.
+pub fn english(cx: &App, id: &str) -> SharedString {
+    let r = cx.try_global::<Registry>();
+    r.and_then(|r| r.commands.iter().find(|c| c.id == id)).map_or_else(|| label(cx, id), Command::english)
+}
+
 pub fn run(id: &str, window: &mut Window, cx: &mut App) {
     let found = cx.try_global::<Registry>().and_then(|r| r.commands.iter().find(|c| c.id == id).cloned());
     match found {
@@ -178,6 +184,7 @@ pub fn run(id: &str, window: &mut Window, cx: &mut App) {
             if repeated(&c) {
                 registry(cx).last = Some(c.id);
             }
+            crate::diag::trail::command(c.id);
             (c.run)(window, cx)
         }
         Some(_) => {}
@@ -248,7 +255,7 @@ pub fn on_run(action: &Run, window: &mut Window, cx: &mut App) {
 
 /// Whether an open dialog holds this command back. The macOS menu bar never asks the keymap, so its picks and their
 /// keys come through where a binding's predicate would have stopped them.
-fn held_back(action: &Run, window: &Window, cx: &App) -> bool {
+pub(crate) fn held_back(action: &Run, window: &Window, cx: &App) -> bool {
     let stack = window.context_stack();
     let reaches = |b: &KeyBinding| b.predicate().is_none_or(|p| p.depth_of(&stack).is_some());
     stack.iter().any(|c| c.contains(MODAL)) && !cx.key_bindings().borrow().bindings_for_action(action).any(reaches)
@@ -362,6 +369,7 @@ pub fn bind(cx: &mut App) {
     r.rows = rows;
     r.problems = problems;
     r.bound = bound;
+    crate::shell::mac_menu::soon(cx);
 }
 
 /// The person's own keys as the settings hold them.
@@ -410,6 +418,15 @@ pub fn hint(cx: &App, id: &str) -> Option<SharedString> {
     };
     let row = r.rows.iter().find(|s| s.action == id && s.combo.is_some() && s.context.overlaps(ctx))?;
     row.combo.as_ref().map(|c| SharedString::from(keys::shown(&c.to_string())))
+}
+
+/// Whether every key of `id` works with a text field focused too, so the window always answers it before a native menu
+/// showing it would.
+pub fn keyed_everywhere(cx: &App, id: &str) -> bool {
+    let Some(r) = cx.try_global::<Registry>() else { return false };
+    let mut keys =
+        r.rows.iter().filter(|s| s.action == id).filter_map(|s| Some((s.fixed, s.combo.as_ref()?))).peekable();
+    keys.peek().is_some() && keys.all(|(fixed, combo)| fixed && combo.ctrl)
 }
 
 /// Every command the palette offers now: registered, enabled and live in the current mode.

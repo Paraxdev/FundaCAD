@@ -108,6 +108,8 @@ pub fn driven(program: &[[f32; 4]]) -> Driven {
                 9 => segment(reg(dst), b, [k[0], k[1], k[2], 1.0], k[3], reg(a)[0]),
                 35 if (reg(k[0])[0] + 0.5).floor() >= k[1] => reg(b),
                 35 => reg(a),
+                // How wide a sample is, which a mean has no use for.
+                83 => [0.0; 4],
                 36 => [reg(a)[0], reg(b)[0], reg(k[0])[0], 1.0],
                 50..=52 | 54 | 55 => tools::eval(code, reg(a), reg(b), reg(k[0])[0], k),
                 53 => tools::curve_step(reg(dst), reg(a), b, k),

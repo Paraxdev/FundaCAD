@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 #[path = "shader_patterns_tests.rs"]
-pub(super) mod tests;
+pub(in crate::viewport) mod tests;
 
 use super::*;
 use crate::viewport::shader_graph::{Socket::Color, Socket::Float, Spec, FADE_WAYS, POSITION, TILE_SHAPES};
@@ -243,7 +243,7 @@ impl<'a> Compiler<'a> {
                 let what = ["random", "center", "size"].iter().position(|k| *k == key).unwrap_or(0) as f32;
                 self.out(BODY, None, None, [what, 0.0, 0.0, 0.0])
             }
-            _ => self.weave(n, key),
+            _ => self.grain(n, key),
         }
     }
 

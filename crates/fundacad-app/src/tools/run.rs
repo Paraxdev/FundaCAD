@@ -36,6 +36,8 @@ pub struct Run {
     pub ambient: bool,
     /// The step did not build before this run, so an OK that leaves it broken is taken. Runtime only, never saved.
     pub broken: bool,
+    /// The steps that failed before this run, None when no build had answered. Runtime only, never saved.
+    pub failing: Option<Vec<String>>,
     /// What a Move that carries sketches writes on them. Runtime only, never saved.
     pub moved: Option<Arc<Moved>>,
     /// The reference the next click replaces. Runtime only, never saved.
@@ -110,6 +112,7 @@ impl Run {
             pinned: false,
             ambient: false,
             broken: false,
+            failing: None,
             moved: None,
             repick: None,
             told: Default::default(),
@@ -217,10 +220,17 @@ impl Run {
         if super::along::answered(self, doc) {
             return self.set_arm(doc, None);
         }
+        self.leave_to_places(doc);
         let Some(was) = &self.offered else { return };
         if feature(doc, &self.feature) != Some(was) {
             let next = self.next_empty(doc);
             self.set_arm(doc, next);
+        }
+    }
+
+    fn leave_to_places(&mut self, doc: &mut Doc) {
+        if feature(doc, &self.feature).and_then(Value::as_object).is_some_and(crate::plugins::placing) {
+            self.set_arm(doc, None);
         }
     }
 
@@ -271,6 +281,7 @@ impl Run {
                         self.next_empty(doc).or_else(|| self.need.iter().copied().find(|t| Some(t.field) == then));
                     self.set_arm(doc, next);
                 }
+                self.leave_to_places(doc);
             }
         }
         Ok(())

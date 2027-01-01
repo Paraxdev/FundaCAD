@@ -69,7 +69,7 @@ fn what_is_picked_on_the_model_closes_the_page(app: &mut TestAppContext) {
     let starts: [(&str, Start); 5] = [
         ("section", |v, cx| v.aim_section(cx)),
         ("cut", |v, cx| v.section_across(0, cx)),
-        ("points", |v, cx| v.start_point_pick("datum-point", 1, cx).unwrap()),
+        ("points", |v, cx| v.start_point_pick("datum-point", 1, Vec::new(), cx).unwrap()),
         ("joint", |v, cx| v.start_mechanism(cx).unwrap()),
         ("sketch", |v, cx| v.new_sketch(json!("XY"), cx)),
     ];

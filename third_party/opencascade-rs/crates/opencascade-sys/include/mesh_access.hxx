@@ -257,10 +257,35 @@ private:
   Handle(IMeshTools_MeshAlgo) usual, quick;
 };
 
+// A bicubic spline face with as many spans one way as the other, as every patch of a freeform body is. BRepMesh halves a
+// bend to `Angle` however tight it is, so a rim next to nothing wide cut the whole face into slivers. Past AT_LEAST the
+// deflection alone says how fine it gets, the normals come from the surface either way.
+class FcPatchMeshAlgo : public IMeshTools_MeshAlgo {
+public:
+  explicit FcPatchMeshAlgo(const Handle(IMeshTools_MeshAlgo) & usual) : usual(usual) {}
+
+  void Perform(const IMeshData::IFaceHandle &face, const IMeshTools_Parameters &params,
+               const Message_ProgressRange &range) override {
+    IMeshTools_Parameters own = params;
+    const Handle(BRepAdaptor_Surface) &s = face->GetSurface();
+    if (s->UDegree() == 3 && s->VDegree() == 3 && s->NbUKnots() == s->NbVKnots()) {
+      own.MinSize = std::max(params.MinSize, 0.5 * face->GetDeflection());
+      own.AngleInterior = std::max(params.AngleInterior, AT_LEAST);
+    }
+    usual->Perform(face, own, range);
+  }
+
+private:
+  static constexpr double AT_LEAST = 0.7;
+
+  Handle(IMeshTools_MeshAlgo) usual;
+};
+
 class FcMeshAlgoFactory : public BRepMesh_MeshAlgoFactory {
 public:
   Handle(IMeshTools_MeshAlgo) GetAlgo(const GeomAbs_SurfaceType kind, const IMeshTools_Parameters &params) const override {
     const Handle(IMeshTools_MeshAlgo) usual = BRepMesh_MeshAlgoFactory::GetAlgo(kind, params);
+    if (kind == GeomAbs_BSplineSurface && params.Relative) return new FcPatchMeshAlgo(usual);
     if (kind != GeomAbs_Plane) return usual;
     return new FcFlatMeshAlgo(usual, BRepMesh_DelabellaMeshAlgoFactory().GetAlgo(kind, params));
   }
@@ -369,9 +394,10 @@ inline bool mesh_access_face_plane_normal(const MeshAccess &m, int32_t face, rus
 // Nodes placed in world space and 0-based triangles as stored. With
 // `with_normals` the surface normals are computed onto the triangulation first
 // and placed like the nodes; they follow the surface, not the face orientation.
+// `uvs` are the texture coordinates of a face without a surface, a scan's.
 inline bool mesh_access_face_triangulation(const MeshAccess &m, int32_t face, bool with_normals,
                                            rust::Vec<double> &nodes, rust::Vec<int32_t> &tris,
-                                           rust::Vec<double> &normals) {
+                                           rust::Vec<double> &normals, rust::Vec<float> &uvs) {
   try {
     const TopoDS_Face &f = m.faces.at(face);
     TopLoc_Location loc;
@@ -414,6 +440,15 @@ inline bool mesh_access_face_triangulation(const MeshAccess &m, int32_t face, bo
           normals.push_back(d.Y());
           normals.push_back(d.Z());
         }
+      }
+    }
+    TopLoc_Location at;
+    if (tri->HasUVNodes() && BRep_Tool::Surface(f, at).IsNull()) {
+      uvs.reserve(2 * n);
+      for (Standard_Integer i = 1; i <= n; ++i) {
+        const gp_Pnt2d p = tri->UVNode(i);
+        uvs.push_back(static_cast<float>(p.X()));
+        uvs.push_back(static_cast<float>(p.Y()));
       }
     }
     return true;

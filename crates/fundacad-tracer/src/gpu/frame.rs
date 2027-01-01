@@ -64,16 +64,10 @@ fn coarse_block(rows: u32, height: u32, sample_cost: Option<Duration>) -> Option
 }
 
 /// U in trace.wgsl: 8 words, 7 vec4s, 4 lights of 2 vec4s, the light count,
-/// the background, the emitter table, the ground's two, the lamp counts, the bounce limits, the clamps, the lamps and
-/// the caustic pass.
-pub(super) const UNIFORM_SIZE: u64 = 32
-    + 7 * 16
-    + 8 * 16
-    + 5 * 16
-    + 16
-    + 2 * 16
-    + (crate::lamps::MAX_LAMPS * crate::lamps::LAMP_VEC4S) as u64 * 16
-    + crate::caustics::UNIFORM_VEC4S as u64 * 16;
+/// the background, the emitter table, the ground's two, the lamp counts, the bounce limits, the clamps, where the lamps
+/// are, the print's lines and the caustic pass.
+pub(super) const UNIFORM_SIZE: u64 =
+    32 + 7 * 16 + 8 * 16 + 5 * 16 + 16 + 2 * 16 + 16 + 16 + crate::caustics::UNIFORM_VEC4S as u64 * 16;
 
 /// What is left of `budget` after `spent`, None once it has run out.
 pub(super) fn time_left(budget: Duration, spent: Duration) -> Option<Duration> {
@@ -86,7 +80,8 @@ fn power(c: [f32; 3]) -> f32 {
 }
 
 impl Tracer {
-    fn write_uniform(&self, rows: u32, block: u32) -> photons::Pass {
+    fn write_uniform(&mut self, rows: u32, block: u32) -> photons::Pass {
+        self.write_lamps();
         let c = &self.camera;
         let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
         let norm = |a: [f32; 3]| {
@@ -221,13 +216,9 @@ impl Tracer {
         );
         let (target, from, full) = self.adaptive_target(guides);
         data.extend([off(l.firefly_direct), target, from, full]);
-        let centre = self.bounds.map_or([0.0; 3], |[lo, hi]| [0, 1, 2].map(|k| (lo[k] + hi[k]) * 0.5));
-        let packed = crate::lamps::pack(lamps, centre);
-        for v in &packed {
-            data.extend(v);
-        }
-        let discs: Vec<[f32; 3]> = lights.iter().take(MAX_LIGHTS).map(|x| x.color).collect();
-        let pass = self.photon_pass(block, &discs, &packed[..lamps.len() * crate::lamps::LAMP_VEC4S]);
+        data.extend(self.lamp_table.at.map(f32::from_bits));
+        data.extend(v4(self.look.print, 0.0));
+        let pass = self.photon_pass(block);
         data.extend(&pass.words);
         debug_assert_eq!(data.len() * 4, UNIFORM_SIZE as usize);
         self.queue.write_buffer(&self.uniform, 0, bytes(&data));
@@ -441,7 +432,7 @@ impl Tracer {
             pass.dispatch_workgroups(1, 1, 1);
             // No glass, so every photon returns at once.
             if !photons.live {
-                pass.set_pipeline(&self.pipes.photons);
+                pass.set_pipeline(self.pipes.photons());
                 pass.dispatch_workgroups(1, 1, 1);
             }
         }

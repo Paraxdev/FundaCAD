@@ -81,7 +81,7 @@ cargo build --release --features portable --manifest-path crates/fundacad-app/Ca
 6. Render it with materials, glass and glowing parts in the Render workspace.
 7. Add optional plugins, such as fasteners, surface textures and a printer connection.
 8. Let an AI assistant build and check parts through the built-in MCP server. It only runs when an assistant starts it.
-9. Export STL, 3MF, STEP and GLB, or a sketch as DXF and SVG. Import STEP, IGES, DXF, SVG and most mesh files.
+9. Export STL, 3MF, STEP, GLB and OBJ, or a sketch as DXF and SVG. Import STEP, IGES, DXF, SVG and most mesh files.
 
 ## Documentation
 

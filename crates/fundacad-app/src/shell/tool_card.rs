@@ -20,7 +20,7 @@ use crate::selection::{Filter, Pick, PickKind, Selection};
 use crate::theme::{Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_SMALL, S_1, S_2, S_3, W_SEMIBOLD};
 use crate::tools::{self, Target};
 use crate::ui::{chip, compact, text};
-use crate::viewport::{FreeformMade, GizmoGrab, MechanismMade, PointsPicked, Viewport};
+use crate::viewport::{CanvasOpen, FreeformMade, GizmoGrab, MechanismMade, PointsPicked, Viewport};
 
 pub(super) fn install(viewport: &Entity<Viewport>, shell: WeakEntity<Shell>, cx: &mut App) {
     for tool in tools::TOOLS.iter().filter(|t| !tools::HELD.contains(&t.id)) {
@@ -159,9 +159,12 @@ fn toast(cx: &mut App, words: String) {
 /// selectedFaceSketchPlane skips it and the tool asks for a pick.
 fn plane_picks(id: &str, sel: &Selection, flat: impl Fn(&Pick) -> bool) -> Selection {
     let mut sel = sel.clone();
-    if matches!(id, "offset-plane" | "datum-plane") {
-        sel.picks.retain(|p| !matches!(p, Pick::Face { .. }) || flat(p));
-    }
+    let round = match id {
+        "offset-plane" | "datum-plane" | "midplane" | "plane-angle" | "axis-planes" => false,
+        "axis-cylinder" => true,
+        _ => return sel,
+    };
+    sel.picks.retain(|p| !matches!(p, Pick::Face { .. }) || flat(p) != round);
     sel
 }
 
@@ -290,6 +293,13 @@ fn begin_with(
         }
         return;
     }
+    if let ("move", [Pick::Plane { id }]) = (tool.id, v.selection().picks.as_slice()) {
+        let id = id.clone();
+        return match crate::sketch::Plane::named(&id) {
+            Some(_) => toast(cx, i18n::t("tool.move.originPlane")),
+            None => viewport.update(cx, |_, cx| cx.emit(CanvasOpen { id })),
+        };
+    }
     if let Some(why) = tools::whole::refusal(tool.id, v.body_count()) {
         return toast(cx, i18n::t(why));
     }
@@ -299,7 +309,8 @@ fn begin_with(
         sel.picks = v.whole_faces(&sel.picks);
     }
     if let Some(need) = ready.is_none().then(|| tools::points_needed(tool.id, &sel)).flatten() {
-        if let Err(why) = viewport.update(cx, |v, cx| v.start_point_pick(tool.id, need, cx)) {
+        let taken = tools::points_held(tool.id, &sel);
+        if let Err(why) = viewport.update(cx, |v, cx| v.start_point_pick(tool.id, need, taken, cx)) {
             toast(cx, why);
         }
         return;
@@ -316,6 +327,9 @@ fn begin_with(
     if tool.id == "thread" && !tools::empty(&start.feature, "face") {
         let round = sel.of(PickKind::Face).first().and_then(|p| v.round_face(p));
         tools::thread::seat_or_drop(&mut start.feature, round.as_ref());
+    }
+    if let Err(why) = v.datum_seat(&mut start.feature, &start.need) {
+        return toast(cx, i18n::t(why));
     }
     let sketches = tools::sketch_move::ids(&start.feature);
     if tool.id == "move" && v.body_count() == 0 && sketches.is_empty() {
@@ -534,7 +548,7 @@ impl Shell {
             return Some(self.freeform_panel(t, f, window, cx));
         }
         if let Some(m) = v.blend_members() {
-            let rows = self.beside_popup(cx).filter(|_| tool_float::shown() && !m.resolved.is_empty())?;
+            let rows = self.beside_popup(cx).filter(|_| tool_float::shown() && !m.rows.is_empty())?;
             return Some(self.blend_panel(t, m, &rows, window, cx));
         }
         let s = v.running()?;
@@ -544,6 +558,7 @@ impl Shell {
         let (title, feature, arm) = (s.title.clone(), s.feature.clone(), s.arm);
         let missing = v.doc().and_then(|d| s.missing(d));
         let (listed, has) = (v.target_rows(), v.holds_targets());
+        let range = v.motion_range();
         let all = || self.source.as_ref().map(|d| self.tool_rows(d, &feature, cx)).unwrap_or_default();
         let rows = beside.unwrap_or_else(all);
         let centre = rows.iter().position(super::hole_offset::ends);
@@ -579,6 +594,7 @@ impl Shell {
                 .on_click(cx.listener(|this, _, window, cx| this.centre_hole(window, cx)));
             rows.insert(i + 1, div().flex().justify_end().child(el).into_any_element());
         }
+        rows.extend(range.map(|r| self.range_section(t, &r, cx)));
         let head = div()
             .flex()
             .items_center()

@@ -113,6 +113,19 @@ impl Chains {
             None => vec![entry.clone()],
         }
     }
+
+    /// The indices of `entries` by chain, each where its first entry stands.
+    pub fn runs(&self, entries: &[Value]) -> Vec<Vec<usize>> {
+        let mut runs: Vec<(Option<u32>, Vec<usize>)> = Vec::new();
+        for (i, e) in entries.iter().enumerate() {
+            let chain = self.of(e);
+            match runs.iter_mut().find(|(c, _)| chain.is_some() && *c == chain) {
+                Some((_, run)) => run.push(i),
+                None => runs.push((chain, vec![i])),
+            }
+        }
+        runs.into_iter().map(|(_, run)| run).collect()
+    }
 }
 
 #[cfg(test)]

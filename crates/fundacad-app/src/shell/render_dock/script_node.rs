@@ -21,6 +21,7 @@ use crate::i18n::{t as t_, tr};
 use crate::overlay::{self, Choice, Toast};
 use crate::shell::modal::{action, button, modal_wide};
 use crate::theme::{Theme, FS_SMALL, MONO_FONT, R_MD, S_1, S_2, S_4};
+use crate::ui::select::Select;
 use crate::ui::tokens::FS_12;
 use crate::ui::{icon, text};
 use crate::viewport::shader_graph::{Edit, Graph, Node};
@@ -30,6 +31,9 @@ use crate::viewport::Viewport;
 const EXT: &str = "osl";
 const W: f32 = 760.;
 const H: f32 = 420.;
+const PICK_W: f32 = 220.;
+/// The unit the patterns to pick from are written in.
+const PATTERN_UNIT: f32 = 1.0;
 
 struct Open {
     vp: WeakEntity<Viewport>,
@@ -42,6 +46,8 @@ struct Open {
     start: String,
     /// What the text reads as.
     read: osl::Result<Script>,
+    /// The unit that goes with the text, None to leave the node's.
+    unit: Option<f32>,
     marks: TextDecorationCollection,
     focus: FocusHandle,
     back: Option<FocusHandle>,
@@ -116,6 +122,7 @@ pub fn open(vp: &Entity<Viewport>, material: &str, node: &str, window: &mut Wind
         material: material.into(),
         node: node.into(),
         read: check(&start),
+        unit: None,
         start,
         input,
         marks,
@@ -128,9 +135,16 @@ pub fn open(vp: &Entity<Viewport>, material: &str, node: &str, window: &mut Wind
 }
 
 fn reread(input: &Entity<EditorState>, cx: &mut App) {
-    let read = check(&input.read(cx).value());
+    let text = input.read(cx).value();
+    let (read, picked) = (check(&text), written_as(&text).is_some());
     if let Some(o) = cx.global_mut::<Writer>().0.as_mut() {
         o.read = read;
+        // Undo and redo in the text go past the pattern, its unit has to go with it.
+        if text.as_ref() == o.start {
+            o.unit = None;
+        } else if picked {
+            o.unit = Some(PATTERN_UNIT);
+        }
     }
     mark(cx);
     cx.refresh_windows();
@@ -167,10 +181,11 @@ fn changed(cx: &App) -> bool {
 fn apply(cx: &mut App) {
     let Some(o) = now(cx).filter(|o| o.read.is_ok()) else { return };
     let (vp, material, id) = (o.vp.upgrade(), o.material.clone(), o.node.clone());
-    let code = o.input.read(cx).value().to_string();
+    let (code, unit) = (o.input.read(cx).value().to_string(), o.unit);
     if changed(cx) {
         if let Some(vp) = vp {
-            let values = vec![(script::CODE.to_string(), json!(code))];
+            let mut values = vec![(script::CODE.to_string(), json!(code))];
+            values.extend(unit.map(|u| (script::UNIT.to_string(), json!(u))));
             if !shader_editor::edit(&vp, &material, Edit::Params { id, values }, None, cx) {
                 return overlay::toast(cx, Toast::error(t_("shader.script.busy")));
             }
@@ -234,6 +249,46 @@ pub fn text_of(path: &Path) -> std::io::Result<String> {
     Ok(text.trim_start_matches('\u{feff}').replace("\r\n", "\n"))
 }
 
+/// Puts `text` in place of what is written, which Undo in the text brings back.
+fn put(text: String, unit: Option<f32>, window: &mut Window, cx: &mut App) {
+    let Some(o) = cx.global_mut::<Writer>().0.as_mut() else { return };
+    o.unit = unit;
+    let input = o.input.clone();
+    input.update(cx, |i, cx| {
+        i.select_all(window, cx);
+        i.replace(text, window, cx);
+        i.set_cursor_position(gpui_kit::component::input::Position::new(0, 0), window, cx);
+    });
+}
+
+/// The pattern `name` of the ones to pick from.
+fn pattern(name: &str) -> Option<String> {
+    let (_, text) = osl::PATTERNS.iter().find(|p| p.0 == name)?;
+    Some(text.replace("\r\n", "\n"))
+}
+
+/// The name of the pattern `text` is.
+fn written_as(text: &str) -> Option<&'static str> {
+    osl::PATTERNS.iter().map(|p| p.0).find(|p| pattern(p).is_some_and(|t| t == text))
+}
+
+/// The patterns to pick from, showing the one the text is.
+fn patterns(written: &str) -> impl IntoElement {
+    let all = osl::PATTERNS
+        .iter()
+        .map(|p| crate::ui::choice_list::Choice::new(p.0, t_(&format!("shader.script.pattern.{}", p.0))));
+    let shown = written_as(written).map_or_else(|| t_("shader.script.pick"), str::to_string);
+    let pick = |name: &SharedString, window: &mut Window, cx: &mut App| {
+        if let Some(text) = pattern(name) {
+            put(text, Some(PATTERN_UNIT), window, cx);
+        }
+    };
+    div()
+        .debug_selector(|| "script-pattern".into())
+        .w(px(PICK_W))
+        .child(Select::new("script-pattern", all.collect(), shown).on_change(pick))
+}
+
 fn load(window: &mut Window, cx: &mut App) {
     let Some(input) = now(cx).map(|o| o.input.clone()) else { return };
     let dialog = file_dialog(window).set_title(t_("shader.script.open")).add_filter(t_("shader.script.filter"), &[EXT]);
@@ -244,11 +299,8 @@ fn load(window: &mut Window, cx: &mut App) {
         let from = path.clone();
         let read = cx.background_spawn(async move { text_of(&from) }).await;
         let _ = on.update(cx, |_, window, cx| match read {
-            Ok(s) => input.update(cx, |i, cx| {
-                i.select_all(window, cx);
-                i.replace(s, window, cx);
-                i.set_cursor_position(gpui_kit::component::input::Position::new(0, 0), window, cx);
-            }),
+            Ok(s) if now(cx).is_some_and(|o| o.input == input) => put(s, None, window, cx),
+            Ok(_) => {}
             Err(e) => failed("files.readFailed", &path, &e, cx),
         });
     })
@@ -342,7 +394,9 @@ pub fn view(t: &Theme, cx: &mut App) -> Option<AnyElement> {
     let files = div()
         .flex()
         .flex_wrap()
+        .items_center()
         .gap(px(S_2))
+        .child(patterns(&o.input.read(cx).value()))
         .child(action(t, "script-open", "open", t_("shader.script.open"), false, true).on_click(|_, w, cx| load(w, cx)))
         .child(
             action(t, "script-save", "save", t_("shader.script.save"), false, true).on_click(|_, w, cx| save(w, cx)),

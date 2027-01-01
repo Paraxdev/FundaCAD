@@ -114,6 +114,21 @@ impl Rgb {
         Some(Self::rgba(r, g, b, a as f32 / 255.))
     }
 
+    /// As [`Rgb::parse`] reads it back.
+    pub fn css(self) -> String {
+        let [r, g, b] = self.bytes();
+        if self.a >= 1. {
+            format!("#{r:02x}{g:02x}{b:02x}")
+        } else {
+            format!("rgba({r}, {g}, {b}, {})", self.a)
+        }
+    }
+
+    /// The bytes as one number, `0xrrggbb`, the alpha dropped.
+    pub fn number(self) -> u32 {
+        self.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b))
+    }
+
     /// WCAG relative luminance, alpha ignored.
     pub fn luminance(self) -> f32 {
         let lin = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };

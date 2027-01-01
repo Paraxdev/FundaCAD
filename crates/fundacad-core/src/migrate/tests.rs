@@ -55,7 +55,7 @@ fn a_migrated_document_migrates_to_itself() {
 
 #[test]
 fn a_newer_document_is_refused_and_left_as_it_was() {
-    let newer = u64::from(DOCUMENT_VERSION) + 1;
+    let newer = u64::from(PACKED_MESH_VERSION) + 1;
     let before = obj(json!({"version": newer, "parameters": {"w": 4}, "features": [{"id": "x7", "type": "combine"}]}));
     let mut doc = before.clone();
     let err = migrate(&mut doc).unwrap_err();
@@ -64,7 +64,7 @@ fn a_newer_document_is_refused_and_left_as_it_was() {
     assert_eq!(
         err.to_string(),
         format!(
-            "it was saved by a newer FundaCAD (document version {newer}, this build reads up to {DOCUMENT_VERSION}), update FundaCAD to open it"
+            "it was saved by a newer FundaCAD (document version {newer}, this build reads up to {PACKED_MESH_VERSION}), update FundaCAD to open it"
         )
     );
 }
@@ -74,6 +74,13 @@ fn this_builds_version_is_read() {
     let mut doc = obj(json!({"version": DOCUMENT_VERSION, "parameters": {}, "features": []}));
     assert_eq!(migrate(&mut doc), Ok(u64::from(DOCUMENT_VERSION)));
     assert_eq!(Value::Object(doc), json!({"version": DOCUMENT_VERSION, "parameters": {}, "features": []}));
+}
+
+#[test]
+fn a_file_with_a_packed_mesh_opens_as_a_document_of_this_build() {
+    let mut doc = obj(json!({"version": PACKED_MESH_VERSION, "features": [{"id": "x7", "type": "combine"}]}));
+    assert_eq!(migrate(&mut doc), Ok(u64::from(PACKED_MESH_VERSION)));
+    assert_eq!(Value::Object(doc), json!({"version": DOCUMENT_VERSION, "features": [{"id": "x7", "type": "combine"}]}));
 }
 
 #[test]

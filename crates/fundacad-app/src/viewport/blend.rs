@@ -68,6 +68,8 @@ pub(super) struct Blend {
     /// The latest revision the engine answered.
     replied: u64,
     before: Doc,
+    /// The steps that failed before, see `Viewport::later_refusal`.
+    failing: Option<Vec<String>>,
     edit: Option<Edit>,
     /// The fillet's profile and continuity the popup's switches set, a null for the field taken out.
     extras: Map<String, Value>,
@@ -180,6 +182,10 @@ impl Blend {
             None => &self.lines,
         };
         Some((&self.id, if lines.len() == self.edges.len() { lines.clone() } else { Vec::new() }))
+    }
+
+    pub(super) fn typed(&self) -> Option<&str> {
+        self.typing.as_deref().filter(|t| !t.is_empty())
     }
 
     pub(super) fn before(&self) -> &Doc {
@@ -576,6 +582,7 @@ impl Viewport {
             sent: Vec::new(),
             replied: 0,
             before,
+            failing: self.failing(),
             edit: Some(Edit { rollback: None, ghost: Vec::new(), label, param }),
             extras: Map::new(),
         });
@@ -679,6 +686,7 @@ impl Viewport {
             sent: Vec::new(),
             replied: 0,
             before,
+            failing: self.failing(),
             edit: None,
             extras: Map::new(),
         }
@@ -861,7 +869,15 @@ impl Viewport {
         let Some(sent) = b.sent_at(revision).cloned() else { return };
         // A late answer for the treatment the drag crossed away from says nothing of this one.
         let other = sent.as_ref().and_then(|f| Treatment::of(f.get("type")?.as_str()?)).is_some_and(|k| k != b.kind);
-        let refused = !other && self.blend_note(revision, sent, result, cx);
+        let later = self.blend_later(revision, &sent);
+        let released = self.blend.as_ref().is_some_and(|b| b.released);
+        if let Some(why) = later.clone().filter(|_| released) {
+            let before = self.blend.as_ref().map(|b| b.before.clone()).unwrap_or_default();
+            self.blend_send(before, None, cx);
+            self.blend = None;
+            return self.say(why, cx);
+        }
+        let refused = !other && self.blend_note(revision, sent, result, later, cx);
         let Some(b) = self.blend.as_mut() else { return };
         if b.awaiting.is_some() && !ed::enter_waits(b.verdict(), b.sent.last().map(|(r, _)| *r), b.replied) {
             let text = b.awaiting.take();
@@ -878,12 +894,20 @@ impl Viewport {
         cx.notify();
     }
 
+    /// The later step the value last sent breaks, while the blend itself builds.
+    fn blend_later(&self, revision: u64, sent: &Option<Value>) -> Option<String> {
+        let b = self.blend.as_ref().filter(|b| b.original.is_some() && sent.is_some())?;
+        let last = b.sent.last().is_none_or(|(r, _)| *r <= revision);
+        self.later_refusal(&b.id, b.failing.as_deref()).filter(|_| last && self.step_refusal(&b.id).is_none())
+    }
+
     /// Notes the reply in the blend's outcomes and holds what last built when it refused. True when it refused.
     fn blend_note(
         &mut self,
         revision: u64,
         sent: Option<Value>,
         result: Option<&Map<String, Value>>,
+        later: Option<String>,
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(b) = self.blend.as_mut() else { return false };
@@ -898,13 +922,13 @@ impl Viewport {
                 let size = f.get(b.kind.field()).and_then(Value::as_f64).unwrap_or(0.0);
                 b.range = b.range.note(size, mine.is_none());
                 match mine {
-                    None => Reply::Built,
+                    None => later.map_or(Reply::Built, Reply::Refused),
                     Some(e) => {
                         let kind = Treatment::of(f["type"].as_str().unwrap_or_default()).unwrap_or(b.kind);
                         let code = e.get("code").and_then(Value::as_str);
                         let message = e.get("message").and_then(Value::as_str).unwrap_or_default();
                         let searching = e.get("searching") == Some(&Value::Bool(true));
-                        let reason = if searching { ed::waiting_reason } else { ed::refusal_reason };
+                        let reason = if searching { ed::waiting_reason } else { super::refusal::blend_reason };
                         let said = reason(kind, b.edges.len(), code, message);
                         if searching {
                             let (sent, edges) = (f.clone(), b.edges.len());
@@ -953,7 +977,8 @@ impl Viewport {
     pub(super) fn blend_fitted(&mut self, revision: u64, refusal: &Map<String, Value>, cx: &mut Context<Self>) {
         let Some(asked) = self.blend_fit.take_if(|a| a.revision == revision) else { return };
         let text = |k: &str| refusal.get(k).and_then(Value::as_str);
-        let why = ed::refusal_reason(asked.kind, asked.edges, text("code"), text("message").unwrap_or_default());
+        let why =
+            super::refusal::blend_reason(asked.kind, asked.edges, text("code"), text("message").unwrap_or_default());
         if let Some(b) = self.blend.as_mut() {
             b.outcomes.reword(&asked.sent, &why);
         }

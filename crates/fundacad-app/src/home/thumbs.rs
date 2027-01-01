@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -12,7 +12,7 @@ use crate::viewport::Picture;
 
 /// Pictures kept, the most recently stored.
 pub const KEEP: usize = 1000;
-pub const MAX_BYTES: usize = 512 * 1024;
+pub use fundacad_format::preview::MAX_BYTES;
 const QUALITY: u8 = 85;
 const MIME: &str = "image/jpeg";
 
@@ -147,12 +147,50 @@ pub fn prune(dir: &Path, keep: usize) {
     }
 }
 
-/// Reads the picture back from the GPU, encodes and stores it for `path`. Blocks, so it runs off the UI thread.
-pub fn store(path: &Path, taken: Stamp, picture: Picture) -> Result<(), String> {
-    let dir = dir().ok_or("no config folder")?;
+/// The picture of the document at `path`: Home's own, else the one inside the file.
+pub fn picture_of(dir: Option<&Path>, path: &Path) -> Option<Vec<u8>> {
+    let inside = || fundacad_format::preview::read(&mut std::fs::File::open(path).ok()?);
+    dir.and_then(|d| get(d, path)).or_else(|| is_local(path).then(inside)?)
+}
+
+/// Whether reading the file starts no download from a cloud drive.
+#[cfg(windows)]
+fn is_local(path: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    /// FILE_ATTRIBUTE_OFFLINE, RECALL_ON_OPEN and RECALL_ON_DATA_ACCESS.
+    const IN_THE_CLOUD: u32 = 0x1000 | 0x4_0000 | 0x40_0000;
+    std::fs::metadata(path).is_ok_and(|m| m.file_attributes() & IN_THE_CLOUD == 0)
+}
+
+#[cfg(not(windows))]
+fn is_local(_: &Path) -> bool {
+    true
+}
+
+/// A picture of the open document on its way to the cache.
+pub enum Shot {
+    Jpeg(Vec<u8>),
+    Queued(Picture),
+}
+
+/// The picture as a JPEG, None when the GPU has not drawn it within `limit`, which is waited for here.
+pub fn jpeg(picture: Picture, limit: Duration) -> Option<Vec<u8>> {
     let (w, h) = (picture.width, picture.height);
-    let rgba = picture.read().ok_or("the GPU did not return the picture")?;
-    put(&dir, path, &encode(&rgba, w, h)?, taken)
+    encode(&picture.read_within(limit)?, w, h).ok()
+}
+
+/// Stores the picture for `path`, read back from the GPU and encoded first when it is still there. Blocks, so it runs
+/// off the UI thread.
+pub fn store(path: &Path, taken: Stamp, shot: Shot) -> Result<(), String> {
+    let dir = dir().ok_or("no config folder")?;
+    let jpeg = match shot {
+        Shot::Jpeg(jpeg) => jpeg,
+        Shot::Queued(picture) => {
+            let (w, h) = (picture.width, picture.height);
+            encode(&picture.read().ok_or("the GPU did not return the picture")?, w, h)?
+        }
+    };
+    put(&dir, path, &jpeg, taken)
 }
 
 /// Whether a card's picture must be read again: none was read, or it was read before the document's last edit.

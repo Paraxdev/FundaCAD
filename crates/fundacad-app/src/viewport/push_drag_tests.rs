@@ -10,7 +10,7 @@ use crate::plastic::Shape;
 use crate::prefs::direct_edit::DirectEdit;
 use crate::viewport::drag;
 use crate::viewport::section_tool::tests::mounted;
-use crate::viewport::Viewport;
+use crate::viewport::{ToolRun, Viewport};
 
 #[path = "edge_len_run_tests.rs"]
 mod edge_len;
@@ -364,7 +364,7 @@ fn a_refused_drag_keeps_the_redo(app: &mut TestAppContext) {
 fn the_faces_of_a_step_file_drag(app: &mut TestAppContext) {
     let Some(mut b) = imported(app, "asm_flat.step") else { return };
     let top = b.find(facing(Vec3::Z));
-    b.adds_a_press_pull(&top, 2.0);
+    b.adds_a_press_pull(&top, 1.0);
     let pin = b.find(round_of(2.0, false));
     b.adds_a_press_pull(&pin, 0.8);
 }
@@ -463,11 +463,11 @@ fn a_face_the_engine_refuses_stays_put_and_says_why(app: &mut TestAppContext) {
     let to = b.hold(&end, -2.0);
     b.built();
     let line = b.act(|v, _| super::readout(v.push.as_ref().unwrap(), v.doc()));
-    assert!(line.contains("one loop"), "the readout says it while it is held, {line}");
+    assert!(line.contains("on its own it goes up to"), "the readout says it while it is held, {line}");
     b.drop_at(to);
     b.built();
     let said = b.act(|v, _| v.said.clone()).unwrap_or_default();
-    assert!(said.starts_with("The face stayed where it was: ") && said.contains("one loop"), "{said}");
+    assert!(said.starts_with("The face stayed where it was: ") && said.contains("on its own it goes up to"), "{said}");
     assert_eq!(b.doc(), before);
     assert_eq!(b.errors(), Vec::<String>::new());
     assert!(!b.act(|v, _| v.can_undo() || v.push.is_some() || v.chip.is_some()));
@@ -487,7 +487,7 @@ fn a_drag_past_what_builds_goes_back_to_the_last_size_that_did(app: &mut TestApp
     b.built();
     let said = b.act(|v, _| v.said.clone()).unwrap_or_default();
     assert!(
-        said.starts_with("The face went back to where it last built: ") && said.contains("cuts the body"),
+        said.starts_with("The face went back to where it last built: ") && said.contains("the body falls apart"),
         "{said}"
     );
     assert_eq!(b.feature("pp1")["distance"].as_f64(), Some(good));
@@ -539,4 +539,65 @@ fn a_face_let_go_beside_the_view_ends_its_pull(app: &mut TestAppContext) {
     assert_ne!(b.doc(), before);
     b.act(|v, cx| v.undo(cx));
     assert_eq!(b.doc(), before);
+}
+
+#[gpui::test]
+fn the_face_opposite_a_pulled_one_stays_on_a_fresh_box(app: &mut TestAppContext) {
+    let fresh = json!([{"id": "bx", "type": "box", "length": 30, "width": 24, "height": 14}]);
+    let Some(mut b) = bench(app, fresh) else { return };
+    let before = b.doc();
+    let ends = |b: &mut Bench, n: Vec3| {
+        b.act(|v, _| {
+            let on = v.scene.bodies[0].vertices.iter().map(|p| p.position().dot(n));
+            on.fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)))
+        })
+    };
+    for (n, field, size) in [(Vec3::Z, "height", 14.0), (Vec3::X, "length", 30.0), (Vec3::NEG_Y, "width", 24.0)] {
+        for by in [5.0, -4.0] {
+            let was = ends(&mut b, n);
+            let face = b.find(facing(n));
+            b.drag(&face, by);
+            assert_eq!(b.errors(), Vec::<String>::new());
+            let now = ends(&mut b, n);
+            let grown = b.feature("bx")[field].as_f64().unwrap() as f32 - size;
+            assert!(grown * by > 0.0, "{field} by {by}: {grown}");
+            assert!((now.0 - was.0).abs() < 1e-3, "{field} by {by}: the opposite face went {was:?} to {now:?}");
+            assert!((now.1 - was.1 - grown).abs() < 1e-3, "{field} by {by}: {was:?} to {now:?}");
+            b.act(|v, cx| v.undo(cx));
+            b.built();
+            assert_eq!(b.doc(), before, "one undo takes it all back");
+        }
+    }
+}
+
+#[gpui::test]
+fn a_round_push_opened_again_reads_the_radius_the_face_has_by_then(app: &mut TestAppContext) {
+    let features = json!([
+        {"id": "cy", "type": "cylinder", "radius": 6, "height": 12},
+        {"id": "pp1", "type": "press-pull", "distance": 1, "body": "body1",
+            "face": {"kind": "face", "by": "nearest", "point": [6, 0, 0], "body": "body1"}}
+    ]);
+    let Some(mut b) = bench(app, features) else { return };
+    let base = |b: &mut Bench| {
+        b.act(|v, _| {
+            v.tool = Some(ToolRun::new(Default::default(), "Push".into(), "Push".into(), "pp1".into(), vec![]));
+            let size = v.radial_size().expect("a round face");
+            v.tool = None;
+            assert_eq!(v.radial_size(), None);
+            size.base
+        })
+    };
+    assert_eq!(base(&mut b), 6.0);
+    b.act(|v, cx| {
+        v.edit(
+            |d| {
+                d["features"][0]["radius"] = json!(6.3);
+                Ok(())
+            },
+            cx,
+        )
+        .unwrap()
+    });
+    b.built();
+    assert_eq!(base(&mut b), 6.3);
 }

@@ -8,8 +8,10 @@ mod tests;
 use serde_json::{Map, Value};
 
 use super::model::{SupportKind, Vec3};
+use crate::i18n::sentences::found;
 use crate::i18n::{t, t_with, tr, Arg};
 use crate::shell::view_controls::units::{display_round, fmt_length, Unit};
+use crate::viewport::refusal::plain;
 
 /// What a part that bends first is kept at before it counts as safe, for a reply that does not say.
 pub const SAFE_MARGIN: f64 = 1.5;
@@ -334,10 +336,10 @@ pub fn format_result(r: &Map<String, Value>, unit: Unit, supports: &[SupportKind
         .collect();
     let mut warnings = engine.clone();
     for e in r.get("errors").and_then(Value::as_array).into_iter().flatten() {
-        let msg = e.get("message").and_then(Value::as_str).unwrap_or_default();
+        let msg = plain(e.get("message").and_then(Value::as_str).unwrap_or_default());
         match e.get("feature_id").and_then(Value::as_str) {
             Some(id) => warnings.push(format!("{id}: {msg}")),
-            None => warnings.push(msg.to_string()),
+            None => warnings.push(msg),
         }
     }
     ResultView {
@@ -483,13 +485,32 @@ fn with_fix(warning: String, fix: &str) -> String {
     tr!("stress.warning.withFix", warning = warning, fix = t(fix))
 }
 
+fn small_spot(spot: &str) -> String {
+    let of = |shape, owner: &str| {
+        let (_, key, values) = found(&[(shape, "stress.warn.smallSpot")], spot)?;
+        let mut args: Vec<(&str, Arg)> = values.iter().map(|v| (v.0, v.1.parse::<u64>().unwrap_or(0).into())).collect();
+        args.extend([("owner", owner.into()), ("pick", "".into())]);
+        Some(t_with(key, &args))
+    };
+    of("spot {k} of support {i} (", "support")
+        .or_else(|| of("spot {k} of load {i} (", "load"))
+        .unwrap_or_else(|| tr!("stress.warn.smallSpot", owner = "other", what = panel_message(spot), pick = ""))
+}
+
 /// The engine keeps its own wording for MCP callers, so a warning this does not know still shows, as a sentence.
 pub fn plain_warning(w: &str) -> String {
     if w.starts_with("the peak stress is at a sharp inside corner,") {
         return t("stress.warn.corner");
     }
     if let Some((what, _)) = w.strip_prefix("the peak stress is where a ").and_then(|r| r.split_once(" ends,")) {
-        return with_fix(tr!("stress.warning.peakWhere", what = what), "stress.warning.finer");
+        let edge = match what {
+            "fixed spot" => "fixedSpot",
+            "fixed face" => "fixed",
+            "pinned face" => "pinned",
+            "slider face" => "slider",
+            _ => "other",
+        };
+        return tr!("stress.warn.supportEnd", edge = edge, what = what);
     }
     if w.starts_with("the largest deflection, ") && w.contains(" is more than a tenth of the part's smallest size") {
         return t("stress.warn.bigBend");
@@ -497,26 +518,31 @@ pub fn plain_warning(w: &str) -> String {
     if w.starts_with("the elements (") && w.contains(") are larger than half the part's typical thickness") {
         return with_fix(t("stress.warning.thinWalls"), "stress.warning.smallerMesh");
     }
-    if w.starts_with("the element size grew from") {
+    if w.starts_with("the element size grew from") || w.starts_with("maxElements is capped at") {
         return t("stress.warn.coarser");
     }
     let k = digits(w);
     if let Some(rest) = (!k.is_empty()).then(|| &w[k.len()..]).and_then(|r| r.strip_prefix(" of the ")) {
         if let Some((kind, _)) = rest.split_once(" faces got no elements") {
             if !kind.is_empty() && kind.chars().all(|c| c.is_alphanumeric() || c == '_') {
-                return with_fix(tr!("stress.warning.narrow", k = k, kind = kind), "stress.warning.smallerMesh");
+                let n = k.parse::<u64>().unwrap_or(0);
+                let narrow = tr!("stress.warn.narrowFaces", n = n, which = kind, pick = "");
+                return with_fix(narrow, "stress.warning.smallerMesh");
             }
         }
     }
     if w.starts_with("spot ") {
         if let Some((spot, rest)) = w.split_once(" (radius ") {
             if rest.contains(" mm) is smaller than the elements") {
-                return tr!("stress.warning.smallSpot", spot = panel_message(spot));
+                return with_fix(small_spot(spot), "stress.warning.smallerMesh");
             }
         }
     }
     if w.starts_with("the refinement stopped after ") {
         return t("stress.warn.unrefined");
+    }
+    if let Some((pct, _)) = w.strip_prefix("the peak stress moved by ").and_then(|r| r.split_once("% with the last")) {
+        return tr!("stress.warn.unsettled", pct = pct.parse::<f64>().unwrap_or(0.), pick = "");
     }
     if w.starts_with("printed parts are weaker across their layers") {
         return t("stress.warn.printed");

@@ -242,6 +242,7 @@ impl<E: IntoElement + 'static> Element for Transition<E> {
         cx: &mut App,
     ) -> Option<Hitbox> {
         el.prepaint(window, cx);
+        crate::guide::spots::saw(&self.id, bounds, window);
         // After the element, so its own occluding hitbox does not hide this one.
         (self.track_hover || self.track_press).then(|| window.insert_hitbox(bounds, HitboxBehavior::Normal))
     }

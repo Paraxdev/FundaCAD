@@ -189,8 +189,8 @@ fn woven_cloth_is_shown_on_a_larger_part() {
 }
 
 #[test]
-fn the_render_is_version_seven_at_160_px_and_256_samples() {
-    assert_eq!((RENDER_VERSION, SIDE, SAMPLES), (9, 160, 256));
+fn the_render_is_version_ten_at_160_px_and_256_samples() {
+    assert_eq!((RENDER_VERSION, SIDE, SAMPLES), (10, 160, 256));
 }
 
 #[test]

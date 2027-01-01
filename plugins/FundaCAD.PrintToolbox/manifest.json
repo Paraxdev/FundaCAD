@@ -1,11 +1,11 @@
 {
   "format": 1,
-  "hostApi": "1.1",
+  "hostApi": "1.4",
   "id": "FundaCAD.PrintToolbox",
   "name": "3D Printing Toolbox",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "kind": "builtin",
-  "summary": "Print-friendly holes without supports: teardrop and flat-roof holes, bridged counterbores, and sacrificial layers you drill out after printing.",
+  "summary": "Print-friendly holes without supports: teardrop and flat-roof holes, bridged counterbores, and sacrificial layers you drill out after printing. For printed cases: lip and groove, screw bosses and snap hooks.",
   "enabledByDefault": true,
   "grants": [
     "document.read",
@@ -20,30 +20,33 @@
     "threadRibs",
     "zipTieChannel",
     "elephantFootChamfer",
-    "verticalFillet"
+    "verticalFillet",
+    "lipGroove",
+    "screwBoss",
+    "snapHook"
   ],
   "geometryWasm": "geometry.wasm",
   "logic": "logic.wasm",
   "translations": {
     "de": {
       "name": "3D-Druck-Werkzeugkasten",
-      "summary": "Druckgerechte Löcher ohne Stützen: Tropfen- und Flachdachlöcher, überbrückte Senkungen und Opferschichten, die Sie nach dem Druck aufbohren."
+      "summary": "Druckgerechte Löcher ohne Stützen: Tropfen- und Flachdachlöcher, überbrückte Senkungen und Opferschichten, die Sie nach dem Druck aufbohren. Für gedruckte Gehäuse: Lippe und Nut, Schraubdome und Schnapphaken."
     },
     "es": {
       "name": "Herramientas de impresión 3D",
-      "summary": "Agujeros aptos para imprimir sin soportes: agujeros en gota y de techo plano, avellanados con puente y capas de sacrificio que se taladran después de imprimir."
+      "summary": "Agujeros aptos para imprimir sin soportes: agujeros en gota y de techo plano, avellanados con puente y capas de sacrificio que se taladran después de imprimir. Para carcasas impresas: labio y ranura, torretas para tornillos y ganchos a presión."
     },
     "fr": {
       "name": "Boîte à outils d'impression 3D",
-      "summary": "Des trous adaptés à l'impression sans supports : trous en goutte et à toit plat, lamages avec pont, et couches sacrificielles que l'on perce après l'impression."
+      "summary": "Des trous adaptés à l'impression sans supports : trous en goutte et à toit plat, lamages avec pont, et couches sacrificielles que l'on perce après l'impression. Pour les boîtiers imprimés : lèvre et rainure, bossages de vis et crochets à encliqueter."
     },
     "ja": {
       "name": "3Dプリントツールボックス",
-      "summary": "サポートなしで印刷できる穴: ティアドロップ穴、平らな天井の穴、ブリッジ付き座ぐり、印刷後に開ける犠牲レイヤー。"
+      "summary": "サポートなしで印刷できる穴: ティアドロップ穴、平らな天井の穴、ブリッジ付き座ぐり、印刷後に開ける犠牲レイヤー。ケース向け: リップと溝、ねじボス、スナップフック。"
     },
     "zh-CN": {
       "name": "3D 打印工具箱",
-      "summary": "无需支撑的打印友好孔:泪滴孔和平顶孔、带桥接的沉孔,以及打印后再钻掉的牺牲层。"
+      "summary": "无需支撑的打印友好孔:泪滴孔和平顶孔、带桥接的沉孔,以及打印后再钻掉的牺牲层。用于打印外壳:唇边与凹槽、螺钉柱和卡扣。"
     }
   }
 }

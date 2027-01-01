@@ -10,7 +10,7 @@ use fundacad_client::Doc;
 use fundacad_core::params::edit::{check_expr, defs_of, set_param_expr};
 use serde_json::{json, Map, Value};
 
-use crate::i18n::{t, tr};
+use crate::i18n::{sentences::parameter_problem, t, tr};
 
 pub const KINDS: [&str; 4] = ["number", "slider", "toggle", "choice"];
 
@@ -202,7 +202,7 @@ pub fn check_results(doc: &Doc) -> Vec<CheckResult> {
             let (ok, error) = match check_expr(doc, None, s(c, "expr")) {
                 Ok(v) if v.is_nan() => (false, Some(t("extraParams.problem.notNumber"))),
                 Ok(v) => (v != 0.0, None),
-                Err(e) => (false, Some(e)),
+                Err(e) => (false, Some(parameter_problem(e))),
             };
             CheckResult {
                 id: s(c, "id").to_owned(),
@@ -451,8 +451,9 @@ pub fn apply_configuration(doc: &mut Doc, id: &str) -> Result<(), String> {
         if defs_of(&draft).is_none_or(|d| !d.contains_key(param)) {
             return Err(tr!("extraParams.config.paramGone", name = &name, param = param));
         }
-        check_expr(&draft, Some(param), expr).map_err(|e| format!("{name}: {param} = {expr}: {e}"))?;
-        set_param_expr(&mut draft, param, expr).map_err(|e| format!("{name}: {param} = {expr}: {e}"))?;
+        let refused = |e| format!("{name}: {param} = {expr}: {}", parameter_problem(e));
+        check_expr(&draft, Some(param), expr).map_err(refused)?;
+        set_param_expr(&mut draft, param, expr).map_err(refused)?;
     }
     draft
         .entry("paramExtras")

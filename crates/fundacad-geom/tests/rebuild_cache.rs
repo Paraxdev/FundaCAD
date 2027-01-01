@@ -72,6 +72,7 @@ fn signature(r: &Rebuild, mesh: &MeshResult) -> Value {
         "errors": r.errors.iter().map(|e| e.wire()).collect::<Vec<_>>(),
         "diagnostics": r.diagnostics,
         "bodyIds": r.body_ids,
+        "splitFrom": r.split_from,
         "datums": serde_json::to_value(&r.datum_planes).unwrap(),
         "etags": etags,
         "bbox": mesh.fields["bbox"],
@@ -466,6 +467,33 @@ fn a_new_process_resumes_from_disk_with_identical_payloads() {
 }
 
 #[test]
+fn a_split_names_the_body_each_part_came_from_also_after_a_disk_resume() {
+    let root = scratch("parts");
+    let raw = json!({"features": [
+        {"id": "b", "type": "box", "length": 20, "width": 20, "height": 20},
+        {"id": "s", "type": "split", "plane": "YZ"},
+        {"id": "t", "type": "split", "plane": "XZ"},
+        {"id": "f", "type": "box", "length": 4, "width": 4, "height": 4, "operation": "new"},
+    ]});
+    let want = cold(&raw);
+    let ids: Vec<&str> = want["bodies"].as_array().unwrap().iter().map(|b| b[0].as_str().unwrap()).collect();
+    let from = want["splitFrom"].as_object().unwrap();
+    assert_eq!((ids.len(), from.len()), (4, 2), "{want}");
+    assert!(from.iter().all(|(part, whole)| part != whole && ids.contains(&whole.as_str().unwrap())), "{from:?}");
+    {
+        let mut cache = RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+        cache.budget_ms = 0.0;
+        cache.tip_after = Duration::ZERO;
+        assert_eq!(warm(&mut cache, &raw).0["splitFrom"], want["splitFrom"]);
+    }
+    let edited = edit(&raw, 3, "length", json!(5));
+    let mut cache = RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+    let (got, _) = warm(&mut cache, &edited);
+    assert_eq!(cache.stats.source, Source::Disk);
+    assert_eq!(got, cold(&edited));
+}
+
+#[test]
 fn only_a_build_this_process_made_is_held_and_a_disk_resume_stays_in_ram() {
     let root = scratch("held");
     let base = doc();
@@ -810,6 +838,7 @@ fn blob_at(keys: &[String], index: usize, body: &str) -> String {
             key: format!("{f}:0"),
             inherit: None,
             id: format!("body{}", n + 1),
+            part_of: None,
         })
         .collect();
     blob_key(&keys[index], &Numbering::of(&events), body)
@@ -1032,4 +1061,56 @@ fn a_ram_resume_after_a_disk_resume_builds_what_a_cold_build_does() {
         "the first build wrote into the snapshot"
     );
     assert!(surface_of(&after_disk) == surface_of(&built(&second)));
+}
+
+/// Builds `first` into a store and reopens `then` from its checkpoint, as a new process would.
+fn reopened(name: &str, first: &Value, then: &Value) -> (Value, Rebuild) {
+    let root = scratch(name);
+    let mut cache = RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+    cache.budget_ms = 0.0;
+    cache.tip_after = Duration::ZERO;
+    warm(&mut cache, first);
+    let mut cache = RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+    let r = cache.rebuild(&typed(then), then, &NoWatch).unwrap();
+    assert_eq!(cache.stats.source, Source::Disk);
+    let m = cache.mesh(&r, TOL, &Map::new(), &mut |_, _| {});
+    (signature(&r, &m), r)
+}
+
+fn with(base: &Value, feature: Value) -> Value {
+    let mut out = base.clone();
+    out["features"].as_array_mut().unwrap().push(feature);
+    out
+}
+
+/// The top the sketch was drawn on rose by 5 mm after it, the sketch itself did not.
+#[test]
+fn a_sketch_read_back_after_a_disk_resume_stays_on_its_plane() {
+    let base = json!({"features": [
+        {"id": "b", "type": "box", "length": 20, "width": 20, "height": 20},
+        {"id": "s", "type": "sketch", "plane": {"origin": [0, 0, 10], "normal": [0, 0, 1], "xdir": [1, 0, 0]},
+         "face": {"kind": "face", "by": "nearest", "point": [5, 5, 10]},
+         "entities": [{"type": "circle", "radius": 2, "x": 3, "y": 0}]},
+        {"id": "pp", "type": "press-pull", "distance": 5,
+         "face": {"kind": "face", "by": "nearest", "point": [5, 5, 10]}},
+    ]});
+    let more = with(&base, json!({"id": "x", "type": "extrude", "sketch": "s", "distance": 20, "operation": "new"}));
+    let (got, r) = reopened("sketch-plane", &base, &more);
+    assert_eq!(r.sketch_planes["s"]["origin"][2], json!(10.0));
+    assert_eq!(got, cold(&more));
+}
+
+/// A sketch that is switched off is no more there after a disk resume than it is without one.
+#[test]
+fn a_sketch_that_is_off_stays_off_after_a_disk_resume() {
+    let base = json!({"features": [
+        {"id": "b", "type": "box", "length": 20, "width": 20, "height": 20},
+        {"id": "s", "type": "sketch", "plane": "XY", "activeWhen": 0,
+         "entities": [{"type": "circle", "radius": 2, "x": 3, "y": 0}]},
+        {"id": "mv", "type": "move", "bodies": ["body1"], "dx": 9},
+    ]});
+    let more = with(&base, json!({"id": "x", "type": "extrude", "sketch": "s", "distance": 20, "operation": "new"}));
+    let (got, r) = reopened("sketch-off", &base, &more);
+    assert_eq!((r.errors.len(), r.bodies.len()), (1, 1));
+    assert_eq!(got, cold(&more));
 }

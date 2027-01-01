@@ -10,7 +10,7 @@ use serde_json::json;
 use super::boolean::combine;
 use crate::builder::{py_g, Ctx, FResult, Fail};
 use crate::kernel::{self, BoolKind, Kind};
-use crate::select::{group_by_body, Resolver};
+use crate::select::{group_by_body, Resolver, REFERENCE_NOT_FOUND};
 
 /// The class name an OpenCASCADE failure reaches Python as. The user reads the class, the whole exception text
 /// goes to the error report through the trace.
@@ -170,6 +170,12 @@ pub fn shell(ctx: &mut Ctx, f: &Shell) -> FResult {
     for (body, group) in group_by_body(ctx, sels, "Shell")? {
         let part = ctx.bodies[body].shape().clone();
         let openings = resolve(ctx, &f.id, &part, &group)?;
+        if openings.is_empty() {
+            return Err(Fail::Value {
+                message: "Shell: the faces to open were not found on the body, pick them again, or clear them for a closed hollow".into(),
+                code: Some(REFERENCE_NOT_FOUND),
+            });
+        }
         let hollow = shell_shape(&part, t, &openings)?;
         note_solid(ctx, &f.id, &part, &hollow);
         staged.push((body, hollow));

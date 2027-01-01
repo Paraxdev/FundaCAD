@@ -214,3 +214,29 @@ fn a_see_through_body_dims_the_light_behind_it_by_its_opacity() {
         assert!((half - want).abs() < 0.08 * open, "{name}: {half}, wanted {want}");
     }
 }
+
+#[test]
+fn glass_a_graph_roughens_casts_the_light_of_glass_that_rough() {
+    let Some(mut t) = tracer() else { return };
+    let rough = |r: f32| PageMaterial { roughness: Some(r), ..glass([1.0; 3]) };
+    let by_graph = PageMaterial {
+        graph: vec![
+            [2.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.4; 4],
+            [21.0, 11.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [1.0; 4],
+        ],
+        ..glass([1.0; 3])
+    };
+    for caustics in [false, true] {
+        let clear = render(&mut t, rough(0.0), caustics);
+        let number = render(&mut t, rough(0.4), caustics);
+        let graph = render(&mut t, by_graph.clone(), caustics);
+        let [clear, number, graph] = [&clear, &number, &graph].map(|img| around(img, SPOT, 6).0[1]);
+        println!("caustics {caustics}: clear {clear:.4}, number {number:.4}, graph {graph:.4}");
+        assert!((graph / number - 1.0).abs() < 0.05, "{graph:.4} by the graph, {number:.4} by the number");
+        assert!((clear / number - 1.0).abs() > 0.1, "the roughness shows: {clear:.4} clear, {number:.4} rough");
+    }
+}

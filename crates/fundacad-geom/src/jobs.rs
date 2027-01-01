@@ -118,7 +118,7 @@ fn rebuild_with(
                 merged.insert("timing".into(), t);
             }
             if let Some(Value::Array(failed)) = failed {
-                add_pass_errors(&mut merged, failed);
+                add_pass_errors(&mut merged, failed, &r, doc);
             }
             for (k, v) in mesh.fields {
                 if !merged.contains_key(&k) {
@@ -151,10 +151,12 @@ pub fn blend_fit_result(req: &Map<String, Value>, watch: &dyn Watch, cache: &mut
 }
 
 /// Faces a mesh pass left plain become `featureErrors` of their features, so a texture that could
-/// not apply raises the error notice although its feature built.
-fn add_pass_errors(fields: &mut Map<String, Value>, failed: Vec<Value>) {
-    let errors: Vec<builder::FeatureError> = failed
+/// not apply raises the error notice although its feature built. So does a body that came out with no faces.
+fn add_pass_errors(fields: &mut Map<String, Value>, failed: Vec<Value>, r: &builder::Rebuild, doc: &Value) {
+    let mut errors = crate::faceless::errors(&failed, r, doc);
+    let plain: Vec<builder::FeatureError> = failed
         .iter()
+        .filter(|f| f.get(crate::mesh::FACELESS).is_none())
         .map(|f| {
             let faces = f.get("faces").and_then(Value::as_u64).unwrap_or(1);
             let message = f.get("message").and_then(Value::as_str).unwrap_or("the mesh pass failed");
@@ -167,6 +169,7 @@ fn add_pass_errors(fields: &mut Map<String, Value>, failed: Vec<Value>) {
             }
         })
         .collect();
+    errors.extend(plain);
     let Some(last) = errors.last() else {
         return;
     };
@@ -297,6 +300,7 @@ impl Jobs for GeomJobs {
             "measure" => crate::measure::measure_result(req, &EngineWatch(ctx)),
             "topology" => crate::topology::topology_result(req, &EngineWatch(ctx)),
             "interference" => crate::inspect::interference_result(req, &EngineWatch(ctx)),
+            "motionRange" => crate::motion::motion_range_result(req, &EngineWatch(ctx)),
             "stress" => crate::stress::stress_result(req, &EngineWatch(ctx)),
             "printability" => crate::printcheck::op::printability_result(req, &EngineWatch(ctx)),
             "faceAxis" => crate::features::axis_push::face_axis_result(req, &EngineWatch(ctx)),

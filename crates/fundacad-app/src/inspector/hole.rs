@@ -1,60 +1,10 @@
-//! Standard hole sizes and the dimensions a hole type and size default to, as src/features/holeStandards.ts, which
-//! mirrors the engine's hole tables.
+//! The dimensions a hole's type, size and fit write into it, from the engine's own tables.
 
+pub use fundacad_core::hole_standards::SIZES as HOLE_SIZES;
+use fundacad_core::hole_standards::{self, INSERT_LEAD_IN};
 use serde_json::{Map, Value};
 
 use super::options::Patch;
-
-pub const HOLE_SIZES: [&str; 11] = ["M2", "M2.5", "M3", "M4", "M5", "M6", "M8", "M10", "M12", "M16", "M20"];
-
-/// ISO 273 clearance holes: close, normal, loose.
-const CLEARANCE: [[f64; 3]; 11] = [
-    [2.2, 2.4, 2.6],
-    [2.7, 2.9, 3.1],
-    [3.2, 3.4, 3.6],
-    [4.3, 4.5, 4.8],
-    [5.3, 5.5, 5.8],
-    [6.4, 6.6, 7.0],
-    [8.4, 9.0, 10.0],
-    [10.5, 11.0, 12.0],
-    [13.0, 13.5, 14.5],
-    [17.0, 17.5, 18.5],
-    [21.0, 22.0, 24.0],
-];
-/// Tap drill for the coarse pitch.
-const TAP_DRILL: [f64; 11] = [1.6, 2.05, 2.5, 3.3, 4.2, 5.0, 6.8, 8.5, 10.2, 14.0, 17.5];
-/// ISO 4762 socket head cap screw: counterbore diameter and depth.
-const COUNTERBORE: [[f64; 2]; 11] = [
-    [4.4, 2.4],
-    [5.5, 2.9],
-    [6.5, 3.4],
-    [8.0, 4.4],
-    [10.0, 5.4],
-    [11.0, 6.4],
-    [15.0, 8.6],
-    [18.0, 10.6],
-    [20.0, 12.6],
-    [26.0, 16.6],
-    [33.0, 20.6],
-];
-/// ISO 10642 90 degree countersunk head: countersink diameter at the face.
-const COUNTERSINK: [f64; 11] = [4.4, 5.5, 6.9, 9.2, 11.5, 13.7, 18.3, 22.7, 27.2, 33.9, 40.6];
-/// Brass heat-set inserts, bore diameter and depth, none past M5.
-const INSERT: [Option<[f64; 2]>; 11] = [
-    Some([3.2, 4.0]),
-    Some([3.6, 5.0]),
-    Some([4.0, 6.0]),
-    Some([5.6, 9.0]),
-    Some([6.4, 10.0]),
-    None,
-    None,
-    None,
-    None,
-    None,
-    None,
-];
-const INSERT_LEAD_IN: f64 = 0.5;
-const FITS: [&str; 3] = ["close", "normal", "loose"];
 
 /// Hole dimensions by field, in the order the standard defines them.
 type Dims = Vec<(&'static str, f64)>;
@@ -70,36 +20,20 @@ fn set(d: &mut Dims, key: &'static str, v: f64) {
     }
 }
 
-/// What the standard says for these choices. A dimension it does not define (an M8 insert, any custom hole) is absent.
+/// What the standard says for these choices, as the engine reads them. A dimension it does not define (an M8 insert,
+/// any custom hole) is absent.
 fn standard_dims(hole_type: &str, standard: Option<&str>, size: Option<&str>, fit: Option<&str>) -> Dims {
-    let mut out = Dims::new();
-    let Some(i) = size.and_then(|s| HOLE_SIZES.iter().position(|h| *h == s)) else {
-        if hole_type == "insert" {
-            out.push(("leadIn", INSERT_LEAD_IN));
-        }
-        return out;
-    };
-    if hole_type == "insert" {
-        if let Some([d, depth]) = INSERT[i] {
-            out.extend([("diameter", d), ("depth", depth)]);
-        }
-        out.push(("leadIn", INSERT_LEAD_IN));
-        return out;
-    }
-    match standard {
-        Some("tap") => out.push(("diameter", TAP_DRILL[i])),
-        None | Some("clearance") => {
-            let at = FITS.iter().position(|f| *f == fit.unwrap_or("normal")).unwrap_or(0);
-            out.push(("diameter", CLEARANCE[i][at]));
-        }
-        _ => {}
-    }
-    match hole_type {
-        "counterbore" => out.extend([("cbDiameter", COUNTERBORE[i][0]), ("cbDepth", COUNTERBORE[i][1])]),
-        "countersink" => out.extend([("csDiameter", COUNTERSINK[i]), ("csAngle", 90.)]),
-        _ => {}
-    }
-    out
+    let d = hole_standards::standard_dims(hole_type, standard, size, fit);
+    let named = [
+        ("diameter", d.diameter),
+        ("depth", d.depth),
+        ("leadIn", d.lead_in),
+        ("cbDiameter", d.cb_diameter),
+        ("cbDepth", d.cb_depth),
+        ("csDiameter", d.cs_diameter),
+        ("csAngle", d.cs_angle),
+    ];
+    named.into_iter().filter_map(|(k, v)| Some((k, v?))).collect()
 }
 
 /// The bore a hole is made with: its own diameter, else what its standard says.

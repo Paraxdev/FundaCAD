@@ -85,7 +85,8 @@ impl Shell {
                 _ => None,
             });
             if let Some((key, input)) = text.and_then(|k| self.fields.get(&k).map(|f| (k, f))) {
-                popup = popup.field(Field::new(s.label.text(), "").free_text().input(input.input.clone()));
+                popup =
+                    popup.field(Field::new(s.label.text(), "").named(s.field).free_text().input(input.input.clone()));
                 keys.push(key);
                 continue;
             }
@@ -95,7 +96,8 @@ impl Shell {
             }) else {
                 continue;
             };
-            let mut field = Field::new(s.label.text(), n.kind.unit()).icon(s.icon);
+            let label = crate::shell::radial_size::label(n).map_or_else(|| s.label.text(), str::to_owned);
+            let mut field = Field::new(label, n.kind.unit()).named(s.field).icon(s.icon);
             let key = n.target.as_ref().filter(|_| n.expr.is_none()).map(|t| t.key());
             match key.and_then(|k| self.fields.get(&k).map(|f| (k, f))) {
                 Some((k, input)) => {
@@ -106,13 +108,14 @@ impl Shell {
             }
             popup = popup.field(field);
         }
-        let measured = v.offset_thickness().is_some();
+        let (measured, round) = (v.offset_thickness().is_some(), v.round_push());
         let chips = chip.into_iter().chain(spec::more_chips(ty).iter().copied());
         let sketches = crate::tools::sketch_move::carries(&f);
         let styled = crate::shell::text_fonts::next_style(&f, v.fonts()).is_some();
         let fits = |c: &ChipSpec| match c {
             ChipSpec::Total => measured,
             ChipSpec::Copy => !sketches,
+            ChipSpec::Mode => !round,
             ChipSpec::Style => styled,
             _ => true,
         };
@@ -187,7 +190,7 @@ impl Shell {
         // The popup says why the step does not build.
         let refused = v.tool_refusal().is_some();
         rows.retain(|r| !(refused && matches!(r, Row::Note { .. })));
-        let edges = blend.is_some_and(|m| !m.resolved.is_empty());
+        let edges = blend.is_some_and(|m| !m.rows.is_empty());
         (edges || spec::changes(&rows)).then_some(rows)
     }
 
@@ -196,6 +199,10 @@ impl Shell {
             crate::shell::offset_total::toggle();
             // The field is a different input once toggled, so the popup shows afresh and focuses it.
             SHOWN.take();
+            return cx.notify();
+        }
+        if chip == ChipSpec::StopAtContact {
+            self.viewport.update(cx, |v, cx| v.toggle_contact_stop(cx));
             return cx.notify();
         }
         let Some(id) = self.tool_feature(cx) else { return };
@@ -274,10 +281,12 @@ impl Shell {
         let r = self.viewport.read(cx).edge_readout()?;
         let id: SharedString = format!("edge:{}", r.id).into();
         let unit = crate::inspector::Kind::Length.unit();
-        let mut popup = ValuePopup::new(id.clone())
-            .at(Some(r.at))
-            .beside(Some(r.beside))
-            .field(Field::new(r.name, unit).text(r.value).on_tap(self.value_tap()));
+        let mut popup = ValuePopup::new(id.clone()).at(Some(r.at)).beside(Some(r.beside)).field(
+            Field::new(r.name, unit)
+                .named(if r.fillet { "radius" } else { "distance" })
+                .text(r.value)
+                .on_tap(self.value_tap()),
+        );
         if r.fillet {
             let profile = super::blend::profile(&r.feature);
             let vp = self.viewport.downgrade();
@@ -535,22 +544,41 @@ impl Shell {
         held.is_some_and(|k| !k.starts_with("text:"))
     }
 
-    /// The shell's key hook for a shown popup: Tab, Enter and Esc, Alt+S for Extrude's Symmetric and Alt+O for its operation, and the keys the
-    /// running tool answers that a focused field would otherwise take as typing.
     /// The extrude's profile walk while it picks, ahead of the popup a Ctrl-click gathering shows, as its Enter
     /// begins the drag rather than committing at no depth.
     pub(in crate::shell) fn walk_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let m = ks.modifiers;
-        let held = self.tool_popup(cx).and_then(|p| p.focused(window, cx));
-        if m.control || m.alt || m.platform || (held.is_some() && ks.key == "space") {
-            return false;
-        }
-        if !keys_reach(held.is_some(), &window.context_stack()) || own_key(ks, window, cx) {
-            return false;
-        }
-        self.viewport.update(cx, |v, cx| v.profile_walk_key(&ks.key, m.shift, cx))
+        self.walk_hears(ks, window, cx)
+            && self.viewport.update(cx, |v, cx| v.profile_walk_key(&ks.key, ks.modifiers.shift, cx))
     }
 
+    fn walk_hears(&self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let m = ks.modifiers;
+        let held = self.tool_popup(cx).and_then(|p| p.focused(window, cx));
+        if m.control
+            || m.alt
+            || m.platform
+            || (held.is_some() && ks.key == "space" && !self.viewport.read(cx).walk_adds())
+        {
+            return false;
+        }
+        keys_reach(held.is_some(), &window.context_stack()) && !own_key(ks, window, cx)
+    }
+
+    /// `walk_key` for the shell's hook, where a Tab the interceptor stepped by comes past once more.
+    pub(in crate::shell) fn walk_key_hook(
+        &mut self,
+        ks: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match ks.key.as_str() {
+            "tab" => self.walk_hears(ks, window, cx) && self.viewport.read(cx).walks_profiles(),
+            _ => self.walk_key(ks, window, cx),
+        }
+    }
+
+    /// The shell's key hook for a shown popup: Tab, Enter and Esc, Alt+S for Extrude's Symmetric and Alt+O for its
+    /// operation, and the keys the running tool answers that a focused field would otherwise take as typing.
     pub(in crate::shell) fn popup_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((popup, keys)) = self.popup_parts(cx) else { return false };
         let held = popup.focused(window, cx);
@@ -653,6 +681,9 @@ impl Shell {
     pub(in crate::shell) fn form_entered(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         if key == crate::shell::view_controls::screenshot::NAME {
             return self.add_shot_preset(window, cx);
+        }
+        if key.starts_with("version:") {
+            return self.version_entered(key, window, cx);
         }
         if self.inspector_problem(key).is_some() {
             return;

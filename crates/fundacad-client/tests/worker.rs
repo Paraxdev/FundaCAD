@@ -1,7 +1,9 @@
-//! Against a real worker: open, a delta edit, a killed worker. Skipped when no `fundacad-engine` binary is found
-//! (`FUNDACAD_ENGINE_EXE` or beside the test binary), since building one needs OCCT.
+//! Against a real worker: open, a delta edit, a killed worker. Skipped, and said so, when no
+//! `fundacad-engine` binary is found (`FUNDACAD_ENGINE_EXE` or beside the test binary), since building one needs OCCT.
 
-use fundacad_client::{Client, Event, Mesh, Options, WorkerCommand};
+mod support;
+
+use fundacad_client::{Client, Event, Mesh, Options};
 use std::path::Path;
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
@@ -20,10 +22,7 @@ fn next_mesh(rx: &Receiver<Event>, restarts: &mut usize) -> Arc<Mesh> {
 
 #[test]
 fn edits_rebuild_and_a_killed_worker_comes_back() {
-    let Ok(cmd) = WorkerCommand::locate() else {
-        eprintln!("skipped: no fundacad-engine binary");
-        return;
-    };
+    let Some(cmd) = support::engine("worker") else { return };
     let plate = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/templates/plate.funda");
     let (client, rx) = Client::spawn(cmd, Options::default()).unwrap();
     assert_eq!(client.open(&plate).unwrap(), 1);

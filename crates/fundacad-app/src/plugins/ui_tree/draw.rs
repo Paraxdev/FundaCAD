@@ -192,6 +192,7 @@ pub fn draw(t: &Theme, node: &Node, s: &Surface) -> AnyElement {
             let on = s.values.get(field).or(node.default.as_ref()).and_then(Value::as_bool).unwrap_or(false);
             let f = send("change", json!(!on));
             Toggle::new(eid(s, node, "toggle"), label, on)
+                .states(tr!("ui.switch.on"), tr!("ui.switch.off"))
                 .disabled(!node.enabled)
                 .on_click(move |_, w, cx| f(w, cx))
                 .into_any_element()

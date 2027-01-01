@@ -174,8 +174,12 @@ pub fn split(ctx: &mut Ctx, f: &Split) -> FResult {
         _ => return split_cutters::split(ctx, f, plane.map(|(o, n, _)| (o, n)), &targets),
     };
     let single = targets.len() == 1;
+    let mut missed: Vec<String> = Vec::new();
     for target in targets {
         let (tops, bottoms) = split_by_plane(ctx.bodies[target].shape(), origin, normal, xdir)?;
+        if tops.is_empty() || bottoms.is_empty() {
+            missed.push(ctx.bodies[target].id.clone());
+        }
         let kept: Vec<Shape> = match keep.as_str() {
             "top" => tops,
             "bottom" => bottoms,
@@ -198,13 +202,13 @@ pub fn split(ctx: &mut Ctx, f: &Split) -> FResult {
                 } else {
                     ctx.set_shape(target, one_or_compound(&groups[0]));
                     for g in &groups[1..] {
-                        ctx.new_body(one_or_compound(g), Some("Split".into()), None);
+                        ctx.new_part(one_or_compound(g), "Split".into(), target);
                     }
                 }
             } else {
                 ctx.set_shape(target, pieces[0].clone());
                 for p in &pieces[1..] {
-                    ctx.new_body(p.clone(), Some("Split".into()), None);
+                    ctx.new_part(p.clone(), "Split".into(), target);
                 }
             }
         } else if pieces.is_empty() {
@@ -214,6 +218,10 @@ pub fn split(ctx: &mut Ctx, f: &Split) -> FResult {
         } else {
             ctx.set_shape(target, res);
         }
+    }
+    if !missed.is_empty() {
+        let bodies = missed.join(", ");
+        ctx.advise(&f.id, "splitMissed", format!("the plane does not reach {bodies}, move the plane to split there"));
     }
     Ok(())
 }
@@ -357,7 +365,7 @@ pub fn separate(ctx: &mut Ctx, f: &Separate) -> FResult {
                 ctx.set_shape(target, solid);
                 target
             } else {
-                let at = ctx.new_body(solid, Some(free_name(ctx, &name, n + 1)), None);
+                let at = ctx.new_part(solid, free_name(ctx, &name, n + 1), target);
                 ctx.bodies[at].part_color = part_color.clone();
                 at
             };

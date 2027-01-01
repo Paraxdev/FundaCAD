@@ -13,7 +13,7 @@ mod held_tests;
 #[path = "keys_tests.rs"]
 mod keys_tests;
 mod menu;
-mod menubar;
+pub(crate) mod menubar;
 #[cfg(test)]
 #[path = "modal_layer_tests.rs"]
 mod modal_layer_tests;
@@ -37,9 +37,10 @@ use std::collections::VecDeque;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
+use gpui_kit::component::input::InputState;
 
 pub use confirm::Choice;
-pub use menu::{MenuItem, MenuRow};
+pub use menu::{MenuItem, MenuRow, Run as RowRun};
 pub use menubar::{menubar, menus_in_one};
 pub use notice::{notice_slot, say_whole};
 pub use toast::{NoticeTime, Toast, ToastAction, NOTICE_TIME_KEY};
@@ -75,6 +76,7 @@ impl Global for Handle {}
 
 pub fn init(cx: &mut App) {
     palette::bind(cx);
+    confirm::bind(cx);
     crate::commands::register(
         cx,
         "show-last-message",
@@ -115,6 +117,7 @@ pub fn toast(cx: &mut App, toast: Toast) {
         toast::Kind::Warning => log::Level::Warn,
         toast::Kind::Info => log::Level::Info,
     };
+    crate::diag::trail::told(level, &toast.message);
     let entry = crate::diag::entries::notice(level, &toast.message);
     let Some(overlay) = handle(cx) else { return };
     overlay.update(cx, |o, cx| {
@@ -139,7 +142,7 @@ pub fn confirm(
     question: impl Into<SharedString>,
     choices: Vec<Choice>,
 ) -> async_channel::Receiver<Option<usize>> {
-    ask(window, cx, question.into(), choices, false, None)
+    ask(window, cx, question.into(), choices, false, None, None)
 }
 
 /// [`confirm`] that stands only while `still` holds for `of`: one that had to wait and finds it gone by its turn is
@@ -158,7 +161,7 @@ pub fn confirm_while<T: 'static>(
         let watch = cx.observe_in(&of, window, |o, _, window, cx| o.answer_moot(window, cx));
         confirm::Moot { gone: Box::new(move |cx| !still(of.read(cx))), answer: otherwise, _watch: watch }
     });
-    ask(window, cx, question.into(), choices, false, Some(waited))
+    ask(window, cx, question.into(), choices, false, Some(waited), None)
 }
 
 /// A question no later one may replace, as a replaced one reads as cancelled: those wait for its answer.
@@ -168,7 +171,18 @@ pub fn confirm_held(
     question: impl Into<SharedString>,
     choices: Vec<Choice>,
 ) -> async_channel::Receiver<Option<usize>> {
-    ask(window, cx, question.into(), choices, true, None)
+    ask(window, cx, question.into(), choices, true, None, None)
+}
+
+/// [`confirm_held`] with a field for a secret, which its first choice takes. The field holds it once that is picked.
+pub fn confirm_secret(
+    window: &mut Window,
+    cx: &mut App,
+    question: impl Into<SharedString>,
+    choices: Vec<Choice>,
+) -> (async_channel::Receiver<Option<usize>>, Entity<InputState>) {
+    let input = cx.new(|cx| InputState::new(window, cx).masked(true));
+    (ask(window, cx, question.into(), choices, true, None, Some(input.clone())), input)
 }
 
 type Waited = Box<dyn FnOnce(&mut Window, &mut Context<Overlay>) -> confirm::Moot>;
@@ -180,18 +194,21 @@ fn ask(
     choices: Vec<Choice>,
     held: bool,
     waited: Option<Waited>,
+    field: Option<Entity<InputState>>,
 ) -> async_channel::Receiver<Option<usize>> {
     let (tx, rx) = async_channel::bounded(1);
     match handle(cx) {
         Some(overlay) => overlay.update(cx, |o, cx| {
             let mut next = confirm::Confirm::new(question, choices, tx);
             next.held = held;
+            next.field = field.map(|f| confirm::Entry::new(f, window, cx));
             if o.confirm.as_ref().is_some_and(|c| c.held) {
                 next.moot = waited.map(|w| w(window, cx));
                 o.waiting.push_back(next);
             } else {
                 o.take_keyboard(window, cx);
                 o.confirm = Some(next);
+                o.enter_field(window, cx);
                 cx.notify();
             }
         }),
@@ -252,6 +269,13 @@ pub fn press(window: &mut Window, cx: &mut App, key: &str) {
     if let Some(o) = handle(cx) {
         o.update(cx, |o, cx| o.confirm_key(key, window, cx));
     }
+}
+
+/// Types into the field of the question asked now, for tests.
+#[cfg(test)]
+pub fn fill(window: &mut Window, cx: &mut App, value: &str) {
+    let field = handle(cx).and_then(|o| Some(o.read(cx).confirm.as_ref()?.field.as_ref()?.input.clone()));
+    field.expect("the question has a field").update(cx, |s, cx| s.set_value(value, window, cx));
 }
 
 /// A right click menu at `position`, a point of the area being drawn or acted on.

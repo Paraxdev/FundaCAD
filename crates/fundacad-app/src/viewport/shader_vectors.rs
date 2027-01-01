@@ -49,6 +49,7 @@ fn placed(op: &Op) -> bool {
         || !cell_given
             && [patterns::TILES, patterns::CELL_MORE, patterns::RANDOM, patterns::FLAKES, patterns::GROWN]
                 .contains(&code)
+        || [grain::TIMBER, grain::STRANDS].contains(&code)
         || [weave::WEAVE, weave::CHIPS].contains(&code)
 }
 

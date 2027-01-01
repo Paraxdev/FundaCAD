@@ -99,6 +99,52 @@ fn a_typed_circle_diameter_stays_as_a_diameter() {
 }
 
 #[test]
+fn a_typed_center_rectangle_stays_on_its_center_with_both_sizes() {
+    let mut e = editor(Tool::CenterRectangle);
+    start(&mut e, FROM, TO);
+    let shown = e.dims_in.as_ref().unwrap().fields.iter().map(|f| f.live).collect::<Vec<_>>();
+    assert_eq!(shown, [50.5, 33.5]);
+    keys(&mut e, "40\t18");
+    let pv = e.preview().unwrap();
+    assert_eq!((&pv["type"], pv["width"].as_f64(), pv["height"].as_f64()), (&json!("rectangle"), Some(40.), Some(18.)));
+    assert!(keys(&mut e, "\n").is_some());
+    assert_eq!(e.constraints, vec![dist("d1", "rect1~0", 40.), dist("d2", "rect1~1", 18.)]);
+    let Entity::Rectangle { x, y, .. } = &e.solved.entities[0] else { panic!("{:?}", e.solved.entities) };
+    assert_eq!((*x, *y), (FROM.x, FROM.y));
+}
+
+#[test]
+fn a_three_point_rectangle_keeps_the_width_and_the_height_typed_one_after_the_other() {
+    let mut e = editor(Tool::Rectangle3);
+    start(&mut e, FROM, TO);
+    assert_eq!(keys(&mut e, "30\t25\n"), None);
+    let edge = DVec2::from_angle(25f64.to_radians());
+    assert!(e.clicks[1].p.distance(FROM + edge * 30.) < 1e-9);
+    e.hover(FROM + edge.perp() * -7., 10.);
+    assert!(keys(&mut e, "12\n").is_some());
+    assert_eq!(e.constraints, vec![dist("d1", "rect1~0", 30.), dist("d2", "rect1~1", 12.)]);
+    let Entity::Rectangle { x, y, angle, .. } = &e.solved.entities[0] else { panic!("{:?}", e.solved.entities) };
+    assert_eq!(*angle, 25.);
+    assert!(DVec2::new(*x, *y).distance(FROM + edge * 15. - edge.perp() * 6.) < 2e-3, "{x} {y}");
+
+    e.constraints.clear();
+    e.clicks.clear();
+    start(&mut e, FROM, TO);
+    keys(&mut e, "30\n");
+    e.click(FROM + DVec2::new(0., 20.), 10.);
+    assert_eq!(e.constraints, vec![dist("d1", "rect2~0", 30.)]);
+}
+
+#[test]
+fn a_typed_two_point_circle_stays_on_its_first_point_with_its_diameter() {
+    let mut e = editor(Tool::Circle2);
+    start(&mut e, FROM, FROM + DVec2::new(3., 4.));
+    keys(&mut e, "20\n");
+    assert_eq!(e.constraints, vec![json!({"type": "diameter", "id": "d1", "circle": "circle1", "value": 20.})]);
+    assert_eq!((e.entities[0]["x"].as_f64(), e.entities[0]["y"].as_f64()), (Some(18.5), Some(0.75)));
+}
+
+#[test]
 fn a_typed_line_and_a_polygon_keep_no_dimension() {
     let mut e = editor(Tool::Line);
     start(&mut e, DVec2::new(4.5, -3.25), DVec2::new(28.5, 14.75));

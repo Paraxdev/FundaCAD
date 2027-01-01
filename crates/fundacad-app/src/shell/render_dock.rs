@@ -18,9 +18,11 @@ mod node_selection;
 #[cfg(test)]
 mod panel_tests;
 pub(crate) mod picture_node;
+mod picture_rows;
 pub(super) mod previews;
 mod printed;
 pub(crate) mod ramp_editor;
+mod saved_views;
 pub(crate) mod script_node;
 pub(crate) mod shader_editor;
 pub(crate) mod source_picker;
@@ -59,7 +61,7 @@ use crate::ui::{compact, icon, solid_card, text, tooltip, Button, Control as _};
 use crate::viewport::studio::{
     Ground, Workspace, BRIGHTNESS_STEP, DEFAULT_KEY_AZIMUTH, DEFAULT_KEY_ELEVATION, MAX_BRIGHTNESS, MIN_BRIGHTNESS,
 };
-use crate::viewport::{Display, Viewport, FOV_MAX, FOV_MIN};
+use crate::viewport::{studio_lamps, Display, Viewport, FOV_MAX, FOV_MIN};
 pub(super) use materials::{apply as apply_material, selected_bodies, worn_by};
 
 /// _renderdock.scss `#renderdock` width.
@@ -77,6 +79,7 @@ const ROW_GAP: f32 = S_2;
 /// The height of a chip, and so of the first line of every row.
 const LINE_H: f32 = 22.;
 const TAB_H: f32 = 28.;
+const KNOB: f32 = 12.;
 /// A panorama is twice as wide as tall, and the rooms beside it are as high.
 const LIGHT_PICTURE: f32 = 72.;
 const FADE_H: f32 = S_5;
@@ -159,6 +162,12 @@ pub fn slider_frac(min: f32, max: f32, v: f32) -> f32 {
     } else {
         0.
     }
+}
+
+/// Whether a press that reads `to` moves the knob off where `now` shows it. A value past the track's end shows at that
+/// end, so a press there keeps it.
+pub fn knob_moves(min: f32, max: f32, now: f32, to: f32) -> bool {
+    (to - now.clamp(min, max)).abs() > 1e-4
 }
 
 pub fn brightness_text(b: f32) -> String {
@@ -322,6 +331,7 @@ pub(super) fn focus_lost(viewport: &Entity<Viewport>, window: &Window, cx: &App)
 /// The delete command's first taker, true while the material library has the keys.
 pub(crate) fn delete_picked(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) -> bool {
     env_names::delete_focused(viewport, window, cx)
+        || saved_views::delete_focused(viewport, window, cx)
         || (library_shown(viewport, cx) && materials::mat_library::delete_picked(viewport, window, cx))
 }
 
@@ -413,10 +423,10 @@ fn trace_not_ready(cx: &mut App) {
 
 const PICTURE_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
-fn start_traced((w, h): (u32, u32), path: std::path::PathBuf, cx: &mut App) {
+fn start_traced(size: (u32, u32), share: f32, path: std::path::PathBuf, cx: &mut App) {
     let picture = limits::current(Side::Picture);
     let samples = picture.sample_cap;
-    let id = traced::start(w, h, picture);
+    let id = traced::start(size, share, picture);
     dock_state(cx).job = Some(Job { id, done: 0, total: samples, denoising: false });
     cx.refresh_windows();
     cx.spawn(async move |cx| loop {
@@ -471,7 +481,7 @@ fn save_picture(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) 
         return;
     }
     if wanted && path_traced(viewport, cx) {
-        if viewport.read(cx).traced_size(f32::from(scale)).is_none() {
+        if viewport.read(cx).picture_size(f32::from(scale), true).is_none() {
             return trace_not_ready(cx);
         }
         // The path is asked for first, so a dismissed dialog cannot throw away a long trace.
@@ -483,8 +493,9 @@ fn save_picture(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) 
             cx.refresh_windows();
             let Some(path) = picked else { return };
             let scale = dock_state(cx).scale;
-            match v.read(cx).traced_size(f32::from(scale)) {
-                Some(size) => start_traced(size, path, cx),
+            let share = v.read(cx).picture_share();
+            match v.read(cx).picture_size(f32::from(scale), true) {
+                Some(size) => start_traced(size, share, path, cx),
                 None => trace_not_ready(cx),
             }
         });
@@ -503,8 +514,9 @@ fn save_picture(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) 
 #[cfg(feature = "shot")]
 pub fn picture_for_shot(viewport: &Entity<Viewport>, path: std::path::PathBuf, scale: f32, cx: &mut App) {
     if path_traced(viewport, cx) {
-        return match viewport.read(cx).traced_size(scale) {
-            Some(size) => start_traced(size, path, cx),
+        let share = viewport.read(cx).picture_share();
+        return match viewport.read(cx).picture_size(scale, true) {
+            Some(size) => start_traced(size, share, path, cx),
             None => log::error!("shot: the tracer is not ready"),
         };
     }
@@ -715,6 +727,7 @@ thread_local! {
 pub(super) fn forget_document(cx: &mut App) {
     value_field::cancel(cx);
     shader_editor::forget_document(cx);
+    saved_views::forget(cx);
     materials::forget_document(cx);
 }
 
@@ -725,6 +738,12 @@ pub fn reserved() -> f32 {
 
 fn frac_at(b: Bounds<Pixels>, x: Pixels) -> Option<f32> {
     (b.size.width > px(0.)).then(|| ((x - b.origin.x) / b.size.width).clamp(0., 1.))
+}
+
+/// `frac_at` for a knob at `frac`. One at the track's end may stand for a value past it, so all of it reads as that end.
+fn knob_frac_at(b: Bounds<Pixels>, x: Pixels, frac: f32) -> Option<f32> {
+    let on_knob = (x - b.origin.x - b.size.width * frac).abs() <= px(KNOB / 2.);
+    frac_at(b, x).map(|f| if on_knob && (frac <= 0. || frac >= 1.) { frac } else { f })
 }
 
 /// `.sm-slider`: a track filled to the value, set by a press on it and a drag that started there.
@@ -747,7 +766,7 @@ pub(crate) fn slider(t: &Theme, id: &'static str, frac: f32, set: Option<Rc<dyn 
                     DRAG.set(None);
                     return;
                 }
-                if let Some(f) = frac_at(b, e.position.x) {
+                if let Some(f) = knob_frac_at(b, e.position.x, frac) {
                     set(f, cx);
                 }
             });
@@ -781,8 +800,8 @@ pub(crate) fn slider(t: &Theme, id: &'static str, frac: f32, set: Option<Rc<dyn 
                 .absolute()
                 .top(px(2.))
                 .left(relative(frac))
-                .ml(px(-6.))
-                .size(px(12.))
+                .ml(px(-KNOB / 2.))
+                .size(px(KNOB))
                 .rounded(px(R_PILL))
                 .bg(accent)
                 .border_2()
@@ -792,7 +811,7 @@ pub(crate) fn slider(t: &Theme, id: &'static str, frac: f32, set: Option<Rc<dyn 
     match set {
         None => el.opacity(DISABLED),
         Some(set) => el.cursor_pointer().on_mouse_down(MouseButton::Left, move |e, _, cx| {
-            if let Some(f) = frac_at(bounds.get(), e.position.x) {
+            if let Some(f) = knob_frac_at(bounds.get(), e.position.x, frac) {
                 DRAG.set(Some(id));
                 set(f, cx);
             }
@@ -842,10 +861,15 @@ fn light_tile(
     motion::hover_wash(id, el, tile_wash(t, selected))
 }
 
-fn tile(t: &Theme, (id, lit, dark, angle): (&'static str, u32, u32, f32), selected: bool) -> Transition<Stateful<Div>> {
+fn room_tile(
+    t: &Theme,
+    (id, lit, dark, angle): (&'static str, u32, u32, f32),
+    picture: Option<std::sync::Arc<RenderImage>>,
+    selected: bool,
+) -> Transition<Stateful<Div>> {
     let fill = linear_gradient(angle, linear_color_stop(rgb(lit), 0.), linear_color_stop(rgb(dark), 1.));
     let words = (t_(&format!("prefs.env.{id}")), t_(&format!("prefs.env.{id}.note")));
-    light_tile(t, format!("rd-env-{id}").into(), fill, None, words, selected)
+    light_tile(t, format!("rd-env-{id}").into(), fill, picture, words, selected)
 }
 
 /// `.rd-tile:hover`, which a selected tile does not take. A light theme's lifted fill is as white as the dock, so the
@@ -934,6 +958,7 @@ impl Shell {
                 vec![pane("rd-scroll").children(self.environment_tab(t, cx)).into_any_element()]
             }
             Tab::Camera => {
+                saved_views::prepare(&self.viewport, cx);
                 let body = pane("rd-scroll").children(self.camera_tab(t, cx));
                 vec![tracer_panel::scrolled(body, cx).into_any_element()]
             }
@@ -983,7 +1008,8 @@ impl Shell {
         let own = self.viewport.read(cx).doc_env().is_some();
         let tiles = ENVIRONMENTS.into_iter().zip(Room::ALL).map(|(e, r)| {
             let v = self.viewport.clone();
-            tile(t, e, r == trace.room && !own).on_click(move |_, _, cx| {
+            let picture = custom_env::room_picture(r, cx);
+            room_tile(t, e, picture, r == trace.room && !own).on_click(move |_, _, cx| {
                 edit(&v, cx, |d| d.trace.room = r);
                 v.update(cx, |v, cx| {
                     let shown = v.backdrop();
@@ -1067,7 +1093,7 @@ impl Shell {
             let rows = vec![chips([aim, reset]).into_any_element(), hint(t, angles).into_any_element()];
             (rows, "render.shadows.hint")
         };
-        vec![
+        let mut out = vec![
             section(
                 t,
                 "render.studio.title",
@@ -1106,6 +1132,20 @@ impl Shell {
                 ],
             ),
             section(t, "render.keyLight.title", key_rows),
+        ];
+        let lights = crate::viewport::lights::lights(self.viewport.read(cx).doc());
+        if studio_lamps::left_out(&lights) > 0 {
+            let count = lights.iter().filter(|l| l.visible).count();
+            let note = crate::i18n::t_with(
+                "render.lights.most",
+                &[
+                    ("count", crate::i18n::Arg::Num(count as f64)),
+                    ("most", crate::i18n::Arg::Num(studio_lamps::MAX as f64)),
+                ],
+            );
+            out.push(section(t, "items.folder.lights", vec![hint(t, note).into_any_element()]));
+        }
+        out.extend([
             section(
                 t,
                 "prefs.bloom.title",
@@ -1125,23 +1165,22 @@ impl Shell {
                 vec![chips([shadows]).into_any_element(), hint(t, t_(shadows_hint)).into_any_element()],
             ),
             self.printed_section(t, cx),
-        ]
+        ]);
+        out
     }
 
     fn camera_tab(&self, t: &Theme, cx: &App) -> Vec<AnyElement> {
-        let fov = crate::viewport::stored_fov();
+        let fov = crate::viewport::fov_y().to_degrees();
         let set_fov: Rc<dyn Fn(f32, &mut App)> = Rc::new(move |f, cx| {
             let deg = slider_value(FOV_MIN, FOV_MAX, 1., f);
-            if (crate::viewport::stored_fov() - deg).abs() > 1e-3 {
+            if (crate::viewport::fov_y().to_degrees() - deg).abs() > 1e-3 {
                 crate::viewport::store_fov(deg);
                 cx.refresh_windows();
             }
         });
         let state = cx.try_global::<DockState>();
-        let (scale, edges, references, saving) =
-            state.map_or((2, false, false, false), |s| (s.scale, s.edges, s.references, s.saving));
+        let (edges, references, saving) = state.map_or((false, false, false), |s| (s.edges, s.references, s.saving));
         let (wanted, job) = state.map_or((true, None), |s| (s.traced, s.job));
-        let traced_size = self.viewport.read(cx).traced_size(f32::from(scale));
         let can_trace = path_traced(&self.viewport, cx) || job.is_some();
         let traced = (wanted && can_trace) || job.is_some();
         let edge_toggle =
@@ -1161,20 +1200,6 @@ impl Shell {
             )
         });
         let idle = job.is_none();
-        let scales = [1u8, 2, 3, 4].map(|s| {
-            chip(t, ("rd-scale", s as usize), format!("{s}×"), s == scale, idle).when(idle, |c| {
-                c.on_click(move |_, _, cx| {
-                    dock_state(cx).scale = s;
-                    cx.refresh_windows();
-                })
-            })
-        });
-        let size = match traced_size.filter(|_| traced) {
-            Some(size) => size,
-            None => self.viewport.read(cx).still_size(f32::from(scale)).unwrap_or_default(),
-        };
-        let pixels =
-            crate::i18n::t_with("render.camera.pixels", &[("size", crate::i18n::Arg::Text(shot_size_text(size)))]);
         let traced_toggle = can_trace.then(|| {
             widgets::toggle(t, "rd-traced", t_("render.camera.pathTraced"), wanted, idle).mx(-px(S_2)).when(idle, |d| {
                 d.on_click(|_, _, cx| {
@@ -1202,7 +1227,7 @@ impl Shell {
         } else {
             save.on_click(move |_, window, cx| save_picture(&v, window, cx))
         };
-        let mut picture = vec![chips(scales).into_any_element(), hint(t, pixels).into_any_element()];
+        let mut picture = picture_rows::rows(t, &self.viewport, traced, idle, cx);
         picture.extend(traced_toggle.map(IntoElement::into_any_element));
         if !traced {
             picture.push(edge_toggle.into_any_element());
@@ -1241,6 +1266,7 @@ impl Shell {
             hint(t, t_("render.camera.blurTraced")).into_any_element(),
         ];
         let mut tab = vec![
+            saved_views::section(t, &self.viewport, cx),
             section(
                 t,
                 "render.camera.lens",

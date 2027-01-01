@@ -3,7 +3,7 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 
 use super::{plain, MISSES, REASONS};
-use crate::i18n::t;
+use crate::i18n::{t, tr};
 use crate::shell::test_app::{open, wait};
 use crate::tools::Doc;
 use crate::viewport::Viewport;
@@ -71,6 +71,27 @@ fn the_engines_sentences_come_out_in_the_readers_words() {
     let wall = "Shell failed with a wall of 12.5mm, this is usually thicker than it can be. [RuntimeError]";
     assert_eq!(plain(wall), "A wall of 12.5 mm does not fit inside this body, make it thinner");
     assert_eq!(plain("Fillet failed on f3: the faces do not meet"), "Fillet failed on f3: the faces do not meet");
+    let blend = "Fillet failed on Body 1: at 12mm the fillet does not fit the edge through (1, 2, 3), it would run into the fillet on the neighboring edge. It fits up to 4.5mm, so try that or a smaller value.";
+    assert_eq!(plain(blend), "Radius too large for the faces around this edge, it fits up to 4.5 mm");
+    let away = "Pipe: a wall of 3 mm leaves no hole in a pipe 5 mm wide, it has to be thinner than 2.5 mm.";
+    assert_eq!(plain(away), "The wall leaves no hole, it must be thinner than 2.5 mm");
+    crate::i18n::speak("de");
+    let smooth = "can't chamfer here, 2 of the 3 selected edges are already smooth. The faces meet tangentially.";
+    assert_eq!(plain(smooth), tr!("tool.fillet.smooth", kind = "chamfer", n = 2));
+    assert_eq!(plain(away), "Die Wand lässt kein Loch, sie muss dünner als 2,5 mm sein");
+}
+
+/// A sentence that lost its place in the table would show the wrong reason, so each one finds its own line.
+#[test]
+fn every_known_sentence_is_said_by_its_own_line() {
+    for (shape, key) in REASONS {
+        let mut sentence = shape.to_owned();
+        while let Some((head, tail)) = sentence.split_once('{') {
+            sentence = format!("{head}7{}", tail.split_once('}').unwrap().1);
+        }
+        let own = crate::i18n::sentences::said(&[(shape, key)], &sentence);
+        assert_eq!(Some(plain(&sentence)), own, "{shape}");
+    }
 }
 
 #[gpui::test]
@@ -138,4 +159,107 @@ fn a_step_broken_before_can_still_be_changed(app: &mut TestAppContext) {
     enter(&v, cx, "40");
     assert!(!open_tool(&v, cx));
     assert_eq!(doc(&v, cx)["features"][1]["thickness"], json!(40));
+}
+
+#[test]
+fn a_body_without_faces_is_told_with_its_way_out() {
+    let empty = "The body came out with no faces, so there is nothing to show.";
+    let far = format!("{empty} Move the sketch within 1 km of the origin.");
+    crate::i18n::speak("de");
+    assert_eq!(plain(empty), tr!("document.faceless", far = "no"));
+    assert_eq!(plain(&far), tr!("document.faceless", far = "yes"));
+    assert!(plain(&far).starts_with(&plain(empty)) && plain(empty) != empty);
+    crate::i18n::speak("en");
+    assert_eq!((plain(empty), plain(&far)), (empty.to_owned(), far));
+}
+
+/// A rounded corner and a 3 mm chamfer along the top edge there, which a corner of 2 mm is too tight for.
+fn corner_and_rim(radius: f64) -> Doc {
+    let edge = |x: f64, z: f64| json!([{"kind": "edge", "by": "nearest", "point": [x, 12.0, z], "body": "body1"}]);
+    let mut doc = box_and(json!({"id": "f2", "type": "fillet", "radius": radius, "edges": edge(15.0, 0.0)}));
+    let rim = json!({"id": "f3", "type": "chamfer", "distance": 3.0, "edges": edge(14.0, 10.0)});
+    doc["features"].as_array_mut().unwrap().push(rim);
+    doc
+}
+
+fn load(v: &Entity<Viewport>, cx: &mut VisualTestContext, doc: Doc) {
+    cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    settled(v, cx);
+}
+
+fn begin(v: &Entity<Viewport>, cx: &mut VisualTestContext) {
+    let begun = cx.update(|_, cx| {
+        v.update(cx, |v, cx| v.begin_tool("Step".into(), "Edit Step".into(), "f2".into(), Vec::new(), |_| Ok(()), cx))
+    });
+    assert_eq!(begun, Ok(()));
+    settled(v, cx);
+}
+
+#[gpui::test]
+fn a_value_that_breaks_a_later_step_is_refused_with_its_name(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    load(&v, cx, corner_and_rim(4.0));
+    begin(&v, cx);
+    assert_eq!(refusal(&v, cx), None);
+    enter(&v, cx, "2");
+    let why = refusal(&v, cx).expect("the chamfer no longer fits the corner");
+    assert!(why.starts_with("Chamfer 1 fails with this value: "), "{why}");
+    finish(&v, cx, true);
+    assert!(open_tool(&v, cx), "OK keeps the tool open");
+    assert!(!can_undo(&v, cx));
+    enter(&v, cx, "5");
+    assert!(!open_tool(&v, cx));
+    assert_eq!(doc(&v, cx)["features"][1]["radius"], json!(5));
+    cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+    settled(&v, cx);
+    assert_eq!(doc(&v, cx), corner_and_rim(4.0), "one step back");
+}
+
+#[gpui::test]
+fn a_later_step_that_failed_before_does_not_hold_the_tool(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    load(&v, cx, corner_and_rim(2.0));
+    begin(&v, cx);
+    enter(&v, cx, "2.5");
+    assert!(!open_tool(&v, cx));
+    assert_eq!(doc(&v, cx)["features"][1]["radius"], json!(2.5));
+}
+
+#[gpui::test]
+fn a_size_opened_from_history_goes_back_when_it_breaks_a_later_step(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    load(&v, cx, corner_and_rim(4.0));
+    assert!(cx.update(|w, cx| v.update(cx, |v, cx| v.open_blend_step("f2", w, cx))));
+    settled(&v, cx);
+    cx.simulate_keystrokes("2 enter");
+    settled(&v, cx);
+    settled(&v, cx);
+    let said = cx.update(|_, cx| v.read(cx).step_said()).unwrap_or_default();
+    assert!(said.starts_with("Chamfer 1 fails with this value: "), "{said}");
+    assert_eq!(doc(&v, cx), corner_and_rim(4.0));
+    assert!(!can_undo(&v, cx));
+}
+
+#[gpui::test]
+fn a_value_written_in_history_names_the_later_step_it_breaks_until_the_next_edit(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    load(&v, cx, corner_and_rim(4.0));
+    let write = |v: &Entity<Viewport>, cx: &mut VisualTestContext, r: f64| {
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                let failing = v.failing();
+                let set = move |d: &mut Doc| {
+                    d["features"][1]["radius"] = json!(r);
+                    Ok(())
+                };
+                let revision = v.edit_step(None, None, set, cx).unwrap().unwrap();
+                v.watch_value("f2".into(), revision, failing);
+            })
+        });
+        settled(v, cx);
+        cx.update(|_, cx| v.read(cx).value_refusal("f2"))
+    };
+    assert!(write(&v, cx, 2.0).is_some_and(|w| w.starts_with("Chamfer 1 fails with this value: ")));
+    assert!(write(&v, cx, 1.5).is_some(), "the next value that breaks it says so too");
+    assert_eq!(write(&v, cx, 5.0), None);
 }

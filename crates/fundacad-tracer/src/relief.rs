@@ -31,6 +31,8 @@ pub struct Fine {
     pub from: Vec<u32>,
     pub weld: Vec<u32>,
     pub places: usize,
+    /// The two corners each one past the body's own stands between.
+    pub between: Vec<[u32; 2]>,
 }
 
 /// The edge length in mm the relief `program` wants on a body of this diagonal.
@@ -173,6 +175,7 @@ pub fn refine(
         from: vec![],
         weld,
         places: 0,
+        between: vec![],
     };
     for (t, tri) in indices.chunks_exact(3).enumerate() {
         if tri.iter().all(|&i| (i as usize) < positions.len()) {
@@ -238,6 +241,7 @@ pub fn refine(
                 f.positions.push(places[place as usize]);
                 f.normals.push((na + nb).try_normalize().unwrap_or(na));
                 f.weld.push(place);
+                f.between.push([a, b]);
                 f.positions.len() as u32 - 1
             }))
         };
@@ -313,6 +317,17 @@ impl Fine {
             }
         }
         (0..self.places as u32).filter(|&i| seen[i as usize]).collect()
+    }
+
+    /// The texture coordinates of the corners from those of the body's own.
+    pub fn carried(&self, own: &[[f32; 2]]) -> Vec<[f32; 2]> {
+        let mut out = own.to_vec();
+        out.resize(self.positions.len() - self.between.len(), [1e30; 2]);
+        for &[a, b] in &self.between {
+            let (a, b) = (out[a as usize], out[b as usize]);
+            out.push([(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]);
+        }
+        out
     }
 
     /// Each place's point.

@@ -28,6 +28,7 @@ mod mechanism_panel;
 mod mirror_card;
 mod mirror_panel;
 pub mod modal;
+mod motion_range;
 mod move_scale;
 pub(crate) mod numpad;
 pub(crate) mod offset_total;
@@ -215,7 +216,12 @@ impl Shell {
             let stack = window.context_stack();
             let typing = tool_card::typing(&stack);
             let kept = me.update(cx, |s, cx| {
-                s.escape_menu(&stack, typing, cx) || s.rail_escape(typing, cx) || s.sheet_escape(typing, cx)
+                s.escape_menu(&stack, typing, cx)
+                    || s.rail_escape(typing, cx)
+                    || s.sheet_escape(typing, cx)
+                    || !crate::overlay::menu_open(cx)
+                        && !stack.iter().any(|c| c.contains(crate::commands::MODAL))
+                        && crate::guide::escape(typing, &s.viewport, cx)
             });
             if kept.unwrap_or(false) {
                 panel_keys::keep_key(cx);
@@ -438,6 +444,7 @@ impl Shell {
         self.ensure_ref_fields(window, cx);
         self.ensure_light_fields(window, cx);
         self.ensure_screenshot_fields(window, cx);
+        self.ensure_versions(window, cx);
         let Some(open) = self.open_step() else { return };
         let wanted: Vec<(String, String)> = self.doc.features[open]
             .params
@@ -470,6 +477,10 @@ impl Shell {
                 this.form_entered(&owner, window, cx);
             }
             if matches!(event, InputEvent::Change) {
+                if let Some(f) = this.fields.get(&owner) {
+                    let text = f.input.read(cx).value();
+                    crate::guide::typed(&owner, &text, cx);
+                }
                 this.viewport.update(cx, |v, _| v.field_typed(&owner));
                 this.typed_live(&owner, cx);
             }
@@ -486,6 +497,7 @@ impl Shell {
             || self.param_commit(key, window, cx)
             || self.dim_commit(key, cx)
             || self.screenshot_commit(key, cx)
+            || key.starts_with("version:")
         {
             return;
         }
@@ -548,6 +560,9 @@ impl Render for Shell {
         render_dock::value_field::sweep(cx);
         render_dock::ramp_editor::sweep(cx);
         regions::begin_frame(cx);
+        let exporting = self.exporting();
+        crate::guide::look(&self.viewport, exporting, cx);
+        crate::guide::spots::begin(crate::guide::on(cx));
         render_dock::curve_editor::sweep(cx);
         self.ensure_fields(window, cx);
         self.step_follow(window, cx);
@@ -652,7 +667,7 @@ impl Render for Shell {
                 rail,
                 sheet: shown,
                 column: self.view_controls(t, window, cx),
-                cube: self.view_cube(t, cx).into_any_element(),
+                cube: self.view_cube(t, window, cx).into_any_element(),
             };
             self.compact_stage(parts, t)
         } else {
@@ -759,7 +774,7 @@ impl Render for Shell {
                                 .top(px(view_cube::MARGIN - FLOAT_GAP))
                                 .right(relative(1.))
                                 .pr(px(view_cube::MARGIN))
-                                .child(self.view_cube(t, cx))
+                                .child(self.view_cube(t, window, cx))
                                 .child(value_popup::room::measure(value_popup::room::set_cube)),
                         )
                         .children(card.map(|c| {
@@ -847,6 +862,7 @@ impl Render for Shell {
         };
 
         let actions = self.action_row(t, pad.is_some(), cx);
+        mac_menu::soon(cx);
 
         // Actions go only to the window root while nothing has focus, so the shell takes it.
         if window.focused(cx).is_none() || render_dock::focus_lost(&self.viewport, window, cx) {
@@ -874,6 +890,8 @@ impl Render for Shell {
             .track_focus(&self.focus)
             .key_context(crate::commands::key_context(cx))
             .on_action(crate::commands::on_run)
+            .on_action(mac_menu::on_pick)
+            .on_action(mac_menu::on_pick_row)
             .on_action(|_: &mac_menu::Minimize, window, _| window.minimize_window())
             .on_action(|_: &mac_menu::Zoom, window, _| window.zoom_window())
             .on_action(move |_: &OpenParameters, _, cx| params.update(cx, |p, cx| p.toggle(cx)))
@@ -894,7 +912,7 @@ impl Render for Shell {
                     || render_dock::ramp_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
                     || render_dock::curve_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
                     || render_dock::shader_editor::key(&ev.keystroke, &this.viewport, window, cx)
-                    || this.walk_key(&ev.keystroke, window, cx)
+                    || this.walk_key_hook(&ev.keystroke, window, cx)
                     || this.popup_key(&ev.keystroke, window, cx)
                     || this.field_escape(&ev.keystroke, window, cx)
                     || this.history_menu_key(&ev.keystroke, window, cx)
@@ -989,6 +1007,7 @@ impl Render for Shell {
             .children(render_dock::material_picker::view(t, &self.viewport, window, cx))
             .child(self.bench.overlay.clone())
             .children(pad)
+            .children(crate::guide::layer(t, &self.viewport, cx))
     }
 }
 

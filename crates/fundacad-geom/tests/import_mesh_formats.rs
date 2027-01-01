@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use fundacad_core::CadDocument;
 use fundacad_geom::builder::{self, NoWatch, Rebuild};
 use fundacad_geom::import::{self, blobstore::BlobStore};
-use fundacad_geom::kernel;
+use fundacad_geom::{kernel, mesh};
 use serde_json::{json, Map, Value};
 
 const V: [[f32; 3]; 8] = [
@@ -204,11 +204,14 @@ fn gltf_json(uri: &str) -> Value {
 fn glb() -> Vec<u8> {
     let mut doc = gltf_json("");
     doc["buffers"][0].as_object_mut().unwrap().remove("uri");
-    let mut js = serde_json::to_vec(&doc).unwrap();
+    packed_glb(&doc, &gltf_buffer())
+}
+
+fn packed_glb(doc: &Value, bin: &[u8]) -> Vec<u8> {
+    let mut js = serde_json::to_vec(doc).unwrap();
     while js.len() % 4 != 0 {
         js.push(b' ');
     }
-    let bin = gltf_buffer();
     let total = 12 + 8 + js.len() + 8 + bin.len();
     let mut out = Vec::new();
     out.extend(b"glTF");
@@ -219,7 +222,7 @@ fn glb() -> Vec<u8> {
     out.extend(&js);
     out.extend((bin.len() as u32).to_le_bytes());
     out.extend(b"BIN\0");
-    out.extend(&bin);
+    out.extend(bin);
     out
 }
 
@@ -428,7 +431,9 @@ fn ply_and_off_answer_as_the_stl_oracle_does() {
             let path = write(&format!("{name}.{fmt}"), &bytes);
             let mut reply = import::import_geometry(&path.to_string_lossy(), fmt, &store).unwrap();
             let geom = reply.remove("geom").unwrap();
-            let shape = opencascade::xcaf::from_bin(&store.get_bytes(geom.as_str().unwrap()).unwrap()).unwrap();
+            let shape =
+                fundacad_geom::features::import::blob_to_shape(&store.get_bytes(geom.as_str().unwrap()).unwrap())
+                    .unwrap();
             let w = &want["reply"];
             assert_eq!((&reply["solid"], &reply["faces"]), (&w["solid"], &w["faces"]), "{name}.{fmt}");
             let wv = want["volume"].as_f64().unwrap();
@@ -678,4 +683,306 @@ endsolid
     )
     .unwrap_err();
     assert!(e.contains("3DS"), "{e}");
+}
+
+/// The smallest PNG there is, one gray pixel, told apart by a trailing byte.
+fn png(mark: u8) -> Vec<u8> {
+    let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\0\0\0\0:~\x9bU\0\0\0\nIDATx\x9cch\0\0\0\x82\0\x81w\xcdr\xb6\0\0\0\0IEND\xaeB`\x82".to_vec();
+    b.push(mark);
+    b
+}
+
+/// The cube stood on a slant away from the origin, its bottom in brick and the rest in slate.
+fn slanted_obj(coords: bool) -> String {
+    let (s, c) = 0.4f64.sin_cos();
+    let mut t = String::from("mtllib looks.mtl\n");
+    for v in V {
+        let v = v.map(f64::from);
+        t += &format!("v {} {} {}\n", 40.0 + v[0] * c - v[2] * s, v[1] - 25.0, 7.0 + v[0] * s + v[2] * c);
+    }
+    t += "vt 0 0\nvt 2 0\nvt 2 0.5\nvt 0 0.5\n";
+    for (i, q) in Q.iter().enumerate() {
+        t += ["usemtl brick\n", "usemtl Slate Blue\n"].get(i).copied().unwrap_or("");
+        let at = |k: usize| if coords { format!("{}/{}", q[k] + 1, k + 1) } else { format!("{}", q[k] + 1) };
+        t += &format!("f {} {} {} {}\n", at(0), at(1), at(2), at(3));
+    }
+    t
+}
+
+const LOOKS: &str = "newmtl brick\nKd 1 0 0\nNs 0\nmap_Kd -s 2 3 -o 0.25 0.5 my brick.png\n\
+    map_Bump -bm 0.5 brick_normal.png\nnewmtl unused\nmap_Kd nowhere.png\nnewmtl Slate Blue\nKd 0 0 0.5\nPr 0.3\nPm 1\nKe 2 1 0\n\
+    map_Ke ../secret.png\n";
+
+#[test]
+fn an_obj_with_pictures_keeps_its_groups_and_coordinates() {
+    let hash = |b: &[u8]| BlobStore::open(&dir().join("blobs")).unwrap().put_bytes(b).unwrap();
+    std::fs::create_dir_all(dir().join("obj")).unwrap();
+    write("secret.png", &png(9));
+    write("obj/looks.mtl", LOOKS.as_bytes());
+    write("obj/my brick.png", &png(1));
+    write("obj/brick_normal.png", &png(2));
+    let r = import_as(&write("obj/box.obj", slanted_obj(true).as_bytes()), "obj").unwrap();
+    assert_eq!((&r["scan"], &r["triangles"], &r["faces"]), (&json!(true), &json!(12), &json!(2)));
+    assert_eq!(r["worn"], json!([[0, 1]]));
+    let picture = |slot: &str, mark, name: &str, offset: [f64; 2], scale: [f64; 2], strength: f64| {
+        json!({"slot": slot, "image": hash(&png(mark)), "name": name, "offset": offset, "scale": scale, "turn": 0.0,
+            "repeat": "tile", "strength": strength})
+    };
+    assert_eq!(
+        r["materials"],
+        json!([
+            {"name": "brick", "color": "#ff0000", "roughness": 1.0, "pictures": [
+                picture("baseColor", 1, "my brick.png", [0.25, -2.5], [2.0, 3.0], 1.0),
+                picture("normal", 2, "brick_normal.png", [0.0, 0.0], [1.0, 1.0], 0.5),
+            ]},
+            {"name": "Slate Blue", "color": "#000080", "roughness": 0.3, "metalness": 1.0, "emissive": 0.5,
+                "glow": "#ffbc00"},
+        ])
+    );
+    let notes = r["notes"].to_string();
+    assert!(notes.contains("own texture coordinates") && notes.contains("secret.png"), "{notes}");
+    let b = build(r, "obj");
+    assert_eq!(b.bodies.len(), 1);
+    // The app finds the import a body came from by its faces' owner.
+    assert_eq!(b.bodies[0].face_owners.as_deref(), Some(&vec![Some("f1".to_owned()); 2]));
+    let shape = &b.bodies[0].shape;
+    let access = opencascade::mesh_access::MeshAccess::new(shape);
+    let params = mesh::MeshParams {
+        linear: 0.1,
+        angular: 0.5,
+        interior: 1.0,
+        relative: false,
+        display: true,
+        force_remesh: false,
+    };
+    let t = mesh::tessellate(shape, &access, params);
+    let uvs = t.uvs.as_ref().unwrap();
+    assert_eq!(uvs.len(), t.positions.len() / 3 * 2);
+    // Two units of u and half a one of v on every side, v counted from the top.
+    for (i, f) in t.indices.chunks_exact(3).enumerate() {
+        let [a, b, c] = [f[0], f[1], f[2]].map(|v| v as usize);
+        let p = |v: usize| [0, 1, 2].map(|k| t.positions[3 * v + k]);
+        let edge = |a: usize, b: usize| (0..3).map(|k| (p(a)[k] - p(b)[k]).powi(2)).sum::<f64>();
+        for (a, b) in [(a, b), (b, c), (c, a)] {
+            let (du, dv) = (uvs[2 * a] - uvs[2 * b], uvs[2 * a + 1] - uvs[2 * b + 1]);
+            let along = f64::from(du * du) * 25.0 + f64::from(dv * dv) * 400.0;
+            assert!((edge(a, b) - along).abs() < 1e-3, "triangle {i}, {du} {dv}");
+        }
+    }
+    assert!(uvs.chunks_exact(2).all(|c| c[1] >= 0.5 && c[1] <= 1.0));
+}
+
+#[test]
+fn an_obj_without_pictures_stays_a_solid_and_its_faces_know_their_material() {
+    std::fs::create_dir_all(dir().join("plain")).unwrap();
+    write("plain/looks.mtl", b"newmtl brick\nKd 1 0 0\nnewmtl Slate Blue\nKd 0 0 0.5\n");
+    let r = import_as(&write("plain/box.obj", slanted_obj(false).as_bytes()), "obj").unwrap();
+    assert_cube(&r, "obj");
+    let names: Vec<Value> = r["materials"].as_array().unwrap().iter().map(|m| m["name"].clone()).collect();
+    let worn = r["worn"][0].as_array().unwrap().clone();
+    let b = build(r, "obj");
+    let faces = kernel::subshapes(&b.bodies[0].shape, kernel::Kind::Face);
+    assert_eq!((b.bodies.len(), worn.len(), faces.len()), (1, 6, 6));
+    let low = |f: &opencascade::primitives::Shape| kernel::face_area_centre(f).unwrap()[3];
+    let bottom = (0..6).min_by(|&a, &b| low(&faces[a]).total_cmp(&low(&faces[b]))).unwrap();
+    for (i, m) in worn.iter().enumerate() {
+        let want = if i == bottom { "brick" } else { "Slate Blue" };
+        assert_eq!(names[m.as_u64().unwrap() as usize], want, "face {i}");
+    }
+}
+
+#[test]
+fn a_glb_with_pictures_keeps_its_material_whole() {
+    let mut doc = gltf_json("");
+    let mut bin = gltf_buffer();
+    let uv_at = bin.len();
+    for i in 0..8 {
+        for c in [i as f32 * 0.25, 1.0 - i as f32 * 0.125] {
+            bin.extend(c.to_le_bytes());
+        }
+    }
+    let png_at = bin.len();
+    bin.extend(png(3));
+    let row = |v: Value, key: &str, doc: &mut Value| doc[key].as_array_mut().unwrap().push(v);
+    row(json!({"buffer": 0, "byteOffset": uv_at, "byteLength": 64}), "bufferViews", &mut doc);
+    row(json!({"buffer": 0, "byteOffset": png_at, "byteLength": bin.len() - png_at}), "bufferViews", &mut doc);
+    row(json!({"bufferView": 2, "componentType": 5126, "count": 8, "type": "VEC2"}), "accessors", &mut doc);
+    doc["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_1"] = json!(2);
+    doc["images"] = json!([{"bufferView": 3, "mimeType": "image/png", "name": "Bark"}]);
+    doc["samplers"] = json!([{"wrapS": 33648}]);
+    doc["textures"] = json!([{"source": 0, "sampler": 0}]);
+    doc["materials"] = json!([{
+        "name": "Oak",
+        "pbrMetallicRoughness": {
+            "baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0.25,
+            "baseColorTexture": {"index": 0, "texCoord": 1,
+                "extensions": {"KHR_texture_transform": {"offset": [0.5, 0.25], "scale": [2, 3], "rotation": 0.3}}},
+            "metallicRoughnessTexture": {"index": 0, "texCoord": 0}
+        },
+        "emissiveFactor": [0, 0.5, 0],
+        "extensions": {"KHR_materials_emissive_strength": {"emissiveStrength": 4},
+            "KHR_materials_clearcoat": {"clearcoatFactor": 0.75, "clearcoatRoughnessFactor": 0.125}}
+    }]);
+    doc["buffers"][0] = json!({"byteLength": bin.len()});
+    let r = import_as(&write("oak.glb", &packed_glb(&doc, &bin)), "glb").unwrap();
+    let hash = BlobStore::open(&dir().join("blobs")).unwrap().put_bytes(&png(3)).unwrap();
+    assert_eq!((&r["scan"], &r["worn"]), (&json!(true), &json!([[0]])));
+    assert_eq!(
+        r["materials"],
+        json!([{"name": "Oak", "color": "#ffffff", "metalness": 0.25, "roughness": 1.0, "clearcoat": 0.75,
+            "clearcoatRoughness": 0.125, "emissive": 0.5, "glow": "#00ff00",
+            "pictures": [{"slot": "baseColor", "image": hash, "name": "Bark", "offset": [0.5, 0.25],
+                "scale": [2.0, 3.0], "turn": 0.3, "repeat": "mirror", "strength": 1.0}]}])
+    );
+    assert!(r["notes"].to_string().contains("second set"), "{}", r["notes"]);
+}
+
+fn shown(shape: &opencascade::primitives::Shape) -> mesh::Tessellation {
+    let access = opencascade::mesh_access::MeshAccess::new(shape);
+    let params = mesh::MeshParams {
+        linear: 0.1,
+        angular: 0.5,
+        interior: 1.0,
+        relative: false,
+        display: true,
+        force_remesh: false,
+    };
+    mesh::tessellate(shape, &access, params)
+}
+
+/// Every corner of every triangle as its place, coordinates and normal, in an order of their own.
+fn corners(t: &mesh::Tessellation, moved: impl Fn([f32; 2], u32) -> [f32; 2]) -> Vec<[i64; 8]> {
+    let (uvs, normals) = (t.uvs.as_ref().unwrap(), t.normals.as_ref().unwrap());
+    let mut out: Vec<[i64; 8]> = Vec::new();
+    for (f, &face) in t.indices.chunks_exact(3).zip(&t.face_ids) {
+        for &i in f {
+            let i = i as usize;
+            let uv = moved([uvs[2 * i], uvs[2 * i + 1]], face);
+            let p = [0, 1, 2].map(|k| (t.positions[3 * i + k] * 100.0).round() as i64);
+            let n = [0, 1, 2].map(|k| (normals[3 * i + k] * 100.0).round() as i64);
+            let uv = uv.map(|v| (f64::from(v) * 100.0).round() as i64);
+            out.push([p[0], p[1], p[2], n[0], n[1], n[2], uv[0], uv[1]]);
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
+#[test]
+fn a_mesh_leaves_as_glb_and_obj_with_the_materials_and_coordinates_it_came_with() {
+    let image = |mark| BlobStore::open(&dir().join("blobs")).unwrap().put_bytes(&png(mark)).unwrap();
+    std::fs::create_dir_all(dir().join("out")).unwrap();
+    write("out/looks.mtl", b"newmtl brick\nmap_Kd brick.png\n");
+    write("out/brick.png", &png(1));
+    let r = import_as(&write("out/box.obj", slanted_obj(true).as_bytes()), "obj").unwrap();
+    let mut f = r;
+    f.insert("id".into(), json!("f1"));
+    f.insert("type".into(), json!("import"));
+    f.insert("format".into(), json!("obj"));
+    let picture = |id: &str, image: String, usage: &str, more: Value| {
+        let mut params = json!({"image": image, "name": id, "use": usage, "projection": "own"});
+        params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        json!({"id": id, "type": "picture", "params": params, "in": {}})
+    };
+    let lay = json!({"tilesX": 2, "tilesY": 3, "shiftX": 0.25, "turn": 0.5});
+    let graph = json!({"output": "out", "nodes": [
+        picture("wood", image(3), "asColor", lay.clone()),
+        {"id": "tint", "type": "blend", "params": {"mode": "multiply", "t": 1.0, "bColor": "#ff8040"}, "in": {"a": "wood"}},
+        picture("both", image(4), "asData", json!({"repeat": "once"})),
+        {"id": "split", "type": "split", "params": {}, "in": {"vector": "both"}},
+        {"id": "half", "type": "math", "params": {"op": "multiply", "b": 0.5}, "in": {"a": "split:y"}},
+        picture("bend", image(5), "asNormal", {
+            let mut m = lay.clone();
+            m["strength"] = json!(0.25);
+            m
+        }),
+        {"id": "lamp", "type": "rgb", "params": {"color": "#bc0000"}, "in": {}},
+        {"id": "bsdf", "type": "principled", "in": {"baseColor": "tint", "roughness": "half", "metallic": "split:z",
+            "normal": "bend:normal", "emission": "lamp"}},
+        {"id": "out", "type": "output", "in": {"surface": "bsdf"}},
+    ]});
+    let doc = json!({
+        "version": 1, "parameters": {},
+        "features": [f, {"id": "f2", "type": "move", "rx": 20, "rz": 35, "dx": 3, "dy": -4, "dz": 5}],
+        "materials": [
+            {"id": "wood", "name": "Old Wood", "color": "#123456", "metalness": 0.2, "surfaceGraph": graph},
+            {"id": "slate", "name": "Slate", "color": "#102030", "roughness": 0.3, "metalness": 1.0, "clearcoat": 0.5},
+        ],
+        "bodyMaterial": {"body1": "slate"},
+        "faceMaterials": {"body1#0": "wood"},
+    });
+    let typed: CadDocument = serde_json::from_value(doc.clone()).unwrap();
+    let b = builder::rebuild(&typed, &doc, &NoWatch).unwrap_or_else(|_| panic!("cancelled"));
+    assert!(b.errors.is_empty(), "{:?}", b.errors);
+    let was = shown(&b.bodies[0].shape);
+    let back = |doc: &Value, fmt: &str| {
+        let to = dir().join(format!("out/my box.{fmt}"));
+        let req = json!({"palette": [], "bodyColors": {}});
+        let path = to.to_string_lossy();
+        let reply = fundacad_geom::export::export_built(req.as_object().unwrap(), doc, fmt, &path, &b.bodies, &[]);
+        assert_eq!((reply.get("error"), reply.get("warnings")), (None, None));
+        let r = import_as(&to, fmt).unwrap();
+        assert_eq!(r["worn"], json!([[0, 1]]), "{fmt}");
+        r
+    };
+    write("out/my_box.mtl", b"someone else's");
+    let slot = |slot: &str, mark, name: &str, lay: [Value; 4], repeat: &str, strength: f64| {
+        let [offset, scale, turn, _] = lay;
+        json!({"slot": slot, "image": image(mark), "name": name, "offset": offset, "scale": scale, "turn": turn,
+            "repeat": repeat, "strength": strength})
+    };
+    let lain = || [json!([0.25, 0.0]), json!([2.0, 3.0]), json!(0.5), json!(null)];
+    let flat = || [json!([0.0, 0.0]), json!([1.0, 1.0]), json!(0.0), json!(null)];
+    let glb = back(&doc, "glb");
+    assert_eq!(
+        glb["materials"],
+        json!([
+            {"name": "Old Wood", "color": "#ff8040", "metalness": 1.0, "roughness": 0.5, "emissive": 0.5029,
+                "glow": "#ff0000", "pictures": [
+                slot("baseColor", 3, "wood", lain(), "tile", 1.0), slot("metalRough", 4, "both", flat(), "once", 1.0),
+                slot("normal", 5, "bend", lain(), "tile", 0.25)]},
+            {"name": "Slate", "color": "#102030", "metalness": 1.0, "roughness": 0.3, "clearcoat": 0.5,
+                "clearcoatRoughness": 0.0},
+        ])
+    );
+    let same = |uv: [f32; 2], _| uv;
+    assert_eq!(corners(&shown(&build(glb, "glb").bodies[0].shape), same), corners(&was, same));
+
+    let obj = back(&doc, "obj");
+    assert_eq!(
+        obj["materials"],
+        json!([
+            {"name": "Old_Wood", "color": "#ff8040", "metalness": 0.1, "roughness": 0.5, "emissive": 0.5029,
+                "glow": "#ff0000", "ior": 1.5, "pictures": [
+                slot("baseColor", 3, "my_box_1.png", flat(), "tile", 1.0),
+                slot("normal", 5, "my_box_2.png", flat(), "tile", 0.25)]},
+            {"name": "Slate", "color": "#102030", "metalness": 1.0, "roughness": 0.3, "ior": 1.5},
+        ]),
+        "a turned picture is laid by the coordinates, one that lies another way is left out"
+    );
+    let (s, c) = 0.5f32.sin_cos();
+    let laid = |uv: [f32; 2], face| {
+        let [x, y] = [uv[0] * 2.0, uv[1] * 3.0];
+        if face == 0 {
+            [c * x + s * y + 0.25, c * y - s * x]
+        } else {
+            uv
+        }
+    };
+    assert_eq!(corners(&shown(&build(obj, "obj").bodies[0].shape), same), corners(&was, laid));
+
+    let mut apart = doc.clone();
+    let nodes = apart["materials"][0]["surfaceGraph"]["nodes"].as_array_mut().unwrap();
+    let into = &mut nodes.iter_mut().find(|n| n["id"] == "bsdf").unwrap()["in"];
+    for input in ["roughness", "metallic", "emission"] {
+        into[input] = json!("both");
+    }
+    let beside = |name: &str| std::fs::read(dir().join("out").join(name)).ok();
+    assert_eq!(beside("my_box.mtl").as_deref(), Some(&b"someone else's"[..]));
+    assert!(beside("my_box_2.mtl").is_some());
+    for (fmt, glows) in [("glb", true), ("obj", false)] {
+        let wood = &back(&apart, fmt)["materials"][0];
+        assert_eq!((&wood["metalness"], &wood["roughness"]), (&json!(0.1), &json!(0.55)), "{fmt}");
+        assert_eq!(wood["emissive"].as_f64().unwrap_or(0.0) > 0.0, glows, "{fmt}: {wood}");
+    }
 }

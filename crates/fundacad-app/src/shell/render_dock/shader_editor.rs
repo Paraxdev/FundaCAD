@@ -656,6 +656,18 @@ fn write_soon(vp: &Entity<Viewport>, material: &str, n: &Node, key: &str, v: f32
     coalesce(window, cx, move |cx| write_value(&vp, &material, &n, &key, v, cx));
 }
 
+fn slide_to(vp: &Entity<Viewport>, material: &str, node: &str, key: &str, (lo, hi): (f32, f32), to: f32, cx: &mut App) {
+    let Some((g, f)) = graph_of(vp, material, cx) else { return };
+    let Some(n) = g.node(node) else { return };
+    let now = n.value(key, &f);
+    let shown = now.clamp(lo, hi);
+    // A knob at the track's end may stand for a value past it, so a press anywhere on it is no move.
+    let on_knob = now != shown && (to - shown).abs() <= (hi - lo) * KNOB / 2.0 / TRACK_W;
+    if !on_knob && super::knob_moves(lo, hi, now, to) {
+        write_value(vp, material, n, key, to, cx);
+    }
+}
+
 /// Picks the nodes and gives the editor the keys, as the pointer over it would.
 #[cfg(feature = "shot")]
 pub fn pick_for_shot(ids: &str, cx: &mut App) {
@@ -724,7 +736,7 @@ fn on_down(ev: &MouseDownEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
                     };
                     match row_press(n, p.0, lo, hi) {
                         RowPress::Track => {
-                            write_value(vp, &material, n, &key, slider_value(n, p.0, lo, hi), cx);
+                            slide_to(vp, &material, &id, &key, (lo, hi), slider_value(n, p.0, lo, hi), cx);
                             next.drag = Drag::Value { node: id, key, lo, hi };
                         }
                         RowPress::Field if !value_field::is_active(cx, &field_id(&id, &key)) => {
@@ -869,7 +881,9 @@ fn on_move(ev: &MouseMoveEvent, vp: &Entity<Viewport>, window: &mut Window, cx: 
         Drag::Value { node, key, lo, hi } => {
             if let Some((g, _)) = graph_of(vp, &material, cx) {
                 if let Some(n) = g.node(node) {
-                    write_soon(vp, &material, n, key, slider_value(n, p.0, *lo, *hi), window, cx);
+                    let (to, range) = (slider_value(n, p.0, *lo, *hi), (*lo, *hi));
+                    let (vp, material, node, key) = (vp.clone(), material.clone(), node.clone(), key.clone());
+                    coalesce(window, cx, move |cx| slide_to(&vp, &material, &node, &key, range, to, cx));
                 }
             }
         }
@@ -1253,7 +1267,7 @@ fn socket_of(n: &Node, output: &str) -> Socket {
 }
 
 /// The outputs named for what they give rather than for their kind.
-const NAMED_OUTPUTS: [&str; 25] = [
+const NAMED_OUTPUTS: [&str; 31] = [
     "alpha",
     "random",
     "joint",
@@ -1279,6 +1293,12 @@ const NAMED_OUTPUTS: [&str; 25] = [
     "x",
     "y",
     "z",
+    "pores",
+    "rays",
+    "fiber",
+    "height",
+    "along",
+    "knot",
 ];
 
 pub(super) fn output_label(n: &Node, key: &str, s: Socket) -> String {
@@ -1287,6 +1307,7 @@ pub(super) fn output_label(n: &Node, key: &str, s: Socket) -> String {
     }
     t_(match s {
         _ if NAMED_OUTPUTS.contains(&key) => return t_(&format!("shader.out.{key}")),
+        _ if n.kind == "solidwood" && key == "value" => "shader.out.value",
         Socket::Vector if key != "normal" => "shader.out.vector",
         Socket::Float | Socket::Whole | Socket::Switch => "shader.out.fac",
         Socket::Color => "shader.out.color",
@@ -1305,20 +1326,27 @@ pub fn label_on(n: &Node, key: &str) -> String {
     script::label(n, key, false).unwrap_or_else(|| input_label(key))
 }
 
+fn about_inputs(key: &str, inputs: &[&str]) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for label in inputs.iter().map(|k| input_label(k)) {
+        if !names.contains(&label) {
+            names.push(label);
+        }
+    }
+    crate::i18n::t_with(key, &[("inputs", names.join(", ").into())])
+}
+
+/// Says that the nodes behind `inputs` do not fit what the renderers draw.
+pub fn too_big(inputs: &[&str]) -> String {
+    about_inputs("shader.tooBig", inputs)
+}
+
 /// The line naming the inputs the renderers leave undrawn and why, None when they draw all of the graph.
 pub fn not_drawn(material: &str, g: &Graph, own: &Finish, lib: &[Value]) -> Option<String> {
     use crate::viewport::shader_program::report;
     let whole = material_parts::made_of(g).map(|_| Whole::new(material, g, own, lib));
     let r = whole.as_ref().and_then(Whole::draw).map_or_else(|| report(g), |d| d.1);
-    let line = |key: &str, inputs: &[&str]| {
-        let mut names: Vec<String> = Vec::new();
-        for label in inputs.iter().map(|k| input_label(k)) {
-            if !names.contains(&label) {
-                names.push(label);
-            }
-        }
-        (!names.is_empty()).then(|| crate::i18n::t_with(key, &[("inputs", names.join(", ").into())]))
-    };
+    let line = |key: &str, inputs: &[&str]| (!inputs.is_empty()).then(|| about_inputs(key, inputs));
     let placed = || {
         let (n, output, _) = g.feed(g.through(g.principled()?.links.get("normal")?)?)?;
         shader_graph::gives_place(n, output).then(|| {

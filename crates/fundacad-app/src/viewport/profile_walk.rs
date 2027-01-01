@@ -73,6 +73,15 @@ impl Viewport {
         self.arm().is_some() && self.arm() == self.extrude_regions()
     }
 
+    /// Whether Space would add the lit profile. The value box has the keyboard once one is picked, a Space there is
+    /// typed otherwise.
+    pub fn walk_adds(&self) -> bool {
+        let Some((feature, sketch, point)) = &self.profiles.lit else { return false };
+        self.walks_profiles()
+            && self.tool.as_ref().is_some_and(|t| t.feature == *feature)
+            && !self.held_areas().iter().any(|a| a.holds(sketch, *point))
+    }
+
     /// The running extrude's keys while it picks its profiles, false when the key is not the walk's.
     pub fn profile_walk_key(&mut self, key: &str, shift: bool, cx: &mut Context<Self>) -> bool {
         if !self.walks_profiles() {

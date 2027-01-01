@@ -135,7 +135,7 @@ pub const KNOWN_KEYS: [&str; 51] = [
 
 pub const SURFACE_KINDS: [&str; 5] = ["noise", "scratches", "brushed", "voronoi", "wave"];
 
-pub const NODE_TYPES: [&str; 54] = [
+pub const NODE_TYPES: [&str; 56] = [
     "reroute",
     "noise",
     "scratches",
@@ -179,6 +179,8 @@ pub const NODE_TYPES: [&str; 54] = [
     "dots",
     "fade",
     "wood",
+    "solidwood",
+    "strands",
     "marble",
     "whitenoise",
     "flakes",

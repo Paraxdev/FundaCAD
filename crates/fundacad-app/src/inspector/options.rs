@@ -644,7 +644,8 @@ pub fn mechanism_drive_choice(v: &Map<String, Value>) -> (Vec<Choice>, String) {
 }
 
 pub fn mechanism_drive_patch(value: &str) -> Patch {
-    vec![("drive".into(), (value != NO_DRIVE).then(|| Value::String(value.into())))]
+    let drive = (value != NO_DRIVE).then(|| Value::String(value.into()));
+    vec![("drive".into(), drive), ("min".into(), None), ("max".into(), None)]
 }
 
 /// Turning thin on also sets the default thickness when none is set, the engine needs one to build.

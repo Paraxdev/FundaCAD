@@ -1,0 +1,59 @@
+{
+  "type": "column",
+  "id": "lipGroove",
+  "label": "tool.lipGroove",
+  "form": {
+    "glyph": "toolbox/lipGroove"
+  },
+  "children": [
+    {
+      "type": "target",
+      "id": "faces",
+      "field": "faces",
+      "label": "selectionTarget.faces",
+      "pick": "faces",
+      "min": 2,
+      "hint": "pick.lipGroove"
+    },
+    {
+      "type": "number",
+      "id": "width",
+      "field": "width",
+      "label": "field.lipWidth",
+      "kind": "length",
+      "default": 0,
+      "min": 0,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "height",
+      "field": "height",
+      "label": "field.lipHeight",
+      "kind": "length",
+      "default": 2,
+      "positive": true,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "clearance",
+      "field": "clearance",
+      "label": "field.clearance",
+      "kind": "length",
+      "default": 0.2,
+      "min": 0,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "endGap",
+      "field": "endGap",
+      "label": "field.endGap",
+      "kind": "length",
+      "default": 0.2,
+      "min": 0,
+      "bindable": true
+    }
+  ]
+}

@@ -8,11 +8,12 @@ use fundacad_client::Doc;
 use super::scene::Body;
 use super::Viewport;
 
+pub fn hidden(doc: Option<&Doc>, id: &str) -> bool {
+    doc.and_then(|d| d.get("bodyVisibility")).and_then(|m| m.get(id)).and_then(|v| v.as_bool()) == Some(false)
+}
+
 pub fn shown(doc: Option<&Doc>, bodies: &[Arc<Body>]) -> Vec<Arc<Body>> {
-    let hidden = |id: &str| {
-        doc.and_then(|d| d.get("bodyVisibility")).and_then(|m| m.get(id)).and_then(|v| v.as_bool()) == Some(false)
-    };
-    bodies.iter().filter(|b| !hidden(&b.id)).cloned().collect()
+    bodies.iter().filter(|b| !hidden(doc, &b.id)).cloned().collect()
 }
 
 impl Viewport {

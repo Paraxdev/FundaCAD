@@ -3,7 +3,7 @@
 
 #[cfg(test)]
 #[path = "regions_tests.rs"]
-pub(super) mod tests;
+pub(crate) mod tests;
 
 use std::collections::HashMap;
 

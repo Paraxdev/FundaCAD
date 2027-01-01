@@ -1,7 +1,9 @@
-//! Whether a fresh line was meant parallel or perpendicular to a line near it, asked once `infer_line` found neither
-//! horizontal nor vertical.
+//! Whether a fresh line was meant to go on from the curve it starts on, or to run parallel or perpendicular to a line
+//! near it, asked once `infer_line` found neither horizontal nor vertical.
 
+use fundacad_sketch::Entity;
 use glam::DVec2;
+use serde_json::{json, Value};
 
 use super::infer_line::INFER_TOL_DEG;
 
@@ -16,9 +18,9 @@ const SAME_DEG: f64 = 0.1;
 pub struct Along {
     /// The constraint's .funda type.
     pub kind: &'static str,
-    /// The line it follows, a rectangle side as `rect~k`.
+    /// The line or arc it follows, a rectangle side as `rect~k`.
     pub line: String,
-    pub span: (DVec2, DVec2),
+    pub path: Vec<DVec2>,
     dir: DVec2,
 }
 
@@ -26,11 +28,31 @@ impl Along {
     pub fn holds(&self, a: DVec2, b: DVec2) -> bool {
         (b - a).perp_dot(self.dir).abs() <= ON_MM
     }
+
+    /// The relation for the new line `id`.
+    pub fn constraint(&self, id: &str) -> Value {
+        match self.kind {
+            "tangent2" => json!({"type": self.kind, "a": id, "b": self.line}),
+            _ => json!({"type": self.kind, "l1": id, "l2": self.line}),
+        }
+    }
 }
 
 fn gap(p: DVec2, (a, b): (DVec2, DVec2)) -> f64 {
     let d = b - a;
     p.distance(a + d * ((p - a).dot(d) / d.length_squared()).clamp(0.0, 1.0))
+}
+
+/// A line from `a` toward `to` that goes on within 3 degrees of `dir`, the way out of the line or arc `prev`, and its
+/// end moved onto it.
+pub fn infer_on(a: DVec2, to: DVec2, dir: DVec2, prev: &Entity) -> Option<(Along, DVec2)> {
+    let far = (to - a).dot(dir);
+    if far <= 0.0 || (to - a).angle_to(dir).abs().to_degrees() > INFER_TOL_DEG {
+        return None;
+    }
+    let kind = if matches!(prev, Entity::Line { .. }) { "collinear" } else { "tangent2" };
+    let path = super::loose::polyline(prev).unwrap_or_default();
+    Some((Along { kind, line: prev.id().into(), path, dir }, a + dir * far))
 }
 
 /// The relation a line from `a` toward `to` comes within 3 degrees and `tol` mm of, and its end moved onto it.
@@ -59,7 +81,7 @@ pub fn infer_along(
             let off = v.perp_dot(dir).abs();
             let deg = (off / v.length()).min(1.0).asin().to_degrees();
             if deg <= INFER_TOL_DEG && off <= tol {
-                found.push((deg, away, Along { kind, line: line.clone(), span, dir }));
+                found.push((deg, away, Along { kind, line: line.clone(), path: vec![p, q], dir }));
             }
         }
     }

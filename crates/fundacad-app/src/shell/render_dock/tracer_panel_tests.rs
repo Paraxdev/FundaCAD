@@ -389,7 +389,7 @@ fn the_camera_tab_opens_at_its_top_after_it_was_left(app: &mut TestAppContext) {
     cx.simulate_resize(gpui::size(px(1440.), px(700.)));
     for (away, back) in [("render-tab-environment", "render-tab-camera"), ("workspace-model", "workspace-render")] {
         run(TRACER, cx);
-        let top = |cx: &mut VisualTestContext| cx.debug_bounds("rd-section-render.camera.lens").unwrap().top();
+        let top = |cx: &mut VisualTestContext| cx.debug_bounds("rd-section-render.cameras.title").unwrap().top();
         let pane = cx.debug_bounds("rd-scroll").unwrap();
         assert!(top(cx) < pane.top(), "scrolled down to the section");
         run(away, cx);

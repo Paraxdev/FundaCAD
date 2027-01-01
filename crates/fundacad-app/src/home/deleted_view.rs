@@ -55,7 +55,7 @@ fn carry_picture(to: &Path, pic: Option<Vec<u8>>) {
 }
 
 fn picture_of(path: &Path) -> Option<Vec<u8>> {
-    thumbs::get(&thumbs::dir()?, path)
+    thumbs::picture_of(thumbs::dir().as_deref(), path)
 }
 
 /// Moves the document at `path` to the list.

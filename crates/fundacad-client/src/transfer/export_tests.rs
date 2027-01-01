@@ -65,7 +65,7 @@ fn saved_settings_read_back_clamped() {
     assert_eq!(s.refinement, Refinement::Custom);
     assert_eq!(s.tolerance, 1.0);
 
-    let junk = ExportSettings::parse(Some(r#"{"format":"obj","unit":"yd","binary":"no","faceting":3}"#));
+    let junk = ExportSettings::parse(Some(r#"{"format":"ply","unit":"yd","binary":"no","faceting":3}"#));
     assert_eq!(junk, ExportSettings { binary: true, ..ExportSettings::default() });
     assert_eq!(ExportSettings::parse(Some("not json")), ExportSettings::default());
     assert_eq!(ExportSettings::parse(None), ExportSettings::default());
@@ -150,6 +150,8 @@ fn formats_by_path_and_kind() {
     assert_eq!(format_of_path("x/y.stp"), ExportFormat::Step);
     assert_eq!(format_of_path("x/y"), ExportFormat::Step);
     assert!(ExportFormat::Glb.is_mesh() && !ExportFormat::Glb.takes_unit());
+    let obj = format_of_path("x/y.obj");
+    assert!(obj == ExportFormat::Obj && obj.is_mesh() && obj.takes_colors() && obj.takes_unit());
     assert!(ExportFormat::Svg.is_flat() && !ExportFormat::Step.is_mesh());
     assert_eq!(ExportFormat::Step.ext(), "step");
     assert_eq!(format_of_path("x/y.3mf"), ExportFormat::ThreeMf);

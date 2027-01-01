@@ -4,7 +4,7 @@
 mod reset;
 #[cfg(test)]
 #[path = "store_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 pub use reset::{reset_in, KEEP};
 
@@ -136,6 +136,12 @@ impl Store {
         self.save()
     }
 
+    /// Drops the values under `keys`, so each reads as never set.
+    pub fn remove(&mut self, keys: &[&str]) -> Result<(), String> {
+        self.values.retain(|k, _| !keys.contains(&k.as_str()));
+        self.save()
+    }
+
     fn save(&self) -> Result<(), String> {
         VERSION.fetch_add(1, Ordering::Relaxed);
         let Some(path) = &self.path else { return Ok(()) };
@@ -224,10 +230,7 @@ pub fn get<T: DeserializeOwned>(_cx: &App, key: &str) -> Option<T> {
 
 /// Drops the values under `keys`, so each reads as never set.
 pub fn remove(keys: &[&str]) {
-    let done = with_store(|s| {
-        s.values.retain(|k, _| !keys.contains(&k.as_str()));
-        s.save()
-    });
+    let done = with_store(|s| s.remove(keys));
     if let Err(e) = done {
         log::warn!("the settings were not saved: {e}");
     }

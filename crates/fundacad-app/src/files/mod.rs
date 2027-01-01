@@ -29,6 +29,9 @@ pub mod originals;
 #[path = "save_target_tests.rs"]
 mod save_target_tests;
 pub use kept_geometry::{bring_back, take_in};
+#[cfg(test)]
+#[path = "picture_in_file_tests.rs"]
+mod picture_in_file_tests;
 pub mod recent;
 #[cfg(test)]
 #[path = "document_file_tests.rs"]
@@ -50,6 +53,7 @@ use fundacad_client::Doc;
 use fundacad_format::container;
 use fundacad_format::fnda::Carried;
 use fundacad_format::json_doc::{self, is_binary_doc_path, BINARY_DOC_EXT};
+use fundacad_format::preview::PREVIEW_KEY;
 use gpui::*;
 use serde_json::{json, Value};
 
@@ -60,6 +64,8 @@ use crate::overlay::{self, Choice, Toast};
 use crate::viewport::Viewport;
 
 const DOC_EXT: &str = "funda";
+/// How long a save waits for the picture it puts in the file.
+const PICTURE_WAIT: Duration = Duration::from_secs(1);
 /// The readable document under its long name, read and saved in place as a .funda is.
 const LONG_DOC_EXT: &str = "fundacad";
 /// What the Open dialog, a drop, Home's folders and the system's file associations take as a document.
@@ -102,19 +108,43 @@ pub fn write_as(
     blob_dir: Option<&Path>,
     carried: &[(Carried, PathBuf)],
 ) -> Result<(), String> {
+    write_pictured(path, binary, doc, blob_dir, carried, None)
+}
+
+/// `write_as` with the JPEG of the model that Home and the file managers show for the file.
+pub fn write_pictured(
+    path: &Path,
+    binary: bool,
+    doc: &Doc,
+    blob_dir: Option<&Path>,
+    carried: &[(Carried, PathBuf)],
+    picture: Option<&[u8]>,
+) -> Result<(), String> {
     let mut doc = doc.clone();
     doc.remove(json_doc::EMBEDDED_GEOMETRY_KEY);
+    doc.shift_remove(PREVIEW_KEY);
     let current = fundacad_core::schema::DOCUMENT_VERSION;
     if doc.get("version").and_then(Value::as_u64).is_some_and(|v| v > u64::from(current)) {
         doc.insert("version".into(), json!(current));
     }
-    let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
     let blobs = blob_dir.map(|dir| geometry_in(&doc, dir)).unwrap_or_default();
-    if binary {
-        container::write_container(path, &text, &blobs, &BTreeMap::new(), carried, "FundaCAD 2").map(|_| ())
-    } else {
-        json_doc::write_json_document(path, &text, &blobs)
+    if blobs.values().any(|p| is_packed_mesh(p)) {
+        doc.insert("version".into(), json!(fundacad_core::schema::PACKED_MESH_VERSION));
     }
+    let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
+    if binary {
+        container::write_container(path, &text, &blobs, &BTreeMap::new(), carried, picture, "FundaCAD 2").map(|_| ())
+    } else {
+        json_doc::write_json_document(path, &text, &blobs, picture)
+    }
+}
+
+fn is_packed_mesh(blob: &Path) -> bool {
+    use std::io::Read;
+    let magic = fundacad_core::schema::PACKED_MESH_MAGIC;
+    let mut head = Vec::new();
+    let read = std::fs::File::open(blob).and_then(|f| f.take(magic.len() as u64).read_to_end(&mut head));
+    read.is_ok() && head == magic
 }
 
 /// Every geometry hash the document names that has a blob in `dir`.
@@ -270,6 +300,7 @@ pub struct Files {
 struct Write {
     path: PathBuf,
     doc: Doc,
+    picture: Option<crate::viewport::Picture>,
     blob_dir: Option<PathBuf>,
     carried: Vec<(Carried, PathBuf)>,
     /// The file the document came from, which still holds geometry the app's own folder lost.
@@ -280,17 +311,21 @@ struct Write {
 
 struct Wrote {
     taken: Option<crate::home::thumbs::Stamp>,
+    jpeg: Option<Vec<u8>>,
     /// The names of what was saved without its geometry.
     lost: Vec<String>,
 }
 
 impl Write {
-    fn run(&self) -> Result<Wrote, originals::Failed> {
+    fn run(&mut self) -> Result<Wrote, originals::Failed> {
         let binary = is_binary_doc_path(&self.path);
         let blobs = self.blob_dir.as_deref();
         let lost = bring_back(&self.doc, blobs, &self.carried, self.from.as_deref());
-        originals::save(&self.path, || write_as(&self.path, binary, &self.doc, blobs, &self.carried))?;
-        Ok(Wrote { taken: crate::home::thumbs::stamp(&self.path), lost })
+        let jpeg = self.picture.take().and_then(|p| crate::home::thumbs::jpeg(p, PICTURE_WAIT));
+        originals::save(&self.path, || {
+            write_pictured(&self.path, binary, &self.doc, blobs, &self.carried, jpeg.as_deref())
+        })?;
+        Ok(Wrote { taken: crate::home::thumbs::stamp(&self.path), jpeg, lost })
     }
 }
 
@@ -383,20 +418,28 @@ impl Files {
         if self.unpictured.is_some() && self.viewport.read(cx).shows_model() {
             let (path, taken) = self.unpictured.take().expect("checked above");
             if crate::home::thumbs::dir().is_some_and(|d| !crate::home::thumbs::has(&d, &path)) {
-                self.take_picture(path, taken, cx);
+                self.take_picture(path, taken, None, cx);
             }
         }
     }
 
-    /// Draws Home's picture of what is shown for the file at `path` as it was on disk at `taken`, read back and
-    /// stored off the UI thread.
-    fn take_picture(&mut self, path: PathBuf, taken: Option<crate::home::thumbs::Stamp>, cx: &mut Context<Self>) {
+    /// Stores Home's picture of what is shown for the file at `path` as it was on disk at `taken`, off the UI thread:
+    /// `jpeg`, or one drawn now.
+    fn take_picture(
+        &mut self,
+        path: PathBuf,
+        taken: Option<crate::home::thumbs::Stamp>,
+        jpeg: Option<Vec<u8>>,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::home::thumbs::Shot;
         let Some(taken) = taken else { return };
         let path = crate::home::thumbs::spelled(&path);
-        let Some(picture) = self.viewport.update(cx, |v, _| v.thumbnail()) else { return };
+        let drawn = |cx: &mut Context<Self>| self.viewport.update(cx, |v, _| v.thumbnail()).map(Shot::Queued);
+        let Some(shot) = jpeg.map(Shot::Jpeg).or_else(|| drawn(cx)) else { return };
         cx.spawn(async move |_, cx| {
             let at = path.clone();
-            let store = async move { crate::home::thumbs::store(&at, taken, picture) };
+            let store = async move { crate::home::thumbs::store(&at, taken, shot) };
             match cx.background_executor().spawn_with_priority(gpui::Priority::Low, store).await {
                 Ok(()) => cx.update(|cx| crate::home::picture_stored(cx, &path)),
                 Err(e) => log::warn!("the Home picture of {} was not stored: {e}", path.display()),
@@ -428,6 +471,7 @@ impl Files {
         match self.viewport.update(cx, |v, cx| v.open(path, cx)) {
             Ok(()) => {
                 recent::note(cx, path);
+                crate::diag::trail::file("opened", path);
                 self.mark_saved(Some(path.to_path_buf()), window, cx);
                 if originals::unsent(path) {
                     self.saved = None;
@@ -544,12 +588,18 @@ impl Files {
         if versions::current_branch(doc) == name {
             return true;
         }
-        let label = tr!("versions.toast.onBranch", name = name);
         let to = name.to_string();
-        match self
-            .viewport
-            .update(cx, |v, cx| v.edit_step(None, Some(label), move |d| versions::switch_branch(d, &to), cx))
-        {
+        self.onto_branch(name, move |d| versions::switch_branch(d, &to), cx)
+    }
+
+    fn onto_branch(
+        &mut self,
+        name: &str,
+        f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let label = tr!("versions.toast.onBranch", name = name);
+        match self.viewport.update(cx, |v, cx| v.edit_step(None, Some(label), f, cx)) {
             Ok(_) => true,
             Err(e) => {
                 log::warn!("could not switch to branch {name}: {e}");
@@ -557,6 +607,53 @@ impl Files {
                 false
             }
         }
+    }
+
+    /// Keeps what is open as a new version. An undo leaves it, FundaCAD 1's `saveVersion`.
+    pub fn save_version(&mut self, message: &str, cx: &mut Context<Self>) -> bool {
+        use crate::home::versions;
+        if self.held(cx) {
+            return false;
+        }
+        let v = self.viewport.read(cx);
+        if v.doc().and_then(versions::changes_since).is_some_and(|d| d.count() == 0) {
+            overlay::toast(cx, Toast::info(t("versions.toast.nothing")));
+            return false;
+        }
+        let (message, now) = (message.to_string(), crate::recovery::store::now_ms());
+        let saved = self
+            .viewport
+            .update(cx, |v, cx| v.edit_unstepped(move |d| versions::commit(d, &message, now).map(|_| ()), cx));
+        if let Err(e) = &saved {
+            overlay::toast(cx, Toast::error(e.clone()));
+        }
+        saved.is_ok()
+    }
+
+    /// Starts branch `name` at version `from` and goes there, one undo step.
+    pub fn start_branch(&mut self, name: &str, from: &str, cx: &mut Context<Self>) -> bool {
+        if self.held(cx) {
+            return false;
+        }
+        let (branch, from) = (name.to_string(), from.to_string());
+        self.onto_branch(name, move |d| crate::home::versions::start_branch(d, &branch, &from), cx)
+    }
+
+    /// `switch_branch` from the open document's own list.
+    pub fn pick_branch(&mut self, name: &str, cx: &mut Context<Self>) {
+        if !self.held(cx) {
+            self.switch_branch(name, cx);
+        }
+    }
+
+    /// Says so and is true while a sketch or a tool is at work on the document.
+    fn held(&self, cx: &mut Context<Self>) -> bool {
+        let v = self.viewport.read(cx);
+        let held = v.busy() || v.freeform_step().is_some();
+        if held {
+            overlay::toast(cx, Toast::warning(t("document.version.finishFirst")));
+        }
+        held
     }
 
     fn new_now(&mut self, folder: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -585,6 +682,7 @@ impl Files {
     }
 
     fn start_write(&mut self, path: PathBuf, cx: &mut Context<Self>) -> Option<(Write, async_channel::Sender<()>)> {
+        let picture = self.viewport.update(cx, |v, _| v.picture_for_file());
         let viewport = self.viewport.read(cx);
         let Some(doc) = viewport.doc_for_save().map(|d| d.into_owned()) else {
             overlay::toast(cx, Toast::warning(t(NOT_SAVABLE)));
@@ -593,6 +691,7 @@ impl Files {
         let write = Write {
             path,
             doc,
+            picture,
             blob_dir: viewport.blob_dir().map(Path::to_path_buf),
             carried: viewport.read_beside().map(|r| r.carried.clone()).unwrap_or_default(),
             from: self.path.clone(),
@@ -614,7 +713,7 @@ impl Files {
         self.writing = None;
         cx.notify();
         let Write { path, doc, carried, opened, .. } = write;
-        let Wrote { taken, lost } = match wrote {
+        let Wrote { taken, jpeg, lost } = match wrote {
             Ok(wrote) => wrote,
             Err(originals::Failed::Deliver(error)) => {
                 recent::note(cx, &path);
@@ -631,6 +730,7 @@ impl Files {
             overlay::toast(cx, Toast::warning(line).lasting(Duration::from_secs(60)));
         }
         recent::note(cx, &path);
+        crate::diag::trail::file("saved", &path);
         if self.viewport.read(cx).opened() != opened {
             return true;
         }
@@ -639,7 +739,7 @@ impl Files {
                 v.faces_saved();
             }
         });
-        self.take_picture(path.clone(), taken, cx);
+        self.take_picture(path.clone(), taken, jpeg, cx);
         let left_out = !is_binary_doc_path(&path) && !carried.is_empty();
         self.now_on_disk(Some(path), Some(doc), window, cx);
         self.left_out = left_out;
@@ -710,6 +810,7 @@ async fn write_now(files: &Entity<Files>, path: PathBuf, cx: &mut AsyncWindowCon
     };
     let (write, wrote) = cx
         .background_spawn(async move {
+            let mut write = write;
             let wrote = write.run();
             (write, wrote)
         })
@@ -767,6 +868,38 @@ pub fn new_from(files: Entity<Files>, doc: Doc, window: &mut Window, cx: &mut Ap
                 let _ =
                     cx.update(|window, cx| opened(files.update(cx, |f, cx| f.new_with(doc, folder, window, cx)), cx));
             }
+        })
+        .detach();
+}
+
+/// New, called `name` until it is saved, then `then` with the view that shows it.
+pub fn new_named(
+    files: Entity<Files>,
+    name: String,
+    window: &mut Window,
+    cx: &mut App,
+    then: fn(&Entity<Viewport>, &mut App),
+) {
+    window
+        .spawn(cx, async move |cx| {
+            if !may_discard(&files, t("document.discard.newDocument"), cx).await {
+                return;
+            }
+            let _ = cx.update(|window, cx| {
+                let done = files.update(cx, |f, cx| {
+                    let done = f.new_now(None, window, cx);
+                    if done {
+                        f.copy_name = Some(name.into());
+                        f.refresh(window, cx);
+                    }
+                    done
+                });
+                opened(done, cx);
+                if done {
+                    let viewport = files.read(cx).viewport().clone();
+                    then(&viewport, cx);
+                }
+            });
         })
         .detach();
 }
@@ -864,19 +997,9 @@ pub async fn may_start_new(files: &Entity<Files>, cx: &mut AsyncWindowContext) -
 /// The document at `path` on screen for a version to come back into: the open one as it is, unsaved versions and
 /// all, or opened from disk after the usual question. A sketch or tool at work on the open one holds it back.
 async fn reach(files: &Entity<Files>, path: &Path, copy: bool, cx: &mut AsyncWindowContext) -> bool {
-    let Ok((here, busy)) = cx.update(|_, cx| {
-        let f = files.read(cx);
-        let v = f.viewport.read(cx);
-        (f.is_at(path), v.busy() || v.freeform_step().is_some())
-    }) else {
-        return false;
-    };
-    if here && busy {
-        let _ = cx.update(|_, cx| overlay::toast(cx, Toast::warning(t("document.version.finishFirst"))));
-        return false;
-    }
+    let Ok(here) = cx.update(|_, cx| files.read(cx).is_at(path)) else { return false };
     if here {
-        return !copy || may_discard(files, t("document.discard.openCopy"), cx).await;
+        return reach_shown(files, copy, cx).await;
     }
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     refresh_copy(path.to_path_buf(), cx).await;
@@ -884,6 +1007,24 @@ async fn reach(files: &Entity<Files>, path: &Path, copy: bool, cx: &mut AsyncWin
         return false;
     }
     cx.update(|window, cx| files.update(cx, |f, cx| f.open_now(path, window, cx))).unwrap_or(false)
+}
+
+async fn reach_shown(files: &Entity<Files>, copy: bool, cx: &mut AsyncWindowContext) -> bool {
+    if cx.update(|_, cx| files.update(cx, |f, cx| f.held(cx))).unwrap_or(true) {
+        return false;
+    }
+    !copy || may_discard(files, t("document.discard.openCopy"), cx).await
+}
+
+/// The Versions popover's Restore and Open copy, for the document on screen, saved or not.
+pub fn open_shown_at_version(files: Entity<Files>, id: String, copy: bool, window: &mut Window, cx: &mut App) {
+    window
+        .spawn(cx, async move |cx| {
+            if reach_shown(&files, copy, cx).await {
+                let _ = cx.update(|window, cx| files.update(cx, |f, cx| f.restore_version(&id, copy, window, cx)));
+            }
+        })
+        .detach();
 }
 
 /// Home's Restore and Open copy, FundaCAD 1's `openAtVersion`.
@@ -966,6 +1107,13 @@ fn save_filters(binary: bool, typed: bool) -> (&'static str, Vec<(String, Vec<&'
         false => formats.map(|(label, ext)| (t(label), vec![ext])).to_vec(),
     };
     (exts[0], filters)
+}
+
+/// `name` without what a file name cannot hold on any system, empty when nothing is left.
+pub(crate) fn safe_name(name: &str) -> String {
+    let safe: String =
+        name.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { ' ' } else { c }).collect();
+    safe.split_whitespace().collect::<Vec<_>>().join(" ").trim_end_matches('.').to_string()
 }
 
 /// What to do about a save at `path` that would leave sections out.

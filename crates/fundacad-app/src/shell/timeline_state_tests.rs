@@ -65,6 +65,18 @@ fn a_named_suppressed_step_with_a_note_offers_reset_unsuppress_and_remove() {
 }
 
 #[test]
+fn only_a_step_with_a_linked_file_offers_to_update_it_or_let_it_go() {
+    let mut d = doc();
+    let offered = |d: &serde_json::Map<String, serde_json::Value>| {
+        let m = menu(d, &strings(&["base"]), |_| false, None);
+        [on(Act::UpdateLink, "Update from linked file"), on(Act::Unlink, "Unlink")].map(|e| m.contains(&e))
+    };
+    assert_eq!(offered(&d), [false, false]);
+    d["features"][0]["link"] = json!({ "path": "C:/lid.funda" });
+    assert_eq!(offered(&d), [true, true]);
+}
+
+#[test]
 fn a_condition_is_edited_and_removed_where_there_is_one_and_never_added_to_a_sketch() {
     let mut d = doc();
     let has = |d: &serde_json::Map<String, serde_json::Value>, id: &str| -> Vec<Act> {

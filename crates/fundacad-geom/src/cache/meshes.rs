@@ -163,13 +163,10 @@ pub fn encode(b: &FullBody) -> Vec<u8> {
     out.extend_from_slice(&fields);
     put_u32(&mut out, b.positions.len());
     b.positions.iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
-    match &b.normals {
-        Some(n) => {
-            out.push(1);
-            put_u32(&mut out, n.len());
-            n.iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
-        }
-        None => out.push(0),
+    out.push(u8::from(b.normals.is_some()) | (u8::from(b.uvs.is_some()) << 1));
+    for list in [&b.normals, &b.uvs].into_iter().flatten() {
+        put_u32(&mut out, list.len());
+        list.iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
     }
     put_u32(&mut out, b.indices.len());
     b.indices.iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
@@ -222,13 +219,15 @@ pub fn decode(data: &[u8]) -> Option<FullBody> {
     let fields: Map<String, Value> = serde_json::from_slice(r.take(n)?).ok()?;
     let n = r.u32()?;
     let positions = r.f32s(n)?;
-    let normals = match r.u8()? {
-        0 => None,
-        _ => {
-            let n = r.u32()?;
-            Some(r.f32s(n)?)
+    let held = r.u8()?;
+    let mut list = |bit: u8| -> Option<Option<Vec<f32>>> {
+        if held & bit == 0 {
+            return Some(None);
         }
+        let n = r.u32()?;
+        r.f32s(n).map(Some)
     };
+    let (normals, uvs) = (list(1)?, list(2)?);
     let n = r.u32()?;
     let indices = r.u32s(n)?;
     let n = r.u32()?;
@@ -246,5 +245,5 @@ pub fn decode(data: &[u8]) -> Option<FullBody> {
     if !r.0.is_empty() {
         return None;
     }
-    Some(FullBody { fields, positions, normals, indices, face_ids, edges })
+    Some(FullBody { fields, positions, normals, uvs, indices, face_ids, edges })
 }

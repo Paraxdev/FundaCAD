@@ -33,7 +33,7 @@ fn fxc_compiles(hlsl: &str, entry: &str, name: &str) {
         eprintln!("no fxc.exe, {name} checked by naga only");
         return;
     };
-    let dir = std::env::temp_dir().join(format!("fundacad-fxc-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("fundacad-fxc-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join(format!("{name}.hlsl"));
     std::fs::write(&file, hlsl).unwrap();
@@ -54,7 +54,7 @@ fn fxc_compiles(hlsl: &str, entry: &str, name: &str) {
     );
 }
 
-const ALL: Extras = Extras { rich: true, draws: Draws::Patterns, wear: true, lobes: true };
+const ALL: Extras = Extras { rich: true, draws: Draws::Patterns, wear: true, lobes: true, printed: true };
 
 fn with(draws: Draws) -> Extras {
     Extras { draws, ..Extras::default() }
@@ -65,7 +65,7 @@ fn the_software_kernels_compile_for_dx12_fxc() {
     let resolve = include_str!("../resolve.wgsl");
     let glow = format!("{resolve}\n{}", include_str!("../resolve_bloom.wgsl"));
     let funda = crate::funda::source(false);
-    for (name, src, entry) in [
+    let kernels = [
         ("trace", trace_source(Path::Software, false, Extras::default()), "main"),
         ("trace-rich", trace_source(Path::Software, false, RICH_ONLY), "main"),
         ("trace-pictures", trace_source(Path::Software, false, with(Draws::Pictures)), "main"),
@@ -86,9 +86,21 @@ fn the_software_kernels_compile_for_dx12_fxc() {
         ("funda-firefly", funda.clone(), "firefly"),
         ("funda-atrous", funda.clone(), "atrous"),
         ("funda-compose", funda, "compose"),
-    ] {
-        fxc_compiles(&to_hlsl(&src, hlsl::ShaderModel::V5_1), entry, name);
-    }
+    ];
+    // FXC takes minutes and close to 1 GB for one path tracing kernel, on one core.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let at_once = std::thread::available_parallelism().map_or(1, |n| (n.get() / 4).clamp(1, 4));
+    std::thread::scope(|s| {
+        for _ in 0..at_once {
+            s.spawn(|| {
+                while let Some((name, src, entry)) =
+                    kernels.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                {
+                    fxc_compiles(&to_hlsl(src, hlsl::ShaderModel::V5_1), entry, name);
+                }
+            });
+        }
+    });
 }
 
 #[test]

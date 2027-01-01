@@ -23,6 +23,35 @@ pub const MAX_STEPS: usize = 100;
 pub struct Sweep {
     pub param: String,
     pub values: Vec<f64>,
+    /// Halve between the last step clear of a pair and the first where it clashes.
+    pub refine: bool,
+}
+
+/// How closely halving pins a contact down, in the parameter's unit.
+const FINE: f64 = 0.01;
+
+/// The step a new pair first clashes at, by index, with the pair.
+pub fn first_contact(steps: &[Step]) -> Option<(usize, &Value)> {
+    (1..steps.len()).find_map(|i| Some((i, new_pair(&steps[i - 1], &steps[i])?)))
+}
+
+/// A pair that clashes at `now` and not at `before`, both of them checked.
+pub fn new_pair<'a>(before: &Step, now: &'a Step) -> Option<&'a Value> {
+    let (Ok(before), Ok(now)) = (&before.reply, &now.reply) else { return None };
+    let had: Vec<String> = list(before, "pairs").iter().map(pair_ids).collect();
+    list(now, "pairs").iter().find(|p| !had.contains(&pair_ids(p)))
+}
+
+/// The value to look at next between a clear one and a clashing one, None once they are close enough.
+pub fn between(clear: f64, clash: f64) -> Option<f64> {
+    ((clash - clear).abs() > FINE).then(|| round9((clear + clash) / 2.0))
+}
+
+/// The line the halving adds.
+pub fn contact_line(param: &str, unit: &str, clear: f64, clash: &Step, pair_of: &Value) -> String {
+    let unit = if unit.is_empty() || unit == "count" { String::new() } else { format!(" {unit}") };
+    let (last, first) = (g_format(clear), g_format(clash.value));
+    format!("First contact: {}, still clear at {param} = {last}{unit}, overlapping at {first}{unit}.", pair(pair_of))
 }
 
 fn number(v: Option<&Value>, key: &str) -> Result<f64, String> {
@@ -51,10 +80,17 @@ pub fn sweep_of(v: &Value) -> Result<Sweep, String> {
         .filter(|p| !p.is_empty())
         .ok_or("the sweep needs `param`, the parameter to step")?
         .to_string();
-    let known = ["param", "from", "to", "steps", "step", "values"];
+    let known = ["param", "from", "to", "steps", "step", "values", "refine"];
     if let Some(k) = obj.keys().find(|k| !known.contains(&k.as_str())) {
-        return Err(format!("the sweep takes no '{k}', it takes param, from, to, steps (or step) or values"));
+        return Err(format!(
+            "the sweep takes no '{k}', it takes param, from, to, steps (or step) or values, and refine"
+        ));
     }
+    let refine = match obj.get("refine") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(v) => return Err(format!("`refine` is true or false, got {v}")),
+    };
     let values: Vec<f64> = if let Some(list) = obj.get("values") {
         let Some(list) = list.as_array() else {
             return Err("`values` is a list of numbers".into());
@@ -101,7 +137,7 @@ pub fn sweep_of(v: &Value) -> Result<Sweep, String> {
     if values.len() > MAX_STEPS {
         return Err(format!("{} values is more than {MAX_STEPS}, each one is a full rebuild. Use fewer", values.len()));
     }
-    Ok(Sweep { param, values })
+    Ok(Sweep { param, values, refine })
 }
 
 fn round9(v: f64) -> f64 {

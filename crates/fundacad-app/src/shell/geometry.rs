@@ -1,4 +1,4 @@
-//! The Geometry tab: one body's faces and edges, or the document's planes, as a filtered, paged list.
+//! The Geometry tab: one body's faces, edges and vertices, or the document's planes, as a filtered, paged list.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -34,7 +34,7 @@ pub(super) struct GeoState {
     page: usize,
     selected: Option<String>,
     pub(super) menu: Option<(GeoMenu, Point<Pixels>)>,
-    /// Face and edge rows of the last body read, by its mesh, so a redraw does not walk every triangle again.
+    /// The rows of the last body read, by its mesh, so a redraw does not walk every triangle again.
     cache: Option<(Arc<Body>, GeomKind, Rc<Vec<GeomRow>>)>,
 }
 
@@ -98,6 +98,7 @@ impl Shell {
         }
         let rows = Rc::new(match kind {
             GeomKind::Edges => geo::edge_rows(body),
+            GeomKind::Vertices => geo::vertex_rows(body),
             _ => {
                 let names = feature_names(doc);
                 geo::face_rows(body, |id| names.get(id).cloned())
@@ -229,17 +230,19 @@ impl Shell {
             .when(kind != GeomKind::Planes, |d| {
                 d.child(picker(t, "geo-body", body_label).on_click(open(GeoMenu::Body)))
             })
-            .child(
-                div()
-                    .flex()
-                    .gap(px(6.))
-                    .when(kind != GeomKind::Planes, |d| {
-                        d.child(picker(t, "geo-type", type_label).flex_1().on_click(open(GeoMenu::Type)))
-                    })
-                    .when(kind != GeomKind::Edges, |d| {
-                        d.child(picker(t, "geo-facing", facing_label).flex_1().on_click(open(GeoMenu::Facing)))
-                    }),
-            );
+            .when(kind != GeomKind::Vertices, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .gap(px(6.))
+                        .when(kind != GeomKind::Planes, |d| {
+                            d.child(picker(t, "geo-type", type_label).flex_1().on_click(open(GeoMenu::Type)))
+                        })
+                        .when(kind != GeomKind::Edges, |d| {
+                            d.child(picker(t, "geo-facing", facing_label).flex_1().on_click(open(GeoMenu::Facing)))
+                        }),
+                )
+            });
 
         let pager = |id: &'static str, label: String, to: Option<usize>, cx: &mut Context<Self>| {
             text(t, FS_MICRO)
@@ -290,7 +293,8 @@ impl Shell {
         let list = filtered.iter().skip(page * PAGE_SIZE).take(PAGE_SIZE).map(|r| {
             let selected = g.selected.as_deref() == Some(r.key.as_str());
             let face = (r.kind == GeomKind::Faces).then(|| body_id.clone()).flatten().map(|id| (id, r.index as u32));
-            let viewport = self.viewport.clone();
+            let vertex = (r.kind == GeomKind::Vertices).then(|| (body_id.clone(), (*r).clone()));
+            let (viewport, lights) = (self.viewport.clone(), self.viewport.clone());
             let (key, facts, of) = (r.key.clone(), (*r).clone(), body_id.clone());
             let row = div()
                 .id(SharedString::from(format!("geo-{}", r.key)))
@@ -314,7 +318,23 @@ impl Shell {
                         });
                     })
                 })
+                .when_some(vertex, |d, (body, row)| {
+                    d.on_hover(move |on, _, cx| {
+                        lights.update(cx, |v, cx| {
+                            let spot = v.row_spot(body.as_deref(), &row);
+                            if *on {
+                                v.light_spot(spot, cx);
+                            } else if spot.is_none_or(|s| v.spot_lit(&s)) {
+                                v.light_spot(None, cx);
+                            }
+                        });
+                    })
+                })
                 .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                    let spot = this.viewport.read(cx).row_spot(of.as_deref(), &facts);
+                    if let Some(spot) = spot.filter(|_| this.viewport.read(cx).point_picking()) {
+                        this.viewport.update(cx, |v, cx| v.take_spot(spot, cx));
+                    }
                     let pick = this.viewport.read(cx).row_pick(of.as_deref(), &facts);
                     if this.sketch_takes(pick.as_ref(), ev.click_count(), cx) {
                         return;

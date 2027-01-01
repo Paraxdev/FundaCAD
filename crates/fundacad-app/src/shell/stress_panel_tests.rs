@@ -55,6 +55,7 @@ fn plate(rise: f32) -> Body {
 /// The load of the default direction on a face whose saved selector says nothing of how it faces.
 fn studied() -> Doc {
     let mut s = Setup::new(Some("body1".into()));
+    s.layers.on = false;
     s.supports[0].faces = FaceSet::of_selectors(vec![json!({"kind": "face", "by": "normal", "dir": [0, 0, -1]})]);
     s.loads[0].faces =
         FaceSet::of_selectors(vec![json!({"kind": "face", "by": "nearest", "point": [5, 5, 5], "body": "body1"})]);

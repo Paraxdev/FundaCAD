@@ -57,7 +57,8 @@ impl Held {
 
 /// Top level keys the engine never reads, so an edit of only these has nothing to build. The materials and body paint
 /// are render only, as in FundaCAD 1, and an export reads them from the document it is sent.
-const UNBUILT_KEYS: [&str; 11] = [
+const UNBUILT_KEYS: [&str; 13] = [
+    "versions",
     "environment",
     "referenceImages",
     "materials",
@@ -68,6 +69,7 @@ const UNBUILT_KEYS: [&str; 11] = [
     "bodyColors",
     "palette",
     "renderLights",
+    "renderCameras",
     "bodyRender",
 ];
 
@@ -75,6 +77,11 @@ const UNBUILT_KEYS: [&str; 11] = [
 pub fn builds_same(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
     let read = |k: &&String| !UNBUILT_KEYS.contains(&k.as_str());
     a.keys().chain(b.keys()).filter(read).all(|k| a.get(k) == b.get(k))
+}
+
+/// `doc` without the saved versions, which can hold many times the model and only a save writes.
+pub fn sent(doc: &Map<String, Value>) -> Map<String, Value> {
+    doc.iter().filter(|(k, _)| *k != "versions").map(|(k, v)| (k.clone(), v.clone())).collect()
 }
 
 /// The document the worker builds: the features before the rollback marker that are not suppressed. `rollback` is
@@ -93,7 +100,7 @@ pub fn built(doc: &Map<String, Value>) -> Cow<'_, Map<String, Value>> {
         .filter(|f| f.get("id").and_then(Value::as_str).is_none_or(|id| !suppressed.contains(&id)))
         .cloned()
         .collect();
-    let mut out = doc.clone();
+    let mut out = sent(doc);
     out.insert("features".into(), Value::Array(kept));
     Cow::Owned(out)
 }
@@ -171,6 +178,16 @@ mod tests {
         let mut c = a.clone();
         c.remove("parameters");
         assert!(!builds_same(&a, &c));
+    }
+
+    #[test]
+    fn saved_versions_are_neither_built_nor_sent() {
+        let mut d = doc();
+        d.insert("versions".into(), json!({"current": "main"}));
+        assert!(builds_same(&doc(), &d));
+        assert_eq!(sent(&d), doc());
+        d.insert("rollback".into(), json!(1));
+        assert!(!built(&d).contains_key("versions"));
     }
 
     fn doc() -> Map<String, Value> {

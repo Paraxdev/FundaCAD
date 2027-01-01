@@ -10,6 +10,7 @@ pub mod file_types;
 pub mod logfile;
 pub mod report;
 mod scrub;
+pub mod trail;
 pub mod update;
 pub mod update_install;
 pub mod update_sig;
@@ -52,6 +53,7 @@ struct Form {
     crash: Option<String>,
     facts: Vec<(&'static str, String)>,
     recent: Vec<String>,
+    actions: Vec<String>,
     _changed: Subscription,
 }
 
@@ -98,6 +100,13 @@ pub fn init(cx: &mut App) {
         cx.background_executor().timer(Duration::from_secs(2)).await;
         if let Some(done) = crate::safe_mode::take_reset() {
             cx.update(|cx| overlay::toast(cx, crate::prefs::reset_toast(done)));
+        }
+        let limits = crate::safe_mode::take_limits();
+        if !limits.is_empty() {
+            let names = crate::engine::limits::names(&limits);
+            let _ = cx.update(|cx| {
+                overlay::toast(cx, Toast::warning(i18n::tr!("safeMode.limitsReset", limits = names.as_str())))
+            });
         }
         if crate::viewport::trace_boot_fallback() {
             let _ = cx.update(|cx| overlay::toast(cx, Toast::warning(i18n::t("render.trace.bootFallback"))));
@@ -162,6 +171,7 @@ impl Diag {
                 crash: self.crash.as_ref().map(|c| report::cut(&scrub::scrub(c, &names), CRASH_CAP)),
                 facts: facts::lines(cx).into_iter().map(|(k, v)| (k, scrub::scrub(&v, &names))).collect(),
                 recent: facts::recent(&names),
+                actions: trail::lines(&names),
                 _changed: changed,
             });
         }
@@ -191,6 +201,7 @@ impl Diag {
             description: report::redact(&description),
             facts: f.facts.clone(),
             recent: if f.include_log { f.recent.clone() } else { Vec::new() },
+            actions: if f.include_log { f.actions.clone() } else { Vec::new() },
             crash: f.crash.clone().filter(|_| f.include_crash),
             log,
         })

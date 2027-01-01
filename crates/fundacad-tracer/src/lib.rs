@@ -14,6 +14,7 @@ mod gpu;
 mod graph_gpu;
 pub mod graph_heights;
 pub mod graph_preview;
+mod lamp_tree;
 pub mod lamps;
 pub mod lobes;
 pub mod material;
@@ -41,6 +42,8 @@ pub const GRAPH_WGSL: &str = concat!(
     "\n",
     include_str!("weave.wgsl"),
     "\n",
+    include_str!("grain.wgsl"),
+    "\n",
     include_str!("coords.wgsl"),
     "\n",
     include_str!("picture.wgsl")
@@ -67,6 +70,8 @@ pub(crate) const GRAPH_PLAIN_WGSL: &str =
 pub const GRAPH_PICTURE_OP: f32 = 14.0;
 /// The color of a thin film, for the tracer and the studio view alike.
 pub const FILM_WGSL: &str = include_str!("film.wgsl");
+/// How the lines of a print turn the light, for the realtime view too.
+pub const PRINT_WGSL: &str = include_str!("print.wgsl");
 /// Sheen, stretched highlights, coats and chalk, for both as well.
 pub const LOBES_WGSL: &str = include_str!("lobes.wgsl");
 /// The first op of vectors.wgsl's own.
@@ -96,7 +101,7 @@ pub use gpu::{
     MAX_BOUNCES, MAX_SEED, WAIT_LIMIT,
 };
 pub use lamps::{Lamp, LampKind, Lamps};
-pub use material::{pack_material, tri_slots, GpuMaterial, Group, PageMaterial};
+pub use material::{pack_material, tri_slots, GpuMaterial, Group, PageMaterial, Printed};
 pub use scene::{pack_inst, Accel, BodyDesc, Commit, GpuInst, Instance, Mesh, Scene};
 pub use selfcheck::{display16, Reference, SelfCheck};
 pub use wire::{decode_colors, decode_env, decode_mesh};

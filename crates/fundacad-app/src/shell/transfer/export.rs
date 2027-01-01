@@ -185,6 +185,10 @@ impl Shell {
         (scope_from_selection(&selected, &named, &folders, &self.doc.name), bodies.len())
     }
 
+    pub(in crate::shell) fn exporting(&mut self) -> bool {
+        self.export_dialog().is_some()
+    }
+
     pub(super) fn export_dialog(&mut self) -> Option<&mut ExportDialog> {
         match &mut self.transfer.modal {
             Some(Modal::Export(d)) => Some(d),
@@ -283,6 +287,9 @@ impl Shell {
                         p.export = settings.remembered(&before);
                         p.export_dir = export_dir_of(&picked.to_string_lossy()).map(str::to_owned);
                         drop(p);
+                        for path in &written {
+                            crate::diag::trail::file("exported", Path::new(path));
+                        }
                         overlay::toast(cx, Toast::info(written_summary(&written)));
                         let warnings = export_warnings(&result);
                         if let Some((_, first)) = warnings.first() {
@@ -308,7 +315,7 @@ pub(super) fn shown_colors(
     start: &ExportStart,
     every: &[&str],
 ) -> (Value, Value) {
-    let max = if format == ExportFormat::Glb { usize::MAX } else { project::MAX_FILAMENTS };
+    let max = if format.takes_looks() { usize::MAX } else { project::MAX_FILAMENTS };
     match scope {
         BodyScope::Body(id) => project::colors(doc, &[id], max),
         BodyScope::Selected | BodyScope::SelectedSeparate => {

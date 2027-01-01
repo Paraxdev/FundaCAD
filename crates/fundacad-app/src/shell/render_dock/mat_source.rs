@@ -14,7 +14,8 @@ use crate::i18n::t as t_;
 use crate::motion::{self, Paint};
 use crate::shell::render_dock::source_picker::{self, For};
 use crate::shell::render_dock::{
-    curve_editor, hint, picture_node, ramp_editor, script_node, shader_editor, slider_frac, Shell, CONTROL_R,
+    curve_editor, hint, knob_moves, picture_node, ramp_editor, script_node, shader_editor, slider_frac, Shell,
+    CONTROL_R,
 };
 use crate::theme::{Theme, DOCK_LABEL_W, FS_SMALL, S_1, S_2};
 use crate::ui::colour_picker::ColourPicker;
@@ -136,7 +137,9 @@ impl Shell {
                     let step = if src.whole(key) { 1. } else { 100. };
                     let set: Setter = Rc::new(move |frac, cx| {
                         let v = ((lo + frac * (hi - lo)) * step).round() / step;
-                        shader_editor::set_param(&vp, &mid, &nid, key, shader_graph::rounded(v), cx);
+                        if knob_moves(lo, hi, now, v) {
+                            shader_editor::set_param(&vp, &mid, &nid, key, shader_graph::rounded(v), cx);
+                        }
                     });
                     let text = shader_editor::shown(src, key, now);
                     let value = self.value_field(t, (&e.id, &src.id, key), (lo, hi), now, text, None, cx);

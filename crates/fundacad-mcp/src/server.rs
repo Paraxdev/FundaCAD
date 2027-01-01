@@ -1042,7 +1042,7 @@ impl FundaCad {
 
     #[tool(
         name = "doc_import",
-        description = "Read an external geometry file (STEP, IGES, FreeCAD .FCStd, Rhino .3dm, IFC buildings, STL, 3MF, OBJ, PLY, OFF, AMF, BREP, GLB, glTF, VRML, X3D, FBX, 3DS, DXF, SVG) into the timeline as a body, so it can be measured with `inspect` and modeled against. Use it when asked to fit something to a part that exists as a file.\n\
+        description = "Read a geometry file (STEP, IGES, FreeCAD .FCStd, Rhino .3dm, IFC buildings, STL, 3MF, OBJ, PLY, OFF, AMF, BREP, GLB, glTF, VRML, X3D, FBX, 3DS, .blend, DXF, SVG) into the timeline as a body, so it can be measured with `inspect` and modeled against. Use it when asked to fit something to a part that exists as a file.\n\
 `path` is a file the machine FundaCAD runs on can open, and is how anything of real size gets in. `content` is the file itself, for when you have no path to give: gzip it (`compression`, and a STEP shrinks about tenfold), and split it with `part` and `parts` if one message will not hold it.\n\
 But content is written by YOU, so the limit that binds is your own output and not this server's: roughly one message per piece, and a file needing more than a handful of pieces is one to ask for a path to instead. If you cannot reach the file from where you are, ask the person you are working with for its path on the machine FundaCAD runs on, or ask them to open it in FundaCAD themselves (File, Import Mesh), which puts it in the document for `inspect` to measure. Do not substitute a simplified stand-in for the real part: fitting to an approximation is the failure this tool exists to prevent.\n\
 The format comes from the extension unless given. A .gltf whose buffers sit in separate files needs `path`, its neighbors cannot come as `content`. A large STEP can take minutes: it is one read, so do it once and keep the document. A DXF drawing arrives as one sketch per layer on the XY plane, ready to extrude, and only its 3D faces as a body; a binary DXF goes as base64, an ASCII one may go as text. An SVG drawing arrives the same way, one sketch per top level group or Inkscape layer, Y up, healed into closed outlines that extrude with their holes; strokes come in as open curves.",
@@ -2851,16 +2851,39 @@ impl FundaCad {
             ));
         };
         let unit = def.get("unit").and_then(Value::as_str).unwrap_or("mm").to_string();
-        let mut steps: Vec<crate::clash::Step> = Vec::new();
-        for value in &sweep.values {
+        let check = async |value: f64| {
             let mut d = doc.clone();
             let reply = match model::set_parameter(&mut d, &sweep.param, &json!(value), unit.as_str(), None) {
                 Err(e) => Err(e.to_string()),
                 Ok(_) => ask(d).await,
             };
-            steps.push(crate::clash::Step { value: *value, reply });
+            crate::clash::Step { value, reply }
+        };
+        let mut steps: Vec<crate::clash::Step> = Vec::new();
+        for value in &sweep.values {
+            steps.push(check(*value).await);
         }
-        let report = crate::clash::sweep_paged(&sweep.param, &unit, &steps, clearance, &bodies, page, full);
+        let mut report = crate::clash::sweep_paged(&sweep.param, &unit, &steps, clearance, &bodies, page, full);
+        if let Some((i, _)) = crate::clash::first_contact(&steps).filter(|_| sweep.refine) {
+            let (before, mut clash) = (&steps[i - 1], None);
+            let (mut clear, mut past) = (before.value, steps[i].value);
+            while let Some(mid) = crate::clash::between(clear, past) {
+                let step = check(mid).await;
+                if step.reply.is_err() {
+                    break;
+                }
+                if crate::clash::new_pair(before, &step).is_some() {
+                    past = mid;
+                    clash = Some(step);
+                } else {
+                    clear = mid;
+                }
+            }
+            let clash = clash.as_ref().unwrap_or(&steps[i]);
+            if let Some(pair) = crate::clash::new_pair(before, clash) {
+                report = format!("{}\n{report}", crate::clash::contact_line(&sweep.param, &unit, clear, clash, pair));
+            }
+        }
         let built: Vec<&Value> = steps.iter().filter_map(|s| s.reply.as_ref().ok()).collect();
         if built.is_empty() {
             return failure(report);

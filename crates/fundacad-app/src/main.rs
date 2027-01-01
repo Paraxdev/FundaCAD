@@ -17,6 +17,7 @@ mod edgedrag;
 mod engine;
 mod files;
 mod freeform;
+mod guide;
 mod home;
 mod i18n;
 mod inspect;
@@ -64,6 +65,9 @@ fn main() -> std::process::ExitCode {
     if let Some(code) = files::thumbnail::dispatch() {
         return code;
     }
+    if let Some(code) = viewport::trace::trial::dispatch() {
+        return code;
+    }
     #[cfg(not(feature = "shot"))]
     if std::env::var_os("FUNDA_SHOT").is_some() {
         eprintln!("FUNDA_SHOT needs a build with --features shot");
@@ -101,6 +105,10 @@ fn app() {
     application.on_open_urls(move |urls| {
         let _ = opened_tx.try_send(urls.iter().filter_map(|u| files::drop::file_url_path(u)).collect());
     });
+    #[cfg(not(target_os = "android"))]
+    let no_window = std::rc::Rc::<std::cell::Cell<Option<String>>>::default();
+    #[cfg(not(target_os = "android"))]
+    let failed = no_window.clone();
     application.run(move |cx| {
         gpui_kit::init(cx);
         ui::reach::init(cx);
@@ -110,6 +118,7 @@ fn app() {
         i18n::init(cx);
         let doc = document::Document::named(files::shown_name(paths.first().map(std::path::PathBuf::as_path)));
         let title: SharedString = files::window_title(&doc.name, false).into();
+        prefs::move_retired_theme();
         let mut settings = prefs::theme_settings();
         // FUNDA_THEME=<palette id> overrides the stored theme, for the light capture.
         if let Ok(id) = std::env::var("FUNDA_THEME") {
@@ -134,6 +143,7 @@ fn app() {
         home::init(cx, home::welcome::shows_at_launch(!paths.is_empty(), home::welcome::on_startup()));
         files::set_startup(cx, paths);
         live::install(cx);
+        guide::install(cx);
         cx.bind_keys([KeyBinding::new(
             crate::primary!("alt-p"),
             shell::OpenParameters,
@@ -169,13 +179,16 @@ fn app() {
             let viewport = cx.new(|_| viewport::Viewport::new());
             cx.new(|cx| shell::Shell::new(viewport, doc, window, cx))
         });
-        #[cfg(not(target_os = "android"))]
-        let (main_window, _) = opened.expect("open the main window");
-        #[cfg(target_os = "android")]
         let (main_window, _) = match opened {
             Ok(window) => window,
             Err(error) => {
                 log::error!("open the main window: {error:#}");
+                #[cfg(not(target_os = "android"))]
+                {
+                    failed.set(Some(format!("{error:#}")));
+                    cx.quit();
+                }
+                #[cfg(target_os = "android")]
                 if !gpui_android::show_startup_error(&i18n::t("android.startupError"), &i18n::t("common.close")) {
                     cx.quit();
                 }
@@ -204,6 +217,15 @@ fn app() {
         #[cfg(feature = "shot")]
         shot::arm(main_window, cx);
     });
+    // Only now, as GPUI panics when a dialog runs its message loop inside the closure above.
+    #[cfg(not(target_os = "android"))]
+    if let Some(error) = no_window.take() {
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("FundaCAD")
+            .set_description(i18n::t_with("startup.noWindow", &[("error", error.into())]))
+            .show();
+    }
 }
 
 /// X11 takes the window icon from the window, Windows from the exe's icon resource and Wayland and macOS from the

@@ -40,7 +40,7 @@ pub fn modal_wide(
     let root = focus.clone();
     let compact = compact::on();
     let scrim = div().absolute().inset_0().flex().items_center().justify_center();
-    compact::scrim(scrim, S_2).bg(hsla(0., 0., 0., 0.45)).occlude().child(reach::dialog(
+    compact::scrim(scrim, S_2).bg(t.scrim_flat).occlude().child(reach::dialog(
         focus,
         solid_card(t)
             .id("modal")
@@ -61,6 +61,8 @@ pub fn modal_wide(
             .max_h(relative(if compact { 1. } else { 0.9 }))
             .when(compact, |d| d.max_w_full().p(px(S_3)).gap(px(S_2)))
             .bg(t.float_bg_solid)
+            .relative()
+            .children(crate::guide::spots::here(crate::guide::spots::DIALOG, None))
             .child(text(t, FS_TITLE).font_weight(W_SEMIBOLD).child(title.into()))
             .child(
                 div()

@@ -307,10 +307,10 @@ impl Shell {
     }
 }
 
-fn inset(el: impl IntoElement) -> AnyElement {
+pub(super) fn inset(el: impl IntoElement) -> AnyElement {
     div().flex().px(px(S_2)).py(px(S_1)).child(el).into_any_element()
 }
 
-fn problem(t: &Theme, why: &str) -> AnyElement {
+pub(super) fn problem(t: &Theme, why: &str) -> AnyElement {
     text(t, FS_SMALL).px(px(S_2)).pb(px(S_1)).text_color(t.error).child(why.to_string()).into_any_element()
 }

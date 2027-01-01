@@ -4,8 +4,8 @@ use serde_json::json;
 use super::*;
 use crate::plastic::grip;
 
-const B1: Faces = Faces { id: "body1", owners: &[] };
-const B2: Faces = Faces { id: "body2", owners: &[] };
+const B1: Faces = Faces { id: "body1", owners: &[], spots: &[] };
+const B2: Faces = Faces { id: "body2", owners: &[], spots: &[] };
 
 fn doc(features: Value) -> Doc {
     json!({"parameters": {"h": 12}, "features": features}).as_object().unwrap().clone()
@@ -105,6 +105,19 @@ fn a_placed_box_keeps_the_face_measured_from() {
     g.apply(&mut d, 16.0).unwrap();
     assert_eq!(feature(&d, "m")["dx"].as_f64(), Some(2.0));
     assert!(grip(&d, "b", B1, Vec3::X, Vec3::new(10.0, 0.0, 0.0)).is_err());
+}
+
+#[test]
+fn a_box_without_a_move_pins_its_size_alone() {
+    let mut d = doc(json!([{"id": "b", "type": "box", "length": 10, "width": 6, "height": 2}]));
+    let right = face("b", Vec3::X, Vec3::new(5.0, 0.0, 0.0));
+    let left = face("b", -Vec3::X, Vec3::new(-5.0, 0.0, 0.0));
+    let t = distance(&d, &right, &left, 10.0).unwrap();
+    assert_eq!((t.scale, t.shift.clone()), (1.0, None));
+    assert_eq!(pin(&mut d, &t).unwrap(), "length1");
+    assert_eq!(d["features"].as_array().unwrap().len(), 1);
+    set_param_expr(&mut d, "length1", "14").unwrap();
+    assert_eq!(feature(&d, "b")["length"], json!(14));
 }
 
 #[test]

@@ -467,3 +467,21 @@ fn the_interpreter_holds_as_many_steps_and_values_as_the_compiler_gives_out() {
         assert!(wgsl.contains(&line), "{line}");
     }
 }
+
+#[test]
+fn a_picture_by_the_mesh_coordinates_carries_its_own_tiles() {
+    let of = |projection: &str| {
+        pictured(
+            json!({"projection": projection, "width": 40, "turn": 0.5, "offsetX": 7, "tilesX": 3, "tilesY": -2,
+                   "shiftX": 0.25, "shiftY": -0.5, "strength": 0.75}),
+            json!({"roughness": "p"}),
+        )
+    };
+    let own = of("own");
+    assert!(own.carried() && !of("box").carried() && !of("flat").carried());
+    let (head, place) = op(&own, 14);
+    assert_eq!(place, [-50.0, 0.5, 0.25, -0.5], "a negative width asks for the mesh's coordinates");
+    let settings = (0..own.ops()).find(|i| own.0[1 + 2 * i][1] == head[2]).unwrap();
+    assert_eq!(own.0[2 + 2 * settings][1..], [-2.0, 0.75, 3.0]);
+    assert_eq!(op(&of("box"), 14).1, [40.0, 0.5, 7.0, 0.0], "the other projections keep their place in mm");
+}

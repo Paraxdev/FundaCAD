@@ -6,14 +6,14 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use serde_json::Value;
 
-use super::material::{self, Colour, Field, Finish, TINT_DEPTH_RANGE};
-use super::{mat_library, mat_state, mat_wear, set_colour};
+use super::material::{self, Colour, Field, Finish};
+use super::{mat_library, mat_state, mat_texture, mat_wear, set_colour};
 use crate::i18n::t as t_;
 use crate::motion::{self, Paint, Transition};
 use crate::shell::render_dock::custom_env::own_step;
 use crate::shell::render_dock::{
-    chips, glyph_chip, hint, material_parts, shader_editor, slider, slider_frac, slider_value, value_field, Shell,
-    CONTROL_R,
+    chips, glyph_chip, hint, knob_moves, material_parts, shader_editor, slider, slider_frac, slider_value, value_field,
+    Shell, CONTROL_R,
 };
 use crate::theme::{Theme, DOCK_LABEL_W, FS_MICRO, FS_SMALL, S_1, S_2, W_SEMIBOLD};
 use crate::ui::choice_list::Choice;
@@ -32,7 +32,7 @@ const SUMMARY_W: f32 = 120.;
 const ROW_H: f32 = 30.;
 const HEAD_H: f32 = 32.;
 /// Half the slider's knob, so at either end it stays inside its cell.
-const KNOB: f32 = 6.;
+const KNOB: f32 = crate::shell::render_dock::KNOB / 2.;
 /// The color a quick pick shows beside its name.
 const DOT: f32 = 10.;
 
@@ -47,13 +47,6 @@ pub(super) struct Edited<'a> {
     pub graph: Graph,
     m: &'a Value,
     f: &'a Finish,
-}
-
-/// The tint depth slider's write for a press at `frac`, None when it lands on the depth shown.
-pub fn depth_write(stored: f32, frac: f32) -> Option<f32> {
-    let (lo, hi) = TINT_DEPTH_RANGE;
-    let v = slider_value(lo, hi, 1.0, frac);
-    ((v - stored.clamp(lo, hi)).abs() > 1e-4).then_some(v)
 }
 
 /// A square button with a glyph in it, filled while `on`.
@@ -260,6 +253,7 @@ impl Shell {
             .children(amounts)
             .children(kind)
             .children(sections)
+            .children(mat_texture::section(t, &self.viewport, m, &e.graph, cx))
             .children(mat_wear::section(t, &self.viewport, m, cx))
             .children(shader_editor::not_drawn(&e.id, &e.graph, f, library).map(|line| hint(t, line).mt(px(S_2))))
     }
@@ -298,7 +292,9 @@ impl Shell {
         let (vp, mid, nid, key, hi) = (self.viewport.clone(), e.id.clone(), node.id.clone(), input.key, input.hi);
         let set: Setter = Rc::new(move |frac, cx| {
             let v = (scaled_value(key, hi, frac) * 100.).round() / 100.;
-            shader_editor::set_param(&vp, &mid, &nid, key, shader_graph::rounded(v), cx);
+            if knob_moves(0., hi, now, v) {
+                shader_editor::set_param(&vp, &mid, &nid, key, shader_graph::rounded(v), cx);
+            }
         });
         let shown = if key == "depth" { format!("{now:.2} mm") } else { format!("{now:.2}") };
         let value = self.value_field(t, (&e.id, &node.id, key), (0., hi), now, shown, None, cx);
@@ -411,14 +407,10 @@ impl Shell {
                 let (vp, mid) = (self.viewport.clone(), e.id.clone());
                 let set: Setter = Rc::new(move |frac, cx| {
                     let v = match store {
-                        Store::TintDepth => depth_write(now, frac),
-                        Store::Field(Field::CoatThickness) => {
-                            Some((scaled_value(key, hi, frac) * 100.).round() / 100.).filter(|v| (v - now).abs() > 1e-4)
-                        }
-                        _ => Some(slider_value(lo, hi, if hi > 100. { 1. } else { 0.01 }, frac))
-                            .filter(|v| (v - now).abs() > 1e-4),
+                        Store::Field(Field::CoatThickness) => (scaled_value(key, hi, frac) * 100.).round() / 100.,
+                        _ => slider_value(lo, hi, if hi > 100. { 1. } else { 0.01 }, frac),
                     };
-                    if let Some(v) = v {
+                    if knob_moves(lo, hi, now, v) {
                         if let Some(section) = held {
                             mat_state::hold_open(section, cx);
                         }

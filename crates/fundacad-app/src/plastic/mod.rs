@@ -99,6 +99,8 @@ pub struct Shift {
     pub start: f64,
     /// Offset change per unit of the grip's value.
     pub per_value: f64,
+    /// The move itself and its place, when the primitive had none. It is there only while the value is off its start.
+    pub new: Option<(usize, Value)>,
 }
 
 /// The press-pull a grip makes or edits. Its distance crosses zero, the sign picks join or cut.
@@ -210,6 +212,16 @@ impl Grip {
         }
     }
 
+    /// The grip growing its primitive both ways from the middle, as typing the size does, when no move places it yet.
+    /// `normal` and `at` are the face's.
+    pub fn from_middle(mut self, normal: Vec3, at: Vec3) -> Self {
+        if self.shift.take_if(|s| s.new.is_some()).is_some() {
+            self.rate *= 2.0;
+            self.mirror = Some(at - normal * (self.start as f32 * 0.5));
+        }
+        self
+    }
+
     /// Whether dragging adds a press-pull rather than editing a feature already there.
     pub fn adds(&self) -> bool {
         self.press_pull.as_ref().is_some_and(|p| p.new)
@@ -254,6 +266,24 @@ impl Grip {
         }
         self.driver.set(doc, value)?;
         if let Some(s) = &self.shift {
+            if let Some((index, feature)) = &s.new {
+                let fs = features_mut(doc).ok_or("the document has no features")?;
+                let at = fs.iter().position(|f| id(f) == id(feature));
+                match at {
+                    Some(i) if value == self.start => {
+                        fs.remove(i);
+                        shift_rollback(doc, i, false);
+                        return Ok(());
+                    }
+                    None if value == self.start => return Ok(()),
+                    None => {
+                        let i = (*index).min(fs.len());
+                        fs.insert(i, feature.clone());
+                        shift_rollback(doc, i, true);
+                    }
+                    Some(_) => {}
+                }
+            }
             s.driver.set(doc, s.start + s.per_value * (value - self.start))?;
         }
         Ok(())
@@ -265,9 +295,17 @@ impl Grip {
 pub struct Faces<'a> {
     pub id: &'a str,
     pub owners: &'a [Option<String>],
+    /// A point of each face as built, empty where that is not known.
+    pub spots: &'a [Option<Vec3>],
 }
 
 impl Faces<'_> {
+    /// How far along `dir` the faces `owner` made lie.
+    fn reach(&self, owner: &str, dir: Vec3) -> Option<f32> {
+        let faces = self.owners.iter().zip(self.spots).filter(|(o, _)| o.as_deref() == Some(owner));
+        faces.filter_map(|(_, at)| at.map(|at| at.dot(dir))).reduce(f32::max)
+    }
+
     /// Whether feature `f` built into this body: the body or targets it names, else a face of the body it owns.
     fn made_by(&self, f: &Value) -> bool {
         let named = match (f.get("body"), f.get("targets")) {
@@ -306,6 +344,7 @@ pub fn press_pull(doc: &Doc, body: &str, normal: Vec3, at: Vec3) -> Result<Grip,
     if let Some(pp) = g.press_pull.as_mut() {
         // An offset of a curved face has no use for it, the engine carries blends around a flat one.
         pp.feature["keepBlends"] = json!(true);
+        pp.feature["liftBlends"] = json!(true);
     }
     Ok(g)
 }
@@ -379,7 +418,7 @@ pub fn grip_shaped(doc: &Doc, owner: &str, body: Faces, normal: Vec3, at: Vec3, 
             return Ok(g);
         }
     }
-    let refused = match made(doc, features, index, body.id, normal, at, shape) {
+    let refused = match made(doc, features, index, body, normal, at, shape) {
         Ok(g) => return Ok(g),
         Err(why) => why,
     };
@@ -437,7 +476,7 @@ fn earlier(doc: &Doc, features: &[Value], index: usize, body: Faces, normal: Vec
     let fits = |i: usize| {
         let f = &features[i];
         (live(f) && body.made_by(f))
-            .then(|| made(doc, features, i, body.id, normal, at, Shape::Flat).ok())
+            .then(|| made(doc, features, i, body, normal, at, Shape::Flat).ok())
             .flatten()
             .filter(|g| lies_on(features, i, g, normal, at))
     };
@@ -505,7 +544,7 @@ fn made(
     doc: &Doc,
     features: &[Value],
     index: usize,
-    body: &str,
+    body: Faces,
     normal: Vec3,
     at: Vec3,
     shape: Shape,
@@ -515,7 +554,7 @@ fn made(
     match f.get("type").and_then(Value::as_str).unwrap_or("?") {
         "extrude" => extrude(doc, features, f, owner, body, normal, at),
         "box" | "cylinder" | "cone" | "sphere" | "torus" => {
-            primitive(doc, &features[index..], owner, body, normal, at, shape)
+            primitive(doc, &features[index..], owner, body.id, normal, at, shape)
         }
         "press-pull" => pressed(doc, f, index, owner, normal, at, shape),
         "revolve" => revolve(doc, f, owner, normal, at, shape),
@@ -610,7 +649,7 @@ fn extrude(
     features: &[Value],
     f: &Value,
     owner: &str,
-    body: &str,
+    body: Faces,
     normal: Vec3,
     at: Vec3,
 ) -> Result<Grip, String> {
@@ -644,8 +683,11 @@ fn extrude(
     let on_sketch = match plane {
         Some(p) => near(p),
         None => {
-            axis.is_some_and(|axis| (normal.dot(axis) as f64) * start < 0.0)
-                || sketch.and_then(plane_def).is_some_and(near)
+            let out = axis.map(|axis| if start < 0.0 { -axis } else { axis });
+            // The plane kept in the sketch is where the face was drawn on, the far end is where the faces are now.
+            let far = out.and_then(|out| Some(at.dot(out) < body.reach(owner, out)? - 0.01));
+            out.is_some_and(|out| normal.dot(out) < 0.0)
+                || far.unwrap_or_else(|| sketch.and_then(plane_def).is_some_and(near))
         }
     };
     if !symmetric && on_sketch {
@@ -660,7 +702,7 @@ fn extrude(
     // FundaCAD 1 cuts a face pushed in past where its extrude starts, a join extrude has a body below to pocket.
     let through = match (operation, symmetric) {
         ("join", false) => {
-            let mut pp = press_pull(doc, body, normal, at)?;
+            let mut pp = press_pull(doc, body.id, normal, at)?;
             // An offset of the cap moves it no further than the boss is tall, a cut prism goes on into the body.
             if let Some(p) = pp.press_pull.as_mut() {
                 p.feature["mode"] = json!("cut");
@@ -674,8 +716,8 @@ fn extrude(
 }
 
 /// A primitive centred on the origin. A flat face grows the size along its axis, and the move right after the
-/// primitive shifts by half of it so the opposite face stays. With no move the primitive grows from its centre. A
-/// round face grows its radius.
+/// primitive shifts by half of it so the opposite face stays. A primitive with no move gets one for that, unless it
+/// joins or cuts a body the move would take along. A round face grows its radius.
 fn primitive(
     doc: &Doc,
     from: &[Value],
@@ -720,7 +762,22 @@ fn primitive(
     if start <= 0.0 {
         return Err(format!("{owner} has no {field}"));
     }
+    let per_value = 0.5 * normal.dot(axis).signum() as f64;
+    let offset = ["dx", "dy", "dz"][k];
     let shift = match placing {
+        None if f.get("operation").and_then(Value::as_str).unwrap_or("new") == "new"
+            && still_named(doc, owner, body) =>
+        {
+            let features = doc.get("features").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+            let index = features.iter().position(|f| id(f) == Some(owner)).map_or(features.len(), |i| i + 1);
+            let move_id = crate::tools::next_id(doc);
+            let feature = json!({
+                "id": move_id, "type": "move", "bodies": [body],
+                "dx": 0.0, "dy": 0.0, "dz": 0.0, "rx": 0.0, "ry": 0.0, "rz": 0.0,
+            });
+            let driver = Driver::Field { feature: move_id, field: offset.into() };
+            Some(Shift { driver, start: 0.0, per_value, new: Some((index, feature)) })
+        }
         None => None,
         Some(m) => {
             let only_this =
@@ -729,8 +786,6 @@ fn primitive(
                 return Err(format!("the move after {owner} places other bodies too"));
             }
             let move_id = id(m).unwrap_or("?");
-            let offset = ["dx", "dy", "dz"][k];
-            let per_value = 0.5 * normal.dot(axis).signum() as f64;
             let follows = driver.param().zip(bound(doc, move_id, offset)).and_then(|(name, (_, def))| {
                 let expr = def.get("expr").and_then(Value::as_str)?;
                 let at = |v: f64| fundacad_core::params::eval_expr(expr, &[(name, v)][..]).ok();
@@ -759,7 +814,7 @@ fn primitive(
                             return Err(format!("{name} places {owner} and other features too"));
                         }
                     }
-                    Some(Shift { driver, start, per_value })
+                    Some(Shift { driver, start, per_value, new: None })
                 }
             }
         }
@@ -770,6 +825,14 @@ fn primitive(
     };
     let (rate, motion) = (rate * turn, Motion::Slide);
     Ok(Grip { feature: owner.into(), driver, start, rate, shift, mirror, press_pull: None, through: None, motion })
+}
+
+/// Whether `body` is what the step `owner` itself made. A face can sit on a copy or on a body its own was joined to,
+/// and a move right after `owner` cannot name that one.
+fn still_named(doc: &Doc, owner: &str, body: &str) -> bool {
+    let ids = doc.get("bodyIds").and_then(Value::as_object).into_iter().flatten();
+    let mut made = ids.filter(|(k, _)| fundacad_core::step_uses::maker(k) == Some(owner)).peekable();
+    made.peek().is_none() || made.any(|(_, b)| b.as_str() == Some(body))
 }
 
 /// A cone's side grows the radius of the end nearer the pick, at the rate that keeps the picked point under the cursor.

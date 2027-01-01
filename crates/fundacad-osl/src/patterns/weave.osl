@@ -1,0 +1,66 @@
+// Threads that pass over and under each other. Over 1 and under 1 is a plain weave such as canvas, over 3 and under 1
+// with a shift of 1 is the twill of jeans, a wide flat thread gives cane or webbing.
+// Sizes are in mm with one unit of the script set to 1 mm.
+shader Weave(
+    float width = 1 [[ string label = "Thread width", float min = 0.05, float max = 50 ]],
+    int over = 1 [[ string label = "Over", int min = 1, int max = 8 ]],
+    int under = 1 [[ string label = "Under", int min = 1, int max = 8 ]],
+    int shift = 1 [[ string label = "Shift per row", int min = 0, int max = 8 ]],
+    float gap = 0.08 [[ string label = "Gap", float min = 0, float max = 0.6 ]],
+    float roundness = 0.6 [[ string label = "Roundness", float min = 0, float max = 1 ]],
+    float twist = 0.6 [[ string label = "Twist", float min = 0, float max = 1 ]],
+    float uneven = 0.3 [[ string label = "Uneven threads", float min = 0, float max = 1 ]],
+    color warp = color(0.5, 0.42, 0.27),
+    color weft = color(0.56, 0.48, 0.32),
+    output color Color = 0,
+    output float height = 0,
+    output float along = 0 [[ string label = "Warp on top" ]],
+    output float random = 0)
+{
+    // Threads of the warp run along v and are counted by i, those of the weft run along u and are counted by j.
+    // A slow bend keeps the rows from looking ruled.
+    float seen = filterwidth(u) / width;
+    float bend = 0.3 * uneven;
+    float x = u / width + bend * (noise(point(0.11 * u / width, 0.23 * v / width, 1)) - 0.5);
+    float y = v / width + bend * (noise(point(0.23 * u / width, 0.11 * v / width, 9)) - 0.5);
+    float i = floor(x), j = floor(y);
+    float fx = x - i - 0.5, fy = y - j - 0.5;
+
+    // Whether the warp is on top at this crossing, and at the next one either way.
+    float repeat = over + under;
+    float si = i + sign(fx), sj = j + sign(fy);
+    float here = mod(i + shift * j, repeat) < over;
+    float beside = mod(si + shift * j, repeat) < over;
+    float beyond = mod(i + shift * sj, repeat) < over;
+
+    // How high each thread runs: it climbs over the crossings between two states and is round across.
+    float half = 0.5 * (1 - gap);
+    float px = clamp(fx / half, -1, 1), py = clamp(fy / half, -1, 1);
+    float crown_a = mix(1, sqrt(1 - px * px), 0.3 + 0.7 * roundness), crown_b = mix(1, sqrt(1 - py * py), 0.3 + 0.7 * roundness);
+    float lift_a = mix(here, 0.5 * (here + beyond), smoothstep(0.15, 0.5, abs(fy)));
+    float lift_b = 1 - mix(here, 0.5 * (here + beside), smoothstep(0.15, 0.5, abs(fx)));
+    float soft = max(seen, 0.04);
+    float on_a = 1 - smoothstep(half - soft, half + soft, abs(fx));
+    float on_b = 1 - smoothstep(half - soft, half + soft, abs(fy));
+    float a = on_a * (0.45 * crown_a + 0.5 * lift_a), b = on_b * (0.45 * crown_b + 0.5 * lift_b);
+    along = a > b;
+    height = max(a, b);
+
+    // The fibers of the thread on top, wound around it.
+    float run = along > 0.5 ? y : x, side = along > 0.5 ? px : py, number = along > 0.5 ? i : j + 100;
+    vector own = cellnoise(point(number, 3, 7));
+    float wound = noise(point(5 * side + 5 * twist * run, 0.7 * run, number)) - 0.5;
+    wound *= 1 - smoothstep(0.08, 0.25, seen);
+    float slub = noise(point(0.15 * run, number, 4)) - 0.5;
+    random = own[0];
+
+    float shade = (0.4 + 0.65 * height) * (1 + 0.5 * wound + uneven * (0.6 * slub + 0.3 * (own[0] - 0.5)));
+    color close = (along > 0.5 ? warp : weft) * shade;
+    height = clamp(height + 0.15 * wound, 0, 1);
+
+    // From far off only the mix of both threads is left.
+    float share = over / repeat, fade = smoothstep(0.35, 0.9, seen);
+    Color = mix(close, mix(weft, warp, share) * 0.88, fade);
+    height = mix(height, 0.75, fade);
+    along = mix(along, share, fade);
+}

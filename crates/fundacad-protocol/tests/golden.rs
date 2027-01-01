@@ -57,6 +57,7 @@ fn body_from_json(m: &Map<String, Value>) -> WireBody {
         fields: m.clone(),
         positions: f32s(&m["positions"]),
         normals: m.get("normals").map(f32s),
+        uvs: m.get("uvs").map(f32s),
         indices: u32s(&m["indices"]),
         face_ids: u32s(&m["faceIds"]),
         edges,

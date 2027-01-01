@@ -94,6 +94,7 @@ pub struct Dressed {
     pub faces: feed::Faces,
     /// How far it stands from its place.
     pub at: glam::Vec3,
+    pub printed: bool,
 }
 
 impl Dressed {
@@ -152,7 +153,7 @@ pub struct Status {
     /// The largest buffer the tracer binds, 0 before one was made.
     pub buffer_limit: u64,
     /// The tracer's `Tracer::kernels`, none before it opened.
-    pub kernels: [bool; fundacad_tracer::KERNELS],
+    pub kernels: Vec<bool>,
 }
 
 #[derive(Default)]
@@ -265,17 +266,31 @@ fn make(cpu: bool) -> Result<Tracer, Refusal> {
 fn make_ready(cpu: bool) -> Result<Tracer, Fail> {
     let mut t = make(cpu).map_err(Fail::Refused)?;
     if t.on_cpu() {
-        log::info!("tracer: the kernels compile on {}", t.adapter());
-        warm(&mut t)?;
-        self_check(&mut t).map_err(cpu_failed)?;
+        // Android starts no second process of the app.
+        if !cfg!(target_os = "android") && !super::checked::passed(&super::checked::key(&t)) {
+            log::info!("tracer: {} is tried in a process of its own first", t.adapter());
+            super::trial::run()?;
+        }
+        ready(&mut t)?;
     }
     Ok(t)
+}
+
+fn ready(t: &mut Tracer) -> Result<(), Fail> {
+    log::info!("tracer: the kernels compile on {}", t.adapter());
+    warm(t)?;
+    self_check(t).map_err(cpu_failed)
+}
+
+/// Whether the software adapter gets ready and draws right, which is remembered.
+pub(super) fn try_cpu() -> Result<(), Fail> {
+    ready(&mut make(true).map_err(Fail::Refused)?)
 }
 
 /// A check that never got to a picture says nothing about the drawing, so it can be tried again.
 fn cpu_failed(bad: Bad) -> Fail {
     match bad {
-        Bad::Drew(why) => Fail::Refused(Refusal::SelfCheck(why)),
+        Bad::Drew(why) => Fail::CpuDrew(why),
         Bad::Stopped(why) => Fail::WarmUp(why),
     }
 }
@@ -583,7 +598,7 @@ impl Loop {
                 }
             }
             Cmd::Look(l) => {
-                self.wanted.look = Some(l);
+                self.wanted.look = Some(l.clone());
                 if let Some(t) = t {
                     t.set_look(l);
                 }
@@ -861,7 +876,7 @@ impl Loop {
             s.denoiser = by.or(s.denoiser);
             s.denoise_error = error;
             s.denoising = denoising;
-            s.kernels = kernels;
+            s.kernels = kernels.to_vec();
         });
         if gap && self.busy() {
             self.run = Duration::ZERO;
@@ -939,8 +954,9 @@ impl Loop {
             let l = r.limits;
             match t.begin_picture(r.width, r.height, l.sample_cap, l.denoise.quality()) {
                 Ok(mut p) => {
-                    let look = feed::traced_look(self.wanted.look.unwrap_or_default(), &l);
+                    let look = feed::traced_look(self.wanted.look.clone().unwrap_or_default(), &l);
                     p.configure(look, l.tuning(), l.sampling());
+                    p.crop(r.share);
                     self.publish_picture(r.id, Phase::Tracing { samples: 0, total: p.total() });
                     self.picture = Some(Taking {
                         id: r.id,
@@ -1019,7 +1035,7 @@ impl Loop {
 
     /// A fresh tracer given everything wanted so far, after the session's self check. False while one is made.
     fn open(&mut self) -> bool {
-        self.status(|s| s.kernels = Default::default());
+        self.status(|s| s.kernels.clear());
         let Some(mut t) = self.spare.take() else {
             if !self.start.waiting() {
                 self.start.begin(if self.use_cpu { TracerPref::Cpu } else { self.pref });
@@ -1052,12 +1068,12 @@ impl Loop {
         if let Some(c) = w.camera {
             t.set_camera(c);
         }
-        if let Some(l) = w.look {
-            t.set_look(l);
+        if let Some(l) = &w.look {
+            t.set_look(l.clone());
         }
         send_bodies(&mut t, &w.bodies);
         self.status(|s| {
-            s.kernels = t.kernels();
+            s.kernels = t.kernels().to_vec();
             s.fault = None;
             s.denoiser = Some(fundacad_tracer::denoise::active_for(w.denoise.tuning.engine));
         });
@@ -1112,10 +1128,13 @@ fn send_bodies(t: &mut Tracer, bodies: &[Dressed]) {
     let own = bodies.iter().filter_map(|b| b.finish.as_ref());
     let programs = own.chain(bodies.iter().flat_map(|b| b.faces.iter().map(|f| &f.1))).map(|f| f.graph.used());
     t.set_pictures(&crate::viewport::pictures::atlas(programs));
-    let desc = |b: &Dressed| fundacad_tracer::BodyDesc {
-        near: b.near.as_ref().map(|g| g.rows.clone()),
-        matrix: glam::Mat4::from_translation(b.at).to_cols_array(),
-        ..feed::body_desc(b.traced(), b.finish.as_ref(), b.flags, &b.faces)
+    let desc = |b: &Dressed| {
+        let near = b.near.as_ref().map(|g| g.rows.clone());
+        let mut desc = feed::body_desc(b.traced(), b.finish.as_ref(), b.flags, &b.faces);
+        if b.printed {
+            feed::print(&mut desc.materials, b.finish.is_some());
+        }
+        fundacad_tracer::BodyDesc { near, matrix: glam::Mat4::from_translation(b.at).to_cols_array(), ..desc }
     };
     let missing = t.set_bodies(bodies.iter().map(desc).collect());
     if missing.is_empty() {

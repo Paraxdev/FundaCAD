@@ -1,4 +1,5 @@
-// Modified by FundaCAD: windows draw through WinRenderer, without WS_EX_NOREDIRECTIONBITMAP under wgpu.
+// Modified by FundaCAD: windows draw through WinRenderer, without WS_EX_NOREDIRECTIONBITMAP under wgpu, and hold
+// their fingers and pen.
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use std::{
@@ -92,6 +93,7 @@ pub struct WindowsWindowState {
     hwnd: HWND,
     pub(crate) a11y: RefCell<Option<A11yState>>,
     pub mouse_position: Cell<Point<Pixels>>,
+    pub pointers: crate::pointer::Pointers,
 }
 
 pub(crate) struct WindowsWindowInner {
@@ -199,6 +201,7 @@ impl WindowsWindowState {
             direct_manipulation,
             a11y: RefCell::new(None),
             mouse_position: Cell::new(Point::default()),
+            pointers: crate::pointer::Pointers::new(),
         })
     }
 
@@ -580,6 +583,9 @@ impl WindowsWindow {
 
         register_drag_drop(&this)?;
         set_non_rude_hwnd(hwnd, true);
+        if this.state.pointers.on() {
+            hide_finger_feedback(hwnd);
+        }
         configure_dwm_dark_mode(hwnd, appearance);
         this.state.border_offset.update(hwnd)?;
         let placement =
@@ -1693,6 +1699,20 @@ fn set_window_composition_attribute(hwnd: HWND, color: Option<Color>, state: u32
             };
             let _ = set_window_composition_attribute(hwnd, &mut data as *mut _ as _);
         }
+    }
+}
+
+/// Windows would draw its own ripple and hold square under fingers that the app already answers.
+fn hide_finger_feedback(hwnd: HWND) {
+    let off = BOOL(0);
+    for kind in [
+        FEEDBACK_TOUCH_TAP,
+        FEEDBACK_TOUCH_DOUBLETAP,
+        FEEDBACK_TOUCH_PRESSANDHOLD,
+        FEEDBACK_TOUCH_RIGHTTAP,
+    ] {
+        let size = std::mem::size_of_val(&off) as u32;
+        let _ = unsafe { SetWindowFeedbackSetting(hwnd, kind, 0, size, Some(&off as *const _ as _)) };
     }
 }
 

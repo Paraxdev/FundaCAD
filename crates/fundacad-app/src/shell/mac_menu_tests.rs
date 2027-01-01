@@ -26,32 +26,109 @@ fn press(cx: &mut VisualTestContext, keys: &[&str]) {
     cx.run_until_parked();
 }
 
-#[test]
-fn the_menu_bar_has_the_app_menu_and_the_window_menu() {
-    let rows = |m: &Menu| {
-        let name = |i: &MenuItem| match i {
-            MenuItem::Action { name, .. } => name.to_string(),
-            _ => String::new(),
-        };
-        (m.name.to_string(), m.items.iter().map(name).collect::<Vec<_>>())
+/// Every row as `(path, action, greyed)`, the path as "File/Open Recent/Lid.funda".
+fn shown(cx: &mut VisualTestContext) -> Vec<(String, Box<dyn Action>, bool)> {
+    fn walk(path: &str, items: Vec<MenuItem>, out: &mut Vec<(String, Box<dyn Action>, bool)>) {
+        for item in items {
+            match item {
+                MenuItem::Action { name, action, disabled, .. } => {
+                    out.push((format!("{path}/{name}"), action, disabled))
+                }
+                MenuItem::Submenu(m) => walk(&format!("{path}/{}", m.name), m.items, out),
+                _ => {}
+            }
+        }
+    }
+    cx.update(|_, cx| {
+        let mut out = Vec::new();
+        for m in menus(&mut Native { cx, calls: Vec::new(), shown: String::new() }) {
+            walk(&m.name, m.items, &mut out);
+        }
+        out
+    })
+}
+
+fn command_ids(rows: &[MenuRow]) -> Vec<SharedString> {
+    let of = |row: &MenuRow| match row {
+        MenuRow::Item(overlay::MenuItem { run: RowRun::Command(id), .. }) => vec![id.clone()],
+        MenuRow::Submenu { rows, .. } => command_ids(rows),
+        _ => Vec::new(),
     };
-    let app = [
-        "About FundaCAD 2",
-        "Check for Updates…",
-        "",
-        "Preferences…",
-        "",
-        "Hide FundaCAD 2",
-        "Hide Others",
-        "Show All",
-        "",
-        "Quit FundaCAD 2",
-    ];
-    let want = [
-        ("FundaCAD 2".to_string(), app.map(String::from).to_vec()),
-        ("Window".to_string(), ["Minimize", "Zoom"].map(String::from).to_vec()),
-    ];
-    assert_eq!(menus().iter().map(rows).collect::<Vec<_>>(), want);
+    rows.iter().flat_map(of).collect()
+}
+
+#[gpui::test]
+fn every_row_of_the_menu_bar_runs_a_command_there_is(cx: &mut TestAppContext) {
+    let Some((_files, _viewport, cx)) = test_app::open(cx, None) else { return };
+    cx.update(|_, cx| {
+        crate::prefs::install(cx);
+        crate::diag::init(cx);
+        crate::guide::install(cx);
+    });
+    let names = cx.update(|_, cx| {
+        menus(&mut Native { cx, calls: Vec::new(), shown: String::new() })
+            .iter()
+            .map(|m| m.name.to_string())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(names, ["FundaCAD 2", "File", "Edit", "View", "Tools", "Window", "Help"]);
+    for mode in [commands::Mode::Model, commands::Mode::Sketch] {
+        cx.update(|_, cx| {
+            commands::set_mode(cx, mode);
+            let ids = command_ids(&shared(cx));
+            let missing: Vec<_> = ids.iter().filter(|id| !commands::registered(cx, id)).collect();
+            assert!(ids.len() > 60 && missing.is_empty(), "{mode:?}, {} rows, not there: {missing:?}", ids.len());
+        });
+    }
+}
+
+#[gpui::test]
+fn a_key_shown_in_the_menu_bar_is_one_the_window_answers_even_from_a_text_field(cx: &mut TestAppContext) {
+    let Some((_files, _viewport, cx)) = test_app::open(cx, None) else { return };
+    let typing = ["Workspace", "Model", "Input"].map(|c| gpui::KeyContext::parse(c).unwrap());
+    let mut keyed = 0;
+    for (path, action, _) in shown(cx) {
+        let keys =
+            cx.update(|_, cx| cx.key_bindings().borrow().bindings_for_action(&*action).cloned().collect::<Vec<_>>());
+        for key in &keys {
+            let held = key.keystrokes()[0].modifiers();
+            assert!(held.control || held.platform, "{path} is on a bare key");
+            assert!(key.predicate().is_none_or(|p| p.depth_of(&typing).is_some()), "{path} has a key a field keeps");
+        }
+        keyed += usize::from(!keys.is_empty());
+    }
+    assert!(keyed >= 5, "{keyed}");
+}
+
+#[gpui::test]
+fn the_menu_bar_follows_what_can_be_done_and_runs_it(cx: &mut TestAppContext) {
+    let Some((_files, viewport, cx)) = test_app::open(cx, None) else { return };
+    cx.update(|_, cx| install(cx));
+    let undo = |cx: &mut VisualTestContext| {
+        let menus = cx.update(|_, cx| cx.get_menus()).unwrap();
+        let edit = menus.into_iter().find(|m| m.name == "Edit").unwrap();
+        edit.items.into_iter().find_map(|i| match i {
+            gpui::OwnedMenuItem::Action { name, action, disabled, .. } if name == "Undo" => Some((action, disabled)),
+            _ => None,
+        })
+    };
+    let (action, off) = undo(cx).unwrap();
+    assert!(off && !cx.update(|window, cx| window.is_action_available(&*action, cx)), "macOS asks for this to grey it");
+
+    change(&viewport, cx);
+    cx.executor().advance_clock(SETTLE * 2);
+    cx.run_until_parked();
+    let (action, off) = undo(cx).unwrap();
+    assert!(!off && cx.update(|window, cx| window.is_action_available(&*action, cx)));
+    cx.update(|window, cx| window.dispatch_action(action, cx));
+    cx.run_until_parked();
+    assert!(!viewport.read_with(cx, |v, _| v.can_undo()));
+
+    let open = cx.update(|_, cx| crate::home::is_shown(cx));
+    let home = shown(cx).into_iter().find(|(path, ..)| path == "File/Home").unwrap().1;
+    cx.update(|window, cx| window.dispatch_action(home, cx));
+    cx.run_until_parked();
+    assert_ne!(cx.update(|_, cx| crate::home::is_shown(cx)), open);
 }
 
 #[gpui::test]

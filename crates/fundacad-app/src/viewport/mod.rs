@@ -26,15 +26,18 @@ pub mod build_wait;
 #[path = "build_wait_tests.rs"]
 mod build_wait_tests;
 mod camera;
+pub mod cameras;
 mod canvas_open;
 mod carry_on;
 mod choice;
 mod clip;
 mod combs;
+pub mod contact_stop;
 mod context;
 mod cover;
 mod crease;
 mod cut_lines;
+mod datum_refs;
 mod datums;
 mod demo;
 pub mod device;
@@ -116,14 +119,11 @@ mod face_tools_tests;
 #[cfg(test)]
 #[path = "finger_tests.rs"]
 pub(crate) mod finger_tests;
-/// Android's finger recognizer, so tests here send what a real finger sends.
-#[cfg(test)]
-#[path = "../../../../third_party/gpui/gpui-pre-android/src/touch.rs"]
-pub(crate) mod fingers;
 mod ground;
 mod highlight;
 mod hole_spots;
 pub mod import_colors;
+pub mod import_looks;
 pub mod inertia;
 pub mod inspecting;
 mod issues;
@@ -155,12 +155,15 @@ mod path_pattern_tests;
 mod pick;
 mod pick_color;
 mod pick_scope;
+pub mod picture_frame;
 pub mod pictures;
 #[cfg(test)]
 #[path = "pipe_tool_tests.rs"]
 mod pipe_tool_tests;
+pub mod placement;
 pub mod placing;
 pub mod plugin_view;
+pub mod point_at;
 pub mod point_pick;
 mod popup_spot;
 pub mod power;
@@ -173,7 +176,7 @@ mod reach;
 pub mod refimages;
 mod reflect;
 mod refract;
-mod refusal;
+pub(crate) mod refusal;
 mod relief;
 mod renderer;
 pub mod repick;
@@ -252,15 +255,17 @@ mod tinted_tests;
 mod tool_focus;
 mod touch;
 pub mod trace;
+mod turns;
 mod undo;
 mod view_override;
 mod view_step;
 mod views;
-mod visible;
+pub(crate) mod visible;
 pub mod wear;
 mod wear_map;
 mod wire;
 
+pub use highlight::SELECT as USUAL_SELECT;
 pub use sketching::{install as install_sketch, LitBy, CURVE, LOOSE_OPEN};
 pub use views::View;
 
@@ -274,9 +279,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 pub use blur::Frost;
-#[cfg(test)]
-pub use camera::fov_y;
-pub use camera::{apply_stored_fov, store_fov, stored_fov, Camera, FOV_MAX, FOV_MIN};
+pub use camera::{apply_stored_fov, fov_y, store_fov, stored_fov, Camera, FOV_MAX, FOV_MIN};
 pub use canvas_open::CanvasOpen;
 pub use carry_on::CarryOn;
 pub use choice::PickChoice;
@@ -421,6 +424,8 @@ pub(crate) struct ViewWindow {
     /// Counts every tool started.
     runs: u64,
     background: [u8; 3],
+    /// The color of everything picked when the theme or the person chose one, None for each part's usual one.
+    select: Option<u32>,
     frosted: Vec<Frost>,
     pub fps: fps::FpsMeter,
     /// The camera and scene the last counted frame drew: GPUI paints the viewport on every window frame, a caret
@@ -459,6 +464,7 @@ impl ViewWindow {
             opened: 0,
             runs: 0,
             background: [23, 26, 31],
+            select: None,
             frosted: Vec::new(),
             fps: fps::FpsMeter::default(),
             fps_drew: None,
@@ -544,6 +550,7 @@ pub struct Viewport {
     before_model: Option<Vec<Arc<scene::Body>>>,
     unproved: Option<refusal::Unproved>,
     faces: face_follow::FaceFollow,
+    valued: Option<refusal::Valued>,
     stream: Option<stream::Stream>,
     highlight: Option<(String, u32)>,
     sketch: Option<crate::sketch::Editor>,
@@ -676,6 +683,7 @@ impl Viewport {
             before_model: None,
             unproved: None,
             faces: Default::default(),
+            valued: None,
             stream: None,
             highlight: None,
             sketch: None,
@@ -812,6 +820,8 @@ impl Viewport {
         w.trace.forget();
         // FundaCAD 1's documentSwap.ts: the workspace belongs to the sitting with a document, the next starts in Model.
         w.display.enter(studio::Workspace::Model);
+        display::publish(w.display.projection);
+        camera::apply_stored_fov();
         w.display.trace.pano = None;
         display::set_sketch_flat(false);
         display::set_orbiting(false);
@@ -940,6 +950,19 @@ impl Viewport {
         }
     }
 
+    /// An edit that no undo takes back, as a saved version. It counts as a change to save.
+    pub fn edit_unstepped(
+        &mut self,
+        f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let session = self.session.as_mut().ok_or_else(|| i18n::t("files.openDocumentFirst"))?;
+        session.edit(f)?;
+        self.win.changes += 1;
+        cx.notify();
+        Ok(())
+    }
+
     /// `edit` as an undo step that folds into the last one of the same `key`, worded `label` when a diff would not.
     pub fn edit_step(
         &mut self,
@@ -1033,7 +1056,7 @@ impl Viewport {
             None => before,
         };
         if let Err(why) = session.edit(move |d| {
-            d.clone_from(&back);
+            crate::home::versions::put_back(d, &back);
             Ok(())
         }) {
             log::info!("the canceled drag did not go back: {why}");
@@ -1152,6 +1175,12 @@ impl Viewport {
             let key = if undo { "sketch.mode.nothingToUndo" } else { "sketch.mode.nothingToRedo" };
             self.say(i18n::t(key), cx);
             return;
+        }
+        if at_start || self.session.is_none() {
+            return;
+        }
+        if let Some(turn) = self.undo.swap_turn(undo, self.win.display.trace.turn) {
+            self.show_room_turn(turn, cx);
         }
         let Some(session) = self.session.as_mut() else { return };
         let label = self.undo.label(undo, &session.doc);
@@ -1325,7 +1354,7 @@ impl Viewport {
                     self.carry.landing = None;
                     self.freeform_built(revision);
                     self.blend_reply(revision, None, cx);
-                    self.len_failed(revision, &message, cx);
+                    self.len_failed(revision, &refusal::plain(&message), cx);
                     if feature_id.is_none() || feature_id != self.depth_pending(revision) {
                         log::warn!("{message}");
                         if let Some(id) = &feature_id {
@@ -1335,7 +1364,7 @@ impl Viewport {
                     } else {
                         self.depth_hush(revision, message.clone());
                     }
-                    self.push_refused(revision, message, cx);
+                    self.push_refused(revision, refusal::plain(&message), cx);
                 }
                 Event::WorkerRestarted { cause, .. } => {
                     self.stop_asked = None;
@@ -1394,11 +1423,11 @@ impl Viewport {
         }
         self.hover = None;
         self.follow_edited_faces();
-        let before = build_log::on().then(|| std::mem::take(&mut self.built));
-        self.built = mesh.bodies.clone();
+        let before = std::mem::replace(&mut self.built, mesh.bodies.clone());
         self.faces.builds += 1;
-        let failed = self.issues.iter().any(|i| !i.warning && !i.note);
-        let lost = self.follow_faces(mesh.bodies.is_empty() || failed);
+        let failed = mesh.bodies.is_empty() || self.issues.iter().any(|i| !i.warning && !i.note);
+        let parted = self.parted(&before, &mesh.result, failed);
+        let lost = self.follow_faces(failed, parted);
         // A rolled back timeline hides later faces on purpose, so it says nothing.
         if lost > 0 && !self.doc().is_some_and(|d| d.contains_key("rollback")) {
             crate::overlay::toast(cx, crate::overlay::Toast::warning(tr!("rebuild.faceMaterialsLost", n = lost)));
@@ -1412,7 +1441,7 @@ impl Viewport {
         }
         let shown = std::time::Instant::now();
         self.show_built();
-        if let Some(before) = before {
+        if build_log::on() {
             build_log::hold(&mesh, &before, shown.elapsed(), self.scene.revision);
         }
         if shown.elapsed().as_millis() >= 100 {
@@ -1428,6 +1457,7 @@ impl Viewport {
         self.profiles_built(cx);
         self.joint_built(&mesh, cx);
         self.mechanism_built(cx);
+        self.stops_look(cx);
         self.len_built(mesh.revision, cx);
         self.repick = true;
         cx.notify();
@@ -1570,9 +1600,10 @@ impl Viewport {
             sketches: Vec::new(),
             // As FC1, whose sketch view dims the model, so its depth no longer hides the other shown sketches.
             sketches_on_top: self.sketch.is_some(),
-            ref_images: self.ref_quads(accent),
+            ref_images: self.ref_quads(self.win.select.unwrap_or(accent)),
             stress: self.stress_draw(),
             accent,
+            select: self.win.select,
             materials: finishes.iter().map(|f| material::gpu(f.as_ref())).collect(),
             face_materials: faces
                 .iter()
@@ -1645,6 +1676,9 @@ impl Viewport {
     fn lit_under(&self, hit: &Hit, pushable: bool) -> Option<(usize, u32, bool)> {
         if let Some(lit) = self.mirror_lit_under(hit, pushable) {
             return lit;
+        }
+        if self.mirror_hover_plane().is_some() {
+            return None;
         }
         let face = (hit.body, hit.face, pushable);
         let whole_body = (hit.body, renderer::WHOLE, false);
@@ -1729,6 +1763,7 @@ impl Viewport {
             key: self.win.display.studio.key(),
             background: self.win.background,
             floor: self.win.display.studio.ground == studio::Ground::Shadow,
+            printed: look::Look::of(&self.win.display).printed,
             sectioned: self.clip_plane().is_some(),
             xray: self.win.display.xray,
             wireframe: self.win.display.wireframe,
@@ -1842,7 +1877,7 @@ impl Viewport {
             DevicePixels((bounds.size.width.as_f32() * drawn).round() as i32),
             DevicePixels((bounds.size.height.as_f32() * drawn).round() as i32),
         );
-        overlay.sketches = self.profile_triangles(accent);
+        overlay.sketches = self.profile_triangles(self.win.select.unwrap_or(accent));
         overlay.sketches.extend(self.outline_triangles(accent, error));
         overlay.sketches.extend(self.mirror_face_mark(pick_line));
         if self.renderer().is_none() {
@@ -1879,6 +1914,7 @@ impl Viewport {
         }
         self.paint_sketch(accent, ink, window);
         self.paint_sketch_gizmo(window);
+        self.paint_picture_frame(window);
         self.paint_lights(accent, window);
         self.paint_key_aim(window);
         had_backend != self.win.backend
@@ -1915,7 +1951,7 @@ impl Viewport {
         let Some(s) = &self.session else { return Err(i18n::t("viewport.pushNeedsDocument")) };
         let body = &self.scene.bodies[hit.body];
         let shape = drag::shape(body, hit.face, hit.normal, hit.point);
-        let faces = plastic::Faces { id: &body.source.id, owners: &body.source.face_owners };
+        let faces = body.faces();
         let mut grip = plastic::pick(&s.doc, body.owner(hit.face), faces, hit.normal, hit.point, shape)?;
         let chosen = grip.ask().and_then(|(target, _)| self.free_picks.get(target)).cloned();
         if let Some(name) = chosen {
@@ -2327,6 +2363,9 @@ impl Render for Viewport {
                     {
                         return;
                     }
+                    let mods = select::mods(&e.modifiers);
+                    let double =
+                        canvas_open::pair_opens(first, e.position, e.click_count, mods) && this.canvas_open_free();
                     if !this.arrow_press(e.position, cx)
                         && !this.rim_press(e.position, cx)
                         && !this.light_press(e.position, cx)
@@ -2336,14 +2375,12 @@ impl Render for Viewport {
                         && !this.joint_press(e.position, cx)
                         && !this.radial_press(e.position, cx)
                         && !this.gizmo_press(e.position, &e.modifiers, cx)
-                        && !this.area_knob_press(e, cx)
+                        && (double || !this.area_knob_press(e, cx))
                         && !this.ref_drag_press(e.position, e.modifiers.shift)
                     {
                         this.hole_press(e.position);
-                        let mods = select::mods(&e.modifiers);
                         this.picking.pressed = Some((e.position, mods));
-                        this.picking.double =
-                            canvas_open::pair_opens(first, e.position, e.click_count, mods) && this.canvas_open_free();
+                        this.picking.double = double;
                         if this.light.take().is_some() {
                             cx.notify();
                         }
@@ -2559,12 +2596,15 @@ impl Render for Viewport {
                         let (picked, hover) = (Hsla::from(t.accent), Hsla::from(t.accent_hot));
                         let bg = Hsla::from(t.bg);
                         let t_error = t.error;
-                        let hex = |c: crate::theme::Rgb| c.bytes().into_iter().fold(0, |c, b| c << 8 | u32::from(b));
-                        let [accent, error, pick_line, ink] = [t.accent, t.error, t.pick_line, t.text].map(hex);
+                        let [accent, error, pick_line, ink] =
+                            [t.accent, t.error, t.pick_line, t.text].map(crate::theme::Rgb::number);
+                        let select = t.select.map(crate::theme::Rgb::number);
+                        let sculpted = select.map_or(picked, |c| gpui::rgb(c).into());
                         let dragging = cx.has_active_drag();
                         let reduce = cx.reduce_motion();
                         entity.update(cx, |this, cx| {
                             let began = std::time::Instant::now();
+                            this.win.select = select;
                             if std::mem::take(&mut this.repick)
                                 && !dragging
                                 && window.is_window_active()
@@ -2618,7 +2658,7 @@ impl Render for Viewport {
                             this.paint_carry(bounds, dragging, hover, window);
                             this.paint_area(bounds, picked, window);
                             this.paint_point_pick([picked, hover, bg], window);
-                            this.paint_freeform([picked, hover, bg], window);
+                            this.paint_freeform([sculpted, hover, bg], window);
                             this.paint_section([picked, hover, bg], window);
                             this.paint_len([picked, hover, bg], window);
                             this.paint_hooks(window);

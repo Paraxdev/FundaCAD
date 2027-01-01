@@ -47,13 +47,16 @@ fn fitting_keeps_the_mean_light_and_makes_it_two_to_one() {
 }
 
 #[test]
-fn a_big_import_is_kept_at_the_stored_width() {
+fn an_import_keeps_its_own_size_up_to_what_the_graphics_card_takes() {
     let dir = std::env::temp_dir().join(format!("fc2-pano-{}", std::process::id()));
     let big = Pano { width: 4096, height: 2048, rgb: vec![[0.5, 1.0, 2.0]; 4096 * 2048] };
-    let got = import_bytes(&encode(&big).unwrap(), &dir).unwrap();
-    assert_eq!((got.pano.width, got.pano.height), (STORED_WIDTH, STORED_WIDTH / 2));
-    assert_eq!(got.shrunk_from, Some((4096, 2048)));
-    assert!(crate::refimage::blob_path(&dir, &got.hash).is_file());
+    let file = encode(&big).unwrap();
+    let got = import_bytes(&file, &dir, MAX_WIDTH).unwrap();
+    assert_eq!((got.pano.width, got.pano.height, got.shrunk_from), (4096, 2048, None));
+    let kept = decode(&std::fs::read(crate::refimage::blob_path(&dir, &got.hash)).unwrap()).unwrap();
+    assert_eq!((kept.width, kept.height), (4096, 2048));
+    let small = import_bytes(&file, &dir, 1024).unwrap();
+    assert_eq!((small.pano.width, small.pano.height, small.shrunk_from), (1024, 512, Some((4096, 2048))));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -168,6 +171,18 @@ fn a_blob_name_that_is_not_a_hash_is_not_read() {
     assert_eq!(bytes_of(&doc, Some(std::path::Path::new(".")), &sha), None);
     doc.insert(KEY.into(), json!({"settings": {"environment": "hdr:0123456789abcdef"}}));
     assert_eq!(read(&doc), None, "16 hex is neither a blob hash nor a sha256");
+}
+
+#[test]
+fn each_built_in_room_has_a_picture_of_its_own() {
+    let mean = |i: &image::RgbaImage| i.pixels().map(|p| u32::from(p.0[1])).sum::<u32>() / (i.width() * i.height());
+    let all = Room::ALL.map(room_thumbnail);
+    for (i, a) in all.iter().enumerate() {
+        assert_eq!(a.dimensions(), (THUMB_WIDTH, THUMB_WIDTH / 2));
+        assert!(all[i + 1..].iter().all(|b| a != b), "{:?} looks like another room", Room::ALL[i]);
+    }
+    let of = |r: Room| mean(&all[Room::ALL.iter().position(|a| *a == r).unwrap()]);
+    assert!(of(Room::Bright) > of(Room::Dusk) + 60, "{} and {}", of(Room::Bright), of(Room::Dusk));
 }
 
 #[test]

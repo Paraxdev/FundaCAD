@@ -271,7 +271,8 @@ fn port_takes(kind: &str, port: &str) -> Option<&'static str> {
         ("principled", "displacement") => "displacement",
         (
             "noise" | "voronoi" | "wave" | "scratches" | "brushed" | "picture" | "mapping" | "brick" | "tiles"
-            | "checker" | "dots" | "fade" | "wood" | "marble" | "whitenoise" | "flakes" | "weave" | "chips",
+            | "checker" | "dots" | "fade" | "wood" | "solidwood" | "strands" | "marble" | "whitenoise" | "flakes"
+            | "weave" | "chips",
             "position",
         )
         | ("split", "vector")
@@ -442,6 +443,8 @@ fn node_gives(node: &Value, output: Option<&str>) -> Option<&'static str> {
         "bodyrandom" => return named("random", &[]).then_some("number"),
         "split" => return named("x", &["y", "z"]).then_some("number"),
         "brick" | "tiles" if matches!(output, Some("value" | "random" | "joint")) => return Some("number"),
+        "solidwood" if output.is_some_and(|o| WOOD_NUMBERS.contains(&o)) => return Some("number"),
+        "strands" => return named("random", &["height", "fiber", "joint"]).then_some("number"),
         "checker" | "wood" | "marble" if output == Some("value") => return Some("number"),
         "voronoi" | "dots" if output == Some("random") => return Some("number"),
         "flakes" | "weave" | "chips" if output == Some("normal") => return Some("vector"),
@@ -455,7 +458,7 @@ fn node_gives(node: &Value, output: Option<&str>) -> Option<&'static str> {
     let set = |key: &str| node["params"][key].as_str().unwrap_or_default();
     let first = match kind {
         "ramp" | "colorramp" | "rgb" | "blend" | "invert" | "huesat" | "brightness" | "gamma" | "curve" | "brick"
-        | "tiles" | "checker" | "wood" | "marble" | "weave" | "chips" => "color",
+        | "tiles" | "checker" | "wood" | "solidwood" | "marble" | "weave" | "chips" => "color",
         "principled" | "mixmaterials" | "librarymaterial" | "layer" | "surface" => "shader",
         "bump" => "normal",
         "displacement" => "displacement",
@@ -516,8 +519,11 @@ const CLAMPS: &[&str] = &["unclamped", "clamped"];
 
 const AXES: &[&str] = &["alongZ", "alongX", "alongY"];
 
+/// What Solid wood gives beside its color.
+const WOOD_NUMBERS: [&str; 8] = ["value", "pores", "rays", "fiber", "height", "turn", "along", "knot"];
+
 /// The choices of the nodes that have them, the Picture's apart.
-const NODE_CHOICES: [(&str, &str, &[&str]); 16] = [
+const NODE_CHOICES: [(&str, &str, &[&str]); 19] = [
     ("reroute", "carries", &["asValue", "asColor", "asVector", "asNormal", "asHeight", "asShader"]),
     ("reroute", "wires", &["asWire", "asName"]),
     (
@@ -599,6 +605,9 @@ const NODE_CHOICES: [(&str, &str, &[&str]); 16] = [
     ("fade", "way", &["linear", "ball", "tube"]),
     ("fade", "axis", AXES),
     ("wood", "axis", AXES),
+    ("solidwood", "grain", &["longestSide", "nextSide", "alongX", "alongY", "alongZ"]),
+    ("solidwood", "figureKind", &["ribbon", "curly"]),
+    ("strands", "stack", &["shortestSide", "alongX", "alongY", "alongZ"]),
     ("projection", "projection", &["box", "flat", "cylinder", "sphere", "fromView"]),
     ("projection", "axis", AXES),
 ];

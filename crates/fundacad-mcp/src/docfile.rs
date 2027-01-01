@@ -15,12 +15,14 @@ mod segmented_tests;
 pub const BINARY_EXT: &str = "fundab";
 pub const TEXT_EXT: &str = "funda";
 pub const GEOMETRY_KEY: &str = "geometry";
+/// The picture the app puts in a file, never a part of the document.
+const PREVIEW_KEY: &str = "preview";
 const MAGIC: &[u8; 8] = b"FUNDACAD";
 const TAIL_MAGIC: &[u8; 8] = b"FNDATAIL";
 const KIND_DOCUMENT: u8 = 1;
 const KIND_GEOMETRY: u8 = 2;
 /// The last kind this build knows, the app carries every section above it.
-const KIND_SEGMENTS: u8 = 4;
+const KIND_PREVIEW: u8 = 5;
 const MAX_TOTAL: u64 = 8 << 30;
 // serde_json refuses 128 containers nested in each other, so an item here sits inside at most 126 of them.
 const MAX_CBOR_DEPTH: usize = 126;
@@ -143,9 +145,10 @@ pub fn read_document_full(
         let (doc, blobs) = read_json(path, &raw)?;
         (doc, blobs, Vec::new())
     };
-    let Value::Object(doc) = doc else {
+    let Value::Object(mut doc) = doc else {
         return fail(format!("{} is not a FundaCAD document (no `features`).", path.display()));
     };
+    doc.shift_remove(PREVIEW_KEY);
     if !doc.contains_key("features") {
         return fail(format!("{} is not a FundaCAD document (no `features`).", path.display()));
     }
@@ -342,11 +345,16 @@ pub fn write_within(
     if encoded > max_text {
         return too_long(encoded, max_text);
     }
+    let packed = blobs.iter().any(|(_, d)| d.starts_with(fundacad_core::schema::PACKED_MESH_MAGIC));
     let mut geometry = Map::new();
     for (digest, data) in blobs {
         geometry.insert(digest, Value::String(base64::engine::general_purpose::STANDARD.encode(data)));
     }
     let embedded = geometry.len();
+    // An older document keeps its own version, the app still has its migrations to run on it.
+    if packed && body.get("version").and_then(Value::as_i64) == Some(crate::model::FORMAT_VERSION) {
+        body.insert("version".into(), Value::from(crate::model::READS_UP_TO));
+    }
     if embedded > 0 {
         body.insert(GEOMETRY_KEY.into(), Value::Object(geometry));
     }
@@ -483,7 +491,7 @@ fn read_fnda(raw: &[u8]) -> Result<(Value, Vec<(String, Vec<u8>)>, Vec<String>),
     let mut blobs: Vec<(String, Vec<u8>)> = Vec::new();
     let unread = rows
         .iter()
-        .filter(|r| r.kind > KIND_SEGMENTS)
+        .filter(|r| r.kind > KIND_PREVIEW)
         .map(|r| if r.name.is_empty() { format!("kind {}", r.kind) } else { r.name.clone() })
         .collect();
     for r in read {

@@ -180,7 +180,7 @@ fn an_edit_made_while_a_save_writes_stays_unsaved_and_another_file_waits(app: &m
     let Some((files, _, cx)) = open(app, Some(path.clone())) else { return };
     widen(&files, cx);
     let started = cx.update(|_, cx| files.update(cx, |f, cx| f.start_write(path.clone(), cx)));
-    let (write, ends) = started.unwrap();
+    let (mut write, ends) = started.unwrap();
     widen_again(&files, cx);
     cx.update(|window, cx| super::open_recent_path(other, window, cx));
     cx.run_until_parked();

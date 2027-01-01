@@ -1,0 +1,101 @@
+{
+  "type": "column",
+  "id": "snapHook",
+  "label": "tool.snapHook",
+  "form": {
+    "glyph": "toolbox/snapHook"
+  },
+  "children": [
+    {
+      "type": "target",
+      "id": "faces",
+      "field": "faces",
+      "label": "selectionTarget.faces",
+      "pick": "faces",
+      "min": 2,
+      "hint": "pick.snapHook"
+    },
+    {
+      "type": "number",
+      "id": "armLength",
+      "field": "armLength",
+      "label": "field.armLength",
+      "kind": "length",
+      "default": 12,
+      "positive": true,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "armThickness",
+      "field": "armThickness",
+      "label": "field.armThickness",
+      "kind": "length",
+      "default": 1.5,
+      "positive": true,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "armWidth",
+      "field": "armWidth",
+      "label": "field.armWidth",
+      "kind": "length",
+      "default": 8,
+      "positive": true,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "catchDepth",
+      "field": "catchDepth",
+      "label": "field.catchDepth",
+      "kind": "length",
+      "default": 0.6,
+      "positive": true,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "clearance",
+      "field": "clearance",
+      "label": "field.clearance",
+      "kind": "length",
+      "default": 0.2,
+      "min": 0,
+      "bindable": true
+    },
+    {
+      "type": "number",
+      "id": "offset",
+      "field": "offset",
+      "label": "field.sideOffset",
+      "kind": "length",
+      "default": 0,
+      "bindable": true
+    },
+    {
+      "type": "choice",
+      "id": "release",
+      "field": "release",
+      "label": "field.release",
+      "options": [
+        {
+          "value": "opens",
+          "label": "field.release.opens"
+        },
+        {
+          "value": "stays",
+          "label": "field.release.stays"
+        }
+      ],
+      "default": "opens"
+    },
+    {
+      "type": "toggle",
+      "id": "throughWall",
+      "field": "throughWall",
+      "label": "field.throughWall"
+    }
+  ]
+}

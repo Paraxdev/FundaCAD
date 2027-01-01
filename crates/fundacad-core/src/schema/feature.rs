@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::selector::{Axis3, Selector};
-use super::sketch::{plain_struct, SketchConstraint, SketchEntity, SketchPattern};
+use super::sketch::{plain_struct, SketchConstraint, SketchEntity, SketchPattern, TextAlign, TextStyle};
 use super::value::{nullable, open_enum, tagged_enum, Extra, Num, OneOrMany, Real, Vec3};
 use super::FaceColorRuns;
 
@@ -76,7 +76,7 @@ open_enum! {
     pub enum HoleExtent { Blind = "blind", Through = "through" }
 }
 open_enum! {
-    pub enum ImportFormat { Stl = "stl", ThreeMf = "3mf", Step = "step", Obj = "obj", Brep = "brep", Glb = "glb", Iges = "iges", Fcstd = "fcstd", Ply = "ply", Off = "off", Amf = "amf", Gltf = "gltf", Vrml = "vrml", X3d = "x3d", Xbf = "xbf", Rhino = "3dm", Ifc = "ifc", Dxf = "dxf", Fbx = "fbx", ThreeDs = "3ds", Svg = "svg" }
+    pub enum ImportFormat { Stl = "stl", ThreeMf = "3mf", Step = "step", Obj = "obj", Brep = "brep", Glb = "glb", Iges = "iges", Fcstd = "fcstd", Ply = "ply", Off = "off", Amf = "amf", Gltf = "gltf", Vrml = "vrml", X3d = "x3d", Xbf = "xbf", Rhino = "3dm", Ifc = "ifc", Dxf = "dxf", Fbx = "fbx", ThreeDs = "3ds", Svg = "svg", Blend = "blend" }
 }
 open_enum! {
     /// Which areas of a sketch's closed outlines are filled: absent fills every
@@ -257,6 +257,9 @@ feature_struct!(PressPull {
     /// A flat face's fillets and chamfers come off and go back on at their size. Absent means false, the face
     /// rises or sinks inside them.
     #[serde(default, skip_serializing_if = "Option::is_none")] keep_blends: Option<bool>,
+    /// With `keep_blends`, blends that do not come off move with the end of the body they are on. Absent means false,
+    /// as such a face was pushed before.
+    #[serde(default, skip_serializing_if = "Option::is_none")] lift_blends: Option<bool>,
 });
 
 feature_struct!(DeleteFace {
@@ -713,8 +716,8 @@ feature_struct!(
         #[serde(default, skip_serializing_if = "Option::is_none")] operation: Option<Operation>,
         #[serde(default, skip_serializing_if = "Option::is_none")] body: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] font: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")] style: Option<super::sketch::TextStyle>,
-        #[serde(default, skip_serializing_if = "Option::is_none")] align: Option<super::sketch::TextAlign>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] style: Option<TextStyle>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] align: Option<TextAlign>,
         #[serde(default, skip_serializing_if = "Option::is_none")] angle: Option<Num>,
         #[serde(default, skip_serializing_if = "Option::is_none")] point: Option<Vec3>,
         #[serde(default, skip_serializing_if = "Option::is_none")] at: Option<[Num; 2]>,
@@ -830,13 +833,16 @@ plain_struct!(
 
 feature_struct!(
     /// Bodies joined into a closed linkage, posed together: `ground` stays put,
-    /// `drive` names the joint `offset` (a slider) or `angle` (a revolute) moves.
+    /// `drive` names the joint `offset` (a slider) or `angle` (a revolute) moves,
+    /// never below `min` or above `max`.
     Mechanism {
         #[serde(default, skip_serializing_if = "Option::is_none")] ground: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] joints: Option<Vec<MechanismJoint>>,
         #[serde(default, skip_serializing_if = "Option::is_none")] drive: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] offset: Option<Num>,
         #[serde(default, skip_serializing_if = "Option::is_none")] angle: Option<Num>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] min: Option<Num>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] max: Option<Num>,
         #[serde(default, skip_serializing_if = "Option::is_none")] name: Option<String>,
     }
 );
@@ -975,6 +981,56 @@ impl Feature {
     /// label any feature may carry.
     pub fn unread_fields(&self) -> Vec<&str> {
         self.extra().map(|e| e.keys().map(String::as_str).filter(|k| *k != "name").collect()).unwrap_or_default()
+    }
+
+    /// The options set to a value this build does not know and builds without an error, as field, value and what the
+    /// build takes instead. Every other option fails its feature on an unknown value.
+    pub fn unread_options(&self) -> Vec<(&'static str, &str, &'static str)> {
+        fn text<'a>(v: &'a Option<String>, known: &[&str]) -> Option<&'a str> {
+            v.as_deref().filter(|v| !v.is_empty() && !known.contains(v))
+        }
+        fn font<'a>(style: &'a Option<TextStyle>, align: &'a Option<TextAlign>) -> [Found<'a>; 2] {
+            [
+                ("style", style.as_ref().and_then(TextStyle::unlisted), "regular"),
+                ("align", align.as_ref().and_then(TextAlign::unlisted), "left"),
+            ]
+        }
+        type Found<'a> = (&'static str, Option<&'a str>, &'static str);
+        let found: Vec<Found> = match self {
+            Feature::Fillet(f) => vec![
+                ("sizeType", text(&f.size_type, &["radius", "chord"]), "radius"),
+                ("continuity", text(&f.continuity, &["G1", "G2", "G3"]), "G1"),
+            ],
+            Feature::Chamfer(f) => vec![("chamferType", text(&f.chamfer_type, &["equal", "twoDistance"]), "equal")],
+            Feature::Freeform(f) => vec![("result", text(&f.result, &["solid", "surface"]), "solid")],
+            Feature::PressPull(f) => {
+                vec![("direction", f.direction.as_ref().and_then(PressPullDirection::unlisted), "normal")]
+            }
+            Feature::Hole(f) => vec![
+                ("standard", f.standard.as_ref().and_then(HoleStandard::unlisted), "custom"),
+                ("fit", f.fit.as_ref().and_then(HoleFit::unlisted), "normal"),
+                ("extent", f.extent.as_ref().and_then(HoleExtent::unlisted), "blind"),
+            ],
+            Feature::Thread(f) => vec![("hand", f.hand.as_ref().and_then(Hand::unlisted), "right")],
+            Feature::TextOnFace(f) => font(&f.style, &f.align).to_vec(),
+            Feature::Sketch(f) => {
+                let texts = f.entities.iter().filter_map(|e| match e {
+                    SketchEntity::Text(t) => Some(font(&t.style, &t.align)),
+                    _ => None,
+                });
+                std::iter::once(("fillRule", f.fill_rule.as_ref().and_then(FillRule::unlisted), "every outline filled"))
+                    .chain(texts.flatten())
+                    .collect()
+            }
+            _ => return Vec::new(),
+        };
+        let mut out = Vec::new();
+        for (field, value, instead) in found {
+            if let Some(value) = value.filter(|v| !out.contains(&(field, *v, instead))) {
+                out.push((field, value, instead));
+            }
+        }
+        out
     }
 
     pub fn is_core_type(type_name: &str) -> bool {

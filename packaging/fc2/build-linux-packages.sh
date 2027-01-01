@@ -22,7 +22,8 @@ case "$(uname -m)" in
 esac
 
 root="$work/root"
-lib="/opt/$name"
+# GNOME runs the thumbnailer in a sandbox that holds /usr and no /opt.
+lib="/usr/lib/$name"
 icon_sizes="16 24 32 48 64 128 256 512"
 # The app finds the engine and the MCP server beside its own executable.
 install -Dm755 "$1" "$root$lib/fundacad-app"

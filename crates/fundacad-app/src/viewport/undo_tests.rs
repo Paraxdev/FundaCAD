@@ -144,7 +144,7 @@ fn a_session_does_not_merge_into_a_step_from_before_it() {
 #[test]
 fn a_session_at_the_limit_still_stops_undo_at_its_start() {
     let mut u = UndoStack::default();
-    for v in 0..LIMIT as i64 {
+    for v in 0..200 {
         u.record(doc(v), None, None);
     }
     u.hold();
@@ -235,22 +235,49 @@ fn a_canceled_session_leaves_the_steps_from_before_it() {
 #[test]
 fn a_canceled_session_brings_back_the_redo_and_the_steps_from_before_it() {
     let mut u = UndoStack::default();
-    for v in 0..LIMIT as i64 {
+    for v in 0..limit() as i64 {
         u.record(doc(v), None, None);
     }
-    let now = u.undo(doc(LIMIT as i64)).unwrap();
+    let now = u.undo(doc(limit() as i64)).unwrap();
     u.hold();
-    for v in 0..LIMIT as i64 + 5 {
+    for v in 0..limit() as i64 + 5 {
         u.record(doc(1000 + v), None, None);
     }
     assert!(!u.can_redo());
     u.rewind();
     assert!(!u.can_undo() && !u.can_redo(), "the session still runs");
     u.release();
-    assert_eq!(u.redo(now), Some(doc(LIMIT as i64)));
+    assert_eq!(u.redo(now), Some(doc(limit() as i64)));
     let mut left = 0;
     while u.undo(doc(0)).is_some() {
         left += 1;
     }
-    assert_eq!(left, LIMIT, "the session pushed older steps out");
+    assert_eq!(left, limit(), "the session pushed older steps out");
+}
+
+#[test]
+fn an_undo_keeps_the_versions_saved_since_and_goes_back_to_the_branch_of_its_step() {
+    use crate::home::versions::{branch_log, commit, live_summary, start_branch};
+    let feature = |n: i64| json!([{ "id": "f1", "type": "box", "width": n }]);
+    let mut now = json!({ "features": feature(1) }).as_object().unwrap().clone();
+    let mut u = UndoStack::default();
+    commit(&mut now, "One", 100).unwrap();
+    u.record(now.clone(), None, None);
+    now.insert("features".into(), feature(2));
+    commit(&mut now, "Two", 200).unwrap();
+    let first = branch_log(&live_summary(&now), "main")[1].id.clone();
+    u.record(now.clone(), None, None);
+    start_branch(&mut now, "side", &first).unwrap();
+
+    let kept = |d: &Doc| {
+        let s = live_summary(d);
+        (s.current.clone(), s.versions.len(), s.branches.len(), d["features"][0]["width"].as_i64())
+    };
+    let back = u.undo(now).unwrap();
+    assert_eq!(kept(&back), ("main".into(), 2, 2, Some(2)));
+    let back = u.undo(back).unwrap();
+    assert_eq!(kept(&back), ("main".into(), 2, 2, Some(1)));
+    let on = u.redo(back).unwrap();
+    let on = u.redo(on).unwrap();
+    assert_eq!(kept(&on), ("side".into(), 2, 2, Some(1)));
 }

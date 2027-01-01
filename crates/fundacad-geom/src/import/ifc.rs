@@ -8,7 +8,7 @@ use ifc_lite_processing::{default_color_for_type, process_geometry, MeshData};
 use opencascade::primitives::Shape;
 use serde_json::{json, Map, Value};
 
-use super::mesh::{dominant_color, object_shapes, unit_color, MeshObject, MAX_IMPORT_TRIANGLES};
+use super::mesh::{dominant_color, object_shapes, unit_color, MeshObject};
 use super::Imported;
 use crate::kernel::{self, Kind};
 
@@ -115,9 +115,10 @@ pub fn read_ifc(data: &[u8]) -> Result<(Vec<IfcElement>, Vec<String>), String> {
         return Err("no building elements with geometry found in this IFC file".into());
     }
     let ntri: usize = products.values().flatten().map(|m| m.indices.len() / 3).sum();
-    if ntri as u64 > MAX_IMPORT_TRIANGLES {
+    let limit = super::limits::current().triangles;
+    if ntri as u64 > limit {
         return Err(format!(
-            "This building has {ntri} triangles, too many to import as editable bodies (limit {MAX_IMPORT_TRIANGLES}). \
+            "This building has {ntri} triangles, too many to import as editable bodies (limit {limit}). \
              Export a story or a selection from the BIM tool and import that."
         ));
     }

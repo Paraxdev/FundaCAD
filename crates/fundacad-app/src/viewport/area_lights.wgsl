@@ -5,7 +5,7 @@
 // area_lights.rs AreaUniforms.
 struct AreaLights {
   info: vec4<f32>,
-  lamps: array<vec4<f32>, 24>,
+  lamps: array<vec4<f32>, 192>,
   emitters: array<vec4<f32>, 48>,
 }
 
@@ -101,7 +101,7 @@ fn area_lamp(i: i32, world: vec3<f32>, lt: Ltc, diffuse: vec3<f32>) -> vec4<f32>
   let w = to / d;
   let tan_r = min(t.w / sqrt(max(d * d - t.w * t.w, 1e-8)), 5.67);
   var k = 1.0;
-  if (a.w > 0.5) {
+  if (lamp_kind(a) > 0.5) {
     let b = studio.lamps[i * 3 + 1];
     let aim = studio.lamps[i * 3 + 2];
     k = smoothstep(b.w, max(aim.w, b.w + 1e-4), dot(-w, aim.xyz));
@@ -114,12 +114,20 @@ fn emitters_on() -> bool {
   return area.info.y > 0.5;
 }
 
-fn emitters_light(world: vec3<f32>, lt: Ltc, diffuse: vec3<f32>) -> vec3<f32> {
+// `ssr` is what reflect.wgsl's march found, which shows the bodies themselves and what hides them, `rest` the share of
+// the reflection it leaves out.
+fn emitters_light(world: vec3<f32>, lt: Ltc, diffuse: vec3<f32>, ssr: vec4<f32>, rest: f32) -> vec3<f32> {
   var c = vec3<f32>(0.0);
+  var near = lt;
   for (var k = 0; k < i32(area.info.y); k++) {
     let at = area.emitters[k * 4].xyz - world;
-    c += ltc_rect(lt, diffuse, at, area.emitters[k * 4 + 1].xyz, area.emitters[k * 4 + 2].xyz)
-      * area.emitters[k * 4 + 3].rgb;
+    let x = area.emitters[k * 4 + 1].xyz;
+    let y = area.emitters[k * 4 + 2].xyz;
+    let d = length(at);
+    let size = length(x) + length(y);
+    let seen = ssr.a > 0.0 || d + size < ssr.r || (ssr.g > 0.0 && d - size > ssr.g);
+    near.f = lt.f * select(1.0, rest, seen);
+    c += ltc_rect(near, diffuse, at, x, y) * area.emitters[k * 4 + 3].rgb;
   }
   return c;
 }

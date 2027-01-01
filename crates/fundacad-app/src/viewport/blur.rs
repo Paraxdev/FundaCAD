@@ -2,6 +2,10 @@
 //! `backdrop-filter: blur(24px) saturate(1.08)` does. The blur runs in the viewport's own pass, after the scene is
 //! resolved: the resolve texture is downsampled to a quarter, blurred there and drawn back inside each panel's rounded rect.
 
+#[cfg(test)]
+#[path = "blur_tests.rs"]
+mod tests;
+
 use std::sync::Arc;
 
 use gpui::{Bounds, DevicePixels, Pixels, Size};

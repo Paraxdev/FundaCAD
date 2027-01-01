@@ -35,7 +35,8 @@ echo "✅ gitleaks: no secrets in staged diff"
 
 app_rs=$(git diff --cached --name-only --diff-filter=ACM -- 'crates/fundacad-app/*.rs')
 if [ -n "$app_rs" ] && command -v rustfmt >/dev/null 2>&1; then
-  if ! rustfmt --edition 2021 --check $app_rs >/dev/null 2>&1; then
+  # In parts: Windows refuses a command line as long as a big merge makes it
+  if ! printf '%s\n' "$app_rs" | xargs -n 100 -P 4 rustfmt --edition 2021 --check >/dev/null 2>&1; then
     echo "🚨 Commit blocked, Rust code in crates/fundacad-app is not formatted."
     echo "   Run: cargo fmt --manifest-path crates/fundacad-app/Cargo.toml, then stage again."
     exit 1

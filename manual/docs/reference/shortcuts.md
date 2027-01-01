@@ -135,3 +135,22 @@ An empty box steps from 0. A box that holds a parameter name or an expression is
 The wheel zooms toward what is under the pointer and stops just short of it. Over a gap or beside the model it zooms toward the nearest part. Right drag close to a face to turn past it and look inside.
 
 To put orbit and pan on other buttons, pick a layout under Mouse buttons in [Preferences](preferences.md), Navigation.
+
+## Fingers and pen
+
+On a touchscreen, in Windows and on Android:
+
+| Fingers | What it does |
+| --- | --- |
+| Tap | Click |
+| Double tap | Double click |
+| One finger | Orbits from empty space, drags what it starts on, scrolls lists and panels |
+| Two fingers | Pan, and pinch to zoom |
+| Three fingers | Orbit from anywhere |
+| Hold still | Context menu |
+
+Windows 11 uses three fingers to switch between apps. To orbit with them, turn off Three- and four-finger touch gestures in Windows Settings, under Bluetooth & devices, Touch.
+
+A pen works as the mouse does, and its eraser end removes the sketch line it touches. Touch the screen with the side button held for the context menu, or drag that way to box select. A hand resting beside the pen is ignored.
+
+Use fingers only to navigate while using a pen, in Preferences, lets a finger that follows the pen orbit instead of dragging.

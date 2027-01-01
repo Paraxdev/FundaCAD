@@ -195,6 +195,7 @@ fn a_click_on_a_chain_member_drops_the_whole_chain_and_a_saved_member_drops_alon
     assert_eq!(entries, [edge_at(1.), sel(2.), sel(3.)]);
     assert_eq!(g.chains.mates(&entries, 2), [sel(2.), sel(3.)]);
     assert_eq!(g.chains.mates(&entries, 0), [edge_at(1.)]);
+    assert_eq!(g.chains.runs(&entries), [vec![0], vec![1, 2]]);
     Change::Drop(g.chains.mates(&entries, 2)).apply(&mut r, &mut d).unwrap();
     assert_eq!(tools::entries(&d, "f2", "edges"), [edge_at(1.)]);
     assert_eq!(r.arm, None);
@@ -308,5 +309,82 @@ mod viewport {
                 assert!(v.picking.ghosts.hover.is_empty());
             })
         });
+    }
+}
+
+mod rim {
+    use gpui::{point, px, Entity, Modifiers, TestAppContext, VisualTestContext};
+    use serde_json::json;
+
+    use super::super::{resolve, MemberRow};
+    use crate::shell::start_tool;
+    use crate::shell::test_app::{open, wait};
+    use crate::viewport::Viewport;
+
+    fn settled(v: &Entity<Viewport>, cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        wait("the engine", cx, |cx| v.read(cx).shows_model() && !v.read(cx).building());
+        cx.run_until_parked();
+    }
+
+    fn rows(v: &Entity<Viewport>, cx: &mut VisualTestContext) -> Vec<MemberRow> {
+        cx.update(|_, cx| v.read(cx).blend_members().map(|m| m.rows).unwrap_or_default())
+    }
+
+    /// A fillet started on one top edge of a box with its four corners rounded, so the whole rim is one tangent run.
+    fn rim(v: &Entity<Viewport>, cx: &mut VisualTestContext) {
+        let corner = |x: f64, y: f64| json!({"kind": "edge", "by": "nearest", "point": [x, y, 0.0], "body": "body1"});
+        let corners = [corner(15., 12.), corner(-15., 12.), corner(15., -12.), corner(-15., -12.)];
+        let mut doc = crate::files::new_document();
+        doc.insert(
+            "features".into(),
+            json!([
+                {"id": "f1", "type": "box", "length": 30.0, "width": 24.0, "height": 20.0},
+                {"id": "f2", "type": "fillet", "radius": 5.0, "edges": corners},
+            ]),
+        );
+        cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+        settled(v, cx);
+        start_on_rim(v, cx);
+    }
+
+    fn start_on_rim(v: &Entity<Viewport>, cx: &mut VisualTestContext) {
+        let edge = json!({"kind": "edge", "by": "nearest", "point": [0.0, 12.0, 10.0], "body": "body1"});
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                let pick = resolve(&v.scene, v.picking.lines(), &edge).expect("the rim's edge");
+                v.set_selection(vec![pick], cx);
+            });
+            start_tool(v, crate::tools::tool("fillet").unwrap(), cx);
+        });
+        settled(v, cx);
+    }
+
+    #[gpui::test]
+    fn a_tangent_run_is_one_row_that_lights_its_edges_and_is_removed_whole(app: &mut TestAppContext) {
+        let Some((_, v, cx)) = open(app, None) else { return };
+        rim(&v, cx);
+        assert_eq!(rows(&v, cx), [MemberRow { at: 0, edges: 8, lost: 0, lit: false }]);
+        let row = cx.debug_bounds("blend-edge-0").expect("the row").center();
+        cx.simulate_mouse_move(row, None, Modifiers::default());
+        assert!(rows(&v, cx)[0].lit);
+        cx.simulate_mouse_move(point(row.x, row.y + px(400.)), None, Modifiers::default());
+        assert!(!rows(&v, cx)[0].lit);
+        cx.update(|_, cx| v.update(cx, |v, cx| v.drop_blend_edge(0, cx)));
+        assert!(rows(&v, cx).is_empty());
+    }
+
+    #[gpui::test]
+    fn an_undo_ends_a_running_blend_and_the_next_one_picks_afresh(app: &mut TestAppContext) {
+        let Some((_, v, cx)) = open(app, None) else { return };
+        rim(&v, cx);
+        cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+        settled(&v, cx);
+        let steps = |cx: &mut VisualTestContext| cx.update(|_, cx| v.read(cx).doc().unwrap()["features"].clone());
+        assert_eq!(steps(cx).as_array().map(Vec::len), Some(2));
+        assert!(cx.update(|_, cx| v.read(cx).running().is_none()));
+        start_on_rim(&v, cx);
+        assert_eq!(rows(&v, cx).len(), 1);
+        assert_eq!(steps(cx)[2]["edges"].as_array().map(Vec::len), Some(8));
     }
 }

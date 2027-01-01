@@ -9,11 +9,11 @@ mod fake;
 #[cfg(test)]
 #[path = "import_tests.rs"]
 mod import_tests;
-mod keystore;
+pub(super) mod keystore;
 mod sign;
 mod translate;
 mod url;
-mod web;
+pub(super) mod web;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -407,7 +407,7 @@ fn add_import(
     if features.is_empty() {
         return Err(t("import.noGeometry"));
     }
-    vp.update(cx, |v, cx| v.add_imported(features, cx)).map(|_| ())
+    vp.update(cx, |v, cx| v.add_imported(features, None, cx)).map(|_| ())
 }
 
 /// Preferences, Plugins: FundaCAD 1's KeysSection, the card that forgets the keys.

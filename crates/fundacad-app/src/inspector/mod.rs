@@ -14,7 +14,9 @@ pub(crate) mod tips;
 
 use serde_json::{json, Map, Value};
 
-pub use binding::{check_bound_angles, condition, parse_condition, parse_edit, set_condition, store_formula, Formula};
+pub use binding::{
+    check_bound_angles, condition, parse_condition, parse_edit, set_condition, store_formula, unbind, Formula,
+};
 pub use fields::{num_fields, value_problem, Kind, Rule};
 pub use hole::diameter as hole_diameter;
 pub use options::{Choice, ChoiceField, Opt, ToggleField};
@@ -224,6 +226,16 @@ pub fn rows(doc: &Map<String, Value>, id: &str, issues: &[FeatureIssue]) -> Vec<
                 _ => {}
             }
         }
+        if ty == "mechanism" {
+            let read = |k: &str| f.get(k).and_then(Value::as_f64);
+            let value = options::drive_field(f).and_then(read);
+            (row.rule.at_least, row.rule.at_most) = match row.field.as_str() {
+                "min" => (None, value.or(read("max"))),
+                "max" => (value.or(read("min")), None),
+                "offset" | "angle" => (read("min"), read("max")),
+                _ => (row.rule.at_least, row.rule.at_most),
+            };
+        }
         out.push(Row::Number(row));
     }
     out
@@ -317,7 +329,7 @@ pub fn option_patch(doc: &Map<String, Value>, id: &str, field: &str, value: &Val
     if ty == "patternPath" && field == "spread" && s == "distance" && f.get("spacing").is_none_or(Value::is_null) {
         patch.push(("spacing".into(), Some(json!(10))));
     }
-    if ty == "mechanism" && field == "drive" {
+    if ty == "mechanism" && field == "drive" && f.get("drive") != Some(value) {
         patch = options::mechanism_drive_patch(s);
     }
     if ty == "hole" {

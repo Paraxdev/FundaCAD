@@ -5,9 +5,11 @@
 mod decimal;
 mod format;
 mod languages;
+mod lookup;
 mod overrides;
 mod own_files;
 mod pseudo;
+pub mod sentences;
 
 #[cfg(test)]
 mod american_tests;
@@ -33,6 +35,7 @@ use gpui::{App, Global, SharedString};
 pub use decimal::{read_typed, show_stored};
 pub use format::Arg;
 pub use languages::{MAX_BYTES, PSEUDO, SHIPPED};
+pub use lookup::template_of;
 pub use overrides::{FileError, SkipReason, MAX_LINE_CHARS};
 pub use own_files::{load, open_languages_dir, read_picked, reload, remove, PickError, Picked};
 
@@ -440,9 +443,7 @@ impl Global for Switched {}
 fn changed(cx: &mut App) {
     cx.set_global(Switched);
     crate::plugins::language_changed(cx);
-    if cfg!(target_os = "macos") {
-        crate::shell::mac_menu::relabel(cx);
-    }
+    crate::shell::mac_menu::soon(cx);
     cx.refresh_windows();
 }
 

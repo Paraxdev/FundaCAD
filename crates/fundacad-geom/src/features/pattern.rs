@@ -16,6 +16,8 @@ use crate::select::entity::EdgeEnt;
 use crate::select::Resolver;
 
 const MAX_PATTERN_COUNT: usize = 10_000;
+/// What a rectangular pattern may come to in all, past which the kernel runs out of time and memory.
+const MAX_GRID_COUNT: usize = 100_000;
 
 /// Python `max(1, int(round(n)))`.
 pub(super) fn copies(n: f64) -> usize {
@@ -338,6 +340,12 @@ pub fn pattern_rect(ctx: &mut Ctx, f: &PatternRect) -> FResult {
         ctx.require_active("Pattern")?;
     }
     let (cx, cy) = (checked_count(ctx, "countX", &f.count_x)?, checked_count(ctx, "countY", &f.count_y)?);
+    let total = copies(cx) * copies(cy);
+    if total > MAX_GRID_COUNT {
+        return Err(Fail::msg(format!(
+            "Pattern: countX times countY makes {total} copies, at most {MAX_GRID_COUNT} are possible, lower one of them"
+        )));
+    }
     let (dx, dy) = (ctx.val(&f.spacing_x)?, ctx.val(&f.spacing_y)?);
     if let Some(sources) = listed(f.features.as_ref()) {
         exclusive(f.bodies.as_ref())?;
@@ -526,18 +534,21 @@ pub(super) fn pattern_features(
                 let copy = p.apply(&rec.tool)?;
                 if boxes_meet(kernel::bbox(&copy), body_box) {
                     tools.push(copy);
-                } else {
-                    missed += 1;
-                    if !missed_bodies.contains(bid) {
-                        missed_bodies.push(bid.clone());
-                    }
                 }
+            }
+            let mut left_out = places.len() - tools.len();
+            if !tools.is_empty() {
+                let (out, floating) = apply(ctx.bodies[i].shape(), &tools, rec.kind)?;
+                ctx.set_shape(i, out);
+                left_out += floating;
+            }
+            missed += left_out;
+            if left_out > 0 && !missed_bodies.contains(bid) {
+                missed_bodies.push(bid.clone());
             }
             if tools.is_empty() {
                 continue;
             }
-            let out = apply(ctx.bodies[i].shape(), &tools, rec.kind)?;
-            ctx.set_shape(i, out);
             ctx.record_tool(id, rec.kind, vec![bid.clone()], kernel::compound(&tools));
         }
     }
@@ -552,7 +563,8 @@ fn boxes_meet(a: Option<[f64; 6]>, b: Option<[f64; 6]>) -> bool {
     (0..3).all(|k| a[k] <= b[k + 3] + tol && b[k] <= a[k + 3] + tol)
 }
 
-fn apply(body: &Shape, tools: &[Shape], kind: BoolKind) -> FResult<Shape> {
+/// The body with the tools worked in, and how many of them were left out because they do not touch it.
+fn apply(body: &Shape, tools: &[Shape], kind: BoolKind) -> FResult<(Shape, usize)> {
     let solids = kernel::count(body, Kind::Solid);
     let refs: Vec<&Shape> = tools.iter().collect();
     let out = kernel::boolean_op(body, &refs, kind)?;
@@ -561,16 +573,19 @@ fn apply(body: &Shape, tools: &[Shape], kind: BoolKind) -> FResult<Shape> {
             // A copy whose box overlaps the body without touching it comes out as a separate lump, so each copy stays only
             // when fusing it leaves the solid count alone.
             let mut out = body.clone();
+            let mut floating = 0;
             for tool in tools {
                 let next = kernel::boolean_op(&out, &[tool], kind)?;
                 if kernel::count(&next, Kind::Solid) <= solids {
                     out = next;
+                } else {
+                    floating += 1;
                 }
             }
-            Ok(kernel::unify_body(&out))
+            Ok((kernel::unify_body(&out), floating))
         }
-        BoolKind::Fuse => Ok(kernel::unify_body(&out)),
+        BoolKind::Fuse => Ok((kernel::unify_body(&out), 0)),
         _ if kernel::count(&out, Kind::Solid) == 0 => Err(Fail::msg("Pattern: the copies would remove the whole body")),
-        _ => Ok(out),
+        _ => Ok((out, 0)),
     }
 }
