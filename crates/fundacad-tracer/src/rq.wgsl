@@ -17,6 +17,16 @@ fn trace_other(o: vec3f, d: vec3f, tmax: f32, skip: u32, mask: u32) -> Hit {
   }
   return hit_of(rayQueryGetCommittedIntersection(&rq));
 }
+// The nearest hit before tmax on instance inst alone.
+fn trace_only(o: vec3f, d: vec3f, tmax: f32, inst: u32, mask: u32) -> Hit {
+  var rq: ray_query;
+  rayQueryInitialize(&rq, acc, RayDesc(RAY_FLAG_FORCE_NO_OPAQUE, mask, 0.0, tmax, o, d));
+  loop {
+    if (!rayQueryProceed(&rq)) { break; }
+    if (rayQueryGetCandidateIntersection(&rq).instance_custom_data == inst) { rayQueryConfirmIntersection(&rq); }
+  }
+  return hit_of(rayQueryGetCommittedIntersection(&rq));
+}
 fn hit_of(x: RayIntersection) -> Hit {
   var h: Hit;
   h.ok = x.kind != RAY_QUERY_INTERSECTION_NONE;

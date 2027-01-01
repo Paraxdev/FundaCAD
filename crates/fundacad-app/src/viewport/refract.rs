@@ -390,6 +390,7 @@ impl RefractGpu {
             immediate_size: 0,
         });
         let step = |label, fs| {
+            super::turns::next();
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&chain_pipeline_layout),
@@ -425,6 +426,7 @@ impl RefractGpu {
             immediate_size: 0,
         });
         let glass = |label, fs| {
+            super::turns::next();
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&glass_layout),
@@ -476,6 +478,7 @@ impl RefractGpu {
             ],
         });
         let layer = |label, vs, fs, groups: &[Option<&wgpu::BindGroupLayout>], targets: &[_]| {
+            super::turns::next();
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -522,6 +525,7 @@ impl RefractGpu {
             });
         let solids =
             layer("glass solids", "vs", "fs_glass_solid", &[Some(s.main), Some(s.body)], &[target(LAYERS, W::ALL)]);
+        super::turns::next();
         let ray = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("glass ray"),
             layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

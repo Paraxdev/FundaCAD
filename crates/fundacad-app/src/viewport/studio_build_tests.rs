@@ -31,12 +31,12 @@ fn now<F: std::future::Future>(f: F) -> F::Output {
 }
 
 pub(super) fn renderer() -> Renderer {
-    renderer_with(|_| wgpu::Limits::default())
+    renderer_with(wgpu::Backends::VULKAN | wgpu::Backends::METAL, |a| a.limits())
 }
 
-fn renderer_with(limits: impl Fn(&wgpu::Adapter) -> wgpu::Limits) -> Renderer {
+fn renderer_with(backends: wgpu::Backends, limits: impl Fn(&wgpu::Adapter) -> wgpu::Limits) -> Renderer {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-    desc.backends = wgpu::Backends::VULKAN | wgpu::Backends::METAL;
+    desc.backends = backends;
     let instance = wgpu::Instance::new(desc);
     let adapter = now(instance.request_adapter(&Default::default())).expect("an adapter");
     let asked = wgpu::DeviceDescriptor { required_limits: limits(&adapter), ..Default::default() };
@@ -164,6 +164,20 @@ fn a_picture_waits_for_the_studio_built_aside() {
 }
 
 #[test]
+#[cfg(windows)]
+#[ignore = "needs a GPU"]
+fn opengl_on_windows_stays_with_the_plain_look() {
+    let v = view(&[body("a", Vec3::ZERO, Vec3::new(30.0, 20.0, 15.0))]);
+    let mut r = renderer_with(wgpu::Backends::GL, |a| a.limits());
+    let want = pictured(&mut r, &v, &overlay(&[0x2f66d0], false));
+    r.build_aside(|| false);
+    let began = Instant::now();
+    let got = pictured(&mut r, &v, &overlay(&[0x2f66d0], true));
+    assert_eq!(apart(&got, &want), (0.0, 0));
+    assert!(!r.studio_built() && began.elapsed() < Duration::from_secs(1), "nothing was compiled");
+}
+
+#[test]
 #[ignore = "needs a GPU"]
 fn of_two_bodies_in_one_place_the_first_shows_and_a_hidden_one_does_not() {
     let at = |lo: Vec3, hi: Vec3, id: &str| body(id, lo, hi);
@@ -187,7 +201,7 @@ fn of_two_bodies_in_one_place_the_first_shows_and_a_hidden_one_does_not() {
 #[test]
 #[ignore = "needs a GPU"]
 fn a_device_without_storage_buffers_draws_the_same_picture() {
-    let mut small = renderer_with(|a| {
+    let mut small = renderer_with(wgpu::Backends::VULKAN | wgpu::Backends::METAL, |a| {
         wgpu::Limits::downlevel_webgl2_defaults().using_resolution(a.limits()).using_alignment(a.limits())
     });
     let mut full = renderer();

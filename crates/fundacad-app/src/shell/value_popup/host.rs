@@ -96,7 +96,8 @@ impl Shell {
             }) else {
                 continue;
             };
-            let mut field = Field::new(s.label.text(), n.kind.unit()).named(s.field).icon(s.icon);
+            let label = crate::shell::radial_size::label(n).map_or_else(|| s.label.text(), str::to_owned);
+            let mut field = Field::new(label, n.kind.unit()).named(s.field).icon(s.icon);
             let key = n.target.as_ref().filter(|_| n.expr.is_none()).map(|t| t.key());
             match key.and_then(|k| self.fields.get(&k).map(|f| (k, f))) {
                 Some((k, input)) => {
@@ -543,22 +544,41 @@ impl Shell {
         held.is_some_and(|k| !k.starts_with("text:"))
     }
 
-    /// The shell's key hook for a shown popup: Tab, Enter and Esc, Alt+S for Extrude's Symmetric and Alt+O for its operation, and the keys the
-    /// running tool answers that a focused field would otherwise take as typing.
     /// The extrude's profile walk while it picks, ahead of the popup a Ctrl-click gathering shows, as its Enter
     /// begins the drag rather than committing at no depth.
     pub(in crate::shell) fn walk_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let m = ks.modifiers;
-        let held = self.tool_popup(cx).and_then(|p| p.focused(window, cx));
-        if m.control || m.alt || m.platform || (held.is_some() && ks.key == "space") {
-            return false;
-        }
-        if !keys_reach(held.is_some(), &window.context_stack()) || own_key(ks, window, cx) {
-            return false;
-        }
-        self.viewport.update(cx, |v, cx| v.profile_walk_key(&ks.key, m.shift, cx))
+        self.walk_hears(ks, window, cx)
+            && self.viewport.update(cx, |v, cx| v.profile_walk_key(&ks.key, ks.modifiers.shift, cx))
     }
 
+    fn walk_hears(&self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let m = ks.modifiers;
+        let held = self.tool_popup(cx).and_then(|p| p.focused(window, cx));
+        if m.control
+            || m.alt
+            || m.platform
+            || (held.is_some() && ks.key == "space" && !self.viewport.read(cx).walk_adds())
+        {
+            return false;
+        }
+        keys_reach(held.is_some(), &window.context_stack()) && !own_key(ks, window, cx)
+    }
+
+    /// `walk_key` for the shell's hook, where a Tab the interceptor stepped by comes past once more.
+    pub(in crate::shell) fn walk_key_hook(
+        &mut self,
+        ks: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match ks.key.as_str() {
+            "tab" => self.walk_hears(ks, window, cx) && self.viewport.read(cx).walks_profiles(),
+            _ => self.walk_key(ks, window, cx),
+        }
+    }
+
+    /// The shell's key hook for a shown popup: Tab, Enter and Esc, Alt+S for Extrude's Symmetric and Alt+O for its
+    /// operation, and the keys the running tool answers that a focused field would otherwise take as typing.
     pub(in crate::shell) fn popup_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((popup, keys)) = self.popup_parts(cx) else { return false };
         let held = popup.focused(window, cx);

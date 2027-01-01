@@ -446,11 +446,18 @@ impl Viewport {
                 _ => None,
             })
             .collect();
+        // GPUI drops what is hovered at a key press, the pointer's light with it.
+        let walked = self
+            .profiles
+            .lit
+            .as_ref()
+            .filter(|(f, ..)| self.walks_profiles() && self.tool.as_ref().is_some_and(|t| t.feature == *f));
         for s in &self.profiles.shown {
             let at = |q: DVec2| s.plane.to_3d(q).as_vec3();
             for a in &s.areas {
                 let lit = held.iter().any(|h| std::ptr::eq(*h, a)) || chosen.iter().any(|(k, p)| a.holds(k, *p));
-                let hot = self.profiles.hover.as_ref().is_some_and(|(k, p)| a.holds(k, *p));
+                let hot = self.profiles.hover.as_ref().is_some_and(|(k, p)| a.holds(k, *p))
+                    || walked.is_some_and(|(_, k, p)| a.holds(k, *p));
                 let (hex, alpha) = area_fill(lit, hot, accent);
                 let color = draw::linear(hex, alpha);
                 for t in fill::triangulate(&a.outline, &a.holes) {

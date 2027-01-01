@@ -14,6 +14,8 @@ pub const FULL_GAP_DEG: f64 = 60.0;
 const MIN_VERTICES: usize = 6;
 const SQUARE: f64 = 1e-3;
 const OPPOSITE: f64 = 0.05;
+/// How far inside a round its mesh may lie, as a share of the radius: a flat over 45 degrees.
+const CHORD: f64 = 0.08;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Round {
@@ -189,6 +191,16 @@ pub fn hub(round: Round, p: DVec3) -> DVec3 {
 
 pub fn base_radius(round: Round, point: DVec3) -> f64 {
     hub(round, point).distance(point)
+}
+
+/// The radius `fit` had before it grew by `delta`. `point` was picked on the mesh, whose flats lie inside the true
+/// round, so it only bounds the answer: a fit further off belongs to another size of the face.
+pub fn exact_base(fit: Fit, point: DVec3, delta: f64) -> Option<f64> {
+    let (Round::Cylinder { radius, .. } | Round::Sphere { radius, .. }) = fit.round;
+    let near = base_radius(fit.round, point);
+    // The mesh holds single floats, five decimals are what a fit over them gives back.
+    let base = ((radius - delta) * 1e5).round() / 1e5;
+    ((base - near).abs() <= CHORD * near).then_some(base)
 }
 
 /// `delta` is signed mm along the outward radial, so pulling out is always bigger. The new radius stops at the

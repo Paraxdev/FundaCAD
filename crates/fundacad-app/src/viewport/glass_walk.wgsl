@@ -375,7 +375,8 @@ fn solid_z(at: vec2<i32>) -> f32 {
   return bitcast<f32>((s.x << 16u) | s.y);
 }
 
-// Where the ray meets a solid face the eye sees, w 1 with a hit.
+// Where the ray meets a solid face the eye sees. One that leaves for good and passes behind a solid has the last seen
+// spot before it, what it meets there is hidden.
 fn solid_hit(p: vec3<f32>, d: vec3<f32>, most: f32) -> f32 {
   if (walk.lo.w < 0.5) {
     return -1.0;
@@ -388,9 +389,12 @@ fn solid_hit(p: vec3<f32>, d: vec3<f32>, most: f32) -> f32 {
     return -1.0;
   }
   let r = screen_ray(p, d);
+  let row_z = vec3<f32>(u.view_proj[0].z, u.view_proj[1].z, u.view_proj[2].z);
+  let row_w = vec3<f32>(u.view_proj[0].w, u.view_proj[1].w, u.view_proj[2].w);
   var t0 = span.x;
-  var was = ray_ndc(r, t0);
-  var over = was.z <= solid_z(ray_texel(r, was));
+  // On a face the texel's own depth lies to either side by chance, and a start far under one fails the jump test below.
+  var over = true;
+  var last = -1.0;
   for (var i = 1; i <= SOLID_STEPS; i++) {
     let t1 = mix(span.x, end, f32(i) / f32(SOLID_STEPS));
     let c = ray_ndc(r, t1);
@@ -409,16 +413,20 @@ fn solid_hit(p: vec3<f32>, d: vec3<f32>, most: f32) -> f32 {
       }
       // Passing behind a silhouette jumps in depth, a face met does not.
       let cb = ray_ndc(r, b);
-      let deep = length(vec3<f32>(u.view_proj[0].z, u.view_proj[1].z, u.view_proj[2].z)) / max(r.c0.w + r.c1.w * b, 1e-6);
+      let deep = length(row_z - row_w * cb.z) / max(r.c0.w + r.c1.w * b, 1e-6);
       if (cb.z - solid_z(ray_texel(r, cb)) < deep * (length(walk.solid_hi.xyz - walk.solid_lo.xyz) * 0.01 + (t1 - t0) * 0.1)) {
         return b;
       }
+      let ca = ray_ndc(r, a);
+      if (last < 0.0 && most > 1e8 && solid_z(ray_texel(r, ca)) < 2.0) {
+        // A pixel short of the silhouette, so the picture there holds none of it.
+        last = max(a - (b - a) / max(length((cb.xy - ca.xy) * 0.5 * r.size), 0.1), 1e-4);
+      }
     }
     over = !under;
-    was = c;
     t0 = t1;
   }
-  return -1.0;
+  return last;
 }
 
 // The tone mapped scene copy as light again, `spread` the width of a rough glass's cone there.

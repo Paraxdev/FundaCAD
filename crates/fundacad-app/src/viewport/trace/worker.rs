@@ -266,17 +266,31 @@ fn make(cpu: bool) -> Result<Tracer, Refusal> {
 fn make_ready(cpu: bool) -> Result<Tracer, Fail> {
     let mut t = make(cpu).map_err(Fail::Refused)?;
     if t.on_cpu() {
-        log::info!("tracer: the kernels compile on {}", t.adapter());
-        warm(&mut t)?;
-        self_check(&mut t).map_err(cpu_failed)?;
+        // Android starts no second process of the app.
+        if !cfg!(target_os = "android") && !super::checked::passed(&super::checked::key(&t)) {
+            log::info!("tracer: {} is tried in a process of its own first", t.adapter());
+            super::trial::run()?;
+        }
+        ready(&mut t)?;
     }
     Ok(t)
+}
+
+fn ready(t: &mut Tracer) -> Result<(), Fail> {
+    log::info!("tracer: the kernels compile on {}", t.adapter());
+    warm(t)?;
+    self_check(t).map_err(cpu_failed)
+}
+
+/// Whether the software adapter gets ready and draws right, which is remembered.
+pub(super) fn try_cpu() -> Result<(), Fail> {
+    ready(&mut make(true).map_err(Fail::Refused)?)
 }
 
 /// A check that never got to a picture says nothing about the drawing, so it can be tried again.
 fn cpu_failed(bad: Bad) -> Fail {
     match bad {
-        Bad::Drew(why) => Fail::Refused(Refusal::SelfCheck(why)),
+        Bad::Drew(why) => Fail::CpuDrew(why),
         Bad::Stopped(why) => Fail::WarmUp(why),
     }
 }

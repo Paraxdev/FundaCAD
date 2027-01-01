@@ -14,12 +14,13 @@ pub fn number(bid: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// One assignment: the key, the id a join asked to inherit, the id given.
+/// One assignment: the key, the id a join asked to inherit, the id given and the body a split took this one out of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
     pub key: String,
     pub inherit: Option<String>,
     pub id: String,
+    pub part_of: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -84,8 +85,21 @@ impl BodyIds {
         self.top = self.top.max(number(&id));
         self.taken.insert(id.clone());
         self.keys.insert(key.to_owned());
-        self.events.push(Event { key: key.to_owned(), inherit: inherit.map(str::to_owned), id: id.clone() });
+        let inherit = inherit.map(str::to_owned);
+        self.events.push(Event { key: key.to_owned(), inherit, id: id.clone(), part_of: None });
         id
+    }
+
+    /// Notes that the body last given an id was split off `body`.
+    pub fn part_of(&mut self, body: &str) {
+        if let Some(e) = self.events.last_mut() {
+            e.part_of = Some(body.to_owned());
+        }
+    }
+
+    /// Each body a split made and the body it was part of, in the order they were made.
+    pub fn parts(&self) -> IndexMap<String, String> {
+        self.events.iter().filter_map(|e| Some((e.id.clone(), e.part_of.clone()?))).collect()
     }
 
     pub fn mark(&self) -> usize {
@@ -99,7 +113,13 @@ impl BodyIds {
     /// Replays a cached prefix under this document's map. False when the map
     /// would now number that prefix differently, so the cache cannot be used.
     pub fn restore(&mut self, events: &[Event]) -> bool {
-        events.iter().all(|e| self.assign(&e.key, e.inherit.as_deref()) == e.id)
+        events.iter().all(|e| {
+            let same = self.assign(&e.key, e.inherit.as_deref()) == e.id;
+            if let Some(body) = &e.part_of {
+                self.part_of(body);
+            }
+            same
+        })
     }
 
     pub fn resulting_map(&self) -> IndexMap<String, String> {

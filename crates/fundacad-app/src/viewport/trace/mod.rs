@@ -14,6 +14,7 @@ pub mod start;
 pub mod state;
 pub mod studio_ball;
 pub mod studio_object;
+pub mod trial;
 pub mod ways;
 pub mod worker;
 

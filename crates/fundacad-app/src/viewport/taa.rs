@@ -238,6 +238,7 @@ impl TaaGpu {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
+        super::turns::next();
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("realtime taa"),
             layout: Some(&pipeline_layout),

@@ -325,3 +325,31 @@ fn a_cut_out_body_shows_the_background_behind_it() {
         assert_eq!(worst(&img, BG), 0.0, "{:?}: a ray past a cutout lost the background", t.path());
     }
 }
+
+#[test]
+fn the_sides_of_glass_flush_with_a_body_mirror_inside_as_a_hair_above_it() {
+    let glass = PageMaterial { roughness: Some(0.0), transmission: Some(1.0), ..common::matte([1.0; 3]) };
+    for mut t in tracers() {
+        let mut shots = Vec::new();
+        for lift in [0.01, 0.0] {
+            let slab = common::place("b0", "slab", 1.0, [0.0, 0.0, -0.1], common::matte([0.8, 0.5, 0.3]));
+            let over = common::place("b1", "box", 0.77, [0.1, 0.4, 0.77 + lift], glass.clone());
+            t.resize(W, H);
+            t.set_look(Look { bounces: 12, ..page_look("") });
+            for key in t.set_bodies(vec![slab, over]) {
+                let mesh = if key == "slab" { common::cuboid(4.0, 4.0, 0.1) } else { common::cuboid(1.0, 1.0, 1.0) };
+                t.add_mesh(&key, mesh);
+            }
+            t.apply();
+            t.set_camera(CAMERA);
+            t.set_cap(512);
+            t.render_samples(512);
+            shots.push(t.read_hdr());
+        }
+        for p in [[0.0, 1.17, 0.4], [0.4, 1.17, 0.9], [-0.67, 0.6, 0.5]] {
+            let (a, b) = (around(&shots[1], p), around(&shots[0], p));
+            eprintln!("{:?}: {a} flush, {b} lifted at {p:?}", t.path());
+            assert!((a - b).abs() < 0.05, "{:?}: the side reads {a} at {p:?}, {b} a hair above", t.path());
+        }
+    }
+}

@@ -263,7 +263,7 @@ pub(super) fn split(ctx: &mut Ctx, f: &Split, first: Option<(DVec3, DVec3)>, tar
             ctx.set_shape(target, own);
         }
         for b in bodies {
-            ctx.new_body(b, Some("Split".into()), None);
+            ctx.new_part(b, "Split".into(), target);
         }
     }
     Ok(())

@@ -9,7 +9,7 @@ use gpui::App;
 
 use super::Shell;
 use crate::document::Target;
-use crate::inspector::Row;
+use crate::inspector::{NumRow, Row};
 use crate::viewport::RoundSize;
 
 /// The field key of the diameter row, which the feature itself never has.
@@ -36,6 +36,12 @@ pub fn resizing(rows: &mut Vec<Row>) {
         Row::Choice(c) => c.field != "mode",
         _ => true,
     });
+}
+
+/// What the row is called where a tool names its fields itself.
+pub fn label(row: &NumRow) -> Option<&str> {
+    let ours = matches!(&row.target, Some(Target::Field { key, .. }) if key == KEY);
+    ours.then_some(row.label.as_str())
 }
 
 pub fn unsize(target: Target, typed: f64, size: Option<RoundSize>) -> (Target, f64) {

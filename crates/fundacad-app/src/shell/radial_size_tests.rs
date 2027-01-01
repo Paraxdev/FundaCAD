@@ -1,4 +1,4 @@
-use super::{rows, unsize, KEY};
+use super::{label, rows, unsize, KEY};
 use crate::document::Target;
 use crate::inspector::{Kind, NumRow, Row, Rule};
 use crate::viewport::RoundSize;
@@ -54,6 +54,16 @@ fn a_partial_arc_a_bound_row_and_no_round_keep_the_distance() {
     let mut r = vec![row("pp1", 0.5, Some("t * 2"))];
     rows(&mut r, "pp1", size(3.25, true, true));
     assert_eq!(r, vec![row("pp1", 0.5, Some("t * 2"))]);
+}
+
+#[test]
+fn only_a_diameter_goes_by_its_own_name_in_a_tools_popup() {
+    let named = |r: Vec<Row>| match &r[0] {
+        Row::Number(n) => label(n).map(str::to_owned),
+        _ => None,
+    };
+    assert_eq!(named(rewritten("pp1", 0.5, size(3.25, true, true))), Some(crate::i18n::t("field.diameter")));
+    assert_eq!(named(rewritten("pp1", 0.5, None)), None);
 }
 
 #[test]

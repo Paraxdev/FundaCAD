@@ -389,6 +389,13 @@ impl Ctx {
         self.new_body_with(shape, name, inherit, ImportedMeta::default())
     }
 
+    /// `new_body` for a piece split off the body at `from`.
+    pub fn new_part(&mut self, shape: Shape, name: String, from: usize) -> usize {
+        let at = self.new_body(shape, Some(name), None);
+        self.ids.part_of(&self.bodies[from].id);
+        at
+    }
+
     /// `new_body` with the import metadata, whose node ref also keys the body id.
     pub fn new_body_with(
         &mut self,
@@ -749,6 +756,8 @@ pub struct Rebuild {
     pub datum_marks: IndexMap<String, Value>,
     pub tracked_faces: IndexMap<String, Value>,
     pub body_ids: IndexMap<String, String>,
+    /// The bodies a split made and the body each was part of.
+    pub split_from: IndexMap<String, String>,
     /// `projectionUpdates`, only the entries a refresh found a real change for.
     pub projection_updates: Vec<Value>,
     /// Features of a type no built in handler and no plugin on disk knows, left
@@ -1398,6 +1407,8 @@ pub fn rebuild_from(
     forward_references(&mut errors, &raw_features, &ctx.timeline);
 
     let body_ids = ctx.ids.resulting_map();
+    let mut split_from = ctx.ids.parts();
+    split_from.retain(|id, _| ctx.bodies.iter().any(|b| b.id == *id));
     let bodies = std::mem::take(&mut ctx.bodies)
         .into_iter()
         .map(|b| {
@@ -1432,6 +1443,7 @@ pub fn rebuild_from(
         datum_marks: ctx.datum_marks,
         tracked_faces: ctx.tracked_faces,
         body_ids,
+        split_from,
         projection_updates: ctx.projections,
         skipped,
     })
@@ -1560,6 +1572,9 @@ pub fn result_fields(doc: &CadDocument, r: &Rebuild) -> Map<String, Value> {
     };
     if changed {
         m.insert("bodyIds".into(), json!(r.body_ids));
+    }
+    if !r.split_from.is_empty() {
+        m.insert("splitFrom".into(), json!(r.split_from));
     }
     if r.bodies.is_empty() && !r.projection_updates.is_empty() {
         m.insert("projectionUpdates".into(), Value::Array(r.projection_updates.clone()));

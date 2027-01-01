@@ -203,6 +203,7 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
   var touch_inst = 0u;
   var touch_t = 0.0;
   if (PHOTON_GRAPHS) { graph_start(); }
+  var within = NO_INST;
   for (var b = 0u; b < PHOTON_EVENTS; b++) {
     // Past the glass a photon lands as a bounce ray would, on bodies casting no shadow too.
     let mask = select(RAY_SHADOW | RAY_GLASS, RAY_BOUNCE, bent);
@@ -213,7 +214,7 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
       if (h.ok) { o = touch_o; }
       touch_t = 0.0;
     }
-    if (!h.ok) { h = trace(o, d, 1e30, false, mask); }
+    if (!h.ok) { h = leave_first(trace(o, d, 1e30, false, mask), o, d, within, mask); }
     if (!h.ok) { return; }
     let it = insts[h.inst];
     let sf = surf(h, o, d);
@@ -295,6 +296,7 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
         o = p + ng * eps;
       } else {
         o = p - ng * eps;
+        within = select(NO_INST, h.inst, sf.front);
         if (sf.front) { thr *= albedo; } else {
           touch_o = p + ng * eps;
           touch_inst = h.inst;

@@ -252,6 +252,7 @@ mod tinted_tests;
 mod tool_focus;
 mod touch;
 pub mod trace;
+mod turns;
 mod undo;
 mod view_override;
 mod view_step;
@@ -1419,11 +1420,11 @@ impl Viewport {
         }
         self.hover = None;
         self.follow_edited_faces();
-        let before = build_log::on().then(|| std::mem::take(&mut self.built));
-        self.built = mesh.bodies.clone();
+        let before = std::mem::replace(&mut self.built, mesh.bodies.clone());
         self.faces.builds += 1;
-        let failed = self.issues.iter().any(|i| !i.warning && !i.note);
-        let lost = self.follow_faces(mesh.bodies.is_empty() || failed);
+        let failed = mesh.bodies.is_empty() || self.issues.iter().any(|i| !i.warning && !i.note);
+        let parted = self.parted(&before, &mesh.result, failed);
+        let lost = self.follow_faces(failed, parted);
         // A rolled back timeline hides later faces on purpose, so it says nothing.
         if lost > 0 && !self.doc().is_some_and(|d| d.contains_key("rollback")) {
             crate::overlay::toast(cx, crate::overlay::Toast::warning(tr!("rebuild.faceMaterialsLost", n = lost)));
@@ -1437,7 +1438,7 @@ impl Viewport {
         }
         let shown = std::time::Instant::now();
         self.show_built();
-        if let Some(before) = before {
+        if build_log::on() {
             build_log::hold(&mesh, &before, shown.elapsed(), self.scene.revision);
         }
         if shown.elapsed().as_millis() >= 100 {

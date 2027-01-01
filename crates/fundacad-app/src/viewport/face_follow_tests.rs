@@ -65,3 +65,14 @@ fn the_drawn_faces_follow_the_track_of_this_document() {
     let worn = follow.worn(Some(&doc), &[plate(true, "b")], 3);
     assert_eq!(worn.get("body1"), Some(&vec![(1, "red".to_string())]));
 }
+
+#[test]
+fn a_part_takes_the_look_of_the_body_it_came_out_of_only_when_it_is_new() {
+    let parts = [("body2", "body1"), ("body3", "body2"), ("body4", "body1")].map(|(a, b)| (a.to_owned(), b.to_owned()));
+    let mut doc = Doc::new();
+    doc.insert(ASSIGN_KEY.into(), json!({"body1": "oak"}));
+    doc.insert(COLORS_KEY.into(), json!({"body1": "#ff0000", "body3": "#0000ff"}));
+    dress_parts(&mut doc, &parts, &HashSet::from(["body1".into(), "body4".into()]));
+    assert_eq!(doc[ASSIGN_KEY], json!({"body1": "oak", "body2": "oak", "body3": "oak"}));
+    assert_eq!(doc[COLORS_KEY], json!({"body1": "#ff0000", "body2": "#ff0000", "body3": "#0000ff"}));
+}

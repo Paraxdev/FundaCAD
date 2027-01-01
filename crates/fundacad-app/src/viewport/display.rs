@@ -47,12 +47,15 @@ impl ViewMode {
         }
     }
 
-    /// Why the mode cannot be chosen: Path traced while the probe is out or this machine cannot trace.
+    /// Why the mode cannot be chosen: Path traced while the probe is out or this machine cannot trace, Realtime where
+    /// the renderer keeps its studio off.
     pub fn block(self) -> Option<String> {
-        if self == ViewMode::Pathtraced {
-            super::trace::block()
-        } else {
-            None
+        match self {
+            ViewMode::Matcap => None,
+            ViewMode::Realtime => gpui_wgpu::shared_context()
+                .filter(|c| super::renderer::studio_off(&c.device))
+                .map(|_| crate::i18n::t("viewMode.blocked.vulkan")),
+            ViewMode::Pathtraced => super::trace::block(),
         }
     }
 

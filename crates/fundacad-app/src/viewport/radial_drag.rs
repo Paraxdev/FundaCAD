@@ -23,6 +23,8 @@ pub(super) struct Radial {
     /// The run the grab belongs to.
     feature: String,
     cache: FitCache,
+    /// The radius before the press-pull, by feature and face, read once while the mesh shows the document.
+    base: RefCell<Option<(String, f64)>>,
     grab: Option<Grab>,
     hot: bool,
 }
@@ -40,7 +42,7 @@ struct Grab {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct RoundFrame {
     pub fit: Fit,
-    /// The face's radius before the press-pull, read off the selector point.
+    /// The face's radius before the press-pull.
     pub base: f64,
     /// Where the arrow stands: on the face as it is now, along the selector point's radial.
     pub anchor: DVec3,
@@ -145,11 +147,19 @@ fn round_on(body: &SceneBody, face: u32) -> Option<Fit> {
     rf::fit(&points, &normals)
 }
 
+fn grown(fit: Fit, distance: f64) -> f64 {
+    if fit.solid_inside {
+        distance
+    } else {
+        -distance
+    }
+}
+
 /// The arrow for a fit and the face's selector point, with the press-pull's `distance` applied.
-pub(super) fn frame_of(fit: Fit, point: DVec3, distance: f64) -> Option<RoundFrame> {
+pub(super) fn frame_of(fit: Fit, point: DVec3, distance: f64, base: Option<f64>) -> Option<RoundFrame> {
     let out = rf::radial_at(fit.round, point)?;
-    let base = rf::base_radius(fit.round, point);
-    let delta = if fit.solid_inside { distance } else { -distance };
+    let base = base.unwrap_or_else(|| rf::base_radius(fit.round, point));
+    let delta = grown(fit, distance);
     let anchor = rf::hub(fit.round, point) + out * (base + delta).max(0.0);
     Some(RoundFrame { fit, base, anchor, out, delta })
 }
@@ -161,7 +171,7 @@ impl Viewport {
         let mesh = std::sync::Arc::as_ptr(&body.source) as usize;
         let key = format!("picked:{}:{face}", self.win.scene_revision);
         let fit = self.radial.cache.get(&key, mesh, || round_on(body, face))?;
-        frame_of(fit, at.as_dvec3(), 0.)
+        frame_of(fit, at.as_dvec3(), 0., rf::exact_base(fit, at.as_dvec3(), 0.))
     }
 
     fn ours_radial(&self) -> bool {
@@ -169,7 +179,10 @@ impl Viewport {
     }
 
     pub(super) fn radial_frame(&self) -> Option<RoundFrame> {
-        let tool = self.tool.as_ref()?;
+        let Some(tool) = self.tool.as_ref() else {
+            self.radial.base.take();
+            return None;
+        };
         if self.sketch.is_some() || tool.arm.is_some() {
             return None;
         }
@@ -180,7 +193,12 @@ impl Viewport {
         let key = format!("{} {}", tool.feature, f.get("face")?);
         let distance = f.get("distance").and_then(Value::as_f64).unwrap_or(0.0);
         let fit = self.radial.cache.get(&key, mesh, || round_of(body, &tool.feature, point, distance))?;
-        frame_of(fit, point, distance)
+        let mut base = self.radial.base.borrow_mut();
+        if base.as_ref().is_none_or(|(of, _)| *of != key) {
+            let shown = !self.building() && !self.tool_refused();
+            *base = shown.then(|| rf::exact_base(fit, point, grown(fit, distance))).flatten().map(|r| (key, r));
+        }
+        frame_of(fit, point, distance, base.as_ref().map(|(_, r)| *r))
     }
 
     /// A Press/Pull on a round face only resizes it, as pressPullTool.ts `resizing`: no normal arrow, follow or T, and a Ctrl-click face ends it.

@@ -912,7 +912,7 @@ impl Render for Shell {
                     || render_dock::ramp_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
                     || render_dock::curve_editor::key(&ev.keystroke, &window.context_stack(), &this.viewport, cx)
                     || render_dock::shader_editor::key(&ev.keystroke, &this.viewport, window, cx)
-                    || this.walk_key(&ev.keystroke, window, cx)
+                    || this.walk_key_hook(&ev.keystroke, window, cx)
                     || this.popup_key(&ev.keystroke, window, cx)
                     || this.field_escape(&ev.keystroke, window, cx)
                     || this.history_menu_key(&ev.keystroke, window, cx)
