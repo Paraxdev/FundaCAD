@@ -11591,7 +11591,7 @@
     {
      "code": "badRequest",
      "feature_id": "h",
-     "message": "Hole: pick a flat face to drill into"
+     "message": "Hole: pick a face to drill into"
     }
    ]
   }
