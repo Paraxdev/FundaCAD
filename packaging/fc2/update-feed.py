@@ -5,6 +5,7 @@ Usage: update-feed.py <dir> <version> <download base url> <out latest.json>
        update-feed.py --newer <live latest.json> <version>
        update-feed.py --after <version> <other version>
        update-feed.py --feed-version <latest.json>
+       update-feed.py --android-after <new latest.json> <live latest.json>
        update-feed.py --check <latest.json>
        update-feed.py --check-release <tag> <version> <latest: true or false>
 
@@ -12,8 +13,13 @@ Only a file in <dir> with its <file>.sig beside it gets an entry. The keys are f
 which reads windows-x86_64 and the like, never takes one. Exits 1 when no file was signed, 3 when a signature was
 made with another key than the one the app ships.
 
+The Android entry also holds the APK's version_code and size. Android installs only a higher code over a lower one, so
+the app compares it before it offers the file, and an APK whose code cannot be read is left out. Every other reader
+takes the url and the signature of its own key and passes over the rest.
+
 --newer exits 0 when the live feed's version is newer than <version>, 1 when it is not.
 --after exits 0 when <version> is newer than <other version>, 1 when it is not. --feed-version prints a feed's version.
+--android-after exits 1 when the live feed's APK has the same or a higher version code, 0 when either has no APK.
 --check exits 4 for a feed FundaCAD 1 could act on, --check-release for a release that would reach its feeds. A feed
 that fails --check is never written.
 """
@@ -22,8 +28,10 @@ import base64
 import datetime
 import json
 import re
+import struct
 import sys
 import urllib.parse
+import zipfile
 from pathlib import Path
 
 PLATFORMS = {
@@ -34,6 +42,8 @@ PLATFORMS = {
     "fc2-linux-aarch64-appimage": "FundaCAD-2-experimental-aarch64.AppImage",
     "fc2-darwin-aarch64-app": "fundacad-2-experimental-macos-arm64.app.tar.gz",
 }
+ANDROID = "fc2-android-aarch64-apk"
+APK = "fundacad-2-experimental-android-arm64.apk"
 
 # update_sig.rs PUBLIC_KEY, FundaCAD 1's updater key.
 KEY_ID = 0x57D9422B3DE4A056
@@ -53,6 +63,36 @@ def key_id(signature: str) -> int:
     if len(raw) != 74 or raw[:2] != b"ED":
         raise ValueError("not a prehashed minisign signature")
     return int.from_bytes(raw[2:10], "little")
+
+
+def version_code(apk: Path) -> int:
+    """android:versionCode of the <manifest> in an APK, whose AndroidManifest.xml is a list of binary chunks."""
+    with zipfile.ZipFile(apk) as z:
+        xml = z.read("AndroidManifest.xml")
+    at, ids = 8, ()
+    while at < len(xml):
+        kind, head, size = struct.unpack_from("<HHI", xml, at)
+        if size < 8:
+            break
+        if kind == 0x0180:  # which framework attribute each of the first strings names
+            ids = struct.unpack_from(f"<{(size - head) // 4}I", xml, at + head)
+        elif kind == 0x0102:  # the first element
+            start, step, count = struct.unpack_from("<HHH", xml, at + head + 8)
+            for i in range(count):
+                name, _, _, _, value = struct.unpack_from("<4xIIHHI", xml, at + head + start + i * step)
+                if name < len(ids) and ids[name] == 0x0101021B:
+                    return value
+            break
+        at += size
+    raise ValueError("its manifest has no version code")
+
+
+def android_after(new: Path, live: Path) -> int:
+    def code(feed: Path) -> int:
+        entry = json.loads(feed.read_text(encoding="utf-8"))["platforms"].get(ANDROID, {})
+        return entry.get("version_code", 0)
+
+    return 1 if 0 < code(new) <= code(live) else 0
 
 
 def version_key(v: str):
@@ -120,6 +160,8 @@ def main() -> int:
     if len(sys.argv) == 3 and sys.argv[1] == "--feed-version":
         print(json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))["version"])
         return 0
+    if len(sys.argv) == 4 and sys.argv[1] == "--android-after":
+        return android_after(Path(sys.argv[2]), Path(sys.argv[3]))
     if len(sys.argv) == 3 and sys.argv[1] == "--check":
         return report(feed_problems(json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))))
     if len(sys.argv) == 5 and sys.argv[1] == "--check-release":
@@ -129,7 +171,7 @@ def main() -> int:
         return 2
     folder, version, base, out = Path(sys.argv[1]), sys.argv[2], sys.argv[3].rstrip("/"), Path(sys.argv[4])
     platforms = {}
-    for key, name in PLATFORMS.items():
+    for key, name in [*PLATFORMS.items(), (ANDROID, APK)]:
         sig = folder / f"{name}.sig"
         if not (folder / name).is_file():
             print(f"no {name} in this build, {key} left out")
@@ -147,6 +189,14 @@ def main() -> int:
             print(f"{sig.name} was signed with key {got:016X}, the app only trusts {KEY_ID:016X}", file=sys.stderr)
             return 3
         platforms[key] = {"signature": signature, "url": f"{base}/{name}"}
+        if key == ANDROID:
+            try:
+                code = version_code(folder / name)
+            except (ValueError, KeyError, struct.error, zipfile.BadZipFile) as e:
+                print(f"::warning::{name} does not say its version code, {key} left out: {e}", file=sys.stderr)
+                del platforms[key]
+                continue
+            platforms[key] |= {"version_code": code, "size": (folder / name).stat().st_size}
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     feed = {"version": version, "pub_date": now, "platforms": platforms}
     if errs := feed_problems(feed):

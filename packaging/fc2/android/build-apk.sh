@@ -6,11 +6,16 @@
 # sign-apk.sh signs it, with KEYSTORE when that is set, else with a trial key. --unsigned stops before that and leaves
 # <work-dir>/out/android-unsigned.apk for a sign-apk.sh somewhere else, so no build step sees the key.
 # FUNDACAD_VERSION sets the version. VERSION_CODE is the number Android compares, the count of commits unless set.
+# Android takes only an APK with a higher one than the installed app has, so a checkout without its history needs it set.
 set -euo pipefail
 
 [ $# -eq 1 ] || [ "$#:${2:-}" = 2:--unsigned ] || { sed -n '2,/^set/{/^set/!s/^# \{0,1\}//p}' "$0" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
+if [ -z "${VERSION_CODE:-}" ] && [ "$(git -C "$repo" rev-parse --is-shallow-repository)" != false ]; then
+  echo "this checkout has no full history to count, so the number would be too low. Set VERSION_CODE, or run git fetch --unshallow" >&2
+  exit 2
+fi
 mkdir -p "$1"
 work=$(realpath "$1")
 triple=aarch64-linux-android

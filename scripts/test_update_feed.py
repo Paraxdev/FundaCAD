@@ -5,10 +5,13 @@ import importlib.util
 import json
 import os
 import re
+import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = os.path.join(REPO, "packaging", "fc2", "update-feed.py")
@@ -19,6 +22,8 @@ spec.loader.exec_module(uf)
 
 BASE = "https://github.com/Paraxdev/FundaCAD/releases/download"
 SETUP = "fc2-windows-x86_64-setup"
+GIT_BASH = r"C:\Program Files\Git\bin\bash.exe"
+BASH = GIT_BASH if os.name == "nt" and os.path.exists(GIT_BASH) else shutil.which("bash")
 
 
 def feed(key=SETUP, tag="v2-experimental"):
@@ -29,6 +34,20 @@ def signature():
     raw = b"ED" + uf.KEY_ID.to_bytes(8, "little") + bytes(64)
     text = "untrusted comment: x\n" + base64.b64encode(raw).decode() + "\n"
     return base64.b64encode(text.encode()).decode()
+
+
+def android_app(path, code):
+    """An APK that holds only a manifest, as aapt2 writes one. With `code` None it does not name its version code."""
+    names = [0x0101021B if code is not None else 0x0101021C, 0x01010003]
+    ids = struct.pack("<HHI2I", 0x0180, 8, 16, *names)
+    attrs = b"".join(
+        struct.pack("<IIIHBBI", 0xFFFFFFFF, i, 0xFFFFFFFF, 8, 0, 0x10, value) for i, value in ((1, 7), (0, code or 0))
+    )
+    element = struct.pack("<HHIII", 0x0102, 16, 36 + len(attrs), 1, 0xFFFFFFFF)
+    element += struct.pack("<IIHHHHHH", 0xFFFFFFFF, 2, 20, 20, 2, 0, 0, 0) + attrs
+    body = ids + element
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("AndroidManifest.xml", struct.pack("<HHI", 3, 8, 8 + len(body)) + body)
 
 
 def run(*args):
@@ -75,10 +94,60 @@ class FeedTests(unittest.TestCase):
             self.assertEqual(list(json.load(fh)["platforms"]), [SETUP])
 
     def test_every_platform_key_is_out_of_fundacad_1s_reach(self):
-        self.assertEqual([k for k in uf.PLATFORMS if not k.startswith("fc2-")], [])
+        self.assertEqual([k for k in [*uf.PLATFORMS, uf.ANDROID] if not k.startswith("fc2-")], [])
+
+    def android_feed(self, code, out):
+        apk = os.path.join(self.tmp.name, uf.APK)
+        android_app(apk, code)
+        with open(apk + ".sig", "w", encoding="ascii") as fh:
+            fh.write(signature())
+        self.assertEqual(self.write_feed("v2-experimental"), 0)
+        out = os.path.join(self.tmp.name, out)
+        os.replace(self.out, out)
+        with open(out, encoding="utf-8") as fh:
+            return out, json.load(fh)["platforms"]
+
+    def test_the_android_entry_says_the_version_code_and_the_size(self):
+        _, platforms = self.android_feed(100321, "a.json")
+        size = os.path.getsize(os.path.join(self.tmp.name, uf.APK))
+        url = f"{BASE}/v2-experimental/{uf.APK}"
+        self.assertEqual(platforms[uf.ANDROID], {"signature": signature(), "url": url, "version_code": 100321, "size": size})
+        self.assertEqual(platforms[SETUP].keys(), {"signature", "url"})
+
+    def test_an_apk_without_a_version_code_is_left_out_and_the_rest_goes_out(self):
+        _, platforms = self.android_feed(None, "a.json")
+        self.assertEqual(list(platforms), [SETUP])
+
+    def test_a_version_code_that_does_not_rise_is_found(self):
+        old, _ = self.android_feed(100300, "old.json")
+        new, _ = self.android_feed(100301, "new.json")
+        none, _ = self.android_feed(None, "none.json")
+        for a, b, want in ((new, old, 0), (old, old, 1), (old, new, 1), (none, old, 0), (old, none, 0)):
+            self.assertEqual(run("--android-after", a, b).returncode, want, (a, b))
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_an_apk_from_a_checkout_without_history_needs_its_version_code_set(self):
+        script = os.path.join("packaging", "fc2", "android", "build-apk.sh")
+        with tempfile.TemporaryDirectory() as tmp:
+            git = ["git", "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"]
+            full, shallow = os.path.join(tmp, "full"), os.path.join(tmp, "shallow")
+            os.makedirs(os.path.dirname(os.path.join(full, script)))
+            shutil.copy(os.path.join(REPO, script), os.path.join(full, script))
+            subprocess.run([*git, "init", "-q", full], check=True)
+            subprocess.run([*git, "-C", full, "add", "."], check=True, capture_output=True)
+            for _ in range(2):
+                subprocess.run([*git, "-C", full, "commit", "-q", "--allow-empty", "-m", "a"], check=True)
+            url = "file:///" + full.replace("\\", "/").lstrip("/")
+            subprocess.run([*git, "clone", "-q", "--depth", "1", url, shallow], check=True)
+            for repo, code, refused in ((shallow, "", True), (shallow, "100300", False), (full, "", False)):
+                path = os.path.join(repo, script).replace("\\", "/")
+                work = os.path.join(repo, "work").replace("\\", "/")
+                # There is no build-engine.sh beside this copy, so nothing gets built.
+                got = subprocess.run([BASH, path, work], capture_output=True, encoding="utf-8", env={**os.environ, "VERSION_CODE": code})
+                self.assertNotEqual(got.returncode, 0)
+                self.assertEqual("Set VERSION_CODE" in got.stderr, refused, got.stderr)
+
     def test_the_guard_refuses_fundacad_1s_tags_and_a_latest_with_a_suffix(self):
         cases = [
             ("v2-experimental", "2.0.0-indev.9", "false", 0),

@@ -5,13 +5,14 @@
 #[path = "updater_tests.rs"]
 mod tests;
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::*;
 
-use super::update::{self, Channel, Outcome, Period, Release};
+use super::update::{self, Asset, Channel, Outcome, Period, Release};
 use super::update_install::{self as install, Fail};
 use crate::i18n::{self, t, tr};
 use crate::overlay::{self, Choice, Toast};
@@ -21,7 +22,7 @@ pub const VERSION: &str = env!("FUNDACAD_VERSION");
 const PRODUCT: &str = "FundaCAD";
 /// The timer looks again this often, so a changed setting or a laptop that slept is caught up soon.
 const TICK: Duration = Duration::from_secs(60);
-const NO_SIZE: u64 = u64::MAX;
+pub(super) const NO_SIZE: u64 = u64::MAX;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Phase {
@@ -63,7 +64,7 @@ pub fn forget(cx: &mut App) {
     (state.found, state.said) = (None, None);
 }
 
-fn set_phase(cx: &mut App, phase: Phase) {
+pub(super) fn set_phase(cx: &mut App, phase: Phase) {
     cx.default_global::<State>().phase = phase;
     cx.refresh_windows();
 }
@@ -95,11 +96,26 @@ pub fn manual_reason() -> Option<String> {
             install::Manual::Package => "prefs.updates.manual.package",
             install::Manual::Flatpak => "prefs.updates.manual.flatpak",
             install::Manual::Folder => "prefs.updates.manual.folder",
+            install::Manual::Apk => "prefs.updates.manual.apk",
         })
     })
 }
 
-fn download_page(toast: Toast) -> Toast {
+fn on_android() -> bool {
+    matches!(install::detect(), Ok(install::Target::Android { .. }))
+}
+
+/// The label of the button that installs a newer version. Android never starts the app again by itself.
+pub fn install_label() -> String {
+    t(if on_android() { "updates.downloadInstall" } else { "updates.restart" })
+}
+
+/// What an update does here that its button does not say.
+pub fn install_hint() -> Option<String> {
+    on_android().then(|| t("updates.androidAsks"))
+}
+
+pub(super) fn download_page(toast: Toast) -> Toast {
     toast.with_action("import", t("updates.downloadPage"), |_, cx| cx.open_url(update::DOWNLOAD_URL))
 }
 
@@ -119,12 +135,12 @@ pub fn toast_for(outcome: &Outcome, interactive: bool) -> Option<Toast> {
             let r = r.clone();
             Toast::info(tr!("updates.available", product = PRODUCT, version = r.version.as_str())).with_action(
                 "sync",
-                t("updates.restart"),
+                install_label(),
                 move |_, cx| start_install(r.clone(), cx),
             )
         }
         _ if !interactive => return None,
-        Outcome::UpToDate | Outcome::NoRelease(_) => Toast::info(message),
+        Outcome::UpToDate | Outcome::NoRelease(_) | Outcome::NoApk(_) | Outcome::Behind(..) => Toast::info(message),
         Outcome::Offline(_) | Outcome::Failed(_) => download_page(Toast::warning(message)),
     })
 }
@@ -132,7 +148,11 @@ pub fn toast_for(outcome: &Outcome, interactive: bool) -> Option<Toast> {
 fn ask(channel: Channel, cx: &mut App) -> Task<Outcome> {
     cx.background_executor().spawn(async move {
         let key = install::this_platform_key();
-        update::check(&*update::net(), VERSION, channel, key.as_deref())
+        let outcome = update::check(&*update::net(), VERSION, channel, key.as_deref());
+        match install::detect() {
+            Ok(install::Target::Android { code }) => outcome.on_android(code),
+            _ => outcome,
+        }
     })
 }
 
@@ -186,10 +206,6 @@ pub fn check_now(cx: &mut App) {
 
 /// The automatic check, from launch on: once per period across launches, an hour after a failure.
 pub fn schedule(cx: &mut App, first_wait: Duration) {
-    // No release carries an Android build yet.
-    if cfg!(target_os = "android") {
-        return;
-    }
     cx.spawn(async move |cx| {
         cx.background_executor().timer(first_wait).await;
         let (mut failed_at, mut reached) = (None, false);
@@ -217,11 +233,11 @@ pub fn schedule(cx: &mut App, first_wait: Duration) {
 fn confirm_older(release: Release, window: &mut Window, cx: &mut App) {
     let question = tr!("updates.olderTitle", channel = release.channel_label(), version = release.version.as_str());
     let choices = vec![
-        Choice::danger(t("updates.installOlder")).icon("history").hint(tr!(
-            "updates.olderBody",
-            product = PRODUCT,
-            version = VERSION
-        )),
+        Choice::danger(t("updates.installOlder")).icon("history").hint(if on_android() {
+            tr!("updates.olderBodyDevice", product = PRODUCT, version = VERSION)
+        } else {
+            tr!("updates.olderBody", product = PRODUCT, version = VERSION)
+        }),
         Choice::plain(t("common.cancel")),
     ];
     let answer = overlay::confirm(window, cx, question, choices);
@@ -272,44 +288,14 @@ pub fn start_install(release: Release, cx: &mut App) {
         }
         return;
     }
-    set_phase(cx, Phase::Downloading(0, NO_SIZE));
-    overlay::toast(cx, Toast::info(t("updates.downloading")));
-    let (got, total) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(NO_SIZE)));
-    let (g, tl) = (got.clone(), total.clone());
-    let version = release.version.clone();
-    let fetched = cx.background_executor().spawn(async move {
-        let key = super::update_sig::shipped();
-        install::fetch_verified(&*update::net(), &asset, &version, &key, &install::download_dir(), &mut |n, of| {
-            g.store(n, Ordering::Relaxed);
-            tl.store(of.unwrap_or(NO_SIZE), Ordering::Relaxed);
-        })
-        .map(|file| (file, asset, key))
-    });
-    let ticker = cx.spawn(async move |cx| loop {
-        cx.background_executor().timer(Duration::from_millis(400)).await;
-        let progress = Phase::Downloading(got.load(Ordering::Relaxed), total.load(Ordering::Relaxed));
-        cx.update(|cx| set_phase(cx, progress));
-    });
+    if let install::Target::Android { code } = target {
+        super::update_android::start(release, asset, code, cx);
+        return;
+    }
     cx.spawn(async move |cx| {
-        let fetched = fetched.await;
-        drop(ticker);
-        let (file, asset, key) = match fetched {
-            Ok(f) => f,
-            Err(fail) => {
-                log::warn!("update download failed: {fail:?}");
-                cx.update(|cx| {
-                    set_phase(cx, Phase::Idle);
-                    overlay::toast(cx, fail_toast(&fail));
-                });
-                return;
-            }
-        };
+        let Some((file, asset, key)) = fetch(asset, release.version.clone(), cx).await else { return };
         if !may_leave(cx).await {
-            cx.update(|cx| {
-                set_phase(cx, Phase::Idle);
-                let kept = tr!("updates.kept", help = t("menu.help"), check = t("menu.help.checkUpdates"));
-                overlay::toast(cx, Toast::warning(kept));
-            });
+            cx.update(kept);
             return;
         }
         let asked = cx.update(|cx| {
@@ -342,6 +328,51 @@ pub fn start_install(release: Release, cx: &mut App) {
     .detach();
 }
 
+/// Ends an update the person stopped before it was installed.
+pub(super) fn kept(cx: &mut App) {
+    set_phase(cx, Phase::Idle);
+    let kept = tr!("updates.kept", help = t("menu.help"), check = t("menu.help.checkUpdates"));
+    overlay::toast(cx, Toast::warning(kept));
+}
+
+/// Downloads `asset` with its progress shown and checks it. None when that failed, which was said then.
+pub(super) async fn fetch(
+    asset: Asset,
+    version: String,
+    cx: &mut AsyncApp,
+) -> Option<(PathBuf, Asset, super::update_sig::PublicKey)> {
+    cx.update(|cx| {
+        set_phase(cx, Phase::Downloading(0, NO_SIZE));
+        overlay::toast(cx, Toast::info(t("updates.downloading")));
+    });
+    let (got, total) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(NO_SIZE)));
+    let (g, tl) = (got.clone(), total.clone());
+    let fetched = cx.background_executor().spawn(async move {
+        let key = super::update_sig::shipped();
+        install::fetch_verified(&*update::net(), &asset, &version, &key, &install::download_dir(), &mut |n, of| {
+            g.store(n, Ordering::Relaxed);
+            tl.store(of.unwrap_or(NO_SIZE), Ordering::Relaxed);
+        })
+        .map(|file| (file, asset, key))
+    });
+    let ticker = cx.spawn(async move |cx| loop {
+        cx.background_executor().timer(Duration::from_millis(400)).await;
+        let progress = Phase::Downloading(got.load(Ordering::Relaxed), total.load(Ordering::Relaxed));
+        cx.update(|cx| set_phase(cx, progress));
+    });
+    let fetched = fetched.await;
+    drop(ticker);
+    fetched
+        .inspect_err(|fail| {
+            log::warn!("update download failed: {fail:?}");
+            cx.update(|cx| {
+                set_phase(cx, Phase::Idle);
+                overlay::toast(cx, fail_toast(fail));
+            });
+        })
+        .ok()
+}
+
 fn work(cx: &App) -> Option<(u64, u64)> {
     Some(crate::files::work(&crate::files::current(cx)?, cx))
 }
@@ -368,14 +399,17 @@ async fn restart(asked: Option<(u64, u64)>, start: impl FnOnce() -> Result<(), S
     });
 }
 
-/// Unsaved work is asked about first, as closing the window does. Anything that stops the question being asked
-/// counts as a no.
-async fn may_leave(cx: &mut AsyncApp) -> bool {
-    let window = cx.update(|cx| {
+pub(super) fn main_window(cx: &mut AsyncApp) -> Option<AsyncWindowContext> {
+    cx.update(|cx| {
         let home = cx.try_global::<Home>()?.0;
         cx.update_window(home, |_, window, cx| window.to_async(cx)).ok()
-    });
-    let Some(mut cx) = window else {
+    })
+}
+
+/// Unsaved work is asked about first, as closing the window does. Anything that stops the question being asked
+/// counts as a no.
+pub(super) async fn may_leave(cx: &mut AsyncApp) -> bool {
+    let Some(mut cx) = main_window(cx) else {
         let dirty = cx.update(|cx| crate::files::current(cx).is_some_and(|f| f.read(cx).dirty()));
         return !dirty;
     };

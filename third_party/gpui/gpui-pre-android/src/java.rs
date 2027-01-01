@@ -135,6 +135,18 @@ extern "system" fn Java_dev_fundacad_gpui_GpuiActivity_onWritten<'a>(
     }
 }
 
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_fundacad_gpui_GpuiActivity_onInstaller<'a>(
+    mut env: EnvUnowned<'a>,
+    _class: JClass<'a>,
+    request: jint,
+    answer: jint,
+    why: JString<'a>,
+) {
+    let why = string(&mut env, why).unwrap_or_default();
+    crate::installer::answered(request, crate::installer::Answer::read(answer, why));
+}
+
 /// Runs `body` with the activity. A failure is logged as `what`, a Java exception with it.
 pub(crate) fn with_activity<T>(
     app: &AndroidApp,

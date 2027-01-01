@@ -16,7 +16,7 @@ pub const PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZX
 
 const TRUSTED: &str = "trusted comment: ";
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PublicKey {
     id: [u8; 8],
     key: [u8; 32],

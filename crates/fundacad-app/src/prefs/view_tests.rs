@@ -393,6 +393,26 @@ fn tab_goes_round_inside_preferences_both_ways() {
 }
 
 #[test]
+fn android_installs_what_the_check_found_from_the_updates_page() {
+    use crate::diag::{update, update_install, updater};
+    let mut app = TestAppContext::single();
+    let cx = key_prefs(&mut app, Page::Updates);
+    cx.update(|window, cx| {
+        let asset = Some(update::Asset::default());
+        let channel = update::Channel::Stable;
+        cx.default_global::<updater::State>().found =
+            Some(update::Release { version: "2.9.0".into(), channel, downgrade: false, asset });
+        window.refresh();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("updates-install").is_none() && cx.debug_bounds("updates-page").is_some());
+    update_install::POSE.set(Some(update_install::Target::Android { code: 100_300 }));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("updates-install").is_some() && cx.debug_bounds("updates-page").is_none());
+}
+
+#[test]
 fn the_pane_scrolls_to_what_tab_reaches() {
     let mut app = TestAppContext::single();
     let cx = key_prefs(&mut app, Page::Experimental);

@@ -227,6 +227,11 @@ pub fn test_window(app: &mut TestAppContext) -> (&mut VisualTestContext, Entity<
     (cx, overlay)
 }
 
+/// Whether a question waits for its answer.
+pub fn question_up(cx: &App) -> bool {
+    handle(cx).is_some_and(|o| o.read(cx).confirm.is_some())
+}
+
 /// The question asked now and its choices, for tests.
 #[cfg(test)]
 pub fn asking(cx: &App) -> Option<(SharedString, Vec<SharedString>)> {
