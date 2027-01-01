@@ -75,7 +75,7 @@ pub fn write_json_document(
     let body = trimmed[..trimmed.len() - 1].trim_end();
     let preview = preview.filter(|p| crate::preview::fits(p) && body != "{" && !obj.contains_key(PREVIEW_KEY));
     let preview = preview.map(|p| format!(",\n  \"{PREVIEW_KEY}\": {}", crate::preview::value(body, p)));
-    let mut text_len = body.len() as u64 + 64 + preview.as_ref().map_or(0, |p| p.len() as u64);
+    let mut text_len = body.len() as u64 + 64;
     for (hash, src) in blob_paths {
         if !is_hash(hash) {
             return Err(format!("not a geometry hash: {hash}"));
@@ -89,6 +89,7 @@ pub fn write_json_document(
             MAX_DOC_TEXT >> 20
         ));
     }
+    let preview = preview.filter(|p| text_len + p.len() as u64 <= MAX_DOC_TEXT);
 
     if let Some(parent) = dest.parent() {
         if !parent.as_os_str().is_empty() {
