@@ -2,6 +2,8 @@
 //! draws them in place of the model view.
 
 #[cfg(test)]
+mod guest_tests;
+#[cfg(test)]
 #[path = "sheet_tests.rs"]
 mod tests;
 #[cfg(test)]

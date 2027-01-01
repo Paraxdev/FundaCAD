@@ -632,3 +632,28 @@ fn calls_that_leave_the_app_need_their_grant_and_a_named_host() {
     assert_eq!(cmd(&mut l, "key:https://api.example.com"), "ok:2");
     assert_eq!(l.take_outbox().calls.len(), 2);
 }
+
+/// The probe as it was built for host API 1.7, plugin-fixtures/frozen/README.md says from what.
+const BUILT_FOR_1_7: &[u8] = include_bytes!("../../../plugin-fixtures/frozen/logic-1.7.wasm");
+
+#[test]
+fn a_component_built_for_an_older_minor_still_runs() {
+    let mut l = Logic::load(BUILT_FOR_1_7, setup(&["document.read"])).expect("the app's interface only ever grows");
+    l.activate("en").unwrap();
+    assert_eq!(l.take_outbox().commands.len(), 1);
+    assert_eq!(cmd(&mut l, "doc"), r#"ok:{"features":[]}"#);
+    l.on_event(&Event::Command("count".into())).unwrap();
+    assert_eq!(l.render("count").unwrap(), "1");
+    crate::plugins::ui_tree::parse(&l.render("panel").unwrap()).unwrap();
+    l.on_event(&Event::Reply(Reply { request: 3, ok: true, body: "kept".into() })).unwrap();
+    assert_eq!(l.render("last").unwrap(), "reply 3 true kept");
+}
+
+/// An engine component answers every export of its world, so one more there or one changed stops all that were built.
+#[test]
+fn the_engine_side_interface_is_the_one_plugins_were_built_for() {
+    let lines = |s: &str| s.lines().map(|l| l.trim_end().to_owned()).collect::<Vec<_>>();
+    let now = include_str!("../../../../fundacad-geom/wit/plugin.wit");
+    let frozen = include_str!("../../../plugin-fixtures/frozen/plugin-0.1.0.wit");
+    assert_eq!(lines(now), lines(frozen));
+}
