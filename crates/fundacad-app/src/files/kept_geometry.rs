@@ -1,7 +1,7 @@
 //! The imported geometry and pictures of the open document sit in its session's temp folder, which a cleaner can empty
 //! while the document is open. The file it was last saved to still has them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,6 +26,11 @@ fn geometry(f: &Value) -> Option<String> {
     refimage::is_hash(geom).then(|| geom.to_owned())
 }
 
+fn material_pictures(doc: &Doc) -> BTreeSet<String> {
+    let materials = doc.get(LIBRARY_KEY).and_then(Value::as_array);
+    pictures::named(materials.into_iter().flatten())
+}
+
 /// Every blob `doc` names, with the name of what needs it.
 fn needed(doc: &Doc) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
@@ -46,8 +51,7 @@ fn needed(doc: &Doc) -> BTreeMap<String, String> {
     if let Some(hash) = doc.get(panorama::KEY).and_then(|e| e["hdr"]["image"].as_str()) {
         out.entry(hash.to_owned()).or_insert_with(|| t("render.environment.label"));
     }
-    let materials = doc.get(LIBRARY_KEY).and_then(Value::as_array);
-    for hash in pictures::named(materials.into_iter().flatten()) {
+    for hash in material_pictures(doc) {
         out.entry(hash).or_insert_with(|| t("shader.node.picture"));
     }
     out.retain(|hash, _| refimage::is_hash(hash));
@@ -55,9 +59,10 @@ fn needed(doc: &Doc) -> BTreeMap<String, String> {
 }
 
 /// Copies what `doc` needs and `dir` lacks out of `store`, the blobs of another engine. The names of what is in
-/// neither, but for what the document shown now was missing before.
+/// neither, but for what the document shown now was missing before and the pictures of materials, which draw without.
 pub fn take_in(doc: &Doc, shown: Option<&Doc>, dir: &Path, store: Option<&Path>) -> Vec<String> {
     let known = shown.map(needed).unwrap_or_default();
+    let drawn_without = material_pictures(doc);
     let copy = |hash: &str| {
         let from = store.map(|s| refimage::blob_path(s, hash)).filter(|p| p.is_file())?;
         let (tmp, to) = (dir.join(format!("{hash}.tmp")), refimage::blob_path(dir, hash));
@@ -65,7 +70,9 @@ pub fn take_in(doc: &Doc, shown: Option<&Doc>, dir: &Path, store: Option<&Path>)
         done.map_err(|e| log::warn!("a blob was not taken into {}: {e}", dir.display())).ok()
     };
     let lacks = |hash: &str| !refimage::blob_path(dir, hash).is_file() && copy(hash).is_none();
-    let missing = needed(doc).into_iter().filter(|(hash, _)| lacks(hash) && !known.contains_key(hash));
+    let missing = needed(doc)
+        .into_iter()
+        .filter(|(hash, _)| lacks(hash) && !known.contains_key(hash) && !drawn_without.contains(hash));
     let mut names: Vec<String> = missing.map(|(_, name)| name).collect();
     names.dedup();
     names
