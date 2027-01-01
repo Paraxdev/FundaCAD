@@ -2822,7 +2822,7 @@
   "shader.out.fiber": "繊維",
   "shader.out.height": "高さ",
   "shader.out.turn": "ハイライトの回転",
-  "shader.out.along": "板目方向",
+  "shader.out.along": "繊維方向",
   "shader.out.knot": "節",
   "shader.param.grain": "木目の向き",
   "shader.param.late": "年輪の濃い部分",
