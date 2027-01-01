@@ -25,6 +25,8 @@ pub const MOVING_ROUGH: f32 = 0.2;
 /// The longest ray and how far behind a surface a ray still meets it, as shares of the model's diagonal.
 pub const REACH: f32 = 1.0;
 pub const THICKNESS: f32 = 0.015;
+/// How far off the surface it met a ray may be, as a share of the thickness, before it only passed behind it.
+pub const OFF: f32 = 0.02;
 /// The share of the screen at each edge over which a hit fades to the room.
 pub const EDGE: f32 = 0.06;
 /// The brightest tone mapped peak [`unneutral`] undoes: a clipped highlight would come back near 58 times the light,
@@ -225,8 +227,12 @@ pub fn march(
     let px = s0 + d * hi;
     let met = dist_at(hi);
     let clear = clear.unwrap_or(met);
-    let Some((_, nh)) = sample(hi) else { return Met { px, clear, ..Met::default() } };
-    let conf = edge_fade(px / view.size) * (1.0 - smoothstep(0.75, 1.0, hi)) * smoothstep(0.0, 0.25, nh.dot(-dir));
+    let Some((q, nh)) = sample(hi) else { return Met { px, clear, ..Met::default() } };
+    let off = (q - point(hi)).dot(nh).abs() - point(hi).distance(point(lo));
+    let conf = edge_fade(px / view.size)
+        * (1.0 - smoothstep(0.75, 1.0, hi))
+        * smoothstep(0.0, 0.25, nh.dot(-dir))
+        * (1.0 - smoothstep(view.thickness * OFF, view.thickness * OFF * 2.0, off));
     Met { px, trust: conf, clear, blocked: met }
 }
 
@@ -241,7 +247,7 @@ struct Uniforms {
     eye: [f32; 4],
     /// w: the longest ray.
     axis: [f32; 4],
-    /// The frame index, unused, the light's gain and 1 when the history holds sRGB encoded values.
+    /// The frame index, OFF, the light's gain and 1 when the history holds sRGB encoded values.
     params: [f32; 4],
     /// ROUGH_FULL, ROUGH_NONE, MOVING_ROUGH.
     rough: [f32; 4],
@@ -519,7 +525,7 @@ impl ReflectGpu {
             prev_view_proj: t.prev_view_proj.to_cols_array_2d(),
             eye: v.eye.extend(f32::from(u8::from(v.ortho))).into(),
             axis: v.axis.extend(v.reach).into(),
-            params: [t.frame as f32, 0.0, t.gain, f32::from(u8::from(t.decode))],
+            params: [t.frame as f32, OFF, t.gain, f32::from(u8::from(t.decode))],
             rough: [ROUGH_FULL, ROUGH_NONE, MOVING_ROUGH, 0.0],
             march: [STEPS as f32, REFINE as f32, EDGE, v.thickness],
         };

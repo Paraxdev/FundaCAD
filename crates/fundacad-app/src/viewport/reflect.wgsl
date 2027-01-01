@@ -78,13 +78,16 @@ struct Ray {
   q1: vec3<f32>,
 }
 
+fn point_at(ray: Ray, t: f32) -> vec3<f32> {
+  return (ray.q0 + (ray.q1 - ray.q0) * t) / (ray.iw0 + (ray.iw1 - ray.iw0) * t);
+}
+
 fn depth_at(ray: Ray, t: f32) -> f32 {
-  return ray_depth((ray.q0 + (ray.q1 - ray.q0) * t) / (ray.iw0 + (ray.iw1 - ray.iw0) * t));
+  return ray_depth(point_at(ray, t));
 }
 
 fn dist_at(ray: Ray, t: f32) -> f32 {
-  let p = (ray.q0 + (ray.q1 - ray.q0) * t) / (ray.iw0 + (ray.iw1 - ray.iw0) * t);
-  return min(length(p - ray.q0 / ray.iw0), FAR);
+  return min(length(point_at(ray, t) - ray.q0 / ray.iw0), FAR);
 }
 
 // The pixel a ray met and how far to trust it, 0 on a miss. Up to `clear` mm the ray was seen to meet nothing, and
@@ -97,7 +100,8 @@ struct Met {
 }
 
 // Thin CAD walls fade out: a ray meeting a surface seen from the eye but facing away from the ray would have met the
-// wall's hidden back.
+// wall's hidden back. So does one that only passes behind a rim, as in a slot, and never comes near the surface it is
+// seen behind.
 fn march(p: vec3<f32>, n: vec3<f32>, dir: vec3<f32>, jitter: f32) -> Met {
   let size = vec2<f32>(textureDimensions(pos_map));
   let thick = r.march.w;
@@ -177,7 +181,10 @@ fn march(p: vec3<f32>, n: vec3<f32>, dir: vec3<f32>, jitter: f32) -> Met {
     return Met(px, 0.0, clear, 0.0);
   }
   let nh = textureLoad(normal_map, vec2<i32>(floor(px)), 0).xyz;
-  let conf = edge_fade(px / size) * (1.0 - smoothstep(0.75, 1.0, hi)) * smoothstep(0.0, 0.25, dot(nh, -dir));
+  let on = point_at(ray, hi);
+  let off = abs(dot(at(px).xyz - on, nh)) - length(on - point_at(ray, lo));
+  let conf = edge_fade(px / size) * (1.0 - smoothstep(0.75, 1.0, hi)) * smoothstep(0.0, 0.25, dot(nh, -dir))
+    * (1.0 - smoothstep(thick * r.params.y, thick * r.params.y * 2.0, off));
   return Met(px, conf, clear, met);
 }
 
