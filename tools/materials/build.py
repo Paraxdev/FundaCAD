@@ -121,8 +121,8 @@ add(G, "abs-white", "ABS print, white", "#dedacd", layers(0.4, 0.05, 0.56, 0.66)
 add(G, "abs-black", "ABS print, black", "#1d1e20", layers(0.4, 0.05, 0.56, 0.66), metalness=0, roughness=0.6)
 add(G, "asa-gray", "ASA, gray", "#6c7075", layers(0.4, 0.05, 0.68, 0.8), metalness=0, roughness=0.74)
 add(G, "nylon-carbon", "Nylon, carbon filled", "#2b2c2f", printed([
-    node("fibers", "flakes", {"scale": 0.25, "cover": 0.35, "tilt": 0}),
-    ramp("tone", "fibers", "#232427", "#5a5d62"),
+    node("fibers", "flakes", {"scale": 0.07, "cover": 0.2, "tilt": 0}),
+    ramp("tone", "fibers", "#27282b", "#3c3f44"),
 ], 0.4, 0.06, 0.76, 0.9), metalness=0.05, roughness=0.84)
 add(G, "tpu-black", "TPU, black", "#222326", layers(0.4, 0.05, 0.66, 0.78), metalness=0, roughness=0.72, sheen=0.2)
 add(G, "tpu-white", "TPU, white", "#dcdcd7", layers(0.4, 0.05, 0.5, 0.62), metalness=0, subsurfaceWeight=0.3, subsurfaceRadius=[1, 1, 0.95])
@@ -187,9 +187,9 @@ add(G, "carbon-satin", "Carbon fiber, satin", "#232427", cloth("twill", 2, *FIBE
 add(G, "carbon-plain", "Carbon fiber, plain weave", "#1c1d20", cloth("plain", 2.5, *FIBER, 0.46, 0.58, 0.75), metalness=1, roughness=0.46, **RESIN)
 add(G, "carbon-red", "Carbon fiber, red thread", "#5a1a1e", hybrid(2, "#3e3f43", "#a31119", 0.46, 0.45), metalness=1, roughness=0.46, **RESIN)
 add(G, "carbon-forged", "Carbon fiber, forged", "#26272a", pressed(12, 4.6, "#0b0c0d", "#424348", 0.44, 0.58, 0.75), metalness=1, roughness=0.44, **RESIN)
-add(G, "aramid", "Aramid fiber", "#a88a2c", cloth("twill", 2, "#b5861c", "#b5861c", 0.45, 0.55, 0.6), metalness=0.35, roughness=0.45, **RESIN)
+add(G, "aramid", "Aramid fiber", "#a88a2c", cloth("twill", 2, "#b5861c", "#b5861c", 0.42, 0.55, 0.75, strands=32, gap=0.03, bulge=0.5), metalness=0.35, roughness=0.45, **RESIN)
 add(G, "fiberglass", "Fiberglass", "#c4cdb6", pressed(12, 1.6, "#a9b79a", "#d3dbc6", 0.4, 0.5, 0.4, strands=12, layers=1, tilt=0.12), metalness=0, roughness=0.4, **RESIN, subsurfaceWeight=0.4, subsurfaceRadius=[0.9, 1, 0.8])
-add(G, "glass-laminate", "Glass laminate", "#b9b571", cloth("plain", 0.8, "#a9a55f", "#c6c283", 0.4, 0.5, 0.4, strands=12, bulge=0.6), metalness=0, roughness=0.42, **{**RESIN, "clearcoatRoughness": 0.28}, subsurfaceWeight=0.3, subsurfaceRadius=[0.9, 1, 0.5])
+add(G, "glass-laminate", "Glass laminate", "#b9b571", cloth("plain", 0.8, "#8c8d60", "#989869", 0.4, 0.5, 0.4, strands=16, gap=0, bulge=0.3), metalness=0, roughness=0.42, **{**RESIN, "clearcoatRoughness": 0.28}, subsurfaceWeight=0.3, subsurfaceRadius=[0.9, 1, 0.5])
 add(G, "circuit-board", "Circuit board", "#17593a", woven(0.7, "#134d32", "#1d6845", 0.015, 0.24, 0.34), metalness=0, roughness=0.3, clearcoat=0.5)
 
 G = "paint"

@@ -66,18 +66,21 @@ fn g_weave(p: vec3f, way: vec3f, n: vec3f, k: vec4f, a: vec4f) -> vec4f {
   let count = max(a.x, 0.0);
   var hair = 0.0;
   if (count > 0.0) {
-    hair = g_noise(vec3f(0.5 * c * count, u.y / 3.0, 9.0 * own.x + 31.0 * floor(u.x))) * g_shown(size / count);
+    let at = vec2f(u.y / 3.0, 9.0 * own.x + 31.0 * floor(u.x));
+    hair = 0.6 * g_noise(vec3f(0.5 * c * count, at)) * g_shown(size / count)
+      + 0.65 * g_noise(vec3f(0.2 * c * count, at + 17.0)) * g_shown(2.5 * size / count);
   }
   let round = clamp(a.y, 0.0, 1.0);
-  let fall = smoothstep(0.35, 1.0, abs(s));
+  let fall = abs(s) * s * s;
   let edge = 1.0 - abs(c);
   let fine = max(2.0 * g_foot / size, 1e-3);
-  let gap = clamp(k.y * (1.0 + 0.8 * sin(2.1 * u.y + 40.0 * own.x)), 0.0, 0.9);
+  // A thread is widest where it lies on top and narrows where it goes under, so the cloth opens only at the crossings.
+  let gap = clamp(k.y * (0.5 + 2.5 * fall * fall), 0.0, 0.9);
   let open = clamp((gap - edge) / fine + 0.5, 0.0, 1.0) * f32(gap > 0.0);
-  let dive = 1.0 - 0.6 * round * smoothstep(0.86, 1.0, abs(s));
-  let rim = mix(1.0 - 0.5 * round, 1.0, smoothstep(0.0, 0.16, edge - gap));
+  let dive = 1.0 - 0.5 * round * smoothstep(0.3, 1.0, fall);
+  let rim = mix(1.0 - 0.3 * round, 1.0, smoothstep(0.0, 0.22, edge - gap));
   let line = g_shown(0.3 * size);
-  let bright = mix(0.86, dive * rim * (1.0 - 0.94 * open), line) * clamp(0.88 + 0.36 * hair + 0.08 * (own.y - 0.5), 0.0, 1.0);
+  let bright = mix(0.86, dive * rim * (1.0 - 0.9 * open), line) * clamp(0.9 + 0.5 * hair + 0.08 * (own.y - 0.5), 0.0, 1.0);
   var t: GThread;
   let high = (1.0 - 0.45 * fall - 0.45 * c * c + 0.08 * hair) * (1.0 - open);
   let mean = select(w.y / w.x, 1.0, kind == 3u);
