@@ -247,7 +247,7 @@ fn wall(value: f64) -> Value {
 fn a_parameter_the_running_step_reads_is_an_edit_of_its_own() {
     let defs = json!({
         "wall": {"expr": "2", "value": 2.0, "unit": "mm"},
-        "d1": {"expr": "wall * 2", "value": 4.0, "unit": "mm", "target": {"feature": "b1", "field": "width"}},
+        "d1": {"expr": "wall * 2", "value": 4.0, "unit": "mm", "target": {"kind": "feature", "feature": "b1", "field": "width"}},
     });
     let step = json!({"id": "b1", "type": "box", "width": 4.0, "height": 7, "depth": 5});
     let with = doc(json!({"features": [step], "paramDefs": defs, "parameters": {"wall": 2.0, "d1": 4.0}}));
