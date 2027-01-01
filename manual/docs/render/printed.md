@@ -30,4 +30,4 @@ A body with a [material](materials.md) keeps its color and finish under the line
 
 1. Zoom in, or raise Layer height. Lines too fine for the screen fade into an even surface instead of a false pattern.
 2. Pick Realtime or Path traced as the [view mode](view-modes.md). Matcap, X-Ray, Wireframe and the surface analysis leave the lines out.
-3. In Preferences, Viewport, set Rendering mode to Normal or Performance. Potato draws no lines.
+3. In Preferences, Viewport, set Rendering mode to Normal or Performance. Potato draws no lines in Realtime.
