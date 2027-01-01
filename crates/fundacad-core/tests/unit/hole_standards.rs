@@ -23,3 +23,20 @@ fn the_coarse_sizes_run_to_m20_and_m12_is_one_of_them() {
     assert_eq!(standard_dims("simple", Some("tap"), Some("M12"), None).diameter, Some(10.2));
     assert_eq!(standard_dims("countersink", None, Some("M12"), None).cs_diameter, Some(27.2));
 }
+
+#[test]
+fn the_fastener_catalogue_and_the_hole_tool_drill_the_same_insert_holes() {
+    let families: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("../../../../plugins/FundaCAD.Screws/assets/catalogue/metric.json")).unwrap();
+    let rows = families.iter().find(|f| f["id"] == "heatset").unwrap()["sizes"].as_array().unwrap();
+    let mut both = Vec::new();
+    for row in rows {
+        let (size, hole, od) = (row["size"].as_str().unwrap(), &row["hole"], row["od"].as_f64().unwrap());
+        assert!(od > hole.as_f64().unwrap(), "{size}: the knurl bites into the wall");
+        if let Some([bore, _]) = insert(size) {
+            assert_eq!(hole.as_f64(), Some(bore), "{size}");
+            both.push(size);
+        }
+    }
+    assert_eq!(both, ["M2", "M2.5", "M3", "M4", "M5"]);
+}

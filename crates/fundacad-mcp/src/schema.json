@@ -1079,6 +1079,134 @@
    },
    "notes": "Edges the kernel refuses are skipped and reported rather than failing the feature; it only fails outright if none could be filleted. A reflex edge ADDS material."
   },
+  "lipGroove": {
+   "summary": "A lip along one part's rim and the groove it slides into on the other part, so a lid sits in line on a box (3D Printing Toolbox plugin).",
+   "fields": {
+    "faces": "exactly two face Selectors on two bodies, first the rim that gets the lip, then the rim that gets the groove; both flat, lying on each other and facing each other",
+    "width": "optional Num, mm, 0 or absent = half the wall less the clearance, at most 3",
+    "height": "optional Num, mm the lip stands up, default 2",
+    "clearance": "optional Num, mm between lip and groove on each side, default 0.2",
+    "endGap": "optional Num, mm the groove is deeper than the lip is high, default 0.2"
+   },
+   "example": {
+    "id": "lg1",
+    "type": "lipGroove",
+    "faces": [
+     {
+      "kind": "face",
+      "by": "nearest",
+      "point": [
+       31,
+       0,
+       20
+      ],
+      "body": "body1"
+     },
+     {
+      "kind": "face",
+      "by": "nearest",
+      "point": [
+       31,
+       0,
+       20
+      ],
+      "body": "body2"
+     }
+    ],
+    "height": 2,
+    "clearance": 0.2
+   },
+   "notes": "The lip follows the largest opening in the rim, along the inner wall, so at least one of the two rims must be a closed ring of straight lines and round arcs. Put it in before openings that cut the rim, and close the lid onto the box first. The groove needs its depth plus 0.8 mm of material. Both bodies keep their ids, a refusal changes neither."
+  },
+  "screwBoss": {
+   "summary": "Round screw posts on a flat floor with the hole for a heat-set insert or a self-tapping screw, up to a lid if one is picked (3D Printing Toolbox plugin).",
+   "fields": {
+    "faces": "face Selector or list: one flat floor, then optionally one face of a lid on another body, parallel to the floor and above it",
+    "fastener": "optional \"insert\" or \"selfTapping\", default \"insert\"",
+    "size": "optional \"M2\", \"M2.5\", \"M3\", \"M4\" or \"M5\", default \"M3\"",
+    "outerDiameter": "optional Num, mm across the post, 0 or absent = from the hole and the size",
+    "height": "optional Num, mm from the floor, default 10; with a lid the posts end at its underside instead",
+    "holeDepth": "optional Num, mm, 0 or absent = the insert's length and room under it, or three times the screw size",
+    "foot": "optional Num, mm, the radius of the fillet at the floor, default 1, 0 for none",
+    "head": "optional \"none\", \"countersunk\" or \"counterbore\", how the lid is drilled, default \"none\", a plain clearance hole",
+    "place": "optional \"corners\" or \"points\", default \"corners\"",
+    "inset": "optional Num, mm from both walls of a corner to the post's middle, default 6, for \"corners\"",
+    "points": "list of {key, x, y} for \"points\", Num mm on the floor's plane, key any word used once"
+   },
+   "example": {
+    "id": "sb1",
+    "type": "screwBoss",
+    "faces": [
+     {
+      "kind": "face",
+      "by": "nearest",
+      "point": [
+       0,
+       0,
+       2
+      ],
+      "body": "body1"
+     },
+     {
+      "kind": "face",
+      "by": "nearest",
+      "point": [
+       0,
+       0,
+       24
+      ],
+      "body": "body2"
+     }
+    ],
+    "size": "M3",
+    "head": "countersunk",
+    "inset": 6
+   },
+   "notes": "x and y count from the point of the floor's plane nearest the origin; on a level floor they are the document's x and y. Both bodies keep their ids, a refusal changes neither."
+  },
+  "snapHook": {
+   "summary": "A bending hook on one part and the pocket in the other part's wall it catches in (3D Printing Toolbox plugin).",
+   "fields": {
+    "faces": "face Selectors on two bodies: first the flat face the arm stands on, then one or more walls of the other part, square to it; one hook per wall, at the middle of the wall",
+    "armLength": "optional Num, mm from the face to the catch, default 12",
+    "armThickness": "optional Num, mm, default 1.5",
+    "armWidth": "optional Num, mm along the wall, default 8",
+    "catchDepth": "optional Num, mm the hook reaches into the wall, default 0.6",
+    "clearance": "optional Num, mm between the parts, default 0.2",
+    "offset": "optional Num, mm along the wall from its middle, default 0",
+    "release": "optional \"opens\" (sloped back, pulls open again) or \"stays\" (square back), default \"opens\"",
+    "throughWall": "optional bool, default false; true cuts the pocket through the whole wall, to push the hook back from outside"
+   },
+   "example": {
+    "id": "sh1",
+    "type": "snapHook",
+    "faces": [
+     {
+      "kind": "face",
+      "by": "nearest",
+      "point": [
+       0,
+       0,
+       20
+      ],
+      "body": "body2"
+     },
+     {
+      "kind": "face",
+      "by": "nearest",
+      "point": [
+       0,
+       -20,
+       10
+      ],
+      "body": "body1"
+     }
+    ],
+    "armLength": 12,
+    "catchDepth": 0.6
+   },
+   "notes": "The strain of closing it is 1.5 x thickness x catch / length squared. Above the guide value of a common plastic the step is built and a diagnostic of kind \"snap-strain\" gives the number. Both bodies keep their ids, a refusal changes neither."
+  },
   "move": {
    "summary": "Translate and rotate bodies.",
    "fields": {

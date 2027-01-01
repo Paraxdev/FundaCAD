@@ -6,19 +6,27 @@ wit_bindgen::generate!({
     path: "../../../crates/fundacad-geom/wit",
 });
 
+mod boss;
 mod edges;
+mod fit;
 mod g;
+#[allow(dead_code)]
+#[path = "../../../../crates/fundacad-core/src/hole_standards.rs"]
+mod hole_standards;
 mod holes;
 mod layers;
+mod lip;
+mod outline;
 mod read;
 mod ribs;
+mod snap;
 mod zip;
 
 use serde_json::Value;
 
 pub use fundacad::plugin::{feature, kernel};
 
-const FEATURES: [&str; 8] = [
+const FEATURES: [&str; 11] = [
     "teardropHole",
     "roofBridge",
     "counterboreBridge",
@@ -27,6 +35,9 @@ const FEATURES: [&str; 8] = [
     "zipTieChannel",
     "elephantFootChamfer",
     "verticalFillet",
+    "lipGroove",
+    "screwBoss",
+    "snapHook",
 ];
 
 /// The feature being built: its JSON and the numbers read from it.
@@ -51,6 +62,10 @@ impl F {
     /// `f.get(key) or default` for a string field.
     pub fn text<'a>(&'a self, key: &str, default: &'a str) -> &'a str {
         self.raw.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(default)
+    }
+
+    pub fn list(&self, key: &str) -> &[Value] {
+        self.raw.get(key).and_then(Value::as_array).map_or(&[], Vec::as_slice)
     }
 
     /// `bool(f.get(key, False))`.
@@ -89,6 +104,9 @@ impl Guest for Toolbox {
             "zipTieChannel" => zip::zip_tie_channel(&f),
             "elephantFootChamfer" => edges::elephant_foot_chamfer(&f),
             "verticalFillet" => edges::vertical_fillet(&f),
+            "lipGroove" => lip::lip_and_groove(&f),
+            "screwBoss" => boss::screw_boss(&f),
+            "snapHook" => snap::snap_hook(&f),
             other => Err(format!("unknown feature type: {other}")),
         }
     }

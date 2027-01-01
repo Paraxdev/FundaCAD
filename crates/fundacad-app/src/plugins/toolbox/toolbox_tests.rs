@@ -41,6 +41,10 @@ fn face(body: &str, x: f32) -> Pick {
     Pick::Face { body: body.into(), face: 0, point: [x, 0., 0.], normal: [0., 0., 1.] }
 }
 
+/// The tools for printed cases, which only the package has: (rail tool, feature type, the least faces it needs).
+const CASE_TOOLS: &[(&str, &str, usize)] =
+    &[("print-lip-groove", "lipGroove", 2), ("print-screw-boss", "screwBoss", 1), ("print-snap-hook", "snapHook", 2)];
+
 fn spec(ty: &str) -> &'static super::Spec {
     SPECS.iter().find(|s| s.ty == ty).unwrap()
 }
@@ -194,7 +198,7 @@ fn a_selection_offers_the_toolbox_by_what_it_consumes() {
 }
 
 /// Builds plugins/FundaCAD.PrintToolbox/logic-rs for wasm32-wasip2 once per test run.
-fn toolbox_logic() -> &'static [u8] {
+pub(super) fn toolbox_logic() -> &'static [u8] {
     static WASM: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     WASM.get_or_init(|| {
         let crate_dir = dir().join("logic-rs");
@@ -233,7 +237,7 @@ fn the_package_logic_offers_each_rail_tool_and_starts_its_form() {
     let mut logic = Logic::load(toolbox_logic(), setup).unwrap();
     logic.activate("en").unwrap();
     let commands = logic.take_outbox().commands;
-    assert_eq!(commands.len(), SPECS.len());
+    assert_eq!(commands.len(), SPECS.len() + CASE_TOOLS.len());
     let strings = crate::plugins::ui_tree::Strings::read(&dir(), "en");
     for (s, (cmd, label)) in SPECS.iter().zip(&commands) {
         assert_eq!(crate::plugins::command_id(&m.id, cmd), s.id, "the command keeps the rail tool's id");
@@ -242,7 +246,122 @@ fn the_package_logic_offers_each_rail_tool_and_starts_its_form() {
         logic.on_event(&Event::Command(cmd.clone())).unwrap();
         assert_eq!(logic.take_outbox().tools, [s.ty]);
     }
+    for ((id, ty, _), (cmd, label)) in CASE_TOOLS.iter().zip(&commands[SPECS.len()..]) {
+        assert_eq!(crate::plugins::command_id(&m.id, cmd), *id);
+        assert_eq!(strings.t(label), form(ty).name);
+        assert!(crate::plugins::running::may_start(&m.feature_types, ty));
+        logic.on_event(&Event::Command(cmd.clone())).unwrap();
+        assert_eq!(logic.take_outbox().tools, [*ty]);
+    }
     logic.on_event(&Event::Command("texture".into())).unwrap();
     assert!(logic.take_outbox().tools.is_empty(), "another command starts nothing");
     assert!(!crate::plugins::running::may_start(&m.feature_types, "texture"), "nor a type it does not declare");
+}
+
+#[test]
+fn the_tools_for_cases_have_an_icon_and_the_same_name_on_the_rail_in_every_language() {
+    let read = |p: PathBuf| obj(serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap());
+    for (id, ty, _) in CASE_TOOLS {
+        let f = form(ty);
+        let icon = crate::ui::icon_path(f.glyph);
+        assert!(crate::assets::Assets.load(&icon).ok().flatten().is_some(), "{icon}");
+        let item = crate::shell::rail::model::ribbon_tool(id).unwrap();
+        assert_eq!((crate::i18n::t(item.label), item.glyph), (f.name.to_owned(), f.glyph));
+        for lang in ["en", "de", "es", "fr", "ja", "zh-CN"] {
+            let own = read(dir().join(format!("locales/{lang}.json")));
+            let app = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("src/i18n/locales/{lang}.json"));
+            assert_eq!(own[&format!("tool.{ty}")], read(app)[item.label], "{ty} {lang}");
+        }
+        let offered =
+            crate::shell::rail::model::offers(crate::shell::rail::model::Counts { face: 2, ..Default::default() });
+        assert!(offered.contains(id), "two picked faces offer {id}");
+    }
+}
+
+#[test]
+fn a_case_tool_keeps_faces_of_two_bodies_in_order_and_waits_for_the_second() {
+    for (_, ty, least) in CASE_TOOLS {
+        let k = form(ty);
+        let form = k.form.unwrap();
+        assert!(!form.at_once, "{ty} has two parts to pick and values to set before OK");
+        let (one, two) = (vec![face("b1", 1.)], vec![face("b2", 2.), face("b1", 1.)]);
+        for picks in [vec![], one, two] {
+            let s = form.start(&Selection { picks: picks.clone() });
+            let f = s.feature.as_object().unwrap();
+            let bodies: Vec<_> =
+                f.get("faces").and_then(Value::as_array).into_iter().flatten().map(|x| x["body"].clone()).collect();
+            assert_eq!(bodies, picks.iter().map(|p| json!(p.body())).collect::<Vec<_>>());
+            assert_eq!(k.short(f).is_some(), picks.len() < *least, "{ty} with {}", picks.len());
+            assert_eq!(s.need.len(), 1, "the pick stays armed for the other part");
+            assert!(!crate::shell::tool_card_done_at_once(false, form.at_once, &s));
+        }
+    }
+}
+
+#[test]
+fn a_case_tool_and_what_was_set_in_it_is_one_step_of_undo() {
+    use crate::tools::run::Run;
+    use crate::viewport::UndoStack;
+    let doc = obj(json!({"features": [{"id": "box1", "type": "box"}]}));
+    for (_, ty, _) in CASE_TOOLS {
+        let k = form(ty);
+        let sel = Selection { picks: vec![face("b1", 1.), face("b2", 2.)] };
+        let (id, s) = crate::tools::started(&k.form.unwrap().tool, &doc, &sel).unwrap();
+        let mut now = doc.clone();
+        crate::tools::insert(&mut now, s.feature.clone()).unwrap();
+        let mut run = Run::new(doc.clone(), k.name.into(), format!("Add {}", k.name), id.clone(), s.need.clone());
+        let at = crate::document::Target::Field { feature: id.clone(), key: k.nums[0].0.into() };
+        crate::inspector::set_number(&mut now, &at, 3.).unwrap();
+        let mut undo = UndoStack::default();
+        let (before, label) = run.finish(&mut now, true).unwrap().unwrap();
+        undo.record(before, None, Some(label));
+        assert_eq!(crate::tools::feature(&now, &id).unwrap()[k.nums[0].0], json!(3));
+        assert_eq!(undo.undo(now).unwrap(), doc, "{ty}");
+        assert!(!undo.can_undo());
+    }
+}
+
+#[test]
+fn a_screw_boss_shows_its_posts_rows_only_when_they_are_placed_by_hand() {
+    let k = form("screwBoss");
+    let points = json!([{"key": "p1", "x": 3, "y": 4}, {"key": "p4", "x": 0, "y": 0}]);
+    let v = obj(json!({"place": "points", "points": points}));
+    assert!(!k.applies("inset", &v));
+    let rows = k.form.unwrap().more(&v);
+    let labels: Vec<&str> = rows.iter().map(|(_, l, _)| l.as_str()).collect();
+    assert_eq!(labels, ["Post 1 X", "Post 1 Y", "Post 2 X", "Post 2 Y"]);
+    assert_eq!(rows[2].0, "points.p4.x");
+    let v = obj(json!({"place": "corners", "points": points}));
+    assert!(k.applies("inset", &v) && k.applies("inset", &Map::new()));
+    assert!(k.form.unwrap().more(&v).iter().all(|(path, _, _)| !k.applies(path, &v)));
+}
+
+#[test]
+fn a_screw_boss_hands_the_clicks_to_its_posts_once_the_floor_is_picked_and_they_go_by_hand() {
+    use crate::tools::run::Run;
+    let k = form("screwBoss");
+    let doc = obj(json!({"features": [{"id": "box1", "type": "box"}]}));
+    let (id, s) = crate::tools::started(&k.form.unwrap().tool, &doc, &Selection::default()).unwrap();
+    let mut now = doc.clone();
+    crate::tools::insert(&mut now, s.feature.clone()).unwrap();
+    let mut run = Run::new(doc, k.name.into(), "Add".into(), id.clone(), s.need.clone());
+    run.set_arm(&mut now, s.arm());
+    run.pick(&mut now, face("b1", 1.).selector().unwrap(), None).unwrap();
+    run.settle(&mut now);
+    assert!(run.arm.is_some(), "in the corners the lid may still be picked");
+    let place = |d: &mut crate::tools::Doc, to: &str| {
+        let mut f = crate::tools::feature(d, &id).unwrap().clone();
+        f["place"] = json!(to);
+        crate::tools::replace(d, &id, f).unwrap();
+    };
+    place(&mut now, "points");
+    run.settle(&mut now);
+    assert_eq!((run.arm, now.get("rollback")), (None, None));
+
+    run.set_arm(&mut now, s.need.first().copied());
+    let floor = face("b1", 1.).selector().unwrap();
+    run.pick(&mut now, floor.clone(), Some(floor.clone())).unwrap();
+    assert!(run.arm.is_some(), "with the floor taken back a new one is picked");
+    run.pick(&mut now, floor, None).unwrap();
+    assert_eq!(run.arm, None);
 }

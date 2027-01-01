@@ -16,6 +16,8 @@ use crate::viewport::Viewport;
 mod divide;
 #[path = "hole_flow_tests.rs"]
 mod hole;
+#[path = "posts_flow_tests.rs"]
+mod posts;
 #[path = "repick_flow_tests.rs"]
 mod repick;
 #[path = "sketch_move_flow_tests.rs"]

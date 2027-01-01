@@ -181,7 +181,7 @@ use for them).
 - **Proof:** every in-repo plugin's geometry ships a component, each crate in
   its plugin's `geometry-rs`, and each checked against its own frozen corpus
   (section 5.1):
-  - PrintToolbox, eight feature types: `tests/golden/corpus/corpus_plugins.json`,
+  - PrintToolbox, its first eight feature types: `tests/golden/corpus/corpus_plugins.json`,
     40 documents, volumes and refusals alike.
   - Screws, the `fastener` generator with its modeled threads on the kernel's
     helical sweep: `corpus_screws_ops.json`, 127 `generateShape` cases (every

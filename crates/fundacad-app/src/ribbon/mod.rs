@@ -269,6 +269,9 @@ pub const PRINT: &[ToolItem] = &[
     tool("print-zip-tie-channel", "toolbox.tool.zipTieChannel", "toolbox/zipTieChannel"),
     tool("print-elephant-foot-chamfer", "toolbox.tool.elephantFootChamfer", "toolbox/elephantFootChamfer"),
     tool("print-vertical-fillet", "toolbox.tool.verticalFillet", "toolbox/verticalFillet"),
+    tool("print-lip-groove", "toolbox.tool.lipGroove", "toolbox/lipGroove"),
+    tool("print-screw-boss", "toolbox.tool.screwBoss", "toolbox/screwBoss"),
+    tool("print-snap-hook", "toolbox.tool.snapHook", "toolbox/snapHook"),
 ];
 
 #[cfg(test)]

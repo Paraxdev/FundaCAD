@@ -386,11 +386,48 @@ def zip_tie():
     return s
 
 
+def lip_groove():
+    """A wall cut across, its tongue in accent under the groove of the wall above."""
+    def part(*blocks):
+        return [oslab([(u0, z0), (u1, z0), (u1, z1), (u0, z1)], -7, 0) for u0, u1, z0, z1 in blocks]
+
+    low, tongue = part((-7.5, 7.5, 0, 4.6)), part((-2.6, 2.6, 4.6, 9.4))
+    top = part((-7.5, 7.5, 14.4, 18), (-7.5, -3.6, 9.6, 14.4), (3.6, 7.5, 9.6, 14.4))
+    return flush(Scene(), body_of(low + top),
+                 [f for b in tongue for f in frags_of(b, 9)])
+
+
+def body_of(blocks):
+    """Blocks standing against each other, without the faces between them."""
+    return [f for i, b in enumerate(blocks)
+            for f in frags_of(b, i, keep_out=[(o, 1e-4) for j, o in enumerate(blocks) if j != i])]
+
+
+def screw_boss():
+    """A post with a bore and a flared foot on a floor."""
+    hole = tilt(cyl(0, 0, 5, 20, 2.9), 26)
+    floor = tilt(box(-8, -8, -2.4, 16, 16, 2.4), 26)
+    foot, post = tilt(cone(0, 0, 0, 2.2, 7.4, 5.6), 26), tilt(cyl(0, 0, 2.2, 11.5, 5.6), 26)
+    changed = frags_of(foot, 5, keep_out=[(post, 1e-4)]) + frags_of(post, 6, keep_out=[hole])
+    changed += frags_of(hole, 7, keep_in=[post], flip=True)
+    return flush(Scene(), frags_of(floor, 0, keep_out=[(foot, 1e-4)]), changed)
+
+
+def snap_hook():
+    """A hook hanging from a lid, its nose caught under the edge of a wall."""
+    lid = oslab([(-8.5, 14.6), (8.5, 14.6), (8.5, 18), (-8.5, 18)], -5, 0)
+    wall = oslab([(0.2, 7.8), (8.5, 7.8), (8.5, 12), (0.2, 12)], -5, 0)
+    arm = oslab([(-5.6, 0), (-1.8, 0), (-1.8, 14.6), (-5.6, 14.6)], -5, 0)
+    nose = oslab([(-1.8, 0), (4.6, 4.4), (4.6, 6.2), (-1.8, 6.2)], -5, 0)
+    return flush(Scene(), frags_of(lid, 0) + frags_of(wall, 1), body_of([arm, nose]))
+
+
 def toolbox():
     return {"toolbox/teardrop": teardrop(), "toolbox/roofBridge": roof_bridge(),
             "toolbox/counterboreBridge": counterbore_bridge(), "toolbox/sacrificialLayer": sacrificial_layer(),
             "toolbox/threadRibs": thread_ribs(), "toolbox/elephantFootChamfer": elephant_foot(),
-            "toolbox/verticalFillet": vertical_fillet(), "toolbox/zipTieChannel": zip_tie()}
+            "toolbox/verticalFillet": vertical_fillet(), "toolbox/zipTieChannel": zip_tie(),
+            "toolbox/lipGroove": lip_groove(), "toolbox/screwBoss": screw_boss(), "toolbox/snapHook": snap_hook()}
 
 
 def knurl():

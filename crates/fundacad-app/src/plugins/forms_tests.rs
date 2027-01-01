@@ -315,6 +315,26 @@ fn a_form_reopens_its_steps_and_waits_while_its_list_is_empty() {
 }
 
 #[test]
+fn a_target_that_needs_two_picks_holds_ok_back_until_it_has_them() {
+    let json = r#"{"type": "column", "id": "n", "label": "n", "children": [
+        {"type": "target", "id": "c1", "label": "x", "field": "faces", "pick": "faces", "min": 2, "hint": "pick two"}]}"#;
+    let (tree, meta) = super::parse(json).unwrap();
+    let k = build("thing", tree, meta, Strings::default()).unwrap();
+    for (faces, short) in [
+        (json!(null), true),
+        (json!([]), true),
+        (json!({"kind": "face"}), true),
+        (json!([{"kind": "face"}]), true),
+        (json!([{"kind": "face"}, {"kind": "face"}]), false),
+    ] {
+        let f = json!({"type": "thing", "faces": faces});
+        let f = f.as_object().unwrap();
+        assert_eq!(k.short(f).as_deref(), short.then_some("pick two"), "{f:?}");
+        assert_eq!(k.form.unwrap().waiting(f), short, "{f:?}");
+    }
+}
+
+#[test]
 fn a_form_refuses_a_wait_on_a_field_that_is_not_a_repeated_list() {
     for bad in [r#"{"reopens": "yes"}"#, r#"{"waitsFor": 3}"#, r#"{"waitsFor": ""}"#] {
         let json = format!(r#"{{"type": "column", "id": "n", "label": "n", "form": {bad}}}"#);

@@ -141,6 +141,9 @@ pub const RAIL_ALIASES: &[(&str, &str, &str)] = &[
     ("FundaCAD.PrintToolbox", "print-zip-tie-channel", "print-zip-tie-channel"),
     ("FundaCAD.PrintToolbox", "print-elephant-foot-chamfer", "print-elephant-foot-chamfer"),
     ("FundaCAD.PrintToolbox", "print-vertical-fillet", "print-vertical-fillet"),
+    ("FundaCAD.PrintToolbox", "print-lip-groove", "print-lip-groove"),
+    ("FundaCAD.PrintToolbox", "print-screw-boss", "print-screw-boss"),
+    ("FundaCAD.PrintToolbox", "print-snap-hook", "print-snap-hook"),
 ];
 
 /// The palette id of a package's command, the rail tool's own id when it stands in for one.
@@ -427,6 +430,11 @@ pub fn edits(cx: &App, ty: &str) -> bool {
 /// unmarked while that tool runs.
 pub fn waiting(f: &serde_json::Map<String, serde_json::Value>) -> bool {
     f.get("type").and_then(serde_json::Value::as_str).and_then(forms::form).is_some_and(|form| form.waiting(f))
+}
+
+/// Whether a plugin tool's clicks in the view now place things, so its filled pick has to let go of them.
+pub fn placing(f: &serde_json::Map<String, serde_json::Value>) -> bool {
+    f.get("type").and_then(serde_json::Value::as_str).and_then(forms::form).is_some_and(|form| form.placing(f))
 }
 
 /// Found and switched on. One that is not installed is off.

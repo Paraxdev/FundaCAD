@@ -11,7 +11,7 @@ A plugin adds something not everyone needs, such as screws, gears or real textur
 | [Gears](gears.md) | Gears that print and mesh, with the matching gear, belt pulleys and printed bearings |
 | [Surface Texture](texture.md) | Knurling, ribs and other real textures |
 | [Node Bodies](organic.md) | Smooth solids built from sized points |
-| [3D Printing Toolbox](print-toolbox.md) | Holes and edges that print without supports |
+| [3D Printing Toolbox](print-toolbox.md) | Holes and edges that print without supports, and lids, screw posts and snap hooks for printed cases |
 | Technical Drawings | Sheets with views of the part |
 
 ## Install one

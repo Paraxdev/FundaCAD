@@ -189,3 +189,15 @@ fn the_cause_is_named_by_its_name_without_advice_that_cannot_be_followed() {
     assert!(!m[0].contains("fix that sketch"), "{m:?}");
     assert!(m[0].ends_with(" (Gusset profile is from a newer version of FundaCAD and is not built here)"), "{m:?}");
 }
+
+#[test]
+fn a_printed_case_opens_without_the_plugin_that_made_its_lip_posts_and_hooks() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/printed_case.json");
+    let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let r = build(&doc);
+    assert!(r.errors.is_empty(), "{:?}", messages(&r));
+    assert_eq!(skipped(&r), vec![("lip1", "lipGroove"), ("boss1", "screwBoss"), ("snap1", "snapHook")]);
+    assert_eq!(r.bodies.len(), 2, "the plain box and its lid");
+    let typed: CadDocument = serde_json::from_value(doc.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&typed).unwrap()["features"], doc["features"], "every value is kept");
+}
