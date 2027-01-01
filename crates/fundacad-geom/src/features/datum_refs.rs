@@ -17,7 +17,7 @@ use crate::select::{entity::EdgeEnt, Resolver};
 /// Below this, two lines count as parallel or as meeting, in mm or as a sine.
 const TOL: f64 = 1e-6;
 
-struct Look<'c> {
+pub(super) struct Look<'c> {
     ctx: &'c Ctx,
     id: &'c str,
     notes: Vec<Value>,
@@ -25,11 +25,11 @@ struct Look<'c> {
 }
 
 impl<'c> Look<'c> {
-    fn new(ctx: &'c Ctx, id: &'c str) -> Self {
+    pub fn new(ctx: &'c Ctx, id: &'c str) -> Self {
         Look { ctx, id, notes: Vec::new(), missed: None }
     }
 
-    fn done(self) -> Lost {
+    pub fn done(self) -> Lost {
         (self.notes, self.missed)
     }
 
@@ -96,14 +96,17 @@ impl<'c> Look<'c> {
             .map(|(o, d, _)| (o, d))
     }
 
-    /// A datum named by id has to be above this feature, or it is refused
+    /// A step named by id has to be above this feature, or it is refused
     /// like any other reference to a feature below.
     fn above(&self, name: &str, what: &str) -> FResult<()> {
         let at = |id: &str| self.ctx.timeline.iter().position(|s| s.id == id);
         match (at(name), at(self.id)) {
             (Some(k), Some(me)) if k < me => Ok(()),
             (_, None) => Ok(()),
-            _ => Err(missing_reference(format!("{{\"{what}\": \"{name}\"}} names no datum above this one."))),
+            _ => {
+                let kind = if what == "sketch" { what } else { "datum" };
+                Err(missing_reference(format!("{{\"{what}\": \"{name}\"}} names no {kind} above this one.")))
+            }
         }
     }
 
@@ -130,7 +133,7 @@ impl<'c> Look<'c> {
         })
     }
 
-    fn point(&mut self, p: &PointAt) -> FResult<Option<DVec3>> {
+    pub fn point(&mut self, p: &PointAt) -> FResult<Option<DVec3>> {
         Ok(match p {
             PointAt::Datum { datum } => {
                 self.above(datum, "datum")?;
@@ -143,6 +146,11 @@ impl<'c> Look<'c> {
             }
             PointAt::Face { face } => {
                 self.face(face).and_then(|f| sa::face_probe(&f)).and_then(|p| p.centre).map(DVec3::from)
+            }
+            PointAt::Sketch { sketch, entity, p } => {
+                self.above(sketch, "sketch")?;
+                let spots = self.ctx.sketches.get(sketch).and_then(|s| s.spots.get(entity));
+                spots.and_then(|s| s.get(usize::try_from(*p).ok()?)).map(|at| DVec3::from(*at))
             }
             PointAt::Edge { edge, end, t, point } => {
                 let frac = match end.as_deref() {
@@ -164,11 +172,11 @@ impl<'c> Look<'c> {
     }
 }
 
-type Lost = (Vec<Value>, Option<(&'static str, [f64; 3])>);
+pub(super) type Lost = (Vec<Value>, Option<(&'static str, [f64; 3])>);
 
 /// The diagnostics a lost reference leaves: a selector that gave nothing is named as the re-pick flow looks for
 /// it, else a note of its own when the resolver said nothing, so the timeline always shows why it froze.
-fn lost(ctx: &mut Ctx, id: &str, (mut notes, missed): Lost, what: &str) {
+pub(super) fn lost(ctx: &mut Ctx, id: &str, (mut notes, missed): Lost, what: &str) {
     match missed {
         Some((kind, at)) => ctx.diagnostics.push(serde_json::json!({
             "feature_id": id,

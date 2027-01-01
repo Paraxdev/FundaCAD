@@ -82,6 +82,25 @@ def tube():
     return s
 
 
+def in_space(spots, r=1.5, n=9, src=1):
+    """A round line through spots of the ground and up, bent smoothly at each."""
+    p = [spots[0], *spots, spots[-1]]
+    mid = lambda a, b, c, d, t: tuple(
+        0.5 * (2 * q + (s - o) * t + (2 * o - 5 * q + 4 * s - u) * t * t + (3 * q - o - 3 * s + u) * t ** 3)
+        for o, q, s, u in zip(a, b, c, d))
+    line = [mid(*p[i:i + 4], k / n) for i in range(len(p) - 3) for k in range(n)] + [spots[-1]]
+    return pipe(line, r, src, 16)
+
+
+def curve():
+    """A line that leaves the ground, with the points it runs through."""
+    spots = [(*at(u, v, 9), 9) for u, v in ((-9, 8), (-5.6, -3.6), (0, 0), (5.6, 3.6), (9, -8))]
+    s = Scene().solid(in_space(spots), MADE)
+    for spot in spots[::2]:
+        s.part(ball(*iso(spot), 2.9), LIGHT)
+    return s
+
+
 def lofted():
     height, base = 12, 1.6
 
@@ -335,6 +354,7 @@ def build():
         "app/revolve": revolve(),
         "app/sweep": sweep(),
         "app/pipe": tube(),
+        "app/curve": curve(),
         "app/loft": lofted(),
         "app/rib": rib(),
         "app/fillet": edge("fillet"),

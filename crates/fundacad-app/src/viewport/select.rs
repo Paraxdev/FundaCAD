@@ -409,10 +409,16 @@ impl Viewport {
                 }
                 return;
             }
+            if self.curve_picking() {
+                return self.curve_click(position, cx);
+            }
             let on_model = face.is_some() || edge.is_some();
             let pick = match arm.kind {
                 PickKind::Edge if arm.field == "axisRef" => edge.or_else(|| face.clone()),
-                PickKind::Edge => edge.or_else(|| self.path_curve(position)),
+                PickKind::Edge if self.picks_path() => {
+                    self.curve_under(position).or(edge).or_else(|| self.sketch_curve_pick(position))
+                }
+                PickKind::Edge => edge,
                 _ if arm == crate::tools::cutters::CUTTERS => match self.picking.filter {
                     Filter::Bodies => body,
                     _ => {
@@ -429,6 +435,7 @@ impl Viewport {
                 }
                 PickKind::Area => self.area_pick(position),
                 PickKind::Plane => self.plane_pick(position).or_else(|| face.clone()),
+                PickKind::Sketch if arm == crate::tools::build::PATH => self.path_pick(position),
                 PickKind::Sketch => self.sketch_curve_pick(position),
             };
             match pick {

@@ -912,7 +912,10 @@ impl Viewport {
         }
         if kind == Kind::Pipe {
             return match f.get("path").and_then(Value::as_str) {
-                Some(sketch) => tools::pipe::sketch_frame(self.doc()?, sketch),
+                Some(path) => tools::pipe::sketch_frame(self.doc()?, path).or_else(|| {
+                    let line = self.curve_line(path)?.into_iter().map(|p| p.as_vec3()).collect::<Vec<_>>();
+                    tools::pipe::edge_frame(&line)
+                }),
                 None => tools::pipe::edge_frame(&self.picked_line(f.get("edges")?.as_array()?.first()?)?),
             };
         }

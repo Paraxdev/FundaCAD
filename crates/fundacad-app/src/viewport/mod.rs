@@ -34,6 +34,7 @@ mod combs;
 mod context;
 mod cover;
 mod crease;
+mod curve_pick;
 mod cut_lines;
 mod datums;
 mod demo;
@@ -138,6 +139,9 @@ pub mod material_drop;
 pub mod material_groups;
 pub mod material_kinds;
 pub use fundacad_core::material_library;
+#[cfg(test)]
+#[path = "curve_tool_tests.rs"]
+mod curve_tool_tests;
 pub mod mesh;
 pub mod mirror;
 pub mod motion;
@@ -533,6 +537,8 @@ pub struct Viewport {
     hole: hole_spots::HoleSpots,
     key_aim: Option<key_aim::KeyAim>,
     point_pick: Option<point_pick::PointPick>,
+    /// Where a click would put the next point of a 3D Curve.
+    curve_live: Option<(crate::tools::Spot, gizmo::parts::PointKind)>,
     mechanism: Option<mechanism_pick::MechanismPick>,
     freeform: Option<freeform_edit::FreeformEdit>,
     freeform_landing: Option<freeform_edit::Landing>,
@@ -666,6 +672,7 @@ impl Viewport {
             hole: Default::default(),
             key_aim: None,
             point_pick: None,
+            curve_live: None,
             mechanism: None,
             freeform: None,
             freeform_landing: None,
@@ -2441,6 +2448,7 @@ impl Render for Viewport {
                 {
                     return;
                 }
+                this.curve_hover(e, cx);
                 if this.nav.is_some()
                     || !(this.sketch_move(e, w, cx) || this.gizmo_move(e, cx) || this.carry_move(e, cx))
                 {
@@ -2459,6 +2467,7 @@ impl Render for Viewport {
                     this.stress_left(cx);
                     this.blend_left(cx);
                     this.point_pick_left(cx);
+                    this.curve_show(None, cx);
                     this.arm_show(None, cx);
                     this.mechanism_left(cx);
                     this.freeform_left(cx);
@@ -2474,7 +2483,7 @@ impl Render for Viewport {
             .when_some(self.edge_drag_cursor(), |d, c| d.cursor(c))
             .when_some(self.gizmo_cursor(), |d, c| d.cursor(c))
             .when_some(self.section_cursor(), |d, c| d.cursor(c))
-            .when(self.point_picking() || self.mechanism_picking() || self.placing(), |d| {
+            .when(self.point_picking() || self.curve_picking() || self.mechanism_picking() || self.placing(), |d| {
                 d.cursor(CursorStyle::Crosshair)
             })
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| this.zoom(e, cx)))
@@ -2558,6 +2567,7 @@ impl Render for Viewport {
                             this.paint_carry(bounds, dragging, hover, window);
                             this.paint_area(bounds, picked, window);
                             this.paint_point_pick([picked, hover, bg], window);
+                            this.paint_curve([picked, hover, bg], window);
                             this.paint_freeform([picked, hover, bg], window);
                             this.paint_section([picked, hover, bg], window);
                             this.paint_len([picked, hover, bg], window);

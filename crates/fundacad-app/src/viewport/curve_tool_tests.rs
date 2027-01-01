@@ -1,0 +1,121 @@
+//! 3D Curve through the whole shell with a real engine: points clicked, dropped, typed, then followed by a pipe.
+
+use gpui::{Modifiers, TestAppContext};
+use serde_json::json;
+
+use super::datums::geom::{curve_points, Mark};
+use super::pipe_tool_tests::{place, ring, Bench};
+use crate::shell::test_app::wait;
+use crate::tools::{along::ALONG, curve};
+
+/// Waits until the points of the built curve `id` stand at `want`.
+fn waits(b: &mut Bench, id: &str, want: &[glam::Vec3]) {
+    let v = b.v.clone();
+    let near = |at: &[glam::DVec3]| {
+        at.len() == want.len() && at.iter().zip(want).all(|(a, b)| a.as_vec3().distance(*b) < 1e-3)
+    };
+    wait(&format!("{} points", want.len()), b.cx, |cx| {
+        v.read(cx).datums.mesh.as_ref().is_some_and(|m| near(&curve_points(&m.result, id)))
+    });
+}
+
+#[gpui::test]
+fn clicked_points_follow_the_sketch_and_a_pipe_runs_along_the_curve(app: &mut TestAppContext) {
+    let Some(mut b) = Bench::new(app, 2) else { return };
+    let before = b.list();
+    b.run("curve", Vec::new());
+    assert_eq!(b.read(|v| v.arm()), Some(curve::POINTS));
+    b.keys("enter");
+    assert!(b.read(|v| v.running().is_some()), "a curve without points is not kept");
+
+    let ends = [place(-35.0, 0.0), place(10.0, 12.0), place(10.0, 0.0)];
+    ends.iter().for_each(|p| b.click(*p));
+    let id = b.last()["id"].as_str().unwrap().to_owned();
+    assert_eq!(b.last()["points"][1]["on"], json!({"sketch": "s1", "entity": "l", "p": 1}));
+    waits(&mut b, &id, &ends);
+    assert_eq!(b.read(|v| v.target_rows().unwrap().len()), 3);
+    b.click(ends[2]);
+    waits(&mut b, &id, &ends[..2]);
+    b.keys("enter");
+    assert_eq!(b.read(|v| (v.running().is_none(), v.feature_issues().to_vec())), (true, Vec::new()));
+    assert_eq!(b.list().as_array().unwrap().len(), before.as_array().unwrap().len() + 1);
+    b.holds(0.0);
+
+    b.run("pipe", Vec::new());
+    assert_eq!(b.read(|v| v.arm()), Some(ALONG), "two sketches and a curve, one is picked");
+    b.click((ends[0] + ends[1]) * 0.5);
+    assert_eq!(b.last()["path"], json!(id));
+    b.holds(ring(10.0, 0.0) * f64::from(ends[0].distance(ends[1])));
+    let arrow = b.v.clone().update(b.cx, |v, _| v.gizmo_target()).expect("the diameter arrow").2;
+    assert!((arrow.distance((ends[0] + ends[1]) * 0.5) - 5.0).abs() < 1e-3, "on the round wall, {arrow}");
+    b.keys("escape");
+
+    let v = b.v.clone();
+    b.cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+    assert_eq!(b.list(), before, "the curve is one step");
+}
+
+#[gpui::test]
+fn typed_points_have_rows_a_twin_is_refused_and_hiding_takes_the_line_away(app: &mut TestAppContext) {
+    let Some(mut b) = Bench::new(app, 1) else { return };
+    b.run("curve", Vec::new());
+    for _ in 0..3 {
+        let add = b.cx.debug_bounds("curve-add-point").expect("the button");
+        b.cx.simulate_click(add.center(), Modifiers::none());
+        b.cx.run_until_parked();
+    }
+    let id = b.last()["id"].as_str().unwrap().to_owned();
+    let typed = |x: f32, y: f32, z: f32| glam::vec3(x, y, z);
+    waits(&mut b, &id, &[typed(0., 0., 0.), typed(10., 0., 0.), typed(20., 0., 0.)]);
+    b.option("closed", json!(true));
+    b.option("smooth", json!(true));
+    let set = |b: &mut Bench, key: &str, to: f64| {
+        let at = crate::document::Target::Field { feature: id.clone(), key: key.into() };
+        let v = b.v.clone();
+        b.cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                v.run_edit(move |_, d| crate::inspector::set_number(d, &at, to).unwrap(), cx);
+            })
+        });
+        b.cx.run_until_parked();
+    };
+    set(&mut b, "points.p3.y", 25.0);
+    set(&mut b, "points.p2.z", -8.0);
+    waits(&mut b, &id, &[typed(0., 0., 0.), typed(10., 0., -8.), typed(20., 25., 0.)]);
+    b.keys("enter");
+    assert_eq!(b.read(|v| (v.running().is_none(), v.feature_issues().to_vec())), (true, Vec::new()));
+    let lines = |b: &Bench| {
+        b.read(|v| {
+            v.datum_marks().iter().filter(|m| matches!(m, Mark::Curve { lines, .. } if lines[0].len() > 20)).count()
+        })
+    };
+    assert_eq!(lines(&b), 1, "it bends, so it is drawn in many pieces");
+
+    let (v, eye) = (b.v.clone(), id.clone());
+    b.cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            let hide = move |d: &mut crate::tools::Doc| {
+                d.insert("planeVisibility".into(), json!({eye.as_str(): false}));
+                Ok::<_, String>(())
+            };
+            v.edit(hide, cx).unwrap()
+        })
+    });
+    assert_eq!(lines(&b), 0);
+
+    let (v, id) = (b.v.clone(), id.clone());
+    b.cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            let to = move |key: &str| crate::document::Target::Field { feature: id.clone(), key: key.into() };
+            let twin = move |d: &mut crate::tools::Doc| {
+                crate::inspector::set_number(d, &to("points.p2.x"), 0.0)?;
+                crate::inspector::set_number(d, &to("points.p2.z"), 0.0)
+            };
+            v.edit(twin, cx).unwrap()
+        })
+    });
+    let v = b.v.clone();
+    wait("the refusal", b.cx, |cx| !v.read(cx).feature_issues().is_empty());
+    let said = b.read(|v| format!("{:?}", v.feature_issues()));
+    assert!(said.contains("points 1 and 2"), "{said}");
+}

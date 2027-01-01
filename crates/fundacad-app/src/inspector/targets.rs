@@ -15,6 +15,7 @@ pub enum TargetKind {
     Body,
     /// A closed sketch region, the word the extrude prompts use.
     Area,
+    Point,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -119,6 +120,7 @@ fn targets_of(ty: &str) -> &'static [TargetField] {
             }
         }
         "sweep" | "loft" => const { &[ACTS_ON] },
+        "curve" => const { &[row("points", "selectionTarget.points", TargetKind::Point)] },
         "pipe" => const { &[empty(EDGES, "selectionTarget.empty.none"), ACTS_ON] },
         "rib" => {
             const { &[empty(row("body", "selectionTarget.actsOn", TargetKind::Body), "selectionTarget.empty.reachedBody")] }
@@ -161,6 +163,9 @@ pub fn describe(field: &TargetField, entries: &[&Value]) -> String {
     if entries.is_empty() {
         return t(field.when_empty.unwrap_or("selectionTarget.empty.nothing"));
     }
+    if field.kind == TargetKind::Point {
+        return PickKind::Point.words(entries.len());
+    }
     if field.field == CUTTERS.field {
         let count = |k: PickKind| entries.iter().filter(|e| cutters::kind(e) == Some(k)).count();
         let kinds = [PickKind::Body, PickKind::Face, PickKind::Plane, PickKind::Sketch];
@@ -190,7 +195,7 @@ pub fn describe(field: &TargetField, entries: &[&Value]) -> String {
             TargetKind::Edge => "edge",
             TargetKind::Face => "face",
             TargetKind::Body => "body",
-            TargetKind::Area => "area",
+            TargetKind::Area | TargetKind::Point => "area",
         };
         parts.push(tr!("selectionTarget.count", kind = kind, n = picks));
     }

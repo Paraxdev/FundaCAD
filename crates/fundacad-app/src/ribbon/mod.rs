@@ -110,7 +110,12 @@ pub const MODEL: &[Group] = &[
                     tool("axis-planes", "tool.axisTwoPlanes", "datumAxis"),
                 ],
             },
-            one("datum-point", "tool.datumPoint", "datumPoint"),
+            Item::Family {
+                id: "point-curve",
+                label: "tool.family.pointCurve",
+                glyph: "curve",
+                children: &[tool("datum-point", "tool.datumPoint", "datumPoint"), tool("curve", "tool.curve", "curve")],
+            },
         ],
     },
     Group {

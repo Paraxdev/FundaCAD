@@ -20,7 +20,8 @@ pub const PLANE: Target = Target { field: "plane", kind: PickKind::Face, many: f
 pub const UP_TO: Target = Target { field: "upTo", kind: PickKind::Face, many: false };
 
 /// The features that make no solid of their own.
-const NO_SOLID: &[&str] = &["sketch", "datumPlane", "datumAxis", "datumPoint", "parameter", "group", "fillSurface"];
+const NO_SOLID: &[&str] =
+    &["sketch", "datumPlane", "datumAxis", "datumPoint", "curve", "parameter", "group", "fillSurface"];
 
 /// "new" while nothing before the marker makes a solid, else "join", as FundaCAD 1's plannedOperation with no body.
 pub fn operation(doc: &Doc) -> &'static str {
@@ -217,10 +218,14 @@ pub fn loft(_: &Doc, s: &Selection) -> Result<Start, String> {
 pub const PROFILE: Target = Target { field: "profile", kind: PickKind::Area, many: false };
 pub const PATH: Target = Target { field: "path", kind: PickKind::Sketch, many: false };
 
-/// The sketches a feature could follow, as FC1 sweepFrom: every one before the marker but `profile`, the hidden ones
-/// too when `all`.
+/// The sketches and curves a feature could follow, as FC1 sweepFrom: every one before the marker but `profile`, the
+/// hidden ones too when `all`.
 pub fn path_candidates(doc: &Doc, all: bool, profile: Option<&str>) -> Vec<String> {
-    crate::sketch::areas::shown_editors(doc, all, profile).map(|e| e.feature).collect()
+    let curves = crate::items::reached(doc).iter().filter(|f| super::curve::is(f)).filter_map(|f| f["id"].as_str());
+    let curves = curves
+        .filter(|id| !crate::items::suppressed(doc, id) && (all || crate::items::plane_visible(doc, id)))
+        .map(str::to_string);
+    crate::sketch::areas::shown_editors(doc, all, profile).map(|e| e.feature).chain(curves).collect()
 }
 
 /// FC1 sweepFrom: no other sketch refuses the profile, a lone one is the path, several leave the path to pick.
@@ -283,6 +288,10 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
         (Some("sweep"), "path") => Some(t("tool.sweep.pickPath")),
         (Some("rib"), "sketch") => Some(t("tool.rib.pick")),
         (Some("hole"), "points") => Some(t("tool.hole.points")),
+        (Some("curve"), "points") => {
+            let touch = if crate::ui::touch_prompt() { "yes" } else { "no" };
+            Some(crate::i18n::tr!("tool.curve.points", touch = touch))
+        }
         _ => None,
     }
 }
@@ -313,6 +322,7 @@ pub fn reopen(f: &Value) -> Option<(&'static str, Vec<Target>, Option<Target>)> 
         "fillSurface" => ("tool.fillSurface", vec![EDGES], Some(EDGES)),
         "hole" if has("face") && !has("sketch") => ("tool.hole", vec![HOLE_FACE, HOLE_POINTS], Some(HOLE_POINTS)),
         "pipe" => ("tool.pipe", Vec::new(), None),
+        "curve" => ("tool.curve", vec![super::curve::POINTS], Some(super::curve::POINTS)),
         "datumPlane" => ("tool.datumPlane", if has("through") { Vec::new() } else { vec![PLANE] }, None),
         _ => return None,
     })
@@ -332,7 +342,7 @@ pub fn point_near(held: &[Value], at: [f32; 3], reach: f64) -> Option<Value> {
         .map(|(_, e)| e.clone())
 }
 
-fn round(v: [f32; 3]) -> [f64; 3] {
+pub fn round(v: [f32; 3]) -> [f64; 3] {
     v.map(|c| ((c as f64) * 1e4).round() / 1e4 + 0.0)
 }
 
@@ -545,6 +555,11 @@ pub fn short(doc: &Doc, id: &str) -> Option<String> {
         "loft" if entries(doc, id, "profiles").len() < 2 => Some(t("tool.build.twoProfiles")),
         "sweep" if super::empty(feature(doc, id)?, "path") => Some(t("tool.build.needPath")),
         "thread" => super::thread::short(feature(doc, id)?),
+        "curve" => {
+            let f = feature(doc, id)?;
+            let least = super::curve::least(f);
+            (!super::curve::stands(f)).then(|| crate::i18n::tr!("tool.curve.few", n = least))
+        }
         "patternPath" | "pipe" if super::along::unset(feature(doc, id)?) => Some(t("tool.pattern.needPath")),
         _ => None,
     }

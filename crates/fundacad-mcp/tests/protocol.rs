@@ -374,6 +374,34 @@ fn a_pipe_runs_along_a_path_sketch() {
 }
 
 #[test]
+fn a_pipe_runs_along_a_curve_in_space() {
+    let rs = drive(&[
+        ("param_set", json!({"name": "h", "expr": 30})),
+        (
+            "feature_add",
+            json!({"feature": {"id": "cv1", "type": "curve", "points": [
+                {"x": 0, "y": 0, "z": 0}, {"x": 40, "y": 0, "z": 0}, {"x": 40, "y": 0, "z": "h"}]}}),
+        ),
+        ("build", json!({})),
+        (
+            "feature_add",
+            json!({"feature": {"id": "pi1", "type": "pipe", "path": "cv1", "diameter": 8,
+                                                "operation": "new"}}),
+        ),
+        ("build", json!({})),
+        (
+            "feature_add",
+            json!({"feature": {"id": "ex1", "type": "extrude", "sketch": "cv1", "distance": 5,
+                                                "operation": "new"}}),
+        ),
+    ]);
+    assert!(!rs[2].text.contains("body1"), "{}", rs[2].text);
+    // A slice of 16 pi mm2 times 70 mm of path.
+    assert!(rs[4].text.contains("vol 3518.58 mm3"), "{}", rs[4].text);
+    assert!(rs[5].text.contains("which is a curve and not a sketch"), "{}", rs[5].text);
+}
+
+#[test]
 fn a_sweep_twists_and_grows_along_its_path() {
     let rs = drive(&[
         (

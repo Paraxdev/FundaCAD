@@ -342,6 +342,7 @@ impl Viewport {
             self.before_model = Some(self.built.clone());
         }
         super::mirror::preview(tool, &mut doc);
+        tool.follow_curve(&mut doc);
         if let Some(m) = &tool.moved {
             m.apply(&mut doc);
         }
@@ -510,9 +511,9 @@ impl Viewport {
         run.arm == Some(tools::along::ALONG) && tools::feature(doc, &run.feature).is_some_and(tools::along::is)
     }
 
-    /// The sketch whose curve is under the cursor while a pattern's path is picked.
-    pub(super) fn path_curve(&self, position: gpui::Point<gpui::Pixels>) -> Option<Pick> {
-        self.picks_path().then(|| self.sketch_curve_pick(position)).flatten()
+    /// The sketch or the curve in space whose line is under the cursor, as a path is clicked.
+    pub(super) fn path_pick(&self, position: gpui::Point<gpui::Pixels>) -> Option<Pick> {
+        self.curve_under(position).or_else(|| self.sketch_curve_pick(position))
     }
 
     /// What the armed list takes or gives back with `pick` besides its own entry, as its face may be stored in several
@@ -617,6 +618,13 @@ impl Viewport {
     /// None for a field of sketch areas, points or planes, which the editor never listed.
     pub fn target_rows(&self) -> Option<Vec<(String, bool)>> {
         let (tool, doc) = (self.tool.as_ref()?, self.doc()?);
+        if let Some(f) = tools::feature(doc, &tool.feature).filter(|_| self.curve_picking()) {
+            let row = |(i, p): (usize, &serde_json::Value)| {
+                let key = if tools::curve::follows(p) { "tool.curve.follows" } else { "stress.results.point" };
+                (tr!(key, i = i + 1), true)
+            };
+            return Some(tools::curve::points(f).iter().enumerate().map(row).collect());
+        }
         let arm = tool.arm.filter(|a| matches!(a.kind, PickKind::Body | PickKind::Face | PickKind::Edge))?;
         let refs: Vec<items::BodyRef> = self.built.iter().map(|b| items::BodyRef::of(b)).collect();
         let names = items::body_labels(&refs, |id| items::user_body_name(doc, id));

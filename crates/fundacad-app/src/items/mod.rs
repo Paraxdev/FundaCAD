@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value};
 
+use crate::document::built_in;
 use crate::i18n::{t, tr};
 
 pub use edit::*;
@@ -239,12 +240,19 @@ pub(crate) fn features(doc: &Map<String, Value>) -> impl Iterator<Item = &Value>
     doc.get("features").and_then(Value::as_array).into_iter().flatten()
 }
 
+/// The steps before the rollback marker.
+pub(crate) fn reached(doc: &Map<String, Value>) -> &[Value] {
+    let features = doc.get("features").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    let end = doc.get("rollback").and_then(Value::as_u64).map_or(features.len(), |r| (r as usize).min(features.len()));
+    &features[..end]
+}
+
 fn features_of<'a>(doc: &'a Map<String, Value>, types: &'a [&str]) -> Vec<&'a Value> {
     features(doc).filter(|f| str_of(f, "type").is_some_and(|t| types.contains(&t))).collect()
 }
 
 /// Listed in one folder, so they count on together.
-const POINTS_AND_AXES: [&str; 2] = ["datumPoint", "datumAxis"];
+pub(crate) const POINTS_AND_LINES: [&str; 3] = ["datumPoint", "datumAxis", "curve"];
 
 fn own_name(f: &Value) -> Option<&str> {
     str_of(f, "name").filter(|n| !n.trim().is_empty())
@@ -259,6 +267,7 @@ fn unnamed(ty: &str, place: usize) -> String {
         "datumPlane" => "Plane",
         "datumAxis" => "Axis",
         "datumPoint" => "Point",
+        "curve" => "Curve",
         _ => "Sketch",
     };
     format!("{word}{}", place + 1)
@@ -271,7 +280,7 @@ pub fn listed_name(f: &Map<String, Value>, all: &[&Map<String, Value>]) -> Strin
         return name.to_string();
     }
     let folder = |f| match get(f, "type") {
-        ty if POINTS_AND_AXES.contains(&ty) => POINTS_AND_AXES[0],
+        ty if POINTS_AND_LINES.contains(&ty) => POINTS_AND_LINES[0],
         ty => ty,
     };
     let (ty, id, own) = (get(f, "type"), get(f, "id"), folder(f));
@@ -700,16 +709,16 @@ pub fn nodes(i: &Inputs) -> Vec<Node> {
         folder(&mut out, i.collapse, ("Planes", &t("items.folder.planes"), "plane"), datums.len(), "", rows);
     }
 
-    let refs = features_of(doc, &POINTS_AND_AXES);
+    let refs = features_of(doc, &POINTS_AND_LINES);
     if !refs.is_empty() && show(Section::Planes) {
         let rows = || {
             refs.iter()
                 .enumerate()
                 .map(|(n, f)| {
-                    let axis = str_of(f, "type") == Some("datumAxis");
-                    let ty = if axis { "datumAxis" } else { "datumPoint" };
+                    let ty = str_of(f, "type").unwrap_or_default();
                     let label = own_name(f).map_or_else(|| unnamed(ty, n), str::to_string);
-                    let mut row = feature_row("d", f, label, ty);
+                    let glyph = f.as_object().and_then(built_in).map_or("datumPoint", |b| b.0);
+                    let mut row = feature_row("d", f, label, glyph);
                     row.eye = Some(eye(Category::Datums, row.id(), plane_visible(doc, row.id())));
                     row
                 })
@@ -882,8 +891,19 @@ fn eye(category: Category, key: &str, visible: bool) -> Eye {
 
 /// Every glyph the list can draw.
 #[cfg(test)]
-pub const GLYPHS: [&str; 10] =
-    ["origin", "plane", "datumPoint", "datumAxis", "body", "element", "assembly", "mechanism", "sketch", "light"];
+pub const GLYPHS: [&str; 11] = [
+    "origin",
+    "plane",
+    "datumPoint",
+    "datumAxis",
+    "curve",
+    "body",
+    "element",
+    "assembly",
+    "mechanism",
+    "sketch",
+    "light",
+];
 
 #[cfg(test)]
 #[path = "browser_tests.rs"]

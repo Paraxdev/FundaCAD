@@ -249,7 +249,7 @@ pub struct ImportedMeta {
 }
 
 /// A located sketch: the whole profile, its region cells, the hole positions
-/// and sweep path it offers, and its plane.
+/// and sweep path it offers, and its plane. A curve in space is one with nothing but a path.
 #[derive(Clone)]
 pub struct SketchEntry {
     pub sketch: Option<Shape>,
@@ -263,6 +263,8 @@ pub struct SketchEntry {
     pub face: Option<fundacad_core::schema::Selector>,
     /// Every sketch curve in the sketch's own 2D, for a thin extrude's wall.
     pub curves: Vec<crate::features::thin::Curve>,
+    /// The points of each entity by its id, in the order constraints count them.
+    pub spots: HashMap<String, Vec<[f64; 3]>>,
 }
 
 /// What a handler reads and edits, the Python engine's `builder.py` `_RebuildCtx`.
@@ -778,7 +780,7 @@ impl Watch for NoWatch {}
 pub struct Snapshot {
     pub bodies: Vec<Body>,
     pub sketches: HashMap<String, SketchEntry>,
-    /// The sketches were not kept (a disk checkpoint), rebuild them on resume.
+    /// The sketches were not kept (a disk checkpoint), rebuild them on resume. The curves in space are always kept.
     pub replay_sketches: bool,
     pub datums: IndexMap<String, PlaneRecord>,
     pub sketch_planes: IndexMap<String, Value>,
@@ -1029,7 +1031,7 @@ fn invalid_to_fail(error: &str) -> Fail {
     Fail::Internal("TypeError".into())
 }
 
-const NOT_PROVENANCE: [&str; 4] = ["sketch", "datumPlane", "datumPoint", "datumAxis"];
+const NOT_PROVENANCE: [&str; 5] = ["sketch", "datumPlane", "datumPoint", "datumAxis", "curve"];
 
 /// `_is_inactive`: true when `activeWhen` resolves to 0. NaN is refused.
 fn is_inactive(ctx: &Ctx, cond: Option<Num>) -> FResult<bool> {

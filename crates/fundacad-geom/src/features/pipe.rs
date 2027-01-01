@@ -8,9 +8,9 @@ use glam::DVec3;
 use opencascade::primitives::{Edge, Shape};
 use opencascade::select_access as sa;
 
-use super::combine;
 use super::path::{self, mm, Path};
 use super::primitives::require_positive;
+use super::{combine, sweep_turn};
 use crate::builder::{Ctx, FResult, Fail};
 use crate::kernel::{self, Frame, Kind};
 
@@ -296,8 +296,9 @@ impl Line {
     }
 }
 
-/// The path as a wire. A closed one starts within its longest leg, the kernel closes a pipe on a straight piece only.
-fn wire(path: &Path) -> FResult<Shape> {
+/// The path's edges as it travels them. A closed one starts within its longest leg, the kernel closes a pipe on a
+/// straight piece only.
+fn round_trip(path: &Path) -> FResult<Vec<Shape>> {
     let mut edges = travelled(path);
     if path.closed {
         let longest =
@@ -307,7 +308,11 @@ fn wire(path: &Path) -> FResult<Shape> {
         edges.insert(0, kernel::edge_part(&whole, 0.5, 1.0)?);
         edges.push(kernel::edge_part(&whole, 0.0, 0.5)?);
     }
-    let mut wires = kernel::wires_from_edges(&edges, path::JOIN_TOL)?;
+    Ok(edges)
+}
+
+fn wire(edges: &[Shape]) -> FResult<Shape> {
+    let mut wires = kernel::wires_from_edges(edges, path::JOIN_TOL)?;
     match (wires.pop(), wires.is_empty()) {
         (Some(w), true) => Ok(w),
         _ => Err(Fail::msg("Pipe: the path falls into pieces, draw one line of curves.")),
@@ -321,19 +326,49 @@ fn slice(start: DVec3, along: DVec3, radius: f64) -> FResult<Shape> {
     Ok(kernel::face_from_wire(&kernel::wire_from_edge(&ring)?)?)
 }
 
-fn tube(path: &Path, spine: &Shape, radius: f64) -> FResult<Shape> {
-    let failed = || Fail::msg("Pipe: the kernel could not build this pipe. Try another diameter or bend radius.");
+fn swept(spine: &Shape, radius: f64) -> FResult<Shape> {
     let (start, along) = Path::new(spine).and_then(|p| p.at(0.0)).ok_or_else(lost)?;
-    let made = kernel::sweep(&slice(start, along, radius)?, spine).map_err(|_| failed())?;
-    let made = kernel::turned_outward(&made)?;
+    let made = kernel::sweep(&slice(start, along, radius)?, spine)?;
+    Ok(kernel::turned_outward(&made)?)
+}
+
+/// A loop that leaves its plane brings the slice home turned about the middle line, which the kernel cannot close. Two
+/// halves meet there on a flat cut instead.
+fn halves(edges: &[Shape], radius: f64) -> FResult<Shape> {
+    let mut edges = edges.to_vec();
+    let mut half = 1;
+    if edges.len() > 2 {
+        let long = |i: &usize| kernel::length(&edges[*i]);
+        let cut = (1..edges.len() - 1).max_by(|a, b| long(a).total_cmp(&long(b))).unwrap_or(1);
+        let parts = [kernel::edge_part(&edges[cut], 0.0, 0.5)?, kernel::edge_part(&edges[cut], 0.5, 1.0)?];
+        edges.splice(cut..=cut, parts);
+        half = cut + 1;
+    }
+    let (there, back) = edges.split_at(half);
+    let (there, back) = (swept(&wire(there)?, radius)?, swept(&wire(back)?, radius)?);
+    Ok(kernel::boolean_op(&there, &[&back], kernel::BoolKind::Fuse)?)
+}
+
+fn tube(path: &Path, edges: &[Shape], radius: f64) -> FResult<Shape> {
     // The middle line carries the slice's middle, so a pipe that nowhere folds is as big as a straight one.
     let want = PI * radius * radius * path.length;
-    let solids = kernel::subshapes(&made, Kind::Solid);
     let slack = if path.legs.iter().all(|l| l.is_line()) { 1e-4 } else { 2e-2 };
-    match solids.as_slice() {
-        [one] if (kernel::volume_precise(one) - want).abs() < want * slack => Ok(one.clone()),
-        _ => Err(failed()),
+    let whole = |made: Shape| match kernel::subshapes(&made, Kind::Solid).as_slice() {
+        [one] if path.closed && kernel::open_edge_count(one) > 0 => None,
+        [one] if (kernel::volume_precise(one) - want).abs() < want * slack => Some(one.clone()),
+        _ => None,
+    };
+    let mut made = swept(&wire(edges)?, radius).ok().and_then(whole);
+    if made.is_none() && path.closed {
+        let round = if corners_of(path)?.is_empty() {
+            let (start, along) = path.at(0.0).ok_or_else(lost)?;
+            sweep_turn::around(&slice(start, along, radius)?, path)
+        } else {
+            halves(edges, radius)
+        };
+        made = round.ok().and_then(whole);
     }
+    made.ok_or_else(|| Fail::msg("Pipe: the kernel could not build this pipe. Try another diameter or bend radius."))
 }
 
 pub fn pipe(ctx: &mut Ctx, f: &Pipe) -> FResult {
@@ -371,7 +406,7 @@ pub fn pipe(ctx: &mut Ctx, f: &Pipe) -> FResult {
         sharp.clear();
     }
     fits(&path, &sharp, radius)?;
-    let spine = wire(&path)?;
+    let spine = round_trip(&path)?;
     let mut solid = tube(&path, &spine, radius)?;
     if let Some(wall) = wall {
         let hole = tube(&path, &spine, radius - wall)?;

@@ -356,6 +356,9 @@ pub fn toggle_fields(ty: &str) -> &'static [ToggleField] {
         "emboss" => const { &[toggle("flip", "shell.section.flip", false)] },
         "rib" => const { &[toggle("flip", "field.flipDirection", false)] },
         "pipe" => const { &[toggle("hollow", "field.hollow", false)] },
+        "curve" => {
+            const { &[toggle("smooth", "texture.option.smooth", false), toggle("closed", "field.closed", false)] }
+        }
         "patternPath" => const { &[toggle("reverse", "field.flipDirection", false)] },
         "move" | "duplicate" => modify::COPY,
         "fillet" | "chamfer" => const { &[toggle("tangentEdges", "field.includeTangentEdges", true)] },
@@ -430,6 +433,10 @@ pub fn field_applies(ty: &str, field: &str, v: &Map<String, Value>) -> bool {
         ("loft", "startStrength") => or(v, "start", "free") != "free",
         ("loft", "endStrength") => or(v, "end", "free") != "free",
         ("pipe", "thickness") => present(v, "thickness"),
+        // Two points draw the same line either way, and close to nothing.
+        ("curve", "smooth" | "closed") => {
+            is_true(v, field) || v.get("points").and_then(Value::as_array).is_some_and(|p| p.len() > 2)
+        }
         ("press-pull", "upToOffset") => present(v, "upTo") || present(v, "upToPlane") || present(v, "upToPoint"),
         ("mechanism", "offset" | "angle") => drive_field(v) == Some(field),
         // The tool writes followTangent only for a round face with tangent neighbours, absent means nothing to act on.

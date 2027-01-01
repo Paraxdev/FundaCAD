@@ -1,5 +1,5 @@
-//! Datum planes, axes and points drawn in the model's depth, the Origin planes once their eye is on, and a click on a
-//! plane square taking it. The running datum feature and the selected planes are lit.
+//! Datum planes, axes and points and the curves in space drawn in the model's depth, the Origin planes once their eye
+//! is on, and a click on a plane square taking it. The running datum feature and the selected planes are lit.
 
 pub mod draw;
 pub mod geom;
@@ -7,7 +7,7 @@ pub mod geom;
 use std::sync::Arc;
 
 use fundacad_client::Mesh as EngineMesh;
-use glam::DVec2;
+use glam::{DVec2, DVec3, Vec3};
 use gpui::*;
 use serde_json::Map;
 
@@ -19,6 +19,7 @@ use geom::Mark;
 const PLANE: u32 = 0x7fb2ff;
 const AXIS: u32 = 0xf5a524;
 const POINT: u32 = 0xe5e7eb;
+const CURVE: u32 = 0xa78bfa;
 const LIT: u32 = 0x4bf9bc;
 
 #[derive(Default)]
@@ -145,6 +146,13 @@ impl Viewport {
                 Mark::Point { at, .. } => {
                     let color = draw::linear(if lit { LIT } else { POINT }, 0.95);
                     draw::disc(&mut rest, &view, at.as_vec3(), if lit { 5.0 } else { 3.5 }, color);
+                }
+                Mark::Curve { lines, .. } => {
+                    let color = draw::linear(if lit { LIT } else { CURVE }, 0.95);
+                    for line in lines {
+                        let line: Vec<Vec3> = line.iter().map(DVec3::as_vec3).collect();
+                        draw::path(&mut rest, &view, &line, if lit { 3.0 } else { 2.0 }, None, color);
+                    }
                 }
             }
         }

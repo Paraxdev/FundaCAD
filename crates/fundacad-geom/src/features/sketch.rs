@@ -838,6 +838,7 @@ pub fn build(ctx: &Ctx, f: &SketchFeature, followed: Option<Placement>) -> FResu
         sketch,
         faces: located,
         points: hole_points(&items, &plane),
+        spots: spots(&items, &plane),
         wire: path_wire(&edges, &plane),
         plane,
         edges: tool_edges,
@@ -866,8 +867,61 @@ fn hole_points(items: &[Item], plane: &Frame) -> Vec<[f64; 3]> {
     } else {
         points
     };
-    let (o, xd, yd) = (plane.origin, plane.x, plane.y);
-    marks.iter().map(|[x, y]| std::array::from_fn(|k| o[k] + x * xd[k] + y * yd[k])).collect()
+    marks.into_iter().map(|p| in_space(p, plane)).collect()
+}
+
+fn in_space([x, y]: [f64; 2], plane: &Frame) -> [f64; 3] {
+    std::array::from_fn(|k| plane.origin[k] + x * plane.x[k] + y * plane.y[k])
+}
+
+/// The points a reference can name on each entity, in the order `dim_ref_points` of fundacad-sketch counts them.
+fn spots(items: &[Item], plane: &Frame) -> HashMap<String, Vec<[f64; 3]>> {
+    let of = |e: &Ent| -> Vec<[f64; 2]> {
+        let arc = |a: [f64; 2], m: [f64; 2], b: [f64; 2]| {
+            let mut out = vec![a, b];
+            out.extend(arc_center(a, m, b));
+            out
+        };
+        match e {
+            Ent::Line { a, b } | Ent::Slot { a, b, .. } => vec![*a, *b],
+            Ent::Arc { a, b, m } => arc(*a, *m, *b),
+            Ent::Circle { x, y, .. } | Ent::Ellipse { x, y, .. } | Ent::Point { x, y } | Ent::Polygon { x, y, .. } => {
+                vec![[*x, *y]]
+            }
+            Ent::Rect { w, h, x, y, angle } => {
+                let mut out = rect_corners(*w, *h, *x, *y, *angle).to_vec();
+                out.push([*x, *y]);
+                out
+            }
+            Ent::Spline(p) => p.first().into_iter().chain(p.last()).copied().collect(),
+            Ent::Bspline { poles: p, closed: false, .. } => p.first().into_iter().chain(p.last()).copied().collect(),
+            Ent::Projected(ProjectedCurve::Line(l)) => {
+                vec![[l.x1.get(), l.y1.get()], [l.x2.get(), l.y2.get()]]
+            }
+            Ent::Projected(ProjectedCurve::Circle(c)) => vec![[c.x.get(), c.y.get()]],
+            Ent::Projected(ProjectedCurve::Arc(a)) => {
+                arc([a.x1.get(), a.y1.get()], [a.mx.get(), a.my.get()], [a.x2.get(), a.y2.get()])
+            }
+            _ => Vec::new(),
+        }
+    };
+    items
+        .iter()
+        .filter_map(|it| {
+            let at: Vec<_> = of(&it.ent).into_iter().map(|p| in_space(p, plane)).collect();
+            (!at.is_empty()).then_some((it.id.clone()?, at))
+        })
+        .collect()
+}
+
+fn arc_center(a: [f64; 2], m: [f64; 2], b: [f64; 2]) -> Option<[f64; 2]> {
+    let (p, q) = ([m[0] - a[0], m[1] - a[1]], [b[0] - a[0], b[1] - a[1]]);
+    let d = 2.0 * (p[0] * q[1] - p[1] * q[0]);
+    if d.abs() < 1e-12 {
+        return None;
+    }
+    let (pp, qq) = (p[0] * p[0] + p[1] * p[1], q[0] * q[0] + q[1] * q[1]);
+    Some([a[0] + (q[1] * pp - p[1] * qq) / d, a[1] + (p[0] * qq - q[0] * pp) / d])
 }
 
 /// Stitches fragments parted by less than a printed layer so the whole path

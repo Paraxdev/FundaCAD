@@ -169,6 +169,9 @@ pub fn num_fields(ty: &str, values: &Map<String, Value>, params: &HashMap<String
     if let Some(k) = crate::plugins::features::kind(ty) {
         out.extend(k.more(values).into_iter().map(|(key, label, kind)| NumField::new(key, label, kind)));
     }
+    if ty == "curve" {
+        out = point_fields(values);
+    }
     if ty == "split" && !super::options::modify::split_takes_offset(values) {
         out.retain(|n| n.key != "offset");
     }
@@ -180,6 +183,20 @@ pub fn num_fields(ty: &str, values: &Map<String, Value>, params: &HashMap<String
         out.push(NumField::new("activeWhen", t("field.activeWhen"), C));
     }
     out
+}
+
+/// The places of a 3D Curve's typed points, one on the model stands where that puts it.
+fn point_fields(values: &Map<String, Value>) -> Vec<NumField> {
+    let points = values.get("points").and_then(Value::as_array).into_iter().flatten().enumerate();
+    let typed = points.filter(|(_, p)| !crate::tools::curve::follows(p));
+    let row = |n: usize, id: &str, axis: &str| {
+        let label = tr!("field.pointAxis", n = n + 1, axis = axis.to_uppercase());
+        NumField::new(format!("points.{id}.{axis}"), label, Kind::Length)
+    };
+    typed
+        .filter_map(|(n, p)| Some((n, p.get("id")?.as_str()?)))
+        .flat_map(|(n, id)| ["x", "y", "z"].map(|axis| row(n, id, axis)))
+        .collect()
 }
 
 /// Ids, the type and geometry selections are skipped: a number box over one would corrupt the feature.

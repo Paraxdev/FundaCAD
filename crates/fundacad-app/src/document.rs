@@ -174,6 +174,7 @@ pub(crate) fn built_in(f: &Map<String, Value>) -> Option<(&'static str, &'static
         "datumPlane" => ("datumPlane", "Datum Plane"),
         "datumPoint" => ("datumPoint", "Datum Point"),
         "datumAxis" => ("datumAxis", "Datum Axis"),
+        "curve" => ("curve", "3D Curve"),
         "import" => ("import", "Import"),
         "split" => ("split", "Split Body"),
         "separate" => ("split", "Separate"),

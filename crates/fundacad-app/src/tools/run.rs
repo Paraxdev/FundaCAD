@@ -184,6 +184,8 @@ impl Run {
 
     fn roll_back(&self, doc: &mut Doc, was: &Option<Value>) {
         if let Some(at) = index_of(doc, &self.feature) {
+            // A curve is in the way of no pick, so it shows as soon as it has the points for it.
+            let at = at + usize::from(feature(doc, &self.feature).is_some_and(super::curve::stands));
             let marker = was.as_ref().and_then(Value::as_f64).map(|r| r.max(0.0) as usize);
             doc.insert("rollback".into(), json!(marker.map_or(at, |r| r.min(at))));
         }
@@ -195,6 +197,13 @@ impl Run {
         match on && self.origin.is_none() {
             true => restore(doc, was),
             false => self.roll_back(doc, &was),
+        }
+    }
+
+    /// Puts the armed marker behind a curve that has its points now, or before one that lost them.
+    pub fn follow_curve(&self, doc: &mut Doc) {
+        if let Some(was) = self.held.clone().filter(|_| feature(doc, &self.feature).is_some_and(super::curve::is)) {
+            self.roll_back(doc, &was);
         }
     }
 

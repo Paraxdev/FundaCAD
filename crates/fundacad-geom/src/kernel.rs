@@ -1037,6 +1037,15 @@ pub fn sweep_rows(profile: &Shape, rows: &[[f64; 12]], at: &[f64], joints: &[usi
     )
 }
 
+/// One smooth edge through the points. A closed one runs back to the first, which is not repeated.
+pub fn curve_through(points: &[[f64; 3]], closed: bool) -> KResult<Shape> {
+    run(
+        "GeomAPI_Interpolate",
+        || format!("{} points {points:?}, closed={closed}", points.len()),
+        || fo::fo_curve_through(points.as_flattened(), closed),
+    )
+}
+
 /// The part of an edge between two fractions of its length.
 pub fn edge_part(edge: &Shape, from: f64, to: f64) -> KResult<Shape> {
     run(

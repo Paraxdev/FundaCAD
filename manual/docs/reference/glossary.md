@@ -28,6 +28,8 @@ Hover over an underlined word anywhere in the manual to see its meaning from thi
 
 ## Modeling
 
+**3D curve.** A line in space that a sweep, a pipe or a path pattern can follow.
+
 **Body.** One solid shape in your model.
 
 **Boolean.** Combining bodies with Union, Subtract or Intersect.
