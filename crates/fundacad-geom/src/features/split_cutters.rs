@@ -225,8 +225,11 @@ pub(super) fn split(ctx: &mut Ctx, f: &Split, first: Option<(DVec3, DVec3)>, tar
             by.extend(tools(ctx, &f.id, c, target)?);
         }
         let pieces = cut(&body, &by)?;
-        if pieces.len() < 2 {
+        // A body of loose parts comes back in as many pieces when nothing cut it.
+        if pieces.len() <= kernel::count(&body, Kind::Solid) {
             missed.push(ctx.bodies[target].id.clone());
+        }
+        if pieces.len() < 2 {
             continue;
         }
         let kept: Vec<&Piece> = pieces
@@ -254,7 +257,7 @@ pub(super) fn split(ctx: &mut Ctx, f: &Split, first: Option<(DVec3, DVec3)>, tar
         };
         done.push((target, bodies));
     }
-    if missed.len() == targets.len() {
+    if done.is_empty() {
         return Err(Fail::msg("Split: the cutters do not go through the body"));
     }
     for (target, bodies) in done {

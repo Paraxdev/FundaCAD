@@ -181,3 +181,28 @@ fn a_body_the_cutters_miss_is_named_while_the_others_are_cut() {
         assert_eq!(said(&build(&far, by(json!(["body1"])))), Vec::<Value>::new(), "{keep}");
     }
 }
+
+#[test]
+fn a_missed_body_of_loose_parts_is_named_too() {
+    let at = |id: &str, x: f64, z: f64, n: DVec3| json!({"id": id, "type": "datumPlane", "plane": plane([x, 0.0, z], n), "offset": 0});
+    let mut foot = sketch("g", json!([{"type": "rectangle", "id": "r", "x": 0, "y": 0, "width": 10, "height": 10}]));
+    foot["plane"] = plane([200.0, 0.0, 50.0], N);
+    let more = [
+        at("low", 0.0, 5.0, N),
+        at("high", 0.0, 15.0, -N),
+        json!({"id": "gap", "type": "split", "body": "body1", "keep": "bottom", "cutters": [{"plane": "low"}, {"plane": "high"}]}),
+        foot,
+        json!({"id": "other", "type": "extrude", "sketch": "g", "distance": 10, "operation": "new"}),
+        at("there", 198.0, 0.0, X),
+        at("beyond", 202.0, 0.0, X),
+    ];
+    for (keep, parts) in [("both", 5), ("bottom", 2)] {
+        let cutters = json!([{"plane": "there"}, {"plane": "beyond"}]);
+        let r = build(&more, json!({"keep": keep, "bodies": ["body1", "body2"], "cutters": cutters}));
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(r.bodies.len(), parts, "{keep}");
+        let told: Vec<&Value> = r.diagnostics.iter().filter(|d| d["kind"] == "splitMissed").collect();
+        assert_eq!(told.len(), 1, "{keep}: {told:?}");
+        assert_eq!(told[0]["reason"], "the cutters do not go through body1, move them to split there", "{keep}");
+    }
+}
