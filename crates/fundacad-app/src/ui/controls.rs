@@ -264,6 +264,7 @@ impl RenderOnce for Segmented {
         if let Some(row) = row.as_ref().filter(|_| claim) {
             window.focus(&row.focus, cx);
         }
+        let fingers = window.press_reach() > px(0.);
         let (keys, disabled) = (pick.clone(), off.clone());
         let segs = options.into_iter().zip(icons).zip(tips).zip(forced).zip(off).enumerate().map(
             |(i, (((((v, label), icon), tip), f), off))| {
@@ -291,6 +292,7 @@ impl RenderOnce for Segmented {
             .flex_none()
             .when(wraps, |d| d.flex_wrap().max_w_full())
             .gap(px(SEG_INSET))
+            .when(wraps && fingers, |d| d.gap_y(px(S_1_5)))
             .p(px(SEG_INSET))
             .border(px(BORDER))
             .border_color(t.field_edge)
