@@ -103,7 +103,15 @@ impl Viewport {
     /// Holds the edit of `revision` to `feature` against the steps after it. `failing` is what failed before it.
     pub fn watch_value(&mut self, feature: String, revision: u64, failing: Option<Vec<String>>) {
         let was = self.valued.take().filter(|v| v.feature == feature && v.revision < revision);
-        self.valued = Some(Valued { feature, revision, failing: failing.or_else(|| was?.failing) });
+        let failing = match (failing, was) {
+            // The value right before may be what broke a step, so only one that failed ahead of both counts.
+            (Some(mut now), Some(Valued { revision: last, failing: Some(was), .. })) if last + 1 == revision => {
+                now.retain(|id| was.contains(id));
+                Some(now)
+            }
+            (now, was) => now.or_else(|| was?.failing),
+        };
+        self.valued = Some(Valued { feature, revision, failing });
     }
 
     /// The later step the value last written into `feature` breaks.

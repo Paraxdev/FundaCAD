@@ -226,5 +226,6 @@ fn a_value_written_in_history_names_the_later_step_it_breaks_until_the_next_edit
         cx.update(|_, cx| v.read(cx).value_refusal("f2"))
     };
     assert!(write(&v, cx, 2.0).is_some_and(|w| w.starts_with("Chamfer 1 fails with this value: ")));
+    assert!(write(&v, cx, 1.5).is_some(), "the next value that breaks it says so too");
     assert_eq!(write(&v, cx, 5.0), None);
 }
