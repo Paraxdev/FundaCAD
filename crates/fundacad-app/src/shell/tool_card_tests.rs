@@ -70,3 +70,52 @@ fn a_tool_start_claims_commits_or_refuses_by_what_runs() {
     assert_eq!(ambient_step(Some(("duplicate", true)), "move"), Step::CommitFirst);
     assert_eq!(ambient_step(Some(("duplicate", true)), "duplicate"), Step::CommitFirst);
 }
+
+#[test]
+fn the_rows_of_a_tool_scroll_to_the_field_tab_reaches() {
+    use crate::inspector::Row;
+    let mut app = gpui::TestAppContext::single();
+    let Some((v, shell, cx)) =
+        crate::shell::regions::tests::with_bodies(&mut app, crate::files::new_document(), vec![])
+    else {
+        return;
+    };
+    cx.update(|_, cx| crate::ui::reach::init(cx));
+    cx.update(|window, cx| crate::commands::run("primitive-box", window, cx));
+    cx.run_until_parked();
+    let fields: Vec<&'static str> = cx.read(|cx| {
+        let doc = v.read(cx).doc().unwrap();
+        let id = v.read(cx).running().unwrap().feature.clone();
+        let rows = shell.read(cx).tool_rows(doc, &id, cx);
+        rows.iter()
+            .filter_map(|r| match r {
+                Row::Number(n) => Some(&*format!("inspector-field:{}", n.field).leak()),
+                _ => None,
+            })
+            .collect()
+    });
+    let hidden = |cx: &mut gpui::VisualTestContext, f: &'static str| {
+        let (rows, at) = (cx.debug_bounds("tool-rows").unwrap(), cx.debug_bounds(f).unwrap());
+        at.top() < rows.top() || at.bottom() > rows.bottom()
+    };
+    let crowded = [420., 380., 350., 330., 310., 290.].into_iter().any(|h| {
+        cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(h)));
+        cx.run_until_parked();
+        fields.iter().any(|f| hidden(cx, f))
+    });
+    assert!(crowded, "every row fits, {fields:?}");
+    let first = cx.debug_bounds(fields[0]).unwrap().center();
+    cx.simulate_click(first, gpui::Modifiers::none());
+    for keys in ["tab", "shift-tab"] {
+        let mut met = 0;
+        for _ in 0..fields.len() {
+            cx.simulate_keystrokes(keys);
+            cx.run_until_parked();
+            if let Some(f) = fields.iter().find(|f| crate::ui::reach::focused_is(cx, f)) {
+                assert!(!hidden(cx, f), "{keys} {f}");
+                met += 1;
+            }
+        }
+        assert!(met + 1 >= fields.len(), "{keys} met {met} of {fields:?}");
+    }
+}

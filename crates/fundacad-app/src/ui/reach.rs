@@ -32,6 +32,8 @@ struct Scope {
 
 thread_local! {
     static SCOPES: RefCell<Vec<Scope>> = const { RefCell::new(Vec::new()) };
+    /// The panes outside every scope, whose controls keep their own Tab order.
+    static LOOSE: RefCell<Vec<ScrollHandle>> = const { RefCell::new(Vec::new()) };
     /// The control the last Tab reached, until its bounds are known.
     static REVEAL: RefCell<Option<WeakFocusHandle>> = const { RefCell::new(None) };
     /// Where the focused control was last drawn, for tests.
@@ -67,12 +69,16 @@ pub fn pane(scroll: &ScrollHandle, child: impl IntoElement) -> Reach {
     Reach { part: Part::Pane(scroll.clone()), child: child.into_any_element() }
 }
 
-struct Entered(bool);
+enum Entered {
+    Scope,
+    Loose,
+}
 
 impl Drop for Entered {
     fn drop(&mut self) {
-        if self.0 {
-            SCOPES.with(|s| s.borrow_mut().pop());
+        match self {
+            Entered::Scope => drop(SCOPES.with(|s| s.borrow_mut().pop())),
+            Entered::Loose => drop(LOOSE.with(|l| l.borrow_mut().pop())),
         }
     }
 }
@@ -84,7 +90,10 @@ impl Reach {
             let next = match (&self.part, s.last()) {
                 (Part::Dialog(root), _) => Scope { root: Some(root.clone()), panes: vec![] },
                 (Part::Section, _) => Scope { root: None, panes: vec![] },
-                (Part::Pane(_), None) => return Entered(false),
+                (Part::Pane(p), None) => {
+                    LOOSE.with(|l| l.borrow_mut().push(p.clone()));
+                    return Entered::Loose;
+                }
                 (Part::Pane(p), Some(top)) => {
                     let mut next = top.clone();
                     next.panes.push(p.clone());
@@ -92,7 +101,7 @@ impl Reach {
                 }
             };
             s.push(next);
-            Entered(true)
+            Entered::Scope
         })
     }
 }
@@ -203,6 +212,11 @@ pub fn step(root: Option<&FocusHandle>, back: bool, window: &mut Window, cx: &mu
         }
         first.get_or_insert(now);
     }
+    arrived(window, cx);
+}
+
+/// The control that has the keys now was reached by Tab, so the panes round it scroll to it when it is next drawn.
+pub fn arrived(window: &Window, cx: &App) {
     REVEAL.with(|r| *r.borrow_mut() = window.focused(cx).map(|f| f.downgrade()));
 }
 
@@ -233,7 +247,8 @@ pub fn reveal_by(pane: (f32, f32), item: (f32, f32), margin: f32) -> f32 {
 
 /// A child of the control with `focus`, which scrolls the panes round it when Tab has just reached it.
 pub fn probe(focus: &FocusHandle) -> Option<impl IntoElement> {
-    let panes = SCOPES.with(|s| s.borrow().last().map(|s| s.panes.clone()))?;
+    let loose = || LOOSE.with(|l| Some(l.borrow().clone()).filter(|l| !l.is_empty()));
+    let panes = SCOPES.with(|s| s.borrow().last().map(|s| s.panes.clone())).or_else(loose)?;
     let reached = REVEAL.with(|r| r.borrow().as_ref().and_then(|r| r.upgrade())).as_ref() == Some(focus);
     if !reached && cfg!(not(test)) {
         return None;
@@ -262,6 +277,16 @@ pub fn probe(focus: &FocusHandle) -> Option<impl IntoElement> {
         }
     };
     Some(canvas(show, |_, _, _, _| {}).absolute().inset_0())
+}
+
+/// [`probe`] for a field drawn by hand, as the panes are only known once its components render.
+#[derive(IntoElement)]
+pub struct Probe(pub FocusHandle);
+
+impl RenderOnce for Probe {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        div().absolute().inset_0().children(probe(&self.0))
+    }
 }
 
 /// useRovingFocus.ts rovingIndex across a row that wraps: where `key` moves from item `from`, None when the key is

@@ -16,7 +16,7 @@ use crate::theme::{
 };
 use crate::timeline::chips::{self, Marks};
 use crate::timeline::{self as steps, deps, labels};
-use crate::ui::{compact, icon, icon_button, text};
+use crate::ui::{compact, icon, icon_button, reach, text};
 use crate::viewport::FeatureIssue;
 
 pub(super) const WIDTH: f32 = 288.;
@@ -195,7 +195,7 @@ impl Shell {
         } else if m >= self.doc.features.len() {
             list = list.child(marker(t));
         }
-        let list = list.track_scroll(&self.timeline.list);
+        let list = reach::pane(&self.timeline.list, list.track_scroll(&self.timeline.list));
 
         // `#timeline { background: var(--panel) }` outranks `.float-card` in the Vue cascade, so History is opaque.
         layout::fitted(Part::History, crate::ui::solid_card(t))
