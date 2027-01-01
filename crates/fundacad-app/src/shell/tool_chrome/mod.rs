@@ -46,7 +46,7 @@ impl ToolChrome {
 }
 
 #[derive(Default)]
-struct Shown(Option<ToolChrome>);
+pub(super) struct Shown(Option<ToolChrome>);
 
 impl Global for Shown {}
 

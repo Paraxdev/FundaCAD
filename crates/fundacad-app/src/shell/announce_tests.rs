@@ -4,11 +4,14 @@ use std::time::{Duration, Instant};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 
-use super::{sentence, Door, Handle, Level, Lines, Listening, Said, Seen, Weight};
+use super::{picked, sentence, Door, Handle, Level, Lines, Listening, Said, Seen, Weight};
 use crate::overlay::{self, Choice, Toast};
 use crate::prefs::announcements::KEY;
+use crate::selection::Pick;
 use crate::shell::regions::tests::bare;
 use crate::shell::test_app::{open, wait};
+use crate::sketch::point_entry::Field;
+use crate::sketch::Tool;
 use crate::tools::Doc;
 use crate::viewport::Viewport;
 
@@ -62,6 +65,20 @@ fn a_line_both_doors_carry_is_heard_once_and_a_repeat_again() {
     assert_eq!(lines.shown.iter().map(|l| l.seq).collect::<Vec<_>>(), [1, 2]);
     lines.say(line(), Door::View, Level::Normal, now + Duration::from_secs(2));
     assert_eq!(lines.shown.len(), 3);
+}
+
+#[test]
+fn a_line_is_a_live_node_with_its_words_as_the_value() {
+    use gpui::accesskit::{Live, Node, Role};
+    let (mut lines, now) = (Lines::default(), Instant::now());
+    lines.show("It broke".into(), true, now);
+    lines.show("Saved".into(), false, now);
+    for (line, live) in lines.shown.iter().zip([Live::Assertive, Live::Polite]) {
+        let el = super::element(line);
+        let mut node = Node::new(gpui::Element::a11y_role(&el).unwrap_or(Role::Unknown));
+        gpui::Element::write_a11y_info(&el, &mut node);
+        assert_eq!((node.role(), node.live(), node.value()), (Role::Label, Some(live), Some(line.text.as_ref())));
+    }
 }
 
 #[test]
@@ -212,4 +229,107 @@ fn a_failing_fillet_is_heard_with_its_reason(app: &mut TestAppContext) {
     settled(&v, cx);
     let lines = heard(cx).join("\n");
     assert!(lines.contains("Fillet 1, failed: ") && lines.matches("failed").count() == 1, "{lines}");
+}
+
+fn edge(edge: u32) -> Pick {
+    Pick::Edge { body: "body1".into(), edge, mid: [edge as f32, 0., 0.], dir: None }
+}
+
+#[test]
+fn a_selection_is_told_by_what_came_or_went_and_by_counts() {
+    let v = Viewport::new();
+    let told = |was: &[u32], now: &[u32]| {
+        let picks = |ids: &[u32]| ids.iter().map(|e| edge(*e)).collect::<Vec<_>>();
+        picked(&picks(was), &picks(now), &v)
+    };
+    assert_eq!(told(&[], &[1]).as_deref(), Some("1 edge on body1 added, 1 selected"));
+    assert_eq!(told(&[1], &[1, 2]).as_deref(), Some("1 edge on body1 added, 2 selected"));
+    assert_eq!(told(&[1, 2, 3], &[1, 3]).as_deref(), Some("1 edge on body1 removed, 2 selected"));
+    assert_eq!(told(&[1, 2], &[2]).as_deref(), Some("1 edge on body1 removed, 1 selected"));
+    assert_eq!(told(&[1], &[2]).as_deref(), Some("1 edge on body1 added, 1 selected"));
+    assert_eq!(told(&[1, 2], &[]).as_deref(), Some("Nothing selected"));
+    assert_eq!(told(&[1, 2], &[1, 2]), None);
+}
+
+#[gpui::test]
+fn selecting_very_many_bodies_is_one_short_line(app: &mut TestAppContext) {
+    let (v, _, cx) = bare(app);
+    listen(cx);
+    let all = (0..5000).map(|n| Pick::Body { body: format!("body{n}") }).collect();
+    change(&v, cx, |v, cx| v.set_selection(all, cx));
+    assert_eq!(heard(cx), ["5000 bodies selected"]);
+    change(&v, cx, |v, cx| v.set_selection(vec![edge(1), edge(2)], cx));
+    assert_eq!(heard(cx), ["2 edges selected"]);
+    change(&v, cx, |v, cx| v.set_selection(Vec::new(), cx));
+    assert_eq!(heard(cx), ["Nothing selected"]);
+}
+
+#[gpui::test]
+fn steps_are_heard_as_they_are_made_and_undo_once(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    listen(cx);
+    change(&v, cx, |v, cx| v.open_doc(box_and(&[]), cx)).unwrap();
+    settled(&v, cx);
+    let opening = heard(cx).join("\n");
+    assert!(!opening.contains("Box"), "{opening}");
+    for n in 2..4 {
+        let add = move |d: &mut Doc| {
+            let more = json!({"id": format!("f{n}"), "type": "box", "length": 5.0, "width": 5.0, "height": 5.0});
+            d["features"].as_array_mut().unwrap().push(more);
+            Ok(())
+        };
+        change(&v, cx, |v, cx| v.edit_step(None, None, add, cx)).unwrap();
+        settled(&v, cx);
+        assert_eq!(heard(cx), [format!("Box {n}")]);
+    }
+    change(&v, cx, |v, cx| v.undo(cx));
+    settled(&v, cx);
+    assert_eq!(heard(cx), ["Undid Box 3"]);
+    change(&v, cx, |v, cx| v.redo(cx));
+    settled(&v, cx);
+    assert_eq!(heard(cx), ["Redid Box 3"]);
+}
+
+#[gpui::test]
+fn a_sketch_is_told_by_its_cursor_its_shapes_and_what_holds_it(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    cx.update(|_, cx| crate::settings::set(cx, KEY, &Level::Verbose.id()));
+    listen(cx);
+    change(&v, cx, |v, cx| v.new_sketch(json!("XY"), cx));
+    let arrow = |cx: &mut VisualTestContext, axis, times| {
+        change(&v, cx, |v, cx| {
+            v.sketch_do(cx, |e| {
+                (0..times).for_each(|_| assert!(e.arrow_key(axis, 1., false, false)));
+                None
+            })
+        })
+    };
+    let enter = |cx: &mut VisualTestContext| change(&v, cx, |v, cx| v.sketch_do(cx, |e| e.place_by_enter()));
+    change(&v, cx, |v, cx| v.sketch_do(cx, |e| e.arm_command(Tool::Line, false)));
+    let line = heard(cx).join("\n");
+    assert!(line.contains("Line. Click points"), "{line}");
+    arrow(cx, Field::X, 1);
+    let line = heard(cx).join("\n");
+    assert!(line.starts_with("Cursor at ") || line.starts_with("No snap, cursor at "), "{line}");
+    enter(cx);
+    arrow(cx, Field::Y, 2);
+    arrow(cx, Field::X, 1);
+    heard(cx);
+    enter(cx);
+    let line = heard(cx).join("\n");
+    let drawn = change(&v, cx, |v, _| v.sketch_editor().unwrap().entities.clone());
+    assert_eq!(drawn.len(), 1);
+    assert!(line.contains("Line") && line.contains(" move"), "{line}");
+    change(&v, cx, |v, cx| v.sketch_do(cx, |e| e.arm_command(Tool::Select, false)));
+    heard(cx);
+    let id = drawn[0]["id"].clone();
+    change(&v, cx, |v, cx| {
+        v.sketch_do(cx, |e| {
+            e.constraints = (0..2).map(|p| json!({"type": "fix", "e": id, "p": p})).collect();
+            e.resolve(false);
+            Some("Fix".into())
+        })
+    });
+    let line = heard(cx).join("\n");
+    assert!(line.contains("Fix") && line.contains("Fully defined"), "{line}");
 }

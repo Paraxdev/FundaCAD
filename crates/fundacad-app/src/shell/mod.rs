@@ -172,6 +172,11 @@ impl Shell {
             announce::Announcer::anew(&this.announcer, &this.viewport, cx);
         })
         .detach();
+        // Note: a sketch tool puts its prompt up while the view draws, after the view told of its change.
+        cx.observe_global::<tool_chrome::Shown>(|this, cx| {
+            announce::Announcer::compare(&this.announcer, &this.viewport, cx);
+        })
+        .detach();
         cx.observe_in(&viewport, window, |this, _, window, cx| {
             this.sync(window, cx);
             this.watch_build(cx);

@@ -11,6 +11,8 @@ struct Step {
     /// How far the built in room was turned on the other side of the step, for one that turned it. It is a view
     /// setting, so the documents hold nothing of it.
     turn: Option<f32>,
+    /// Which step ever made it is, 0 once an undo or a redo brought it back.
+    no: u64,
 }
 
 /// Undo and redo of whole documents. Steps with the same merge key in a row are one step, so repeated drags of one
@@ -24,6 +26,8 @@ pub struct UndoStack {
     mark: Option<Mark>,
     /// The redo the last step dropped and how much of it was out of reach, until anything else happens.
     dropped: Option<(Vec<Step>, usize)>,
+    /// Counts up with every step made, undo and redo leave it alone.
+    made: u64,
 }
 
 /// How deep both lists were when a session began, neither undo nor redo goes past it.
@@ -41,12 +45,12 @@ fn limit() -> usize {
 impl UndoStack {
     /// The document changed from `before`. A `key` equal to the open one folds the change into the last step.
     pub fn record(&mut self, before: Doc, key: Option<String>, label: Option<String>) {
-        self.push(Step { doc: before, key, label, turn: None });
+        self.push(Step { doc: before, key, label, turn: None, no: 0 });
     }
 
     /// The built in room was turned from `turn`, the document stays `doc`.
     pub fn record_turn(&mut self, doc: Doc, turn: f32, key: String, label: String) {
-        self.push(Step { doc, key: Some(key), label: Some(label), turn: Some(turn) });
+        self.push(Step { doc, key: Some(key), label: Some(label), turn: Some(turn), no: 0 });
     }
 
     fn push(&mut self, mut step: Step) {
@@ -58,6 +62,8 @@ impl UndoStack {
         let over = (self.done.len() - own).saturating_sub(limit() - 1);
         self.done.drain(own..own + over);
         lighten(&mut step.doc);
+        self.made += 1;
+        step.no = self.made;
         self.done.push(step);
         let mut undone = std::mem::take(&mut self.undone);
         let below = self.mark.as_mut().map_or(0, |m| std::mem::take(&mut m.undone));
@@ -163,7 +169,7 @@ impl UndoStack {
         let mut doc = step.doc;
         carry_history(&mut doc, &now);
         lighten(&mut now);
-        self.undone.push(Step { doc: now, key: step.key, label: step.label, turn: step.turn });
+        self.undone.push(Step { doc: now, key: step.key, label: step.label, turn: step.turn, no: 0 });
         self.open = None;
         Some(doc)
     }
@@ -177,7 +183,7 @@ impl UndoStack {
         let mut doc = step.doc;
         carry_history(&mut doc, &now);
         lighten(&mut now);
-        self.done.push(Step { doc: now, key: step.key, label: step.label, turn: step.turn });
+        self.done.push(Step { doc: now, key: step.key, label: step.label, turn: step.turn, no: 0 });
         self.open = None;
         Some(doc)
     }
@@ -200,6 +206,15 @@ impl UndoStack {
             let (before, after) = if undo { (&step.doc, now) } else { (now, &step.doc) };
             crate::timeline::labels::step_label(before, after)
         }))
+    }
+
+    pub fn made(&self) -> u64 {
+        self.made
+    }
+
+    /// Whether the step an undo would take was made after the first `made` ones.
+    pub fn newer(&self, made: u64) -> bool {
+        self.can_undo() && self.done.last().is_some_and(|s| s.no > made)
     }
 
     pub fn can_undo(&self) -> bool {

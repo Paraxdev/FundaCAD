@@ -6,15 +6,20 @@
 mod tests;
 
 use std::collections::VecDeque;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::accesskit::Live;
 use gpui::*;
 
+use super::describe;
 use super::tool_chrome::{self, ToolChrome};
 use crate::i18n::{t, tr};
 use crate::overlay::{Toast, ToastKind};
 use crate::prefs::announcements::{self, Level};
+use crate::prefs::units;
+use crate::selection::Pick;
+use crate::sketch::hold::Hold;
 use crate::ui::tokens::BORDER;
 use crate::viewport::Viewport;
 
@@ -135,6 +140,53 @@ impl Lines {
     }
 }
 
+/// The sketch cursor while the keys move it.
+#[derive(Clone, Debug, PartialEq)]
+struct Cursor {
+    coords: String,
+    snap: Option<String>,
+    /// Tab came past the last snap.
+    past: bool,
+}
+
+impl Cursor {
+    fn words(&self, was: Option<&Cursor>) -> String {
+        let coords = self.coords.as_str();
+        match &self.snap {
+            _ if self.past => tr!("sketch.speech.walkEnd", coords = coords),
+            Some(snap) => {
+                let at = tr!("sketch.speech.cursorAt", coords = coords);
+                tr!("sketch.speech.snapped", at = at, target = snap.as_str())
+            }
+            None if was.is_some_and(|w| w.snap.is_some()) => tr!("sketch.speech.noSnap", coords = coords),
+            None => tr!("sketch.speech.cursorAt", coords = coords),
+        }
+    }
+}
+
+/// What a change from `was` to `now` did to the selection, None when the same things are in it. Names are asked only
+/// for a single thing, each costs a walk over every body.
+fn picked(was: &[Pick], now: &[Pick], v: &Viewport) -> Option<String> {
+    let first = was.iter().zip(now).position(|(a, b)| !a.same(b)).unwrap_or(was.len().min(now.len()));
+    let same = |a: &[Pick], b: &[Pick]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.same(b));
+    if same(&was[first..], &now[first..]) {
+        return None;
+    }
+    let added = |p| tr!("selection.said.added", name = describe::pick_name(v, p), n = now.len());
+    let took = |more: &[Pick], less: &[Pick]| more.len() == less.len() + 1 && same(&more[first + 1..], &less[first..]);
+    Some(if now.is_empty() {
+        t("selection.said.none")
+    } else if took(was, now) {
+        tr!("selection.said.removed", name = describe::pick_name(v, &was[first]), n = now.len())
+    } else if took(now, was) {
+        added(&now[first])
+    } else if let [one] = now {
+        added(one)
+    } else {
+        tr!("selection.said.many", items = v.selection().describe().unwrap_or_default())
+    })
+}
+
 /// What the view stood at when it was last looked at.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Seen {
@@ -145,12 +197,29 @@ struct Seen {
     /// The running tool's name and what it wants next.
     asks: Option<(SharedString, String)>,
     failed: Vec<(String, String)>,
+    /// A tool runs. Its step and its picks are told by its prompt until it ends.
+    busy: bool,
+    steps: u64,
+    picks: Rc<Vec<Pick>>,
+    picks_at: u64,
+    /// The open sketch and what is left to hold in it.
+    sketch: Option<(String, Option<Hold>)>,
+    cursor: Option<Cursor>,
 }
 
 impl Seen {
-    fn of(v: &Viewport, cx: &App) -> Self {
+    /// `was` lends what did not change since.
+    fn of(v: &Viewport, was: &Seen, cx: &App) -> Self {
         let named = |c: ToolChrome| (c.name, c.prompt.line().to_string());
         let asks = tool_chrome::current(v, cx).map(named);
+        let busy = v.running().is_some();
+        let picks_at = v.selection_revision() + v.dropped_revision();
+        let kept = (was.opened, was.picks_at, was.picks.len()) == (v.opened(), picks_at, v.selection().picks.len());
+        let sketch = v.sketch_editor();
+        let cursor = sketch.and_then(|e| e.walked()).map(|(p, snap, past)| {
+            let [x, y, _] = describe::numbers(units::current(), p.extend(0.)).map(describe::spoken);
+            Cursor { coords: format!("{x}, {y}"), snap, past }
+        });
         let issues = v.feature_issues().iter().filter(|i| !i.warning && !i.note);
         Seen {
             opened: v.opened(),
@@ -159,6 +228,12 @@ impl Seen {
             told: v.told().map(str::to_owned),
             asks: asks.or_else(|| v.pick_prompt().map(|line| (SharedString::default(), line))),
             failed: issues.map(|i| (i.feature_id.clone(), i.message.clone())).collect(),
+            busy,
+            steps: if busy && was.opened == v.opened() { was.steps } else { v.steps() },
+            picks: if kept { was.picks.clone() } else { Rc::new(v.selection().picks.clone()) },
+            picks_at,
+            sketch: sketch.map(|e| (e.feature.clone(), e.hold())),
+            cursor,
         }
     }
 
@@ -184,10 +259,25 @@ impl Seen {
         if let Some(line) = now.told.as_ref().filter(|_| now.told != self.told || now.changes != self.changes) {
             say(Weight::Result, "told", line.clone());
         }
+        if let Some(step) = (self.steps != now.steps).then(|| v.step_since(self.steps)).flatten() {
+            say(if now.sketch.is_some() { Weight::Detail } else { Weight::Result }, "step", step);
+        }
+        if let Some(line) = (!self.busy && !now.busy).then(|| picked(&self.picks, &now.picks, v)).flatten() {
+            say(Weight::Result, "picks", line);
+        }
         if let Some((name, line)) = now.asks.as_ref().filter(|_| now.asks != self.asks) {
             let same = self.asks.as_ref().is_some_and(|(was, _)| was == name);
             let name = Some(name.to_string()).filter(|_| !same);
             say(Weight::Result, "asks", sentence(name.into_iter().chain([line.clone()])));
+        }
+        if let (Some((was, held)), Some((is, hold))) = (&self.sketch, &now.sketch) {
+            if let Some(hold) = hold.as_ref().filter(|_| was == is && held != hold) {
+                let settled = matches!(hold, Hold::Conflict | Hold::Held);
+                say(if settled { Weight::Result } else { Weight::Detail }, "hold", hold.words());
+            }
+        }
+        if let Some(cursor) = now.cursor.as_ref().filter(|_| now.cursor != self.cursor) {
+            say(Weight::Detail, "cursor", cursor.words(self.cursor.as_ref()));
         }
         out
     }
@@ -278,14 +368,14 @@ impl Announcer {
         if me.read(cx).on == on {
             return;
         }
-        let seen = if on { Seen::of(v.read(cx), cx) } else { Seen::default() };
+        let seen = if on { Seen::of(v.read(cx), &Seen::default(), cx) } else { Seen::default() };
         me.update(cx, |a, _| *a = Announcer { on, seen, ..Default::default() });
     }
 
     /// Takes what stands now as known, for words that changed with the language alone.
     pub(super) fn anew(me: &Entity<Self>, v: &Entity<Viewport>, cx: &mut App) {
         if me.read(cx).on {
-            let seen = Seen::of(v.read(cx), cx);
+            let seen = Seen::of(v.read(cx), &me.read(cx).seen, cx);
             me.update(cx, |a, _| a.seen = seen);
         }
     }
@@ -295,8 +385,8 @@ impl Announcer {
         if !me.read(cx).on || v.read(cx).dragging() {
             return;
         }
-        let now = Seen::of(v.read(cx), cx);
         let seen = &me.read(cx).seen;
+        let now = Seen::of(v.read(cx), seen, cx);
         if *seen == now {
             return;
         }
@@ -324,18 +414,20 @@ impl Announcer {
     }
 }
 
+// Note: the text is the value and not the label, macOS reads only that. Nor may it be clipped or hidden, the adapters
+// leave such nodes out.
+fn element(l: &Line) -> Stateful<Div> {
+    div()
+        .id(("announce", l.seq))
+        .absolute()
+        .size_full()
+        .role(Role::Label)
+        .aria_value(l.text.clone())
+        .aria_live(if l.urgent { Live::Assertive } else { Live::Polite })
+}
+
 impl Render for Announcer {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        // Note: the text is the value and not the label, macOS reads only that. Nor may they be clipped or hidden, the
-        // adapters leave such nodes out.
-        div().absolute().top_0().left_0().size(px(BORDER)).children(self.lines.shown.iter().map(|l| {
-            div()
-                .id(("announce", l.seq))
-                .absolute()
-                .size_full()
-                .role(Role::Label)
-                .aria_value(l.text.clone())
-                .aria_live(if l.urgent { Live::Assertive } else { Live::Polite })
-        }))
+        div().absolute().top_0().left_0().size(px(BORDER)).children(self.lines.shown.iter().map(element))
     }
 }

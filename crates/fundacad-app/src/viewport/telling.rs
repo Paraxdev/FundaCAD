@@ -13,6 +13,17 @@ impl Viewport {
         self.said.as_deref().filter(|_| !self.hinted)
     }
 
+    /// How many steps were ever made in this document.
+    pub fn steps(&self) -> u64 {
+        self.undo.made()
+    }
+
+    /// The words of the last step when it was made after the first `made` ones, as "Fillet 2".
+    pub fn step_since(&self, made: u64) -> Option<String> {
+        let doc = self.doc().filter(|_| self.undo.newer(made))?;
+        self.undo.label(true, doc)
+    }
+
     /// What a pick without a prompt pill waits for.
     pub fn pick_prompt(&self) -> Option<String> {
         let plane = || self.sketch_ui.picking.then(|| self.sketch_status()).flatten();
