@@ -71,6 +71,8 @@ fn a_holes_place_is_typed_from_the_face_centre_and_centred(app: &mut TestAppCont
     typed(&v, cx, "inspector-field:hole.y", "-3.5");
     at(points(&v, cx)[0], TOP + DVec3::new(5.0, -3.5, 0.0));
 
+    // Tab went on past Y and may have scrolled X away.
+    keys(&v, cx, "shift-tab shift-tab");
     // The button wins over a field that still has the focus and its old number.
     chip(&v, cx, "inspector-field:hole.x");
     chip(&v, cx, "hole-centre");
