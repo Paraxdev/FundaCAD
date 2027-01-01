@@ -9,6 +9,7 @@
   "analysis.zebra.needBody": "Cebra: primero cree o importe un cuerpo",
   "analysis.zebra.toggled": "{on, select, yes {Rayas de cebra activadas (continuidad de superficies)} other {Cebra desactivada}}",
   "android.startupError": "No se pudo abrir la ventana principal. Abre Registro de FundaCAD para enviar un informe de diagnóstico.",
+  "announce.built": "Reconstrucción terminada",
   "announce.join": "{before}. {after}",
   "announce.mode": "{mode, select, sketch {Modo boceto} other {Modo sólido}}",
   "announce.workspace": "Espacio de trabajo {name}",

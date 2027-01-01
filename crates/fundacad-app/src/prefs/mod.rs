@@ -1,6 +1,7 @@
 //! Preferences: what FundaCAD 1's PreferencesDialog set that FundaCAD 2 has something behind, kept in the settings
 //! store under FundaCAD 1's names and applied the moment it changes.
 
+pub mod announcements;
 pub mod direct_edit;
 pub mod label_size;
 mod language;
@@ -43,7 +44,8 @@ const ANIMATIONS_KEY: &str = "animations";
 const TARGETS_KEY: &str = "largeTargets";
 const SOLID_KEY: &str = "solidPanels";
 /// What Reset on the Accessibility page drops.
-const ACCESS_KEYS: [&str; 8] = [
+const ACCESS_KEYS: [&str; 9] = [
+    announcements::KEY,
     CONTRAST_KEY,
     SOLID_KEY,
     ANIMATIONS_KEY,

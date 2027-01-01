@@ -43,7 +43,7 @@ pub use confirm::Choice;
 pub use menu::{MenuItem, MenuRow, Run as RowRun};
 pub use menubar::{menubar, menus_in_one};
 pub use notice::{notice_slot, say_whole};
-pub use toast::{NoticeTime, Toast, ToastAction, NOTICE_TIME_KEY};
+pub use toast::{Kind as ToastKind, NoticeTime, Toast, ToastAction, NOTICE_TIME_KEY};
 
 use crate::commands::MODAL;
 use crate::theme::ActiveTheme as _;
@@ -120,6 +120,7 @@ pub fn toast(cx: &mut App, toast: Toast) {
     crate::diag::trail::told(level, &toast.message);
     let entry = crate::diag::entries::notice(level, &toast.message);
     let Some(overlay) = handle(cx) else { return };
+    crate::shell::announce::toast(&toast, cx);
     overlay.update(cx, |o, cx| {
         o.last = Some((Toast { action: None, never: None, ..toast.clone() }, entry));
         o.push_toast(toast, entry, cx)
@@ -131,6 +132,7 @@ fn show_last(cx: &mut App) {
     let Some(overlay) = handle(cx) else { return };
     overlay.update(cx, |o, cx| {
         let (last, entry) = o.last.clone().unwrap_or_else(|| (Toast::info(crate::i18n::t("toast.noMessages")), None));
+        crate::shell::announce::toast(&last, cx);
         o.push_toast(last, entry, cx)
     });
 }
@@ -158,7 +160,9 @@ pub fn confirm_while<T: 'static>(
 ) -> async_channel::Receiver<Option<usize>> {
     let of = of.clone();
     let waited: Waited = Box::new(move |window, cx| {
-        let watch = cx.observe_in(&of, window, |o, _, window, cx| o.answer_moot(window, cx));
+        let watch = cx.observe_in(&of, window, |o, _, window, cx| {
+            o.answer_moot(window, cx);
+        });
         confirm::Moot { gone: Box::new(move |cx| !still(of.read(cx))), answer: otherwise, _watch: watch }
     });
     ask(window, cx, question.into(), choices, false, Some(waited), None)
@@ -208,6 +212,7 @@ fn ask(
             } else {
                 o.take_keyboard(window, cx);
                 o.confirm = Some(next);
+                o.tell_question(cx);
                 o.enter_field(window, cx);
                 cx.notify();
             }

@@ -9,6 +9,7 @@
   "analysis.zebra.needBody": "Zébrure : créez ou importez d'abord un corps",
   "analysis.zebra.toggled": "{on, select, yes {Zébrures activées (continuité des surfaces)} other {Zébrure désactivée}}",
   "android.startupError": "Impossible d’ouvrir la fenêtre principale. Ouvrez Journal de FundaCAD pour envoyer un rapport de diagnostic.",
+  "announce.built": "Reconstruction terminée",
   "announce.join": "{before}. {after}",
   "announce.mode": "{mode, select, sketch {Mode esquisse} other {Mode solide}}",
   "announce.workspace": "Espace de travail {name}",

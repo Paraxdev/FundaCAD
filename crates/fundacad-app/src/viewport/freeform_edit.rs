@@ -766,6 +766,11 @@ impl Viewport {
         held
     }
 
+    /// Something of the cage follows the pointer.
+    pub(super) fn freeform_pulled(&self) -> bool {
+        self.freeform.as_ref().is_some_and(|e| e.drag.is_some() || e.boxing.is_some())
+    }
+
     /// Lets go of what is dragged for an undo pressed meanwhile, true when something was held.
     pub(super) fn freeform_held(&mut self, cx: &mut Context<Self>) -> bool {
         let held = self.freeform_drop_drag();

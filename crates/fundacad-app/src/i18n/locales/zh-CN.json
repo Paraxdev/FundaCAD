@@ -9,6 +9,7 @@
   "analysis.zebra.needBody": "斑马纹：请先创建或导入一个实体",
   "analysis.zebra.toggled": "{on, select, yes {已开启斑马纹（曲面连续性）} other {已关闭斑马纹}}",
   "android.startupError": "无法打开主窗口。请打开“FundaCAD 日志”发送诊断报告。",
+  "announce.built": "重建已完成",
   "announce.join": "{before}。{after}",
   "announce.mode": "{mode, select, sketch {草图模式} other {实体模式}}",
   "announce.workspace": "{name}工作区",

@@ -124,7 +124,15 @@ impl Overlay {
             self.release_keyboard(window, cx);
             self.enter_field(window, cx);
             cx.notify();
-            self.answer_moot(window, cx);
+            if !self.answer_moot(window, cx) {
+                self.tell_question(cx);
+            }
+        }
+    }
+
+    pub(super) fn tell_question(&self, cx: &mut Context<Self>) {
+        if let Some(c) = &self.confirm {
+            crate::shell::announce::question(&c.question, cx);
         }
     }
 
@@ -135,11 +143,14 @@ impl Overlay {
         }
     }
 
-    pub(super) fn answer_moot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// True when the question went unasked.
+    pub(super) fn answer_moot(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let moot = self.confirm.as_ref().and_then(|c| c.moot.as_ref());
-        if let Some(answer) = moot.filter(|m| (m.gone)(cx)).map(|m| m.answer) {
-            self.answer(Some(answer), window, cx);
+        let answer = moot.filter(|m| (m.gone)(cx)).map(|m| m.answer);
+        if answer.is_some() {
+            self.answer(answer, window, cx);
         }
+        answer.is_some()
     }
 
     pub(super) fn confirm_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {

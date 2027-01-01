@@ -9,6 +9,7 @@
   "analysis.zebra.needBody": "Zebra: Erstellen oder importieren Sie zuerst einen Körper",
   "analysis.zebra.toggled": "{on, select, yes {Zebrastreifen eingeschaltet (Flächenstetigkeit)} other {Zebra ausgeschaltet}}",
   "android.startupError": "Das Hauptfenster ließ sich nicht öffnen. Öffnen Sie FundaCAD-Protokoll, um einen Diagnosebericht zu senden.",
+  "announce.built": "Neuaufbau fertig",
   "announce.join": "{before}. {after}",
   "announce.mode": "{mode, select, sketch {Skizzenmodus} other {Volumenmodus}}",
   "announce.workspace": "Arbeitsbereich {name}",

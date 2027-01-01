@@ -9,6 +9,7 @@
   "analysis.zebra.needBody": "ゼブラ: 先にボディを作成またはインポートしてください",
   "analysis.zebra.toggled": "{on, select, yes {ゼブラ縞をオン（面の連続性）} other {ゼブラをオフ}}",
   "android.startupError": "メインウィンドウを開けませんでした。診断レポートを送信するには、FundaCAD ログを開いてください。",
+  "announce.built": "再ビルドが完了しました",
   "announce.join": "{before}。{after}",
   "announce.mode": "{mode, select, sketch {スケッチモード} other {ソリッドモード}}",
   "announce.workspace": "{name} ワークスペース",

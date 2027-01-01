@@ -9,6 +9,7 @@
   "analysis.zebra.needBody": "Zebra: create or import a body first",
   "analysis.zebra.toggled": "{on, select, yes {Zebra stripes on (surface continuity)} other {Zebra off}}",
   "android.startupError": "Could not open the main window. To send a diagnostic report, open FundaCAD log.",
+  "announce.built": "Rebuild finished",
   "announce.join": "{before}. {after}",
   "announce.mode": "{mode, select, sketch {Sketch mode} other {Solid mode}}",
   "announce.workspace": "{name} workspace",
