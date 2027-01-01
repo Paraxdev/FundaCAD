@@ -25,6 +25,11 @@ impl Viewport {
         self.computing = on.then_some(u64::MAX);
     }
 
+    #[cfg(test)]
+    pub fn forget_stop(&mut self) {
+        self.stop_asked = None;
+    }
+
     /// The running build's latest frame, None before it has sent one.
     pub fn build_report(&self) -> Option<BuildReport> {
         let done = self.build_done();

@@ -189,6 +189,37 @@ fn the_added_step_stays_in_view_as_the_busy_chip_shows(app: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn a_click_or_the_keyboard_presses_cancel_on_the_busy_chip(app: &mut TestAppContext) {
+    let Some(mut r) = rig(app, sketches(2)) else { return };
+    r.settle();
+    r.cx.update(|_, cx| {
+        let opened = r.v.update(cx, |v, _| {
+            v.set_building(true);
+            v.build_seen().opened
+        });
+        let long_ago = std::time::Instant::now().checked_sub(Duration::from_secs(5)).unwrap();
+        r.s.update(cx, |s, _| s.timeline.build.observe(Some(opened), long_ago));
+    });
+    r.redraw();
+    let stopping = |r: &mut Rig| r.cx.read(|cx| r.v.read(cx).build_stopping());
+    assert!(!stopping(&mut r));
+    let reached = (0..40).any(|_| {
+        r.cx.simulate_keystrokes("tab");
+        r.redraw();
+        r.cx.simulate_keystrokes("enter");
+        r.redraw();
+        stopping(&mut r)
+    });
+    assert!(reached, "Tab never came to Cancel");
+    r.cx.update(|_, cx| r.v.update(cx, |v, _| v.forget_stop()));
+    r.redraw();
+    let at = r.at("history-build-stop");
+    r.cx.simulate_click(at, Modifiers::none());
+    r.redraw();
+    assert!(stopping(&mut r));
+}
+
+#[gpui::test]
 fn a_parameter_box_evaluates_units_and_keeps_what_it_refuses(app: &mut TestAppContext) {
     let Some(mut r) = rig(app, features()) else { return };
     let before = r.doc();
