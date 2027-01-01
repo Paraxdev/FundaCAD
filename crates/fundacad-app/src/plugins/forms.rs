@@ -323,6 +323,13 @@ impl Form {
             && (self.lacking(f).is_some() || self.waits_for.is_some_and(|w| blank(f.get(w))))
     }
 
+    /// Whether a step that has its picks now shows the repeated rows of places a click in the view adds.
+    pub fn placing(&self, f: &Map<String, Value>) -> bool {
+        let v = self.with_defaults(f);
+        let mut rows = self.repeats.iter().flat_map(|r| &r.rows);
+        rows.any(|n| n.visible_when.is_some() && n.shown(&v)) && self.short(f).is_none()
+    }
+
     /// The tool's start with the form's defaults: the faces picked on the first body they reach, else the first body
     /// picked, which is then taken whole.
     pub fn start(&self, sel: &Selection) -> Start {

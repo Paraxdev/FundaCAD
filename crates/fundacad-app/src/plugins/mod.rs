@@ -428,6 +428,11 @@ pub fn waiting(f: &serde_json::Map<String, serde_json::Value>) -> bool {
     f.get("type").and_then(serde_json::Value::as_str).and_then(forms::form).is_some_and(|form| form.waiting(f))
 }
 
+/// Whether a plugin tool's clicks in the view now place things, so its filled pick has to let go of them.
+pub fn placing(f: &serde_json::Map<String, serde_json::Value>) -> bool {
+    f.get("type").and_then(serde_json::Value::as_str).and_then(forms::form).is_some_and(|form| form.placing(f))
+}
+
 /// Found and switched on. One that is not installed is off.
 pub fn enabled(cx: &App, id: &str) -> bool {
     cx.try_global::<Host>().is_none_or(|h| {

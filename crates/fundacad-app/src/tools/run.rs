@@ -209,10 +209,17 @@ impl Run {
         if super::along::answered(self, doc) {
             return self.set_arm(doc, None);
         }
+        self.leave_to_places(doc);
         let Some(was) = &self.offered else { return };
         if feature(doc, &self.feature) != Some(was) {
             let next = self.next_empty(doc);
             self.set_arm(doc, next);
+        }
+    }
+
+    fn leave_to_places(&mut self, doc: &mut Doc) {
+        if feature(doc, &self.feature).and_then(Value::as_object).is_some_and(crate::plugins::placing) {
+            self.set_arm(doc, None);
         }
     }
 
@@ -263,6 +270,7 @@ impl Run {
                         self.next_empty(doc).or_else(|| self.need.iter().copied().find(|t| Some(t.field) == then));
                     self.set_arm(doc, next);
                 }
+                self.leave_to_places(doc);
             }
         }
         Ok(())

@@ -333,3 +333,33 @@ fn a_screw_boss_shows_its_posts_rows_only_when_they_are_placed_by_hand() {
     assert!(k.applies("inset", &v) && k.applies("inset", &Map::new()));
     assert!(k.form.unwrap().more(&v).iter().all(|(path, _, _)| !k.applies(path, &v)));
 }
+
+#[test]
+fn a_screw_boss_hands_the_clicks_to_its_posts_once_the_floor_is_picked_and_they_go_by_hand() {
+    use crate::tools::run::Run;
+    let k = form("screwBoss");
+    let doc = obj(json!({"features": [{"id": "box1", "type": "box"}]}));
+    let (id, s) = crate::tools::started(&k.form.unwrap().tool, &doc, &Selection::default()).unwrap();
+    let mut now = doc.clone();
+    crate::tools::insert(&mut now, s.feature.clone()).unwrap();
+    let mut run = Run::new(doc, k.name.into(), "Add".into(), id.clone(), s.need.clone());
+    run.set_arm(&mut now, s.arm());
+    run.pick(&mut now, face("b1", 1.).selector().unwrap(), None).unwrap();
+    run.settle(&mut now);
+    assert!(run.arm.is_some(), "in the corners the lid may still be picked");
+    let place = |d: &mut crate::tools::Doc, to: &str| {
+        let mut f = crate::tools::feature(d, &id).unwrap().clone();
+        f["place"] = json!(to);
+        crate::tools::replace(d, &id, f).unwrap();
+    };
+    place(&mut now, "points");
+    run.settle(&mut now);
+    assert_eq!((run.arm, now.get("rollback")), (None, None));
+
+    run.set_arm(&mut now, s.need.first().copied());
+    let floor = face("b1", 1.).selector().unwrap();
+    run.pick(&mut now, floor.clone(), Some(floor.clone())).unwrap();
+    assert!(run.arm.is_some(), "with the floor taken back a new one is picked");
+    run.pick(&mut now, floor, None).unwrap();
+    assert_eq!(run.arm, None);
+}
