@@ -185,18 +185,25 @@ next section.
 `packaging/fc2/android/build-apk.sh <work-dir> --unsigned`. That downloads the NDK and the SDK parts against pinned
 SHA-256 sums and builds the engine with `build-engine.sh` first. `fc2-android-sign` then signs the APK, builds nothing
 and is the only job that sees the Android key. The APK goes on `v2-experimental` and on every candidate and finished
-release with the other files. It has no entry in `latest.json`, people install a newer APK over the old one.
+release with the other files.
 
-- **A failure** of either job leaves the APK out, the release goes on. `v2-experimental` then keeps its last good APK.
+- **Its entry in `latest.json`** is `fc2-android-aarch64-apk`, with the same minisign signature as the other downloads
+  and also the APK's `version_code` and `size`. FundaCAD 1 and the desktop builds look up only their own key and only
+  its `url` and `signature`, so they pass over it.
+- **A failure** of either job leaves the APK out, the release goes on. `v2-experimental` then keeps its last good APK
+  as a download, and the feed has no Android entry, so the app says that this build came without an app for Android.
 - **The key** is a PKCS12 keystore with the alias `fundacad`, in the secrets `ANDROID_KEYSTORE_BASE64` and
   `ANDROID_KEYSTORE_PASSWORD` of the `updater-signing` environment. Without them the APK is built and not published.
   `packaging/fc2/android/release-cert.sha256` holds the SHA-256 of its certificate, which is public, and an APK signed
   with another key is refused. Android takes an update only from the same key, so keep a copy of the keystore.
 - **The version code** is 100000 plus the workflow's run number, so every later run installs over every earlier one, on
-  all channels. Renaming `fc2-app.yml` starts the run number again at 1, raise the 100000 then.
+  all channels. Android refuses a lower one. Renaming `fc2-app.yml` starts the run number again at 1, raise the 100000
+  then. `release.sh` refuses a version whose APK does not have a higher code than the one on `v2-rc`. Switching the
+  channel in the app can name a build made earlier than the installed one, the app then says that it waits for the next.
 
 By hand, on x86_64 Linux, `build-apk.sh <work-dir>` signs with a trial key it makes in the work folder, and the version
-code is the count of commits. To sign with another key set `KEYSTORE`, `KEYSTORE_PASSWORD` and, when it is not
+code is the count of commits, which needs the full history: in a shallow checkout the script stops until `VERSION_CODE`
+is set. Such an APK does not update itself, its key is not the one of the releases. To sign with another key set `KEYSTORE`, `KEYSTORE_PASSWORD` and, when it is not
 `fundacad`, `KEYSTORE_ALIAS`. An APK signed with another key installs only after the old one is uninstalled, which
 deletes the app's own files.
 

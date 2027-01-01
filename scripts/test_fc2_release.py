@@ -12,6 +12,8 @@ import tempfile
 import textwrap
 import unittest
 
+from test_update_feed import BASH, android_app
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FC2 = os.path.join(REPO, "packaging", "fc2")
 SCRIPT = os.path.join(FC2, "release.sh")
@@ -20,8 +22,6 @@ spec = importlib.util.spec_from_file_location("update_feed", os.path.join(FC2, "
 uf = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(uf)
 
-GIT_BASH = r"C:\Program Files\Git\bin\bash.exe"
-BASH = GIT_BASH if os.name == "nt" and os.path.exists(GIT_BASH) else shutil.which("bash")
 SHA = "a" * 40
 R = "Paraxdev/fundacad"
 DOWNLOAD = f"https://github.com/{R}/releases/download"
@@ -87,7 +87,7 @@ elif verb == "download":
     for name in o["--pattern"]:
         if name not in rel[tag]["assets"]:
             fail("no asset " + name)
-        with open(os.path.join(o["--dir"][0], name), "w", encoding="utf-8", newline="") as fh:
+        with open(os.path.join(o["--dir"][0], name), "w", encoding="utf-8", errors="surrogateescape", newline="") as fh:
             fh.write(rel[tag]["assets"][name])
 elif verb == "delete-asset":
     del rel[tag]["assets"][plain[0]]
@@ -98,7 +98,7 @@ elif verb == "upload":
             fail("upload of " + name + " failed")
         if name in rel[tag]["assets"] and "--clobber" not in o:
             fail(name + " is there already")
-        with open(p, encoding="utf-8", newline="") as fh:
+        with open(p, encoding="utf-8", errors="surrogateescape", newline="") as fh:
             rel[tag]["assets"][name] = fh.read()
 elif verb in ("create", "edit"):
     if verb == "create" and tag in rel:
@@ -256,12 +256,13 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(set(self.feed("v2-rc")["platforms"]), set(uf.PLATFORMS))
         self.assertEqual(sorted(st["releases"]["v2-rc"]["assets"]), ["fundacad-2-plugins.json", "latest.json"])
 
-    def test_the_android_app_goes_out_when_it_was_built_and_is_no_part_of_the_feed(self):
-        apk = "fundacad-2-experimental-android-arm64.apk"
+    def test_the_android_app_goes_out_when_it_was_built_and_is_in_the_feed(self):
+        apk = uf.APK
         self.dist("2.0.0-rc.1")
         self.assertEqual(self.run_script("publish", "rc", "2.0.0-rc.1", DRY_RUN="true"), 0, self.said)
-        self.assertNotIn("android", self.said.lower())
-        self.write(f"dist/{apk}", "apk")
+        self.assertIn(f"{uf.ANDROID} left out", self.said)
+        self.assertNotIn(f"`{apk}`", self.said)
+        android_app(os.path.join(self.home, "dist", apk), 100321)
         self.assertNotEqual(self.run_script("publish", "rc", "2.0.0-rc.1"), 0)
         self.refused(f"{apk} has no signature")
         self.write(f"dist/{apk}.sig", signature())
@@ -273,7 +274,18 @@ class ReleaseTests(unittest.TestCase):
         assets = self.state()["releases"]["v2.0.0-rc.1"]["assets"]
         self.assertIn(apk, assets["SHA256SUMS.txt"])
         self.assertEqual([n for n in assets if "android" in n], [apk, f"{apk}.sig"])
-        self.assertEqual(set(self.feed("v2.0.0-rc.1")["platforms"]), set(uf.PLATFORMS))
+        self.assertEqual(set(self.feed("v2.0.0-rc.1")["platforms"]), {*uf.PLATFORMS, uf.ANDROID})
+        self.assertEqual(self.feed("v2-rc")["platforms"][uf.ANDROID]["version_code"], 100321)
+        self.assertEqual(self.state()["broken"], [])
+
+        # Android would refuse an APK whose number did not rise, so the next version does not go out with one.
+        for code, out in ((100321, False), (100322, True)):
+            self.dist("2.0.0-rc.2")
+            android_app(os.path.join(self.home, "dist", apk), code)
+            self.write(f"dist/{apk}.sig", signature())
+            self.assertEqual(self.run_script("publish", "rc", "2.0.0-rc.2") == 0, out, self.said)
+            if not out:
+                self.refused("the version code of the Android app is not above")
 
     def candidate(self):
         self.state(add={"v2.0.0-rc.1": release("2.0.0-rc.1"), "v2-rc": release("2.0.0-rc.1", "v2-rc")})
