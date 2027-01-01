@@ -126,6 +126,7 @@ fn the_rarer_refusals_come_out_in_german_too() {
         (reach, "Das Gestänge erreicht diesen Wert nicht, es sperrt bei etwa 41,5°".into()),
         (gives, "Das Gestänge erreicht diesen Wert nicht, es sperrt bei etwa 41,5 mm".into()),
         ("Fillet failed on Body 1: the blend came back with a hollow inside the body filled in, so it was refused. Try a smaller size.", "Radius zu groß für die Flächen an dieser Kante".into()),
+        ("Fillet failed on Body 1: at 2mm the fillet comes out rippled where the selected edges run up into a seam whose faces turn tangent, and none of the smaller sizes tried, down to 0.5mm, did either. Leave out the edge that runs up into that seam.", tr!("tool.fillet.noEnd", kind = "fillet", n = 2)),
         ("Chamfer failed on Body 1: 2 of the edges could not be blended at this size", tr!("pick.blendNotAtSize", kind = "chamfer", n = 2)),
     ] {
         assert_eq!(plain(english), german, "{english}");

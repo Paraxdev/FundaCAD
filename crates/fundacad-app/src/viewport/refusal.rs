@@ -374,8 +374,8 @@ fn blend(message: &str) -> Option<String> {
         _ if has("a sliver left") => return Some(t("tool.fillet.sliver")),
         _ if has("changed nothing on") => return Some(tr!("tool.fillet.changedNothing", kind = kind.kind(), n = n)),
         _ if has("folds back over") => "blendFoldsOver",
-        _ if has("fits up to") || has("maller value") || has("maller size") => "blendTooLarge",
-        _ if has("No size fits") || has("at ANY size") => "blendHasNoEnd",
+        _ if has("fits up to") || has("maller value") || has("Try a smaller size") => "blendTooLarge",
+        _ if has("No size fits") || has("at ANY size") || has("none of the smaller sizes") => "blendHasNoEnd",
         _ if has("mm ") || has("at this size") => return Some(tr!("pick.blendNotAtSize", kind = kind.kind(), n = n)),
         _ => return None,
     };
