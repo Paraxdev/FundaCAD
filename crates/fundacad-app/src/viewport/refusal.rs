@@ -325,6 +325,7 @@ fn blend(message: &str) -> Option<String> {
     let code = match () {
         _ if has(" is a seam") || has(" are seams") => "edgeIsSeam",
         _ if has("already smooth") => "edgeAlreadySmooth",
+        _ if has("faces change along it") => return Some(edgedrag::refusal_reason(kind, n, None, message)),
         _ if has("a sliver left") => return Some(t("tool.fillet.sliver")),
         _ if has("changed nothing on") => return Some(tr!("tool.fillet.changedNothing", kind = kind.kind(), n = n)),
         _ if has("folds back over") => "blendFoldsOver",

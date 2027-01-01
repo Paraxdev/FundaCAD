@@ -235,6 +235,10 @@ pub fn refusal_reason(kind: Treatment, n: usize, code: Option<&str>, message: &s
         Some("blendFoldsOver") => return tr!("tool.fillet.foldsOver", kind = k),
         _ => {}
     }
+    if message.contains("faces change along it") {
+        let level = if message.contains("G3 needs") { "G3" } else { "G2" };
+        return tr!("tool.fillet.continuityBlocked", level = level);
+    }
     let lower = message.to_lowercase();
     if lower.contains("smaller value") || lower.contains("smaller length value") {
         return too_large(kind, n, message);

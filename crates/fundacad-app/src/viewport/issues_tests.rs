@@ -103,6 +103,10 @@ fn a_blend_that_runs_past_a_face_is_said_with_the_size_that_fits() {
         let result = json!({ "diagnostics": [{"feature_id": "f", "reason": reason, "code": "blendOverrun"}] });
         of_result(result.as_object().unwrap()).remove(0).message
     };
+    let reason = "the rounds meet in a crease at 2 corners of Body 1, by (1, 2, 3).";
+    let result = json!({ "diagnostics": [{"feature_id": "f", "reason": reason, "code": "blendCrease"}] });
+    let crease = of_result(result.as_object().unwrap()).remove(0).message;
+    assert_eq!(crease, "The rounds meet in a crease at 2 corners");
     let fillet = "The fillet runs past a face next to its edge and cuts that corner off";
     assert_eq!(said(format!("at 6mm the fillet {past}")), format!("{fillet}."));
     let fits = said(format!("at 6mm the fillet {past} A fillet that rests on both fits up to 4.99mm."));

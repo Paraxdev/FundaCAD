@@ -8,6 +8,7 @@
 #include <BRep_Tool.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <GeomAbs_SurfaceType.hxx>
+#include <Geom_Surface.hxx>
 #include <TopExp.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopTools_ListOfShape.hxx>
@@ -23,11 +24,10 @@
 #include <cmath>
 
 // A face is flat across an edge for a G2 or G3 fillet of radius R while its
-// curvature across the edge times R stays below this. The fillet tool applies
-// the same bound to the curvature a mesh edge reports (src/features/continuity.ts).
+// curvature across the edge times R stays below this.
 const double FLAT_ACROSS = 1e-6;
 
-// The curvature an edge reports when it cannot be read, so every radius refuses.
+// The curvature an edge reports when it cannot be read, so no radius takes the face for flat.
 const double CURVATURE_UNKNOWN = 1e30;
 
 // The normal curvature of the surface in tangent direction `d`, signed
@@ -39,6 +39,47 @@ inline double normal_curvature(BRepLProp_SLProps &props, const gp_Vec &d) {
   props.CurvatureDirections(dmax, dmin);
   double c = d.Dot(gp_Vec(dmax));
   return props.MaxCurvature() * c * c + props.MinCurvature() * (1 - c * c);
+}
+
+// How a surface leaves its tangent line: the curvature along the unit normal n, and the rate that grows at per mm.
+struct Bend {
+  double k = 0, rate = 0;
+};
+
+// The bend of the surface's own curve through (u, v) along the unit tangent t, in the plane of t and n.
+inline bool bend_at(const Handle(Geom_Surface) &s, double u, double v, const gp_Vec &n, const gp_Vec &t, Bend &out) {
+  gp_Pnt p;
+  gp_Vec su, sv, suu, svv, suv, suuu, svvv, suuv, suvv;
+  s->D3(u, v, p, su, sv, suu, svv, suv, suuu, svvv, suuv, suvv);
+  double e = su.Dot(su), f = su.Dot(sv), g = sv.Dot(sv), det = e * g - f * f;
+  if (!(det > 1e-24 * std::max(1.0, e * g))) return false;
+  auto solve = [&](const gp_Vec &w, double &a, double &b) {
+    double wu = w.Dot(su), wv = w.Dot(sv);
+    a = (wu * g - wv * f) / det;
+    b = (wv * e - wu * f) / det;
+  };
+  double a, b, c, d;
+  solve(t, a, b);
+  gp_Vec second = suu.Multiplied(a * a) + suv.Multiplied(2 * a * b) + svv.Multiplied(b * b);
+  solve(second.Reversed(), c, d);
+  gp_Vec third = suuu.Multiplied(a * a * a) + suuv.Multiplied(3 * a * a * b) + suvv.Multiplied(3 * a * b * b) +
+                 svvv.Multiplied(b * b * b);
+  gp_Vec mixed = suu.Multiplied(a * c) + suv.Multiplied(a * d + b * c) + svv.Multiplied(b * d);
+  out.k = n.Dot(second);
+  out.rate = n.Dot(third) + 3 * n.Dot(mixed);
+  return std::isfinite(out.k) && std::isfinite(out.rate);
+}
+
+// The larger principal curvature at (u, v), counted positive where the surface bends towards `n`.
+inline double tightest_at(const Handle(Geom_Surface) &s, double u, double v, const gp_Vec &n) {
+  gp_Pnt p;
+  gp_Vec su, sv, suu, svv, suv;
+  s->D2(u, v, p, su, sv, suu, svv, suv);
+  double e = su.Dot(su), f = su.Dot(sv), g = sv.Dot(sv), det = e * g - f * f;
+  if (!(det > 1e-24 * std::max(1.0, e * g))) return CURVATURE_UNKNOWN;
+  double l = n.Dot(suu), m = n.Dot(suv), q = n.Dot(svv);
+  double mean = (e * q - 2 * f * m + g * l) / (2 * det), gauss = (l * q - m * m) / det;
+  return mean + std::sqrt(std::max(0.0, mean * mean - gauss));
 }
 
 // The largest normal curvature of `face` across `edge`, in its tangent plane

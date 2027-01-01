@@ -17,6 +17,14 @@ pub struct Overrun {
     pub at: [f64; 3],
 }
 
+/// Corners of the last section build on this thread where G2 or G3 rounds beside a curved face cross unpatched: how
+/// many, and the first one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Creases {
+    pub n: usize,
+    pub at: [f64; 3],
+}
+
 /// The body the last refused section build on this thread built at the size it offers.
 struct Fitted {
     body: Shape,
@@ -28,11 +36,16 @@ struct Fitted {
 
 thread_local! {
     static OVERRUN: std::cell::Cell<Option<Overrun>> = const { std::cell::Cell::new(None) };
+    static CREASES: std::cell::Cell<Option<Creases>> = const { std::cell::Cell::new(None) };
     static FITTED: std::cell::Cell<Option<Fitted>> = const { std::cell::Cell::new(None) };
 }
 
 pub fn take_overrun() -> Option<Overrun> {
     OVERRUN.with(std::cell::Cell::take)
+}
+
+pub fn take_creases() -> Option<Creases> {
+    CREASES.with(std::cell::Cell::take)
 }
 
 /// What a section build of `edges` on `body` at `size` gives, when the refusal just before it built that very size
@@ -63,12 +76,19 @@ impl Drop for FittedScope {
 }
 
 fn overrun_of(message: &str) -> Option<Overrun> {
-    let rest = message.strip_prefix("overrun ")?;
+    let [fits, x, y, z] = told(message, "overrun ")?;
+    Some(Overrun { fits: Some(fits).filter(|k| *k > 0.0), at: [x, y, z] })
+}
+
+fn creases_of(message: &str) -> Option<Creases> {
+    let [n, x, y, z] = told(message, "crease ")?;
+    Some(Creases { n: n as usize, at: [x, y, z] })
+}
+
+fn told(message: &str, lead: &str) -> Option<[f64; 4]> {
+    let rest = message.split(';').find_map(|m| m.strip_prefix(lead))?;
     let n: Vec<f64> = rest.split(' ').filter_map(|w| w.parse().ok()).collect();
-    match n.as_slice() {
-        [fits, x, y, z] => Some(Overrun { fits: Some(*fits).filter(|k| *k > 0.0), at: [*x, *y, *z] }),
-        _ => None,
-    }
+    n.try_into().ok()
 }
 
 /// What a Python caller of an OCP exception reads: the detail, else the class.
@@ -282,6 +302,7 @@ fn section_with(
                 Err(SectionErr::Value("the blend produced no usable solid".into()))
             } else {
                 OVERRUN.with(|c| c.set(overrun_of(&message)));
+                CREASES.with(|c| c.set(creases_of(&message)));
                 Ok(shape)
             }
         }
@@ -302,7 +323,7 @@ fn section_with(
             }
             match n.as_slice() {
                 [why, fits, x, y, z] => Err(SectionErr::TooLarge {
-                    why: Misfit::from_code(*why as i32),
+                    why: Misfit::from_code(*why as i32, continuity),
                     fits: match *fits {
                         k if k > 0.0 => Fits::UpTo(k),
                         k if k > -1.5 => Fits::Nothing,
@@ -345,6 +366,11 @@ pub fn contact_jumps(shape: &Shape, radius: f64, reach: f64) -> Result<ContactJu
         max_tolerance: v[4],
         valid: v[5] > 0.5,
     })
+}
+
+/// Whether both faces of `edge` are flat across it.
+pub fn flat_across(shape: &Shape, edge: &Shape) -> bool {
+    ffi::blend_flat_across(shape.raw(), edge.raw())
 }
 
 pub fn is_valid(shape: &Shape) -> bool {

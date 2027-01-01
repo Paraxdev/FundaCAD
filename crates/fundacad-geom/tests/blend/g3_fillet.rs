@@ -1,5 +1,5 @@
-//! G3 fillets, and the gate G2 and G3 share: both ease into the faces with zero curvature, which only
-//! matches a face that is flat across the edge. The volumes are the research probe's (tests/g3_probe).
+//! G2 and G3 fillets on flat edges, whose volumes are the research probe's (tests/g3_probe), and beside faces that
+//! bend across the edge, whose volumes come from the section worked out in 2D apart from the engine.
 
 use fundacad_core::CadDocument;
 use fundacad_geom::builder::{self, NoWatch, Rebuild};
@@ -13,7 +13,7 @@ use opencascade::primitives::Shape;
 use serde_json::{json, Value};
 
 const G3_SETBACK: f64 = 1.4588;
-const NOT_FLAT: &str = "needs both faces flat across the edge";
+const CHANGING: &str = "needs faces that keep one shape along a curved edge";
 
 fn line(id: &str, a: [f64; 2], b: [f64; 2]) -> Value {
     json!({"type": "line", "id": id, "x1": a[0], "y1": a[1], "x2": b[0], "y2": b[1]})
@@ -190,36 +190,120 @@ fn a_g3_on_an_asymmetric_slanted_edge_is_g3() {
     healthy_g3(&s, 4.0);
 }
 
-#[test]
-fn g2_and_g3_refuse_a_plane_meeting_a_cylinder_along_its_axis() {
-    for c in ["G2", "G3"] {
-        for r in [1.0, 2.0, 3.0] {
-            let mut f = prism(segment(), 40.0, json!({}));
-            f.push(fillet(&[[0.0, 0.0, 20.0]], r, c));
-            let msg = refusal(f);
-            assert!(msg.contains(&format!("{c} {NOT_FLAT}")) && msg.contains("use G1 here"), "{c} R {r}: {msg:?}");
-        }
-    }
+const POST_EDGE: [f64; 3] = [0.0, 0.0, 20.0];
+
+fn post(edges: &[[f64; 3]], radius: f64, continuity: &str) -> Vec<Value> {
     let mut f = prism(segment(), 40.0, json!({}));
-    f.push(fillet(&[[0.0, 0.0, 20.0]], 1.0, "G1"));
-    built(f);
+    f.push(fillet(edges, radius, continuity));
+    f
+}
+
+/// Valid, no crease, and the level's own continuity across every contact: G2 jumps in the rate, G3 does not.
+fn healthy(s: &Shape, radius: f64, continuity: &str) {
+    let setback = if continuity == "G3" { G3_SETBACK } else { 1.55 };
+    let j = ops::contact_jumps(s, radius, radius * setback).expect("measured");
+    assert!(j.valid && j.crease_deg < 0.01 && j.contacts >= 2 && j.curvature < 1e-4, "{continuity} R {radius}: {j:?}");
+    assert_eq!(j.rate < 1e-2, continuity == "G3", "{continuity} R {radius}: {j:?}");
 }
 
 #[test]
-fn g2_and_g3_refuse_a_sphere_edge() {
+fn g2_and_g3_take_up_the_curve_of_a_post() {
+    for (c, r, want) in [("G2", 1.0, 10719.32), ("G2", 2.0, 10674.65), ("G3", 1.0, 10720.53), ("G3", 2.0, 10679.40)] {
+        let s = built(post(&[POST_EDGE], r, c));
+        near(kernel::volume(&s), want, 0.05);
+        healthy(&s, r, c);
+    }
+}
+
+#[test]
+fn a_radius_too_large_beside_a_curved_face_names_one_that_builds() {
+    for (c, least, most) in [("G2", 2.0, 2.2), ("G3", 2.35, 2.55)] {
+        let msg = refusal(post(&[POST_EDGE], 3.0, c));
+        assert!(msg.contains(&format!("curves too tightly for a {c} round")), "{msg:?}");
+        let fits: f64 = msg
+            .split_once("fits up to ")
+            .and_then(|(_, r)| r.split_once("mm"))
+            .and_then(|(v, _)| v.parse().ok())
+            .unwrap_or_else(|| panic!("no size in {msg:?}"));
+        assert!((least..=most).contains(&fits), "{c} {fits}");
+        healthy(&built(post(&[POST_EDGE], fits, c)), fits, c);
+    }
+}
+
+fn half_ball() -> Vec<Value> {
     let arc = json!({"type": "arc", "id": "a", "x1": 20.0, "y1": 0.0, "x2": 0.0, "y2": 20.0,
                      "mx": 14.142135623730951, "my": 14.142135623730951});
-    let half = vec![
+    vec![
         json!({"id": "s", "type": "sketch", "plane": "XZ",
                "entities": [line("l0", [0.0, 0.0], [20.0, 0.0]), arc, line("l1", [0.0, 20.0], [0.0, 0.0])]}),
         json!({"id": "r", "type": "revolve", "sketch": "s", "axis": "Z", "angle": 360, "operation": "new"}),
-    ];
-    for c in ["G2", "G3"] {
-        let mut f = half.clone();
+    ]
+}
+
+#[test]
+fn g2_and_g3_take_up_the_curve_of_a_half_ball() {
+    for (c, want) in [("G2", 16617.29), ("G3", 16630.79)] {
+        let mut f = half_ball();
         f.push(fillet(&[[20.0, 0.0, 0.0]], 2.0, c));
-        let msg = refusal(f);
-        assert!(msg.contains(&format!("{c} {NOT_FLAT}")), "{c}: {msg:?}");
+        let s = built(f);
+        near(kernel::volume(&s), want, 0.05);
+        healthy(&s, 2.0, c);
     }
+}
+
+#[test]
+fn g2_and_g3_take_up_the_curve_of_a_pulled_spline() {
+    let spline = json!({"type": "spline", "id": "a0",
+                        "points": [{"x": 0, "y": 0}, {"x": -10, "y": -9}, {"x": -20, "y": -7}, {"x": -30, "y": 0}]});
+    for c in ["G2", "G3"] {
+        let mut f = prism(vec![line("l0", [-30.0, 0.0], [0.0, 0.0]), spline.clone()], 40.0, json!({}));
+        f.push(fillet(&[POST_EDGE], 1.0, c));
+        healthy(&built(f), 1.0, c);
+    }
+}
+
+#[test]
+fn a_profile_keeps_the_curve_of_a_post() {
+    for p in [-0.4, 0.4] {
+        for c in ["G2", "G3"] {
+            let mut f = post(&[POST_EDGE], 1.0, c);
+            f[2]["profile"] = json!(p);
+            healthy(&built(f), 1.0, c);
+        }
+    }
+}
+
+/// The rim of a hole through a pipe meets the pipe at another angle all the way round.
+#[test]
+fn g2_and_g3_refuse_faces_that_change_along_the_edge() {
+    let circle = |id: &str, r: f64, y: f64| json!({"type": "circle", "id": id, "x": 0, "y": y, "radius": r});
+    let mut pipe = prism(vec![circle("o", 20.0, 0.0), circle("i", 15.0, 0.0)], 40.0, json!({}));
+    pipe.push(json!({"id": "h", "type": "sketch", "plane": "XZ", "entities": [circle("c", 5.0, 20.0)]}));
+    pipe.push(
+        json!({"id": "x", "type": "extrude", "sketch": "h", "distance": 60, "symmetric": true, "operation": "cut"}),
+    );
+    for c in ["G2", "G3"] {
+        let mut f = pipe.clone();
+        f.push(fillet(&[[5.0, 375f64.sqrt(), 20.0]], 1.0, c));
+        let msg = refusal(f);
+        assert!(msg.contains(&format!("{c} {CHANGING}")) && msg.contains("use G1 here"), "{c}: {msg:?}");
+    }
+}
+
+/// Rounds that meet at a corner beside a curved face cross there, and the step says so.
+#[test]
+fn a_corner_beside_a_curved_face_notes_its_crease() {
+    let notes = |f: Vec<Value>| -> Vec<String> {
+        let r = build_doc(f);
+        assert!(r.errors.is_empty(), "{:?}", r.errors.iter().map(|e| &e.message).collect::<Vec<_>>());
+        let creases = r.diagnostics.iter().filter(|d| d["code"] == "blendCrease");
+        creases.filter_map(|d| d["reason"].as_str().map(str::to_owned)).collect()
+    };
+    let said = notes(post(&[[-15.0, 0.0, 40.0], [-15.0, -12.0, 40.0], POST_EDGE], 1.0, "G2"));
+    assert!(matches!(&said[..], [one] if one.contains("crease at 1 corner of ")), "{said:?}");
+    let mut flat = prism(square(), 40.0, json!({}));
+    flat.push(fillet(&CORNER, 3.0, "G2"));
+    assert_eq!(notes(flat), Vec::<String>::new());
 }
 
 /// Old G2 documents on flat edges build as before (tests/g3_probe/numbers.txt).
@@ -233,7 +317,7 @@ fn g2_on_flat_edges_builds_as_before() {
     near(kernel::volume(&built(f)), 96817.3739, 1e-3);
 }
 
-/// The curvature across each mesh edge, which the fillet tool weighs against its radius: the segment's edge along
+/// The curvature across each mesh edge: the segment's edge along
 /// the cylinder curves at 1/15.37 per mm, its rims and plane edges are flat.
 #[test]
 fn mesh_edges_report_their_cross_curvature() {
@@ -275,8 +359,7 @@ fn mesh_edges_report_their_curvature_per_mm_of_chord() {
 }
 
 /// A flat face running tangent into a cylinder meets it at a smooth edge, which still curves across: the mesh
-/// reports 1/10 there, per mm of radius and of chord, so the tool never offers G2 or G3 on an edge the gate refuses.
-/// The build refuses any blend on a fully tangent edge before it reaches the gate.
+/// reports 1/10 there, per mm of radius and of chord. The build refuses any blend on a fully tangent edge.
 #[test]
 fn a_smooth_edge_reports_its_cross_curvature() {
     let slot = vec![
@@ -340,15 +423,4 @@ fn g3_builds_on_a_cone_rim_and_a_hole_rim() {
     let v = kernel::volume(&s);
     assert!(v < 50.0 * 50.0 * 40.0 - std::f64::consts::PI * 64.0 * 40.0, "{v}");
     healthy_g3(&s, 2.0);
-}
-
-/// One curved edge in a pick refuses the whole fillet, a flat neighbour does not carry it.
-#[test]
-fn a_mixed_pick_of_flat_and_curved_edges_refuses_g2_and_g3() {
-    for c in ["G2", "G3"] {
-        let mut f = prism(segment(), 40.0, json!({}));
-        f.push(fillet(&[[-15.0, 0.0, 40.0], [0.0, 0.0, 20.0]], 1.0, c));
-        let msg = refusal(f);
-        assert!(msg.contains(&format!("{c} {NOT_FLAT}")), "{c}: {msg:?}");
-    }
 }

@@ -44,13 +44,14 @@ While you drag, the preview shows the picked shape, and it changes as soon as yo
 
 G2 sets back 1.55 times the radius and G3 1.46 times, so on a narrow face they run off it sooner than G1. Every shape of the chip works with all three.
 
-G2 and G3 need both faces flat across the edge. That holds for:
+G2 and G3 build on:
 
 1. a line between two flat faces, at any angle, inside or outside
-2. a flat face meeting a cylinder or cone around its rim
-3. the corner where three square faces meet with equal radii
+2. a line where a face curves across it and keeps its shape along it, such as the straight edges of a half round post
+3. a full round rim, of a cylinder, a cone, a dome or a ring
+4. the corner where three square faces meet with equal radii
 
-On an edge that runs along a curved face, G2 and G3 are grayed out and their tooltip says why. That is a flat face meeting a cylinder along its length, or any edge of a sphere, torus or freeform face. Adding such an edge while G2 or G3 is chosen turns the fillet back to G1, and the prompt says so.
+Beside a face that curves across the edge only smaller sizes fit, and a size that is too large says the largest that does. Where the faces change along the edge, such as a hole through a pipe, G2 and G3 are refused, use G1 there. Where such rounds meet at a corner they cross in a crease, and the step says so.
 
 ## Rows of the step
 

@@ -137,7 +137,7 @@ fn name(s: &Value) -> String {
 fn the_engine_builds_the_shared_blend_sections() {
     let v = vectors();
     let sections = v["sections"].as_array().expect("sections");
-    assert_eq!(sections.len(), 48);
+    assert_eq!(sections.len(), 72);
     let mut wrong = Vec::new();
     for s in sections {
         let radius = s["radius"].as_f64().expect("radius");
@@ -162,7 +162,9 @@ fn the_engine_builds_the_shared_blend_sections() {
         if cont == "G1" {
             continue;
         }
-        let same = |g: &&Value| ["corner", "angle", "radius"].iter().all(|k| g[k] == s[k]) && g["continuity"] == "G1";
+        let same = |g: &&Value| {
+            ["corner", "angle", "radius", "bend1", "bend2"].iter().all(|k| g[k] == s[k]) && g["continuity"] == "G1"
+        };
         let round = sections.iter().find(same).expect("the G1 section");
         let far = round["points"].as_array().expect("points").iter().map(|p| off_boundary(&faces, point_of(p)));
         let far = far.fold(0.0, f64::max);
@@ -171,14 +173,4 @@ fn the_engine_builds_the_shared_blend_sections() {
         }
     }
     assert_eq!(wrong, Vec::<String>::new());
-}
-
-#[test]
-fn the_engine_refuses_g2_and_g3_on_a_face_curved_across_the_edge() {
-    let v = vectors();
-    for s in v["sections"].as_array().expect("sections").iter().filter(|s| s.get("bend1").is_some()) {
-        for cont in ["G2", "G3"] {
-            assert!(fillet(s, cont).is_err(), "{cont} built on {}", name(s));
-        }
-    }
 }

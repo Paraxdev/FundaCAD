@@ -128,7 +128,8 @@ fn corner_edge(corner: &Shape, seams: [DVec3; 2], face: &Shape) -> Option<Shape>
 }
 
 /// `face` as the G2 or G3 fillet of one sharp edge, with the radius and continuity it was built at. None for any
-/// other face: one that is analytic, does not run smoothly into exactly two walls, or no probe fillet matches.
+/// other face: one that is analytic, does not run smoothly into exactly two walls, stands beside a wall that curves
+/// across the edge, where a blend does not scale with its radius, or no probe fillet matches.
 /// Kept by `body`, the identity of the body whose shape `part` is, since a drag asks again at every tick.
 pub fn blend_of(part: &Shape, face: &Shape, body: Option<(u64, u64)>) -> Option<Blend> {
     if !freeform(face) {
@@ -165,6 +166,9 @@ fn find(part: &Shape, face: &Shape) -> Option<Blend> {
         return None;
     }
     let edge = corner_edge(&corner, seams, face)?;
+    if !blend_ops::flat_across(&corner, &edge) {
+        return None;
+    }
     let e = EdgeEnt::new(edge.clone()).ok()?;
     let (s, t) = e.ends?;
     let axis = (e.mid, (t - s).normalize_or_zero());
