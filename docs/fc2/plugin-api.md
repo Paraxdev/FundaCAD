@@ -84,7 +84,7 @@ Rules the installer enforces, any failure refuses the whole file:
 | `homepage`, `license` | no | Shown on the row. |
 | `grants` | yes | List, may be empty. See Grants. Unknown or repeated grant refuses the package. |
 | `hosts` | with `network` | Host names the plugin may reach, `.example.com` covers subdomains. Required with `network`, refused without it. |
-| `featureTypes` | no | Feature type names `geometry.wasm` builds. Each belongs to the first plugin that declares it. |
+| `featureTypes` | no | Feature type names `geometry.wasm` builds. Each belongs to the plugin installed first that declares it, and the install page names a clash. |
 | `shapeGenerators`, `exporters` | no | Names `geometry.wasm` provides. |
 | `geometryWasm` | no | Path of the engine component inside the zip. |
 | `logic` | no | Path of the app component inside the zip. |

@@ -118,11 +118,13 @@ fn read_next(cx: &mut App) {
             })
             .await;
         cx.update(|cx| {
-            let page = cx.default_global::<Page>();
             match read {
-                Ok(c) => page.candidate = Some(c),
+                Ok(c) => {
+                    let taken = package::taken(&c.manifest, &super::found(cx));
+                    cx.default_global::<Page>().candidate = Some(Candidate { taken, ..c });
+                }
                 Err(e) => {
-                    page.asking = None;
+                    cx.default_global::<Page>().asking = None;
                     let detail = format!("{name}: {e}");
                     overlay::toast(cx, Toast::error(tr!("plugins.toast.readFailed", detail = detail)));
                 }
@@ -537,6 +539,10 @@ pub fn add(t_: &Theme, cx: &mut App) -> AnyElement {
                 ),
         )
         .child(text(t_, FS_SMALL).text_color(if warn { t_.warn } else { t_.text_dim }).child(trust))
+        .children(c.taken.iter().map(|(other, names)| {
+            let line = tr!("plugins.candidate.taken", other = other.clone(), names = names.join(", "));
+            text(t_, FS_SMALL).text_color(t_.warn).child(line)
+        }))
         .child(uses(t_, m, tr!("plugins.willCan", name = name), false))
         .child(caption(t_, file))
         .children(more.map(|m| caption(t_, m).debug_selector(|| "plugins-more".into())))

@@ -214,6 +214,34 @@ fn a_package_cannot_take_a_core_id_or_a_folder_placed_by_hand() {
 }
 
 #[test]
+fn a_package_that_declares_a_name_of_another_one_says_so_and_comes_after_it() {
+    let dir = temp("taken");
+    let root = dir.join("plugins");
+    let roots = [super::super::Root { dir: root.clone(), records: true }];
+    let read = |id: &str, version: &str| {
+        let c = inspect(&package(&dir, "k.fplugin", id, version), &root, &[]).unwrap();
+        let taken = taken(&c.manifest, &super::super::discover(&roots, &[]));
+        Candidate { taken, ..c }
+    };
+    let dated = |to: &Path, at: u64| {
+        let mut rec = record(to).unwrap();
+        rec["installedAt"] = json!(at);
+        std::fs::write(to.join(RECORD), rec.to_string()).unwrap();
+    };
+    std::fs::create_dir_all(&root).unwrap();
+    let first = read("Zed.Knurl", "1.0.0");
+    assert!(first.taken.is_empty());
+    dated(&install(&first).unwrap(), 5);
+    let second = read("Acme.Knurl", "1.0.0");
+    assert_eq!(second.taken, [("Knurl".to_owned(), vec!["knurl".to_owned()])]);
+    assert!(installed_at(&install(&second).unwrap()) > 5);
+    let update = read("Zed.Knurl", "1.1.0");
+    assert!(update.taken.is_empty(), "it had the name before");
+    assert_eq!(installed_at(&install(&update).unwrap()), 5, "an update keeps its place");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn an_older_version_or_a_signature_on_an_unsigned_install_is_refused() {
     assert!(older("1.2.0", "1.10"));
     assert!(older("1.0.0-rc.1", "1.0.0"));

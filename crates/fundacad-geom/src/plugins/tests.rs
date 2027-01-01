@@ -620,6 +620,21 @@ fn a_name_belongs_to_one_plugin_and_an_official_one_owns_it_first() {
 }
 
 #[test]
+fn a_name_stays_with_the_plugin_installed_first() {
+    let root = temp_root("owner-first");
+    std::fs::write(root.join(DISABLED), "[]").unwrap();
+    for (id, at) in [("Acme.Later", 20), ("Zed.First", 10)] {
+        put_installed(&root, id, false, json!({"id": id, "featureTypes": ["ribbon"]}));
+        let record = json!({"id": id, "consented": {"grants": []}, "installedAt": at});
+        std::fs::write(root.join(id).join(RECORD), record.to_string()).unwrap();
+    }
+    let found = discover_in(&[PluginRoot { dir: root.clone(), records: true }]);
+    let clashes: Vec<_> = found.iter().map(|d| (d.id.as_str(), d.clash.is_some())).collect();
+    assert_eq!(clashes, [("Zed.First", false), ("Acme.Later", true)]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_second_plugin_naming_an_owned_exporter_or_shape_is_not_loaded() {
     let root = temp_root("owners-checkout");
     put_manifest(&root, "A.One", json!({"id": "A.One", "exporters": ["x"], "shapeGenerators": ["g"]}));

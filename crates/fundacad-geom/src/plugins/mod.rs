@@ -41,6 +41,8 @@ struct Declared {
     generators: Vec<String>,
     files_read: bool,
     official: bool,
+    /// When it was installed, 0 without a record of it.
+    installed: u64,
     /// Why it is not loaded when another plugin owns one of its names.
     clash: Option<String>,
     /// The manifest's and the component's size and time, so a bundle replaced
@@ -325,6 +327,7 @@ fn discover_in(roots: &[PluginRoot]) -> Vec<Declared> {
             if off.contains(&id) || off.contains(named.as_ref()) || out.iter().any(|d| d.id == id) {
                 continue;
             }
+            let (official, installed) = if root.records { recorded(&dir) } else { (true, 0) };
             let wasm = man.get(MANIFEST_WASM).and_then(Value::as_str).map(str::to_owned);
             let mut stamp = vec![file_stamp(&dir.join("manifest.json"))];
             if let Some(path) = wasm.as_deref().and_then(|rel| wasm_path(&dir, rel)) {
@@ -338,24 +341,25 @@ fn discover_in(roots: &[PluginRoot]) -> Vec<Declared> {
                 generators: strings(&man, MANIFEST_GENERATORS),
                 files_read: strings(&man, "grants").iter().any(|g| g == "files.read"),
                 // A checkout's plugins/ holds only the plugins FundaCAD ships.
-                official: !root.records || recorded_official(&dir),
+                official,
+                installed,
                 clash: None,
                 id,
                 dir,
             });
         }
     }
-    out.sort_by_key(|d| !d.official);
+    // A name stays with the plugin that was there first, whatever one installed later is called.
+    out.sort_by_key(|d| (!d.official, d.installed));
     settle_owners(&mut out);
     out
 }
 
-fn recorded_official(dir: &Path) -> bool {
-    std::fs::read(dir.join(RECORD))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .and_then(|r| r.get("official").and_then(Value::as_bool))
-        .unwrap_or(false)
+/// Whether an installed plugin is by FundaCAD, and when it was installed.
+fn recorded(dir: &Path) -> (bool, u64) {
+    let record: Value =
+        std::fs::read(dir.join(RECORD)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    (record["official"].as_bool().unwrap_or(false), record["installedAt"].as_u64().unwrap_or(0))
 }
 
 /// Each feature type, exporter and shape generator belongs to the first plugin in `found` that declares it, so a later

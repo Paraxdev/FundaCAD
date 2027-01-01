@@ -5,7 +5,7 @@
 #[path = "package_tests.rs"]
 pub(super) mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -62,6 +62,28 @@ pub struct Candidate {
     pub replaces: Option<String>,
     /// The package's own icon, shown before it is agreed to.
     pub mark: Option<String>,
+    /// The plugins that already provide something it declares, and what.
+    pub taken: Vec<(String, Vec<String>)>,
+}
+
+/// The other plugins that provide a feature type, exporter or shape `m` declares, and which. A name the installed copy
+/// of `m` had before is settled and not among them.
+pub fn taken(m: &Manifest, found: &[super::Found]) -> Vec<(String, Vec<String>)> {
+    let names = |m: &Manifest| -> BTreeSet<(u8, String)> {
+        let lists = [&m.feature_types, &m.exporters, &m.shape_generators];
+        (0..).zip(lists).flat_map(|(kind, list)| list.iter().map(move |n| (kind, n.clone()))).collect()
+    };
+    let own = found.iter().find(|f| manifest::same_id(&f.manifest.id, &m.id));
+    let had = own.map(|f| names(&f.manifest)).unwrap_or_default();
+    let new: BTreeSet<_> = names(m).difference(&had).cloned().collect();
+    found
+        .iter()
+        .filter(|f| f.dir.is_some() && !manifest::same_id(&f.manifest.id, &m.id))
+        .filter_map(|f| {
+            let both: Vec<String> = names(&f.manifest).intersection(&new).map(|(_, n)| n.clone()).collect();
+            (!both.is_empty()).then(|| (f.manifest.name_in(&crate::i18n::language()).to_owned(), both))
+        })
+        .collect()
 }
 
 fn hex(b: &[u8]) -> String {
@@ -235,6 +257,10 @@ fn record(dir: &Path) -> Option<Value> {
     std::fs::read(dir.join(RECORD)).ok().and_then(|b| serde_json::from_slice(&b).ok())
 }
 
+fn installed_at(dir: &Path) -> u64 {
+    record(dir).and_then(|r| r.get("installedAt")?.as_u64()).unwrap_or(0)
+}
+
 /// The folder an id is installed in under `root`, if any.
 pub fn installed_dir(root: &Path, id: &str) -> Option<PathBuf> {
     let rd = std::fs::read_dir(root).ok()?;
@@ -339,6 +365,7 @@ pub fn inspect(file: &Path, root: &Path, natives: &[String]) -> Result<Candidate
             vouched.then(|| super::icons::bundled(&manifest.id)).flatten().map(str::to_owned)
         }),
         replaces,
+        taken: Vec::new(),
         manifest,
         root: root.to_owned(),
         staging,
@@ -420,6 +447,9 @@ pub fn install(c: &Candidate) -> Result<PathBuf, String> {
         discard(c);
         return Err(tr!("plugins.refuse.byHand", id = m.id.clone()));
     }
+    // The engine gives a name two plugins declare to the one installed first, so an update keeps its place, unless it
+    // now asks for a name of another one.
+    let since = old.as_deref().filter(|_| c.taken.is_empty()).map(installed_at).filter(|at| *at > 0);
     let rec = json!({
         "id": m.id,
         "version": m.version,
@@ -432,7 +462,7 @@ pub fn install(c: &Candidate) -> Result<PathBuf, String> {
         "official": c.trust == Trust::Official,
         "consented": {"grants": m.grants, "hosts": m.hosts},
         "files": files_record(&c.staging, m)?,
-        "installedAt": now(),
+        "installedAt": since.unwrap_or_else(now),
         "source": c.file_name,
     });
     let text = serde_json::to_string_pretty(&rec).map_err(|e| e.to_string())?;
