@@ -264,6 +264,16 @@ def pressed(length, width, a, b, rough, far, stretch, strands=60, layers=0.4, ti
                  normal="chips.normal", **surface)
 
 
+def matted(length, width, resin, strand, deep, rough, far):
+    """Thin chopped strands in clear resin, the lower ones fainter."""
+    def strands(id, size, color, layers, tilt):
+        return node(id, "chips", {"length": length * size, "width": width * size, "strands": 12, "layers": layers, "tilt": tilt,
+                                  "uneven": 0.2, "colorA": resin, "colorB": color})
+    return graph([strands("top", 1, strand, 0.8, 0.06), strands("low", 1.3, deep, 1.6, 0.03),
+                  node("tone", "blend", {"t": 0.55}, a="low", b="top"), faded("rough", "top", rough, far)],
+                 baseColor="tone", roughness="rough", normal="top.normal")
+
+
 def chopped(scale, tones, lo, hi, strength=0.0, depth=0.05, long=(1, 1, 1)):
     """Flat chips pressed together, each in its own tone."""
     nodes = [
