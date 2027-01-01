@@ -17,6 +17,10 @@ const REFERENCE_NOT_FOUND: &str = "referenceNotFound";
 const PLANE: f64 = 1.0;
 const CYLINDER: f64 = 2.0;
 const CONE: f64 = 3.0;
+const SPHERE: f64 = 4.0;
+/// How much shorter a ball's surface is around the anchor than the flat outline: said from the first, refused from the
+/// second.
+const BALL_SQUEEZE: [f64; 2] = [0.05, 0.15];
 
 fn bad(message: impl Into<String>) -> Fail {
     Fail::Value { message: message.into(), code: Some(BAD_REQUEST) }
@@ -55,6 +59,7 @@ fn pick_body(ctx: &Ctx, body: Option<&str>, point: Option<&Vec3>, sel: &Value, l
 struct Surface {
     kind: f64,
     uv: DVec2,
+    point: DVec3,
     du: DVec3,
     dv: DVec3,
     orient: f64,
@@ -72,6 +77,7 @@ impl Surface {
         Some(Surface {
             kind: o[0],
             uv: DVec2::new(o[1], o[2]),
+            point: v3(&o[3..6]),
             du: v3(&o[6..9]),
             dv: v3(&o[9..12]),
             orient: o[12],
@@ -130,7 +136,19 @@ fn surface_map(s: &Surface, label: &str) -> FResult<Map> {
             }),
         });
     }
-    Err(bad(format!("{label}: the face must be flat, a cylinder or a cone")))
+    if s.kind == SPHERE {
+        // A point r mm from the anchor goes r mm along the great circle that leaves it the same way.
+        let r = s.radius;
+        return Ok(Map {
+            affine: false,
+            f: Box::new(move |p| {
+                let (sin, cos) = (p.length() / r).sin_cos();
+                let d = p.normalize_or_zero() * sin;
+                uv0 + DVec2::new((sx * d.x).atan2(cos), sy * d.y.asin())
+            }),
+        });
+    }
+    Err(bad(format!("{label}: the face must be flat, a cylinder, a cone or a ball")))
 }
 
 pub(super) fn bezier(s: P, seg: &Seg, t: f64) -> DVec2 {
@@ -278,9 +296,10 @@ fn apply(ctx: &mut Ctx, source: Source<'_>) -> FResult {
     let sel = serde_json::to_value(selector).map_err(|_| Fail::Internal("TypeError".into()))?;
     let body = ctx.editable(pick_body(ctx, body.as_deref(), point.as_ref(), &sel, label)?, label)?;
     let shape = ctx.bodies[body].shape().clone();
-    let face = Resolver::new(Some(&mut ctx.diagnostics), Some(id)).faces(&shape, &sel)?.into_iter().next().ok_or_else(
-        || missing_ref(format!("{label}: the face it sits on is no longer in the model, re-pick the face")),
-    )?;
+    let mut face =
+        Resolver::new(Some(&mut ctx.diagnostics), Some(id)).faces(&shape, &sel)?.into_iter().next().ok_or_else(
+            || missing_ref(format!("{label}: the face it sits on is no longer in the model, re-pick the face")),
+        )?;
 
     let depth = ctx.val(depth)?;
     if !(depth > 0.0) {
@@ -297,7 +316,15 @@ fn apply(ctx: &mut Ctx, source: Source<'_>) -> FResult {
         (None, Some(p)) => [p[0].get(), p[1].get(), p[2].get(), 0.0, 0.0, 0.0],
         (None, None) => [0.0, 0.0, 0.0, 0.5, 0.5, 1.0],
     };
-    let surf = Surface::at(&face, query).ok_or_else(|| bad(format!("{label}: the anchor point is not on the face")))?;
+    let off = || bad(format!("{label}: the anchor point is not on the face"));
+    let mut surf = Surface::at(&face, query).ok_or_else(off)?;
+    let ball = surf.kind == SPHERE;
+    if ball {
+        // A dome's top lies on a pole of its own (u, v), so the outline goes on the same ball turned away from it.
+        let anchor = surf.point.to_array();
+        face = Shape::from_raw(ffi::sk_ball_face(face.raw(), &anchor).map_err(|_| off())?);
+        surf = Surface::at(&face, [anchor[0], anchor[1], anchor[2], 0.0, 0.0, 0.0]).ok_or_else(off)?;
+    }
     let map = surface_map(&surf, label)?;
     let (glyphs, span) = match source {
         Source::Text(f) => (letters(ctx, f, angle)?, None),
@@ -307,6 +334,22 @@ fn apply(ctx: &mut Ctx, source: Source<'_>) -> FResult {
         }
     };
 
+    if ball {
+        let reach = glyphs.iter().flat_map(|g| &g.contours).flat_map(outline).map(DVec2::length).fold(0.0, f64::max);
+        let q = (reach / surf.radius).min(std::f64::consts::PI);
+        let squeeze = if q > 0.0 { 1.0 - q.sin() / q } else { 0.0 };
+        if squeeze > BALL_SQUEEZE[1] {
+            return Err(bad(format!(
+                "{label}: the outline is too wide for a ball of {:.2} mm radius, make it smaller",
+                surf.radius
+            )));
+        }
+        if squeeze > BALL_SQUEEZE[0] {
+            let percent = (squeeze * 100.0).round();
+            let line = format!("{label}: the ball narrows the outline by up to {percent} % away from its middle");
+            ctx.advise(id, "ballNarrows", line);
+        }
+    }
     if surf.kind != PLANE {
         let r = surf.du.length();
         let width = span.unwrap_or_else(|| {
@@ -382,7 +425,7 @@ fn apply(ctx: &mut Ctx, source: Source<'_>) -> FResult {
     let tol = 1e-6;
     let full_turn = surf.kind != PLANE && umax - umin >= std::f64::consts::TAU - 1e-6;
     let off_u = !full_turn && (uv_box[0] < umin - tol || uv_box[1] > umax + tol);
-    if off_u || uv_box[2] < vmin - tol || uv_box[3] > vmax + tol {
+    if !ball && (off_u || uv_box[2] < vmin - tol || uv_box[3] > vmax + tol) {
         if sketch {
             return Err(bad("Emboss: the sketch runs past the face edge. Move it or reduce its scale"));
         }
@@ -390,7 +433,7 @@ fn apply(ctx: &mut Ctx, source: Source<'_>) -> FResult {
     }
 
     let kind = if cut { BoolKind::Cut } else { BoolKind::Fuse };
-    let volume = if sketch { kernel::volume_precise } else { kernel::volume };
+    let volume = if sketch || ball { kernel::volume_precise } else { kernel::volume };
     let tool_volume: f64 = tools.iter().map(volume).sum();
     let before = volume(&shape);
     let before_solids = kernel::count(&shape, Kind::Solid);
@@ -404,12 +447,15 @@ fn apply(ctx: &mut Ctx, source: Source<'_>) -> FResult {
     // A clipped cut, a detached island or an inverted tool is not a
     // successful placement. Leave the body unchanged in these cases.
     let expected = if cut { -tool_volume } else { tool_volume };
-    if sketch
+    if (sketch || ball)
         && (kernel::count(&out, Kind::Solid) > before_solids
             || changed < 1e-9
             || (delta - expected).abs() > 0.005 * tool_volume + 1e-6)
     {
-        return Err(bad("Emboss: the sketch does not fit the face or wall. Move it or reduce its scale or depth"));
+        return Err(bad(match sketch {
+            true => "Emboss: the sketch does not fit the face or wall. Move it or reduce its scale or depth",
+            false => "Text on face: the text does not fit the face or wall. Move it or reduce its height or depth",
+        }));
     }
     if changed > 2.0 * tool_volume + 1e-6 {
         return Err(bad("Text on face: the kernel could not lay the letters on the face cleanly"));
@@ -421,6 +467,12 @@ fn apply(ctx: &mut Ctx, source: Source<'_>) -> FResult {
     ctx.set_shape(body, out);
     ctx.record_tool(id, kind, vec![body_id], kernel::compound(&tools));
     Ok(())
+}
+
+/// Points along a contour, close enough to measure how far it reaches.
+fn outline(c: &text::Contour) -> impl Iterator<Item = DVec2> + '_ {
+    let starts = std::iter::once(c.start).chain(c.segs.iter().map(seg_end));
+    starts.zip(&c.segs).flat_map(|(start, seg)| (0..4).map(move |i| bezier(start, seg, f64::from(i) / 4.0)))
 }
 
 fn data_points<'a>(c: &'a text::Contour, map: &'a Map) -> impl Iterator<Item = DVec2> + 'a {

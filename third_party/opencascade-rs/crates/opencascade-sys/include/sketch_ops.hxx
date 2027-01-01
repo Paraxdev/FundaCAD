@@ -36,11 +36,13 @@
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Wire.hxx>
+#include <gp.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Cylinder.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
+#include <cmath>
 #include <memory>
 #include <stdexcept>
 
@@ -178,6 +180,22 @@ inline bool sk_surface_at(const TopoDS_Shape &shape, rust::Slice<const double> q
                      face.Orientation() == TopAbs_REVERSED ? -1.0 : 1.0, radius, angle, umin, umax, vmin, vmax};
   for (int k = 0; k < 19; ++k) out[k] = vals[k];
   return true;
+}
+
+// The whole ball a face lies on, turned so that `anchor` is at u = pi, v = 0, far from the seam and the poles, with v
+// growing upward there, or toward Y on top and below. It is reversed where the body's outside is the inside of the ball.
+inline std::unique_ptr<TopoDS_Shape> sk_ball_face(const TopoDS_Shape &shape, rust::Slice<const double> anchor) {
+  if (anchor.size() < 3) throw std::invalid_argument("anchor takes 3 values");
+  TopoDS_Face face = TopoDS::Face(shape);
+  GeomAdaptor_Surface ad(sk_untrimmed_surface(face));
+  if (ad.GetType() != GeomAbs_Sphere) throw std::invalid_argument("the face is no part of a ball");
+  gp_Sphere ball = ad.Sphere();
+  gp_Dir out(gp_Vec(ball.Location(), gp_Pnt(anchor[0], anchor[1], anchor[2])));
+  gp_Dir up = std::abs(out.Z()) > 0.9 ? gp::DY() : gp::DZ();
+  gp_Ax3 at(ball.Location(), out.Crossed(up).Crossed(out), out.Reversed());
+  TopoDS_Face whole = BRepBuilderAPI_MakeFace(gp_Sphere(at, ball.Radius())).Face();
+  if (ball.Position().Direct() == (face.Orientation() == TopAbs_REVERSED)) whole.Reverse();
+  return std::unique_ptr<TopoDS_Shape>(new TopoDS_Shape(whole));
 }
 
 // One glyph on a face's surface, `data` laid out as for sk_glyph_face but in

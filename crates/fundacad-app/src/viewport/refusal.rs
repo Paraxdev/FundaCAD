@@ -24,7 +24,7 @@ pub(super) fn stop_cause(cause: &str) -> String {
     said(&CAUSES, cause).unwrap_or_else(|| cause.to_owned())
 }
 
-const REASONS: [Known; 249] = [
+const REASONS: [Known; 251] = [
     ("the geometry kernel stopped while working on this", "viewport.engineStopped"),
     ("the geometry kernel crashed on this operation", "viewport.engineCrashed"),
     ("one operation stalled for over {n} s, the geometry kernel was restarted", "viewport.engineStalled"),
@@ -117,7 +117,9 @@ const REASONS: [Known; 249] = [
     ("could not taper this", "tool.refused.taperCloses"),
     ("Emboss needs a closed sketch area", "tool.refused.engraveOpen"),
     ("the outline is too complex", "tool.refused.engraveComplex"),
-    ("the face must be flat, a cylinder or a cone", "tool.refused.engraveFace"),
+    ("the face must be flat, a cylinder, a cone or a ball", "tool.refused.engraveFace"),
+    ("the outline is too wide for a ball", "tool.refused.engraveBallWide"),
+    ("the ball narrows the outline by up to {percent} % away", "tool.refused.engraveBallNarrows"),
     ("wrap all the way around", "tool.refused.engraveWraps"),
     ("runs all the way round the", "tool.refused.engraveWraps"),
     ("goes past the axis of", "tool.refused.engraveDeep"),

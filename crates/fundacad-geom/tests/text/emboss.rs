@@ -85,6 +85,98 @@ fn logo_wraps_around_a_cone() {
     check_both(vec![cone], [15.0, 0.0, 0.0], (10.0_f64 / 40.0).atan().cos() / 15.0);
 }
 
+fn ball() -> Value {
+    json!({"id":"s","type":"sphere","radius":20})
+}
+
+/// A disc of radius 5 on a ball of radius 20, off the sketch's origin.
+fn disc() -> Value {
+    json!({"id":"sk","type":"sketch","plane":"XY","entities":[{"type":"circle","id":"c","x":31,"y":-7,"radius":5}]})
+}
+
+fn cap(from: f64, to: f64) -> f64 {
+    2.0 * PI * (1.0 - (5.0_f64 / 20.0).cos()) * (to.powi(3) - from.powi(3)) / 3.0
+}
+
+fn exactly(got: f64, expected: f64, what: &str) {
+    assert!((got - expected).abs() < 0.001 * expected.abs(), "{what}: {got} vs {expected}");
+}
+
+#[test]
+fn a_disc_on_a_ball_keeps_its_radius_at_the_equator_the_seam_and_the_poles() {
+    let bare = volume(&build(vec![ball()]));
+    for p in [[0.0, 20.0, 0.0], [20.0, 0.0, 0.0], [0.0, 0.0, 20.0], [0.0, 0.0, -20.0], [9.6, -12.8, 12.0]] {
+        for (op, reach) in [("join", 21.0), ("cut", 19.0)] {
+            let r = build(vec![ball(), disc(), mark(p, op)]);
+            exactly(volume(&r) - bare, cap(20.0, reach), &format!("{op} at {p:?}"));
+        }
+    }
+}
+
+#[test]
+fn a_disc_goes_on_a_dome_and_into_a_hollow() {
+    let block = |z: f64| {
+        let corners = json!([{"id":"b","type":"rectangle","width":60,"height":60}]);
+        let plane = json!({"origin":[0,0,z],"normal":[0,0,1],"xdir":[1,0,0]});
+        json!({"id":"base","type":"sketch","plane":plane,"entities":corners})
+    };
+    let up = json!({"id":"ex","type":"extrude","sketch":"base","distance":30,"operation":"new"});
+    let part = |operation: &str| {
+        let cut = json!({"id":"bool","type":"boolean","operation":operation,"target":"body1","tools":["body2"]});
+        vec![ball(), block(0.0), up.clone(), cut]
+    };
+    let dome = part("intersect");
+    let bowl = vec![
+        block(0.0),
+        up.clone(),
+        ball(),
+        json!({"id":"bool","type":"boolean","operation":"cut","target":"body1","tools":["body2"]}),
+    ];
+    for (body, side) in [(dome, 1.0), (bowl, -1.0)] {
+        let bare = volume(&build(body.clone()));
+        for p in [[0.0, 0.0, 20.0], [12.0, 0.0, 16.0]] {
+            for (op, sign) in [("join", 1.0), ("cut", -1.0)] {
+                let mut steps = body.clone();
+                steps.extend([disc(), mark(p, op)]);
+                let want = sign * cap(20.0, 20.0 + sign * side).abs();
+                exactly(volume(&build(steps)) - bare, want, &format!("{op} at {p:?}, side {side}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn an_outline_on_a_ball_stays_upright_and_keeps_its_holes() {
+    let r = build(vec![ball(), logo(), mark([0.0, 20.0, 0.0], "join")]);
+    let on = |x: f64, z: f64| {
+        let q = x.hypot(z) / 20.0;
+        let side = q.sin() / (q * 20.0);
+        let p = [x * side * 21.0, q.cos() * 21.0, z * side * 21.0];
+        kernel::distance_to_point(&r.bodies[0].shape, p).unwrap()
+    };
+    for (x, z, touches) in [(5.9, 0.0, true), (6.1, 0.0, false), (0.0, 3.9, true), (0.0, 4.1, false), (1.9, 0.0, false)]
+    {
+        assert_eq!(on(x, z) < 0.002, touches, "at {x}, {z}: {}", on(x, z));
+    }
+}
+
+#[test]
+fn an_outline_too_wide_for_a_ball_or_past_its_edge_is_refused() {
+    let scaled = |scale: f64| {
+        let mut feature = mark([0.0, 20.0, 0.0], "join");
+        feature["scale"] = json!(scale);
+        feature
+    };
+    refuses(ball(), disc(), scaled(4.0), "too wide for a ball of 20.00 mm radius");
+    let wide = build(vec![ball(), disc(), scaled(3.0)]);
+    assert!(wide.errors.is_empty(), "{:?}", wide.errors);
+    assert!(wide.diagnostics.iter().any(|d| d["kind"] == "ballNarrows"), "{:?}", wide.diagnostics);
+    let mut deep = scaled(1.0);
+    deep["operation"] = json!("cut");
+    deep["depth"] = json!(20);
+    refuses(ball(), disc(), deep, "past the axis");
+}
+
 #[test]
 fn circle_follows_sketch_edits_and_keeps_surface_dimensions() {
     let base = volume(&build(vec![cylinder()]));
@@ -150,8 +242,8 @@ fn missing_references_and_unsupported_faces_are_reported() {
     let mut feature = mark(SIDE, "join");
     feature["face"] = json!({"kind":"face","by":"normal","dir":[0.6,0.0,0.8],"body":"body1"});
     refuses(cylinder(), logo(), feature, "re-pick");
-    let sphere = json!({"id":"s","type":"sphere","radius":20});
-    refuses(sphere, logo(), mark(SIDE, "join"), "flat, a cylinder or a cone");
+    let ring = json!({"id":"t","type":"torus","majorRadius":15,"minorRadius":5});
+    refuses(ring, logo(), mark(SIDE, "join"), "flat, a cylinder, a cone or a ball");
 }
 
 #[test]

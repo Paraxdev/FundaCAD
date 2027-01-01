@@ -556,7 +556,7 @@
     "note": "An end of the face with no material beyond it lets the thread run out past it; an end against a shoulder or a blind bottom stops it at the face. A 60 degree external groove is 17H/24 deep (H = 0.866 pitch) with a pitch/8 crest, an internal one cut from the tap drill is 5H/8 deep; trapezoidal Tr is pitch/2 + ac deep with 15 degree flanks."
   },
   "emboss": {
-   "summary": "Wrap closed sketch areas onto a flat, cylindrical or conical face. Raise the design with join or engrave it with cut.",
+   "summary": "Wrap closed sketch areas onto a flat, cylindrical or conical face or a ball. Raise the design with join or engrave it with cut.",
    "fields": {
     "sketch": "Id of an earlier sketch with closed areas.",
     "face": "Selector for one face on the solid. For a nearest selector, pick a point inside the face.",
@@ -597,7 +597,7 @@
    "notes": "The example uses a cylinder of radius 20 mm and height 40 mm centered at the origin and a sketch sk with a small closed outline. The design must fit around the face without wrapping a full turn."
   },
   "textOnFace": {
-   "summary": "Text laid directly on a face of a body, embossed (join) or engraved (cut). On a cylinder or a cone the letters wrap around the surface at their true size instead of being projected onto it. The face is found again at every build, so the text follows it through upstream edits.",
+   "summary": "Text laid directly on a face of a body, embossed (join) or engraved (cut). On a cylinder, a cone or a ball the letters wrap around the surface at their true size instead of being projected onto it. The face is found again at every build, so the text follows it through upstream edits.",
    "fields": {
     "face": "Selector naming ONE face, flat, cylindrical or conical: {\"kind\":\"face\", \"by\":\"nearest\", \"point\":[x,y,z], \"body\":\"body1\"} with the point on the face",
     "text": "the text, one line",
