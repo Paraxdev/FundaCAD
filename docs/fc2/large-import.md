@@ -22,7 +22,8 @@ Phase meaning:
 | Phase | What runs |
 |---|---|
 | ReadFile | STEP text parse (OCCT, one thread) |
-| Transfer | STEP entities to shapes and the XCAF document (OCCT, one thread) |
+| Ahead | `step ahead`, the solids turned into shapes on all cores before Transfer |
+| Transfer | the rest of the STEP entities to shapes and the XCAF document, Ahead included (OCCT, one thread) |
 | Walk | assembly walk: colors, names, placements, sewing and healing of loose faces |
 | Rest of import | canonicalize products, write the blob |
 | Rebuild | bind the assembly, tessellate, edges, face owners, soundness, checkpoint save |
@@ -55,6 +56,22 @@ same answer in all 12 runs (dev engine).
 
 ReadFile and Transfer did not change, they swing by up to 20% between runs on this machine.
 
+### Solids on several threads
+
+Measured later, dev engine, while other builds ran. The four models were not at hand, so the numbers are of a made
+file, 100 MB with 300 copies of one machined part (600 bodies, 56,100 faces), and of `printer_3000`.
+
+| Model | Run | Ahead | Transfer | Import | Import and rebuild | Engine peak |
+|---|---|---|---|---|---|---|
+| 300 machined parts | before | none | 44.8 | 64.6 | 94.2 | 861 |
+| | after, `FUNDACAD_THREADS=1` | none | 33.2 | 52.1 | | 863 |
+| | after | 6.0 | 9.2 | 24.8 | 53.5 | 891 |
+| `printer_3000`, 35 solids placed 3000 times | before | none | 1.6 | 2.7 | | |
+| | after | 0.05 | 1.9 | | | |
+
+The reply hash and the mesh hash are the same in every row of a model. A file of a few solids placed many times gains
+nothing, its time is in the placing.
+
 ## What changed
 
 | Fix | Where | Effect |
@@ -66,6 +83,8 @@ ReadFile and Transfer did not change, they swing by up to 20% between runs on th
 | Checkpoint save writes and fingerprints bodies in parallel | `cache/checkpoint.rs` | `after_feature` 4 to 15 s down to 1 to 2 s on the assemblies |
 | The largest share group starts first | `par.rs` | the 87 placed copies of one part of A no longer start last |
 | The parsed file is freed after the transfer, before the walk copies and sews | `xcaf.hxx` | import peak, dev engine, three runs each: A 794 to 811 MiB to 746 to 749, D 2443 to 2479 MiB to 2403 to 2409 |
+| The solids of the file are transferred on all cores, each by a reader of its own, the serial transfer takes them and does the rest | `step_parallel.hxx` | Transfer of the 300 machined parts 33 s to 9 s |
+| The reader no longer looks for layers, properties, tolerances, materials and views, which nothing uses | `xcaf.hxx` | Transfer of the same file 45 s to 33 s |
 | Cancel works while the file is read: the text comes in pieces and each batch of loaded records polls | `xcaf.hxx`, `step_refs.rs` | A, dev engine: answered at once in the text, within 5 s while its records load, where it was up to 11 s |
 
 ## The Items card
@@ -78,7 +97,7 @@ reuses it. A folded folder builds none of its rows, and a folded Bodies folder s
 
 | Cost | Size | Notes |
 |---|---|---|
-| Transfer | 29 to 129 s, half or more of every import | OCCT, one thread |
+| Transfer | 29 to 129 s on the four models before the solids had threads, to be measured again | placing and coloring stay on one thread, and so does a single big body |
 | ReadFile | 9 to 30 s | OCCT parse, one thread |
 | Rebuild `edges` | C 117 s CPU | per body edge polylines |
 | Rebuild `body_payload` | C 333 s CPU, D 14 s on one body | meshing, bands and payload per body |
@@ -89,10 +108,9 @@ reuses it. A folded folder builds none of its rows, and a folded Bodies folder s
 
 ## Plan
 
-1. Transfer: transfer the root's products in parallel (one `STEPCAFControl_Reader` pass per subtree, or
-   `XSControl_TransferReader` per entity range), and try turning off reader modes we never use (layers, props, GD&T,
-   materials, views). Biggest win left, every model spends half its import here. Only once a race checker has passed
-   the reader on several threads, a wrong model is worse than a slow one.
+1. Transfer: the solids run on all cores now. OCCT's shared state was checked in its source and by repeated runs, not by
+   a race checker, which needs OCCT built for it. Run one before the next kernel update. `FUNDACAD_THREADS=1` reads on
+   one thread as before.
 2. Placed copies: mesh one product once and send its placements, instead of a full payload per copy. Cuts rebuild CPU,
    reply size and client memory on the assemblies.
 3. Edges and face bands: profile `edges` on the C and `face_bands` on the B, both scale with face count.

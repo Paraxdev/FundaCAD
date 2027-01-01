@@ -55,6 +55,7 @@
 #include <XSControl_WorkSession.hxx>
 #include <bindings_common.hxx>
 #include <step_loose.hxx>
+#include <step_parallel.hxx>
 #include <cctype>
 #include <cmath>
 #include <map>
@@ -737,7 +738,11 @@ inline std::unique_ptr<StepAssembly> step_assembly_read(rust::Str path, int32_t 
   auto reader = std::make_unique<STEPCAFControl_Reader>();
   reader->SetNameMode(true);
   reader->SetColorMode(true);
-  reader->SetLayerMode(true);
+  reader->SetLayerMode(false);
+  reader->SetPropsMode(false);
+  reader->SetGDTMode(false);
+  reader->SetMatMode(false);
+  reader->SetViewMode(false);
   StepData_ConfParameters params;
   params.InitFromStatic();
   params.ReadCodePage = static_cast<Resource_FormatType>(codepage);
@@ -771,7 +776,20 @@ inline std::unique_ptr<StepAssembly> step_assembly_read(rust::Str path, int32_t 
   // Sewing a product's loose faces polls the last of it, so a long one still
   // shows it is alive and stops on a cancel.
   Message_ProgressScope whole(progress, "STEP", 20);
-  if (!reader->Transfer(doc, whole.Next(19))) {
+  double rest = 19;
+  {
+    StepAhead ahead(reader->ChangeReader());
+    if (ahead.planned() > 0) {
+      const double planned = secs(t0);
+      size_t kept = ahead.run(whole.Next(16)) ? ahead.bind() : 0;
+      rest = 3;
+      if (timed) {
+        std::fprintf(stderr, "[bench] step ahead %zu of %zu solids, %.3f s, plan %.3f s\n", kept, ahead.planned(),
+                     secs(t0), planned);
+      }
+    }
+  }
+  if (!reader->Transfer(doc, whole.Next(rest))) {
     if (whole.UserBreak()) {
       throw std::runtime_error("cancelled");
     }

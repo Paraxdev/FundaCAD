@@ -239,6 +239,7 @@ pub fn assembly_payload(asm: &StepAssembly) -> Imported {
 }
 
 pub fn read_step(path: &Path) -> Result<Imported, String> {
+    crate::par::configure_occt();
     let scan = crate::bench::phase("step_refs", || step_refs::scan(path))?;
     let source = scan.repaired.as_ref().map_or(path, |r| r.path());
     // Its own indicator, a poll on `progress` says the transfer has begun.
