@@ -567,11 +567,14 @@ impl Editor {
         self.pattern_start(kind, c);
     }
 
-    fn pattern_start(&mut self, kind: &str, c: DVec2) {
+    fn pattern_id(&self) -> String {
         let mut taken = self.taken();
-        let pids: Vec<String> = self.patterns.iter().filter_map(|p| p["id"].as_str().map(String::from)).collect();
-        taken.extend(pids.iter().map(String::as_str));
-        let id = fresh_id("pattern", &taken);
+        taken.extend(self.patterns.iter().filter_map(|p| p["id"].as_str()));
+        fresh_id("pattern", &taken)
+    }
+
+    fn pattern_start(&mut self, kind: &str, c: DVec2) {
+        let id = self.pattern_id();
         let pat = defaults(kind, &id, c, &self.selected_bases());
         self.pattern = Some(Pending {
             pat,
@@ -681,6 +684,32 @@ impl Editor {
             out.insert(slot.min(out.len()), was);
         }
         out
+    }
+
+    /// Takes the document's patterns after an undo or another edit. The open one stays open as long as it still is what
+    /// was opened, else the values typed for it are for a pattern that is gone.
+    pub(super) fn reload_patterns(&mut self, saved: Vec<Value>) {
+        self.patterns = saved;
+        let Some(mut q) = self.pattern.take() else { return };
+        let at = self.patterns.iter().position(|p| p["id"] == q.pat["id"]);
+        match &q.original {
+            None => {
+                if at.is_some() {
+                    q.pat["id"] = json!(self.pattern_id());
+                }
+            }
+            Some(was) => match at.filter(|i| self.patterns[*i] == *was) {
+                Some(i) => {
+                    self.patterns.remove(i);
+                    q.slot = Some(i);
+                }
+                None => {
+                    self.set_tool(Tool::Select);
+                    return;
+                }
+            },
+        }
+        self.pattern = Some(q);
     }
 
     /// Esc while a pattern is pending: an edit goes back as it was, a fresh one stays at its current values. None when

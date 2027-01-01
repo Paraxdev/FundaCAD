@@ -534,3 +534,53 @@ fn the_most_copies_a_count_makes_do_not_hold_the_sketch_up() {
         assert!(started.elapsed().as_secs() < 30, "{kind} {:?}", started.elapsed());
     }
 }
+
+/// A sketch whose document holds one bolt circle, with that one open for editing.
+fn opened() -> (Map<String, Value>, String, Editor) {
+    let mut d = json!({"features": []}).as_object().cloned().unwrap();
+    let id = add_sketch(&mut d, json!("XY")).unwrap();
+    let pats = json!([defaults("boltCircle", "pattern1", DVec2::ZERO, &[])]);
+    crate::sketch::feature_mut(&mut d, &id).unwrap().insert("patterns".into(), pats);
+    let mut e = Editor::open(&d, &id).unwrap();
+    e.pattern_edit("pattern1");
+    e.pattern.as_mut().unwrap().set("count", 3.);
+    (d, id, e)
+}
+
+#[test]
+fn an_undo_that_changes_the_opened_pattern_closes_it_and_wins() {
+    for with in [json!([]), json!([defaults("boltCircle", "pattern1", DVec2::new(7., 1.), &[])])] {
+        let (mut d, id, mut e) = opened();
+        crate::sketch::feature_mut(&mut d, &id).unwrap().insert("patterns".into(), with.clone());
+        assert!(e.reload(&d));
+        assert!(e.pattern.is_none());
+        assert_eq!((e.pattern_commit(), json!(e.patterns)), (None, with));
+    }
+}
+
+#[test]
+fn an_opened_pattern_stays_open_and_keeps_its_place_when_another_one_changes() {
+    let (mut d, id, mut e) = opened();
+    let other = defaults("gridHoles", "pattern2", DVec2::new(20., 0.), &[]);
+    let one = defaults("boltCircle", "pattern1", DVec2::ZERO, &[]);
+    crate::sketch::feature_mut(&mut d, &id).unwrap().insert("patterns".into(), json!([other, one]));
+    assert!(e.reload(&d));
+    assert!(e.pattern_commit().is_some());
+    assert_eq!((&e.patterns[0]["id"], &e.patterns[1]["count"]), (&json!("pattern2"), &json!(3.0)));
+    assert_eq!(e.patterns.len(), 2);
+}
+
+#[test]
+fn a_pattern_being_placed_gives_up_an_id_the_document_took() {
+    let (mut d, id, mut e) = opened();
+    e.pattern_escape();
+    e.arm(Tool::Pattern("boltCircle"));
+    e.pattern_click(DVec2::new(30., 30.), DVec2::new(30., 30.), 0.5);
+    assert_eq!(e.pattern.as_ref().unwrap().pat["id"], "pattern2");
+    let two = [DVec2::ZERO, DVec2::new(9., 9.)];
+    let pats: Vec<Value> =
+        two.iter().enumerate().map(|(i, c)| defaults("boltCircle", &format!("pattern{}", i + 1), *c, &[])).collect();
+    crate::sketch::feature_mut(&mut d, &id).unwrap().insert("patterns".into(), json!(pats));
+    assert!(e.reload(&d));
+    assert_eq!(e.pattern.as_ref().unwrap().pat["id"], "pattern3");
+}
