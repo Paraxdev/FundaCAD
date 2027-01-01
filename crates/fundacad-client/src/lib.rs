@@ -1267,6 +1267,7 @@ impl Driver {
         if let Some(w) = self.worker.take() {
             w.reap();
             self.held = None;
+            self.cancelled.clear();
             self.start_worker();
         }
     }

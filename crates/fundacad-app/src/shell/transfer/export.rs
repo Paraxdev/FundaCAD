@@ -12,7 +12,7 @@ use gpui::*;
 use gpui_kit::component::input::{InputEvent, InputState};
 use serde_json::Value;
 
-use super::export_rows::{in_files, more_changed, number};
+use super::export_rows::{more_changed, number, zips};
 use super::logic::{flat_sources, stamp_now, typed_number, with_ext, with_preset, written_summary};
 use super::zipped::Zipped;
 use super::{picker, prefs, Modal, Shell};
@@ -224,7 +224,7 @@ impl Shell {
             shown_colors(settings.format, v.doc(), &scope, &start, &every)
         });
         let base = flat.as_ref().map_or(start.base.as_str(), FlatSource::label);
-        let zips = cfg!(target_os = "android") && flat.is_none() && in_files(&scope);
+        let zips = cfg!(target_os = "android") && zips(settings.format, &scope);
         let name = export_file_name(base, if zips { "zip" } else { settings.format.ext() }, stamp_now());
         let base_name = name.clone();
         let stored = prefs().export_dir.clone();

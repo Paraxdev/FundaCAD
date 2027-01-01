@@ -158,6 +158,12 @@ pub fn in_files(scope: &BodyScope) -> bool {
     matches!(scope, BodyScope::Separate | BodyScope::SelectedSeparate)
 }
 
+/// Whether the files of an export go into one zip where the picker hands over a single document to write. OBJ always
+/// has its materials and pictures beside it.
+pub fn zips(format: ExportFormat, scope: &BodyScope) -> bool {
+    !format.is_flat() && (in_files(scope) || format == ExportFormat::Obj)
+}
+
 pub fn of_selected(scope: &BodyScope) -> bool {
     !matches!(scope, BodyScope::All | BodyScope::Separate)
 }
