@@ -380,9 +380,9 @@ fn nice(v: f64) -> f64 {
     (v / step).round().max(1.0) * step
 }
 
-/// A new prop sized from the model, a backdrop open toward a camera at `yaw`. `already` counts the document's props, so
+/// A new prop sized from the model, a backdrop open toward a camera at `yaw`. `beside` counts those beside the model, so
 /// that several land side by side.
-fn placed(preset: Preset, model: Option<Box3>, yaw: f32, already: usize) -> (DVec3, DVec3, DVec3) {
+fn placed(preset: Preset, model: Option<Box3>, yaw: f32, beside: usize) -> (DVec3, DVec3, DVec3) {
     let (lo, hi) = model.map_or((ALONE.0.as_dvec3(), ALONE.1.as_dvec3()), |(l, h)| (l.as_dvec3(), h.as_dvec3()));
     let (middle, span) = ((lo + hi) * 0.5, hi - lo);
     let diagonal = span.length().max(1.0);
@@ -403,8 +403,8 @@ fn placed(preset: Preset, model: Option<Box3>, yaw: f32, already: usize) -> (DVe
         }
         Preset::Box | Preset::Cylinder | Preset::Sphere => {
             let size = DVec3::splat(nice(diagonal * 0.4));
-            let out = span.x * 0.5 + size.x * (0.75 + 1.25 * already as f64);
-            (base + DVec3::new(out, 0.0, size.z * 0.5), DVec3::ZERO, size)
+            let out = ((span.x * 0.5 + size.x * (0.75 + 1.25 * beside as f64)) * 10.0).round() / 10.0;
+            (rounded(base + DVec3::new(out, 0.0, size.z * 0.5), 1e3), DVec3::ZERO, size)
         }
     }
 }
@@ -551,9 +551,11 @@ impl Viewport {
     /// Adds a prop, in Render, where it can be seen.
     pub fn insert_prop(&mut self, preset: Preset, cx: &mut Context<Self>) {
         let n = doc_list::fresh_number(self.doc(), KEY, ID);
-        let already = props(self.doc()).len();
-        let (position, turn, size) = placed(preset, self.scene.aabb(), self.win.camera.yaw, already);
         let all = props(self.doc());
+        let model = self.scene.aabb();
+        let side = f64::from(model.map_or(ALONE.1.x, |m| m.1.x));
+        let beside = all.iter().filter(|p| p.position.x > side).count();
+        let (position, turn, size) = placed(preset, model, self.win.camera.yaw, beside);
         let name = t(preset.name_key());
         let taken = |name: &str| all.iter().any(|p| p.name == name);
         let name = (1..)

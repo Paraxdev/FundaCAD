@@ -120,3 +120,19 @@ fn a_drag_of_a_handle_is_one_undo_step_and_escape_puts_the_prop_back() {
     assert_eq!(read(&v, cx, whole), first);
     assert_eq!(read(&v, cx, place), start);
 }
+
+#[test]
+fn a_shape_goes_next_to_the_model_whatever_carries_it() {
+    let mut app = TestAppContext::single();
+    let Some((_files, v, cx)) = open(&mut app, None) else { return };
+    staged(&v, cx);
+    let add = |cx: &mut VisualTestContext, preset: props::Preset| {
+        cx.update(|_, cx| v.update(cx, |v, cx| v.insert_prop(preset, cx)));
+        read(&v, cx, |v| props::find(v.doc(), v.selected_prop().unwrap()).unwrap())
+    };
+    let alone = add(cx, props::Preset::Sphere);
+    cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+    add(cx, props::Preset::Shelf);
+    assert_eq!(add(cx, props::Preset::Sphere).position, alone.position);
+    assert!(add(cx, props::Preset::Sphere).position.x > alone.position.x + alone.size.x, "side by side");
+}
