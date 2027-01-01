@@ -316,6 +316,15 @@ pub fn access_chosen() -> bool {
     ACCESS_KEYS.into_iter().any(settings::is_set)
 }
 
+/// The choices of the Accessibility page that help with a screen reader.
+pub fn preset_for_speech(cx: &mut App) {
+    settings::set(cx, announcements::KEY, &announcements::Level::Verbose.id());
+    settings::set(cx, crate::overlay::NOTICE_TIME_KEY, &crate::overlay::NoticeTime::UntilDismissed.id());
+    commands::set_single_keys(cx, false);
+    set_theme(cx, |s| s.solid = true);
+    cx.refresh_windows();
+}
+
 /// Every choice of the Accessibility page back to its default.
 pub fn reset_access(cx: &mut App) {
     settings::remove(&ACCESS_KEYS);

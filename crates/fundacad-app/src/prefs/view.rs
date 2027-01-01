@@ -6,6 +6,7 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::announcements::{self, Level};
 use super::label_size::{self, LabelSize};
 use super::limit_card::LimitCard;
 use super::mcp::{self, Host};
@@ -704,6 +705,15 @@ impl PrefsWindow {
             crate::settings::set(cx, label_size::KEY, &s.id());
             cx.refresh_windows();
         });
+        let levels = Level::ALL.map(|l| (l, t(l.name())));
+        let speech = seg("prefs-announcements", levels, announcements::current(), |l: Level, _, cx| {
+            crate::settings::set(cx, announcements::KEY, &l.id());
+            cx.refresh_windows();
+        });
+        let preset = button("prefs-access-preset", t("prefs.access.presetApply")).icon("check").on_click(|_, _, cx| {
+            super::preset_for_speech(cx);
+            overlay::toast(cx, Toast::info(t("prefs.access.presetNote")));
+        });
         let single = commands::single_keys(cx);
         let wait = dwell::hover_dwell().as_millis() as u64;
         let last = (DWELLS.len() - 1) as f32;
@@ -716,6 +726,16 @@ impl PrefsWindow {
             }
         });
         vec![
+            wide(
+                PrefsCard::new("pc-access-preset", t("prefs.access.preset"))
+                    .control(preset)
+                    .hint(t("prefs.access.hint")),
+            ),
+            wide(
+                PrefsCard::new("pc-announcements", t("prefs.verbosity.title"))
+                    .control(speech)
+                    .hint(t("prefs.verbosity.hint")),
+            ),
             wide(PrefsCard::new("pc-contrast", t("prefs.contrast.title")).control(contrast).hint(contrast_hint)),
             cell(solid_card),
             cell(switch_card("motion", t("prefs.animations.title"), None::<String>, motion, move |cx| {

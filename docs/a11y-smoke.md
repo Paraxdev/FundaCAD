@@ -284,6 +284,23 @@ When there is time left, or before a major release:
   has to be reachable and the focus always visible.
 - Everywhere: the system high contrast or increased contrast setting and reduced motion, with the screen reader on.
 
+## The native app
+
+The checks above read the browser build. FundaCAD 2 draws its own window, whose buttons, fields and lists have no
+names yet, so there only the spoken lines are checked by hand. Its tests cover what is said and when
+(`crates/fundacad-app/src/shell/announce_tests.rs`), not whether a reader speaks it. With NVDA and Narrator on Windows,
+VoiceOver on macOS and Orca on Linux, set Announcements to Verbose and note what was heard:
+
+| Step | Spoken |
+| --- | --- |
+| Run Extrude from the command palette | the tool's name and what it waits for |
+| Select an edge, then a second one | each edge with its body and how many are selected |
+| Finish the extrude | the step's name |
+| Give a fillet a radius that does not fit | the step's name, failed, and the reason, at once |
+| Undo | "Undid" and the step's name, once |
+| Draw a line in a sketch with the arrow keys and Enter | the cursor once it rests, the snap it is on, then the shape and how much can still move |
+| Set Announcements to Off and undo again | nothing |
+
 ## Results
 
 Newest first. Write the steps as twenty one marks in order, like `P P P S S W P P P P P P P P P P P P P P P`, and put each W in the notes.

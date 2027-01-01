@@ -1878,6 +1878,7 @@
   "plugins.willCan": "{name} 将能够",
   "prefs.access.hint": "屏幕阅读器预设会为 NVDA、VoiceOver 等屏幕阅读器设置应用。恢复默认会清除下面所有选项。",
   "prefs.access.preset": "屏幕阅读器预设",
+  "prefs.access.presetApply": "应用",
   "prefs.access.presetNote": "已将“播报”设为“详细”，关闭“单键快捷键”，开启“实心面板”，并将“通知显示时间”设为“直到关闭”。",
   "prefs.access.reset": "重置为默认值",
   "prefs.access.resetAction": "重置",
