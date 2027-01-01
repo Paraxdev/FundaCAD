@@ -13,11 +13,35 @@ fn a_click_picks_the_nearest_glyph_in_reach() {
 #[test]
 fn a_moved_spot_light_turns_to_the_model_and_a_point_light_does_not() {
     let spot = Light::new(Kind::Spot, "s", "s");
-    let m = moved(&spot, Vec3::new(100.0, 0.0, 0.0), Vec3::ZERO);
+    let m = spot.moved([100.0, 0.0, 0.0], [0.0; 3]);
     assert_eq!(m.position, [100.0, 0.0, 0.0]);
     assert!((m.direction[0] + 1.0).abs() < 1e-9);
     let point = Light::new(Kind::Point, "p", "p");
-    assert_eq!(moved(&point, Vec3::new(100.0, 0.0, 0.0), Vec3::ZERO).direction, point.direction);
+    assert_eq!(point.moved([100.0, 0.0, 0.0], [0.0; 3]).direction, point.direction);
+}
+
+#[test]
+fn a_light_stays_on_its_spot_until_it_aims_at_the_model_again() {
+    let spot = Light::new(Kind::Spot, "s", "s").aimed(Some([0.0, 30.0, 0.0]), [0.0; 3]);
+    let m = spot.moved([0.0, 30.0, 80.0], [0.0; 3]);
+    assert_eq!((m.direction, m.target), ([0.0, 0.0, -1.0], Some([0.0, 30.0, 0.0])));
+    let mut doc = Default::default();
+    lights::put(&mut doc, &m);
+    assert_eq!(lights::lights(Some(&doc)), [m.clone()]);
+    let stored = doc.clone();
+    lights::put(&mut doc, &m.aimed(None, [0.0, -50.0, 0.0]));
+    assert_eq!(doc[lights::LIGHTS_KEY][0].get("target"), None, "the file forgets it too");
+
+    let mut turned = stored;
+    turned[lights::LIGHTS_KEY][0]["direction"] = serde_json::json!([0.0, 0.1, -1.0]);
+    assert_eq!(lights::lights(Some(&turned))[0].target, None, "turned by a version that knows no spot");
+}
+
+#[test]
+fn the_spot_a_light_begins_with_does_not_turn_it() {
+    let m = Light::new(Kind::Sun, "s", "s").moved([60.0, -20.0, 90.0], [3.0, 4.0, 5.0]);
+    let at = m.aims_at([3.0, 4.0, 5.0]);
+    assert!((0..3).all(|k| (at[k] - [3.0, 4.0, 5.0][k]).abs() < 2e-3), "{at:?}");
 }
 
 #[test]

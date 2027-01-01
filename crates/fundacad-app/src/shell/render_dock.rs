@@ -689,7 +689,13 @@ fn tipped_row(
 }
 
 /// `.rd-chip`.
-fn chip(t: &Theme, id: impl Into<ElementId>, label: String, on: bool, enabled: bool) -> Transition<Stateful<Div>> {
+pub(super) fn chip(
+    t: &Theme,
+    id: impl Into<ElementId>,
+    label: String,
+    on: bool,
+    enabled: bool,
+) -> Transition<Stateful<Div>> {
     glyph_chip(t, id, None, label, on, enabled)
 }
 

@@ -1,4 +1,4 @@
-use super::{apply, fields_of, parse_hex, retype};
+use super::{apply, fields_of, parse_hex, place, place_text, retype};
 use crate::viewport::lights::{Kind, Light};
 
 #[test]
@@ -30,6 +30,21 @@ fn a_light_keeps_its_brightness_on_the_model_when_its_kind_changes() {
     assert!((back.power - 100.0).abs() < 0.01);
     assert_eq!(sun.kind, Kind::Sun);
     assert!((sun.power - 100.0 / (4.0 * std::f64::consts::PI)).abs() < 0.01);
+}
+
+#[test]
+fn a_typed_place_keeps_the_light_aimed_and_a_wrong_one_says_why() {
+    let centre = [10.0, 0.0, 0.0];
+    let l = Light::new(Kind::Area, "a", "a").aimed(None, centre);
+    assert_eq!(place_text(&l, "target0"), None, "no spot, no fields for it");
+    let up = place(&l, "position0", "10", centre).unwrap();
+    assert_eq!((up.position, up.direction), ([10.0, 0.0, 100.0], [0.0, 0.0, -1.0]));
+    let own = up.aimed(Some([10.0, 50.0, 100.0]), centre);
+    let lower = place(&own, "target2", "0", centre).unwrap();
+    assert_eq!(lower.target, Some([10.0, 50.0, 0.0]));
+    assert!(lower.direction[2] < -0.8);
+    assert!(place(&own, "target2", "low", centre).unwrap_err().contains("low"));
+    assert!(place(&own, "position1", "1e9", centre).unwrap_err().contains("1000000"));
 }
 
 #[test]
