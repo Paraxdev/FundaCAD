@@ -247,6 +247,13 @@ pub fn target_field(doc: &Map<String, Value>, id: &str, label: &str) -> Option<(
     targets::targets_for(type_of(f), f).into_iter().find(|t| t.label == label).map(|t| (t.field, t.kind))
 }
 
+/// The label the Number row of a feature's `key` carries, None when it has no such row.
+pub fn number_label(doc: &Map<String, Value>, f: &Map<String, Value>, key: &str) -> Option<String> {
+    let ty = type_of(f);
+    let n = num_fields(ty, f, &crate::sketch::solve::params(doc)).into_iter().find(|n| n.key == key)?;
+    Some(options::field_label(ty, key, f).map_or(n.label, crate::i18n::t))
+}
+
 fn num_row(doc: &Map<String, Value>, f: &Feature, ty: &str, n: fields::NumField) -> NumRow {
     let id = id_of(f);
     let label = options::field_label(ty, &n.key, f).map_or(n.label, crate::i18n::t);

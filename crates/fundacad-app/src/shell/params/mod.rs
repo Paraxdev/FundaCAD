@@ -20,7 +20,7 @@ use crate::theme::{
     T_FAST, W_SEMIBOLD,
 };
 use crate::ui::field::{self, Check};
-use crate::ui::{compact, icon_button, solid_card, text};
+use crate::ui::{compact, follow_language, icon_button, solid_card, text};
 use crate::viewport::Viewport;
 use rows::{value_text, Row, Rows};
 use state::{Change, Col, Key, Notes};
@@ -28,6 +28,8 @@ use state::{Change, Col, Key, Notes};
 actions!(params, [OpenParameters]);
 
 const HINT: &str = "params.hint";
+const NEW_NAME: &str = "params.new.namePlaceholder";
+const NEW_EXPR: &str = "params.new.expressionPlaceholder";
 const UNITS: [(&str, &str); 3] = [("mm", "mm"), ("deg", "deg"), ("count", "params.unitless")];
 const NAME_W: f32 = 110.;
 const VALUE_W: f32 = 90.;
@@ -45,6 +47,8 @@ pub struct ParamsPanel {
     viewport: Entity<Viewport>,
     pub(super) open: bool,
     leave: Leave,
+    /// The language the fields and rows were last made in.
+    shown: String,
     /// The document `rows` were read from.
     source: Option<Doc>,
     /// The viewport's count of documents opened when they were.
@@ -85,6 +89,7 @@ impl ParamsPanel {
             // FUNDA_PANEL=params opens it at start, for captures.
             open: std::env::var("FUNDA_PANEL").is_ok_and(|p| p == "params"),
             leave: Leave::default(),
+            shown: i18n::language(),
             source: None,
             opened: 0,
             rows: Rows::default(),
@@ -128,10 +133,16 @@ impl ParamsPanel {
             self.fields.clear();
             self.notes = Notes::default();
         }
-        if self.source.as_ref() == Some(doc) {
+        if self.shown == i18n::language() && self.source.as_ref() == Some(doc) {
             return false;
         }
         let doc = doc.clone();
+        for (key, hint) in [(Key::NewName, NEW_NAME), (Key::NewExpr, NEW_EXPR)] {
+            if let Some(field) = self.fields.get(&key) {
+                follow_language(&field.input, &self.shown, hint, window, cx);
+            }
+        }
+        self.shown = i18n::language();
         self.rows = rows::rows(&doc);
         self.source = Some(doc);
         let texts = state::texts(&self.rows);
@@ -161,9 +172,9 @@ impl ParamsPanel {
             return;
         }
         let placeholder = match key {
-            Key::NewName => "name",
-            Key::NewExpr => "expression",
-            _ => "",
+            Key::NewName => i18n::t(NEW_NAME),
+            Key::NewExpr => i18n::t(NEW_EXPR),
+            _ => String::new(),
         };
         let input = cx.new(|cx| InputState::new(window, cx).default_value(text.to_string()).placeholder(placeholder));
         let owner = key.clone();

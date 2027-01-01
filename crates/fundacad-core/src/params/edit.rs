@@ -152,7 +152,7 @@ fn pointer_key(k: &str) -> String {
 
 /// Every legacy string field equal to `name`, from files older than the table: its label and its JSON pointer under
 /// `features`. All string fields but the denylist count, since such a file could hold a bare name on any number.
-fn bare_name_refs(features: &[Value], name: &str) -> Vec<(String, String)> {
+fn bare_name_refs(features: &[Value], name: &str) -> Vec<(Reference, String)> {
     let named = |k: &str, v: &Value| v.as_str() == Some(name) && !NON_NUM_STRING_FIELDS.contains(&k);
     let mut out = Vec::new();
     for (i, f) in features.iter().enumerate() {
@@ -160,9 +160,10 @@ fn bare_name_refs(features: &[Value], name: &str) -> Vec<(String, String)> {
         let ty = f.get("type").and_then(Value::as_str).unwrap_or_default();
         let id = f.get("id").and_then(Value::as_str).unwrap_or_default();
         let sketch = ty == "sketch";
+        let of_step = |field: String| Reference::Step { kind: ty.to_owned(), id: id.to_owned(), field };
         for (k, v) in f {
             if named(k, v) {
-                out.push((format!("{ty} {id} \u{b7} {k}"), format!("/{i}/{}", pointer_key(k))));
+                out.push((of_step(k.clone()), format!("/{i}/{}", pointer_key(k))));
             }
             let Some(list) = v.as_array().filter(|_| !(sketch && k == "entities")) else { continue };
             for (j, e) in list.iter().enumerate() {
@@ -170,7 +171,7 @@ fn bare_name_refs(features: &[Value], name: &str) -> Vec<(String, String)> {
                 for (ek, ev) in e {
                     if named(ek, ev) {
                         out.push((
-                            format!("{ty} {id} \u{b7} {k}.{eid}.{ek}"),
+                            of_step(format!("{k}.{eid}.{ek}")),
                             format!("/{i}/{}/{j}/{}", pointer_key(k), pointer_key(ek)),
                         ));
                     }
@@ -185,7 +186,8 @@ fn bare_name_refs(features: &[Value], name: &str) -> Vec<(String, String)> {
             let ety = e.get("type").and_then(Value::as_str).unwrap_or_default();
             for (k, v) in e {
                 if named(k, v) {
-                    out.push((format!("{ety} in {id} \u{b7} {k}"), format!("/{i}/entities/{j}/{}", pointer_key(k))));
+                    let shape = Reference::Shape { kind: ety.to_owned(), sketch: id.to_owned(), field: k.clone() };
+                    out.push((shape, format!("/{i}/entities/{j}/{}", pointer_key(k))));
                 }
             }
         }
@@ -206,29 +208,64 @@ fn extras_list<'a>(doc: &'a Map<String, Value>, key: &str) -> impl Iterator<Item
         .filter_map(Value::as_object)
 }
 
+/// One thing that reads a parameter, written out in English for assistants and the command line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reference {
+    Param(String),
+    /// A check, by the message it fails with.
+    Check(String),
+    Configuration {
+        name: String,
+        param: String,
+    },
+    Step {
+        kind: String,
+        id: String,
+        field: String,
+    },
+    /// A shape of a sketch.
+    Shape {
+        kind: String,
+        sketch: String,
+        field: String,
+    },
+}
+
+impl std::fmt::Display for Reference {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Param(name) => f.write_str(name),
+            Self::Check(message) => write!(f, "check \"{message}\""),
+            Self::Configuration { name, param } => write!(f, "configuration {name} \u{b7} {param}"),
+            Self::Step { kind, id, field } => write!(f, "{kind} {id} \u{b7} {field}"),
+            Self::Shape { kind, sketch, field } => write!(f, "{kind} in {sketch} \u{b7} {field}"),
+        }
+    }
+}
+
 /// Everything that reads `name`: expressions, checks, configuration values and legacy bare-name fields. A
 /// configuration that only sets `name` does not read it, deleting drops that entry.
-pub fn references_to(doc: &Map<String, Value>, name: &str) -> Vec<String> {
-    let mut out: Vec<String> = defs_of(doc)
+pub fn references_to(doc: &Map<String, Value>, name: &str) -> Vec<Reference> {
+    let mut out: Vec<Reference> = defs_of(doc)
         .into_iter()
         .flatten()
         .filter(|(n, d)| *n != name && expr_refs(expr_of(d)).iter().any(|r| r == name))
-        .map(|(n, _)| n.clone())
+        .map(|(n, _)| Reference::Param(n.clone()))
         .collect();
     for c in extras_list(doc, "checks") {
         if expr_refs(c.get("expr").and_then(Value::as_str).unwrap_or_default()).iter().any(|r| r == name) {
-            out.push(format!("check \"{}\"", c.get("message").and_then(Value::as_str).unwrap_or_default()));
+            out.push(Reference::Check(c.get("message").and_then(Value::as_str).unwrap_or_default().to_owned()));
         }
     }
     for cfg in extras_list(doc, "configurations") {
         let cfg_name = cfg.get("name").and_then(Value::as_str).unwrap_or_default();
         for (param, expr) in cfg.get("values").and_then(Value::as_object).into_iter().flatten() {
             if param != name && expr_refs(expr.as_str().unwrap_or_default()).iter().any(|r| r == name) {
-                out.push(format!("configuration {cfg_name} \u{b7} {param}"));
+                out.push(Reference::Configuration { name: cfg_name.to_owned(), param: param.clone() });
             }
         }
     }
-    out.extend(bare_name_refs(features_of(doc), name).into_iter().map(|(label, _)| label));
+    out.extend(bare_name_refs(features_of(doc), name).into_iter().map(|(reader, _)| reader));
     out
 }
 
@@ -237,7 +274,7 @@ pub fn delete_blockers(doc: &Map<String, Value>, name: &str) -> Option<String> {
     if !defs_of(doc).is_some_and(|d| d.contains_key(name)) {
         return Some(format!("no parameter \"{name}\""));
     }
-    let refs = references_to(doc, name);
+    let refs: Vec<String> = references_to(doc, name).iter().map(Reference::to_string).collect();
     (!refs.is_empty()).then(|| format!("\"{name}\" is referenced by: {}", refs.join(", ")))
 }
 
