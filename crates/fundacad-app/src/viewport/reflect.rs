@@ -228,7 +228,8 @@ pub fn march(
     let met = dist_at(hi);
     let clear = clear.unwrap_or(met);
     let Some((q, nh)) = sample(hi) else { return Met { px, clear, ..Met::default() } };
-    let off = (q - point(hi)).dot(nh).abs() - point(hi).distance(point(lo));
+    let slack = point(hi).distance(point(lo)).max(0.5 * met / (span * hi).max(1.0));
+    let off = (q - point(hi)).dot(nh).abs() - slack;
     let conf = edge_fade(px / view.size)
         * (1.0 - smoothstep(0.75, 1.0, hi))
         * smoothstep(0.0, 0.25, nh.dot(-dir))

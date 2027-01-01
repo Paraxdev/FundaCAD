@@ -182,22 +182,24 @@ fn a_ray_leaving_the_back_of_a_thin_wall_does_not_take_its_front() {
 /// The slot's near wall is hidden, so the ray shows behind the top face the slot is cut into, which it never touches.
 #[test]
 fn a_ray_across_a_slot_does_not_take_the_face_above_it() {
-    let scene = Scene::sized((1600, 1200));
+    let scene = Scene::sized((4800, 3600));
     let eye = scene.view.eye;
     let slot = |x: i32, y: i32| {
-        let ndc = Vec2::new((x as f32 + 0.5) / 800.0 - 1.0, 1.0 - (y as f32 + 0.5) / 600.0);
+        let ndc = Vec2::new((x as f32 + 0.5) / 2400.0 - 1.0, 1.0 - (y as f32 + 0.5) / 1800.0);
         let d = (scene.inverse.project_point3(ndc.extend(0.9)) - eye).normalize();
         let top = eye - d * (eye.z / d.z);
-        if (0.0..0.1).contains(&top.x) {
-            return Some((eye + d * ((0.1 - eye.x) / d.x), -Vec3::X));
+        if (0.0..0.02).contains(&top.x) {
+            return Some((eye + d * ((0.02 - eye.x) / d.x), -Vec3::X));
         }
         Some((top, Vec3::Z))
     };
-    let p = Vec3::new(0.1, 0.0, -0.03);
+    let p = Vec3::new(0.02, 0.0, -0.005);
     let dir = (p - eye).normalize() * Vec3::new(-1.0, 1.0, 1.0);
     assert!(Vec3::Z.dot(-dir) > 0.25, "the top face turns toward the ray");
     let met = march(&scene.view, p, -Vec3::X, dir, 0.5, slot);
     assert!(met.blocked > 0.0 && met.trust < 1e-3, "{met:?}");
+    let (_, seen) = slot(met.px.x as i32, met.px.y as i32).expect("a face");
+    assert_eq!(seen, Vec3::Z, "it was the top face the ray showed behind");
 }
 
 /// Behind the wall the eye cannot tell what a ray meets, so nothing past the wall's edge counts as clear.

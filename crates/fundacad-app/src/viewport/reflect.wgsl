@@ -182,7 +182,9 @@ fn march(p: vec3<f32>, n: vec3<f32>, dir: vec3<f32>, jitter: f32) -> Met {
   }
   let nh = textureLoad(normal_map, vec2<i32>(floor(px)), 0).xyz;
   let on = point_at(ray, hi);
-  let off = abs(dot(at(px).xyz - on, nh)) - length(on - point_at(ray, lo));
+  // The buffers hold one point a pixel, so a hit is no surer than half a pixel of the way there.
+  let slack = max(length(on - point_at(ray, lo)), 0.5 * met / max(span * hi, 1.0));
+  let off = abs(dot(at(px).xyz - on, nh)) - slack;
   let conf = edge_fade(px / size) * (1.0 - smoothstep(0.75, 1.0, hi)) * smoothstep(0.0, 0.25, dot(nh, -dir))
     * (1.0 - smoothstep(thick * r.params.y, thick * r.params.y * 2.0, off));
   return Met(px, conf, clear, met);
