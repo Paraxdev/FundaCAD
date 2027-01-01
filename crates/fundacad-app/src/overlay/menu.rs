@@ -644,7 +644,7 @@ fn bar_row(row: Stateful<Div>, bar: bool) -> Stateful<Div> {
 }
 
 fn separator(t: &Theme) -> Div {
-    div().h(px(1.)).mx(px(S_2)).my(px(S_1)).bg(t.line)
+    div().flex_none().h(px(1.)).mx(px(S_2)).my(px(S_1)).bg(t.line)
 }
 
 /// What a row shows beside its label.
