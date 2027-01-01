@@ -614,19 +614,22 @@ fn note_unsound(ctx: &mut Ctx, fid: &str, kind: Option<&str>, pre: &[Body]) {
     let now: HashSet<(u64, u64)> = ctx.bodies.iter().map(Body::identity).collect();
     let was: HashSet<(u64, u64)> = pre.iter().map(Body::identity).collect();
     let known: HashSet<u64> = pre.iter().map(|b| b.uid).collect();
-    let changed: Vec<(&Body, Soundness)> = ctx
-        .bodies
-        .iter()
-        .filter(|b| !was.contains(&b.identity()))
-        .map(|b| {
-            let mut s = Soundness { skin: kernel::skin(&b.shape), inward: 0 };
-            if s.skin.solids > 0 && s.fault().is_none() && !known.contains(&b.uid) {
-                s.inward = kernel::inward_solids(&b.shape);
-            }
-            (b, s)
-        })
-        .filter(|(_, s)| unsoundness(s) > 0 || s.skin.solids == 0)
-        .collect();
+    let touched: Vec<&Body> = ctx.bodies.iter().filter(|b| !was.contains(&b.identity())).collect();
+    let work: Vec<(&Shape, bool)> = touched.iter().map(|b| (b.shape(), !known.contains(&b.uid))).collect();
+    let groups = crate::par::share_groups(&work.iter().map(|(shape, _)| *shape).collect::<Vec<_>>());
+    let work = crate::par::Shared(work);
+    let changed: Vec<(&Body, Soundness)> = crate::par::map_grouped(&groups, |i| {
+        let (shape, made) = work.get()[i];
+        let mut s = Soundness { skin: kernel::skin(shape), inward: 0 };
+        if s.skin.solids > 0 && s.fault().is_none() && made {
+            s.inward = kernel::inward_solids(shape);
+        }
+        s
+    })
+    .into_iter()
+    .map(|(i, s)| (touched[i], s))
+    .filter(|(_, s)| unsoundness(s) > 0 || s.skin.solids == 0)
+    .collect();
     if changed.is_empty() {
         return;
     }
@@ -1666,6 +1669,23 @@ mod tests {
         ctx.new_body(skin, Some("Lid".into()), None);
         note_unsound(&mut ctx, "e1", Some("organicBody"), &pre);
         assert_eq!(not_solid(&ctx).len(), 1, "{:?}", ctx.diagnostics);
+    }
+
+    #[test]
+    fn notes_about_many_bodies_follow_their_order() {
+        let (_, skin) = cube_and_skin();
+        let mut ctx = Ctx::detached();
+        let pre = ctx.bodies.clone();
+        let names: Vec<String> = (0..20).map(|i| format!("Part {i}")).collect();
+        for name in &names {
+            let shape = kernel::subshapes(&kernel::make_box(10.0, 10.0, 10.0).unwrap(), kernel::Kind::Shell).remove(0);
+            ctx.new_body(shape, Some(name.clone()), None);
+            ctx.new_body(skin.clone(), Some(format!("{name} copy")), None);
+        }
+        note_unsound(&mut ctx, "e1", Some("organicBody"), &pre);
+        let said: Vec<&str> = not_solid(&ctx).iter().filter_map(|(_, why)| why.split(" came").next()).collect();
+        let want: Vec<String> = names.iter().flat_map(|n| [n.clone(), format!("{n} copy")]).collect();
+        assert_eq!(said, want);
     }
 
     #[test]

@@ -90,6 +90,7 @@ nothing, its time is in the placing.
 | The parsed file is freed after the transfer, before the walk copies and sews | `xcaf.hxx` | import peak, dev engine, three runs each: A 794 to 811 MiB to 746 to 749, D 2443 to 2479 MiB to 2403 to 2409 |
 | The solids of the file are transferred on all cores, each by a reader of its own, the serial transfer takes them and does the rest | `step_parallel.hxx` | Transfer of the 300 machined parts 33 s to 9 s |
 | The distinct products are canonicalized on all cores, shapes that share a face on one | `import/mod.rs` | bodies, names, colors and order unchanged, C spent 4.6 s there on one thread |
+| The look for bodies that came out unsound runs on all cores | `builder/mod.rs` | 1.5 s to 0.6 s on A, 3.5 s to 1.3 s on an assembly of 655 bodies |
 | The reader no longer looks for layers, properties, tolerances, materials and views, which nothing uses | `xcaf.hxx` | Transfer of the same file 45 s to 33 s |
 | Cancel works while the file is read: the text comes in pieces and each batch of loaded records polls | `xcaf.hxx`, `step_refs.rs` | A, dev engine: answered at once in the text, within 5 s while its records load, where it was up to 11 s |
 
@@ -108,7 +109,6 @@ reuses it. A folded folder builds none of its rows, and a folded Bodies folder s
 | Rebuild `edges` | C 117 s CPU | per body edge polylines |
 | Rebuild `body_payload` | C 333 s CPU, D 14 s on one body | meshing, bands and payload per body |
 | `face_bands` | B 34 s CPU | |
-| `note_unsound` | C 13 s, serial | |
 | D checkpoint | `after_feature` 6.9 s for one body | one big blob, one thread |
 | Engine peak | 2.3 to 3.3 GB | the XCAF document and the shapes stay alive through the walk, the parsed file no longer does |
 
