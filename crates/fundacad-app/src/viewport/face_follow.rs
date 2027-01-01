@@ -166,7 +166,8 @@ impl super::Viewport {
         };
         let now = named(result.get("splitFrom"));
         let mut parts = now.clone();
-        parts.extend(self.faces.parts.iter().filter(|p| !now.contains(p)).cloned());
+        let again: HashSet<&(String, String)> = now.iter().collect();
+        parts.extend(self.faces.parts.iter().filter(|p| !again.contains(p)).cloned());
         let doc = self.doc();
         let hidden = failed || doc.is_some_and(|d| d.contains_key("rollback"));
         let ids = named(doc.and_then(|d| d.get("bodyIds")));

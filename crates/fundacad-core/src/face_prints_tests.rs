@@ -9,6 +9,12 @@ pub(super) struct Boxy {
     faces: u64,
 }
 
+impl Boxy {
+    pub(super) fn slide(&mut self, by: f32) {
+        self.positions.chunks_exact_mut(3).for_each(|p| p[0] += by);
+    }
+}
+
 impl FaceMesh for Boxy {
     fn id(&self) -> &str {
         &self.id

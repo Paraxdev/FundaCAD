@@ -65,3 +65,27 @@ fn a_half_painted_after_the_split_keeps_its_own_look() {
     let forward = next(&rolled, &whole, &moved, &["body2"]);
     assert_eq!(forward.worn().get("body2"), Some(&vec![(LEFT as u32, "blue")]));
 }
+
+#[test]
+fn a_body_split_into_many_pieces_is_followed_in_time() {
+    const N: usize = 1500;
+    let cut = |at: f32| -> Vec<Boxy> {
+        (0..N)
+            .map(|i| {
+                let mut b = piece(&format!("body{}", i + 1), &format!("{at}-{i}"), 0.0, 10.0);
+                b.slide(at + 20.0 * i as f32);
+                b
+            })
+            .collect()
+    };
+    let parts: Vec<(String, String)> = (2..=N).map(|i| (format!("body{i}"), "body1".into())).collect();
+    let (old, new) = (cut(0.0), cut(1.0));
+    let red: Map<String, Value> = (1..=N).map(|i| (format!("body{i}#5"), json!("red"))).collect();
+    let f = follow(&red, &Map::new(), &old, None);
+    let back = HashSet::new();
+    let parting = Parting { old: &old, parts: &parts, back: &back };
+    let began = std::time::Instant::now();
+    let later = follow_parted(&f.materials, &f.prints, &f.held, &new, Some(&f.track), &parting);
+    assert_eq!(later.materials, red);
+    assert!(began.elapsed().as_secs() < 10, "{:?}", began.elapsed());
+}

@@ -17,20 +17,23 @@ pub struct Parting<'a, M> {
 }
 
 impl<M: FaceMesh> Parting<'_, M> {
-    /// Every other body that came out of the same one as `id`.
-    fn kin<'s>(&'s self, id: &'s str) -> Vec<&'s str> {
-        let mut out = vec![id];
-        let mut at = 0;
-        while let Some(&body) = out.get(at) {
-            for (a, b) in self.parts {
-                let next = if a == body { b } else { a };
-                if (a == body || b == body) && !out.contains(&next.as_str()) {
-                    out.push(next);
+    /// A number per body of a split, the same for all that came out of one body.
+    fn kin(&self) -> HashMap<&str, usize> {
+        let mut next: HashMap<&str, Vec<&str>> = HashMap::new();
+        for (a, b) in self.parts {
+            next.entry(a).or_default().push(b);
+            next.entry(b).or_default().push(a);
+        }
+        let mut out = HashMap::new();
+        for start in next.keys() {
+            let n = out.len();
+            let mut open = if out.contains_key(start) { vec![] } else { vec![*start] };
+            while let Some(body) = open.pop() {
+                if out.insert(body, n).is_none() {
+                    open.extend(&next[body]);
                 }
             }
-            at += 1;
         }
-        out.remove(0);
         out
     }
 
@@ -50,28 +53,41 @@ impl<M: FaceMesh> Parting<'_, M> {
             };
             worn.extend(faces.iter().map(|f| ((body, *f), material)));
         }
+        let kin = self.kin();
+        let mut wearing: HashMap<usize, HashSet<&str>> = HashMap::new();
+        for (body, _) in worn.keys() {
+            if let Some(n) = kin.get(body) {
+                wearing.entry(*n).or_default().insert(body);
+            }
+        }
+        let mut before: HashMap<usize, Vec<(&str, BodyGeom)>> = HashMap::new();
         let mut out = Held::default();
         let mut moved: HashSet<(&str, usize)> = HashSet::new();
         for body in mesh {
             let id = body.id();
-            let kin = self.kin(id);
-            if self.back.contains(id) || !worn.keys().any(|(b, _)| kin.contains(b)) {
+            let Some(n) = kin.get(id).filter(|n| wearing.get(n).is_some_and(|w| w.iter().any(|b| *b != id))) else {
+                continue;
+            };
+            if self.back.contains(id) {
                 continue;
             }
             let own = self.old.iter().find(|b| b.id() == id);
             if own.is_some_and(|b| b.etag().is_some() && b.etag() == body.etag()) {
                 continue;
             }
-            let own = own.map(|b| measure(b));
-            let from: Vec<(&str, BodyGeom)> =
-                self.old.iter().filter(|b| kin.contains(&b.id())).map(|b| (b.id(), measure(b))).collect();
-            for (n, face) in measure(body).faces.iter().enumerate() {
+            let from = before.entry(*n).or_insert_with(|| {
+                self.old.iter().filter(|b| kin.get(b.id()) == Some(n)).map(|b| (b.id(), measure(b))).collect()
+            });
+            let is = measure(body);
+            let (own, from): (Vec<_>, Vec<_>) =
+                from.iter().filter(|(_, g)| g.meets(&is)).partition(|(body, _)| *body == id);
+            for (n, face) in is.faces.iter().enumerate() {
                 let print = &face.print;
-                let mine: usize = own.iter().flat_map(|g| stay_put(print, g)).map(|c| c.hits).sum();
+                let mine: usize = own.iter().flat_map(|(_, g)| stay_put(print, g)).map(|c| c.hits).sum();
                 if covers(print, mine) {
                     continue;
                 }
-                let best = from.iter().flat_map(|(id, g)| stay_put(print, g).into_iter().map(move |c| (*id, c)));
+                let best = from.iter().flat_map(|(on, g)| stay_put(print, g).into_iter().map(move |c| (*on, c)));
                 let Some((on, claim)) = best.max_by_key(|(_, c)| c.hits) else { continue };
                 let Some(material) = worn.get(&(on, claim.face)) else { continue };
                 moved.insert((on, claim.face));
@@ -108,6 +124,7 @@ impl<M: FaceMesh> Parting<'_, M> {
     /// Forgets the lost faces another body of the split now has in the same material. One of a body that is gone from
     /// the build stays written for when it is back, and only goes into `elsewhere`.
     fn settle(&self, f: &mut Followed, handed: &Held, mesh: &[impl FaceMesh]) {
+        let kin = self.kin();
         let mut geoms: HashMap<&str, BodyGeom> = HashMap::new();
         for (key, material) in std::mem::take(&mut f.lost) {
             let (Some((body, _)), false) = (parse_face_key(&key), handed.materials.contains_key(&key)) else {
@@ -115,13 +132,14 @@ impl<M: FaceMesh> Parting<'_, M> {
                 continue;
             };
             let print = f.held.prints.get(&key).or_else(|| f.prints.get(&key)).and_then(Print::from_value);
-            let kin = self.kin(body);
             let same = print.is_some_and(|print| {
-                mesh.iter().filter(|m| kin.contains(&m.id())).any(|m| {
-                    let on = stay_put(&print, geoms.entry(m.id()).or_insert_with(|| measure(m)));
-                    let wears = |c: &Claim| f.track.refs.get(&face_key(m.id(), c.face as u64));
-                    on.iter().any(|c| wears(c).is_some_and(|(worn, ..)| *worn == material))
-                })
+                mesh.iter()
+                    .filter(|m| m.id() != body && kin.contains_key(body) && kin.get(m.id()) == kin.get(body))
+                    .any(|m| {
+                        let on = stay_put(&print, geoms.entry(m.id()).or_insert_with(|| measure(m)));
+                        let wears = |c: &Claim| f.track.refs.get(&face_key(m.id(), c.face as u64));
+                        on.iter().any(|c| wears(c).is_some_and(|(worn, ..)| *worn == material))
+                    })
             });
             if same && mesh.iter().any(|m| m.id() == body) {
                 drop_key(f, &key);
