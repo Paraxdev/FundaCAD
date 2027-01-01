@@ -5,7 +5,15 @@ use crate::diag::update::tests::FakeNet;
 use crate::diag::update_sig::tests::{sign, test_key};
 
 fn probe(os: &'static str, exe: &str) -> Probe {
-    Probe { os, exe: PathBuf::from(exe), portable: false, appimage: None, flatpak: false, uninstaller: false }
+    Probe {
+        os,
+        exe: PathBuf::from(exe),
+        portable: false,
+        appimage: None,
+        flatpak: false,
+        uninstaller: false,
+        apk: None,
+    }
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -38,6 +46,12 @@ fn each_kind_of_install_is_told_apart() {
     let mac = probe("macos", "/Applications/FundaCAD 2.app/Contents/MacOS/fundacad-app");
     assert_eq!(detect_from(&mac), Ok(Target::MacApp { bundle: PathBuf::from("/Applications/FundaCAD 2.app") }));
     assert_eq!(detect_from(&probe("macos", "/Users/a/bin/fundacad-app")), Err(Manual::Folder));
+
+    let signed =
+        |cert: &str| Probe { apk: Some((100321, cert.into())), ..probe("android", "/system/bin/app_process64") };
+    assert_eq!(detect_from(&signed(RELEASE_CERT.trim())), Ok(Target::Android { code: 100321 }));
+    assert_eq!(detect_from(&signed(&"0".repeat(64))), Err(Manual::Apk));
+    assert_eq!(detect_from(&probe("android", "/system/bin/app_process64")), Err(Manual::Apk));
 }
 
 #[test]
@@ -48,6 +62,8 @@ fn platform_keys_never_match_fundacad_one() {
     assert_eq!(platform_key(&mac, "macos", "aarch64"), "fc2-darwin-aarch64-app");
     let img = Target::AppImage { path: PathBuf::new() };
     assert_eq!(platform_key(&img, "linux", "x86_64"), "fc2-linux-x86_64-appimage");
+    // As update-feed.py writes it.
+    assert_eq!(platform_key(&Target::Android { code: 1 }, "android", "aarch64"), "fc2-android-aarch64-apk");
 }
 
 #[test]
@@ -74,19 +90,26 @@ fn only_a_signed_download_is_kept() {
     net.files.insert("https://x/renamed.exe".into(), payload.clone());
     let base = scratch("fetch");
 
-    let good = Asset { url: "https://x/good.exe".into(), signature: sign(&sk, &payload, "good.exe") };
+    let good =
+        Asset { url: "https://x/good.exe".into(), signature: sign(&sk, &payload, "good.exe"), ..Asset::default() };
     let got = fetch_verified(&net, &good, "2.1.0", &key, &base, &mut |_, _| {}).unwrap();
     assert_eq!(std::fs::read(&got).unwrap(), payload);
     assert!(got.parent().unwrap().starts_with(&base) && got.parent().unwrap() != base);
 
-    let bad = Asset { url: "https://x/bad.exe".into(), signature: sign(&sk, &payload, "bad.exe") };
+    let bad = Asset { url: "https://x/bad.exe".into(), signature: sign(&sk, &payload, "bad.exe"), ..Asset::default() };
     assert!(matches!(fetch_verified(&net, &bad, "2.1.0", &key, &base, &mut |_, _| {}), Err(Fail::Unverified(_))));
     // A good signature made for another file does not vouch for this one.
-    let moved = Asset { url: "https://x/renamed.exe".into(), signature: good.signature.clone() };
+    let moved = Asset { url: "https://x/renamed.exe".into(), signature: good.signature.clone(), ..Asset::default() };
     assert!(matches!(fetch_verified(&net, &moved, "2.1.0", &key, &base, &mut |_, _| {}), Err(Fail::Unverified(_))));
     assert_eq!(std::fs::read_dir(&base).unwrap().count(), 1, "failed downloads leave nothing");
 
-    let gone = Asset { url: "https://x/gone.exe".into(), signature: "x".into() };
+    let sized = |size| Asset { size: Some(size), ..good.clone() };
+    let got = fetch_verified(&net, &sized(payload.len() as u64 + 1), "2.1.0", &key, &base, &mut |_, _| {});
+    assert_eq!(got, Err(Fail::Download("the file has 12 bytes, not 13".into())));
+    let whole = fetch_verified(&net, &sized(payload.len() as u64), "2.1.0", &key, &base, &mut |_, _| {});
+    assert!(whole.is_ok());
+
+    let gone = Asset { url: "https://x/gone.exe".into(), signature: "x".into(), ..Asset::default() };
     assert!(matches!(fetch_verified(&net, &gone, "2.1.0", &key, &base, &mut |_, _| {}), Err(Fail::Download(_))));
     let _ = std::fs::remove_dir_all(&base);
 }
@@ -150,8 +173,12 @@ fn cleaning_up_removes_only_earlier_download_folders() {
     let mine = run_dir(&base).unwrap();
     std::fs::write(base.join("someone-elses.txt"), b"x").unwrap();
     std::fs::create_dir_all(base.join("other")).unwrap();
-    clean_runs(&base);
-    assert!(!earlier.exists());
+    let handed_over = base.join("fc2-update-2-5");
+    std::fs::create_dir_all(&handed_over).unwrap();
+    clean_runs(&base, Some(&handed_over.join("fundacad.apk")));
+    assert!(!earlier.exists() && handed_over.exists());
+    clean_runs(&base, None);
+    assert!(!handed_over.exists());
     assert!(mine.exists() && base.join("someone-elses.txt").exists() && base.join("other").exists());
     let _ = std::fs::remove_dir_all(&base);
 }

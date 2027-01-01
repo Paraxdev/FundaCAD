@@ -857,10 +857,16 @@ impl PrefsWindow {
         let manual = updater::manual_reason();
         match (&found, &manual) {
             (Some(r), None) if r.asset.is_some() => {
-                let (glyph, label) =
-                    if r.downgrade { ("history", t("updates.installOlder")) } else { ("sync", t("updates.restart")) };
+                let (glyph, label) = if r.downgrade {
+                    ("history", t("updates.installOlder"))
+                } else {
+                    ("sync", updater::install_label())
+                };
                 let go = Button::new("updates-install", label).icon(glyph).primary().size(Size::Pref).disabled(busy);
                 actions.push(go.on_click(|_, w, cx| updater::install_found(w, cx)).into_any_element());
+                if let Some(hint) = updater::install_hint() {
+                    status = status.child(prefs_card::hint(t_, hint));
+                }
             }
             (Some(_), _) | (None, Some(_)) => {
                 let page = button("updates-page", t("updates.downloadPage"))
@@ -873,7 +879,7 @@ impl PrefsWindow {
         if let Some(why) = manual {
             status = status.child(prefs_card::hint(t_, why));
         }
-        let status = status.child(div().flex().gap(px(S_2)).children(actions));
+        let status = status.child(div().flex().flex_wrap().gap(px(S_2)).children(actions));
         vec![wide(auto_card), wide(period_card), wide(channel_card), wide(status)]
     }
 

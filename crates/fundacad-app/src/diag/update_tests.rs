@@ -33,7 +33,8 @@ fn feed(version: &str) -> String {
 }
 
 fn newer(version: &str, channel: Channel, downgrade: bool, asset: bool) -> Outcome {
-    let asset = asset.then(|| Asset { url: "https://x/fc2-setup.exe".into(), signature: "c2ln".into() });
+    let asset =
+        asset.then(|| Asset { url: "https://x/fc2-setup.exe".into(), signature: "c2ln".into(), ..Asset::default() });
     Outcome::Newer(Release { version: version.into(), channel, downgrade, asset })
 }
 
@@ -62,6 +63,34 @@ fn only_this_installs_own_file_is_taken() {
     let unsigned = format!(r#"{{"version":"2.0.1","platforms":{{"{KEY}":{{"url":"u","signature":""}}}}}}"#);
     let got = judge(now, Channel::Develop, Some(KEY), Some(200), &unsigned, "");
     assert_eq!(got, newer("2.0.1", Channel::Develop, false, false));
+}
+
+#[test]
+fn android_is_offered_only_an_apk_it_takes() {
+    let key = "fc2-android-aarch64-apk";
+    let feed = |version: &str, entry: &str| format!(r#"{{"version":"{version}","platforms":{{"{key}":{entry}}}}}"#);
+    let judge =
+        |channel, body: &str| judge("2.1.0-indev.4", channel, Some(key), Some(200), body, "").on_android(100_300);
+    let apk = |code: u64| format!(r#"{{"url":"https://x/a.apk","signature":"c2ln","version_code":{code},"size":5}}"#);
+
+    let got = judge(Channel::Develop, &feed("2.1.0-indev.5", &apk(100_301)));
+    let Outcome::Newer(r) = &got else { panic!("{got:?}") };
+    assert_eq!(r.asset.as_ref().map(|a| (a.code, a.size)), Some((Some(100_301), Some(5))));
+
+    // The feed of a release whose APK did not build, and one from before the feed said the code.
+    for entry in ["{}", r#"{"url":"https://x/a.apk","signature":"c2ln"}"#] {
+        let got = judge(Channel::Develop, &feed("2.1.0-indev.5", entry));
+        assert_eq!(got, Outcome::NoApk("2.1.0-indev.5".into()));
+        assert!(got.reached() && got.message("").contains("without an app for Android"), "{}", got.message(""));
+    }
+
+    // Another channel can name an older version, which installs only when it was built later.
+    assert!(matches!(judge(Channel::Stable, &feed("2.0.0", &apk(100_301))), Outcome::Newer(r) if r.downgrade));
+    for code in [100_300, 100_299] {
+        let got = judge(Channel::Stable, &feed("2.0.0", &apk(code)));
+        assert_eq!(got, Outcome::Behind(Channel::Stable, "2.0.0".into()));
+        assert!(got.reached());
+    }
 }
 
 #[test]

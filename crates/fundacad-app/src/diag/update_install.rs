@@ -39,6 +39,10 @@ pub enum Target {
     MacApp {
         bundle: PathBuf,
     },
+    /// An APK signed with the key of the releases, `code` its version code. Android installs it, see update_android.
+    Android {
+        code: u64,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,7 +52,12 @@ pub enum Manual {
     Flatpak,
     /// A zip or a folder built by hand.
     Folder,
+    /// An APK with a key of its own, over which Android takes none of the releases.
+    Apk,
 }
+
+/// The SHA-256 of the certificate every released APK is signed with.
+const RELEASE_CERT: &str = include_str!("../../../../packaging/fc2/android/release-cert.sha256");
 
 /// What [`detect_from`] looks at, so tests can pose as any install.
 pub struct Probe {
@@ -58,6 +67,8 @@ pub struct Probe {
     pub appimage: Option<OsString>,
     pub flatpak: bool,
     pub uninstaller: bool,
+    /// The version code of the installed APK and the SHA-256 of its certificate.
+    pub apk: Option<(u64, String)>,
 }
 
 impl Probe {
@@ -71,6 +82,10 @@ impl Probe {
             appimage: std::env::var_os("APPIMAGE"),
             flatpak: std::env::var_os("FLATPAK_ID").is_some(),
             uninstaller,
+            #[cfg(target_os = "android")]
+            apk: gpui_android::installer::own(),
+            #[cfg(not(target_os = "android"))]
+            apk: None,
         })
     }
 }
@@ -92,12 +107,26 @@ pub fn detect_from(p: &Probe) -> Result<Target, Manual> {
                 None => Err(Manual::Folder),
             }
         }
+        "android" => match &p.apk {
+            Some((code, cert)) if cert == RELEASE_CERT.trim() => Ok(Target::Android { code: *code }),
+            _ => Err(Manual::Apk),
+        },
         _ => Err(Manual::Folder),
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// What [`detect`] says on this thread, for tests of an install this is not.
+    pub(crate) static POSE: std::cell::RefCell<Option<Target>> = const { std::cell::RefCell::new(None) };
+}
+
 /// Worked out once, the Updates page asks on every frame.
 pub fn detect() -> Result<Target, Manual> {
+    #[cfg(test)]
+    if let Some(target) = POSE.with_borrow(Clone::clone) {
+        return Ok(target);
+    }
     static HERE: OnceLock<Result<Target, Manual>> = OnceLock::new();
     HERE.get_or_init(|| Probe::here().map_or(Err(Manual::Folder), |p| detect_from(&p))).clone()
 }
@@ -111,6 +140,7 @@ pub fn platform_key(target: &Target, os: &str, arch: &str) -> String {
         Target::Portable { .. } => "portable",
         Target::AppImage { .. } => "appimage",
         Target::MacApp { .. } => "app",
+        Target::Android { .. } => "apk",
     };
     format!("fc2-{os}-{arch}-{kind}")
 }
@@ -175,6 +205,10 @@ pub fn fetch_verified(
     };
     if let Err(e) = net.download(&asset.url, &part, progress) {
         return dropped(Fail::Download(e));
+    }
+    let got = std::fs::metadata(&part).map_or(0, |m| m.len());
+    if let Some(size) = asset.size.filter(|size| *size != got) {
+        return dropped(Fail::Download(format!("the file has {got} bytes, not {size}")));
     }
     if let Err(e) = super::update_sig::verify_file(key, &asset.signature, &expect(asset, version), &part) {
         return dropped(Fail::Unverified(e));
@@ -303,6 +337,7 @@ pub fn apply(target: &Target, file: &Path, check: &dyn Fn(&Path) -> Result<(), S
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             Ok(bundle.join("Contents/MacOS").join(exe.file_name().unwrap_or_default()))
         }
+        Target::Android { .. } => Err("only Android installs an app".into()),
     }
 }
 
@@ -388,8 +423,8 @@ fn alive(_pid: u32) -> bool {
     false
 }
 
-/// What the last update left: the programs set aside, and the downloaded file.
-pub fn clean_leftovers() {
+/// What the last update left: the programs set aside, and the downloaded file unless it is `keep`.
+pub fn clean_leftovers(keep: Option<&Path>) {
     let set_aside: Vec<PathBuf> = match detect() {
         Ok(Target::Setup { dir }) => SETUP_FILES.iter().map(|n| aside(&dir.join(n))).collect(),
         Ok(Target::Portable { exe }) => vec![aside(&exe)],
@@ -399,14 +434,18 @@ pub fn clean_leftovers() {
     for p in set_aside {
         let _ = std::fs::remove_file(p);
     }
-    clean_runs(&download_dir());
+    clean_runs(&download_dir(), keep);
 }
 
-/// Removes the download folders earlier runs left in `base`, never anything else and never this run's own.
-pub fn clean_runs(base: &Path) {
+/// Removes the download folders earlier runs left in `base`, never anything else and never this run's own or the one
+/// `keep` is in.
+pub fn clean_runs(base: &Path, keep: Option<&Path>) {
     let mine = format!("{RUN_PREFIX}{}-", std::process::id());
     let Ok(entries) = std::fs::read_dir(base) else { return };
     for e in entries.flatten() {
+        if keep.is_some_and(|k| k.starts_with(e.path())) {
+            continue;
+        }
         let name = e.file_name().to_string_lossy().into_owned();
         if name.starts_with(RUN_PREFIX) && !name.starts_with(&mine) && e.file_type().is_ok_and(|t| t.is_dir()) {
             let _ = std::fs::remove_dir_all(e.path());

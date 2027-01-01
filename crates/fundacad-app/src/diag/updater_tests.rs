@@ -2,7 +2,7 @@ use super::{fail_toast, last_check_text, phase_text, toast_for, Channel, Fail, O
 use crate::diag::update::Asset;
 
 fn release(downgrade: bool, asset: bool) -> Release {
-    let asset = asset.then(|| Asset { url: "u".into(), signature: "s".into() });
+    let asset = asset.then(|| Asset { url: "u".into(), signature: "s".into(), ..Asset::default() });
     Release { version: "2.0.0".into(), channel: Channel::Stable, downgrade, asset }
 }
 
@@ -23,9 +23,14 @@ fn a_found_update_offers_the_right_button() {
 
 #[test]
 fn an_automatic_check_is_quiet_unless_it_finds_something() {
-    for o in
-        [Outcome::UpToDate, Outcome::NoRelease(Channel::Rc), Outcome::Offline("x".into()), Outcome::Failed("x".into())]
-    {
+    for o in [
+        Outcome::UpToDate,
+        Outcome::NoRelease(Channel::Rc),
+        Outcome::NoApk("2.1.0".into()),
+        Outcome::Behind(Channel::Rc, "2.1.0".into()),
+        Outcome::Offline("x".into()),
+        Outcome::Failed("x".into()),
+    ] {
         assert!(toast_for(&o, false).is_none(), "{o:?}");
         assert!(toast_for(&o, true).is_some(), "{o:?}");
     }

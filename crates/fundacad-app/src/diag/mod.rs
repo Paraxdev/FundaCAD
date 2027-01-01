@@ -12,6 +12,7 @@ pub mod report;
 mod scrub;
 pub mod trail;
 pub mod update;
+mod update_android;
 pub mod update_install;
 pub mod update_sig;
 pub mod updater;
@@ -93,7 +94,8 @@ pub fn init(cx: &mut App) {
     let shot = std::env::var_os("FUNDA_SHOT").is_some();
     // Debug builds carry a version the feed is always ahead of, so only a fake feed turns the timer on there.
     if (!cfg!(debug_assertions) || update::local_feed().is_some()) && !shot {
-        cx.background_executor().spawn(async { update_install::clean_leftovers() }).detach();
+        let going_on = update_android::go_on(cx);
+        cx.background_executor().spawn(async move { update_install::clean_leftovers(going_on.as_deref()) }).detach();
         updater::schedule(cx, LAUNCH_DELAY);
     }
     cx.spawn(async move |cx| {

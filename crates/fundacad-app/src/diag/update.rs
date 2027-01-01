@@ -203,11 +203,15 @@ fn from_fundacad_1(version: &str, current: &str) -> bool {
 }
 
 /// The file of a release for this install, as latest.json's `platforms` entry names it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Asset {
     pub url: String,
     /// Base64 of the minisign `.sig` file, see update_sig.
     pub signature: String,
+    /// Bytes, which only the Android entry says.
+    pub size: Option<u64>,
+    /// The number Android compares, it takes only a higher one over the installed one.
+    pub code: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -231,6 +235,10 @@ pub enum Outcome {
     Newer(Release),
     UpToDate,
     NoRelease(Channel),
+    /// The release came without an app for Android.
+    NoApk(String),
+    /// Built before this app, which Android never goes back to.
+    Behind(Channel, String),
     Offline(String),
     Failed(String),
 }
@@ -248,6 +256,10 @@ impl Outcome {
                 Channel::Rc => "prefs.updates.channel.noRc",
                 Channel::Develop => "updates.noRelease",
             }),
+            Outcome::NoApk(version) => tr!("updates.noApk", version = version.as_str()),
+            Outcome::Behind(channel, version) => {
+                tr!("updates.behind", channel = crate::i18n::t(channel.label_key()), version = version.as_str())
+            }
             Outcome::Offline(why) => tr!("updates.offline", why = why),
             Outcome::Failed(why) => tr!("updates.checkFailedWhy", why = why),
         }
@@ -255,7 +267,17 @@ impl Outcome {
 
     /// Whether the feed answered, which is what an automatic check records.
     pub fn reached(&self) -> bool {
-        matches!(self, Outcome::Newer(_) | Outcome::UpToDate | Outcome::NoRelease(_))
+        !matches!(self, Outcome::Offline(_) | Outcome::Failed(_))
+    }
+
+    /// What is left of this on Android for an app with version code `own`.
+    pub fn on_android(self, own: u64) -> Outcome {
+        let Outcome::Newer(r) = self else { return self };
+        match r.asset.as_ref().and_then(|a| a.code.zip(a.size)) {
+            None => Outcome::NoApk(r.version),
+            Some((code, _)) if code <= own => Outcome::Behind(r.channel, r.version),
+            Some(_) => Outcome::Newer(r),
+        }
     }
 }
 
@@ -293,7 +315,13 @@ pub fn judge(
             let asset = platform.and_then(|key| {
                 let entry = json.as_ref()?.get("platforms")?.get(key)?;
                 let field = |k: &str| entry.get(k)?.as_str().filter(|s| !s.trim().is_empty()).map(str::to_string);
-                Some(Asset { url: field("url")?, signature: field("signature")? })
+                let number = |k: &str| entry.get(k)?.as_u64();
+                Some(Asset {
+                    url: field("url")?,
+                    signature: field("signature")?,
+                    size: number("size"),
+                    code: number("version_code"),
+                })
             });
             // Going back is only worth offering when it can be installed here.
             if downgrade && asset.is_none() {
