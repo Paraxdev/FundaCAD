@@ -611,7 +611,7 @@ impl PackageView {
                 self.pending.borrow_mut().take();
                 self.put(id.clone(), edited(new, &id, self.ty), v, cx);
             }
-            None if phase != "drag" => self.flush(v, cx),
+            None if phase != "drag" || result.is_err() => self.flush(v, cx),
             None => {}
         }
         if phase != "drag" {

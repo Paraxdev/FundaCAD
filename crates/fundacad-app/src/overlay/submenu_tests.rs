@@ -97,3 +97,31 @@ fn a_letter_goes_to_the_next_row_that_starts_with_it() {
     assert_eq!(lit("t"), Some((Some(4), Some((4, Some(1))))));
     assert_eq!(lit("t"), Some((Some(4), Some((4, Some(2))))));
 }
+
+#[test]
+fn a_long_menu_with_a_submenu_scrolls_and_the_submenu_is_pressed_beside_it() {
+    let mut app = TestAppContext::single();
+    app.update(|cx| crate::theme::init(crate::theme::Settings::default(), Vec::new(), cx));
+    let (_bench, cx) = app.add_window_view(|_, cx| Bench(super::new(cx)));
+    let ran = Rc::new(Cell::new(false));
+    let run = ran.clone();
+    cx.update(|window, cx| {
+        let mut rows: Vec<_> = (0..100).map(|i| MenuRow::Item(MenuItem::call(format!("Row {i}"), |_, _| {}))).collect();
+        let inner = MenuRow::Item(MenuItem::call("Inner", move |_, _| run.set(true)));
+        rows.push(MenuRow::Submenu { label: "More".into(), rows: vec![inner] });
+        open_menu(window, cx, point(px(100.), px(100.)), rows);
+    });
+    cx.simulate_keystrokes("up right");
+    for _ in 0..2 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    let height = cx.update(|window, _| window.viewport_size().height);
+    let card = cx.debug_bounds("menu-card").expect("the menu is drawn");
+    assert!(card.top() >= px(0.) && card.bottom() <= height, "{card:?}");
+    let inner = cx.debug_bounds("menu-Inner").expect("the submenu is drawn");
+    assert!(inner.left() >= card.right() && inner.bottom() <= height, "{inner:?} beside {card:?}");
+    cx.simulate_click(inner.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(ran.get(), "the press reaches the row");
+}

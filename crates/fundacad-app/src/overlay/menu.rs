@@ -419,10 +419,9 @@ impl Overlay {
         let mut card = bar_card(card(t), bar)
             .id("menu-card")
             .debug_selector(|| "menu-card".into())
-            // A card that scrolls would clip the submenu beside it.
-            .when(!m.rows.iter().any(|r| matches!(r, MenuRow::Submenu { .. })), |c| {
-                c.max_h(room).overflow_y_scroll().track_scroll(&m.scroll)
-            })
+            .max_h(room)
+            .overflow_y_scroll()
+            .track_scroll(&m.scroll)
             .map(compact::fit)
             .on_hover(cx.listener(|this, over: &bool, window, cx| {
                 if let Some(m) = &mut this.menu {
@@ -502,13 +501,16 @@ impl Overlay {
                     );
                     if open {
                         let active_sub = sub.and_then(|(_, a)| a);
-                        el =
-                            el.child(div().absolute().top(px(-5.)).left_full().child(
-                                anchored().snap_to_window_with_margin(px(S_1)).child(motion::pop_in(
+                        // Deferred, as the card that scrolls would clip it.
+                        el = el.child(
+                            div().absolute().top(px(-5.)).left_full().child(
+                                deferred(anchored().snap_to_window_with_margin(px(S_1)).child(motion::pop_in(
                                     ("sub-pop", i),
                                     self.sub_card(t, i, rows, active_sub, room, cx),
-                                )),
-                            ));
+                                )))
+                                .with_priority(Z_MENU),
+                            ),
+                        );
                     }
                     lit(t, ("row-lit", i), (active || open) && row.usable(), false, el).into_any_element()
                 }
@@ -642,7 +644,7 @@ fn bar_row(row: Stateful<Div>, bar: bool) -> Stateful<Div> {
 }
 
 fn separator(t: &Theme) -> Div {
-    div().h(px(1.)).mx(px(S_2)).my(px(S_1)).bg(t.line)
+    div().flex_none().h(px(1.)).mx(px(S_2)).my(px(S_1)).bg(t.line)
 }
 
 /// What a row shows beside its label.

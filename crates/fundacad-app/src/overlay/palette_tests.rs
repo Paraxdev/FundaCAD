@@ -82,3 +82,25 @@ fn typing_goes_back_to_the_top_of_a_scrolled_list() {
     settle(cx);
     assert!(shows(cx, "hit-0"));
 }
+
+#[test]
+fn an_empty_search_starts_with_the_plugin_tools_that_take_the_selection() {
+    use crate::selection::{Pick, PickKind};
+    use gpui::AppContext as _;
+    let mut app = TestAppContext::single();
+    let cx = palette(&mut app);
+    let first =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| crate::overlay::handle(cx).unwrap().read(cx).hits(cx)[0].id);
+    let v = cx.update(|_, cx| {
+        let v = cx.new(|_| crate::viewport::Viewport::new());
+        crate::plugins::offers::offer_for_test(cx, &["row-20"], PickKind::Body);
+        crate::plugins::offers::look_at_for_test(cx, &v);
+        v
+    });
+    assert_eq!(first(cx), "row-00");
+    cx.update(|_, cx| v.update(cx, |v, cx| v.set_selection(vec![Pick::Body { body: "b1".into() }], cx)));
+    assert_eq!(first(cx), "row-20");
+    cx.simulate_input("row-1");
+    settle(cx);
+    assert!(first(cx).starts_with("row-1"), "a search keeps its own order");
+}

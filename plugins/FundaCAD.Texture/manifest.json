@@ -3,7 +3,7 @@
   "hostApi": "1.0",
   "id": "FundaCAD.Texture",
   "name": "Surface Texture",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "kind": "builtin",
   "summary": "A printed surface texture on picked faces or a whole body: knurl, hex, waves, ribs, voronoi, noise, or a heightmap read from an image.",
   "enabledByDefault": true,
@@ -15,6 +15,11 @@
   "featureTypes": [
     "texture"
   ],
+  "contributes": {
+    "tools": [
+      { "command": "texture", "feature": "texture" }
+    ]
+  },
   "geometryWasm": "geometry.wasm",
   "logic": "logic.wasm",
   "translations": {

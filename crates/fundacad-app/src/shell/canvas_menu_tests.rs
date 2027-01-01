@@ -125,3 +125,63 @@ fn hide_selected_hides_the_selected_bodies_in_one_undo_step_and_asks_for_some_wh
     hide(cx);
     assert!(hidden(cx).is_empty(), "an open sketch keeps the edit out, it would not be a step of its own");
 }
+
+#[test]
+fn a_plugin_row_runs_its_tool_on_what_the_menu_was_opened_for() {
+    use super::{body_picks, plugin_rows, with_picked};
+    use crate::commands::{register, Group};
+    use crate::overlay::RowRun;
+    use crate::plugins::offers::offer_for_test;
+    use crate::selection::{Pick, PickKind};
+    use gpui::AppContext as _;
+
+    let mut app = gpui::TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    let v = cx.update(|_, cx| cx.new(|_| crate::viewport::Viewport::new()));
+    let ran = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Pick>::new()));
+    let offer = |cx: &mut gpui::VisualTestContext, pick| {
+        let (v, ran) = (v.clone(), ran.clone());
+        cx.update(|_, cx| {
+            offer_for_test(cx, &["A.Probe.go"], pick);
+            register(cx, "A.Probe.go", "Go", Group::Tools, move |_, cx| {
+                *ran.borrow_mut() = v.read(cx).selection().picks.clone();
+            });
+        });
+    };
+    let press = |cx: &mut gpui::VisualTestContext, picks: Vec<Pick>| {
+        cx.update(|window, cx| match &plugin_rows(cx, &v, picks)[..] {
+            [MenuRow::Item(MenuItem { run: RowRun::Call(run), .. })] => run(window, cx),
+            rows => panic!("one row: {}", shape(rows)),
+        });
+        cx.run_until_parked();
+    };
+    let select = |cx: &mut gpui::VisualTestContext, picks| {
+        cx.update(|_, cx| v.update(cx, |v, cx| v.set_selection(picks, cx)));
+    };
+    let bodies = |ids: &[&str]| body_picks(&ids.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+
+    offer(cx, PickKind::Face);
+    select(cx, bodies(&["b1", "b2"]));
+    let face = Pick::Face { body: "b1".into(), face: 3, point: [0.; 3], normal: [0., 0., 1.] };
+    press(cx, vec![face.clone()]);
+    assert_eq!(*ran.borrow(), [face.clone()]);
+    cx.update(|_, cx| assert!(plugin_rows(cx, &v, bodies(&["b1"])).is_empty(), "it takes no body"));
+
+    offer(cx, PickKind::Body);
+    let three = bodies(&["b1", "b2", "b3"]);
+    select(cx, three.clone());
+    let picked = cx.update(|_, cx| with_picked(&v, "b2", cx));
+    press(cx, body_picks(&picked));
+    assert_eq!(*ran.borrow(), three, "a body of the selection stands for all of it");
+    press(cx, bodies(&["b9"]));
+    assert_eq!(*ran.borrow(), bodies(&["b9"]), "the list hands over its own bodies");
+
+    cx.update(|_, cx| {
+        offer_for_test(cx, &["p.1", "p.2", "p.3", "p.4"], PickKind::Face);
+        assert_eq!(shape(&plugin_rows(cx, &v, vec![face.clone()])), "p.1 p.2 p.3 p.4");
+        offer_for_test(cx, &["p.1", "p.2", "p.3", "p.4", "p.5"], PickKind::Face);
+        assert_eq!(shape(&plugin_rows(cx, &v, vec![face.clone()])), "Plugins>");
+        offer_for_test(cx, &["p.1", "p.2"], PickKind::Body);
+        assert_eq!(shape(&plugin_rows(cx, &v, bodies(&["b1"]))), "Plugins>", "the long menu takes one row more");
+    });
+}

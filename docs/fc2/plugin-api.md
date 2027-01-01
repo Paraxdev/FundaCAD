@@ -89,9 +89,32 @@ Rules the installer enforces, any failure refuses the whole file:
 | `geometryWasm` | no | Path of the engine component inside the zip. |
 | `logic` | no | Path of the app component inside the zip. |
 | `formerIds` | no | Older ids, for a renamed plugin. |
+| `contributes` | no | `{ "tools": [...] }`, the tools to offer for what is selected. See [Tools for the selection](#tools-for-the-selection). Older versions of FundaCAD ignore it, so it needs no higher `hostApi`. |
 | `translations` | no | `{ "<lang>": { "name", "summary" } }`. A bad entry is dropped, not fatal. |
 
 `kind` and `enabledByDefault` belong to FundaCAD 1 manifests and are ignored in a package: installing is switching on.
+
+### Tools for the selection
+
+A command the logic registers is always in the command palette. Listed here, it is also offered while it fits what is selected: in the selection rail, in the right click menus of an edge, a face and a body, in the menu of a body row, and first in an empty palette search.
+
+```json
+"contributes": {
+  "tools": [
+    { "command": "knurl", "feature": "knurl" },
+    { "command": "compare", "fits": [{ "pick": "bodies", "min": 2, "max": 2 }], "icon": "compare" }
+  ]
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `command` | The id the logic gives `command.register`. The name shown is the command's own, one that is not registered is not offered. |
+| `feature` | One of the manifest's `featureTypes`. The tool is offered for the kinds of pick its form `ui/<featureType>.json` takes, with the form's icon. |
+| `fits` | In place of `feature`, for a command without a form: 1 to 4 entries of `pick` (`faces`, `edges` or `bodies`) with `min` (1 without it) and `max` (no limit without it). One that fits is enough. |
+| `icon` | With `fits`, a file in the package's `icons/`. Without it the command's own name is looked for, see [Icons for a plugin](plugin-icons.md). |
+
+What is selected stays selected when the command runs, `selection.get` reads it. When edges, faces and bodies are selected together, the rail goes by the edges, then the faces. At most 64 tools, in the order listed, each command once. An entry that does not read refuses the package at its install, and the message names it. FundaCAD.PrintToolbox and FundaCAD.Texture are examples to copy.
 
 ## Grants
 
@@ -130,7 +153,7 @@ A feature of a type the plugin declares is stored in the document as `{ "type": 
 
 `logic.wasm`, world `fundacad:app@1`, one instance while the plugin is on. Exports `activate(locale)`, `render(surface-id) -> node`, `on-event(event)`, `deactivate()`. It never draws: it returns a tree of nodes (`column`, `row`, `section`, `label`, `number`, `slider`, `choice`, `toggle`, `text`, `target`, `file`, `button`, `shape`, `list`, `grid`, `image`, `progress`, `summary`, `sheet`) and the host draws them with the app's own components. Calls into the host are checked against the grants, a call without its grant returns a refusal naming the grant. The full node, handle, call and event tables are in [plugins-v2.md, section 4](plugins-v2.md#4-host-api-for-wasm-plugins).
 
-Each call runs under a 50 ms budget: past it the log warns, three overruns in a row unload the plugin, and a call ten budgets long is stopped. Budgets count the time the thread ran, not the time it waited for a core, and a call is stopped after 2 s in any case. What nobody at the window started, timers and replies with the renders after them, may run 2.5 s out of any 5 s, more unloads the plugin. Memory is capped at 256 MB across all its memories, WASI has no files, network or environment, a plugin may not wait (`poll` and `pollable.block` trap, so a sleep unloads it), and a trap unloads the plugin. A plugin keeps at most 64 commands and 16 timers over its life, one call leaves at most 64 entries of each kind for the app with texts cut at 4 KB, and what it asks while rendering is dropped. `notify(key)` shows a note, `notify.with(key, args, tone)` fills each `{name}` in the key's text with that argument's value (data, never looked up, at most 8 arguments) and shows it as `info` or `error`. Settings are capped at 1 MB, written whole through a temporary file at most every 5 s and when the plugin stops, and a file that does not read is kept as `settings.json.bad`. The install record keeps SHA-256 digests of manifest.json and the logic file (a plain relative `.wasm` path), and the app refuses to run a package whose files no longer match. A compiled check runs before the consent dialog, so a component that does not load or imports what the host does not offer is refused.
+Each call runs under a 50 ms budget: past it the log warns, three overruns in a row unload the plugin, and a call ten budgets long is stopped. Budgets count the time the thread ran, not the time it waited for a core, and a call is stopped after 2 s in any case. What nobody at the window started, timers and replies with the renders after them, may run 2.5 s out of any 5 s, more unloads the plugin. Memory is capped at 256 MB across all its memories, WASI has no files, network or environment, a plugin may not wait (`poll` and `pollable.block` trap, so a sleep unloads it), and a trap unloads the plugin. What a call that trapped had asked of the app is dropped, so it changes nothing in the document or the window. A plugin keeps at most 64 commands and 16 timers over its life, one call leaves at most 64 entries of each kind for the app with texts cut at 4 KB, and what it asks while rendering is dropped. `notify(key)` shows a note, `notify.with(key, args, tone)` fills each `{name}` in the key's text with that argument's value (data, never looked up, at most 8 arguments) and shows it as `info` or `error`. Settings are capped at 1 MB, written whole through a temporary file at most every 5 s and when the plugin stops, and a file that does not read is kept as `settings.json.bad`. The install record keeps SHA-256 digests of manifest.json and the logic file (a plain relative `.wasm` path), and the app refuses to run a package whose files no longer match. A compiled check runs before the consent dialog, so a component that does not load or imports what the host does not offer is refused.
 
 `view.register(featureType, hover)` (document.read, a type the manifest declares) hands the plugin the view while the tool of that type runs: each press, drag, release and, with `hover`, each move with no button reaches `on-event` as a `ui` event, surface `view`, action `down`, `drag`, `up` or `hover`, value `{ "phase", "at": [x, y] (view pixels), "ray": { "origin", "direction" }, "hit": { "point", "normal", "body" } or null, "shift", "alt", "camera": { "clip", "size", "eye", "target" }, "feature": { "id", "values" }, "params": { name: value } }`, `params` the document's parameter values a bound field evaluates against (left out of `hover`, as is `decimalMark`, the app's `,` or `.` for a number a panel shows), where `clip` is the 16 numbers of the clip from world matrix, column major, and a point `p` lands at view pixel ((x/w + 1) / 2 * width, (1 - y/w) / 2 * height) of `clip * [p, 1]` with `size` [width, height], so a plugin hit tests its handles in pixels as the app does. The plugin also hears action `start` when its tool starts, or reopens a step, and `end` when it ends (value `{ "phase": "end", "feature": { "id" } }`), the moment to open and close a panel. A pick armed while the tool runs ends it and starts it again: `start` carries `first`, true once for each run of the tool, and `new`, true when the tool added the step and false when a saved one was reopened. And action `camera` (no `at`) when the view zoomed or turned since the last event, to redraw handles sized in pixels. `start` always comes before the first press. Every event but `end` carries `"issue"`, the running feature's build error in the engine's words or null, and the plugin hears action `issue` when a rebuild changed it, to say why in its panel. Action `values`, with everything a press carries but a real `at`, ray or hit, comes when the running step's values or the document's parameters are not what the last event carried: a value typed in the card, a parameter changed, or the plugin's own `tool.edit` once it is in the document, so a plugin that answers every `values` with an edit must stop when nothing is left to change. Delete or Backspace with no field focused, while no press is held, comes as action `key` with `"key": "delete"`; answered with `view.claim()` it was the plugin's, else the app deletes what is picked as usual. A view event runs under 8 ms, half a frame, with the same overrun rules as other calls. Only a `down` the plugin answers with `view.claim()` is its own: then its drags and its release come to it and the view neither orbits nor selects, otherwise the press is the view's. `tool.edit(values)` (document.write) gives the running feature these values, its id and type kept, from a view event or, while the tool runs, any other (a press in the plugin's panel), refused when none of its tools runs; during a drag the host sends the newest values to the engine at most every 60 ms and once more on release, while the plugin sees them at once. `view.popup(json)` (document.read) shows the app's value popup by a point, `{ "at": [x, y, z], "offset": [dx, dy] px, "fields": [{ "label": key, "unit", "value": text with a point, "kind": "length", "angle" or "count", "positive" }] (1 to 4), "focus": index or null, "problem": key or null }`, or closes it with none, the focus taken when the popup first shows, when `focus` changes or after a release; a value the host reads and checks comes back as action `typed` with `"field"` and `"number"`, and Esc or Cancel as action `dismiss`. And `view.overlay(json)` sets what the host draws over the model while the tool runs, in place of the last: `{ "points": [{ "at": [x, y, z], "radius": 1 to 32 px, "tone" }], "lines": [{ "points": [[x, y, z], ...], "dashed", "tone", "width": 0.5 to 8 px }], "labels": [{ "at", "text", "labelArgs" }] }`, a point's `shape` `dot` or `square`, tone `normal`, `accent`, `dim`, `warn` or the axis colors `x`, `y`, `z`, at most 512 points, 128 lines of 2 to 256 points, 64 labels of 256 bytes and 256 KB, a key the host does not know refusing all of it. A label's text is a key into the package's locales or data.
 
@@ -276,9 +299,27 @@ Preferences, Plugins, Get plugins reads a list of packages, fetched only when th
 
 Unknown fields are ignored and an entry that does not read (bad id, no version, a `sha256` that is not 64 hex digits, no size) is skipped. A card offers Install, Update when the list has a newer version than the one installed, Installed, or Incompatible when its `hostApi` is another major or a newer minor than this FundaCAD offers. `intents` are grant names, shown in the consent's words. A download larger or different from `size` and `sha256` is refused, then the file goes through the same reading and consent as an opened one: the list never installs anything by itself.
 
+## What may change
+
+A plugin built for host API 1.x keeps running in every later FundaCAD that offers major 1. For whoever changes the host:
+
+| Change | In major 1 |
+| --- | --- |
+| A new function in the `host` interface, a new node kind or node key, a new manifest key, a new `ui` action, a new field in a JSON reply or event value | allowed, raises the minor when a plugin can depend on it |
+| A new export of the world, a new case in `event`, a new field in a record | not allowed, no built plugin would load any more |
+| A changed signature, a changed meaning, a lower limit | not allowed, add a new function instead |
+| A new kind of entry in a JSON list that plugins already read | not allowed, add a new function instead |
+| A function that is replaced | stays for all of major 1, is named here with its replacement, and logs one line per plugin that calls it |
+
+A plugin ignores JSON fields it does not know. The package name stays `fundacad:app@1.0.0`, the minor is only in `hostApi`. The engine side, `fundacad:plugin@0.1.0`, does not change at all, not even its name, since every component built so far imports it by that name.
+
+A package on disk that asks for a newer host API, one an update brought before FundaCAD went back to an older version, stays in the list and says so. Its logic does not start, its geometry still builds and its forms still show, so a document made with it opens.
+
+Tests hold this: `crates/fundacad-app/plugin-fixtures/frozen` keeps a component as it was built for 1.7, which has to load and run, and a copy of `plugin.wit`, which has to match.
+
 ## Checklist for an agent
 
 1. Pick an id `Publisher.Name` and the fewest grants.
 2. Write the geometry crate against `plugin.wit`, test it with the engine's wasm host as the examples do.
-3. Write `manifest.json` with `format` 1, `hostApi` "1.1" (or "1.0" when it calls nothing 1.1 added), every feature type the component builds, `geometryWasm`.
+3. Write `manifest.json` with `format` 1, `hostApi` the lowest minor that has everything it calls (the `hostApi` row under [Manifest](#manifest) lists what each one added), every feature type the component builds, `geometryWasm`, and `contributes.tools` for what should be offered on a selection.
 4. Pack, then open the file in FundaCAD, accept, and use the feature. No warnings in the log, the row shows no problem line.

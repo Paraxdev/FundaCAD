@@ -179,13 +179,25 @@ fn read_within(bytes: &[u8], max: u64) -> Result<BTreeMap<String, Vec<u8>>, Stri
     Ok(out)
 }
 
-pub fn host_api_ok(v: &str) -> bool {
+fn host_api(v: &str) -> Option<(u64, u64)> {
     let mut parts = v.split('.').map(str::parse::<u64>);
-    match (parts.next(), parts.next()) {
-        (Some(Ok(major)), Some(Ok(minor))) => major == HOST_API.0 && minor <= HOST_API.1,
-        (Some(Ok(major)), None) => major == HOST_API.0,
-        _ => false,
+    Some((parts.next()?.ok()?, parts.next().unwrap_or(Ok(0)).ok()?))
+}
+
+pub fn host_api_ok(v: &str) -> bool {
+    host_api(v).is_some_and(|(major, minor)| major == HOST_API.0 && minor <= HOST_API.1)
+}
+
+/// Why the logic of a package on disk may not start here, for one an older FundaCAD finds after a newer one took it.
+pub fn host_api_refusal(v: &str) -> Option<String> {
+    if host_api_ok(v) {
+        return None;
     }
+    let offered = format!("{}.{}", HOST_API.0, HOST_API.1);
+    Some(match host_api(v) {
+        Some(api) if api > HOST_API => tr!("plugins.logicNewer", api = v, offered = offered),
+        _ => tr!("plugins.manifest.hostApi", api = v, offered = offered),
+    })
 }
 
 /// The manifest, with the package's own rules on top of the plugin's.
@@ -193,6 +205,9 @@ pub fn check_manifest(entries: &BTreeMap<String, Vec<u8>>) -> Result<Manifest, S
     let bytes = entries.get("manifest.json").ok_or_else(|| t("plugins.manifest.none"))?;
     let text = std::str::from_utf8(bytes).map_err(|_| tr!("plugins.manifest.notText", field = "manifest.json"))?;
     let m = Manifest::parse(text)?;
+    if let Some(why) = m.faults.first() {
+        return Err(why.clone());
+    }
     let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(super::manifest::unreadable)?;
     match v.get("format").and_then(Value::as_u64) {
         Some(FORMAT) => {}

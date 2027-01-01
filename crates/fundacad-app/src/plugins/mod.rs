@@ -20,6 +20,7 @@ pub mod logic;
 pub mod manager;
 pub mod manifest;
 pub mod navigation;
+pub mod offers;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 mod onshape;
 #[cfg(test)]
@@ -340,6 +341,9 @@ pub fn discover(roots: &[Root], natives: &[&str]) -> Vec<Found> {
             };
             if root.records && !consented(&dir, &manifest) {
                 continue;
+            }
+            for why in &manifest.faults {
+                log::warn!("plugin {}: {why}", manifest.id);
             }
             match out.iter_mut().find(|f| manifest::same_id(&f.manifest.id, &manifest.id)) {
                 Some(f) if f.native && f.dir.is_none() => {

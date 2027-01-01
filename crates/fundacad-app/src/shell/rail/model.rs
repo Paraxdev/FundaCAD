@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use gpui::SharedString;
 
 use super::sketch::Slot;
+use crate::plugins::offers::Offer;
 use crate::ribbon::{self, Item, ToolItem};
 use crate::selection::{PickKind, Selection};
 
@@ -492,6 +493,17 @@ pub enum Kind {
 /// Bodies come last, not never, so a two body selection still offers the booleans.
 const RANK: [Kind; 4] = [Kind::Edge, Kind::Area, Kind::Face, Kind::Body];
 
+impl Kind {
+    pub fn pick(self) -> PickKind {
+        match self {
+            Kind::Edge => PickKind::Edge,
+            Kind::Area => PickKind::Area,
+            Kind::Face => PickKind::Face,
+            Kind::Body => PickKind::Body,
+        }
+    }
+}
+
 impl Counts {
     pub fn of(sel: &Selection) -> Self {
         let n = |k| sel.of(k).len();
@@ -513,7 +525,8 @@ impl Counts {
 }
 
 /// FundaCAD 1's TOOL_CAPABILITIES rows whose source is the selection, in their preference order: the kinds a tool
-/// consumes and the count it needs. Delete Face is left off, it stays on Del and the context menu.
+/// consumes and the count it needs. Those of plugins come from `plugins::offers`. Delete Face is left off, it stays on
+/// Del and the context menu.
 const CAPS: &[(&str, &[Kind], usize)] = &[
     ("fillet", &[Kind::Edge, Kind::Face], 1),
     ("chamfer", &[Kind::Edge, Kind::Face], 1),
@@ -536,18 +549,6 @@ const CAPS: &[(&str, &[Kind], usize)] = &[
     ("fill-surface", &[Kind::Edge], 1),
     ("offset-face", &[Kind::Face], 1),
     ("hole", &[Kind::Face], 1),
-    ("texture", &[Kind::Face, Kind::Body], 1),
-    ("print-teardrop", &[Kind::Face], 1),
-    ("print-roof-bridge", &[Kind::Face], 1),
-    ("print-counterbore-bridge", &[Kind::Face], 1),
-    ("print-sacrificial-layer", &[Kind::Face], 1),
-    ("print-thread-ribs", &[Kind::Face], 1),
-    ("print-zip-tie-channel", &[Kind::Face], 1),
-    ("print-elephant-foot-chamfer", &[Kind::Body], 1),
-    ("print-vertical-fillet", &[Kind::Body], 1),
-    ("print-lip-groove", &[Kind::Face], 1),
-    ("print-screw-boss", &[Kind::Face], 1),
-    ("print-snap-hook", &[Kind::Face], 1),
 ];
 
 /// The tools the selection's winning kind feeds and has enough of. A body selection also offers Fillet and Chamfer,
@@ -560,6 +561,30 @@ pub fn offers(c: Counts) -> Vec<&'static str> {
         .map(|(id, ..)| *id);
     let body = if kind == Kind::Body { vec!["fillet", "chamfer"] } else { Vec::new() };
     body.into_iter().chain(live).collect()
+}
+
+/// Plugin tools with a tile of their own in the selection rail, more of them share one.
+const PLUGIN_TILES: usize = 10;
+
+/// The plugin tools `offers` as tiles, or as one tile with a flyout.
+pub fn plugin_tiles(offers: Vec<Offer>, hint: Hint) -> Vec<Entry> {
+    let fold = offers.len() > PLUGIN_TILES;
+    let items: Vec<Entry> = offers
+        .into_iter()
+        .map(|o| {
+            Entry::Tool(Tool { action: o.id.into(), label: o.label, glyph: o.glyph, keys: hint(o.id), variant: None })
+        })
+        .collect();
+    if !fold {
+        return items;
+    }
+    vec![Entry::Family(Family {
+        id: "fam:plugins".into(),
+        label: crate::i18n::t("plugins.command").into(),
+        glyph: crate::plugins::icons::GENERIC.into(),
+        style: Style::Category,
+        items,
+    })]
 }
 
 /// "3 faces", the Deselect All button's sub label.

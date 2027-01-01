@@ -39,6 +39,8 @@ pub struct Manifest {
     pub id: String,
     pub name: String,
     pub version: String,
+    /// The host API a package was built against, a plugin that is not one has none.
+    pub host_api: Option<String>,
     pub kind: String,
     pub summary: String,
     pub enabled_by_default: bool,
@@ -51,6 +53,10 @@ pub struct Manifest {
     pub geometry_wasm: Option<String>,
     /// The app side component of a package, run by the logic host.
     pub logic: Option<String>,
+    /// The tools it lists for what is picked, None when it says nothing of them.
+    pub tools: Option<Vec<super::offers::Tool>>,
+    /// What is wrong with entries that were left out. An install refuses them, a package already there runs on.
+    pub faults: Vec<String>,
     pub author: Option<String>,
     pub homepage: Option<String>,
     pub translations: BTreeMap<String, Translation>,
@@ -210,15 +216,20 @@ impl Manifest {
         if !network && !hosts.is_empty() {
             return Err(t("plugins.manifest.hostsNoNetwork"));
         }
+        let feature_types = tokens(&v, "featureTypes")?;
+        let (tools, faults) = super::offers::read(&v, &feature_types);
         Ok(Manifest {
             name: text(&v, "name")?,
             version: text(&v, "version")?,
+            host_api: v.get("hostApi").and_then(Value::as_str).map(str::to_owned),
             summary: v.get("summary").and_then(Value::as_str).unwrap_or_default().to_owned(),
             enabled_by_default,
             grants,
             hosts,
             former_ids,
-            feature_types: tokens(&v, "featureTypes")?,
+            feature_types,
+            tools,
+            faults,
             shape_generators: strings(&v, "shapeGenerators")?,
             exporters: strings(&v, "exporters")?,
             geometry_wasm: v.get("geometryWasm").and_then(Value::as_str).map(str::to_owned),

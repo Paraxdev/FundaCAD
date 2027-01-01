@@ -9,6 +9,8 @@ thread_local! {
     static LAST: RefCell<String> = const { RefCell::new(String::new()) };
     static COUNT: Cell<u32> = const { Cell::new(0) };
     static RENDERS: Cell<u32> = const { Cell::new(0) };
+    /// What the next view event runs before it hangs.
+    static ARMED: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 fn set_last(s: String) {
@@ -34,6 +36,15 @@ fn run(c: &str) {
         "spin" => loop {
             std::hint::black_box(());
         },
+        "then-spin" => {
+            run(arg);
+            run("spin");
+            return;
+        }
+        "arm" => {
+            ARMED.set(Some(arg.into()));
+            return;
+        }
         "grow" => {
             let v = vec![1u8; 300 << 20];
             format!("grew {}", std::hint::black_box(v).len())
@@ -41,6 +52,8 @@ fn run(c: &str) {
         "doc" => says(host::doc_read(), |s| s),
         "param" => says(host::param_get(arg), |s| s),
         "selection" => says(host::selection_get(), |s| s),
+        "placement" => says(host::selection_placement(), |p| p.unwrap_or_else(|| "none".into())),
+        "popup" => says(host::view_popup(Some(arg).filter(|a| !a.is_empty())), |_| String::new()),
         "param-set" => says(host::param_set("width", "5"), |_| String::new()),
         "tool" => says(host::tool_start(arg), |_| String::new()),
         "panel" => says(host::panel_open(arg), |_| String::new()),
@@ -269,6 +282,9 @@ impl Guest for Probe {
             Event::Ui(u) => {
                 if u.surface == "view" && u.action == "down" {
                     host::view_claim();
+                }
+                if let Some(c) = ARMED.take().filter(|_| u.surface == "view") {
+                    run(&format!("then-spin:{c}"));
                 }
                 set_last(format!("ui {} {} {} {}", u.surface, u.node, u.action, u.value))
             }
