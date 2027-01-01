@@ -224,7 +224,7 @@ impl<T: Send + 'static> Start<T> {
         }
         if let Some(waited) = gpu_waited {
             // A refusal can be tried again, so it goes out though the graphics card may still answer.
-            if let Some(f @ Fail::WarmUp(_)) = &g.cpu {
+            if let Some(f @ (Fail::WarmUp(_) | Fail::CpuCrashed(_))) = &g.cpu {
                 g.answered = true;
                 return Step::Failed(f.clone());
             }
@@ -235,11 +235,12 @@ impl<T: Send + 'static> Start<T> {
     }
 }
 
-/// Why every attempt failed: the software adapter's warm up, which can be tried again, else the GPU's reason, unless
-/// it only found software graphics and the software adapter then failed too.
+/// Why every attempt failed: the software adapter's warm up or crash, which can be tried again, else the GPU's reason,
+/// unless it only found software graphics and the software adapter then failed too.
 pub fn reason(gpu: Option<Fail>, cpu: Option<Fail>) -> Fail {
     match (gpu, cpu) {
-        (_, Some(f @ Fail::WarmUp(_))) | (Some(Fail::Refused(Refusal::Cpu { .. })), Some(f)) => f,
+        (_, Some(f @ (Fail::WarmUp(_) | Fail::CpuCrashed(_))))
+        | (Some(Fail::Refused(Refusal::Cpu { .. })), Some(f)) => f,
         (Some(f), _) | (None, Some(f)) => f,
         (None, None) => Fail::Refused(Refusal::NoAdapter),
     }
