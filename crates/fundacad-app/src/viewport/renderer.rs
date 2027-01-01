@@ -3273,7 +3273,12 @@ impl Picture {
         });
         let timeout = end.map(|t| t.saturating_duration_since(std::time::Instant::now()));
         self.device.poll(wgpu::PollType::Wait { submission_index: Some(self.submission), timeout }).ok()?;
-        rx.try_recv().ok()?.ok()?;
+        // Another thread that polls may have taken the answer along and hand it over only now.
+        let mapped = match end {
+            Some(end) => rx.recv_timeout(end.saturating_duration_since(std::time::Instant::now())).ok(),
+            None => rx.recv().ok(),
+        };
+        mapped?.ok()?;
         let rgba =
             super::thumbnail::unpad(&slice.get_mapped_range().ok()?, self.row, self.width, self.height, self.bgra);
         self.buffer.unmap();
