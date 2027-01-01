@@ -328,6 +328,9 @@ fn begin_with(
         let round = sel.of(PickKind::Face).first().and_then(|p| v.round_face(p));
         tools::thread::seat_or_drop(&mut start.feature, round.as_ref());
     }
+    if let Err(why) = v.datum_seat(&mut start.feature, &start.need) {
+        return toast(cx, i18n::t(why));
+    }
     let sketches = tools::sketch_move::ids(&start.feature);
     if tool.id == "move" && v.body_count() == 0 && sketches.is_empty() {
         return toast(cx, i18n::t("tool.move.needBodyOrSketch"));

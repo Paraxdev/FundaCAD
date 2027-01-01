@@ -102,6 +102,27 @@ impl Viewport {
         Some(datum::made(f, &on))
     }
 
+    /// Lays the datum `f` on the references the selection gave it, or tells why they give none. Nothing is done while
+    /// one of `need` is missing.
+    pub fn datum_seat(&self, f: &mut Value, need: &[Target]) -> Result<(), &'static str> {
+        if !need.first().is_some_and(|t| datum::follows(f, t.field)) {
+            return Ok(());
+        }
+        let mut on = Vec::new();
+        for t in need {
+            let held = tools::at(f, t.field).and_then(|held| resolve(&self.scene, self.picking.lines(), held));
+            let Some(held) = held else { return Ok(()) };
+            if let Some(why) = self.datum_refuses(f, t, &held) {
+                return Err(why);
+            }
+            let Some(lies) = self.datum_lies(&held) else { return Ok(()) };
+            on.push(lies);
+        }
+        let made = datum::made(f, &on)?;
+        datum::keep(f, made);
+        Ok(())
+    }
+
     /// Takes `pick` for the reference a datum asks for. False when none is asked for.
     pub(super) fn datum_take(&mut self, pick: &Pick, cx: &mut Context<Self>) -> bool {
         let Some((f, t)) = self.datum_asks() else { return false };

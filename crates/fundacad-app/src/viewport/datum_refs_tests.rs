@@ -138,6 +138,29 @@ fn a_plane_through_edges_refuses_a_skew_one_and_shows_the_one_it_would_make(app:
 }
 
 #[gpui::test]
+fn selected_references_that_give_no_datum_are_refused_and_good_ones_place_it(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    boxed(&v, cx, &[]);
+    let (_, first) = edge(&v, cx, Vec3::new(0.0, 12.0, 10.0));
+    let (_, skew) = edge(&v, cx, Vec3::new(15.0, 0.0, -10.0));
+    let (_, other) = edge(&v, cx, Vec3::new(0.0, -12.0, -10.0));
+    let (top, bottom) = (face(&v, cx, Vec3::Z), face(&v, cx, Vec3::NEG_Z));
+    for (tool, picks, why) in [
+        ("plane-two-edges", vec![first.clone(), skew], "tool.datum.edgesApart"),
+        ("axis-planes", vec![top, bottom], "tool.datum.planesRefused"),
+    ] {
+        begin(&v, cx, tool, picks);
+        assert!(cx.update(|_, cx| v.read(cx).tool.is_none()), "{tool}");
+        assert_eq!(cx.update(|_, cx| crate::overlay::toasts(cx).pop().unwrap().to_string()), t(why));
+        assert_eq!(step(&v, cx, 1), Value::Null);
+    }
+    begin(&v, cx, "plane-two-edges", vec![first, other]);
+    let (kept, built) = (step(&v, cx, 1), cx.update(|_, cx| v.read(cx).plane_of("f2")).expect("the engine places it"));
+    let kept = crate::sketch::Plane::from_spec(&kept["plane"]).unwrap();
+    assert!(built.n.dot(kept.n).abs() > 1.0 - 1e-6 && (built.origin - kept.origin).dot(kept.n).abs() < 1e-3);
+}
+
+#[gpui::test]
 fn move_opens_a_selected_datum_plane_and_leaves_the_origin(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     boxed(&v, cx, &[json!({"id": "f2", "type": "datumPlane", "plane": "XY", "offset": 8.0})]);
