@@ -238,3 +238,50 @@ fn a_new_run_is_not_ambient() {
     let (run, _) = union_run();
     assert!(!run.ambient);
 }
+
+fn wall(value: f64) -> Value {
+    json!({"wall": {"expr": value.to_string(), "value": value, "unit": "mm"}})
+}
+
+#[test]
+fn a_parameter_the_running_step_reads_is_an_edit_of_its_own() {
+    let defs = json!({
+        "wall": {"expr": "2", "value": 2.0, "unit": "mm"},
+        "d1": {"expr": "wall * 2", "value": 4.0, "unit": "mm", "target": {"feature": "b1", "field": "width"}},
+    });
+    let step = json!({"id": "b1", "type": "box", "width": 4.0, "height": 7, "depth": 5});
+    let with = doc(json!({"features": [step], "paramDefs": defs, "parameters": {"wall": 2.0, "d1": 4.0}}));
+    let thicker = |d: &mut Doc| fundacad_core::params::edit::set_param_expr(d, "wall", "3").map(drop);
+
+    let run = Run::new(with.clone(), "t".into(), "l".into(), "b1".into(), Vec::new());
+    let beside = run.beside(&with, &thicker).expect("an edit of its own");
+    assert_eq!(
+        (&beside.now["features"][0]["width"], &beside.before["features"][0]["width"]),
+        (&json!(6.0), &json!(6.0))
+    );
+    let retyped = |d: &mut Doc| fundacad_core::params::edit::set_param_expr(d, "d1", "9").map(drop);
+    assert!(run.beside(&with, &retyped).is_none(), "the step's own value belongs to the tool");
+
+    let new = doc(json!({"features": [], "paramDefs": wall(2.0), "parameters": {"wall": 2.0}}));
+    let run = Run::new(new, "t".into(), "l".into(), "b1".into(), Vec::new());
+    let beside = run.beside(&with, &thicker).expect("an edit of its own");
+    assert_eq!(beside.now["features"][0]["width"], json!(6.0));
+    assert_eq!(beside.before["features"], json!([]), "Cancel still takes the new step out");
+    assert_eq!(beside.before["parameters"], json!({"wall": 3.0}));
+}
+
+#[test]
+fn a_step_added_beside_a_new_one_has_the_same_id_after_cancel() {
+    let (run, now) = union_run();
+    let add = |d: &mut Doc| {
+        let taken: Vec<String> = crate::tools::features(d).iter().map(|f| f["id"].as_str().unwrap().into()).collect();
+        let id = (1..).map(|n| format!("f{n}")).find(|id| !taken.contains(id)).unwrap();
+        crate::tools::insert(d, json!({"id": id, "type": "import"}))
+    };
+    let beside = run.beside(&now, &add).expect("an edit of its own");
+    let ids = |d: &Doc| -> Vec<String> {
+        crate::tools::features(d).iter().map(|f| f["id"].as_str().unwrap().into()).collect()
+    };
+    assert_eq!(ids(&beside.now), ["f1", "f2", "f3", "f4", "f5"]);
+    assert_eq!(ids(&beside.before), ["f1", "f2", "f3", "f5"]);
+}
