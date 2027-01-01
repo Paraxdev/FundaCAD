@@ -62,6 +62,11 @@ fn compares_versions() {
     assert_eq!(compare("2.0", "2.0.0"), Ordering::Equal);
     assert_eq!(compare("1.0.0-beta", "1.0.0"), Ordering::Less);
     assert_eq!(compare("1.0.1", "1.0.0"), Ordering::Greater);
+    let rising = ["1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-beta", "1.0.0-rc.1", "1.0.0-rc.9", "1.0.0-rc.10", "1.0.0"];
+    for two in rising.windows(2) {
+        assert_eq!(compare(two[1], two[0]), Ordering::Greater, "{two:?}");
+    }
+    assert_eq!(compare("1.0.0-rc.1+a", "1.0.0-rc.1+b"), Ordering::Equal);
 }
 
 #[test]

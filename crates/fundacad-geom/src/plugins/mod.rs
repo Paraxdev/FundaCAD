@@ -41,6 +41,8 @@ struct Declared {
     generators: Vec<String>,
     files_read: bool,
     official: bool,
+    /// When it was installed, 0 without a record of it.
+    installed: u64,
     /// Why it is not loaded when another plugin owns one of its names.
     clash: Option<String>,
     /// The manifest's and the component's size and time, so a bundle replaced
@@ -307,9 +309,7 @@ fn discover_in(roots: &[PluginRoot]) -> Vec<Declared> {
             if dir.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) {
                 continue;
             }
-            let Some(man) =
-                std::fs::read(dir.join("manifest.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            else {
+            let Some(man) = read_manifest(&dir) else {
                 continue;
             };
             if root.records && !consented(&dir, &man) {
@@ -322,9 +322,12 @@ fn discover_in(roots: &[PluginRoot]) -> Vec<Declared> {
                 .unwrap_or_else(|| dir.file_name().unwrap_or_default().to_string_lossy().into_owned());
             // The window names an installed plugin by its directory, which a manifest's own id need not match.
             let named = dir.file_name().unwrap_or_default().to_string_lossy();
-            if off.contains(&id) || off.contains(named.as_ref()) || out.iter().any(|d| d.id == id) {
+            // Case blind as in the app, since an update may spell its id in another case than the switch.
+            let is_off = off.iter().any(|o| o.eq_ignore_ascii_case(&id) || o.eq_ignore_ascii_case(&named));
+            if is_off || out.iter().any(|d| d.id.eq_ignore_ascii_case(&id)) {
                 continue;
             }
+            let (official, installed) = if root.records { recorded(&dir) } else { (true, 0) };
             let wasm = man.get(MANIFEST_WASM).and_then(Value::as_str).map(str::to_owned);
             let mut stamp = vec![file_stamp(&dir.join("manifest.json"))];
             if let Some(path) = wasm.as_deref().and_then(|rel| wasm_path(&dir, rel)) {
@@ -338,24 +341,42 @@ fn discover_in(roots: &[PluginRoot]) -> Vec<Declared> {
                 generators: strings(&man, MANIFEST_GENERATORS),
                 files_read: strings(&man, "grants").iter().any(|g| g == "files.read"),
                 // A checkout's plugins/ holds only the plugins FundaCAD ships.
-                official: !root.records || recorded_official(&dir),
+                official,
+                installed,
                 clash: None,
                 id,
                 dir,
             });
         }
     }
-    out.sort_by_key(|d| !d.official);
+    // A name stays with the plugin that was there first, whatever one installed later is called.
+    out.sort_by_key(|d| (!d.official, d.installed));
     settle_owners(&mut out);
     out
 }
 
-fn recorded_official(dir: &Path) -> bool {
-    std::fs::read(dir.join(RECORD))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .and_then(|r| r.get("official").and_then(Value::as_bool))
-        .unwrap_or(false)
+/// None too for a manifest that does not read, which is said once, as every look at the disk comes by here.
+fn read_manifest(dir: &Path) -> Option<Value> {
+    static TOLD: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    let path = dir.join("manifest.json");
+    let bytes = std::fs::read(&path).ok()?;
+    // Windows editors may save a byte order mark, which the app reads past too.
+    match serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)) {
+        Ok(man) => Some(man),
+        Err(e) => {
+            if TOLD.lock().unwrap_or_else(|e| e.into_inner()).insert(path.clone()) {
+                eprintln!("[plugin-geometry] {} does not read, its plugin is left out: {e}", path.display());
+            }
+            None
+        }
+    }
+}
+
+/// Whether an installed plugin is by FundaCAD, and when it was installed.
+fn recorded(dir: &Path) -> (bool, u64) {
+    let record: Value =
+        std::fs::read(dir.join(RECORD)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    (record["official"].as_bool().unwrap_or(false), record["installedAt"].as_u64().unwrap_or(0))
 }
 
 /// Each feature type, exporter and shape generator belongs to the first plugin in `found` that declares it, so a later

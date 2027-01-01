@@ -5,7 +5,7 @@
 #[path = "package_tests.rs"]
 pub(super) mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -62,6 +62,28 @@ pub struct Candidate {
     pub replaces: Option<String>,
     /// The package's own icon, shown before it is agreed to.
     pub mark: Option<String>,
+    /// The plugins that already provide something it declares, and what.
+    pub taken: Vec<(String, Vec<String>)>,
+}
+
+/// The other plugins that provide a feature type, exporter or shape `m` declares, and which. A name the installed copy
+/// of `m` had before is settled and not among them.
+pub fn taken(m: &Manifest, found: &[super::Found]) -> Vec<(String, Vec<String>)> {
+    let names = |m: &Manifest| -> BTreeSet<(u8, String)> {
+        let lists = [&m.feature_types, &m.exporters, &m.shape_generators];
+        (0..).zip(lists).flat_map(|(kind, list)| list.iter().map(move |n| (kind, n.clone()))).collect()
+    };
+    let own = found.iter().find(|f| manifest::same_id(&f.manifest.id, &m.id));
+    let had = own.map(|f| names(&f.manifest)).unwrap_or_default();
+    let new: BTreeSet<_> = names(m).difference(&had).cloned().collect();
+    found
+        .iter()
+        .filter(|f| f.dir.is_some() && !manifest::same_id(&f.manifest.id, &m.id))
+        .filter_map(|f| {
+            let both: Vec<String> = names(&f.manifest).intersection(&new).map(|(_, n)| n.clone()).collect();
+            (!both.is_empty()).then(|| (f.manifest.name_in(&crate::i18n::language()).to_owned(), both))
+        })
+        .collect()
 }
 
 fn hex(b: &[u8]) -> String {
@@ -235,6 +257,16 @@ fn record(dir: &Path) -> Option<Value> {
     std::fs::read(dir.join(RECORD)).ok().and_then(|b| serde_json::from_slice(&b).ok())
 }
 
+fn installed_at(dir: &Path) -> u64 {
+    record(dir).and_then(|r| r.get("installedAt")?.as_u64()).unwrap_or(0)
+}
+
+/// The place of an installed package among those the engine gives a name two of them declare, the first owns it.
+pub fn precedence(dir: &Path) -> (bool, u64) {
+    let official = record(dir).and_then(|r| r.get("official")?.as_bool()).unwrap_or(false);
+    (!official, installed_at(dir))
+}
+
 /// The folder an id is installed in under `root`, if any.
 pub fn installed_dir(root: &Path, id: &str) -> Option<PathBuf> {
     let rd = std::fs::read_dir(root).ok()?;
@@ -255,13 +287,23 @@ fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// The numeric parts of `major.minor.patch`, then whether it is a release, so `1.0.0-rc` sorts under `1.0.0`.
-fn version_key(v: &str) -> (Vec<u64>, bool) {
+/// A dotted part of a prerelease, where semver puts numbers under words.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Pre {
+    Number(u64),
+    Word(String),
+}
+
+/// The numeric parts of `major.minor.patch`, then whether it is a release, so `1.0.0-rc` sorts under `1.0.0`, then
+/// the parts of its prerelease.
+fn version_key(v: &str) -> (Vec<u64>, bool, Vec<Pre>) {
     let core = v.split('+').next().unwrap_or_default();
     let (nums, pre) = match core.split_once('-') {
-        Some((n, _)) => (n, true),
-        None => (core, false),
+        Some((n, pre)) => (n, Some(pre)),
+        None => (core, None),
     };
+    let of = |p: &str| p.parse().map_or_else(|_| Pre::Word(p.to_owned()), Pre::Number);
+    let pre: Vec<Pre> = pre.map(|p| p.split('.').map(of).collect()).unwrap_or_default();
     let mut parts: Vec<u64> = nums
         .split('.')
         .map(|p| p.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0))
@@ -269,7 +311,7 @@ fn version_key(v: &str) -> (Vec<u64>, bool) {
     while parts.last() == Some(&0) {
         parts.pop();
     }
-    (parts, !pre)
+    (parts, pre.is_empty(), pre)
 }
 
 /// Whether `new` is an older version than `old`.
@@ -339,6 +381,7 @@ pub fn inspect(file: &Path, root: &Path, natives: &[String]) -> Result<Candidate
             vouched.then(|| super::icons::bundled(&manifest.id)).flatten().map(str::to_owned)
         }),
         replaces,
+        taken: Vec::new(),
         manifest,
         root: root.to_owned(),
         staging,
@@ -420,6 +463,9 @@ pub fn install(c: &Candidate) -> Result<PathBuf, String> {
         discard(c);
         return Err(tr!("plugins.refuse.byHand", id = m.id.clone()));
     }
+    // The engine gives a name two plugins declare to the one installed first, so an update keeps its place, unless it
+    // now asks for a name of another one.
+    let since = old.as_deref().filter(|_| c.taken.is_empty()).map(installed_at).filter(|at| *at > 0);
     let rec = json!({
         "id": m.id,
         "version": m.version,
@@ -432,7 +478,7 @@ pub fn install(c: &Candidate) -> Result<PathBuf, String> {
         "official": c.trust == Trust::Official,
         "consented": {"grants": m.grants, "hosts": m.hosts},
         "files": files_record(&c.staging, m)?,
-        "installedAt": now(),
+        "installedAt": since.unwrap_or_else(now),
         "source": c.file_name,
     });
     let text = serde_json::to_string_pretty(&rec).map_err(|e| e.to_string())?;

@@ -5076,6 +5076,7 @@
   "plugins.candidate.replaces": "reemplaza la versión {version}",
   "plugins.candidate.file": "{file}, {size}, resumen {digest}",
   "plugins.candidate.more": "Después de este: {names}",
+  "plugins.candidate.taken": "«{other}» ya proporciona {names}. Mientras esté activado, este complemento no puede crear sus pasos, formas ni exportaciones.",
   "plugins.sandbox.core": "Parte de FundaCAD, la lista es lo que usa.",
   "plugins.sandbox.package": "Se ejecuta aislado y solo puede hacer lo que se lista.",
   "plugins.logicFailed": "Su parte de ventana no se inició: {why}",

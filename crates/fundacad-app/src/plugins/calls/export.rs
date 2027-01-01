@@ -5,6 +5,8 @@
 mod tests;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Weak};
 
 use gpui::App;
 use serde_json::Value;
@@ -12,6 +14,7 @@ use serde_json::Value;
 use fundacad_client::transfer::export::{
     export_fields, written_paths, BodyScope, Colors, ExportFormat, ExportSettings, ExportStart, Refinement,
 };
+use fundacad_client::{Client, Requests};
 
 use super::CANCELLED;
 use crate::plugins::ledger::{lock, STAGING};
@@ -80,10 +83,12 @@ pub fn document_name(doc: Option<&fundacad_client::Doc>, cx: &App) -> String {
         .unwrap_or_default()
 }
 
-pub type Work = Box<dyn FnOnce() -> Result<Written, String> + Send>;
+pub type Work = Box<dyn FnOnce(&AtomicBool) -> Result<Written, String> + Send>;
+/// The engine an export runs in and what cancels it there.
+pub type Asked = (Weak<Client>, Requests);
 
-/// The export of the document as it stands now, to run off the UI thread.
-pub fn prepare(r: &Running, ask: &Ask, cx: &App) -> Result<Work, String> {
+/// The export of the document as it stands now, to run off the UI thread, and the request of the engine it makes.
+pub fn prepare(r: &Running, ask: &Ask, cx: &App) -> Result<(Work, Asked), String> {
     let vp = running::viewport(cx).ok_or(NO_DOCUMENT)?;
     let vp = vp.read(cx);
     let link = vp.session_link(None).ok_or(NO_DOCUMENT)?;
@@ -124,7 +129,9 @@ pub fn prepare(r: &Running, ask: &Ask, cx: &App) -> Result<Work, String> {
     drop(ledger);
     let file = slicer::staging_name(&name, ask.format.ext());
     let client = link.client.clone();
-    Ok(Box::new(move || {
+    let of = Requests::default();
+    let asked = (Arc::downgrade(&client), of);
+    let work: Work = Box::new(move |stop| {
         let path = slicer::staging_path(&dir, &file).map_err(|e| e.to_string())?;
         let presets = settled.then(|| {
             let datadir = slicer::datadir(None, dirs::config_dir().as_deref()).unwrap_or_default();
@@ -139,9 +146,14 @@ pub fn prepare(r: &Running, ask: &Ask, cx: &App) -> Result<Work, String> {
         if let Some(p) = &presets {
             fields.insert("settings".into(), Value::Object(p.iter().cloned().collect()));
         }
-        let result = client.export(fields).map_err(|r| if r.cancelled { CANCELLED.into() } else { r.message })?;
+        if stop.load(Ordering::Relaxed) {
+            return Err(CANCELLED.into());
+        }
+        let result =
+            client.of(of).export(fields).map_err(|r| if r.cancelled { CANCELLED.into() } else { r.message })?;
         let path = written_paths(&result).first().map_or(path, PathBuf::from);
         let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
         Ok(Written { path, size, preset: presets.is_some() })
-    }))
+    });
+    Ok((work, asked))
 }

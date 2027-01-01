@@ -118,11 +118,13 @@ fn read_next(cx: &mut App) {
             })
             .await;
         cx.update(|cx| {
-            let page = cx.default_global::<Page>();
             match read {
-                Ok(c) => page.candidate = Some(c),
+                Ok(c) => {
+                    let taken = package::taken(&c.manifest, &super::found(cx));
+                    cx.default_global::<Page>().candidate = Some(Candidate { taken, ..c });
+                }
                 Err(e) => {
-                    page.asking = None;
+                    cx.default_global::<Page>().asking = None;
                     let detail = format!("{name}: {e}");
                     overlay::toast(cx, Toast::error(tr!("plugins.toast.readFailed", detail = detail)));
                 }
@@ -162,8 +164,12 @@ fn accept(cx: &mut App) {
                 let ledger = ledger::of(&c.manifest.id, cx);
                 ledger::lock(&ledger).ask_again();
             }
+            // One that runs keeps the logic and the grants it was started with.
+            super::running::stop(&c.manifest.id, cx);
+            let mut types = super::feature_types(&c.manifest.id, cx);
+            types.extend(c.manifest.feature_types.iter().cloned());
             super::rescan(cx, None);
-            super::rebuild_steps(&c.manifest.id, cx);
+            super::rebuild_steps(&types, cx);
             let key = if c.replaces.is_some() { "plugins.toast.updated" } else { "plugins.toast.installed" };
             overlay::toast(cx, Toast::info(tr!(key, name = name)));
         }
@@ -196,7 +202,9 @@ pub(super) fn remove(dir: PathBuf, id: String, name: String, window: &mut Window
             let Some(picked) = rx.recv().await.ok().flatten().filter(|&i| i < cancel) else { return };
             let _ = cx.update(|_, cx| match package::uninstall(&dir) {
                 Ok(()) => {
+                    let types = super::feature_types(&id, cx);
                     super::rescan(cx, Some(&id));
+                    super::rebuild_steps(&types, cx);
                     ledger::forget(&id, cx);
                     if picked == 1 {
                         if let Err(e) = super::reset_settings(cx, &id) {
@@ -250,6 +258,8 @@ pub fn describe(m: &Manifest) -> (Vec<String>, Vec<String>) {
     for g in super::manifest::GRANTS {
         let held = m.grants.iter().any(|h| h == g);
         match (g, held) {
+            // The engine opens any path a geometry component names, picked or not.
+            ("files.read", true) if m.geometry_wasm.is_some() => can.push(t("plugins.grant.files.read.any")),
             ("network", true) => can.push(tr!("plugins.grant.network.hosts", hosts = m.hosts.join(", "))),
             ("input.remap" | "process.spawn", true) => can.push(t(&format!("plugins.grant.{g}"))),
             (_, true) => can.push(t(&format!("plugins.grant.{g}.can"))),
@@ -533,6 +543,10 @@ pub fn add(t_: &Theme, cx: &mut App) -> AnyElement {
                 ),
         )
         .child(text(t_, FS_SMALL).text_color(if warn { t_.warn } else { t_.text_dim }).child(trust))
+        .children(c.taken.iter().map(|(other, names)| {
+            let line = tr!("plugins.candidate.taken", other = other.clone(), names = names.join(", "));
+            text(t_, FS_SMALL).text_color(t_.warn).child(line)
+        }))
         .child(uses(t_, m, tr!("plugins.willCan", name = name), false))
         .child(caption(t_, file))
         .children(more.map(|m| caption(t_, m).debug_selector(|| "plugins-more".into())))
