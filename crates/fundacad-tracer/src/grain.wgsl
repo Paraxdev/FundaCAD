@@ -133,7 +133,7 @@ fn g_timber(p: vec3f, face: vec3f, way: vec3f, c: vec3f, k: vec4f, a: vec4f, b: 
     let round = 0.5 * wide / step * mix(0.55, 1.0, s.y) * size * sqrt(max(1.0 - tip * tip * tip * tip, 0.0));
     let d = length(at - cell - 0.32 - 0.36 * r.xy);
     let soft = max(0.5 * foot / step, 0.35 * round);
-    let hole = (1.0 - smoothstep(round - soft, round + soft, d)) * g_below(s.x, gate);
+    let hole = (1.0 - smoothstep(round - soft, round + soft, d)) * g_chance(s.x, gate);
     let year_through = (1.0 - knot) * clamp(a.x, 0.0, 1.0) * mix(0.2, 0.75, spread * spread);
     let taken = mix(year_through, gate * size * size, g_shown(0.8 * across));
     pore = mix(taken * 0.39 * wide * wide / (step * step), hole, g_shown(1.2 * wide));
@@ -150,13 +150,13 @@ fn g_timber(p: vec3f, face: vec3f, way: vec3f, c: vec3f, k: vec4f, a: vec4f, b: 
     let s = g_rand(vec3f(floor(col), floor(row), 13.0 + floor(away / (2.0 * tall) + r.y)));
     let e = vec2f((fract(col) - 0.5 - 0.4 * (s.x - 0.5)) * 4.0, (fract(row) - 0.5 - 0.2 * (s.y - 0.5)) * 3.0 / mix(0.55, 1.0, s.z));
     let soft = clamp(0.5 * foot / thin, 0.25, 1.0);
-    let on = (1.0 - smoothstep(1.0 - soft, 1.0 + soft, length(e))) * g_below(fract(s.z * 37.0), 0.8 * clamp(b.x, 0.0, 1.0));
+    let on = (1.0 - smoothstep(1.0 - soft, 1.0 + soft, length(e))) * g_chance(fract(s.z * 37.0), 0.8 * clamp(b.x, 0.0, 1.0));
     ray = mix(0.2 * clamp(b.x, 0.0, 1.0), on, g_shown(2.2 * thin)) * (1.0 - knot) * (1.0 - 0.6 * smoothstep(0.5, 0.95, end));
   }
   let shade = 0.5 + clamp(b.z, 0.0, 1.0) * (0.45 * fine * (1.0 - 0.75 * end * end) + 0.3 * streak) - 0.2 * smoothstep(0.55, 0.95, end) - 0.3 * bark - 0.16 * knot;
   return vec4f(late, pore, ray, clamp(shade, 0.0, 1.0));
 }
-fn g_below(v: f32, most: f32) -> f32 {
+fn g_chance(v: f32, most: f32) -> f32 {
   return f32(v < most);
 }
 // Three 8 bit numbers in one, as a color.
