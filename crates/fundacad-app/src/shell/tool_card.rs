@@ -155,12 +155,11 @@ fn toast(cx: &mut App, words: String) {
     overlay::toast(cx, Toast::info(words));
 }
 
-/// A plane only follows a flat face, a curved one leaves it stranded with a tilted face warning, so FundaCAD 1's
-/// selectedFaceSketchPlane skips it and the tool asks for a pick.
+/// Drops the selected faces the tool cannot follow, so it asks for a pick.
 fn plane_picks(id: &str, sel: &Selection, flat: impl Fn(&Pick) -> bool) -> Selection {
     let mut sel = sel.clone();
     let round = match id {
-        "offset-plane" | "datum-plane" | "midplane" | "plane-angle" | "axis-planes" => false,
+        "midplane" | "plane-angle" | "axis-planes" => false,
         "axis-cylinder" => true,
         _ => return sel,
     };
@@ -324,6 +323,10 @@ fn begin_with(
         Err(why) => return toast(cx, why),
     };
     let tools::Fitted { mut start, before } = tools::fit(tool.id, start, doc, &sel, &v.shown_bodies());
+    if matches!(tool.id, "offset-plane" | "datum-plane") {
+        let curved = matches!(sel.picks.first(), Some(p @ Pick::Face { .. }) if !v.flat_face(p));
+        tools::datum::touch(&mut start.feature, curved);
+    }
     if tool.id == "thread" && !tools::empty(&start.feature, "face") {
         let round = sel.of(PickKind::Face).first().and_then(|p| v.round_face(p));
         tools::thread::seat_or_drop(&mut start.feature, round.as_ref());

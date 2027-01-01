@@ -1,14 +1,16 @@
-//! Holes drilled into a flat face along its normal, the Python engine's `hole_feature.py`.
+//! Holes drilled into a face along its normal, the Python engine's `hole_feature.py`. On a curved face each hole
+//! starts at the spot nearest its position and runs along the normal there.
 //! Each hole is one revolved half section placed at its position, and every
 //! position is cut from the body in a single boolean.
 
 use fundacad_core::hole_standards::{self as std_holes, DRILL_POINT_DEG, HOLE_TYPES, SIZES};
 use fundacad_core::schema::{Hole, HoleExtent, Num};
 use glam::DVec3;
-use opencascade::primitives::Shape;
+use opencascade::primitives::{Face, Shape};
 use opencascade::select_access::SurfaceType;
 use serde_json::{json, Value};
 
+use super::face_anchor::foot;
 use crate::builder::{py_g, Ctx, FResult, Fail, BAD_REQUEST};
 use crate::kernel::{self, BoolKind, Frame, Kind};
 use crate::select::entity::{py_round, FaceEnt};
@@ -186,6 +188,31 @@ fn profile(d: &Dims, lift: f64, through_depth: f64) -> Vec<[f64; 2]> {
     pts
 }
 
+/// What the holes start on.
+enum Onto {
+    Flat { origin: [f64; 3], normal: [f64; 3] },
+    Curved(Face),
+}
+
+/// How far a hollow face rises over its tangent plane within `r` of `p`, so the tool can start above all of it.
+fn rise(face: &Face, p: DVec3, n: DVec3, r: f64) -> f64 {
+    let (x, y) = n.any_orthonormal_pair();
+    let over = |k: usize| {
+        let (s, c) = (k as f64 / 16.0 * std::f64::consts::TAU).sin_cos();
+        let mut q = p + (x * c + y * s) * r;
+        for _ in 0..8 {
+            let Some((on, slope)) = foot(face, q) else { return r };
+            let lean = slope.dot(n);
+            if lean.abs() < 1e-3 {
+                return r;
+            }
+            q += n * ((on - q).dot(slope) / lean);
+        }
+        (q - p).dot(n).clamp(0.0, r)
+    };
+    (0..16).map(over).fold(0.0, f64::max)
+}
+
 fn tool_solid(d: &Dims, lift: f64, through_depth: f64) -> FResult<Shape> {
     let pts: Vec<[f64; 3]> = profile(d, lift, through_depth).into_iter().map(|[x, z]| [x, 0.0, z]).collect();
     let face = kernel::polygon_face(&pts)?;
@@ -259,8 +286,8 @@ pub fn handle(ctx: &mut Ctx, f: &Hole) -> FResult {
         .map_err(|_| Fail::Internal("TypeError".into()))?
         .filter(truthy);
     let mut repick_at = None;
-    let (body, origin, normal) = if let Some(sel) = sel {
-        let (body, origin, normal, tracked) = face_anchor(ctx, f, &sel)?;
+    let (body, onto) = if let Some(sel) = sel {
+        let (body, start, tracked) = face_anchor(ctx, f, &sel)?;
         if let Some((onto, pick)) = tracked {
             let own = f.points.iter().flatten().count();
             for p in points.iter_mut().take(own) {
@@ -277,14 +304,14 @@ pub fn handle(ctx: &mut Ctx, f: &Hole) -> FResult {
             ctx.tracked_faces.insert(f.id.clone(), record);
             repick_at = Some(pick);
         }
-        (body, origin, normal)
+        (body, start)
     } else if let Some(plane) = sk_plane {
         let body = ctx.editable(pick_body(ctx, f, None, Some(points[0]))?, "Hole")?;
-        (body, plane.origin, plane.z)
+        (body, Onto::Flat { origin: plane.origin, normal: plane.z })
     } else {
-        return Err(bad("Hole: pick a flat face to drill into"));
+        return Err(bad("Hole: pick a face to drill into"));
     };
-    drill(ctx, f, &d, body, origin, normal, &points, repick_at)
+    drill(ctx, f, &d, body, onto, &points, repick_at)
 }
 
 fn truthy(v: &Value) -> bool {
@@ -300,9 +327,8 @@ fn truthy(v: &Value) -> bool {
 
 type Tracked = Option<(tracked::Onto, [f64; 3])>;
 
-/// The body, centre and normal of the one flat face a `face` selector names,
-/// and for a tracked face, how to carry its positions onto it and its pick point.
-fn face_anchor(ctx: &mut Ctx, f: &Hole, sel: &Value) -> FResult<(usize, [f64; 3], [f64; 3], Tracked)> {
+/// The body and the one face a `face` selector names, and for a tracked face, how to carry its positions onto it and its pick point.
+fn face_anchor(ctx: &mut Ctx, f: &Hole, sel: &Value) -> FResult<(usize, Onto, Tracked)> {
     let Some(m) = sel.as_object() else {
         return Err(bad("Hole: `face` must be one face selector"));
     };
@@ -336,33 +362,55 @@ fn face_anchor(ctx: &mut Ctx, f: &Hole, sel: &Value) -> FResult<(usize, [f64; 3]
     };
     let face = FaceEnt::new(face)?;
     if face.surface != SurfaceType::Plane {
-        return Err(bad("Hole: the face must be flat, a hole is drilled along a flat face's normal"));
+        let curved = face.shape.as_face().ok_or_else(|| Fail::Internal("TypeError".into()))?;
+        return Ok((body, Onto::Curved(curved), None));
     }
     let tracked = match (by, anchor) {
         (Some("tracked"), Some(pick)) => tracked::Tracking::of(m)?.onto(&face).map(|o| (o, pick)),
         _ => None,
     };
-    Ok((body, face.centroid().to_array(), face.normal().to_array(), tracked))
+    Ok((body, Onto::Flat { origin: face.centroid().to_array(), normal: face.normal().to_array() }, tracked))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn drill(
     ctx: &mut Ctx,
     f: &Hole,
     d: &Dims,
     body: usize,
-    origin: [f64; 3],
-    normal: [f64; 3],
+    onto: Onto,
     points: &[[f64; 3]],
     repick_at: Option<[f64; 3]>,
 ) -> FResult {
-    if dot(normal, normal).sqrt() < 1e-9 {
-        return Err(bad("Hole: the face has no usable normal"));
-    }
-    let mut normal = normalized(normal);
-    if f.flip.unwrap_or(false) {
-        normal = [-normal[0], -normal[1], -normal[2]];
-    }
+    let flip = f.flip.unwrap_or(false);
+    let inward = |n: [f64; 3]| if flip { n.map(|c| -c) } else { n };
+    let widest = match d.profile {
+        Profile::Counterbore { r, .. } | Profile::Countersink { r, .. } => r,
+        Profile::Insert { lead } => d.r + lead,
+        Profile::Simple => d.r,
+    };
+    // Where each hole starts, the way it faces and how far the face rises over that spot.
+    let starts: Vec<([f64; 3], [f64; 3], f64)> = match &onto {
+        Onto::Flat { normal, .. } if dot(*normal, *normal).sqrt() < 1e-9 => {
+            return Err(bad("Hole: the face has no usable normal"));
+        }
+        Onto::Flat { origin, normal } => {
+            let normal = inward(normalized(*normal));
+            let onto_plane = |p: &[f64; 3]| {
+                let k = dot(sub(*p, *origin), normal);
+                [p[0] - normal[0] * k, p[1] - normal[1] * k, p[2] - normal[2] * k]
+            };
+            points.iter().map(|p| (onto_plane(p), normal, 0.0)).collect()
+        }
+        Onto::Curved(face) => points
+            .iter()
+            .map(|p| {
+                let (at, n) = foot(face, DVec3::from_array(*p))
+                    .ok_or_else(|| bad("Hole: no one spot of the curved face is nearest a position, click the face"))?;
+                let n = DVec3::from_array(inward(n.to_array()));
+                Ok((at.to_array(), n.to_array(), rise(face, at, n, widest)))
+            })
+            .collect::<FResult<_>>()?,
+    };
 
     let shape = ctx.bodies[body].shape().clone();
     let bb = kernel::bbox(&shape).unwrap_or([0.0; 6]);
@@ -371,16 +419,14 @@ fn drill(
             .sqrt();
     let centre = [(bb[0] + bb[3]) / 2.0, (bb[1] + bb[4]) / 2.0, (bb[2] + bb[5]) / 2.0];
     let lift = 0.01f64.max(1e-3 * diag);
-    let reference = if normal[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
-    let x_dir = normalized(cross(normal, reference));
 
-    let mut tools = Vec::with_capacity(points.len());
-    for &p in points {
-        let k = dot(sub(p, origin), normal);
-        let on_plane = [p[0] - normal[0] * k, p[1] - normal[1] * k, p[2] - normal[2] * k];
-        let through_depth = dot(sub(on_plane, centre), normal).abs() + diag + 1.0;
-        let solid = tool_solid(d, lift, through_depth)?;
-        tools.push(Frame::new(on_plane, x_dir, normal).locate(&solid)?);
+    let mut tools = Vec::with_capacity(starts.len());
+    for (at, normal, rise) in starts {
+        let reference = if normal[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
+        let x_dir = normalized(cross(normal, reference));
+        let through_depth = dot(sub(at, centre), normal).abs() + diag + 1.0;
+        let solid = tool_solid(d, lift + rise, through_depth)?;
+        tools.push(Frame::new(at, x_dir, normal).locate(&solid)?);
     }
 
     let before = kernel::volume(&shape);

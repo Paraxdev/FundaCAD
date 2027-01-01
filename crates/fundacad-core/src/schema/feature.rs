@@ -383,6 +383,8 @@ feature_struct!(
         #[serde(default, skip_serializing_if = "Option::is_none")] name: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] face: Option<Selector>,
         #[serde(default, skip_serializing_if = "Option::is_none")] at: Option<Vec3>,
+        /// The plane touches `face`, of any shape, at the spot nearest `at`.
+        #[serde(default, skip_serializing_if = "Option::is_none")] tangent: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")] plane_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] tilt_x: Option<Num>,
         #[serde(default, skip_serializing_if = "Option::is_none")] tilt_y: Option<Num>,

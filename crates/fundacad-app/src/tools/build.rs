@@ -436,7 +436,7 @@ pub fn takes_plane(doc: &Doc, id: &str, field: &str) -> bool {
 /// A face keeps its selector beside the plane, which after_pick writes from the face. A world plane is the plane, a
 /// datum plane is named by planeId, as the starter writes for a plane picked first.
 fn plane_placed(doc: &mut Doc, id: &str, value: Value) -> Value {
-    for k in ["face", "at", "planeId"] {
+    for k in ["face", "at", "tangent", "planeId"] {
         if let Some(f) = doc.get_mut("features").and_then(Value::as_array_mut).and_then(|fs| {
             fs.iter_mut().find(|f| f.get("id").and_then(Value::as_str) == Some(id)).and_then(Value::as_object_mut)
         }) {

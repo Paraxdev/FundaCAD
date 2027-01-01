@@ -231,18 +231,74 @@ fn an_export_while_an_early_step_is_reopened_holds_every_step(app: &mut TestAppC
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-#[gpui::test]
-fn a_hole_leaves_a_round_face_alone_and_says_why(app: &mut TestAppContext) {
-    let Some((_files, v, cx)) = open(app, None) else { return };
+fn rod() -> crate::tools::Doc {
     let mut round = crate::files::new_document();
     round.insert("features".into(), json!([{"id": "c1", "type": "cylinder", "radius": 14.0, "height": 40.0}]));
-    load(&v, cx, round);
-    let (side, _) = spot(&v, cx, |p| matches!(p, Pick::Face { normal, .. } if normal[2].abs() < 0.05));
+    round
+}
+
+fn side(p: &Pick) -> bool {
+    matches!(p, Pick::Face { normal, .. } if normal[2].abs() < 0.05)
+}
+
+#[gpui::test]
+fn a_hole_goes_into_a_round_face_and_slides_round_it(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    load(&v, cx, rod());
+    let was = features(&v, cx);
+    let (on, _) = spot(&v, cx, side);
     start(&v, cx, "hole");
     let id = running(&v, cx).expect("a running hole").0;
-    let was = step(&v, cx, &id);
-    click(&v, cx, side);
-    assert_eq!(step(&v, cx, &id), was);
-    let said = v.read_with(cx, |v, _| v.said.clone());
-    assert_eq!(said, Some(crate::i18n::t("tool.hole.curvedEsc")));
+    click(&v, cx, on);
+    if points(&v, cx).is_empty() {
+        click(&v, cx, on);
+    }
+    let first = points(&v, cx);
+    assert_eq!(first.len(), 1);
+    assert!((first[0].truncate().length() - 14.0).abs() < 0.1, "{first:?}");
+    assert_eq!(v.read_with(cx, |v, _| v.hole_offset()), None, "a round face has no middle to measure from");
+    let frame = v.read_with(cx, |v, _| v.hole.round.borrow().1.clone());
+    press(cx, on);
+    let to = on + point(px(0.), px(30.));
+    drag_to(cx, to, Modifiers::default());
+    drag_to(cx, to, Modifiers::default());
+    let moved = points(&v, cx)[0];
+    assert!(moved.distance(first[0]) > 0.5 && (moved.truncate().length() - 14.0).abs() < 0.1, "{moved}");
+    drag_to(cx, point(px(3.), px(3.)), Modifiers::default());
+    assert_eq!(points(&v, cx), [moved], "off the face it stays at its last spot");
+    release(&v, cx, to);
+    assert!(frame.iter().all(|(p, f)| f.normal.dot(p.truncate().extend(0.0).normalize()) > 0.95), "{frame:?}");
+    ok(&v, cx);
+    assert!(v.read_with(cx, |v, _| v.issues.is_empty()));
+    assert_eq!(held(&step(&v, cx, &id)), [moved]);
+    undo(&v, cx);
+    assert_eq!(features(&v, cx), was);
+}
+
+#[gpui::test]
+fn a_datum_plane_touches_a_round_face_where_it_is_clicked(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    for picked_first in [false, true] {
+        load(&v, cx, rod());
+        let was = features(&v, cx);
+        let (on, pick) = spot(&v, cx, side);
+        let Pick::Face { point: at, .. } = pick.clone() else { unreachable!() };
+        if picked_first {
+            cx.update(|_, cx| v.update(cx, |v, cx| v.set_selection(vec![pick], cx)));
+        }
+        start(&v, cx, "datum-plane");
+        let id = running(&v, cx).expect("a running plane").0;
+        if !picked_first {
+            click(&v, cx, on);
+        }
+        ok(&v, cx);
+        assert_eq!(step(&v, cx, &id)["tangent"], json!(true));
+        assert!(v.read_with(cx, |v, _| v.issues.is_empty()), "no warning");
+        let plane = v.read_with(cx, |v, _| v.plane_of(&id)).expect("a plane");
+        let out = DVec3::from(at.map(f64::from)).with_z(0.0).normalize();
+        assert!(plane.n.dot(out) > 1.0 - 1e-4, "{} {out}", plane.n);
+        assert!((plane.origin.dot(plane.n) - 14.0).abs() < 1e-3, "{}", plane.origin);
+        undo(&v, cx);
+        assert_eq!(features(&v, cx), was);
+    }
 }

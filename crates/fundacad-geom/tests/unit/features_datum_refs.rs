@@ -472,3 +472,22 @@ fn an_axis_from_a_cylinder_keeps_the_round_face_when_the_radius_grows_past_the_p
         r.diagnostics
     );
 }
+
+#[test]
+fn a_tangent_plane_touches_the_round_face_at_its_spot_and_follows_the_radius() {
+    let doc = |r: f64, more: Value| {
+        let mut p = json!({"id": "t", "type": "datumPlane", "tangent": true, "at": [0, 14, 3],
+            "face": {"kind": "face", "by": "nearest", "point": [0, 14, 3], "body": "body1"},
+            "plane": {"origin": [0, 14, 3], "normal": [0, 1, 0], "xdir": [1, 0, 0]}});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        json!({"parameters": {"r": r}, "features": [
+            {"id": "c", "type": "cylinder", "radius": "r", "height": 40}, p]})
+    };
+    for r in [10.0, 14.0, 30.0] {
+        let p = build(doc(r, json!({"offset": 2}))).datum_planes["t"];
+        assert!(near(p.origin, [0.0, r + 2.0, 3.0]), "{r}: {p:?}");
+        assert!(near(p.normal, [0.0, 1.0, 0.0]) && near(p.xdir, [1.0, 0.0, 0.0]), "{r}: {p:?}");
+    }
+    let off = json!({"tangent": null});
+    assert!(near(build(doc(30.0, off)).datum_planes["t"].origin, [0.0, 14.0, 3.0]), "an old document stays put");
+}

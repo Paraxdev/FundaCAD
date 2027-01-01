@@ -2,7 +2,7 @@
 //! `_face_anchor_plane` and `_nearest_cylinder_face` over the Python engine's `face_plane.py`.
 
 use glam::DVec3;
-use opencascade::primitives::Shape;
+use opencascade::primitives::{Face, Shape};
 use opencascade::select_access::{self as sa, ItemKind};
 use opencascade_sys::sketch_ops as ffi;
 use serde_json::{json, Value};
@@ -118,6 +118,13 @@ pub(crate) fn cylinder_axis(face: &Shape) -> Option<(DVec3, DVec3, f64)> {
         Ok(true) => Some((DVec3::new(o[0], o[1], o[2]), DVec3::new(o[3], o[4], o[5]), o[6])),
         _ => None,
     }
+}
+
+/// The spot of the face nearest `p` and its outward normal.
+pub(crate) fn foot(face: &Face, p: DVec3) -> Option<(DVec3, DVec3)> {
+    let at = face.project_point(p).ok()??;
+    let (q, n) = face.point_and_normal(at.u, at.v).ok()?;
+    Some((q, n.try_normalize()?))
 }
 
 /// The plane of the face `face` names, re-resolved against the bodies now, or `None` to keep the cached `plane`.
