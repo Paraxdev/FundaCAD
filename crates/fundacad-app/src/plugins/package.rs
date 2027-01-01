@@ -261,6 +261,12 @@ fn installed_at(dir: &Path) -> u64 {
     record(dir).and_then(|r| r.get("installedAt")?.as_u64()).unwrap_or(0)
 }
 
+/// The place of an installed package among those the engine gives a name two of them declare, the first owns it.
+pub fn precedence(dir: &Path) -> (bool, u64) {
+    let official = record(dir).and_then(|r| r.get("official")?.as_bool()).unwrap_or(false);
+    (!official, installed_at(dir))
+}
+
 /// The folder an id is installed in under `root`, if any.
 pub fn installed_dir(root: &Path, id: &str) -> Option<PathBuf> {
     let rd = std::fs::read_dir(root).ok()?;

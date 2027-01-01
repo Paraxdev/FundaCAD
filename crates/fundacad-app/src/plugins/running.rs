@@ -410,22 +410,41 @@ fn start_one(f: &Found, cx: &mut App) -> Result<Running, String> {
     Ok(r)
 }
 
-fn read_forms(found: &[Found]) {
+/// The types whose forms the packages hold.
+#[derive(Default)]
+struct Described(BTreeSet<String>);
+
+impl Global for Described {}
+
+/// Holds the form of each type from the package the engine builds it with. One that is off describes a type only while
+/// none that is on declares it, so a document keeps its words.
+fn read_forms(found: &[Found], off: &BTreeSet<String>, cx: &mut App) {
     let lang = crate::i18n::language();
-    for f in found.iter().filter(|f| !f.native) {
-        let Some(dir) = &f.dir else { continue };
-        for k in super::forms::read(dir, &f.manifest.feature_types, &lang) {
+    let mut packages: Vec<(&Found, &PathBuf)> =
+        found.iter().filter(|f| !f.native).filter_map(|f| Some((f, f.dir.as_ref()?))).collect();
+    packages.sort_by_cached_key(|(f, dir)| {
+        let place = if f.shipped { (false, 0) } else { super::package::precedence(dir) };
+        (is_off(off, &f.manifest.id), place)
+    });
+    let (mut owned, mut described) = (BTreeSet::new(), BTreeSet::new());
+    for (f, dir) in packages {
+        let own: Vec<String> =
+            f.manifest.feature_types.iter().filter(|t| owned.insert(t.to_string())).cloned().collect();
+        for k in super::forms::read(dir, &own, &lang) {
             match k {
                 Ok(k) => super::forms::register(k),
                 Err(why) => log::warn!("plugin {}: a feature form is refused: {why}", f.manifest.id),
             }
         }
+        described.extend(own.into_iter().filter(|ty| super::forms::describes(dir, ty)));
     }
+    let before = std::mem::replace(&mut cx.default_global::<Described>().0, described.clone());
+    before.difference(&described).for_each(|ty| super::forms::forget(ty));
 }
 
 /// Reads the packages' own texts in the language now in use, and tells each running one.
-pub fn language_changed(found: &[Found], cx: &mut App) {
-    read_forms(found);
+pub fn language_changed(found: &[Found], off: &BTreeSet<String>, cx: &mut App) {
+    read_forms(found, off, cx);
     let lang = crate::i18n::language();
     let all = cx.try_global::<Packages>().map(|p| p.0.clone()).unwrap_or_default();
     for r in all.iter().filter(|r| !r.stopped()) {
@@ -445,7 +464,7 @@ pub fn language_changed(found: &[Found], cx: &mut App) {
 pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
     let safe = crate::safe_mode::active().is_some();
     super::icons::mark_all(found);
-    read_forms(found);
+    read_forms(found, off, cx);
     let wanted = |f: &Found| runs(f, off, safe);
     let mut keep = Vec::new();
     for r in std::mem::take(&mut cx.default_global::<Packages>().0) {
@@ -489,6 +508,10 @@ pub fn stop(id: &str, cx: &mut App) {
     let packages = &mut cx.default_global::<Packages>().0;
     let ended: Vec<_> = packages.extract_if(.., |r| manifest::same_id(&r.id, id)).collect();
     ended.iter().for_each(|r| end(r, cx));
+}
+
+fn is_off(off: &BTreeSet<String>, id: &str) -> bool {
+    off.iter().any(|o| manifest::same_id(o, id))
 }
 
 /// Whether a found plugin's logic runs. A package whose id a native plugin carries lends that native its engine part
