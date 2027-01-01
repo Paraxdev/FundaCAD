@@ -193,8 +193,18 @@ pub enum PointRef {
 }
 
 feature_struct!(
-    /// One closed, planar loop on a single body. Produces a separate surface.
-    FillSurface { edges: OneOrMany<Selector> }
+    /// A surface over one closed loop on a single body, a separate one unless it joins.
+    FillSurface {
+        edges: OneOrMany<Selector>,
+        /// How the edges meet the face beside them: `touch` (absent), `tangent` or `curvature`.
+        #[serde(default, skip_serializing_if = "Option::is_none")] continuity: Option<String>,
+        /// The edges of the loop that touch whatever `continuity` says, and those that do one of the others.
+        #[serde(default, skip_serializing_if = "Option::is_none")] touch: Option<OneOrMany<Selector>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] tangent: Option<OneOrMany<Selector>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] curvature: Option<OneOrMany<Selector>>,
+        /// Sews the patch into the open surface its edges are on.
+        #[serde(default, skip_serializing_if = "Option::is_none")] join: Option<bool>,
+    }
 );
 
 feature_struct!(

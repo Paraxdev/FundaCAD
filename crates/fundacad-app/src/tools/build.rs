@@ -284,6 +284,7 @@ pub fn pick_prompt(f: &Value, arm: &Target) -> Option<String> {
             };
             Some(crate::i18n::tr!("tool.fillSurface.pick", n = n))
         }
+        (Some("fillSurface"), "touch" | "tangent" | "curvature") => Some(t("tool.fillSurface.pickOwn")),
         (Some("sweep"), "profile") => Some(t("tool.sweep.pickProfile")),
         (Some("sweep"), "path") => Some(t("tool.sweep.pickPath")),
         (Some("rib"), "sketch") => Some(t("tool.rib.pick")),
@@ -482,8 +483,8 @@ fn plane_placed(doc: &mut Doc, id: &str, value: Value) -> Value {
 /// Check the candidate against the feature and its other picks before writing the field.
 pub fn fits(doc: &Doc, id: &str, field: &str, pick: &Pick) -> Result<(), String> {
     match (ty(doc, id), field) {
-        ("fillSurface", "edges") => {
-            let held = entries(doc, id, field);
+        ("fillSurface", _) => {
+            let held = entries(doc, id, "edges");
             if held.iter().filter_map(|e| e.get("body")?.as_str()).any(|body| Some(body) != pick.body()) {
                 return Err(t("tool.fillSurface.oneBody"));
             }

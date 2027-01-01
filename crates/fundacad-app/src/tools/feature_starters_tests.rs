@@ -89,7 +89,7 @@ fn a_box_starts_whole_with_its_id_first() {
 }
 
 #[test]
-fn planar_patch_starts_and_reopens_with_one_editable_edge_list() {
+fn a_patch_starts_and_reopens_with_one_editable_edge_list() {
     let d = doc(json!({}));
     let (_, empty) = run("fill-surface", &d, vec![]).unwrap();
     assert_eq!(empty.arm(), Some(build::EDGES));
@@ -103,7 +103,9 @@ fn planar_patch_starts_and_reopens_with_one_editable_edge_list() {
     let mut held = d;
     insert(&mut held, start.feature).unwrap();
     assert!(build::fits(&held, "f1", "edges", &edge("b1", 7, [0.; 3])).is_ok());
-    assert!(build::fits(&held, "f1", "edges", &edge("b2", 7, [0.; 3])).is_err());
+    for field in ["edges", "tangent"] {
+        assert!(build::fits(&held, "f1", field, &edge("b2", 7, [0.; 3])).is_err(), "{field}");
+    }
     let mixed = vec![edge("b1", 1, [0.; 3]), edge("b2", 2, [1.; 3])];
     assert!(run("fill-surface", &held, mixed).is_err());
 }

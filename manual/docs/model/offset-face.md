@@ -17,8 +17,25 @@ The value box has one option, depending on the face:
 1. Total, on a flat face of a wall: read and type the whole thickness to the opposite face instead of the change.
 2. Tangent faces follow, on a round face with faces running smoothly into it: on by default, those faces move along so a slot narrows as one. Off, a size they cannot meet is refused.
 
-## Planar Patch
+## Surface Patch
 
-To make a separate flat surface, choose **Modify** → **Surfaces** → **Planar Patch**. Pick edges on one body that form a single closed loop in one plane. You can also select the edges before you start the tool.
+Surface Patch closes a loop of edges with a surface. Where the loop lies in one plane the patch is flat, where it does not the patch bends to run through every edge.
 
-Check the edge count and confirm. The original body stays unchanged. To change the outline, reopen the Planar Patch step in [History](timeline.md) and edit its edge selection.
+1. Choose **Modify** → **Surfaces** → **Surface Patch** and pick the edges on one body that form a single closed loop. You can also select the edges before you start the tool.
+2. Choose how the patch meets the faces beside the loop under **Continuity**.
+3. Turn on **Join to body** to close an open body with the patch, or leave it off for a surface of its own.
+4. Check the preview and confirm.
+
+| Continuity | What it does |
+| --- | --- |
+| Touch | Meets the edges, with a crease where the faces beside them come in at another angle. |
+| Tangent | Runs on from the faces without a crease. |
+| Curvature | Also bends the way the faces bend at the edge. |
+
+An edge can differ from the others: click the row **Touch only**, **Tangent** or **Curvature** below **Edges** and pick it there. Around a hole in a solid the patch meets the face that has the hole in it.
+
+Where an edge cannot meet its face as asked, for example at a corner where two faces ask for two directions, the patch is still made and its step in History says so. Choose Touch for that edge, or a milder continuity.
+
+Join to body makes a solid once nothing is left open. It is refused on a body that is a solid already, because a face there has nothing to close.
+
+Without Join to body the original body stays unchanged. To change the outline, reopen the Surface Patch step in [History](timeline.md) and edit its edge selection.

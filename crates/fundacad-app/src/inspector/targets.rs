@@ -58,7 +58,23 @@ const FACES: TargetField = row("faces", "selectionTarget.faces", TargetKind::Fac
 /// `FEATURE_TARGETS`: declaration order is row order, what is kept before what is consumed.
 fn targets_of(ty: &str) -> &'static [TargetField] {
     match ty {
-        "fillet" | "chamfer" | "fillSurface" => const { &[EDGES] },
+        "fillet" | "chamfer" => const { &[EDGES] },
+        "fillSurface" => {
+            const {
+                &[
+                    EDGES,
+                    empty(row("touch", "selectionTarget.touchEdges", TargetKind::Edge), "selectionTarget.empty.none"),
+                    empty(
+                        row("tangent", "selectionTarget.tangentEdges", TargetKind::Edge),
+                        "selectionTarget.empty.none",
+                    ),
+                    empty(
+                        row("curvature", "selectionTarget.curvatureEdges", TargetKind::Edge),
+                        "selectionTarget.empty.none",
+                    ),
+                ]
+            }
+        }
         "press-pull" => {
             const {
                 &[

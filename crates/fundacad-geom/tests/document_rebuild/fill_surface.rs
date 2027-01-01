@@ -1,4 +1,4 @@
-//! A patch closes a perimeter visually and leaves the picked body untouched.
+//! A patch closes a perimeter and leaves the picked body untouched, unless it joins it.
 
 use fundacad_core::CadDocument;
 use fundacad_geom::builder::{self, NoWatch, Rebuild};
@@ -95,13 +95,12 @@ fn invalid_perimeters_leave_the_source_alone() {
     repeated.push(repeated[0].clone());
     let mut disjoint = picks(&TOP);
     disjoint.extend(picks(&TOP.map(|[x, y, _]| [x, y, -5])));
-    let skew = picks(&[[0, 5, 5], [-5, 0, 5], [-5, -5, 0], [0, -5, -5], [5, 0, -5], [5, 5, 0]]);
-    for edges in [Vec::new(), picks(&TOP[..3]), branch, repeated, disjoint, skew] {
+    for edges in [Vec::new(), picks(&TOP[..3]), branch, repeated, disjoint] {
         let r = build(vec![cube()], edges);
         assert_eq!(r.bodies.len(), 1);
         assert_eq!(kernel::count(&r.bodies[0].shape, Kind::Face), 6);
         assert_eq!(r.errors.len(), 1);
-        assert!(r.errors[0].message.contains("Planar Patch"), "{}", r.errors[0].message);
+        assert!(r.errors[0].message.contains("Surface Patch"), "{}", r.errors[0].message);
     }
 }
 
@@ -116,4 +115,145 @@ fn separate_bodies_cannot_supply_one_patch() {
     assert_eq!(r.bodies.len(), 2);
     assert_eq!(r.errors.len(), 1);
     assert!(r.errors[0].message.contains("one body"));
+}
+
+fn patch(edges: Vec<Value>, more: Value) -> Value {
+    let mut f = json!({"id": "patch", "type": "fillSurface", "edges": edges});
+    f.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    f
+}
+
+fn notes<'a>(r: &'a Rebuild, code: &str) -> Vec<&'a str> {
+    r.diagnostics.iter().filter(|d| d["code"] == code).filter_map(|d| d["reason"].as_str()).collect()
+}
+
+#[test]
+fn a_loop_that_is_not_flat_gets_a_bent_patch_through_every_edge() {
+    let skew = [[0, 5, 5], [5, 0, -5], [-5, 0, 5], [0, -5, -5], [-5, -5, 0], [5, 5, 0]];
+    let r = build(vec![cube()], picks(&skew));
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    assert_eq!((r.bodies.len(), kernel::count(&r.bodies[0].shape, Kind::Face)), (2, 6));
+    let patch = &r.bodies[1].shape;
+    assert_eq!((kernel::count(patch, Kind::Face), kernel::count(patch, Kind::Solid)), (1, 0));
+    for p in skew {
+        let off = kernel::distance_to_point(patch, p.map(f64::from)).unwrap();
+        assert!(off < 1e-3, "{p:?} is {off} off");
+    }
+    // Seen along the cube's diagonal the loop is a flat hexagon of 173 mm2, the cube's own faces inside it have 300.
+    let area = patch.surface_area();
+    assert!(area > 174.0 && area < 220.0, "{area}");
+    assert!(notes(&r, "patchMisses").is_empty(), "touch asks for nothing else");
+}
+
+/// A ball of radius 10 cut flat at z 6, on a slant and off the origin, and the middle of the cut.
+fn dome() -> (Vec<Value>, Value) {
+    let ball = json!({"id": "ball", "type": "sphere", "radius": 10});
+    let slab = json!({"id": "slab", "type": "box", "length": 40, "width": 40, "height": 20, "operation": "new"});
+    let up = json!({"id": "up", "type": "move", "bodies": ["body2"], "dx": 0, "dy": 0, "dz": 16});
+    let cut = json!({"id": "cut", "type": "boolean", "operation": "subtract", "target": "body1", "tools": ["body2"]});
+    (vec![ball, slab, up, cut], json!({"kind": "edge", "body": "body1", "by": "nearest", "point": [8, 0, 6]}))
+}
+
+#[test]
+fn a_smooth_patch_runs_on_from_the_face_around_the_loop() {
+    // On the ball, 1 mm past the rim: how far a patch is off there tells how it left the rim.
+    let past = {
+        let a = 8f64.atan2(6.0) - 0.1;
+        [10.0 * a.sin(), 0.0, 10.0 * a.cos()]
+    };
+    let mut off = Vec::new();
+    for continuity in ["touch", "tangent", "curvature"] {
+        let (mut features, rim) = dome();
+        features.push(patch(vec![rim], json!({"continuity": continuity})));
+        let r = rebuild(features);
+        assert!(r.errors.is_empty(), "{continuity}: {:?}", r.errors);
+        assert_eq!(r.bodies.len(), 2);
+        assert!(notes(&r, "patchMisses").is_empty(), "{continuity}: {:?}", r.diagnostics);
+        let patch = &r.bodies[1].shape;
+        off.push(kernel::distance_to_point(patch, past).unwrap());
+        let top = kernel::bbox(patch).unwrap()[5];
+        assert!(if continuity == "touch" { (top - 6.0).abs() < 1e-4 } else { top > 8.0 && top < 13.0 }, "{top}");
+    }
+    assert!(off[0] > 0.7 && off[1] < 0.15 && off[2] < off[1] / 2.0, "{off:?}");
+}
+
+#[test]
+fn a_smooth_patch_rises_from_an_upright_wall() {
+    let post = json!({"id": "post", "type": "cylinder", "radius": 10, "height": 20});
+    let rim = json!({"kind": "edge", "body": "body1", "by": "nearest", "point": [10, 0, 10]});
+    let r = rebuild(vec![post, patch(vec![rim], json!({"continuity": "tangent"}))]);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    assert!(notes(&r, "patchMisses").is_empty(), "{:?}", r.diagnostics);
+    let top = kernel::bbox(&r.bodies[1].shape).unwrap()[5];
+    assert!(top > 13.0 && top < 25.0, "{top}");
+}
+
+/// A cup of creased sides without a lid, `[x, y, z]` its size, standing on z 0 off the origin.
+fn cup() -> Value {
+    let corners = [[3, 4], [23, 4], [23, 14], [3, 14]];
+    let points: Vec<[i32; 3]> = [0, 8].iter().flat_map(|z| corners.map(|[x, y]| [x, y, *z])).collect();
+    let mut creases = Vec::new();
+    for k in 0..4 {
+        creases.extend([[k, (k + 1) % 4], [k + 4, (k + 1) % 4 + 4], [k, k + 4]]);
+    }
+    json!({"id": "cup", "type": "freeform", "points": points, "creases": creases, "result": "surface",
+        "faces": [[3, 2, 1, 0], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]})
+}
+
+const RIM: [[i32; 3]; 4] = [[13, 4, 8], [23, 9, 8], [13, 14, 8], [3, 9, 8]];
+
+#[test]
+fn a_patch_that_joins_the_open_body_makes_it_a_solid() {
+    let r = rebuild(vec![cup(), patch(picks(&RIM), json!({"join": true}))]);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    assert_eq!((r.bodies.len(), r.bodies[0].id.as_str()), (1, "body1"));
+    let solid = &r.bodies[0].shape;
+    assert_eq!((kernel::count(solid, Kind::Solid), kernel::count(solid, Kind::Face)), (1, 6));
+    assert!((kernel::volume_precise(solid) - 1600.0).abs() < 1e-3, "{}", kernel::volume_precise(solid));
+    assert_eq!(kernel::open_edge_count(solid), 0);
+
+    let r = rebuild(vec![cup(), patch(picks(&RIM), json!({}))]);
+    assert_eq!(r.bodies.len(), 2, "it stays apart unless asked");
+    assert_eq!(kernel::count(&r.bodies[0].shape, Kind::Solid), 0);
+}
+
+#[test]
+fn each_edge_meets_its_face_its_own_way_and_a_miss_is_named() {
+    // A long round post: smooth on the end wall at x 15 alone, the patch rises there and not at the other end.
+    let line = |id: &str, y: i32| json!({"type": "line", "id": id, "x1": -10, "y1": y, "x2": 10, "y2": y});
+    let arc = |id: &str, x: i32| json!({"type": "arc", "id": id, "x1": x, "y1": 5, "x2": x, "y2": -5, "mx": x * 3 / 2, "my": 0});
+    let entities = [line("a", 5), line("b", -5), arc("c", 10), arc("d", -10)];
+    let sketch = json!({"id": "s", "type": "sketch", "plane": "XY", "entities": entities});
+    let post = json!({"id": "post", "type": "extrude", "sketch": "s", "distance": 8, "operation": "new"});
+    let rim = picks(&[[15, 0, 8], [-15, 0, 8], [0, 5, 8], [0, -5, 8]]);
+    let r = rebuild(vec![sketch, post, patch(rim.clone(), json!({"tangent": rim[..1]}))]);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    let near = |x: f64| kernel::distance_to_point(&r.bodies[1].shape, [x, 0.0, 8.0]).unwrap();
+    assert!(near(12.0) > 3.0 * near(-12.0) && near(12.0) > 0.8, "{} {}", near(12.0), near(-12.0));
+
+    // Two walls that meet at a corner ask for two directions there.
+    let r = rebuild(vec![cup(), patch(picks(&RIM), json!({"continuity": "tangent"}))]);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    let missed = notes(&r, "patchMisses");
+    assert!(!missed.is_empty() && missed[0].contains("degrees, at the edge near ("), "{missed:?}");
+}
+
+#[test]
+fn a_patch_that_cannot_be_made_says_why() {
+    let said = |features: Vec<Value>| {
+        let r = rebuild(features);
+        assert_eq!(r.bodies.len(), 1);
+        r.errors[0].message.clone()
+    };
+    let rim = |more: Value| said(vec![cup(), patch(picks(&RIM), more)]);
+    let message = said(vec![cube(), patch(picks(&TOP), json!({"join": true}))]);
+    assert!(message.contains("already has a face on both sides"), "{message}");
+    for (more, words) in [
+        (json!({"tangent": picks(&[[13, 4, 0]])}), "not part of the loop"),
+        (json!({"tangent": picks(&RIM[..1]), "touch": picks(&RIM[..2])}), "picked for two"),
+        (json!({"continuity": "smooth"}), "\"smooth\" is no way to meet a face"),
+    ] {
+        let got = rim(more.clone());
+        assert!(got.contains(words), "{more}: {got}");
+    }
 }

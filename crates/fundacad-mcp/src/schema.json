@@ -736,9 +736,14 @@
    "notes": "The surface lies INSIDE the cage: the cube of the example gives a ball about 17 mm across, not 20. Check the size with `inspect` and scale the points. A closer pair of rings of points makes a tighter bend, a crease makes a sharp edge. To round a long shape evenly, cut it into rings of four sided faces. It is refused when a face names a missing point, when more than two faces share an edge, and when two parts touch in a single point. The built faces lie within 0.01 mm of the smooth surface."
   },
   "fillSurface": {
-   "summary": "Planar Patch creates a separate surface from one closed, planar edge loop. The original body stays unchanged.",
+   "summary": "Surface Patch closes one loop of edges with a surface, flat where the loop is flat and bent where it is not. It is a body of its own, or it joins the open surface it closes and makes that a solid.",
    "fields": {
-    "edges": "One edge selector or a list of edge selectors on one body, each by \"match\" or \"nearest\". Pick each edge exactly once. A single closed circular edge also works."
+    "edges": "One edge selector or a list of edge selectors on one body, each by \"match\" or \"nearest\". Pick each edge exactly once. A single closed circular edge also works.",
+    "continuity": "optional, how the patch meets the face beside each edge: \"touch\" (default), \"tangent\" (no crease) or \"curvature\" (the same bend too)",
+    "touch": "optional edge Selector(s) out of `edges` that only touch, whatever `continuity` says",
+    "tangent": "optional edge Selector(s) out of `edges` that meet their face tangent",
+    "curvature": "optional edge Selector(s) out of `edges` that meet their face with its curvature",
+    "join": "optional bool, sews the patch into the open surface the edges are on. The body becomes a solid when nothing is left open. Refused on a body that is a solid already"
    },
    "example": {
     "id": "patch",
@@ -786,7 +791,7 @@
      }
     ]
    },
-   "notes": "The example uses the top perimeter of a 10 mm cube centered at the origin. Edge order is unrestricted. Gaps, branches, crossings and multiple loops are rejected. The result is a face with no thickness."
+   "notes": "The example uses the top perimeter of a 10 mm cube centered at the origin. Edge order is unrestricted. Gaps, branches, crossings and multiple loops are rejected. The result is a face with no thickness. At an edge with two faces the patch meets the one outside the loop, so around a hole the face with the hole in it. The build says which edge misses the tangent or curvature asked of it, as at a corner where two faces ask for two directions."
   },
   "thicken": {
    "summary": "Give a surface (or a set of faces) a thickness.",

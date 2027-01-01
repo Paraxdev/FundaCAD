@@ -192,6 +192,7 @@ pub fn choice_fields(ty: &str) -> &'static [ChoiceField] {
                 ]
             }
         }
+        "fillSurface" => const { &[choice("continuity", "field.continuity", MEETS, "touch")] },
         "curve" => {
             const { &[choice("start", "field.start", MEETS, "tangent"), choice("end", "field.end", MEETS, "tangent")] }
         }
@@ -360,6 +361,7 @@ pub fn toggle_fields(ty: &str) -> &'static [ToggleField] {
         "emboss" => const { &[toggle("flip", "shell.section.flip", false)] },
         "rib" => const { &[toggle("flip", "field.flipDirection", false)] },
         "pipe" => const { &[toggle("hollow", "field.hollow", false)] },
+        "fillSurface" => const { &[toggle("join", "field.joinBody", false)] },
         "curve" => {
             const { &[toggle("smooth", "texture.option.smooth", false), toggle("closed", "field.closed", false)] }
         }
@@ -439,6 +441,10 @@ pub fn field_applies(ty: &str, field: &str, v: &Map<String, Value>) -> bool {
         ("pipe", "thickness") => present(v, "thickness"),
         // Two points draw the same line either way, and close to nothing.
         ("curve", "first" | "second") => or(v, "kind", "points") == "cross",
+        // The edges that already meet their face as all of them do need no row.
+        ("fillSurface", "touch" | "tangent" | "curvature") => {
+            or(v, "continuity", "touch") != field || present(v, field)
+        }
         ("curve", "points") => or(v, "kind", "points") == "points",
         ("curve", "from" | "to" | "start" | "end") => or(v, "kind", "points") == "bridge",
         ("curve", "startStrength" | "endStrength") => {
