@@ -375,6 +375,11 @@ impl Client {
         self.send(Cmd::Env(env));
     }
 
+    /// Ends the worker and the link as a drop does, for an owner that cannot drop it.
+    pub fn shut_down(&self) {
+        self.send(Cmd::Shutdown);
+    }
+
     /// Kills the worker as a crash would, for tests and the harness.
     pub fn kill_worker(&self) {
         self.send(Cmd::KillWorker);
