@@ -25,6 +25,7 @@ pub mod offers;
 mod onshape;
 #[cfg(test)]
 mod organic;
+mod own_keys;
 pub mod package;
 #[cfg_attr(not(feature = "dev-plugins"), allow(dead_code))]
 pub mod printing;
@@ -511,6 +512,14 @@ fn tell_engine(off: &BTreeSet<String>) {
             log::warn!("the plugin switches did not reach the engine: {e}");
         }
     }
+}
+
+#[cfg(test)]
+pub(crate) use running::tests::run_probe;
+
+/// The rows of the shortcut sheet for the commands of the running packages.
+pub fn key_rows(cx: &App) -> Vec<crate::commands::keys::Shortcut> {
+    running::key_rows(cx)
 }
 
 /// A command of a plugin, greyed and out of the palette while the plugin is off.

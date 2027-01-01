@@ -418,3 +418,28 @@ fn a_plugin_reads_back_only_what_it_keeps_in_the_document() {
     doc.insert("pluginData".into(), json!(3));
     assert!(set_doc_data(&mut doc, "A.One", None).is_err());
 }
+
+/// Runs the probe as a package named Test.Probe whose manifest asks for `keys`, and returns what stops it.
+pub(crate) fn run_probe(keys: &[(&str, &str)], cx: &mut gpui::App) -> impl Fn(&mut gpui::App) {
+    let mut r = running();
+    let key = |(cmd, key): &(&str, &str)| (format!("Test.Probe.{cmd}"), super::Combo::parse(key).unwrap());
+    r.keys = keys.iter().map(key).collect();
+    let r = Rc::new(r);
+    cx.set_global(super::Packages(vec![r.clone()]));
+    super::apply(&r, r.take_outbox(), cx);
+    |cx| super::stop("Test.Probe", cx)
+}
+
+#[test]
+fn a_packages_command_runs_on_the_key_its_manifest_asks_for_until_it_stops() {
+    let mut app = gpui::TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    cx.update(|_, cx| {
+        crate::commands::bind(cx);
+        let stop = run_probe(&[("probe.count", "Ctrl+Shift+J")], cx);
+        let key = |cx: &gpui::App| crate::commands::hint(cx, "Test.Probe.probe.count").map(|k| k.to_string());
+        assert_eq!(key(cx), Some(crate::commands::keys::shown("Ctrl+Shift+J")));
+        stop(cx);
+        assert_eq!(key(cx), None);
+    });
+}

@@ -30,16 +30,28 @@ pub struct Row {
     pub changed: bool,
     /// None for a row that cannot be changed here.
     pub id: Option<String>,
+    /// Why a plugin's row does not have the key it asked for.
+    pub note: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
-    /// A catalog key.
+    /// A catalog key, empty for a plugin's group.
     pub name: &'static str,
+    /// The plugin whose commands these are, by its name as shown.
+    pub plugin: Option<String>,
     pub rows: Vec<Row>,
 }
 
 impl Group {
+    fn named(name: &'static str, rows: Vec<Row>) -> Self {
+        Group { name, plugin: None, rows }
+    }
+
+    fn title(&self) -> String {
+        self.plugin.clone().unwrap_or_else(|| t(self.name))
+    }
+
     pub fn wide(&self) -> bool {
         matches!(
             self.name,
@@ -49,7 +61,7 @@ impl Group {
 }
 
 fn fixed(key: impl Into<String>, label: String) -> Row {
-    Row { key: keys::shown(&key.into()), label, changed: false, id: None }
+    Row { key: keys::shown(&key.into()), label, changed: false, id: None, note: None }
 }
 
 fn gesture(button: &str, kind: &str) -> String {
@@ -100,45 +112,47 @@ pub fn groups(rows: &[Shortcut], problems: &[Problem], user: &[keymap::UserKey],
         })
         .collect();
     if !clashes.is_empty() {
-        out.push(Group { name: "shortcuts.group.conflicts", rows: clashes });
+        out.push(Group::named("shortcuts.group.conflicts", clashes));
     }
     for (name, ctx) in
         [("shortcuts.group.model", Ctx::Model), ("tool.sketch", Ctx::Sketch), ("shortcuts.group.global", Ctx::Global)]
     {
         let rows: Vec<Row> = rows
             .iter()
-            .filter(|r| r.context == ctx)
+            .filter(|r| r.context == ctx && r.plugin.is_none())
             .map(|r| Row {
                 key: r.combo.as_ref().map(|c| keys::shown(&c.to_string())).unwrap_or_default(),
                 label: keys::label_text(r.label),
                 changed: user.iter().any(|u| u.id == r.id),
                 id: (!r.fixed).then(|| r.id.clone()),
+                note: None,
             })
             .collect();
         if !rows.is_empty() {
-            out.push(Group { name, rows });
+            out.push(Group::named(name, rows));
         }
     }
+    out.extend(plugin_groups(rows, user));
     let mut mouse = drag_rows(binds);
     mouse.extend([
         fixed(t("shortcuts.mouse.wheel"), t("shortcuts.mouse.zoom")),
         fixed(gesture("left", "drag"), t("shortcuts.mouse.boxSelect")),
         fixed(gesture("left", "click"), t("shortcuts.mouse.pick")),
     ]);
-    out.push(Group { name: "shortcuts.group.mouse", rows: mouse });
-    out.push(Group {
-        name: "shortcuts.group.focus",
-        rows: vec![
+    out.push(Group::named("shortcuts.group.mouse", mouse));
+    out.push(Group::named(
+        "shortcuts.group.focus",
+        vec![
             fixed("] / [", t("shortcuts.focus.step")),
             fixed("Shift+] / Shift+[", t("shortcuts.focus.stepKind")),
             fixed("Enter", t("shortcuts.focus.select")),
             fixed("Space", t("shortcuts.focus.toggle")),
             fixed("Esc", t("shortcuts.focus.drop")),
         ],
-    });
-    out.push(Group {
-        name: "shortcuts.group.always",
-        rows: vec![
+    ));
+    out.push(Group::named(
+        "shortcuts.group.always",
+        vec![
             fixed("Ctrl+K", t("shortcuts.always.palette")),
             fixed("Ctrl+Z / Ctrl+Y", t("shortcuts.always.undoRedo")),
             fixed("Ctrl+S / Ctrl+Shift+S", t("shortcuts.always.save")),
@@ -150,8 +164,35 @@ pub fn groups(rows: &[Shortcut], problems: &[Problem], user: &[keymap::UserKey],
             fixed(format!("Shift+{}", t("shortcuts.mouse.drag")), t("shortcuts.always.dragAdd")),
             fixed("Tab", t("shortcuts.always.tab")),
         ],
-    });
+    ));
     out
+}
+
+/// A group for each plugin with commands, in the order of the plugins' names.
+fn plugin_groups(rows: &[Shortcut], user: &[keymap::UserKey]) -> Vec<Group> {
+    let mut by: std::collections::BTreeMap<&str, Vec<Row>> = Default::default();
+    for r in rows {
+        let Some(p) = &r.plugin else { continue };
+        let changed = user.iter().any(|u| u.id == r.id);
+        let refused = p.wants.as_ref().filter(|_| r.combo.is_none() && !changed);
+        let note = refused.and_then(|c| {
+            let (Clash::Taken { by } | Clash::Used { by, .. }) = keymap::clash(rows, &r.id, c)?;
+            let keys = keys::shown(&c.to_string());
+            Some(tr!("shortcuts.problem.used", keys = keys, action = keys::label_text(by)))
+        });
+        by.entry(&p.name).or_default().push(Row {
+            key: r.combo.as_ref().map(|c| keys::shown(&c.to_string())).unwrap_or_default(),
+            label: r.label.to_owned(),
+            changed,
+            id: Some(r.id.clone()),
+            note,
+        });
+    }
+    let group = |(name, mut rows): (&str, Vec<Row>)| {
+        rows.sort_by(|a, b| a.label.cmp(&b.label));
+        Group { name: "", plugin: Some(name.to_owned()), rows }
+    };
+    by.into_iter().map(group).collect()
 }
 
 /// The groups with only the rows whose name or key holds `query`, empty groups dropped.
@@ -386,6 +427,9 @@ impl ShortcutsWindow {
                 }
             }
         }
+        if let Some(note) = &r.note {
+            row = row.child(text(t_, FS_11).w_full().text_color(t_.text_mute).child(note.clone()));
+        }
         if let Some(p) = self.pending.as_ref().filter(|p| Some(&p.id) == r.id.as_ref()) {
             let replace = p.replace.is_some();
             row = row.child(
@@ -420,18 +464,24 @@ impl ShortcutsWindow {
     }
 }
 
-/// Every rebinding goes at once and nothing brings them back, so it asks first.
-fn ask_reset_all(ids: Vec<String>, window: &mut Window, cx: &mut Context<ShortcutsWindow>) {
-    let choices = vec![
-        Choice::danger(t("shortcuts.reset")).icon("undo").hint(t("shortcuts.resetPage.body")),
-        Choice::plain(t("shortcuts.cancel")),
-    ];
-    let answer = overlay::confirm(window, cx, t("shortcuts.resetPage.title"), choices);
+/// Every rebinding of the sheet, or of the plugin `of`, goes at once and nothing brings them back, so it asks first.
+fn ask_reset_all(ids: Vec<String>, of: Option<String>, window: &mut Window, cx: &mut Context<ShortcutsWindow>) {
+    let (title, body, done) = match of {
+        None => (t("shortcuts.resetPage.title"), t("shortcuts.resetPage.body"), t("shortcuts.resetPage.done")),
+        Some(name) => (
+            tr!("shortcuts.resetPage.titleNamed", name = name.as_str()),
+            tr!("shortcuts.resetPage.bodyNamed", name = name.as_str()),
+            tr!("shortcuts.resetPage.doneNamed", name = name.as_str()),
+        ),
+    };
+    let choices =
+        vec![Choice::danger(t("shortcuts.reset")).icon("undo").hint(body), Choice::plain(t("shortcuts.cancel"))];
+    let answer = overlay::confirm(window, cx, title, choices);
     cx.spawn_in(window, async move |this, cx| {
         if answer.recv().await.ok().flatten() == Some(0) {
             let _ = this.update(cx, |this, cx| {
                 this.reset(&ids, cx);
-                overlay::toast(cx, Toast::info(t("shortcuts.resetPage.done")));
+                overlay::toast(cx, Toast::info(done));
             });
         }
     })
@@ -476,28 +526,39 @@ impl Render for ShortcutsWindow {
             .iter()
             .enumerate()
             .map(|(gi, g)| {
+                let changed: Vec<String> = g.rows.iter().filter(|r| r.changed).filter_map(|r| r.id.clone()).collect();
+                let reset = g.plugin.clone().filter(|_| !searching && !changed.is_empty()).map(|name| {
+                    link(("sc-reset-group", gi), t("shortcuts.resetAll")).icon("undo").on_click(cx.listener(
+                        move |_, _, window, cx| ask_reset_all(changed.clone(), Some(name.clone()), window, cx),
+                    ))
+                });
                 let rows: Vec<AnyElement> =
                     g.rows.iter().enumerate().map(|(i, r)| self.row(t_, gi, i, r, mine(r), cx)).collect();
                 div()
                     .when(g.wide(), |d| d.w_full())
                     .when(!g.wide(), |d| d.flex_1().min_w(px(prefs_card::CARD_MIN_W)))
-                    .child(PrefsCard::new(("sc-group", gi), t(g.name)).children(rows))
+                    .child({
+                        let card = PrefsCard::new(("sc-group", gi), g.title()).children(rows);
+                        match reset {
+                            Some(reset) => card.control(reset),
+                            None => card,
+                        }
+                    })
             })
             .collect::<Vec<_>>();
-        let head = div()
-            .flex()
-            .items_baseline()
-            .justify_between()
-            .gap(px(S_3))
-            .mb(px(S_3))
-            .child(prefs_card::pane_title(t_, t("shortcuts.page.general")))
-            .when(!searching && !resettable.is_empty(), |d| {
-                d.child(
-                    button("sc-reset-all", t("shortcuts.resetAll"))
-                        .icon("undo")
-                        .on_click(cx.listener(move |_, _, window, cx| ask_reset_all(resettable.clone(), window, cx))),
-                )
-            });
+        let head =
+            div()
+                .flex()
+                .items_baseline()
+                .justify_between()
+                .gap(px(S_3))
+                .mb(px(S_3))
+                .child(prefs_card::pane_title(t_, t("shortcuts.page.general")))
+                .when(!searching && !resettable.is_empty(), |d| {
+                    d.child(button("sc-reset-all", t("shortcuts.resetAll")).icon("undo").on_click(
+                        cx.listener(move |_, _, window, cx| ask_reset_all(resettable.clone(), None, window, cx)),
+                    ))
+                });
         let pane = div()
             .id("sc-pane")
             .debug_selector(|| "sc-pane".into())

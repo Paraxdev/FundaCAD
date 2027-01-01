@@ -87,6 +87,8 @@ pub struct Command {
 struct Registry {
     commands: Vec<Command>,
     rows: Vec<Shortcut>,
+    /// The plugins' rows `rows` was made with.
+    plugins: Vec<Shortcut>,
     problems: Vec<keymap::Problem>,
     /// The keystroke and predicate of each binding `bind` made, so the next `bind` can switch them off.
     bound: Vec<(String, String)>,
@@ -341,7 +343,11 @@ fn live(row: &Shortcut, single_keys: bool) -> bool {
 /// Binds the table with the person's keys from the settings, and toasts what clashes.
 pub fn bind(cx: &mut App) {
     let (user, single) = (user_keys(cx), single_keys(cx));
-    let (rows, problems) = keymap::apply(keys::table(), &user);
+    let mut table = keys::table();
+    let plugins: Vec<Shortcut> =
+        crate::plugins::key_rows(cx).into_iter().filter(|p| table.iter().all(|r| r.action != p.action)).collect();
+    table.extend(plugins.iter().cloned());
+    let (rows, problems) = keymap::apply(table, &user);
     let load = |keystroke: &str, action: Box<dyn Action>, pred: &str, cx: &App| {
         let context = KeyBindingContextPredicate::parse(pred).ok()?;
         KeyBinding::load(keystroke, action, Some(Rc::new(context)), false, None, cx)
@@ -367,9 +373,20 @@ pub fn bind(cx: &mut App) {
     }
     let r = registry(cx);
     r.rows = rows;
+    r.plugins = plugins;
     r.problems = problems;
     r.bound = bound;
     crate::shell::mac_menu::soon(cx);
+}
+
+/// Binds again once the plugins' commands, or their names, are not the ones bound.
+pub fn plugins_changed(cx: &mut App) {
+    let Some(r) = cx.try_global::<Registry>().filter(|r| !r.rows.is_empty()) else { return };
+    let now = crate::plugins::key_rows(cx);
+    let own = |p: &&Shortcut| r.rows.iter().all(|r| r.plugin.is_some() || r.action != p.action);
+    if !now.iter().filter(own).eq(r.plugins.iter()) {
+        bind(cx);
+    }
 }
 
 /// The person's own keys as the settings hold them.

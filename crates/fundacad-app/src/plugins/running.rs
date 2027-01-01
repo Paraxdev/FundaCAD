@@ -3,7 +3,7 @@
 
 #[cfg(test)]
 #[path = "running_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,6 +23,7 @@ use super::logic::{Broker, Event, Insert, Logic, Outbox, Reply, Save, Setup, UiE
 use super::sheet;
 use super::ui_tree::{self, draw, Strings};
 use super::{manifest, Found};
+use crate::commands::keys::{Combo, OfPlugin, Shortcut};
 use crate::commands::Group;
 use crate::i18n::Label;
 
@@ -173,6 +174,8 @@ pub struct Running {
     name: RefCell<String>,
     /// The commands it registered, with the key of each one's label.
     labels: RefCell<Vec<(&'static str, String)>>,
+    /// The key its manifest asks for on a command, by the command's full id.
+    keys: BTreeMap<String, Combo>,
     values: RefCell<BTreeMap<String, Map<String, Value>>>,
     /// The generators its manifest names, the only ones a `shape` of its trees may show.
     generators: BTreeSet<String>,
@@ -207,6 +210,7 @@ impl Running {
         Running {
             name: RefCell::new(id_name(&id)),
             labels: RefCell::default(),
+            keys: BTreeMap::new(),
             dir,
             id,
             feature_types: Vec::new(),
@@ -415,6 +419,7 @@ fn start_one(f: &Found, cx: &mut App) -> Result<Running, String> {
     r.generators = f.manifest.shape_generators.iter().cloned().collect();
     r.name = RefCell::new(f.manifest.name_in(&lang).to_owned());
     r.feature_types = f.manifest.feature_types.clone();
+    r.keys = f.manifest.keys.iter().map(|(cmd, key)| (super::command_id(&r.id, cmd), key.clone())).collect();
     Ok(r)
 }
 
@@ -465,6 +470,7 @@ pub fn language_changed(found: &[Found], off: &BTreeSet<String>, cx: &mut App) {
         }
         send(r, Event::LocaleChanged(lang.clone()), cx);
     }
+    crate::commands::plugins_changed(cx);
 }
 
 /// Starts the packages that are on and not running, stops the ones switched off or gone. A package whose logic does
@@ -502,6 +508,23 @@ pub fn sync(found: &mut [Found], off: &BTreeSet<String>, cx: &mut App) {
         let out = r.take_outbox();
         apply(&r, out, cx);
     }
+    crate::commands::plugins_changed(cx);
+}
+
+/// A row for every command the running packages registered, in the order they did.
+pub(super) fn key_rows(cx: &App) -> Vec<Shortcut> {
+    let mut rows: Vec<Shortcut> = Vec::new();
+    for r in cx.try_global::<Packages>().iter().flat_map(|p| &p.0).filter(|r| !r.stopped()) {
+        for (action, label) in r.labels.borrow().iter() {
+            let plugin = OfPlugin { name: r.name.borrow().clone(), wants: r.keys.get(*action).cloned() };
+            let row = Shortcut::of_plugin(action, interned(r.text(label)), plugin);
+            match rows.iter_mut().find(|o| o.action == *action) {
+                Some(o) => *o = row,
+                None => rows.push(row),
+            }
+        }
+    }
+    rows
 }
 
 fn end(r: &Running, cx: &mut App) {
@@ -517,6 +540,7 @@ pub fn stop(id: &str, cx: &mut App) {
     let packages = &mut cx.default_global::<Packages>().0;
     let ended: Vec<_> = packages.extract_if(.., |r| manifest::same_id(&r.id, id)).collect();
     ended.iter().for_each(|r| end(r, cx));
+    crate::commands::plugins_changed(cx);
 }
 
 fn is_off(off: &BTreeSet<String>, id: &str) -> bool {
@@ -570,6 +594,7 @@ pub(super) fn applied(r: &Rc<Running>, result: Result<(), String>, out: Outbox, 
 fn apply(r: &Rc<Running>, mut out: Outbox, cx: &mut App) {
     super::view_hook::outside(r, &mut out, cx);
     let plugin = interned(r.id.clone());
+    let registered = !out.commands.is_empty();
     for (cmd, label) in out.commands {
         let full = interned(super::command_id(&r.id, &cmd));
         let owner = cx.try_global::<Claimed>().and_then(|c| c.0.get(full).cloned());
@@ -588,6 +613,9 @@ fn apply(r: &Rc<Running>, mut out: Outbox, cx: &mut App) {
         });
         let weak = Rc::downgrade(r);
         crate::commands::set_enabled(cx, full, move |cx| super::ready(cx, plugin) && live(&weak).is_some());
+    }
+    if registered {
+        crate::commands::plugins_changed(cx);
     }
     for note in out.notes {
         let text = r.filled(&note.key, &note.args);
