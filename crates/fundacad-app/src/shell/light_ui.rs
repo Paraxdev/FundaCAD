@@ -171,7 +171,11 @@ pub(super) fn retype(l: &Light, kind: Kind, centre: [f64; 3]) -> Light {
     let mut n = l.clone();
     n.kind = kind;
     n.power = power_for(kind, irradiance(l.kind, l.power, d), d);
-    n
+    // A point light moves without turning, so its direction is from before.
+    match l.kind {
+        Kind::Point => n.moved(n.position, centre),
+        _ => n,
+    }
 }
 
 pub(super) fn card_row(t: &Theme, label: String) -> Div {
