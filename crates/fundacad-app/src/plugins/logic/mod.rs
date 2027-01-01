@@ -1039,14 +1039,8 @@ impl Logic {
                 } else {
                     self.overruns = 0;
                 }
-                if self.unasked && self.dead.is_none() && self.too_busy(ran) {
-                    let why = format!(
-                        "the plugin ran past its time budget, its timers and replies kept the window busy for {} of {} s",
-                        BUSY_LIMIT.as_secs_f32(),
-                        BUSY_WINDOW.as_secs()
-                    );
-                    log::warn!("plugin {id}: {why}");
-                    self.dead = Some(why);
+                if self.unasked {
+                    self.busy.push_back((Instant::now(), ran));
                 }
                 Ok(r)
             }
@@ -1060,12 +1054,21 @@ impl Logic {
         }
     }
 
-    fn too_busy(&mut self, ran: Duration) -> bool {
-        self.busy.push_back((Instant::now(), ran));
+    /// Looked at after an event, since a render has no one to tell why the plugin stopped.
+    fn stop_when_too_busy(&mut self) {
         while self.busy.front().is_some_and(|(ended, _)| ended.elapsed() > BUSY_WINDOW) {
             self.busy.pop_front();
         }
-        self.busy.iter().map(|(_, ran)| *ran).sum::<Duration>() > BUSY_LIMIT
+        if self.dead.is_some() || self.busy.iter().map(|(_, ran)| *ran).sum::<Duration>() <= BUSY_LIMIT {
+            return;
+        }
+        let why = format!(
+            "the plugin ran past its time budget, its timers and replies kept the window busy for {} of {} s",
+            BUSY_LIMIT.as_secs_f32(),
+            BUSY_WINDOW.as_secs()
+        );
+        log::warn!("plugin {}: {why}", self.store.data().setup.id);
+        self.dead = Some(why);
     }
 
     pub fn activate(&mut self, locale: &str) -> Result<(), String> {
@@ -1082,7 +1085,11 @@ impl Logic {
 
     pub fn on_event(&mut self, event: &Event) -> Result<(), String> {
         self.unasked = matches!(event, Event::Timer(_) | Event::Reply(_));
-        self.call(EVENT_BUDGET, |w, s| w.call_on_event(s, event))
+        let r = self.call(EVENT_BUDGET, |w, s| w.call_on_event(s, event));
+        if self.unasked {
+            self.stop_when_too_busy();
+        }
+        r
     }
 
     pub fn on_view(&mut self, event: &Event) -> Result<(), String> {

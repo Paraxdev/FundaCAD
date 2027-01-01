@@ -260,7 +260,7 @@ impl Running {
     pub(super) fn view_event(&self, event: &Event) -> Option<(Result<(), String>, Outbox)> {
         let mut logic = self.logic.borrow_mut();
         let l = logic.as_mut()?;
-        let result = l.on_view(event);
+        let result = l.on_view(event).and(still_running(l));
         let out = l.take_outbox();
         self.trees.borrow_mut().clear();
         Some((result, out))
@@ -307,7 +307,7 @@ impl Running {
     pub(super) fn event(&self, event: &Event) -> Option<(Result<(), String>, Outbox)> {
         let mut logic = self.logic.borrow_mut();
         let l = logic.as_mut()?;
-        let result = l.on_event(event);
+        let result = l.on_event(event).and(still_running(l));
         let out = l.take_outbox();
         self.trees.borrow_mut().clear();
         Some((result, out))
@@ -330,6 +330,11 @@ impl Running {
         self.trees.borrow_mut().insert(surface.to_owned(), tree.clone());
         tree
     }
+}
+
+/// Why the call that just answered was the plugin's last, past its time budgets.
+fn still_running(l: &Logic) -> Result<(), String> {
+    l.dead().map_or(Ok(()), |why| Err(why.to_owned()))
 }
 
 #[derive(Default)]
