@@ -54,9 +54,14 @@ pub fn store_fov(deg: f32) {
     crate::settings::write(FOV_KEY, &FOV_DEG.get());
 }
 
+/// The vertical field of view in degrees, as it was set. Back from `fov_y` some come out a bit off.
+pub fn fov_deg() -> f32 {
+    FOV_DEG.get()
+}
+
 /// The vertical field of view, radians.
 pub fn fov_y() -> f32 {
-    FOV_DEG.get().to_radians()
+    fov_deg().to_radians()
 }
 
 pub(super) fn half_tan() -> f32 {

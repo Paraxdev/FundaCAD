@@ -182,7 +182,7 @@ impl Viewport {
             id,
             name,
             camera: self.heading_camera(),
-            fov: camera::fov_y().to_degrees(),
+            fov: camera::fov_deg(),
             projection: self.win.display.projection,
             picture: picture_frame::wanted(),
         }
@@ -245,7 +245,7 @@ impl Viewport {
 
     /// `f` with the lens and the projection of the settings, whatever saved view is on screen.
     pub(super) fn with_own_lens<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
-        let (fov, projection) = (camera::fov_y().to_degrees(), self.win.display.projection);
+        let (fov, projection) = (camera::fov_deg(), self.win.display.projection);
         camera::apply_stored_fov();
         display::publish(self.win.display.own_projection());
         let out = f(self);

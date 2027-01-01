@@ -61,7 +61,7 @@ fn a_visit_lends_the_saved_lens_and_leaves_the_settings_alone(app: &mut TestAppC
     let other = if own == Projection::Ortho { Projection::Persp } else { Projection::Ortho };
     let put = move |v: &mut Viewport, cx: &mut gpui::Context<Viewport>| {
         let view = serde_json::json!([{ "id": "camera-1", "name": "Low", "target": [1, 2, 3], "yaw": 1.0, "pitch": 0.2,
-            "distance": 90.0, "fov": 20, "projection": other.id() }]);
+            "distance": 90.0, "fov": 30, "projection": other.id() }]);
         let edit = move |d: &mut crate::viewport::material::Doc| {
             d.insert("renderCameras".into(), view.clone());
             Ok(())
@@ -76,6 +76,9 @@ fn a_visit_lends_the_saved_lens_and_leaves_the_settings_alone(app: &mut TestAppC
     assert_eq!(shown(&vp, cx), ["camera-1"]);
     assert_eq!(cx.read(|cx| vp.read(cx).changes()), changes, "a visit is no edit");
     assert_eq!(cx.read(|cx| vp.read(cx).display().projection), other);
+    let lens = crate::viewport::fov_y();
+    cx.update(|_, cx| vp.update(cx, |v, _| drop(v.thumbnail())));
+    assert_eq!(crate::viewport::fov_y(), lens, "a path traced view starts again at the slightest change");
     cx.update(|_, cx| {
         vp.update(cx, |v, cx| {
             let mut d = v.display().clone();
