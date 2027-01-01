@@ -170,6 +170,12 @@ impl SceneBody {
         self.sharp.get_or_init(|| super::edge_sharp::of_body(&self.source, &self.lines));
     }
 
+    /// Lets go of the cell a build in flight fills, so it stays empty.
+    #[cfg(test)]
+    pub(super) fn forget_sharpness(&mut self) {
+        self.sharp = Arc::default();
+    }
+
     pub(super) fn runs(&self) -> &super::face_runs::Runs {
         self.runs.get_or_init(|| super::face_runs::runs_of(&self.source))
     }
