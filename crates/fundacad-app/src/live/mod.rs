@@ -21,6 +21,7 @@ use serde_json::{json, Map, Value};
 
 use crate::settings;
 use fundacad_client::Doc;
+use fundacad_core::body_ids::same_but_map;
 
 /// FundaCAD 1's "Let AI assistants reach this window".
 pub const REACH_KEY: &str = "mcpReach";
@@ -76,20 +77,32 @@ pub fn wanted(reach: bool, mode: Mode) -> bool {
 }
 
 /// One publish of the document. `full` carries it, `beat` only the status, for when the engine already holds
-/// `revision` of it on this connection.
+/// this `copy` of it on this connection. Two copies of one revision differ only in the body ids a build learned.
 #[derive(Clone)]
 pub struct Publish {
-    pub revision: i64,
+    pub copy: u64,
     pub full: Arc<str>,
     pub beat: Arc<str>,
+    pub blobs: Option<Blobs>,
+}
+
+/// Where the imported parts and pictures `doc` names are, and the store an assistant's engine reads them from.
+#[derive(Clone)]
+pub struct Blobs {
+    pub doc: Arc<Doc>,
+    pub from: PathBuf,
+    pub to: PathBuf,
 }
 
 /// What the window publishes, apart from the engine and the GPUI glue.
 #[derive(Default)]
 pub struct State {
     doc_id: String,
-    shown: Option<Doc>,
+    /// The folder of the open document's blobs, and the shared store.
+    folders: Option<(PathBuf, PathBuf)>,
+    shown: Option<Arc<Doc>>,
     revision: i64,
+    copy: u64,
     applied: Vec<String>,
     refused: Vec<Value>,
     can_edit: bool,
@@ -98,14 +111,19 @@ pub struct State {
 }
 
 impl State {
-    /// Whether `doc` would move the revision, so the caller clones it only then.
+    /// Whether `doc` has to go out again, so the caller clones it only then.
     pub fn differs(&self, doc_id: &str, doc: &Doc) -> bool {
-        doc_id != self.doc_id || self.shown.as_ref() != Some(doc)
+        doc_id != self.doc_id || self.shown.as_deref() != Some(doc)
+    }
+
+    /// The body ids a build learned are nobody's edit, and an assistant's edit keeps them, so they move no revision.
+    fn same_revision(&self, doc: &Doc) -> bool {
+        self.shown.as_ref().is_some_and(|shown| same_but_map(shown, doc))
     }
 
     /// Whether `doc`, on screen now, is still the one published as `base`. The user may have changed it since.
     fn holds(&self, base: Option<i64>, doc_id: &str, doc: &Doc) -> bool {
-        base == Some(self.revision) && !self.differs(doc_id, doc)
+        base == Some(self.revision) && doc_id == self.doc_id && self.same_revision(doc)
     }
 
     /// The document on screen now. The revision moves whenever it differs from the last one published.
@@ -116,9 +134,10 @@ impl State {
             self.refused.clear();
             self.shown = None;
         }
-        if self.shown.as_ref() != Some(doc) {
-            self.revision += 1;
-            self.shown = Some(doc.clone());
+        if self.shown.as_deref() != Some(doc) {
+            self.revision += i64::from(!self.same_revision(doc));
+            self.copy += 1;
+            self.shown = Some(Arc::new(doc.clone()));
             self.dirty = true;
         }
         self.label(title, can_edit);
@@ -161,13 +180,15 @@ impl State {
             "status": status,
         });
         let beat = request.to_string();
-        request["document"] = json!(self.shown);
-        Some(Publish { revision: self.revision, full: Arc::from(request.to_string()), beat: Arc::from(beat) })
+        request["document"] = json!(self.shown.as_deref());
+        let (doc, folders) = (self.shown.clone(), self.folders.clone());
+        let blobs = doc.zip(folders).map(|(doc, (from, to))| Blobs { doc, from, to });
+        Some(Publish { copy: self.copy, full: Arc::from(request.to_string()), beat: Arc::from(beat), blobs })
     }
 
     /// The next document opens with a fresh status.
     pub fn forget(&mut self) {
-        *self = State { revision: self.revision, ..State::default() };
+        *self = State { revision: self.revision, copy: self.copy, ..State::default() };
     }
 }
 
@@ -336,6 +357,7 @@ fn tick(cx: &mut App) {
         take(p, mode, current.as_deref(), blob_store().as_deref(), &viewport, cx);
     }
     let title = files.read(cx).name().to_string();
+    let folders = viewport.read(cx).blob_dir().map(Path::to_path_buf).zip(blob_store());
     let fresh = match (viewport.read(cx).doc(), doc_id(cx)) {
         (Some(doc), Some(id)) => {
             let changed = cx.global::<Live>().state.differs(&id, doc);
@@ -344,6 +366,7 @@ fn tick(cx: &mut App) {
         _ => None,
     };
     let live = cx.global_mut::<Live>();
+    live.state.folders = folders;
     match fresh {
         Some((id, Some(doc))) => live.state.show(&id, &doc, &title, mode != Mode::Read),
         Some((_, None)) => live.state.label(&title, mode != Mode::Read),

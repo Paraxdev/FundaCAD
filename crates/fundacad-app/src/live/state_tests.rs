@@ -98,7 +98,30 @@ fn an_unchanged_document_beats_without_it_and_a_changed_one_is_sent_whole() {
     assert!(s.differs("a", &doc(2)));
     assert!(s.differs("b", &doc(1)));
     s.refused("p1", "busy");
-    assert_eq!(s.request().unwrap().revision, first.revision);
+    assert_eq!(s.request().unwrap().copy, first.copy);
+}
+
+#[test]
+fn body_ids_a_build_learned_go_out_without_refusing_the_edit_an_assistant_makes_meanwhile() {
+    let mut s = State::default();
+    s.show("a", &doc(1), "Part", true);
+    let first = s.request().unwrap();
+    let mut learned = doc(1);
+    learned.insert("bodyIds".into(), json!({"box1:0": "body1"}));
+    assert!(s.holds(Some(1), "a", &learned), "nobody edited the document");
+
+    assert!(s.differs("a", &learned));
+    s.show("a", &learned, "Part", true);
+    let second = s.request().expect("the new ids go out");
+    assert_ne!(second.copy, first.copy);
+    let sent: Value = serde_json::from_str(&second.full).unwrap();
+    assert_eq!((&sent["revision"], &sent["document"]["bodyIds"]), (&json!(1), &learned["bodyIds"]));
+    assert!(s.holds(Some(1), "a", &learned));
+
+    learned.insert("features".into(), json!([]));
+    assert!(!s.holds(Some(1), "a", &learned));
+    s.show("a", &learned, "Part", true);
+    assert_eq!(s.request().unwrap().full.matches("\"revision\":2").count(), 1);
 }
 
 #[gpui::test]

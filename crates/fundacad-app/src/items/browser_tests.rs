@@ -470,6 +470,7 @@ fn folding_sketches_keeps_every_other_row_and_the_head_counts() {
             {"id": "s2", "type": "sketch"},
             {"id": "pt", "type": "datumPoint"},
             {"id": "ax", "type": "datumAxis"},
+            {"id": "cu", "type": "curve", "points": []},
             {"id": "s3", "type": "sketch"},
         ],
         "sketchVisibility": {"s2": false},
@@ -493,9 +494,10 @@ fn folding_sketches_keeps_every_other_row_and_the_head_counts() {
         v.extend(origin.clone());
         v.push(head("f:Planes", &t("items.folder.planes"), "plane", 1, false));
         v.push(feature("p:dp", "Plane1", "plane", Category::Planes, true));
-        v.push(head("f:Datums", &t("items.folder.datums"), "datumPoint", 2, false));
+        v.push(head("f:Datums", &t("items.folder.datums"), "datumPoint", 3, false));
         v.push(feature("d:pt", "Point1", "datumPoint", Category::Datums, false));
         v.push(feature("d:ax", "Axis2", "datumAxis", Category::Datums, true));
+        v.push(feature("d:cu", "Curve3", "curve", Category::Datums, true));
         v.push(head("f:Bodies", &t("items.folder.bodies"), "body", 0, false));
         v.push(Node { kind: Kind::Empty, ..Node::row("f:Bodies:empty".into(), 1, t("items.empty.bodies"), "") });
         v.push(sketch_head);
@@ -514,7 +516,11 @@ fn folding_sketches_keeps_every_other_row_and_the_head_counts() {
     assert_eq!(list(&Collapse::default()), open);
     let steps: Vec<_> = features(&d).filter_map(Value::as_object).collect();
     let listed: Vec<_> = steps.iter().map(|f| listed_name(f, &steps)).collect();
-    assert_eq!(listed, ["Profile", "Plane1", "Sketch2", "Point1", "Axis2", "Sketch3"], "a panel's list says the same");
+    assert_eq!(
+        listed,
+        ["Profile", "Plane1", "Sketch2", "Point1", "Axis2", "Curve3", "Sketch3"],
+        "a panel's list says the same"
+    );
 
     let mut folded = Collapse::default();
     folded.toggle("f:Sketches");

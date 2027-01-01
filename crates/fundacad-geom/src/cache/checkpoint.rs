@@ -13,6 +13,7 @@ use serde_json::{json, Map, Value};
 use super::keys::{blob_key, Numbering};
 use super::store::{Checkpoint, GeomStore, ManifestEntry};
 use crate::builder::{owners, Body, FeatureError, ImportedMeta, Owners, PlaneRecord, Snapshot, State, Watch};
+use crate::features::curve;
 
 /// Face, edge and vertex counts and the poles box rounded to 4 places.
 pub fn fingerprint(shape: &opencascade::primitives::Shape) -> Option<Value> {
@@ -84,6 +85,9 @@ impl Persist<'_> {
             return;
         }
         self.watch.phase(fundacad_protocol::build_phase::SAVING);
+        let Some(curves) = curve::saved(snap) else {
+            return;
+        };
         let mut manifest = Vec::new();
         let mut fps = Vec::new();
         let mut owners = Map::new();
@@ -138,6 +142,7 @@ impl Persist<'_> {
             "datums": snap.datums,
             "sketch_planes": snap.sketch_planes,
             "datum_marks": snap.datum_marks,
+            "curves": curves,
             "tracked_faces": snap.tracked_faces,
             "errors": snap.errors.iter().map(FeatureError::wire_full).collect::<Vec<_>>(),
             "diagnostics": snap.diagnostics,
@@ -244,7 +249,7 @@ pub(super) fn restore_watched(
     let datums: IndexMap<String, PlaneRecord> = object_map(state.get("datums")?)?;
     let snap = Snapshot {
         bodies,
-        sketches: HashMap::new(),
+        sketches: curve::restored(state.get("curves"))?,
         replay_sketches: true,
         datums,
         sketch_planes: state.get("sketch_planes").and_then(object_map).unwrap_or_default(),

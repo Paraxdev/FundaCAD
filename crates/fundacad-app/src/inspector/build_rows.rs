@@ -78,7 +78,7 @@ pub fn path_choice(f: &Feature, all: &[&Feature]) -> (Vec<Choice>, String) {
     let profile = text(f, "profile");
     let mut options: Vec<Choice> = above(all, f)
         .iter()
-        .filter(|x| text(x, "type") == Some("sketch") && text(x, "id") != profile)
+        .filter(|x| matches!(text(x, "type"), Some("sketch" | "curve")) && text(x, "id") != profile)
         .map(|x| choice(text(x, "id").unwrap_or_default(), listed_name(x, all)))
         .collect();
     let current = text(f, "path").unwrap_or_default().to_string();

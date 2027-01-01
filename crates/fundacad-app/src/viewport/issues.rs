@@ -64,6 +64,8 @@ fn advisories(result: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<Featu
             "wallLeavesLineOut" => t("tool.rib.leavesLineOut"),
             "wallLineInside" => t("tool.rib.lineInside"),
             "wallStopsShort" => t("tool.rib.stopsShort"),
+            "patchMisses" => t("feature.note.patchMisses"),
+            "patchStaysOpen" => t("feature.note.patchStaysOpen"),
             "blendOverrun" => blend_overrun(reason),
             "fontMissing" => match reason.split('"').nth(1) {
                 Some(font) => tr!("feature.note.fontMissing", font = font),

@@ -27,7 +27,7 @@ A full 360 degrees spreads the copies evenly. The value box has Angle and Copies
 
 ## Path
 
-The pattern starts with 4 copies spread evenly along the path. The path is a sketch curve or a chain of edges, open or closed.
+The pattern starts with 4 copies spread evenly along the path. The path is a sketch curve, a [3D curve](curve.md) or a chain of edges, open or closed.
 
 1. If only one sketch is in view, the pattern follows it at once. Otherwise click a sketch curve or an edge.
 2. To follow several edges that meet end to end, Ctrl+click each one and press Enter. The Edges row in the History card adds more later.
@@ -35,7 +35,7 @@ The pattern starts with 4 copies spread evenly along the path. The path is a ske
 
 The original stays where it is, and each copy makes the same move from the start of the path as the path itself does. An open path starts at the end nearest the original, a closed one at its nearest point. The step's rows in the History card change the rest:
 
-1. **Path**: another sketch.
+1. **Path**: another sketch or 3D curve.
 2. **Distribution**: Evenly fits the count into the length, By spacing sets the Spacing from one copy to the next. Copies that do not fit are refused, and the message says how many the path has room for.
 3. **Orientation**: Along path turns each copy with the curve, Keep as is only moves it.
 4. **Start offset** and **End offset**: length left free at the two ends.

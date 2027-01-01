@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::{
     body_list, body_visible, features, plane_visible, sketch_visible, str_of, BodyRef, Category, Eye, Kind, Node,
-    Rename,
+    Rename, POINTS_AND_LINES,
 };
 
 fn side(category: Category) -> &'static str {
@@ -140,7 +140,7 @@ pub fn vis_rows(doc: &Map<String, Value>, built: &[BodyRef], category: Category)
         Category::Planes => ids(&["datumPlane"]).into_iter().map(|id| (id.clone(), plane_visible(doc, &id))).collect(),
         Category::Lights => crate::viewport::lights::lights(Some(doc)).into_iter().map(|l| (l.id, l.visible)).collect(),
         Category::Datums => {
-            ids(&["datumPoint", "datumAxis"]).into_iter().map(|id| (id.clone(), plane_visible(doc, &id))).collect()
+            ids(&POINTS_AND_LINES).into_iter().map(|id| (id.clone(), plane_visible(doc, &id))).collect()
         }
     }
 }

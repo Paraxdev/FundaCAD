@@ -89,6 +89,7 @@ const RIB_SIDES: &[Opt] =
     &[("center", "field.option.centered"), ("inside", "field.option.inside"), ("outside", "field.option.outside")];
 const LOFT_ENDS: &[Opt] =
     &[("free", "field.option.free"), ("straight", "field.option.straight"), ("tangent", "tool.tangent")];
+const MEETS: &[Opt] = &[("touch", "field.option.touch"), ("tangent", "tool.tangent"), ("curvature", "tool.curvature")];
 const HOLE_SIZE_OPTIONS: &[Opt] = &{
     let mut out = [("", ""); HOLE_SIZES.len()];
     let mut i = 0;
@@ -190,6 +191,10 @@ pub fn choice_fields(ty: &str) -> &'static [ChoiceField] {
                     choice("end", "field.end", LOFT_ENDS, "free"),
                 ]
             }
+        }
+        "fillSurface" => const { &[choice("continuity", "field.continuity", MEETS, "touch")] },
+        "curve" => {
+            const { &[choice("start", "field.start", MEETS, "tangent"), choice("end", "field.end", MEETS, "tangent")] }
         }
         // The builder has no sweep intersect.
         "sweep" => {
@@ -356,6 +361,10 @@ pub fn toggle_fields(ty: &str) -> &'static [ToggleField] {
         "emboss" => const { &[toggle("flip", "shell.section.flip", false)] },
         "rib" => const { &[toggle("flip", "field.flipDirection", false)] },
         "pipe" => const { &[toggle("hollow", "field.hollow", false)] },
+        "fillSurface" => const { &[toggle("join", "field.joinBody", false)] },
+        "curve" => {
+            const { &[toggle("smooth", "texture.option.smooth", false), toggle("closed", "field.closed", false)] }
+        }
         "patternPath" => const { &[toggle("reverse", "field.flipDirection", false)] },
         "move" | "duplicate" => modify::COPY,
         "fillet" | "chamfer" => const { &[toggle("tangentEdges", "field.includeTangentEdges", true)] },
@@ -430,6 +439,21 @@ pub fn field_applies(ty: &str, field: &str, v: &Map<String, Value>) -> bool {
         ("loft", "startStrength") => or(v, "start", "free") != "free",
         ("loft", "endStrength") => or(v, "end", "free") != "free",
         ("pipe", "thickness") => present(v, "thickness"),
+        ("curve", "first" | "second") => or(v, "kind", "points") == "cross",
+        // The edges that already meet their face as all of them do need no row.
+        ("fillSurface", "touch" | "tangent" | "curvature") => {
+            or(v, "continuity", "touch") != field || present(v, field)
+        }
+        ("curve", "points") => or(v, "kind", "points") == "points",
+        ("curve", "from" | "to" | "start" | "end") => or(v, "kind", "points") == "bridge",
+        ("curve", "startStrength" | "endStrength") => {
+            let side = field.trim_end_matches("Strength");
+            field_applies(ty, side, v) && or(v, side, "tangent") != "touch"
+        }
+        // Two points draw the same line either way, and close to nothing.
+        ("curve", "smooth" | "closed") => {
+            is_true(v, field) || v.get("points").and_then(Value::as_array).is_some_and(|p| p.len() > 2)
+        }
         ("press-pull", "upToOffset") => present(v, "upTo") || present(v, "upToPlane") || present(v, "upToPoint"),
         ("mechanism", "offset" | "angle") => drive_field(v) == Some(field),
         // The tool writes followTangent only for a round face with tangent neighbours, absent means nothing to act on.

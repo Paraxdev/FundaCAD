@@ -99,8 +99,8 @@ fn last_seen(seen: Vec3, hidden: Vec3, project: &impl Fn(Vec3) -> Option<Vec2>) 
     seen.lerp(hidden, lo)
 }
 
-/// The datum point or axis within reach of `cursor` on screen, the nearest. `half` is how far an axis reaches from
-/// its origin either way.
+/// The datum point, axis or curve in space within reach of `cursor` on screen, the nearest. `half` is how far an axis
+/// reaches from its origin either way.
 pub(super) fn marker_at<'a>(
     marks: &'a [Mark],
     half: f64,
@@ -116,6 +116,14 @@ pub(super) fn marker_at<'a>(
                     let ends = ((*origin - *dir * half).as_vec3(), (*origin + *dir * half).as_vec3());
                     let (a, b) = segment_on_screen(ends.0, ends.1, &project)?;
                     (segment_distance(cursor, a, b), AXIS_REACH)
+                }
+                Mark::Curve { lines, .. } => {
+                    let pieces = lines.iter().flat_map(|l| l.windows(2));
+                    let gaps = pieces.filter_map(|w| {
+                        let (a, b) = segment_on_screen(w[0].as_vec3(), w[1].as_vec3(), &project)?;
+                        Some(segment_distance(cursor, a, b))
+                    });
+                    (gaps.min_by(f32::total_cmp)?, AXIS_REACH)
                 }
                 Mark::Plane { .. } => return None,
             };

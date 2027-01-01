@@ -4,6 +4,9 @@ pub mod axis_push;
 pub mod blend;
 pub(crate) mod boolean;
 mod cleanup;
+pub(crate) mod curve;
+mod curve_bridge;
+mod curve_cross;
 mod datum;
 mod datum_refs;
 mod defeature;
@@ -70,6 +73,7 @@ fn handle(ctx: &mut Ctx, f: &Feature) -> FResult {
         Feature::Joint(j) => joint::handle(ctx, j),
         Feature::Mechanism(m) => mechanism::handle(ctx, m),
         Feature::DatumAxis(d) => datum::datum_axis(ctx, d),
+        Feature::Curve(c) => curve::handle(ctx, c),
         Feature::Sketch(s) => sketch::handle(ctx, s),
         Feature::Extrude(e) => extrude::handle(ctx, e),
         Feature::Revolve(r) => revolve::handle(ctx, r),

@@ -403,6 +403,7 @@ fn target_of(field: &'static str, kind: model::TargetKind) -> Target {
         model::TargetKind::Face => PickKind::Face,
         model::TargetKind::Body => PickKind::Body,
         model::TargetKind::Area => PickKind::Area,
+        model::TargetKind::Point => PickKind::Point,
     };
     let single = matches!(
         field,
@@ -416,6 +417,10 @@ fn target_of(field: &'static str, kind: model::TargetKind) -> Target {
             | "upToFace"
             | "upToFace2"
             | "axisEdge"
+            | "first"
+            | "second"
+            | "from"
+            | "to"
     );
     Target { field, kind, many: !single }
 }
@@ -557,7 +562,7 @@ impl Shell {
         let folded = tool_float::folded();
         let (title, feature, arm) = (s.title.clone(), s.feature.clone(), s.arm);
         let missing = v.doc().and_then(|d| s.missing(d));
-        let (listed, has) = (v.target_rows(), v.holds_targets());
+        let (listed, has, typing) = (v.target_rows(), v.holds_targets(), v.curve_picking());
         let range = v.motion_range();
         let all = || self.source.as_ref().map(|d| self.tool_rows(d, &feature, cx)).unwrap_or_default();
         let rows = beside.unwrap_or_else(all);
@@ -602,10 +607,16 @@ impl Shell {
             .gap(px(S_2))
             .child(text(t, FS_BODY).font_weight(W_SEMIBOLD).child(title.clone()))
             .children(super::tool_chrome::esc_note(t, cx));
+        let typed = typing.then(|| {
+            button("tool.curve.add", Some("plus"), false)
+                .debug_selector(|| "curve-add-point".into())
+                .tooltip(crate::ui::tooltip::text(i18n::t("tool.curve.typed")))
+                .on_click(cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.curve_add_typed(cx))))
+        });
         let picking = arm.as_ref().filter(|_| !popup || listed.is_some()).map(|a| {
             // The pick's line is in the prompt pill, the card keeps what acts on the picks.
             let key = SharedString::from(format!("tool-prompt:{}", prompt(a)));
-            let head = div().flex().items_center().justify_end().gap(px(S_2)).child(
+            let head = div().flex().flex_wrap().items_center().justify_end().gap(px(S_1)).children(typed).child(
                 div().flex_none().flex().items_center().gap(px(S_1)).child(self.clear_all(t, has, cx)).when(
                     a.many,
                     |d| {

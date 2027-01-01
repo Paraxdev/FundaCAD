@@ -200,3 +200,21 @@ fn a_condition_another_formula_reads_leaves_its_parameter() {
     edit::set_param_expr(&mut doc, "span", "31").unwrap();
     assert!(doc["features"][0].get("activeWhen").is_none(), "it no longer writes into the step");
 }
+
+#[test]
+fn a_formula_in_a_row_of_a_curve_point_keeps_the_point_bound() {
+    let mut doc = box_doc();
+    let points = json!([{"id": "p1", "x": 0, "y": 0, "z": 0}, {"id": "p2", "x": 8, "y": 3, "z": 1}]);
+    doc["features"].as_array_mut().unwrap().push(json!({"id": "c1", "type": "curve", "points": points}));
+    expr::know(Some(&doc));
+    let found = rows(&doc, "c1", &[]).into_iter().find_map(|r| match r {
+        Row::Number(n) if n.field == "points.p2.z" => Some(n),
+        _ => None,
+    });
+    let row = found.unwrap();
+    let (value, formula) = row.parse_edit("span * 2").unwrap();
+    apply_edit(&mut doc, row.target.as_ref().unwrap(), row.kind, "span * 2", value, formula.as_ref()).unwrap();
+    assert_eq!(doc["features"][1]["points"][1]["z"], json!(70));
+    edit::set_param_expr(&mut doc, "span", "21").unwrap();
+    assert_eq!(doc["features"][1]["points"][1], json!({"id": "p2", "x": 8, "y": 3, "z": 42}));
+}

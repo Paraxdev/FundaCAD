@@ -487,6 +487,7 @@ pub fn export_with(
     let path = req.get("path").and_then(Value::as_str).ok_or("exportWith: a request needs a path")?;
     let doc = req.get("document").ok_or("exportWith: a request needs a document")?;
     super::exporter_declared(exporter)?;
+    let _beat = crate::heartbeat::install(watch.heartbeat());
     let typed: fundacad_core::CadDocument =
         fundacad_core::CadDocument::from_value_lenient(doc).map_err(|e| format!("the document does not parse: {e}"))?;
     let r = builder::rebuild(&typed, doc, watch).map_err(|_| "cancelled".to_string())?;

@@ -653,20 +653,20 @@ impl Shell {
         }
     }
 
-    fn runs_a_form(&self, cx: &App) -> bool {
+    fn runs_without_popup(&self, cx: &App) -> bool {
         let v = self.viewport.read(cx);
         let ty = v.running().and_then(|r| crate::tools::feature(v.doc()?, &r.feature)?.get("type")?.as_str());
-        ty.is_some_and(|ty| crate::plugins::forms::form(ty).is_some())
+        ty.is_some_and(|ty| ty == "curve" || crate::plugins::forms::form(ty).is_some())
     }
 
-    /// Enter keeps a plugin form's step, which has no popup to take it. A held key does not count, it may have
-    /// started the tool.
+    /// Enter keeps the step of a plugin form or a curve, which has no popup to take it. A held key does not
+    /// count, it may have started the tool.
     pub(in crate::shell) fn form_enter(&mut self, ev: &KeyDownEvent, window: &Window, cx: &mut Context<Self>) -> bool {
         let keep = ev.keystroke.key == "enter"
             && !ev.is_held
             && !ev.keystroke.modifiers.modified()
             && keys_reach(false, &window.context_stack())
-            && self.runs_a_form(cx)
+            && self.runs_without_popup(cx)
             && {
                 let v = self.viewport.read(cx);
                 v.running().zip(v.doc()).is_some_and(|(r, d)| r.missing(d).is_none())
@@ -688,7 +688,7 @@ impl Shell {
         if self.inspector_problem(key).is_some() {
             return;
         }
-        if self.runs_a_form(cx) {
+        if self.runs_without_popup(cx) {
             window.focus(&self.focus, cx);
             return;
         }

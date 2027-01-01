@@ -188,8 +188,8 @@ fn serve(port: u16, token: &str, shared: &Shared, stop: &AtomicBool) {
     let release = json!({"id": HOST_ID, "op": "session_release"}).to_string();
     let mut ws: Option<Socket> = None;
     let mut hosted = false;
-    // The revision the engine holds on this connection, so an unchanged document is not sent again.
-    let mut held: Option<i64> = None;
+    // The copy the engine holds on this connection, so an unchanged document is not sent again.
+    let mut held: Option<u64> = None;
     while !stop.load(Ordering::Relaxed) {
         if ws.is_none() {
             ws = connect(port, token);
@@ -199,8 +199,13 @@ fn serve(port: u16, token: &str, shared: &Shared, stop: &AtomicBool) {
         if let Some(sock) = ws.as_mut() {
             let request = shared.request.lock().unwrap_or_else(|p| p.into_inner()).clone();
             let reply = match &request {
-                Some(p) if held == Some(p.revision) => call(sock, &p.beat),
-                Some(p) => call(sock, &p.full),
+                Some(p) if held == Some(p.copy) => call(sock, &p.beat),
+                Some(p) => {
+                    if let Some(b) = &p.blobs {
+                        crate::files::hand_out(&b.doc, &b.from, &b.to, stop);
+                    }
+                    call(sock, &p.full)
+                }
                 None if hosted => call(sock, &release),
                 None => Some(Value::Null),
             };
@@ -208,7 +213,7 @@ fn serve(port: u16, token: &str, shared: &Shared, stop: &AtomicBool) {
                 None => ws = None,
                 Some(v) => {
                     hosted = request.is_some();
-                    held = request.as_ref().map(|p| p.revision);
+                    held = request.as_ref().map(|p| p.copy);
                     let result = v.get("result");
                     let guests: Vec<String> = result
                         .and_then(|r| r.get("guests"))

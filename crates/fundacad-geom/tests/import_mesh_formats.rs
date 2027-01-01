@@ -850,6 +850,61 @@ fn shown(shape: &opencascade::primitives::Shape) -> mesh::Tessellation {
     mesh::tessellate(shape, &access, params)
 }
 
+/// The coordinates a slanted quad with a picture comes in with, its four packed as `uvs`.
+fn quad_coordinates(name: &str, accessor: Value, uvs: &[u8]) -> [[f32; 2]; 4] {
+    const QUAD: [[f32; 3]; 4] = [[0.01, 0.02, 0.03], [0.05, 0.02, 0.04], [0.05, 0.06, 0.05], [0.01, 0.06, 0.04]];
+    let mut bin: Vec<u8> = QUAD.iter().flatten().flat_map(|c| c.to_le_bytes()).collect();
+    bin.extend([0u16, 1, 2, 0, 2, 3].iter().flat_map(|i| i.to_le_bytes()));
+    bin.extend(uvs);
+    let picture = bin.len();
+    bin.extend(png(3));
+    let mut doc = gltf_json("");
+    let ends = [0, 48, 60, picture, bin.len()];
+    doc["bufferViews"] =
+        ends.windows(2).map(|e| json!({"buffer": 0, "byteOffset": e[0], "byteLength": e[1] - e[0]})).collect();
+    let mut coords = json!({"bufferView": 2, "count": 4, "type": "VEC2"});
+    coords.as_object_mut().unwrap().extend(accessor.as_object().unwrap().clone());
+    doc["accessors"] = json!([
+        {"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3"},
+        {"bufferView": 1, "componentType": 5123, "count": 6, "type": "SCALAR"},
+        coords,
+    ]);
+    doc["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_0"] = json!(2);
+    doc["images"] = json!([{"bufferView": 3, "mimeType": "image/png"}]);
+    doc["textures"] = json!([{"source": 0}]);
+    doc["materials"] = json!([{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}]);
+    doc["buffers"][0] = json!({"byteLength": bin.len()});
+    let r = import_as(&write(&format!("{name}.glb"), &packed_glb(&doc, &bin)), "glb").unwrap();
+    let t = shown(&build(r, "glb").bodies[0].shape);
+    let held = t.uvs.as_ref().unwrap();
+    QUAD.map(|[x, y, z]| {
+        let p = [x, -z, y].map(|c| f64::from(c) * 1000.0);
+        let near = |q: &[f64]| q.iter().zip(p).all(|(a, b)| (a - b).abs() < 1e-3);
+        let at = t.positions.chunks_exact(3).position(|q| near(&[0, 1, 2].map(|k| f64::from(q[k])))).unwrap();
+        [held[2 * at], held[2 * at + 1]]
+    })
+}
+
+#[test]
+fn gltf_coordinates_in_whole_numbers_read_as_the_ones_in_floats() {
+    const UV: [[f32; 2]; 4] = [[0.0, 0.2], [1.0, 0.4], [0.6, 1.0], [0.2, 0.6]];
+    let near = |got: [[f32; 2]; 4], want: [[f32; 2]; 4], what: &str| {
+        let off = got.iter().flatten().zip(want.iter().flatten()).any(|(a, b)| (a - b).abs() > 1e-6);
+        assert!(!off, "{what}: got {got:?}, want {want:?}");
+    };
+    let floats: Vec<u8> = UV.iter().flatten().flat_map(|c| c.to_le_bytes()).collect();
+    near(quad_coordinates("uv_floats", json!({"componentType": 5126}), &floats), UV, "floats");
+    let shorts: Vec<u8> = UV.iter().flatten().flat_map(|c| ((c * 65535.0).round() as u16).to_le_bytes()).collect();
+    let shorts = quad_coordinates("uv_shorts", json!({"componentType": 5123, "normalized": true}), &shorts);
+    near(shorts, UV, "normalized shorts");
+    let bytes: Vec<u8> = UV.iter().flatten().map(|c| (c * 255.0).round() as u8).collect();
+    let bytes = quad_coordinates("uv_bytes", json!({"componentType": 5121, "normalized": true}), &bytes);
+    near(bytes, UV, "normalized bytes");
+    let raw: Vec<u8> = [0u16, 1, 3, 2, 5, 7, 1, 4].iter().flat_map(|c| c.to_le_bytes()).collect();
+    let raw = quad_coordinates("uv_raw", json!({"componentType": 5123}), &raw);
+    near(raw, [[0.0, 1.0], [3.0, 2.0], [5.0, 7.0], [1.0, 4.0]], "plain shorts");
+}
+
 /// Every corner of every triangle as its place, coordinates and normal, in an order of their own.
 fn corners(t: &mesh::Tessellation, moved: impl Fn([f32; 2], u32) -> [f32; 2]) -> Vec<[i64; 8]> {
     let (uvs, normals) = (t.uvs.as_ref().unwrap(), t.normals.as_ref().unwrap());

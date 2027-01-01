@@ -212,11 +212,11 @@
    "notes": "The profile must lie entirely on ONE side of the axis and must not cross it. For a thread, draw the tooth cross-section in a plane THROUGH the axis (XZ for a Z axis), set `pitch`, and wind `angle` to 360 * number_of_turns. Without `pitch` the angle is clamped to 360."
   },
   "sweep": {
-   "summary": "Sweep a closed profile sketch along an open path sketch.",
+   "summary": "Sweep a closed profile sketch along an open path sketch or a curve in space.",
    "fields": {
     "profile": "sketch id (closed)",
     "region": "Optional [x, y, z] in world mm inside the one closed area of the profile sketch to sweep. Without it the whole sketch is swept.",
-    "path": "sketch id (open)",
+    "path": "id of a sketch (open) or a curve above this sweep",
     "twist": "optional Num, degrees the profile turns about the path up to its end, right handed about the way from the profile. Absent or 0 is no twist",
     "endScale": "optional Num, the profile's size at the end of the path as a factor greater than 0, so 0.5 ends at half size. Absent or 1 keeps the size",
     "operation": "How the new material joins what is already there (default \"new\"): \"new\" makes a separate body, \"join\" fuses into the target, \"cut\" subtracts from it, \"intersect\" keeps only the overlap.\nWithout `targets`, a join/cut/intersect acts on EVERY visible body the new shape overlaps, not just the nearest one. That is what someone dragging a face across two parts means; it is not what building a second part beside a first one means. Set `targets` whenever more than one body exists. \"Overlaps\" is judged by bounding boxes, a join that finds several bodies that way keeps only the ones it really touches, and an intersect REPLACES each body it hits with the overlap, so it is not a clash check.\nOn extrude and sweep `operation` is REQUIRED; everywhere else it defaults to \"new\".",
@@ -234,7 +234,7 @@
   "pipe": {
    "summary": "Run a round pipe, solid or with a wall, along a sketch's curves or a chain of model edges. No profile sketch is needed.",
    "fields": {
-    "path": "id of a sketch above this pipe whose lines, arcs and splines join into one path, open or closed. Give `path` or `edges`, not both",
+    "path": "id of a sketch above this pipe whose lines, arcs and splines join into one path, open or closed, or of a curve (see curve). Give `path` or `edges`, not both",
     "edges": "list of edge Selectors whose edges join into one path, open or closed, in any order",
     "diameter": "Num, mm across the outside, greater than 0",
     "thickness": "optional Num, mm of wall, less than half the diameter. Absent makes the pipe solid",
@@ -737,9 +737,14 @@
    "notes": "The surface lies INSIDE the cage: the cube of the example gives a ball about 17 mm across, not 20. Check the size with `inspect` and scale the points. A closer pair of rings of points makes a tighter bend, a crease makes a sharp edge. To round a long shape evenly, cut it into rings of four sided faces. It is refused when a face names a missing point, when more than two faces share an edge, and when two parts touch in a single point. The built faces lie within 0.01 mm of the smooth surface."
   },
   "fillSurface": {
-   "summary": "Planar Patch creates a separate surface from one closed, planar edge loop. The original body stays unchanged.",
+   "summary": "Surface Patch closes one loop of edges with a surface, flat where the loop is flat and bent where it is not. It is a body of its own, or it joins the open surface it closes and makes that a solid.",
    "fields": {
-    "edges": "One edge selector or a list of edge selectors on one body, each by \"match\" or \"nearest\". Pick each edge exactly once. A single closed circular edge also works."
+    "edges": "One edge selector or a list of edge selectors on one body, each by \"match\" or \"nearest\". Pick each edge exactly once. A single closed circular edge also works.",
+    "continuity": "optional, how the patch meets the face beside each edge: \"touch\" (default), \"tangent\" (no crease) or \"curvature\" (the same bend too)",
+    "touch": "optional edge Selector(s) out of `edges` that only touch, whatever `continuity` says",
+    "tangent": "optional edge Selector(s) out of `edges` that meet their face tangent",
+    "curvature": "optional edge Selector(s) out of `edges` that meet their face with its curvature",
+    "join": "optional bool, sews the patch into the open surface the edges are on. The body becomes a solid when nothing is left open. Refused on a body that is a solid already"
    },
    "example": {
     "id": "patch",
@@ -787,7 +792,7 @@
      }
     ]
    },
-   "notes": "The example uses the top perimeter of a 10 mm cube centered at the origin. Edge order is unrestricted. Gaps, branches, crossings and multiple loops are rejected. The result is a face with no thickness."
+   "notes": "The example uses the top perimeter of a 10 mm cube centered at the origin. Edge order is unrestricted. Gaps, branches, crossings and multiple loops are rejected. The result is a face with no thickness. At an edge with two faces the patch meets the one outside the loop, so around a hole the face with the hole in it. The build says which edge misses the tangent or curvature asked of it, as at a corner where two faces ask for two directions."
   },
   "thicken": {
    "summary": "Give a surface (or a set of faces) a thickness.",
@@ -1559,7 +1564,7 @@
    "fields": {
     "point": "[x,y,z] in world mm",
     "name": "optional label",
-    "at": "optional PointAt the point follows every rebuild, with `point` the cache: {\"edge\": Selector, \"end\": \"start\"|\"end\"|\"mid\"} or {\"edge\": Selector, \"t\": 0..1} (add \"point\": [x,y,z] where it was), {\"face\": Selector} for the face center, or {\"datum\": point id}"
+    "at": "optional PointAt the point follows every rebuild, with `point` the cache: {\"edge\": Selector, \"end\": \"start\"|\"end\"|\"mid\"} or {\"edge\": Selector, \"t\": 0..1} (add \"point\": [x,y,z] where it was), {\"face\": Selector} for the face center, {\"datum\": point id}, or {\"sketch\": sketch id, \"entity\": entity id, \"p\": n} for a point of a sketch entity (0 start or center, 1 end, 2 the center of an arc, 0 to 3 the corners of a rectangle and 4 its center)"
    },
    "example": {
     "id": "dp1",
@@ -1596,6 +1601,50 @@
     ]
    },
    "notes": "Axis of a hole: {\"origin\":[0,0,0],\"dir\":[0,0,1],\"through\":{\"kind\":\"cylinder\",\"face\":<sel>}}. Traps: two parallel planes have no line, so the axis keeps origin/dir and adds a diagnostic; a datum named in `through` must be above this feature; the direction keeps the sign of the cached `dir`."
+  },
+  "curve": {
+   "summary": "A line in space, through points, where two parts cross or bridging two others. It is no body: sweep, pipe and patternPath take it as their `path`.",
+   "fields": {
+    "kind": "optional \"points\" (the default), \"cross\", which runs where `first` and `second` meet and keeps every loop of it, or \"bridge\", which joins the ends `from` and `to`",
+    "points": "for kind \"points\", list of 2 or more {\"id\": \"p1\", \"x\": Num, \"y\": Num, \"z\": Num, \"on\": PointAt}, world mm. `id` is optional and unique in the list. The optional `on` makes the point follow the model, x, y and z then being the place it keeps when the reference is lost. PointAt as in datumPoint.at: an edge end or middle, a face center, a datum point, or a sketch point {\"sketch\": id, \"entity\": id, \"p\": n}",
+    "smooth": "optional Bool, one bent line through every point instead of straight pieces. Default false",
+    "closed": "optional Bool, runs back to the first point, which is not listed again. Needs 3 points. Default false",
+    "first": "for kind \"cross\", one of the two: {\"body\": id}, {\"face\": face Selector} or {\"plane\": \"XY\"|\"XZ\"|\"YZ\" or a datumPlane id}, at most one of them a plane",
+    "second": "for kind \"cross\", the other one, as `first`",
+    "from": "for kind \"bridge\", the end it leaves: {\"edge\": edge Selector, \"end\": \"start\"|\"end\"}, {\"sketch\": id, \"entity\": id, \"p\": 0|1} or {\"curve\": id, \"end\": \"start\"|\"end\"}. The end has to be free, so no closed loop and no sketch corner",
+    "to": "for kind \"bridge\", the end it arrives at, as `from`",
+    "start": "for kind \"bridge\", how it leaves `from`: \"touch\", \"tangent\" (default, runs on along it) or \"curvature\" (bends on like it)",
+    "end": "for kind \"bridge\", how it arrives at `to`, as `start`",
+    "startStrength": "optional Num, how far `start` reaches, more than 0 up to 10. Default 1, unused with \"touch\"",
+    "endStrength": "optional Num, the same at `to`",
+    "name": "optional label"
+   },
+   "example": {
+    "id": "cv1",
+    "type": "curve",
+    "points": [
+     {
+      "id": "p1",
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     {
+      "id": "p2",
+      "x": 40,
+      "y": 0,
+      "z": 10
+     },
+     {
+      "id": "p3",
+      "x": 40,
+      "y": 30,
+      "z": "h"
+     }
+    ],
+    "smooth": true
+   },
+   "notes": "A build lists no body for it and nothing of it is exported. Two points at the same place next to one another are refused. A sweep's profile has to stand at an end of the curve, square to it. A cross follows both parts, {\"id\": \"cv2\", \"type\": \"curve\", \"kind\": \"cross\", \"first\": {\"body\": \"body1\"}, \"second\": {\"plane\": \"XZ\"}}, and is refused when they do not meet. What follows a curve of several lines follows its longest one."
   },
   "patternLinear": {
    "summary": "Repeat bodies along an axis.",
@@ -1641,7 +1690,7 @@
    "summary": "Repeat bodies along a path: a sketch's curves or a chain of model edges.",
    "fields": {
     "count": "Num, the original counts as one",
-    "path": "id of a sketch above this pattern whose lines, arcs and splines join into one path, open or closed (a circle counts). Give `path` or `edges`, not both",
+    "path": "id of a sketch above this pattern whose lines, arcs and splines join into one path, open or closed (a circle counts), or of a curve (see curve). Give `path` or `edges`, not both",
     "edges": "list of edge Selectors whose edges join into one path, open or closed, in any order",
     "spread": "optional \"even\" (the copies fill the path between the offsets) or \"distance\" (they stand `spacing` apart, measured along the path). Default \"distance\" when `spacing` is set, else \"even\"",
     "spacing": "Num, mm along the path from one copy to the next, read with spread \"distance\"",

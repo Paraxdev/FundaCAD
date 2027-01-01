@@ -3,6 +3,7 @@
 #[path = "../support/isolated.rs"]
 mod isolated;
 
+mod curve;
 mod extrude_extents;
 mod helical_cut_whole;
 mod hole_follows_face;

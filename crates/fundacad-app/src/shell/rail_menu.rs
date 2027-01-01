@@ -284,6 +284,7 @@ impl Shell {
                 let feat = v.doc().and_then(|d| crate::tools::feature(d, &run.feature)).and_then(|f| f.as_object());
                 let kind = feat.and_then(|f| f.get("type").and_then(|t| t.as_str())).unwrap_or_default();
                 let glyph = model::ribbon_tool(kind)
+                    .filter(|_| feat.is_some_and(|f| !f.contains_key("kind")))
                     .map(|t| t.glyph)
                     .or_else(|| feat.map(|f| crate::document::meta(f).0))
                     .unwrap_or("dot")

@@ -188,6 +188,7 @@ const PREFIXES: &[(&str, &str)] = &[
     ("loft", "lo"),
     ("sweep", "sw"),
     ("pipe", "pi"),
+    ("curve", "cv"),
     ("rib", "rib"),
     ("freeform", "ff"),
     ("datumPlane", "pl"),
@@ -1021,18 +1022,21 @@ fn sketch_issue(id: &str) -> String {
     format!("sketch {id}")
 }
 
+/// What a path may name: the curves of a sketch or a curve in space.
+const PATH: &str = "sketch or curve";
+
 /// A feature field naming another feature, and what it must name, "" for any type.
 const REFERENCE_FIELDS: &[(&str, &[(&str, &str)])] = &[
     ("extrude", &[("sketch", "sketch")]),
     ("revolve", &[("sketch", "sketch")]),
-    ("sweep", &[("profile", "sketch"), ("path", "sketch")]),
-    ("pipe", &[("path", "sketch")]),
+    ("sweep", &[("profile", "sketch"), ("path", PATH)]),
+    ("pipe", &[("path", PATH)]),
     ("rib", &[("sketch", "sketch")]),
     ("loft", &[("sketches", "sketch")]),
     ("split", &[("cutters", "sketch")]),
     ("patternLinear", &[("features", "")]),
     ("patternCircular", &[("features", "")]),
-    ("patternPath", &[("path", "sketch"), ("features", "")]),
+    ("patternPath", &[("path", PATH), ("features", "")]),
     ("patternRect", &[("features", "")]),
 ];
 
@@ -1143,7 +1147,8 @@ pub fn validate(doc: &mut Doc) -> Vec<String> {
                     )),
                     Some(&j) => {
                         let got = str_field(&feats[j], "type").unwrap_or_default();
-                        if !want.is_empty() && got != *want {
+                        let fits = if *want == PATH { ["sketch", "curve"].contains(&got) } else { got == *want };
+                        if !want.is_empty() && !fits {
                             problems.push(format!("{fid}: {field} names '{name}', which is a {got} and not a {want}"));
                         }
                     }

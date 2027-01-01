@@ -8,7 +8,7 @@ mod tests;
 use glam::{DVec2, DVec3, Vec3};
 use serde_json::{Map, Value};
 
-use crate::items;
+use crate::items::{self, reached};
 use crate::sketch::Plane;
 use crate::viewport::origin_tiles::polygon_distance;
 
@@ -17,12 +17,13 @@ pub enum Mark {
     Plane { id: String, plane: Plane },
     Axis { id: String, origin: DVec3, dir: DVec3 },
     Point { id: String, at: DVec3 },
+    Curve { id: String, lines: Vec<Vec<DVec3>> },
 }
 
 impl Mark {
     pub fn id(&self) -> &str {
         match self {
-            Mark::Plane { id, .. } | Mark::Axis { id, .. } | Mark::Point { id, .. } => id,
+            Mark::Plane { id, .. } | Mark::Axis { id, .. } | Mark::Point { id, .. } | Mark::Curve { id, .. } => id,
         }
     }
 }
@@ -30,6 +31,22 @@ impl Mark {
 fn vec3(v: Option<&Value>) -> Option<DVec3> {
     let a = v?.as_array()?;
     Some(DVec3::new(a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?))
+}
+
+fn points(v: &Value) -> Vec<DVec3> {
+    v.as_array().into_iter().flatten().filter_map(|p| vec3(Some(p))).collect()
+}
+
+/// Where the build put the points of the curve `id`, which is elsewhere than typed for those that follow the model.
+pub fn curve_points(result: &Map<String, Value>, id: &str) -> Vec<DVec3> {
+    result.get("datumMarks").and_then(|m| m.get(id)?.get("points")).map(points).unwrap_or_default()
+}
+
+/// The longest line of the curve `id` as the build drew it.
+pub fn curve_line(result: &Map<String, Value>, id: &str) -> Option<Vec<DVec3>> {
+    let lines = result.get("datumMarks")?.get(id)?.get("lines")?.as_array()?;
+    let long = |l: &Vec<DVec3>| l.windows(2).map(|w| w[0].distance(w[1])).sum::<f64>();
+    lines.iter().map(points).filter(|l| l.len() > 1).max_by(|a, b| long(a).total_cmp(&long(b)))
 }
 
 fn built_plane(result: &Map<String, Value>, id: &str) -> Option<Plane> {
@@ -46,13 +63,6 @@ fn own_plane(f: &Value) -> Option<Plane> {
 
 fn datum_plane(f: &Value, result: &Map<String, Value>, id: &str) -> Option<Plane> {
     built_plane(result, id).or_else(|| own_plane(f))
-}
-
-/// The steps before the rollback marker.
-fn reached(doc: &Map<String, Value>) -> &[Value] {
-    let features = doc.get("features").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-    let end = doc.get("rollback").and_then(Value::as_u64).map_or(features.len(), |r| (r as usize).min(features.len()));
-    &features[..end]
 }
 
 /// The datum plane `id`, also one whose eye is off.
@@ -89,6 +99,10 @@ pub fn marks(doc: &Map<String, Value>, result: &Map<String, Value>) -> Vec<Mark>
             Some("datumPoint") => vec3(mark.and_then(|m| m.get("position")))
                 .or_else(|| vec3(f.get("point")))
                 .map(|at| Mark::Point { id: id.into(), at }),
+            Some("curve") => {
+                let lines = mark.and_then(|m| m.get("lines")).and_then(Value::as_array);
+                lines.map(|l| Mark::Curve { id: id.into(), lines: l.iter().map(points).collect() })
+            }
             _ => None,
         };
         out.extend(found);

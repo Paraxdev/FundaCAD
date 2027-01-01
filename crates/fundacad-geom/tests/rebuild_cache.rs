@@ -466,6 +466,33 @@ fn a_new_process_resumes_from_disk_with_identical_payloads() {
     assert_eq!(got, cold(&edited));
 }
 
+/// A curve stands on the body as it was at its step, so a resume behind that keeps the curve as it was.
+#[test]
+fn a_disk_resume_keeps_a_curve_on_a_corner_that_is_gone_since() {
+    let root = scratch("curve");
+    let corner = json!({"kind": "edge", "by": "nearest", "point": [10, 10, 0], "body": "body1"});
+    let base = json!({"parameters": {}, "features": [
+        {"id": "b", "type": "box", "length": 20, "width": 20, "height": 20},
+        {"id": "c", "type": "curve", "smooth": true, "points": [
+            {"x": 9, "y": 9, "z": 9, "on": {"edge": corner, "end": "end"}}, {"x": 30, "y": 10, "z": 40},
+            {"x": 60, "y": 0, "z": 40}]},
+        {"id": "m", "type": "move", "bodies": ["body1"], "dx": -50, "dy": 0, "dz": 0},
+        {"id": "p", "type": "pipe", "path": "c", "diameter": 2, "operation": "new"},
+    ]});
+    {
+        let mut cache = RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+        cache.budget_ms = 0.0;
+        cache.tip_after = Duration::ZERO;
+        warm(&mut cache, &base);
+    }
+    let edited = edit(&base, 3, "diameter", json!(3));
+    let mut reopened = RebuildCache::new(Some(GeomStore::open(&root).unwrap()));
+    let (got, replayed) = warm(&mut reopened, &edited);
+    assert_eq!(reopened.stats.source, Source::Disk);
+    assert_eq!(replayed, [3]);
+    assert_eq!(got, cold(&edited));
+}
+
 #[test]
 fn a_split_names_the_body_each_part_came_from_also_after_a_disk_resume() {
     let root = scratch("parts");

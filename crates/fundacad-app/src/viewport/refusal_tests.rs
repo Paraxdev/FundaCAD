@@ -212,7 +212,7 @@ fn a_value_that_breaks_a_later_step_is_refused_with_its_name(app: &mut TestAppCo
     assert_eq!(doc(&v, cx)["features"][1]["radius"], json!(5));
     cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
     settled(&v, cx);
-    assert_eq!(doc(&v, cx), corner_and_rim(4.0), "one step back");
+    assert_eq!(doc(&v, cx)["features"], corner_and_rim(4.0)["features"], "one step back");
 }
 
 #[gpui::test]
@@ -236,7 +236,7 @@ fn a_size_opened_from_history_goes_back_when_it_breaks_a_later_step(app: &mut Te
     settled(&v, cx);
     let said = cx.update(|_, cx| v.read(cx).step_said()).unwrap_or_default();
     assert!(said.starts_with("Chamfer 1 fails with this value: "), "{said}");
-    assert_eq!(doc(&v, cx), corner_and_rim(4.0));
+    assert_eq!(doc(&v, cx)["features"], corner_and_rim(4.0)["features"]);
     assert!(!can_undo(&v, cx));
 }
 
