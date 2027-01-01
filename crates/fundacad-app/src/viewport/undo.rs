@@ -28,6 +28,8 @@ pub struct UndoStack {
     dropped: Option<(Vec<Step>, usize)>,
     /// Counts up with every step made, undo and redo leave it alone.
     made: u64,
+    /// Counts up with every undo and redo.
+    walked: u64,
 }
 
 /// How deep both lists were when a session began, neither undo nor redo goes past it.
@@ -171,6 +173,7 @@ impl UndoStack {
         lighten(&mut now);
         self.undone.push(Step { doc: now, key: step.key, label: step.label, turn: step.turn, no: 0 });
         self.open = None;
+        self.walked += 1;
         Some(doc)
     }
 
@@ -185,6 +188,7 @@ impl UndoStack {
         lighten(&mut now);
         self.done.push(Step { doc: now, key: step.key, label: step.label, turn: step.turn, no: 0 });
         self.open = None;
+        self.walked += 1;
         Some(doc)
     }
 
@@ -210,6 +214,10 @@ impl UndoStack {
 
     pub fn made(&self) -> u64 {
         self.made
+    }
+
+    pub fn walked(&self) -> u64 {
+        self.walked
     }
 
     /// Whether the step an undo would take was made after the first `made` ones.

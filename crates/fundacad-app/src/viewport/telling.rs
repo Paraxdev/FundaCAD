@@ -18,6 +18,11 @@ impl Viewport {
         self.undo.made()
     }
 
+    /// How many undos and redos were ever taken in this document.
+    pub fn undos(&self) -> u64 {
+        self.undo.walked()
+    }
+
     /// The words of the last step when it was made after the first `made` ones, as "Fillet 2".
     pub fn step_since(&self, made: u64) -> Option<String> {
         let doc = self.doc().filter(|_| self.undo.newer(made))?;

@@ -191,7 +191,7 @@ fn picked(was: &[Pick], now: &[Pick], v: &Viewport) -> Option<String> {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Seen {
     opened: u64,
-    changes: u64,
+    undos: u64,
     refused: Option<String>,
     told: Option<String>,
     /// The running tool's name and what it wants next.
@@ -223,7 +223,7 @@ impl Seen {
         let issues = v.feature_issues().iter().filter(|i| !i.warning && !i.note);
         Seen {
             opened: v.opened(),
-            changes: v.changes(),
+            undos: v.undos(),
             refused: v.refused().map(str::to_owned),
             told: v.told().map(str::to_owned),
             asks: asks.or_else(|| v.pick_prompt().map(|line| (SharedString::default(), line))),
@@ -255,8 +255,8 @@ impl Seen {
             let state = tr!("history.state.failed", message = why.as_str());
             say(Weight::Error, "failed", tr!("describe.next", before = name, after = state));
         }
-        // Undoing two steps of one name says the same words twice.
-        if let Some(line) = now.told.as_ref().filter(|_| now.told != self.told || now.changes != self.changes) {
+        // Undoing two steps of one name says the same words twice. An edit that leaves the line standing is not that.
+        if let Some(line) = now.told.as_ref().filter(|_| now.told != self.told || now.undos != self.undos) {
             say(Weight::Result, "told", line.clone());
         }
         if let Some(step) = (self.steps != now.steps).then(|| v.step_since(self.steps)).flatten() {

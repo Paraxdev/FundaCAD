@@ -116,6 +116,15 @@ fn another_document_is_not_news_and_a_failed_step_is_named_once() {
     assert!(was.news(&now, &v).is_empty());
 }
 
+#[test]
+fn a_line_that_still_stands_is_told_again_by_the_next_undo_alone() {
+    let v = Viewport::new();
+    let was = Seen { told: Some("Undid Line".into()), undos: 1, steps: 4, ..Default::default() };
+    assert!(was.news(&Seen { steps: 5, ..was.clone() }, &v).is_empty());
+    let again = was.news(&Seen { undos: 2, ..was.clone() }, &v);
+    assert_eq!(again.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["Undid Line"]);
+}
+
 fn listen(cx: &mut VisualTestContext) {
     cx.update(|window, cx| {
         cx.set_global(Listening);
