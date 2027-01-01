@@ -2,7 +2,9 @@
 
 use fundacad_core::CadDocument;
 use fundacad_geom::builder::{self, NoWatch, Rebuild};
+use fundacad_geom::features::blend::ops::contact_jumps;
 use fundacad_geom::kernel::{self, Kind};
+use fundacad_geom::opencascade::primitives::{Shape, ShapeType};
 use fundacad_isolated_test::isolated_test as test;
 use serde_json::{json, Value};
 
@@ -255,5 +257,63 @@ fn a_patch_that_cannot_be_made_says_why() {
     ] {
         let got = rim(more.clone());
         assert!(got.contains(words), "{more}: {got}");
+    }
+}
+
+/// Every edge of `shape` with a face on one side only.
+fn open_edges(shape: &Shape) -> Vec<Value> {
+    let beside = shape.ancestor_map(ShapeType::Edge, ShapeType::Face);
+    let open = kernel::subshapes(shape, Kind::Edge).into_iter().filter(|e| beside.ancestors(e).len() == 1);
+    open.map(|e| {
+        let (_, [a, b]) = kernel::edge_eval(&e, 0.0).unwrap();
+        let (mid, _) = kernel::edge_eval(&e, (a + b) / 2.0).unwrap();
+        json!({"kind": "edge", "body": "body1", "by": "nearest", "point": mid})
+    })
+    .collect()
+}
+
+/// A round bowl off the origin whose rim rises and falls by `wave`.
+fn bowl(sides: usize, wave: f64, flare: f64) -> Value {
+    let mut points = vec![[7.0, -3.0, 0.0]];
+    for (r, z, w) in [(6.0, 0.0, 0.0), (10.0, 6.0, 0.3), (10.0 * flare, 14.0, 1.0)] {
+        for k in 0..sides {
+            let a = k as f64 * std::f64::consts::TAU / sides as f64;
+            let up = if k % 2 == 0 { wave } else { -wave };
+            points.push([7.0 + r * a.cos(), -3.0 + r * a.sin(), z + w * up]);
+        }
+    }
+    let at = |ring: usize, k: usize| 1 + ring * sides + k % sides;
+    let mut faces: Vec<Vec<usize>> = (0..sides).map(|k| vec![0, at(0, k + 1), at(0, k)]).collect();
+    for ring in 0..2 {
+        faces.extend((0..sides).map(|k| vec![at(ring, k), at(ring, k + 1), at(ring + 1, k + 1), at(ring + 1, k)]));
+    }
+    json!({"id": "bowl", "type": "freeform", "points": points, "result": "surface", "faces": faces})
+}
+
+/// A separate measure across every edge of the solid, so neither the patch's own numbers nor the kernel's are trusted.
+#[test]
+fn a_patch_over_a_rising_rim_leaves_every_wall_as_asked_and_never_folds_back() {
+    for (wave, flare) in [(4.0, 1.0), (2.0, 1.5)] {
+        let rim = open_edges(&rebuild(vec![bowl(4, wave, flare)]).bodies[0].shape);
+        assert_eq!(rim.len(), 8);
+        let made = |continuity: &str| {
+            let r = rebuild(vec![
+                bowl(4, wave, flare),
+                patch(rim.clone(), json!({"continuity": continuity, "join": true})),
+            ]);
+            assert!(r.errors.is_empty(), "{continuity}: {:?}", r.errors);
+            assert_eq!((r.bodies.len(), kernel::count(&r.bodies[0].shape, Kind::Solid)), (1, 1));
+            let jumps = contact_jumps(&r.bodies[0].shape, 10.0, 5.0).unwrap();
+            assert!(jumps.valid, "{continuity}");
+            (jumps, notes(&r, "patchMisses").len())
+        };
+        // A patch that only touches is a crease at the rim, so every smooth contact is one of the bowl's own.
+        let (bowl, _) = made("touch");
+        let (tangent, missed) = made("tangent");
+        assert_eq!(missed == 0, tangent.crease_deg < 0.1 && tangent.contacts == bowl.contacts + 8, "{tangent:?}");
+        let (curved, missed) = made("curvature");
+        assert_eq!((missed, curved.contacts), (0, bowl.contacts + 8), "{curved:?}");
+        assert!(curved.crease_deg < 0.1 && curved.curvature < bowl.curvature + 0.01, "{curved:?}");
+        assert!(tangent.curvature > curved.curvature + 0.1, "{tangent:?}");
     }
 }

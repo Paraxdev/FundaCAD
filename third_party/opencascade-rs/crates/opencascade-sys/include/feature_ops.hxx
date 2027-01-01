@@ -7,6 +7,7 @@
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_TransitionMode.hxx>
+#include <BRepClass_FaceClassifier.hxx>
 #include <BRepFill_CompatibleWires.hxx>
 #include <BRepLib.hxx>
 #include <BRepOffsetAPI_MakeFilling.hxx>
@@ -412,8 +413,23 @@ inline std::vector<FoRim> fo_rims(const TopoDS_Shape &loop, const TopoDS_Shape &
   return out;
 }
 
+// Which side of an edge `made` lies on: 1 where it goes off along the curve crossed with the normal, -1 on the other.
+inline double fo_fill_side(const TopoDS_Face &made, const gp_Pnt &p, const gp_Pnt2d &uv, const gp_Vec &way, double step) {
+  ShapeAnalysis_Surface find(BRep_Tool::Surface(made));
+  for (double s = step; s > step * 1e-2; s /= 3.0) {
+    bool in[2];
+    for (int k = 0; k < 2; ++k) {
+      const gp_Pnt2d on = find.NextValueOfUV(uv, p.Translated(way * (k == 0 ? s : -s)), 1e-6);
+      in[k] = BRepClass_FaceClassifier(made, on, 1e-9).State() == TopAbs_IN;
+    }
+    if (in[0] != in[1]) return in[0] ? 1.0 : -1.0;
+  }
+  return 0.0;
+}
+
 // Per edge how far `made` stays off it in mm, and off the slope and the bend of the face beside, -1 where nothing was
-// asked. Returns the mean of all misses, each as a part of what is allowed.
+// asked. A patch that runs back over the face beside it is off by half a turn, not by nothing. Returns the mean of all
+// misses, each as a part of what is allowed.
 inline double fo_fill_off(const TopoDS_Face &made, const std::vector<FoRim> &rims, double size, std::vector<double> &off) {
   const Handle(Geom_Surface) got = BRep_Tool::Surface(made);
   ShapeAnalysis_Surface find(got);
@@ -422,10 +438,20 @@ inline double fo_fill_off(const TopoDS_Face &made, const std::vector<FoRim> &rim
   off.clear();
   for (const FoRim &rim : rims) {
     double gap = 0.0, slope = rim.order > 0 ? 0.0 : -1.0, bend = rim.order > 1 ? 0.0 : -1.0;
+    double side = 0.0;
+    if (rim.order > 0) {
+      gp_Pnt p;
+      gp_Vec d, normal;
+      double bends;
+      rim.along.D1(rim.at(0.5), p, d);
+      const gp_Pnt2d uv = find.ValueOfUV(p, 1e-6);
+      if (fo_lies_across(got, uv, d, normal, bends))
+        side = fo_fill_side(made, p, uv, d.Crossed(normal).Normalized(), size * 1e-2);
+    }
     for (int k = 0; k <= steps; ++k) {
       const double t = rim.at((double)k / steps);
       gp_Pnt p;
-      gp_Vec d, here, there;
+      gp_Vec d, out, here, there;
       double bends, asked;
       rim.along.D1(t, p, d);
       const gp_Pnt2d uv = find.ValueOfUV(p, 1e-6);
@@ -434,14 +460,16 @@ inline double fo_fill_off(const TopoDS_Face &made, const std::vector<FoRim> &rim
       sum += away / 1e-2;
       // At a corner two faces ask at once, the edge is judged between them.
       if (rim.order == 0 || k == 0 || k == steps || !fo_lies_across(got, uv, d, here, bends) ||
-          !fo_lies_across(rim.side, rim.on->Value(t), d, there, asked))
+          !rim.leaves(t, p, out, there, asked))
         continue;
+      const double turned = side == 0.0 ? std::min(here.Angle(there), M_PI - here.Angle(there))
+                                        : (d.Crossed(here) * side).Angle(out);
       if (here.Dot(there) < 0.0) {
         there.Reverse();
         asked = -asked;
       }
-      slope = std::max(slope, here.Angle(there));
-      sum += here.Angle(there) / 1e-2;
+      slope = std::max(slope, turned);
+      sum += turned / 1e-2;
       if (rim.order > 1) {
         const double miss = std::abs(bends - asked) / std::max(std::abs(asked), 1.0 / size);
         bend = std::max(bend, miss);
