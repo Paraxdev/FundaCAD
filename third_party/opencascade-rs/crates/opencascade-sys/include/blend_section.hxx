@@ -115,7 +115,7 @@ struct DraftGaveUp : SectionError {
   explicit DraftGaveUp(const std::string &m) { msg = m; }
 };
 
-enum class Misfit { None, IntoBody = 3, Mixed, Split, Overlap };
+enum class Misfit { None, IntoBody = 3, Mixed, Split, Overlap, Curve, Off };
 
 const double FITS_NONE = -1.0, FITS_UNKNOWN = -2.0;
 
@@ -294,6 +294,8 @@ struct Side {
   // Sections stand square to the path of the ball's centre rather than to the edge: on faces that turn along the
   // edge as fast as the mitre between two rounds, no ball in the plane square to the edge rests on both.
   bool follow_centres = false;
+  // Bends across the edge under a G2 or G3 round, whose section then takes that bend up.
+  bool curved = false;
   int inward_sign = 1;
   gp_Vec inward_cached;
   gp_Vec normal_on_edge_cached;
@@ -323,6 +325,13 @@ struct Side {
     proj.LowerDistanceParameters(u, v);
     gp_Pnt q = proj.NearestPoint();
     return std::make_pair(q, normal_uv(u, v));
+  }
+
+  bool uv_of(const gp_Pnt &pnt, double &u, double &v) {
+    GeomAPI_ProjectPointOnSurf proj(pnt, surf);
+    if (proj.NbPoints() == 0) return false;
+    proj.LowerDistanceParameters(u, v);
+    return true;
   }
 
   // A point off the surface counts by where it projects, unless `off` says how
@@ -371,6 +380,7 @@ struct Ball {
   gp_Vec C;
   gp_Vec feet[2];
   gp_Vec normals[2];
+  bool rests = true;
 };
 
 inline bool solve4(double A[4][4], double b[4], double x[4]) {
@@ -495,19 +505,23 @@ inline Ball ball(const gp_Pnt &Pp, const gp_Vec &T, Sides &sides, gp_Vec n0[2], 
   out.feet[1] = Pv;
   out.normals[0] = n0[0];
   out.normals[1] = n0[1];
-  for (int it = 0; it < 4; ++it) {
+  const bool curved = sides[0]->curved || sides[1]->curved;
+  for (int it = 0; it < (curved ? 60 : 4); ++it) {
     double rows[3][3] = {{out.normals[0].X(), out.normals[0].Y(), out.normals[0].Z()},
                          {out.normals[1].X(), out.normals[1].Y(), out.normals[1].Z()},
                          {T.X(), T.Y(), T.Z()}};
     double rhs[3] = {out.feet[0].Dot(out.normals[0]) - s * r, out.feet[1].Dot(out.normals[1]) - s * r, Pv.Dot(T)};
     auto nxt = solve3(rows, rhs);
     if (!nxt) throw err("the faces are parallel here, there is no corner to round");
+    double step = it > 0 ? (*nxt - out.C).Magnitude() : r;
     out.C = *nxt;
+    if (curved && step < 1e-13 * std::max(r, 1.0)) break;
     bool moved = false;
     for (int k = 0; k < 2; ++k) {
       auto got = sides[k]->foot(P(out.C));
       if (!got) {
         out.feet[k] = out.C + out.normals[k].Multiplied(s * r);
+        out.rests = out.rests && !sides[k]->curved;
         continue;
       }
       gp_Vec n = got->second;
@@ -518,6 +532,9 @@ inline Ball ball(const gp_Pnt &Pp, const gp_Vec &T, Sides &sides, gp_Vec n0[2], 
     }
     if (!moved) break;
   }
+  if (curved)
+    for (int k = 0; k < 2; ++k)
+      out.rests = out.rests && std::abs((out.feet[k] - out.C).Dot(out.normals[k]) * s - r) < 1e-6 * r;
   return out;
 }
 
@@ -597,6 +614,8 @@ struct Contacts {
   gp_Pnt K;
   Opt<gp_Vec> C;
   gp_Vec normals[2];
+  Bend bend[2];
+  bool rests = true;
 };
 
 inline Contacts contacts(const gp_Pnt &Pp, const gp_Vec &T, Sides &sides, int s, bool chamfer, double size,
@@ -624,7 +643,48 @@ inline Contacts contacts(const gp_Pnt &Pp, const gp_Vec &T, Sides &sides, int s,
   out.normals[0] = b.normals[0];
   out.normals[1] = b.normals[1];
   out.K = corner(out.Q[0], out.Q[1], b.normals[0], b.normals[1], Pp);
+  out.rests = b.rests;
+  for (int k = 0; k < 2 && cont >= 2; ++k) {
+    if (!sides[k]->curved) continue;
+    gp_Vec t = V(out.K) - V(out.Q[k]);
+    double u, v;
+    out.rests = out.rests && t.Magnitude() > 1e-12 && sides[k]->uv_of(out.Q[k], u, v) &&
+                bend_at(sides[k]->surf, u, v, out.normals[k], t.Normalized(), out.bend[k]);
+  }
   return out;
+}
+
+// Lifts the poles nearest one contact off its tangent line, so that the section leaves the face with the face's own
+// curvature, and under G3 with its rate too. G2 has no say over the fourth pole, it follows the face only where that
+// bends towards the ball: there a round fits up to 0.20 of the face's radius rather than 0.13, on a scoop less would.
+inline void lift_leg(std::vector<gp_Vec> &ps, bool back, const gp_Vec &n, const Bend &b, int s, int cont) {
+  if (b.k == 0 && b.rate == 0) return;
+  const int N = static_cast<int>(ps.size()) - 1;
+  auto at = [&](int i) -> gp_Vec & { return ps[back ? N - i : i]; };
+  gp_Vec t = at(1) - at(0);
+  double x1 = t.Magnitude();
+  if (x1 < 1e-15) return;
+  double x2 = (at(2) - at(0)).Dot(t) / x1;
+  double a1 = N * x1, a2 = N * (N - 1) / 2.0 * (x2 - 2 * x1), c3 = N * (N - 1) * (N - 2) / 6.0;
+  double y2 = b.k * N * x1 * x1 / (N - 1);
+  double y3 = 3 * y2 + (b.k * a1 * a2 + (cont >= 3 ? b.rate : 0.0) * a1 * a1 * a1 / 6) / c3;
+  at(2) = at(2) + n.Multiplied(y2);
+  if (cont >= 3 || b.k * s < 0) at(3) = at(3) + n.Multiplied(y3);
+}
+
+// The G2 or G3 section of an edge with a face that bends across it, from the second contact to the first.
+inline std::vector<gp_Vec> bent_poles(const Contacts &c, int s, int cont, double profile) {
+  std::vector<gp_Vec> ps = cont >= 3 ? g3_poles(V(c.Q[1]), V(c.K), V(c.Q[0]), profile)
+                                     : g2_poles(V(c.Q[1]), V(c.K), V(c.Q[0]), profile);
+  lift_leg(ps, false, c.normals[1], c.bend[1], s, cont);
+  lift_leg(ps, true, c.normals[0], c.bend[0], s, cont);
+  return ps;
+}
+
+inline gp_Vec bezier_point(std::vector<gp_Vec> ps, double t) {
+  for (size_t n = ps.size(); n > 1; --n)
+    for (size_t i = 0; i + 1 < n; ++i) ps[i] = ps[i].Multiplied(1 - t) + ps[i + 1].Multiplied(t);
+  return ps[0];
 }
 
 inline void face_limits(const gp_Pnt &Pp, const gp_Vec &T, Sides &sides, int s, bool chamfer, double size,
@@ -698,7 +758,12 @@ inline Section section(const gp_Pnt &Pp, const gp_Vec &T, Sides &sides, int s, b
     bool clamped = axis != nullptr && clamp_to_axis(Q, K, Pp, *axis);
     clamped = clamp_to_limits(Q, K, sides) || clamped;
     double k = conic_weight_scale(profile);
-    if (cont >= 3) {
+    if (cont >= 2 && (sides[0]->curved || sides[1]->curved)) {
+      std::vector<gp_Vec> ps = bent_poles(ct, s, cont, profile);
+      TColgp_Array1OfPnt poles(1, static_cast<int>(ps.size()));
+      for (size_t j = 0; j < ps.size(); ++j) poles.SetValue(static_cast<int>(j) + 1, P(ps[j]));
+      curve = new Geom_BezierCurve(poles);
+    } else if (cont >= 3) {
       std::vector<gp_Vec> ps = g3_poles(V(Q[1]), V(K), V(Q[0]), profile);
       TColgp_Array1OfPnt poles(1, static_cast<int>(ps.size()));
       for (size_t j = 0; j < ps.size(); ++j) poles.SetValue(static_cast<int>(j) + 1, P(ps[j]));
@@ -1503,17 +1568,24 @@ struct ChamferEnd {
   TopoDS_Face faces[2];
 };
 
-// G2 and G3 sections meet each face with zero curvature, which only matches a
-// face that is flat across the edge: a plane, or a cylinder or cone met at a rim.
+// Across a flat face a G2 or G3 section ends with zero curvature, across any other it takes up the face's own.
 inline bool flat_across(const TopoDS_Edge &edge, const TopoDS_Face &face, double size) {
   double k = face_curvature_across(edge, face);
   return k >= 0 && k * size < FLAT_ACROSS;
 }
 
-inline std::string not_flat_message(int cont) {
+inline std::string changing_message(int cont) {
   std::string g = cont >= 3 ? "G3" : "G2";
-  return g + " needs both faces flat across the edge (planes, or a cylinder or cone met at a rim). This edge runs "
-             "along a curved face, use G1 here.";
+  return g + " needs faces that keep one shape along a curved edge. This edge's faces change along it, use G1 here.";
+}
+
+// The same section all along a straight edge: a plane, or a cylinder or an extrusion whose lines run along it.
+inline bool runs_along(const TopoDS_Face &face, const gp_Dir &d) {
+  BRepAdaptor_Surface ad(face);
+  GeomAbs_SurfaceType kind = ad.GetType();
+  if (kind == GeomAbs_Plane) return true;
+  if (kind == GeomAbs_Cylinder) return ad.Cylinder().Axis().Direction().IsParallel(d, 1e-6);
+  return kind == GeomAbs_SurfaceOfExtrusion && ad.Direction().IsParallel(d, 1e-6);
 }
 
 inline std::pair<int, std::vector<TopoDS_Shape>> edge_tool(const TopoDS_Shape &shape, const TopoDS_Edge &edge,
@@ -1527,12 +1599,19 @@ inline std::pair<int, std::vector<TopoDS_Shape>> edge_tool(const TopoDS_Shape &s
   Sides sides;
   for (const TopoDS_Face &f : faces) sides.emplace_back(new Side(f, edge));
   if (cont >= 2 && !chamfer)
-    for (const TopoDS_Face &f : faces)
-      if (!flat_across(edge, f, size)) throw err(not_flat_message(cont));
+    for (auto &side : sides) side->curved = !flat_across(edge, side->face, size);
+  const bool bent = sides[0]->curved || sides[1]->curved;
   BRepAdaptor_Curve crv(edge);
   double t0 = crv.FirstParameter(), t1 = crv.LastParameter();
   bool straight = crv.GetType() == GeomAbs_Line && sides[0]->planar && sides[1]->planar;
   bool closed = crv.Value(t0).Distance(crv.Value(t1)) < tol * 10;
+  if (bent) {
+    if (crv.GetType() == GeomAbs_Line) {
+      gp_Dir d = crv.Line().Direction();
+      straight = runs_along(faces[0], d) && runs_along(faces[1], d);
+    }
+    if (!straight && !(closed && common_axis(crv, faces, true))) throw err(changing_message(cont));
+  }
 
   struct Frame {
     gp_Pnt P;
@@ -1575,11 +1654,11 @@ inline std::pair<int, std::vector<TopoDS_Shape>> edge_tool(const TopoDS_Shape &s
   }
   sides[0]->normal_on_edge_cached = fm.n1;
   sides[1]->normal_on_edge_cached = fm.n2;
-  face_limits(fm.P, fm.T, sides, s, chamfer, size, size2, cont);
+  if (!bent) face_limits(fm.P, fm.T, sides, s, chamfer, size, size2, cont);
   // A convex edge gets no face limits, so a G2 section whose longer setback
   // leaves the face would be lofted anyway and cut the body into a shape
   // nobody asked for, or keep the boolean busy for minutes.
-  if (cont >= 2 && s > 0 && !chamfer) {
+  if (cont >= 2 && s > 0 && !chamfer && !bent) {
     Contacts c = contacts(fm.P, fm.T, sides, s, chamfer, size, size2, cont);
     for (int k = 0; k < 2; ++k)
       if (!sides[k]->contains(c.Q[k], std::max(tol * 10, 1e-5)))
@@ -1610,6 +1689,44 @@ inline std::pair<int, std::vector<TopoDS_Shape>> edge_tool(const TopoDS_Shape &s
     probes.push_back(fm);
   std::unique_ptr<BRepClass3d_SolidClassifier> body;
   const bool meridian[2] = {sides[0]->planar, sides[1]->planar};
+  // Beside a face that bends the section has to end on both faces as it is: moved back to a face's end it would no
+  // longer share the face's curvature there.
+  auto bent_misfit = [&](const Frame &f, double sz) {
+    set_frame(f);
+    try {
+      Contacts c = contacts(f.P, f.T, sides, s, false, sz, size2, cont);
+      if (!c.rests) return Misfit::Curve;
+      double r = sz * setback_of(cont);
+      for (int j = 0; j < 2; ++j) {
+        double u, v;
+        if (!sides[j]->curved) continue;
+        if (!sides[j]->uv_of(c.Q[j], u, v) ||
+            tightest_at(sides[j]->surf, u, v, c.normals[j].Multiplied(-s)) * r >= 0.95)
+          return Misfit::Curve;
+      }
+      for (int j = 0; j < 2; ++j)
+        if (!sides[j]->contains(c.Q[j], fuzz)) return Misfit::Off;
+      gp_Pnt Q[2] = {c.Q[0], c.Q[1]};
+      if (axis && clamp_to_axis(Q, c.K, f.P, *axis)) return Misfit::Off;
+      std::vector<gp_Vec> ps = bent_poles(c, s, cont, profile);
+      // Note: no more than noise. A section that dips out of a face crosses it a second time beside the contact, and
+      // the boolean then ends the round there, where the curvature does not match.
+      const double out = 1e-9 * std::max(1.0, sz);
+      std::vector<double> stations = {0.005, 0.01, 0.02, 0.98, 0.99, 0.995};
+      for (int i = 1; i <= 24; ++i) stations.push_back(i / 25.0);
+      for (double at : stations) {
+        gp_Vec p = bezier_point(ps, at);
+        for (int j = 0; j < 2; ++j) {
+          auto foot = sides[j]->foot(P(p));
+          double h = foot ? (p - V(foot->first)).Dot(foot->second) : (p - V(c.Q[j])).Dot(c.normals[j]);
+          if (h * s > out) return Misfit::Curve;
+        }
+      }
+    } catch (const SectionError &) {
+      return Misfit::Curve;
+    }
+    return Misfit::None;
+  };
   // A cut's ball may run on past a face along that face's surface, carving what
   // lies above it. Sunk in the body, a ball whose contact runs past a face's
   // end into material digs into another part (a boss rim into the plate under
@@ -1628,6 +1745,13 @@ inline std::pair<int, std::vector<TopoDS_Shape>> edge_tool(const TopoDS_Shape &s
   auto misfit = [&](double k) {
     double sz = size * k, sz2 = std::isnan(size2) ? size2 : size2 * k;
     for (int j = 0; j < 2; ++j) sides[j]->planar = meridian[j];
+    if (bent) {
+      for (const Frame &f : probes) {
+        Misfit why = bent_misfit(f, sz);
+        if (why != Misfit::None) return why;
+      }
+      return Misfit::None;
+    }
     if (axis) {
       bool on[2] = {false, false}, off[2] = {false, false};
       for (const Frame &f : probes) {
@@ -1735,6 +1859,7 @@ inline std::pair<int, std::vector<TopoDS_Shape>> edge_tool(const TopoDS_Shape &s
         return {s, apply_trims(tools, trims(shape, edge, faces, s, 50 * reach + 10), fuzz)};
       }
     }
+    if (bent) throw err("the blend sections would not loft");
   }
 
   std::vector<double> ts;
@@ -1949,6 +2074,17 @@ inline std::vector<TopoDS_Shape> unique(const TopTools_ListOfShape &shapes, bool
   return out;
 }
 
+// The corners of the last section build where G2 or G3 rounds beside a curved face cross without a patch.
+struct Creases {
+  int n = 0;
+  gp_Pnt at;
+};
+
+inline Creases &last_creases() {
+  static thread_local Creases c;
+  return c;
+}
+
 inline std::vector<TopoDS_Shape> ball_corners(const TopoDS_Shape &shape,
                                               const std::vector<std::pair<TopoDS_Shape, double>> &blended, int cont,
                                               double profile) {
@@ -1989,7 +2125,17 @@ inline std::vector<TopoDS_Shape> ball_corners(const TopoDS_Shape &shape,
       double setback = r * setback_of(cont);
       bool planes = true;
       for (const TopoDS_Face &f : faces) planes = planes && BRepAdaptor_Surface(f).GetType() == GeomAbs_Plane;
-      if (!planes) continue;
+      if (!planes) {
+        if (cont < 2) continue;
+        bool bends = false;
+        for (const TopoDS_Shape &a : around)
+          for (const TopoDS_Face &f : faces_of(shape, a)) bends = bends || !flat_across(TopoDS::Edge(a), f, r);
+        if (bends) {
+          Creases &c = last_creases();
+          if (c.n++ == 0) c.at = BRep_Tool::Pnt(v);
+        }
+        continue;
+      }
       auto got = corner_ball(faces, BRep_Tool::Pnt(v), setback);
       if (!got) continue;
       gp_Vec C = got->first;
@@ -2719,6 +2865,7 @@ inline TopoDS_Shape section_blend_once(const TopoDS_Shape &shape, const std::vec
                                       double profile) {
   double tol = edges_tol(edges);
   last_overrun() = Overrun();
+  last_creases() = Creases();
   RoundTools rt = round_tools(shape, edges, chamfer, size2, cont, sizes, draft, profile, tol);
   std::vector<TopoDS_Shape> &cut = rt.cut, &fuse = rt.fuse;
   std::vector<std::pair<TopoDS_Shape, double>> &convex = rt.convex;
@@ -2977,7 +3124,8 @@ inline double split_limit(const TopoDS_Shape &shape, const std::vector<TopoDS_Sh
 // none does, -2 when the search ran out of time, x y z a point on the edge;
 // the shape returned is then the body built at fits, when the search built it).
 // Built, the message may be "overrun fits x y z": a round there runs past one
-// of its faces, and fits is the largest size at which it rests on both.
+// of its faces, and fits is the largest size at which it rests on both. After a
+// ";" or alone it may be "crease n x y z": at n corners rounds cross unpatched.
 // Without `sizing` that search is left out and fits is -2.
 // `unit` is the size asked for, which `sizes` and `size2` scale with.
 inline std::unique_ptr<TopoDS_Shape> blend_section(const TopoDS_Shape &shape, const TopoDS_Shape &edges, bool chamfer,
@@ -3022,6 +3170,13 @@ inline std::unique_ptr<TopoDS_Shape> blend_section(const TopoDS_Shape &shape, co
                       over.at.X(), over.at.Y(), over.at.Z());
         message = buf;
       }
+      const secblend::Creases &creases = secblend::last_creases();
+      if (creases.n > 0) {
+        char buf[160];
+        std::snprintf(buf, sizeof buf, "crease %d %.17g %.17g %.17g", creases.n, creases.at.X(), creases.at.Y(),
+                      creases.at.Z());
+        message = over.any ? std::string(message.c_str()) + ";" + buf : std::string(buf);
+      }
       return std::unique_ptr<TopoDS_Shape>(new TopoDS_Shape(out));
     } catch (const secblend::Unmitred &) {
       throw;
@@ -3064,3 +3219,14 @@ inline std::unique_ptr<TopoDS_Shape> blend_section(const TopoDS_Shape &shape, co
   return std::unique_ptr<TopoDS_Shape>(new TopoDS_Shape());
 }
 
+// Whether both faces of `edge` are flat across it, so that a blend there scales with its size.
+inline bool blend_flat_across(const TopoDS_Shape &shape, const TopoDS_Shape &edge) {
+  try {
+    const TopoDS_Edge &e = TopoDS::Edge(edge);
+    for (const TopoDS_Face &f : secblend::faces_of(shape, e))
+      if (!secblend::flat_across(e, f, 1.0)) return false;
+    return true;
+  } catch (...) {
+    return false;
+  }
+}

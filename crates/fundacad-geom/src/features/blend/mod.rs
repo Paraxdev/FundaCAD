@@ -84,16 +84,22 @@ pub enum Misfit {
     /// It would carve away the face line the blend on a neighbouring edge
     /// rests on.
     Overlap,
+    /// Beside a face that curves across the edge no round of this continuity rests on both faces.
+    Curve(i32),
+    /// Beside such a face the round, of this continuity, ends past a face.
+    Off(i32),
     /// The patch that closes a corner where four or more chamfers meet would bulge out of the body.
     Corner,
 }
 
 impl Misfit {
-    pub fn from_code(code: i32) -> Misfit {
+    pub fn from_code(code: i32, continuity: i32) -> Misfit {
         match code {
             4 => Misfit::Mixed,
             5 => Misfit::Split,
             6 => Misfit::Overlap,
+            7 => Misfit::Curve(continuity),
+            8 => Misfit::Off(continuity),
             _ => Misfit::IntoBody,
         }
     }
@@ -158,7 +164,16 @@ fn draft_fits(draft: bool, why: Misfit, fits: Fits) -> Fits {
 fn misfit_error(label: &str, body: &str, size: f64, why: Misfit, fits: Fits, at: [f64; 3], pair: &Pair) -> Fail {
     let [x, y, z] = at.map(|c| py_g(py_round(c, 3)));
     let neighbour = format!("it would run into the {} on the neighboring edge", label.to_lowercase());
+    let (tight, off);
     let past = match why {
+        Misfit::Curve(c) => {
+            tight = format!("the face beside it curves too tightly for a G{c} round of this size");
+            &tight
+        }
+        Misfit::Off(c) => {
+            off = format!("a G{c} round of this size runs past the end of a face beside it");
+            &off
+        }
         Misfit::IntoBody => "it would cut on past a face into the body beyond it",
         Misfit::Mixed => "it would run off a face on part of the edge only",
         Misfit::Split => "it would cut the body in pieces",
@@ -1051,6 +1066,7 @@ fn blend_edges(
     let groups = select::group_by_body(ctx, sels, label)?;
     let mut staged: Vec<(usize, Shape)> = Vec::new();
     let overruns: std::cell::RefCell<Vec<String>> = std::cell::RefCell::new(Vec::new());
+    let creases: std::cell::RefCell<Vec<String>> = std::cell::RefCell::new(Vec::new());
     for (index, group) in groups {
         checkpoint()?;
         let body_shape = ctx.bodies[index].shape().clone();
@@ -1079,6 +1095,9 @@ fn blend_edges(
         let note_overrun = || {
             if let Some(o) = ops::take_overrun() {
                 overruns.borrow_mut().push(overrun_note(label, &body_name, blend_size, o, &pair));
+            }
+            if let Some(c) = ops::take_creases() {
+                creases.borrow_mut().push(crease_note(&body_name, c));
             }
         };
         let try_section = |shape: &Shape, es: &[Shape]| -> Option<Shape> {
@@ -1302,7 +1321,16 @@ fn blend_edges(
     for message in overruns.into_inner() {
         ctx.advise(fid, "blendOverrun", message);
     }
+    for message in creases.into_inner() {
+        ctx.advise(fid, "blendCrease", message);
+    }
     Ok(())
+}
+
+fn crease_note(body: &str, c: ops::Creases) -> String {
+    let [x, y, z] = c.at.map(|v| py_g(py_round(v, 3)));
+    let corners = if c.n == 1 { "corner" } else { "corners" };
+    format!("the rounds meet in a crease at {} {corners} of {body}, by ({x}, {y}, {z}).", c.n)
 }
 
 /// A section round built though it runs past a face: no fillet rests on both

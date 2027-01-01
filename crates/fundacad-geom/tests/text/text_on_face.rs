@@ -193,13 +193,27 @@ fn a_lost_face_asks_for_a_repick() {
 }
 
 #[test]
-fn a_sphere_is_refused_plainly() {
+fn a_ring_is_refused_plainly() {
     if glyph_area().is_none() {
         return;
     }
-    let r = round(json!({"id": "s", "type": "sphere", "radius": 20}), [20.0, 0.0, 0.0], Some("join"));
+    let ring = json!({"id": "s", "type": "torus", "majorRadius": 15, "minorRadius": 5});
+    let r = round(ring, [20.0, 0.0, 0.0], Some("join"));
     let e = r.errors.iter().find(|e| e.feature_id.as_deref() == Some("t1")).expect("the text fails");
-    assert!(e.message.contains("flat, a cylinder or a cone"), "{}", e.message);
+    assert!(e.message.contains("flat, a cylinder, a cone or a ball"), "{}", e.message);
+}
+
+#[test]
+fn text_lies_on_a_ball_and_its_top() {
+    let Some(a) = glyph_area() else { return };
+    let ball = json!({"id": "s", "type": "sphere", "radius": 40});
+    for p in [[40.0, 0.0, 0.0], [0.0, 0.0, 40.0]] {
+        let bare = volume(&round(ball.clone(), p, None));
+        for (op, side) in [("join", 1.0), ("cut", -1.0)] {
+            let dv = (volume(&round(ball.clone(), p, Some(op))) - bare) * side;
+            near(dv, a * (1.0 + side / 40.0), 0.015, op);
+        }
+    }
 }
 
 /// The bbox of what the text added, from left aligned text so a mirrored

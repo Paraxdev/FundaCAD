@@ -269,12 +269,37 @@ fn a_hole_goes_into_a_round_face_and_slides_round_it(app: &mut TestAppContext) {
     drag_to(cx, point(px(3.), px(3.)), Modifiers::default());
     assert_eq!(points(&v, cx), [moved], "off the face it stays at its last spot");
     release(&v, cx, to);
-    assert!(frame.iter().all(|(p, f)| f.normal.dot(p.truncate().extend(0.0).normalize()) > 0.95), "{frame:?}");
+    assert!(frame.iter().all(|(p, _, f)| f.normal.dot(p.truncate().extend(0.0).normalize()) > 0.95), "{frame:?}");
     ok(&v, cx);
     assert!(v.read_with(cx, |v, _| v.issues.is_empty()));
     assert_eq!(held(&step(&v, cx, &id)), [moved]);
     undo(&v, cx);
     assert_eq!(features(&v, cx), was);
+}
+
+#[gpui::test]
+fn a_reopened_hole_in_a_round_face_lies_flat_on_it(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    let at = DVec3::new(14.0 * 0.6, -14.0 * 0.8, 3.0);
+    // The drilled mesh has the bottom of the shallow hole nearest the spot, and the wall of the deep one.
+    for depth in [1.0, 8.0] {
+        let hole = json!({"id": "h1", "type": "hole", "diameter": 5.0, "extent": "blind", "depth": depth,
+            "holeType": "simple", "standard": "custom", "points": [at.to_array()],
+            "face": {"kind": "face", "by": "nearest", "body": "body1", "point": at.to_array()}});
+        let mut drilled = rod();
+        drilled["features"].as_array_mut().unwrap().push(hole);
+        load(&v, cx, drilled);
+        assert!(v.read_with(cx, |v, _| v.issues.is_empty()));
+        assert!(open_step(&v, cx, "h1"));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let frames = v.read_with(cx, |v, _| v.hole.round.borrow().1.clone());
+        let [(p, _, frame)] = frames[..] else { panic!("{depth}: {frames:?}") };
+        assert_eq!(p, at);
+        assert!(frame.normal.dot(at.with_z(0.0).normalize()) > 0.99, "{depth}: {frame:?}");
+        ok(&v, cx);
+        v.read_with(cx, |v, _| assert_eq!(v.hole.round.borrow().1, frames));
+    }
 }
 
 #[gpui::test]

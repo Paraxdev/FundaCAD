@@ -213,6 +213,22 @@ fn a_radius_too_large_for_the_walls_is_refused_saying_why() {
     assert!(errors[0].contains("R51.1") && errors[0].contains("runs off the face"), "{errors:?}");
 }
 
+/// A blend's radius is read with probe fillets that scale with it, which one beside a curved face does not.
+#[test]
+fn a_blend_beside_a_curved_face_is_not_read_as_one_that_scales() {
+    use fundacad_geom::features::regrow::blend_of;
+    let raw = json!({"features": [
+        {"id": "s", "type": "sketch", "plane": "XY", "entities": [
+            {"type": "line", "id": "l", "x1": -30, "y1": 0, "x2": 0, "y2": 0},
+            {"type": "arc", "id": "a", "x1": 0, "y1": 0, "x2": -30, "y2": 0, "mx": -15, "my": -12}]},
+        {"id": "e", "type": "extrude", "sketch": "s", "distance": 40, "operation": "new"},
+        {"id": "f", "type": "fillet", "radius": 1.5, "continuity": "G2",
+         "edges": [{"kind": "edge", "by": "nearest", "point": [0, 0, 20]}]},
+    ]});
+    let post = body(&raw);
+    assert!(blend_of(&post, &blend(&post), None).is_none());
+}
+
 #[test]
 fn a_kept_blend_is_the_one_a_fresh_search_finds() {
     use fundacad_geom::features::regrow::{blend_of, forget, regrow};

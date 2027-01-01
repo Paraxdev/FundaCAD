@@ -46,8 +46,9 @@ impl FaceFrame {
 #[derive(Default)]
 pub(super) struct HoleSpots {
     frame: RefCell<Option<Known>>,
-    /// The frames of the spots on a curved face, by the step and the spot, from before a hole was cut there.
-    pub(super) round: RefCell<(String, Vec<(DVec3, FaceFrame)>)>,
+    /// The frames of the spots on a curved face, by the step, the spot and the body's mesh, from before a hole was
+    /// cut there.
+    pub(super) round: RefCell<(String, Vec<(DVec3, usize, FaceFrame)>)>,
     grab: Option<Grab>,
     hot: Option<usize>,
 }
@@ -125,17 +126,22 @@ impl Viewport {
         points.into_iter().flatten().map(|e| spot(e).unwrap_or(DVec3::NAN)).collect()
     }
 
+    /// Tells one mesh of a body from the next.
+    fn mesh_of(&self, body: &str) -> Option<usize> {
+        let i = self.scene.body_index(body)?;
+        Some(std::sync::Arc::as_ptr(&self.scene.bodies[i].source) as usize)
+    }
+
     fn hole_frame(&self) -> Option<FaceFrame> {
         let face = self.hole_run()?.get("face")?;
         let tool = self.tool.as_ref()?;
         let key = format!("{} {face}", tool.feature);
-        let body = face.get("body").and_then(Value::as_str).and_then(|b| self.scene.body_index(b));
-        let mesh = body.map(|i| std::sync::Arc::as_ptr(&self.scene.bodies[i].source) as usize);
+        let mesh = face.get("body").and_then(Value::as_str).and_then(|b| self.mesh_of(b));
         let known = self.hole.frame.borrow().as_ref().filter(|k| k.key == key).map(|k| (k.mesh, k.frame));
         let kept = known.and_then(|k| k.1);
         let Some(mesh) = mesh else { return kept };
         // Once the picks are done the mesh has the holes cut, one over the rim would move the centre.
-        if known.is_some_and(|(m, _)| m == mesh) || (kept.is_some() && tool.arm.is_none()) {
+        if known.is_some_and(|(m, _)| m == mesh) || (known.is_some() && tool.arm.is_none()) {
             return kept;
         }
         let frame = match super::resolve::resolve(&self.scene, &[], face) {
@@ -143,9 +149,8 @@ impl Viewport {
                 let normal = Vec3::from(normal);
                 self.face_rings(face, normal).and_then(|rings| frame_of(&rings, normal))
             }
-            _ => None,
+            _ => kept,
         };
-        let frame = frame.or(kept);
         self.hole.frame.replace(Some(Known { key, mesh, frame }));
         frame
     }
@@ -165,21 +170,29 @@ impl Viewport {
         if let Some(flat) = self.hole_frame() {
             return Some(flat);
         }
-        let step = &self.tool.as_ref()?.feature;
+        let tool = self.tool.as_ref()?;
+        let step = &tool.feature;
         let mut known = self.hole.round.borrow_mut();
         if known.0 != *step {
             *known = (step.clone(), Vec::new());
         }
-        if let Some((_, frame)) = known.1.iter().find(|(at, _)| *at == p) {
-            return Some(*frame);
-        }
+        let found = known.1.iter().position(|(at, ..)| *at == p);
+        let kept = found.map(|i| known.1[i].2);
         let body = self.hole_run()?.get("face")?.get("body")?;
+        let Some(mesh) = body.as_str().and_then(|b| self.mesh_of(b)) else { return kept };
+        // A step reopened from History still shows its body drilled until the rolled back one is built.
+        if found.is_some_and(|i| known.1[i].1 == mesh || tool.arm.is_none() || self.building()) {
+            return kept;
+        }
         let on = json!({"kind": "face", "by": "nearest", "body": body, "point": p.to_array()});
-        let Pick::Face { normal, .. } = super::resolve::resolve(&self.scene, &[], &on)? else { return None };
-        let normal = Vec3::from(normal).as_dvec3().try_normalize()?;
+        let Some(Pick::Face { normal, .. }) = super::resolve::resolve(&self.scene, &[], &on) else { return kept };
+        let Some(normal) = Vec3::from(normal).as_dvec3().try_normalize() else { return kept };
         let x = tools::face_x(normal);
         let frame = FaceFrame { centre: p, normal, x, y: normal.cross(x) };
-        known.1.push((p, frame));
+        match found {
+            Some(i) => known.1[i] = (p, mesh, frame),
+            None => known.1.push((p, mesh, frame)),
+        }
         Some(frame)
     }
 

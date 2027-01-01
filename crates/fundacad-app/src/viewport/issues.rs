@@ -67,6 +67,10 @@ fn advisories(result: &Map<String, Value>, issues: &[FeatureIssue]) -> Vec<Featu
             "patchMisses" => t("feature.note.patchMisses"),
             "patchStaysOpen" => t("feature.note.patchStaysOpen"),
             "blendOverrun" => blend_overrun(reason),
+            "blendCrease" => {
+                let n = reason.split_once("crease at ").and_then(|(_, r)| r.split(' ').next()?.parse::<usize>().ok());
+                tr!("feature.note.blendCrease", n = n.unwrap_or(1))
+            }
             "fontMissing" => match reason.split('"').nth(1) {
                 Some(font) => tr!("feature.note.fontMissing", font = font),
                 None => plain(reason),

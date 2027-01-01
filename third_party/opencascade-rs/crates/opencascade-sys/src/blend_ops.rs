@@ -73,6 +73,8 @@ mod inner {
             status: &mut i32,
             message: &mut String,
         ) -> UniquePtr<TopoDS_Shape>;
+        /// Whether both faces of `edge` are flat across it.
+        pub fn blend_flat_across(shape: &TopoDS_Shape, edge: &TopoDS_Shape) -> bool;
         /// A test helper, see blend_measure.hxx: curvature and rate jumps across
         /// the tangent contacts, the largest crease, the contact count, the
         /// largest tolerance and 1 when the shape is valid. Empty when it raised.

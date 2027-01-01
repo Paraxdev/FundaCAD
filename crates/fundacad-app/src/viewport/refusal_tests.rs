@@ -71,6 +71,8 @@ fn the_engines_sentences_come_out_in_the_readers_words() {
     let wall = "Shell failed with a wall of 12.5mm, this is usually thicker than it can be. [RuntimeError]";
     assert_eq!(plain(wall), "A wall of 12.5 mm does not fit inside this body, make it thinner");
     assert_eq!(plain("Fillet failed on f3: the faces do not meet"), "Fillet failed on f3: the faces do not meet");
+    let changing = "Fillet failed on Body 1: G3 needs faces that keep one shape along a curved edge. This edge's faces change along it, use G1 here.";
+    assert_eq!(plain(changing), tr!("tool.fillet.continuityBlocked", level = "G3"));
     let blend = "Fillet failed on Body 1: at 12mm the fillet does not fit the edge through (1, 2, 3), it would run into the fillet on the neighboring edge. It fits up to 4.5mm, so try that or a smaller value.";
     assert_eq!(plain(blend), "Radius too large for the faces around this edge, it fits up to 4.5 mm");
     let away = "Pipe: a wall of 3 mm leaves no hole in a pipe 5 mm wide, it has to be thinner than 2.5 mm.";
