@@ -57,6 +57,7 @@ mod edge_plan;
 mod edge_rows;
 mod edge_sharp;
 mod edges;
+mod enclosure;
 pub mod env_library;
 mod environment;
 pub mod explode;

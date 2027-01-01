@@ -290,7 +290,10 @@ pub(crate) fn plain(message: &str) -> String {
     if message.starts_with("The body came out with no faces") {
         return tr!("document.faceless", far = if message.contains("within 1 km") { "yes" } else { "no" });
     }
-    blend(message).or_else(|| said(&REASONS, message)).unwrap_or_else(|| message.to_owned())
+    blend(message)
+        .or_else(|| super::enclosure::said(message))
+        .or_else(|| said(&REASONS, message))
+        .unwrap_or_else(|| message.to_owned())
 }
 
 /// Why a running fillet or chamfer of `n` edges is refused.
