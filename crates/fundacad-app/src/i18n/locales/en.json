@@ -5367,6 +5367,7 @@
   "plugins.candidate.replaces": "replaces version {version}",
   "plugins.candidate.file": "{file}, {size}, digest {digest}",
   "plugins.candidate.more": "After this one: {names}",
+  "plugins.candidate.taken": "“{other}” already provides {names}. While it is switched on, this plugin cannot build its steps, shapes or exports.",
   "plugins.sandbox.core": "Part of FundaCAD, the list is what it uses.",
   "plugins.sandbox.package": "Runs in a sandbox, it can only do what is listed.",
   "plugins.logicFailed": "Its window side did not start: {why}",

@@ -470,7 +470,7 @@ pub fn set_enabled(cx: &mut App, id: &str, on: bool) {
     crate::settings::set(cx, DISABLED_KEY, &off);
     tell_engine(&off);
     if changed {
-        rebuild_steps(id, cx);
+        rebuild_steps(&feature_types(id, cx), cx);
     }
     cx.refresh_windows();
 }
@@ -478,14 +478,18 @@ pub fn set_enabled(cx: &mut App, id: &str, on: bool) {
 /// The packages' panels, forms and commands follow the app's language.
 pub fn language_changed(cx: &mut App) {
     let found = found(cx);
-    running::language_changed(&found, cx);
+    let off = cx.default_global::<Host>().off.clone();
+    running::language_changed(&found, &off, cx);
 }
 
-/// Rebuilds a document with a step of plugin `id`. The engine looks at the plugins and switches only when it builds.
-fn rebuild_steps(id: &str, cx: &mut App) {
-    let found = found(cx);
-    let Some(f) = found.iter().find(|f| manifest::same_id(&f.manifest.id, id)) else { return };
-    let types = &f.manifest.feature_types;
+/// The feature types plugin `id` declares, none once it is gone.
+fn feature_types(id: &str, cx: &App) -> Vec<String> {
+    let found = cx.try_global::<Host>().and_then(|h| h.found.iter().find(|f| manifest::same_id(&f.manifest.id, id)));
+    found.map(|f| f.manifest.feature_types.clone()).unwrap_or_default()
+}
+
+/// Rebuilds a document with a step of one of `types`. The engine looks at the plugins and switches only when it builds.
+fn rebuild_steps(types: &[String], cx: &mut App) {
     let Some(v) = running::viewport(cx) else { return };
     let has = v
         .read(cx)

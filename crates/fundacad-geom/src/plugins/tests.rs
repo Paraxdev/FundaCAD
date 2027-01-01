@@ -435,6 +435,99 @@ fn a_plugin_file_read_past_its_cap_is_refused() {
 }
 
 #[test]
+fn a_plugin_opens_a_network_path_only_when_its_step_names_it() {
+    use host::files::Host as _;
+    let mut st = host::State::reading(&json!({"path": r"\\127.0.0.1\art\Wood", "note": [r"\\", r"\\?\UNC\", r"\\."]}));
+    assert_eq!(st.shares, [r"\\127.0.0.1\art\wood"]);
+    for path in [
+        r"\\127.0.0.1\none\secret",
+        "//127.0.0.1/none/secret",
+        r"\\?\UNC\127.0.0.1\none\secret",
+        "//?/C:/../UNC/127.0.0.1/none",
+        r"\\.\UNC\127.0.0.1\none",
+        r"\\.\pipe\none",
+        r"\??\UNC\127.0.0.1\none",
+        r"\\127.0.0.1\art\wood\..\secret",
+        r"\\127.0.0.1\art\woods",
+    ] {
+        for why in [st.read(path.into()).unwrap().err(), st.list_dir(path.into()).unwrap().err()] {
+            let why = why.unwrap_or_default();
+            assert!(why.contains("on the network") || why.contains("names a device"), "{path}: {why}");
+        }
+        assert!(!st.is_dir(path.into()).unwrap() && !st.is_file(path.into()).unwrap(), "{path}");
+    }
+    assert!(st.may_open(r"\\127.0.0.1\art\wood").is_ok() && st.may_open("//127.0.0.1/Art/Wood/oak.png").is_ok());
+    for local in [r"C:\art\oak.png", "C:/art/oak.png", r"\\?\C:\art\oak.png", "/srv/art/oak.png", "oak.png"] {
+        assert_eq!(host::place(local), host::Place::Computer, "{local}");
+    }
+}
+
+#[test]
+fn a_mesh_pass_names_only_the_network_paths_of_its_step() {
+    use host::feature::Host as _;
+    let mut ctx = crate::builder::Ctx::detached();
+    ctx.new_body(k::make_box((0.0, 0.0, 0.0), (10.0, 10.0, 10.0)).unwrap(), None, None);
+    let step = json!({"type": "texture", "imagePath": r"\\127.0.0.1\art\Oak.png"});
+    let mut st = host::State::building(&mut ctx, &step);
+    let mut stash = |path: &str| st.stash_pass(0, json!({"pass": "texture", "imagePath": path}).to_string()).unwrap();
+    assert_eq!(stash(r"\\127.0.0.1\art\Oak.png"), Ok(()));
+    assert_eq!(stash(r"C:\art\oak.png"), Ok(()));
+    let why = stash(r"\\127.0.0.1\none\secret").unwrap_err();
+    assert!(why.contains("on the network"), "{why}");
+    drop(st);
+    assert_eq!(ctx.bodies[0].mesh_passes.len(), 2);
+}
+
+/// `(module (func (export "f") (loop br 0)))`
+const SPIN: &[u8] =
+    b"\0asm\x01\0\0\0\x01\x04\x01`\0\0\x03\x02\x01\0\x07\x05\x01\x01f\0\0\x0a\x09\x01\x07\0\x03@\x0c\0\x0b\x0b";
+
+#[test]
+fn a_plugin_call_shows_life_until_its_own_budget_ends_it() {
+    let beats = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let count = beats.clone();
+    let _hook = crate::heartbeat::install(Some(Arc::new(move || {
+        count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    })));
+    let cancel = CancelToken::new();
+    let spin = |state| {
+        let mut store = host::store_for(state, Duration::from_millis(400));
+        let module = wasmtime::Module::new(store.engine(), SPIN).unwrap();
+        let instance = wasmtime::Instance::new(&mut store, &module, &[]).unwrap();
+        let _ticker = host::Ticker::start();
+        let f = instance.get_typed_func::<(), ()>(&mut store, "f").unwrap();
+        let e = format!("{:#}", f.call(&mut store, ()).unwrap_err());
+        (e, beats.swap(0, std::sync::atomic::Ordering::Relaxed))
+    };
+    let (e, beaten) = spin(host::State::bare());
+    assert!(e.contains("time budget") && beaten > 3, "{beaten} beats, {e}");
+    let mut stopped = host::State::bare();
+    stopped.cancel = Some(cancel.clone());
+    cancel.cancel();
+    let (e, beaten) = spin(stopped);
+    assert!(e.contains("cancelled") && beaten == 0, "{beaten} beats, {e}");
+}
+
+/// A component whose `f` asks `wasi:io/poll` for an empty list of pollables.
+const POLLS: &[u8] = b"\0asm\x0d\0\x01\0\x07+\x01B\x06\x04\0\x08pollable\x03\x01\x01h\0\x01p\x01\x01py\x01@\x01\x02in\
+\x02\0\x03\x04\0\x04poll\x01\x04\x0a\x18\x01\0\x13wasi:io/poll@0.2.12\x05\0\x01/\0asm\x01\0\0\0\x01\x09\x01`\x04\x7f\x7f\x7f\
+\x7f\x01\x7f\x03\x02\x01\0\x05\x03\x01\0\x01\x07\x09\x02\x01m\x02\0\x01r\0\0\x0a\x06\x01\x04\0A\0\x0b\x02\x04\x01\0\0\0\x06\x15\
+\x03\x01\0\0\x04poll\0\x02\x01\0\x01m\0\0\x01\0\x01r\x08\x09\x01\x01\0\0\x02\x03\0\x04\0\x016\0asm\x01\0\0\0\x01\x0a\x02`\
+\x03\x7f\x7f\x7f\0`\0\0\x02\x07\x01\x01h\x01p\0\0\x03\x02\x01\x01\x07\x05\x01\x01f\0\x01\x0a\x0c\x01\x0a\0A\0A\0A\x10\x10\0\
+\x0b\x02\x0e\x02\x01\x01\x01p\0\x01\0\x01\x01\x01h\x12\x01\x07\x05\x01@\0\x01\0\x06\x07\x01\0\0\x01\x02\x01f\x08\x06\x01\0\0\
+\x02\0\x01\x0b\x07\x01\0\x01f\x01\x01\0";
+
+#[test]
+fn a_plugin_may_not_wait_where_no_budget_reaches_it() {
+    let mut store = host::store_for(host::State::bare(), Duration::from_secs(10));
+    let component = wasmtime::component::Component::new(store.engine(), POLLS).unwrap();
+    let instance = host::linker().unwrap().instantiate(&mut store, &component).unwrap();
+    let f = instance.get_typed_func::<(), ()>(&mut store, "f").unwrap();
+    let e = format!("{:#}", f.call(&mut store, ()).unwrap_err());
+    assert!(e.contains("may not wait"), "{e}");
+}
+
+#[test]
 fn a_plugin_call_stores_shapes_only_within_its_blob_budget() {
     let root = temp_root("blob-budget");
     let small = k::make_box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)).unwrap();
@@ -539,6 +632,45 @@ fn a_name_belongs_to_one_plugin_and_an_official_one_owns_it_first() {
         missing(Claim::Feature, "acme", m),
         "this needs the \"Acme.Tools\" plugin, which is installed but would not load: its feature type \"ribbon\" is already provided by the \"Zed.Official\" plugin"
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_plugin_switched_off_stays_off_under_another_spelling_of_its_id() {
+    let root = temp_root("off-case");
+    let ids = |off: &str| {
+        std::fs::write(root.join(DISABLED), off).unwrap();
+        discovered_ids(&[PluginRoot { dir: root.clone(), records: true }])
+    };
+    put_installed(&root, "some.plugin", false, json!({"id": "some.plugin"}));
+    assert_eq!(ids("[]"), ["some.plugin"]);
+    assert!(ids(r#"["Some.Plugin"]"#).is_empty());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_manifest_saved_with_a_byte_order_mark_is_found() {
+    let root = temp_root("bom");
+    std::fs::create_dir_all(root.join("Some.Plugin")).unwrap();
+    let man = "\u{feff}{\"id\": \"Some.Plugin\", \"featureTypes\": [\"marked\"]}";
+    std::fs::write(root.join("Some.Plugin/manifest.json"), man).unwrap();
+    let found = discover_in(&checkout(&root));
+    assert_eq!(found.iter().map(|d| d.types.join(",")).collect::<Vec<_>>(), ["marked"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_name_stays_with_the_plugin_installed_first() {
+    let root = temp_root("owner-first");
+    std::fs::write(root.join(DISABLED), "[]").unwrap();
+    for (id, at) in [("Acme.Later", 20), ("Zed.First", 10)] {
+        put_installed(&root, id, false, json!({"id": id, "featureTypes": ["ribbon"]}));
+        let record = json!({"id": id, "consented": {"grants": []}, "installedAt": at});
+        std::fs::write(root.join(id).join(RECORD), record.to_string()).unwrap();
+    }
+    let found = discover_in(&[PluginRoot { dir: root.clone(), records: true }]);
+    let clashes: Vec<_> = found.iter().map(|d| (d.id.as_str(), d.clash.is_some())).collect();
+    assert_eq!(clashes, [("Zed.First", false), ("Acme.Later", true)]);
     let _ = std::fs::remove_dir_all(&root);
 }
 

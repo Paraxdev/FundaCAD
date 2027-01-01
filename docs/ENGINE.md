@@ -158,7 +158,8 @@ use for them).
   keeps its error code.
 - **Sandbox:** WASI with no preopened directories, no environment, no
   arguments and sockets refused; files only through `files`, read only, and
-  only with the grant; a `StoreLimits` memory cap of 1 GiB;
+  only with the grant, a network path only when the feature, the pass or the
+  export options name it, a device path never; a `StoreLimits` memory cap of 1 GiB;
   epoch interruption on a 20 ms tick with the same budgets the sidecar gave a
   job, 60 s per feature and per mesh pass, 180 s for `generateShape`;
   cancellation polled in the same callback, so a cancel stops a plugin mid

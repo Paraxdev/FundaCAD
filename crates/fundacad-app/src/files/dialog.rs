@@ -21,19 +21,20 @@ pub fn file_dialog(_window: &gpui::Window) -> picker::AsyncFileDialog {
 }
 
 #[cfg(test)]
-thread_local!(static SAVES: std::cell::RefCell<Option<async_channel::Receiver<std::path::PathBuf>>> = const { std::cell::RefCell::new(None) });
+thread_local!(static PICKS: std::cell::RefCell<Option<async_channel::Receiver<std::path::PathBuf>>> = const { std::cell::RefCell::new(None) });
 
-/// Tests never open the system's dialog, what is sent here is what the person picks in the save dialogs to come.
+/// Tests never open the system's dialog, what is sent here is what the person picks in Open and the save dialogs to
+/// come.
 #[cfg(test)]
-pub fn script_saves() -> async_channel::Sender<std::path::PathBuf> {
+pub fn script_picks() -> async_channel::Sender<std::path::PathBuf> {
     let (tx, rx) = async_channel::unbounded();
-    SAVES.set(Some(rx));
+    PICKS.set(Some(rx));
     tx
 }
 
 #[cfg(test)]
-pub async fn scripted_save() -> Option<std::path::PathBuf> {
-    let picks = SAVES.with_borrow(Clone::clone)?;
+pub async fn scripted_pick() -> Option<std::path::PathBuf> {
+    let picks = PICKS.with_borrow(Clone::clone)?;
     picks.recv().await.ok()
 }
 

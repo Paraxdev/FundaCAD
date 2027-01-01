@@ -626,7 +626,22 @@ pub fn register(kind: FeatureKind) {
     CHANGES.fetch_add(1, Ordering::Relaxed);
 }
 
-/// Goes up with every form held, since a step keeps the name and icon it was read with.
+/// Drops the form of a type no package describes any more.
+pub fn forget(ty: &str) {
+    let mut forms = FORMS.lock().unwrap_or_else(|e| e.into_inner());
+    let held = forms.len();
+    forms.retain(|k| k.ty != ty);
+    if forms.len() < held {
+        CHANGES.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Whether a package holds a file with the form of `ty`.
+pub fn describes(dir: &Path, ty: &str) -> bool {
+    type_ok(ty) && dir.join("ui").join(format!("{ty}.json")).is_file()
+}
+
+/// Goes up with every form held or dropped, since a step keeps the name and icon it was read with.
 pub fn changes() -> u64 {
     CHANGES.load(Ordering::Relaxed)
 }

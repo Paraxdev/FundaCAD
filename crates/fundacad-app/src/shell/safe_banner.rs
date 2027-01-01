@@ -43,15 +43,9 @@ pub fn view(t_: &Theme) -> Option<Div> {
 fn restart(window: &mut Window, cx: &mut App) {
     let dirty = crate::files::current(cx).filter(|f| f.read(cx).dirty());
     let Some(files) = dirty else { return leave(cx) };
-    let question = tr!("unsaved.beforeClose", name = files.read(cx).name().to_string());
     window
         .spawn(cx, async move |cx| {
-            let go = match crate::files::ask_close(question, cx).await {
-                crate::files::Close::Save => crate::files::save_async(&files, false, cx).await,
-                crate::files::Close::Discard => true,
-                crate::files::Close::Stay => false,
-            };
-            if go {
+            if crate::files::may_leave(&files, cx).await {
                 let _ = cx.update(|_, cx| leave(cx));
             }
         })

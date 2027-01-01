@@ -305,7 +305,7 @@ fn g_strands(p: vec3f, way: vec3f, c: vec3f, k: vec4f, a: vec4f) -> vec4f {
   let band = g_noise(vec3f(grain.x / 1.3, grain.y / 30.0, grain.z * 3.7 + 11.0)) * g_shown(1.3);
   let shown = g_shown(0.6 * wide);
   let fibers = clamp(0.5 + a.y * select(0.55 * v + 0.4 * band, sawn, cut), 0.0, 1.0);
-  return vec4f(mix(0.5, number, shown), mix(select(0.75, 0.42, cut), height, shown), fibers, open * shown);
+  return vec4f(mix(0.5, number, shown), mix(select(0.84, 0.42, cut), height, shown), fibers, open * shown);
 }
 fn g_grain(op: u32, p: vec3f, n: vec3f, c: vec3f, k: vec4f, a: vec4f, b: vec4f) -> vec4f {
   switch op {

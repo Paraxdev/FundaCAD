@@ -1,6 +1,8 @@
 //! The gear tool in a window of the whole shell with a real engine behind it, driven by commands, keys and clicks.
 
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{
+    point, px, Entity, Modifiers, Pixels, Point, ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext,
+};
 use serde_json::{json, Map, Value};
 
 use super::guest_tests::shown;
@@ -123,7 +125,7 @@ fn the_read_out_follows_a_mate_typed_in_the_card_and_a_parameter(app: &mut TestA
     run("gear", cx);
     put(&vp, json!({"mate": true, "mateTeeth": 20}), cx);
     wait("40", cx, |cx| distance(cx).as_deref() == Some("40.00 mm"));
-    let at = cx.debug_bounds("inspector-field:mateTeeth").expect("its row shows").center();
+    let at = row_at("mateTeeth", cx);
     cx.simulate_click(at, Modifiers::none());
     cx.run_until_parked();
     cx.simulate_keystrokes("ctrl-a 3 0 enter");
@@ -356,10 +358,26 @@ fn switched_off_in_a_config_folder(app: &mut TestAppContext) {
     assert_eq!(cx.read(panel)[0], ("panel.pitch".to_owned(), "40,00 mm".to_owned()), "the app's decimal mark");
 }
 
+/// The middle of `field`'s row. A row below the card's height limit has bounds too, so the card scrolls to it first.
+fn row_at(field: &str, cx: &mut VisualTestContext) -> Point<Pixels> {
+    let selector: &'static str = Box::leak(format!("inspector-field:{field}").into_boxed_str());
+    for _ in 0..60 {
+        let row = cx.debug_bounds(selector).unwrap_or_else(|| panic!("no row {field}"));
+        let card = cx.debug_bounds("tool-card").expect("the card is on screen");
+        let end = cx.debug_bounds("tool-card-ok").map_or(card.bottom(), |ok| ok.top());
+        if row.bottom() <= end {
+            return row.center();
+        }
+        let delta = ScrollDelta::Pixels(point(px(0.), px(-20.)));
+        cx.simulate_event(ScrollWheelEvent { position: card.center(), delta, ..Default::default() });
+        cx.run_until_parked();
+    }
+    panic!("{field} never came into sight")
+}
+
 /// Clicks `field`'s row and types `typed` without Enter.
 pub(super) fn type_in(field: &str, typed: &str, cx: &mut VisualTestContext) {
-    let selector: &'static str = Box::leak(format!("inspector-field:{field}").into_boxed_str());
-    let at = cx.debug_bounds(selector).unwrap_or_else(|| panic!("no row {field}")).center();
+    let at = row_at(field, cx);
     cx.simulate_click(at, Modifiers::none());
     cx.run_until_parked();
     cx.simulate_keystrokes("ctrl-a");

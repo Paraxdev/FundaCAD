@@ -165,6 +165,24 @@ fn an_overrun_warns_and_repeated_overruns_unload() {
 }
 
 #[test]
+fn timers_that_keep_the_window_busy_unload_and_a_person_at_work_does_not() {
+    let long = EVENT_BUDGET * 8;
+    let rounds = |event: Event, calls: &[Duration]| {
+        let mut l = started(setup(&[]));
+        for ran in std::iter::repeat_n(calls, 10).flatten() {
+            l.pretend(*ran);
+            let _ = l.on_event(&event);
+        }
+        l.dead().map(str::to_owned)
+    };
+    let why = rounds(Event::Timer(1), &[long, long, Duration::from_millis(1)]).expect("it is unloaded");
+    assert!(why.contains("time budget"), "{why}");
+    assert!(rounds(Event::Timer(1), &[EVENT_BUDGET; 6]).is_some(), "each one within its budget");
+    assert_eq!(rounds(Event::Timer(1), &[EVENT_BUDGET / 2; 9]), None, "less than half the time");
+    assert_eq!(rounds(Event::Command("count".into()), &[EVENT_BUDGET; 9]), None);
+}
+
+#[test]
 fn memory_past_the_cap_stops_the_plugin() {
     let mut l = started(setup(&[]));
     assert!(l.on_event(&Event::Command("grow".into())).is_err());
