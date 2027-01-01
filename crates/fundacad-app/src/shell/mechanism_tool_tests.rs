@@ -611,7 +611,7 @@ fn a_slider_drive_opens_where_it_stands_and_keeps_its_last_pose_past_the_end(app
     wait("the refusal", r.cx, |cx| why(v.read(cx)).is_some());
     r.redraw();
     let said = r.read(why).unwrap();
-    assert!(said.contains("the linkage cannot reach offset"), "{said}");
+    assert!(said.starts_with("The linkage cannot reach this value, it locks near"), "{said}");
     r.pose(&links);
     assert!(r.read(|v| v.joint_shown().is_some()), "the arrow stays to take it back");
     r.drop_at(to);

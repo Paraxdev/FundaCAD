@@ -119,7 +119,7 @@ fn typed_points_have_rows_a_twin_is_refused_and_hiding_takes_the_line_away(app: 
     let v = b.v.clone();
     wait("the refusal", b.cx, |cx| !v.read(cx).feature_issues().is_empty());
     let said = b.read(|v| format!("{:?}", v.feature_issues()));
-    assert!(said.contains("points 1 and 2"), "{said}");
+    assert!(said.contains("Points 1 and 2"), "{said}");
 }
 
 #[gpui::test]
