@@ -87,7 +87,10 @@ fn read_tree(repo: &Value, id: &str, skip: &HashSet<&str>) -> Result<Doc, String
     let object = |hash: &str| objects.and_then(|o| o.get(hash)).and_then(Value::as_str);
     let tree = v.get("tree");
     let rest = tree.and_then(|t| t.get("rest")).and_then(Value::as_str).filter(|h| !skip.contains(h));
-    let rest = rest.and_then(object).unwrap_or("{}");
+    let rest = match rest {
+        Some(hash) => object(hash).ok_or_else(|| format!("version {id} is missing its settings"))?,
+        None => "{}",
+    };
     let mut doc: Doc = serde_json::from_str(rest).map_err(|e| format!("version {id} is damaged: {e}"))?;
     let hashes = tree.and_then(|t| t.get("features")).and_then(Value::as_array).cloned().unwrap_or_default();
     let mut features = Vec::with_capacity(hashes.len());

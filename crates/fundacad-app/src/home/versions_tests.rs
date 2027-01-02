@@ -271,3 +271,14 @@ fn a_newer_apps_history_is_left_as_it_is() {
     }
     assert_eq!(commit(&mut d, "Mine", 100), Ok(true));
 }
+
+#[test]
+fn a_version_without_its_settings_is_refused() {
+    let mut d = doc();
+    d["versions"]["objects"].as_object_mut().unwrap().remove("r1");
+    let was = d.clone();
+    assert!(restore(&mut d, "v1").unwrap_err().contains("missing its settings"));
+    assert!(switch_branch(&mut d, "Wide").is_err());
+    assert_eq!(d, was);
+    assert_eq!(counts_in(&d, "v2", Some("v1")).added, ["f2"]);
+}
