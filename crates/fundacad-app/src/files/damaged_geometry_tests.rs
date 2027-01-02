@@ -145,7 +145,8 @@ fn an_autosave_goes_on_when_neither_the_file_nor_the_snapshot_can_give_the_geome
     let blobs = dir.join("blobs");
     std::fs::remove_file(blob_path(&blobs, &hash)).unwrap();
     let source = dir.join("damaged.fundab");
-    std::fs::write(&source, "FUNDA, and then nothing").unwrap();
+    std::fs::write(&source, fundacad_format::fnda::MAGIC).unwrap();
+    assert!(open_document_checked(&source, &blobs).is_err());
     for width in [40.0, 50.0] {
         doc.insert("parameters".into(), json!({"width": width}));
         let envelope = Envelope { source: Some(source.clone()), saved_at: 1 };
