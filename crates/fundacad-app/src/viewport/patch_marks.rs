@@ -9,7 +9,7 @@ use gpui::*;
 use serde_json::Value;
 
 use super::key_aim::stroke;
-use super::resolve::resolve;
+use super::resolve::{resolve_with, Boxes};
 use super::{edges, Viewport};
 use crate::i18n::{t, tr};
 use crate::selection::Pick;
@@ -29,10 +29,10 @@ impl Viewport {
     pub(super) fn patch_misses(&self) -> Vec<Miss> {
         let Some(tool) = self.tool.as_ref() else { return Vec::new() };
         let said = self.reported.misses.iter().filter(|d| d["feature_id"] == *tool.feature);
+        let mut boxes = Boxes::default();
         said.filter_map(|d| {
-            let Some(Pick::Edge { body, edge, .. }) = resolve(&self.scene, self.picking.lines(), d.get("edge")?) else {
-                return None;
-            };
+            let found = resolve_with(&self.scene, self.picking.lines(), d.get("edge")?, &mut boxes);
+            let Some(Pick::Edge { body, edge, .. }) = found else { return None };
             let label = match d.get("slopeOff").and_then(Value::as_f64) {
                 Some(n) => tr!("tool.fillSurface.slopeOff", n = (n * 10.0).round() / 10.0),
                 None => t("tool.fillSurface.bendOff"),
