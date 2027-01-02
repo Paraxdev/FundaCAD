@@ -1514,10 +1514,11 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
       if ((flags & PRINT_LINES) != 0u) {
         // print.wgsl takes the normal that points out.
         let turn = select(-1.0, 1.0, front);
-        let lines = printed(u.print.xyz, p, ns * turn, print_foot(d, ng, gone));
+        let lines = printed(u.print.xyz, p, sf.ns * turn, print_foot(d, ng, gone));
         albedo *= lines.cavity;
         let pn = lines.n * turn;
         ns = select(ns, pn, dot(pn, ng) > 0.0);
+        cn = ns;
         if ((flags & PLASTIC) != 0u) {
           metal = 0.0;
           roughness = lines.rough;

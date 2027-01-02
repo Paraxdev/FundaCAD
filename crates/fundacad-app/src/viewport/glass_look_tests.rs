@@ -17,6 +17,8 @@ use super::scene::{tests::block, Body, Scene};
 use super::studio_look::{floor_of, StudioLook};
 use super::trace::{feed, rooms::Room, TracePrefs};
 
+#[path = "print_look_tests.rs"]
+mod print_look_tests;
 #[path = "wear_look_tests.rs"]
 mod wear_look_tests;
 

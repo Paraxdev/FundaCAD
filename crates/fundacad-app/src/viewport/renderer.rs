@@ -405,7 +405,7 @@ struct BodyUniforms {
     /// x: where the body's edges start in [`super::edge_rows`], y and z: how far the program looks for outer and inner
     /// ones, 0 without them, w: [`super::wear_map::number`].
     wear: [f32; 4],
-    /// x: the body's lowest point along the draft pull.
+    /// x: the body's lowest point along the draft pull, y: 1 for a prop, which the Printed look leaves smooth.
     draft: [f32; 4],
 }
 
@@ -2097,7 +2097,12 @@ impl Renderer {
                         })
                     }),
                     wear: worn_edges,
-                    draft: [overlay.draft_lows.get(i).map_or(0.0, |low| low + lifted), 0.0, 0.0, 0.0],
+                    draft: [
+                        overlay.draft_lows.get(i).map_or(0.0, |low| low + lifted),
+                        f32::from(u8::from(i >= self.model_bodies)),
+                        0.0,
+                        0.0,
+                    ],
                 };
                 pack_body_uniform(&mut self.body_uniform_bytes, stride, i, &u);
                 let worn = overlay.face_materials.get(i).into_iter().flatten();
