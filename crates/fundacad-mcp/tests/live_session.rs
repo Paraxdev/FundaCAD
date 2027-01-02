@@ -435,7 +435,8 @@ async fn a_bare_save_after_the_app_opened_another_document_leaves_the_first_file
     let (mcp, again) = while_pumping(mcp, &mut host, "doc_save", json!({}), 3.0).await;
     assert!(!again.is_error && again.text.contains("mine.funda"), "{}", again.text);
     let saved = std::fs::read(&mine).unwrap();
-    assert!(String::from_utf8_lossy(&saved).contains("edited-in-the-app"));
+    let (doc, _) = fundacad_mcp::docfile::read_document(&mine).unwrap();
+    assert_eq!(doc["features"], host.doc["features"]);
 
     host.session = Some("doc-b".into());
     host.doc = a_document(3, "another-document");
