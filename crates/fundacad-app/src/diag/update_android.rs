@@ -178,7 +178,7 @@ async fn ask(question: String, yes: Choice, cx: &mut AsyncApp) -> bool {
     answer.recv().await.ok().flatten() == Some(0)
 }
 
-/// Checks the downloaded `file` again, gets the person's permission and their work safe, and has Android install it.
+/// Checks the downloaded `file` again, gets the person's work safe and their permission, and has Android install it.
 async fn hand_over(flow: Flow, release: Release, file: PathBuf, cx: &mut AsyncApp) {
     let Some(asset) = release.asset.clone() else { return };
     cx.update(|cx| set_phase(cx, Phase::Installing));
@@ -209,12 +209,20 @@ async fn hand_over(flow: Flow, release: Release, file: PathBuf, cx: &mut AsyncAp
             })
         }
     };
-    if !allowed && !get_allowed(&flow, &release, &file, cx).await {
-        return;
-    }
+    // Android may end the app as soon as its settings are open, so the work comes before them.
     if !may_leave(cx).await {
         cx.update(kept);
         return;
+    }
+    if !allowed {
+        let asked = cx.update(|cx| updater::work(cx));
+        if !get_allowed(&flow, &release, &file, cx).await {
+            return;
+        }
+        if cx.update(|cx| updater::work(cx)) != asked && !may_leave(cx).await {
+            cx.update(kept);
+            return;
+        }
     }
     cx.update(|cx| overlay::toast(cx, Toast::info(t("updates.installing"))));
     let (phone, apk) = (flow.phone.clone(), file);

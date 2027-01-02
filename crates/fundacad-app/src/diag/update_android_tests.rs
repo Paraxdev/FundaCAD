@@ -257,20 +257,23 @@ fn an_interrupted_update_goes_on_only_while_it_makes_sense() {
 
 #[gpui::test]
 fn unsaved_work_is_asked_about_before_android_ends_the_app(cx: &mut TestAppContext) {
-    let dir = temp_dir("apk-work");
-    settings::use_config_in(&dir);
-    let Some((_files, viewport, cx)) = crate::shell::test_app::open(cx, None) else { return };
-    cx.update(|window, cx| updater::set_home(window.window_handle(), cx));
-    let edit = |d: &mut fundacad_client::Doc| {
-        d.insert("parameters".into(), serde_json::json!({ "width": 12.5 }));
-        Ok(())
-    };
-    cx.update(|_, cx| viewport.update(cx, |v, cx| v.edit(edit, cx)).unwrap());
-    cx.run_until_parked();
+    let (cx, dir, _overlay) = home(cx, "apk-work");
+    let _files = cx.update(crate::files::tests::unsaved);
     let (fake, flow, release, file) = downloaded(Fake::default(), APK, &dir);
     install(cx, flow, &release, &file);
     assert!(cx.update(|_, cx| asking(cx)).is_some() && did(&fake).is_empty());
     key(cx, "escape");
     assert!(did(&fake).is_empty() && file.exists());
     assert!(said(cx).contains("not installed"));
+
+    // Android may end the app as soon as the person is in its settings.
+    let (fake, flow, release, file) = downloaded(Fake { allowed: false, ..Fake::default() }, APK, &dir);
+    install(cx, flow, &release, &file);
+    let asked = |cx: &mut VisualTestContext| cx.update(|_, cx| asking(cx)).map(|(_, choices)| choices[0].to_string());
+    assert_eq!(asked(cx).as_deref(), Some("Save"));
+    key(cx, "right");
+    key(cx, "enter");
+    assert_eq!(asked(cx).as_deref(), Some("Open settings"));
+    key(cx, "enter");
+    assert_eq!(did(&fake), ["settings", "install"]);
 }

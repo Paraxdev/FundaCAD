@@ -373,7 +373,7 @@ pub(super) async fn fetch(
         .ok()
 }
 
-fn work(cx: &App) -> Option<(u64, u64)> {
+pub(super) fn work(cx: &App) -> Option<(u64, u64)> {
     Some(crate::files::work(&crate::files::current(cx)?, cx))
 }
 
