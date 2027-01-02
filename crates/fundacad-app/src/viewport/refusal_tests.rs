@@ -124,6 +124,7 @@ fn the_rarer_refusals_come_out_in_german_too() {
         ("Body 1 is not a closed solid, 4 of its edges bound only one face, so it has no inside", t("tool.refused.surface")),
         ("mechanism: joints[j1].a is on body4, which is missing or was consumed", t("tool.refused.bodyGone")),
         ("mechanism: the angle 20 deg on j1 is below its lowest value, 30.5 deg", "Der Antrieb liegt unter seinem kleinsten Wert, 30,5°".into()),
+        ("mechanism: with no value set j1 rests at 0 mm, which is below its lowest value, 5 mm", "Der Antrieb liegt unter seinem kleinsten Wert, 5 mm".into()),
         (apart, tr!("tool.refused.mechApart", joint = "j2")),
         (reach, "Das Gestänge erreicht diesen Wert nicht, es sperrt bei etwa 41,5°".into()),
         (gives, "Das Gestänge erreicht diesen Wert nicht, es sperrt bei etwa 41,5 mm".into()),
