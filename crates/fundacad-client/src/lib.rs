@@ -409,9 +409,9 @@ impl Asks<'_> {
     }
 
     /// An `export` of the open document. `fields` carry the format, the path and the options [`transfer::export`]
-    /// builds. Bodies come from the document cut at the rollback marker, a sketch or face goes whole as in FundaCAD 1,
-    /// since the engine reads a flat source straight from the document and a suppressed sketch still exports. A
-    /// `document` in `fields` goes in place of the open one.
+    /// builds. Bodies and their faces come from the document cut at the rollback marker, as the face was picked on a
+    /// body shown. A sketch goes whole as in FundaCAD 1, since the engine reads it straight from the document and a
+    /// suppressed one still exports. A `document` in `fields` goes in place of the open one.
     pub fn export(&self, fields: Map<String, Value>) -> Answer {
         self.ask("export", fields, true)
     }
@@ -714,8 +714,7 @@ impl Driver {
                 let _ = asked.reply.send(Err(refused("no document is open")));
                 return;
             };
-            let flat = fields.contains_key("sketch") || fields.contains_key("face");
-            let built = if flat { Cow::Borrowed(d) } else { doc::built(d) };
+            let built = if fields.contains_key("sketch") { Cow::Borrowed(d) } else { doc::built(d) };
             let sent = doc::sent(&built);
             fields.insert("document".into(), Value::Object(sent));
         }

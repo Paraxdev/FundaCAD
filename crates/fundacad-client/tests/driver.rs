@@ -602,6 +602,11 @@ fn one_shot_requests_answer_beside_rebuilds() {
     flat.insert("sketch".into(), json!("f2"));
     let out = f.client.export(flat).unwrap();
     assert_eq!(out["features"], json!(2));
+    let mut face = Map::new();
+    face.insert("path".into(), json!("C:/out/b.dxf"));
+    face.insert("face".into(), json!({"body": "body1"}));
+    let out = f.client.export(face).unwrap();
+    assert_eq!(out["features"], json!(1), "a face is cut from the bodies on screen");
     f.client.of(Requests::default()).cancel();
     let mut imp = Map::new();
     imp.insert("path".into(), json!("s.ply"));
