@@ -308,6 +308,8 @@ var<private> g_drive: array<vec4f, 18>;
 var<private> g_driven: u32;
 fn graph_param(slot: u32, value: vec4f) {
   let i = min(slot, 17u);
+  // A step off the place for a bump asks for heights only.
+  if (i != 17u && any(g_step != vec3f(0.0))) { return; }
   g_drive[i] = value;
   g_driven |= 1u << i;
 }
