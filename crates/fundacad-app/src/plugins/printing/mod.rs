@@ -629,7 +629,8 @@ impl Printing {
         }
         let Some(vp) = self.viewport.upgrade() else { return };
         let vp = vp.read(cx);
-        let Some(link) = vp.session_link(None) else {
+        let files = crate::files::current(cx);
+        let Some(link) = vp.session_link(files.as_ref().and_then(|f| f.read(cx).path())) else {
             return fail_toast(cx, i18n::t("files.openDocumentFirst"));
         };
         if vp.bodies().is_empty() {
@@ -651,6 +652,7 @@ impl Printing {
         let dir =
             plugin_dir.as_ref().map_or_else(|| std::env::temp_dir().join("FundaCAD-slicer"), |d| d.join("staging"));
         let file = slicer::staging_name(&name, ExportFormat::ThreeMfProject.ext());
+        let document = link.document().to_path_buf();
         let mut settings = ExportSettings { format: ExportFormat::ThreeMfProject, ..Default::default() };
         settings.pick_refinement(prefs.mesh);
         let orca = install.kind.takes_orca_presets();
@@ -661,7 +663,7 @@ impl Printing {
         overlay::toast(cx, Toast::info(tr!("printing.slicer.exporting", program = &install.label)));
         let client = link.client.clone();
         let task = cx.background_spawn(async move {
-            let path = slicer::staging_path(&dir, &file)
+            let path = slicer::staging_path(&dir, &document, &file)
                 .map_err(|e| tr!("printing.slicer.exportFailed", reason = &e.to_string()))?;
             let presets = if orca {
                 let datadir = slicer::datadir(plugin_dir.as_deref(), dirs::config_dir().as_deref()).unwrap_or_default();

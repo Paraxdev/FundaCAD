@@ -346,11 +346,12 @@ fn reserved(stem: &str) -> bool {
 /// Exports older than this are swept on the next export, the slicer has long since read them.
 pub const KEEP: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 
-/// Where the export for the slicer goes: `name` in `dir`, or a numbered name beside it when a slicer still holds
-/// that file open, after the folder is swept of exports older than `KEEP`.
-pub fn staging_path(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
-    std::fs::create_dir_all(dir)?;
-    sweep(dir, KEEP);
+/// Where the export for the slicer goes: `name` in the folder of `document` in `staging`, or a numbered name beside it
+/// when a slicer still holds that file open, after `staging` is swept of exports older than `KEEP`.
+pub fn staging_path(staging: &Path, document: &Path, name: &str) -> std::io::Result<PathBuf> {
+    sweep(staging, KEEP);
+    let dir = staging.join(&crate::home::thumbs::key(document)[..16]);
+    std::fs::create_dir_all(&dir)?;
     let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
     for n in 1..=99 {
         let file = if n == 1 { name.to_owned() } else { format!("{stem}-{n}.{ext}") };
@@ -364,18 +365,19 @@ pub fn staging_path(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
     Err(std::io::Error::other(format!("every name for {name} in {} is in use", dir.display())))
 }
 
-/// Removes the files in `dir` last written more than `age` ago.
+/// Removes the files in `dir` and its folders last written more than `age` ago, and the folders that leaves empty.
 pub fn sweep(dir: &Path, age: std::time::Duration) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
-        let old = e
-            .metadata()
-            .ok()
-            .filter(std::fs::Metadata::is_file)
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| t.elapsed().ok())
-            .is_some_and(|d| d > age);
-        if old {
+        let Ok(meta) = e.metadata() else { continue };
+        let old = meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d > age);
+        if meta.is_dir() {
+            sweep(&e.path(), age);
+            // A young one may wait for the export that is being written into it.
+            if old {
+                let _ = std::fs::remove_dir(e.path());
+            }
+        } else if old && meta.is_file() {
             let _ = std::fs::remove_file(e.path());
         }
     }

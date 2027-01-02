@@ -91,7 +91,8 @@ pub type Asked = (Weak<Client>, Requests);
 pub fn prepare(r: &Running, ask: &Ask, cx: &App) -> Result<(Work, Asked), String> {
     let vp = running::viewport(cx).ok_or(NO_DOCUMENT)?;
     let vp = vp.read(cx);
-    let link = vp.session_link(None).ok_or(NO_DOCUMENT)?;
+    let files = crate::files::current(cx);
+    let link = vp.session_link(files.as_ref().and_then(|f| f.read(cx).path())).ok_or(NO_DOCUMENT)?;
     if vp.bodies().is_empty() {
         return Err(EMPTY.into());
     }
@@ -128,11 +129,12 @@ pub fn prepare(r: &Running, ask: &Ask, cx: &App) -> Result<(Work, Asked), String
         ask.format == ExportFormat::ThreeMfProject && preset.is_some_and(|p| super::programs::takes_settings(p));
     drop(ledger);
     let file = slicer::staging_name(&name, ask.format.ext());
+    let document = link.document().to_path_buf();
     let client = link.client.clone();
     let of = Requests::default();
     let asked = (Arc::downgrade(&client), of);
     let work: Work = Box::new(move |stop| {
-        let path = slicer::staging_path(&dir, &file).map_err(|e| e.to_string())?;
+        let path = slicer::staging_path(&dir, &document, &file).map_err(|e| e.to_string())?;
         let presets = settled.then(|| {
             let datadir = slicer::datadir(None, dirs::config_dir().as_deref()).unwrap_or_default();
             presets::project_settings(&datadir, filaments)
