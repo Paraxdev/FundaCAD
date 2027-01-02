@@ -112,7 +112,7 @@ pub fn write_slot(
     let binary = !carried.is_empty() || envelope.source.as_deref().is_some_and(is_binary_doc_path);
     let before = Some(doc_path(dir, id)).filter(|p| p.is_file());
     let from: Vec<&Path> = envelope.source.as_deref().into_iter().chain(before.as_deref()).collect();
-    crate::files::mending(doc, blob_dir, carried, || {
+    crate::files::mending(doc, blob_dir, carried, &from, || {
         let lost = match crate::files::bring_back(doc, blob_dir, carried, &from) {
             Err(names) if before.is_some() => {
                 return Err(format!("the geometry of {} could not be read back", names.join(", ")));

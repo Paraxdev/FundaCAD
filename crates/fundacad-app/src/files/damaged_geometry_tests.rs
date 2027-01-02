@@ -123,3 +123,36 @@ fn an_autosave_keeps_the_geometry_of_the_snapshot_before_it() {
     assert_eq!(std::fs::read(&snapshot).unwrap(), before);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn an_autosave_cannot_turn_a_damaged_new_blob_into_a_missing_one() {
+    let dir = scratch("new");
+    let (doc, hash) = pictured(&dir, &dir.join("part.funda"));
+    let blobs = dir.join("blobs");
+    std::fs::write(blob_path(&blobs, &hash), b"damaged").unwrap();
+    let envelope = Envelope { source: None, saved_at: 1 };
+    assert!(write_slot(&dir, "1-1", &doc, Some(&blobs), &[], &envelope, &Default::default()).is_err());
+    assert!(!dir.join("1-1.funda").exists());
+    assert_eq!(std::fs::read(blob_path(&blobs, &hash)).unwrap(), b"damaged");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The snapshot before is only worth keeping while it may hold what is missing.
+#[test]
+fn an_autosave_goes_on_when_neither_the_file_nor_the_snapshot_can_give_the_geometry() {
+    let dir = scratch("gone");
+    let (mut doc, hash) = pictured(&dir, &dir.join("part.funda"));
+    let blobs = dir.join("blobs");
+    std::fs::remove_file(blob_path(&blobs, &hash)).unwrap();
+    let source = dir.join("damaged.fundab");
+    std::fs::write(&source, "FUNDA, and then nothing").unwrap();
+    for width in [40.0, 50.0] {
+        doc.insert("parameters".into(), json!({"width": width}));
+        let envelope = Envelope { source: Some(source.clone()), saved_at: 1 };
+        write_slot(&dir, "1-1", &doc, Some(&blobs), &[], &envelope, &Default::default()).unwrap();
+    }
+    let (text, _) = open_document_checked(&dir.join("1-1.funda"), &dir.join("fresh")).unwrap();
+    let newest: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(newest["parameters"]["width"], json!(50.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

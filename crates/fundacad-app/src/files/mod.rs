@@ -350,7 +350,7 @@ impl Write {
         let over = from.is_some_and(|f| same_document(f, &self.path));
         let mut lost = Vec::new();
         originals::save(&self.path, || {
-            lost = mending(&self.doc, blobs, &self.carried, || {
+            lost = mending(&self.doc, blobs, &self.carried, from.as_slice(), || {
                 let lost = match bring_back(&self.doc, blobs, &self.carried, from.as_slice()) {
                     Err(names) if over => return Err(tr!("files.geometryUnread", names = names.join(", "))),
                     Ok(names) | Err(names) => names,
