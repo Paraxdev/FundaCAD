@@ -320,6 +320,7 @@ struct Compiler<'a> {
     /// The value each step gives, so an equal step is taken once however many nodes ask for it.
     shared: HashMap<Step, V>,
     ramps: HashMap<(V, String), V>,
+    blends: blend::Blends,
     /// The values known already, which later steps fold into.
     known: HashMap<V, [f32; 4]>,
     visiting: HashSet<String>,
@@ -345,6 +346,7 @@ struct Mark {
     done: HashMap<String, V>,
     shared: HashMap<Step, V>,
     ramps: HashMap<(V, String), V>,
+    blends: blend::Blends,
 }
 
 fn param(n: &Node, key: &str) -> f32 {
@@ -485,6 +487,7 @@ impl<'a> Compiler<'a> {
             done: HashMap::new(),
             shared: HashMap::new(),
             ramps: HashMap::new(),
+            blends: Default::default(),
             known: HashMap::new(),
             visiting: HashSet::new(),
             laid: HashMap::new(),
@@ -498,7 +501,13 @@ impl<'a> Compiler<'a> {
     }
 
     fn mark(&self) -> Mark {
-        Mark { ops: self.ops.len(), done: self.done.clone(), shared: self.shared.clone(), ramps: self.ramps.clone() }
+        Mark {
+            ops: self.ops.len(),
+            done: self.done.clone(),
+            shared: self.shared.clone(),
+            ramps: self.ramps.clone(),
+            blends: self.blends.clone(),
+        }
     }
 
     fn back_to(&mut self, m: Mark) {
@@ -506,6 +515,7 @@ impl<'a> Compiler<'a> {
         self.done = m.done;
         self.shared = m.shared;
         self.ramps = m.ramps;
+        self.blends = m.blends;
     }
 
     fn emit(&mut self, op: Op) -> Option<()> {

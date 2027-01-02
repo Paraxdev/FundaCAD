@@ -206,6 +206,7 @@ impl Prop {
         Body {
             id: self.id.clone(),
             name: self.name.clone(),
+            etag: format!("{} {} {} {}", self.kind.key(), self.position, self.turn, self.size),
             positions: flat(m.at.into_iter().map(|p| q * p + at).collect()),
             normals: Some(flat(m.normals.into_iter().map(|n| q * n).collect())),
             indices: (0..m.faces.len() as u32 * 3).collect(),

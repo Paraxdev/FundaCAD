@@ -72,21 +72,22 @@ impl Shell {
     }
 
     /// True when the Items tree has the keys and a picked row, whether or not that row can be deleted.
-    fn delete_items_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn delete_items_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let keys = self.items.selection.keys.clone();
         if keys.is_empty() || !self.items.has_keys(window) || self.delete_waits(cx) {
             return false;
         }
         let lights = crate::items::light_targets(&keys, None);
+        let props = crate::items::prop_targets(&keys, None);
         let (steps, bodies, elements) = crate::items::delete_targets(&keys);
         if steps.is_empty() && bodies.is_empty() && elements.is_empty() {
-            if !lights.is_empty() || !crate::items::prop_targets(&keys, None).is_empty() {
+            if !lights.is_empty() || !props.is_empty() {
                 self.act(items::Act::DeleteStaged(None), window, cx);
             }
             self.drop_history_after_items(cx);
         } else {
             let delete = move |s: &mut Self, cx: &mut Context<Self>| {
-                s.delete_rows_of_items(keys, lights, cx);
+                s.delete_rows_of_items(keys, lights, props, cx);
                 s.drop_history_after_items(cx);
             };
             self.ask_delete(&steps, delete, window, cx);

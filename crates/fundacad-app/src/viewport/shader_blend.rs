@@ -56,6 +56,20 @@ struct Skin {
     height: Option<V>,
 }
 
+type Kept<K, T> = HashMap<K, (T, Vec<&'static str>)>;
+
+/// What a side of a mix gave before, by its place in the tree and how deep it lay, with the inputs it left out.
+#[derive(Clone, Default)]
+pub(super) struct Blends {
+    sides: Kept<(usize, &'static str, Option<V>), Option<V>>,
+    skins: Kept<(usize, Option<V>), Option<Skin>>,
+}
+
+/// The tree outlives the compiler that reads it, so where it lies names it.
+fn place(tree: &Tree) -> usize {
+    std::ptr::from_ref(tree) as usize
+}
+
 /// A walk down a mix.
 #[derive(Default)]
 struct Walk<'a> {
@@ -736,8 +750,21 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    /// The coat of the whole tree: None when it does not fit, Some(None) when it has none.
+    /// The coat of the whole tree: None when it does not fit, Some(None) when it has none. Kept as [`Compiler::sides`].
     fn skin(&mut self, tree: &Tree<'a>, skipped: &mut Vec<&'static str>) -> Option<Option<Skin>> {
+        let at = (place(tree), self.deep);
+        if let Some((s, left_out)) = self.blends.skins.get(&at) {
+            skipped.extend(left_out);
+            return Some(*s);
+        }
+        let mut left_out = vec![];
+        let s = self.worked_skin(tree, &mut left_out);
+        skipped.extend(&left_out);
+        self.blends.skins.insert(at, (s?, left_out));
+        s
+    }
+
+    fn worked_skin(&mut self, tree: &Tree<'a>, skipped: &mut Vec<&'static str>) -> Option<Option<Skin>> {
         match tree {
             Tree::One(m) if !self.coated(m) => Some(None),
             Tree::One(m) => {
@@ -889,7 +916,28 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    /// [`Compiler::worked_sides`], worked out once at each depth: a layer asks several times for what lies in it, so
+    /// each one on the way down would multiply the work.
     fn sides(
+        &mut self,
+        tree: &Tree<'a>,
+        key: &'static str,
+        reach: f32,
+        skipped: &mut Vec<&'static str>,
+    ) -> Option<Option<V>> {
+        let at = (place(tree), key, self.deep);
+        if let Some((v, left_out)) = self.blends.sides.get(&at) {
+            skipped.extend(left_out);
+            return Some(*v);
+        }
+        let mut left_out = vec![];
+        let v = self.worked_sides(tree, key, reach, &mut left_out);
+        skipped.extend(&left_out);
+        self.blends.sides.insert(at, (v?, left_out));
+        v
+    }
+
+    fn worked_sides(
         &mut self,
         tree: &Tree<'a>,
         key: &'static str,
@@ -914,9 +962,13 @@ impl<'a> Compiler<'a> {
                 };
                 self.mix(t, a, b).map(Some)
             }
-            Tree::Layer(_, top, base) if key == "displacement" => {
-                let side = if self.any(top, key) { top } else { base };
-                self.sides(side, key, reach, skipped)
+            Tree::Layer(_, top, base) if key == "displacement" && !self.any(top, key) => {
+                self.sides(base, key, reach, skipped)
+            }
+            Tree::Layer(n, top, base) if key == "displacement" => {
+                let (top, base) = (self.sides(top, key, reach, skipped)??, self.sides(base, key, reach, skipped)??);
+                let cover = self.input(n, "cover")?;
+                self.mix(cover, base, top).map(Some)
             }
             Tree::Layer(n, top, base) => {
                 let hide = self.hides(n, top)?;

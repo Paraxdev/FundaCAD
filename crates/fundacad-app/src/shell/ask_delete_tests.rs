@@ -100,3 +100,45 @@ fn a_used_step_goes_only_after_a_yes_and_comes_back_with_one_undo(app: &mut Test
     assert!(!r.delete("b1"), "nothing needs the box");
     assert_eq!(r.ids(), strings(&["s1", "e1"]));
 }
+
+#[gpui::test]
+fn the_menu_that_counts_bodies_leaves_a_picked_prop_and_the_delete_key_takes_both(app: &mut TestAppContext) {
+    let Some((_files, v, s, cx)) = open_shell(app, None) else { return };
+    let mut doc = crate::files::new_document();
+    doc.insert("features".into(), features());
+    doc.insert("bodyIds".into(), json!({"e1:0": "body1", "b1:0": "body2"}));
+    let prop = json!({"id": "prop-1", "kind": "box", "position": [1, 2, 3], "size": [4, 5, 6]});
+    doc.insert("renderProps".into(), json!([prop]));
+    doc.insert("bodyMaterial".into(), json!({"prop-1": "m-a"}));
+    cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    let mut r = Rig { s, v, cx };
+    r.redraw();
+    let left = |r: &mut Rig| {
+        r.cx.update(|_, cx| {
+            let d = r.v.read(cx).doc().unwrap();
+            let props = d.get("renderProps").and_then(Value::as_array).map_or(0, Vec::len);
+            (crate::timeline::ids(d).len(), props, d.get("bodyMaterial").cloned().unwrap_or_default())
+        })
+    };
+    let before = left(&mut r);
+    let keys = strings(&["b:body2", "pr:prop-1"]);
+
+    let menu = keys.clone();
+    r.cx.update(|w, cx| r.s.update(cx, |s, cx| s.ask_delete_items(menu, w, cx)));
+    r.redraw();
+    assert_eq!(left(&mut r), (before.0 + 1, 1, before.2.clone()), "a Remove Body step and nothing else");
+    r.cx.update(|_, cx| r.v.update(cx, |v, cx| v.undo(cx)));
+    r.redraw();
+    assert_eq!(left(&mut r), before);
+
+    r.cx.update(|w, cx| {
+        r.s.update(cx, |s, cx| {
+            s.items.selection.keys = keys;
+            w.focus(&s.items.focus, cx);
+            assert!(s.delete_items_picked(w, cx));
+        })
+    });
+    r.redraw();
+    let after = left(&mut r);
+    assert_eq!((after.0, after.1), (before.0 + 1, 0));
+}

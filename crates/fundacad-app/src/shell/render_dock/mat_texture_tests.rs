@@ -6,6 +6,10 @@ use crate::shell::test_app;
 use crate::viewport::placement::Row;
 use crate::viewport::Viewport;
 
+fn show_all_rows(cx: &mut VisualTestContext) {
+    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(2400.)));
+}
+
 fn click(name: &'static str, cx: &mut VisualTestContext) {
     let at = cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} is drawn")).center();
     cx.simulate_click(at, Modifiers::none());
@@ -43,7 +47,7 @@ fn the_size_slider_runs_by_factors_about_the_made_size() {
 #[gpui::test]
 fn the_texture_rows_write_one_node_and_each_value_is_one_undo_step(app: &mut TestAppContext) {
     let Some((_files, vp, cx)) = test_app::open(app, None) else { return };
-    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(2400.)));
+    show_all_rows(cx);
     let start = json!({ "id": "m-a", "name": "A", "color": "#336699", "surfaceGraph": { "output": "out", "nodes": [
         { "id": "out", "type": "output", "in": { "surface": "bsdf" }, "x": 268, "y": 0 },
         { "id": "bsdf", "type": "principled", "in": { "roughness": "noise" }, "x": 0, "y": 0 },
@@ -80,7 +84,7 @@ fn the_texture_rows_write_one_node_and_each_value_is_one_undo_step(app: &mut Tes
 #[gpui::test]
 fn the_grain_lies_along_an_axis_or_the_longest_side_of_the_picked_body(app: &mut TestAppContext) {
     let Some((_files, vp, cx)) = test_app::open(app, None) else { return };
-    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(2400.)));
+    show_all_rows(cx);
     let oak = json!({ "id": "oak", "name": "Oak", "color": "#996633", "surfaceGraph": { "output": "out", "nodes": [
         { "id": "out", "type": "output", "in": { "surface": "bsdf" }, "x": 268, "y": 0 },
         { "id": "bsdf", "type": "principled", "in": { "baseColor": "wood:color" }, "x": 0, "y": 0 },
@@ -125,4 +129,27 @@ fn the_grain_lies_along_an_axis_or_the_longest_side_of_the_picked_body(app: &mut
     click("rd-tex-grain-longest", cx);
     let after = cx.read(|cx| vp.read(cx).doc().unwrap().clone());
     assert_eq!(after["materials"][0], oak, "a ball has no longest side");
+}
+
+#[gpui::test]
+fn a_size_that_differs_by_axis_outlives_a_look_into_its_field(app: &mut TestAppContext) {
+    let Some((_files, vp, cx)) = test_app::open(app, None) else { return };
+    show_all_rows(cx);
+    let start = json!({ "id": "m-a", "name": "A", "color": "#336699", "surfaceGraph": { "output": "out", "nodes": [
+        { "id": "out", "type": "output", "in": { "surface": "bsdf" }, "x": 268, "y": 0 },
+        { "id": "bsdf", "type": "principled", "in": { "roughness": "noise" }, "x": 0, "y": 0 },
+        { "id": "noise", "type": "noise", "in": { "position": "map" }, "x": -300, "y": 0 },
+        { "id": "map", "type": "mapping", "params": { "scaleX": 2, "scaleY": 1, "scaleZ": 1 }, "x": -600, "y": 0 }
+    ] } });
+    let mut doc = crate::files::new_document();
+    doc.insert("materials".into(), json!([start.clone()]));
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    cx.update(|window, cx| crate::commands::run("materials", window, cx));
+    cx.run_until_parked();
+    click("rd-mat-m-a", cx);
+    typed("rd-val-tex-scaleX", "", cx);
+    assert_eq!(entry(&vp, cx), start);
+    typed("rd-val-tex-scaleX", "1", cx);
+    let all = mapping(&entry(&vp, cx));
+    assert_eq!((&all["scaleX"], &all["scaleY"]), (&json!(1), &json!(1)), "typed, it is set");
 }

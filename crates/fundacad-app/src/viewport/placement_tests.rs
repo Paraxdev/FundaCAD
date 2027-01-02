@@ -108,3 +108,39 @@ fn the_grain_runs_along_the_first_axis_of_the_frame_it_is_given() {
         }
     }
 }
+
+/// What grain.wgsl's g_side_of picks.
+fn drawn_side(half: Vec3, thin: bool) -> usize {
+    let h = if thin { -half } else { half } * Vec3::new(1.0, 1.0, 1.02);
+    if h.x >= h.y {
+        if h.z > h.x {
+            2
+        } else {
+            0
+        }
+    } else if h.z > h.y {
+        2
+    } else {
+        1
+    }
+}
+
+#[test]
+fn a_wood_laid_by_the_sides_of_its_body_runs_as_it_is_drawn_also_on_a_cube() {
+    let wood = |grain: &str| {
+        graph(json!([
+            { "id": "out", "type": "output", "in": { "surface": "bsdf" } },
+            { "id": "bsdf", "type": "principled", "in": { "roughness": "p" } },
+            { "id": "p", "type": "solidwood", "params": { "grain": grain } }
+        ]))
+    };
+    assert_eq!(runs(&wood("nextSide"), Vec3::new(51.0, 51.0, 50.0)), Vec3::Y);
+    let lengths = [10.0, 10.1, 30.0];
+    for (x, y, z) in lengths.iter().flat_map(|x| lengths.iter().flat_map(move |y| lengths.map(|z| (*x, *y, z)))) {
+        let sides = Vec3::new(x, y, z);
+        let longest = drawn_side(sides * 0.5, false);
+        let next = 3 - longest - drawn_side(sides * 0.5, true);
+        assert_eq!(runs(&wood("longestSide"), sides), Vec3::AXES[longest], "{sides}");
+        assert_eq!(runs(&wood("nextSide"), sides), Vec3::AXES[next], "{sides}");
+    }
+}

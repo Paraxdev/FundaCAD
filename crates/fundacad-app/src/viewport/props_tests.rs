@@ -166,3 +166,19 @@ fn a_change_of_one_prop_keeps_the_meshes_of_the_others() {
     assert!(Arc::ptr_eq(&s.list[0], &before.list[0]) && !Arc::ptr_eq(&s.list[1], &before.list[1]));
     assert!(s.set(vec![]) && s == Shown::default(), "none is the plain view again");
 }
+
+#[test]
+fn a_prop_that_is_moved_turned_or_sized_is_another_mesh_to_the_tracer() {
+    let key = |p: &Prop| crate::viewport::trace::feed::mesh_key(&p.body(), &[]);
+    let p = prop(Kind::Cylinder);
+    for (shift, turn, factor) in [
+        (DVec3::X, DQuat::IDENTITY, DVec3::ONE),
+        (DVec3::ZERO, DQuat::from_rotation_x(0.5), DVec3::ONE),
+        (DVec3::ZERO, DQuat::IDENTITY, DVec3::new(1.0, 1.0, 2.0)),
+    ] {
+        let posed = p.posed(shift, turn, factor);
+        assert_ne!(key(&posed), key(&p), "{posed:?}");
+    }
+    assert_ne!(key(&Prop { kind: Kind::Box, ..p.clone() }), key(&p));
+    assert_eq!(key(&Prop { name: "Desk".into(), ..p.clone() }), key(&p), "a name is no reason to build it again");
+}

@@ -791,6 +791,7 @@ pub fn fresh_name(library: &[Value], base: &str) -> String {
 pub fn new_entry(doc: Option<&Doc>, seed: Option<&Value>, name: &str) -> Value {
     let mut m = seed.and_then(Value::as_object).cloned().unwrap_or_default();
     m.remove("id");
+    m.remove(IMPORT_ID);
     m.insert("name".into(), json!(name));
     if !["color", "colour", "hex"].iter().any(|k| m.get(*k).and_then(as_hex).is_some()) {
         m.insert("color".into(), json!(NEW_COLOUR));
@@ -861,12 +862,16 @@ pub fn unassign(doc: &mut Doc, ids: &[String]) {
     settle_library(doc);
 }
 
+/// The source id of a material given a different id on import, local to this document.
+const IMPORT_ID: &str = "importedMaterialId";
+
 /// `incoming` as [`import`] takes it into `library`, and how many of them write over the material they came from. That
 /// one has the id and the name, an id alone is no proof, since it is made of the name a material was first given: any
 /// other gets an id of its own, also in the graphs of the file that bring it in.
 pub fn placed(library: &[Value], incoming: &[Value]) -> (Vec<Value>, usize) {
     let held: HashMap<&str, &Value> = library.iter().filter_map(|m| Some((id_of(m)?, m))).collect();
     let mut taken: HashSet<String> = library.iter().chain(incoming).filter_map(id_of).map(str::to_string).collect();
+    let taken_by_file: HashSet<_> = incoming.iter().filter_map(id_of).collect();
     let mut moved: HashMap<String, String> = HashMap::new();
     let mut updated = 0;
     for m in incoming {
@@ -875,7 +880,14 @@ pub fn placed(library: &[Value], incoming: &[Value]) -> (Vec<Value>, usize) {
             updated += 1;
             continue;
         }
-        let new = unique_id(id, &taken);
+        // An earlier import may have given it that id already.
+        let again = library.iter().find(|h| {
+            h.get(IMPORT_ID).and_then(Value::as_str) == Some(id)
+                && name_of(h) == name_of(m)
+                && id_of(h).is_some_and(|other| !taken_by_file.contains(other))
+        });
+        updated += usize::from(again.is_some());
+        let new = again.and_then(id_of).map_or_else(|| unique_id(id, &taken), str::to_string);
         taken.insert(new.clone());
         moved.insert(id.to_string(), new);
     }
@@ -883,6 +895,7 @@ pub fn placed(library: &[Value], incoming: &[Value]) -> (Vec<Value>, usize) {
     if !moved.is_empty() {
         for m in &mut rows {
             if let Some(new) = id_of(m).and_then(|id| moved.get(id)) {
+                m[IMPORT_ID] = m["id"].take();
                 m["id"] = json!(new);
             }
             super::shader_program::blend::follow(m, &moved);
@@ -939,7 +952,7 @@ fn normalize(raw: &Value, index: usize) -> Option<(Value, bool)> {
     out.insert("name".into(), json!(name.unwrap_or_else(|| id.clone())));
     out.insert("color".into(), json!(format!("#{color:06x}")));
     for (k, v) in r {
-        if !["id", "name", "color", "colour", "hex"].contains(&k.as_str()) {
+        if !["id", "name", "color", "colour", "hex", IMPORT_ID].contains(&k.as_str()) {
             out.insert(k.clone(), v.clone());
         }
     }
@@ -980,7 +993,13 @@ pub fn parse_library(text: &str, library: &[Value]) -> (Vec<Value>, Option<Probl
 
 /// materials.ts serializeLibrary, which [`parse_library`] reads back.
 pub fn serialize_library(library: &[Value]) -> String {
-    serde_json::to_string_pretty(&json!({"version": 1, "materials": library})).unwrap_or_default()
+    let mut rows = library.to_vec();
+    for row in &mut rows {
+        if let Some(m) = row.as_object_mut() {
+            m.remove(IMPORT_ID);
+        }
+    }
+    serde_json::to_string_pretty(&json!({"version": 1, "materials": rows})).unwrap_or_default()
 }
 
 /// Writes the material's node graph, None (the implicit graph) taking the key off.
