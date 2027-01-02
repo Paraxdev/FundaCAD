@@ -37,6 +37,12 @@ picture() {
 
 failed=0
 picture start || failed=1
+if [ "${SIMCTL_CHILD_LANGUAGE:-}" = de ]; then
+  # German is a choice in Preferences. System only selects languages with full coverage.
+  config=$(mktemp -d "$data/tmp/fundacad-de.XXXXXX")
+  echo '{"language":"de"}' > "$config/settings.json"
+  SIMCTL_CHILD_FUNDA_CONFIG_DIR="$config" picture start-de || failed=1
+fi
 for doc in "$@"; do
   name=$(basename "$doc" .funda)
   cp "$doc" "$data/Documents/"
