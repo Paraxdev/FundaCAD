@@ -744,6 +744,45 @@ fn a_drag_stops_where_two_parts_touch_unless_told_not_to(app: &mut TestAppContex
 }
 
 #[gpui::test]
+fn ok_before_the_contact_is_found_still_stops_there(app: &mut TestAppContext) {
+    let start = blocked();
+    let Some(mut r) = rig(app, start.clone(), json!({})) else { return };
+    r.built(|v| v.bodies().len() == 5);
+    r.double("step-f13");
+    r.handle();
+    r.built(|v| v.stop_ends("angle").is_some());
+    let at = r.made()["angle"].as_f64().unwrap();
+    let ends = r.read(|v| v.stop_ends("angle")).unwrap().map(|e| e.0);
+    let stop = ends.into_iter().min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs())).unwrap();
+    let way = (stop - at).signum();
+    r.keys("escape");
+
+    let v = r.v.clone();
+    let past_it = |r: &mut Rig| {
+        r.double("step-f13");
+        r.handle();
+        r.cx.update(|_, cx| v.update(cx, |v, _| v.stops_stall()));
+        let (from, past) = r.read(|v| v.joint_turn(&[way * 10.0, way * 35.0, way * 75.0]));
+        r.drag(from, &past);
+        r.drop_at(past[2]);
+        assert_ne!(r.made()["angle"], json!(stop), "not known yet");
+        r.keys("enter");
+    };
+    past_it(&mut r);
+    r.cx.update(|_, cx| v.update(cx, |v, cx| v.stops_go(cx)));
+    r.built(|v| v.running().is_none());
+    assert_eq!(r.made()["angle"], json!(stop));
+    r.undo();
+    assert_eq!(r.steps(), start, "one undo step");
+
+    past_it(&mut r);
+    r.keys("escape");
+    r.cx.update(|_, cx| v.update(cx, |v, cx| v.stops_go(cx)));
+    r.redraw();
+    assert_eq!((r.running(), r.steps()), (None, start), "Esc takes the waiting OK back");
+}
+
+#[gpui::test]
 fn the_range_becomes_the_limits_and_they_hold_the_drag(app: &mut TestAppContext) {
     let start = blocked();
     let Some(mut r) = rig(app, start.clone(), json!({})) else { return };

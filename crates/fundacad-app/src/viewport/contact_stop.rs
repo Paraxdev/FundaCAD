@@ -128,6 +128,8 @@ pub(super) struct Stops {
     running: bool,
     /// What the drag wrote past the part that is known, put back once a contact shows before it.
     ahead: Option<(&'static str, f64)>,
+    /// OK came while the value stood ahead, and is given once it is known to be good.
+    ok: bool,
     touching: bool,
     _task: Option<Task<()>>,
 }
@@ -192,6 +194,7 @@ impl Viewport {
         let step = self.tool.as_ref().map(|t| t.feature.clone()).zip(self.doc().cloned());
         let (Some((field, start, reply)), Some(client), Some((feature, doc))) = (next, client, step) else {
             self.joint.stops.running = false;
+            self.joint.stops.ok = false;
             return None;
         };
         let mut ask = Map::new();
@@ -218,13 +221,34 @@ impl Viewport {
             None => s.failed = true,
         }
         if let Some((_, wrote)) = self.joint.stops.ahead.filter(|(f, _)| *f == field) {
-            let stands = self.stop_values().iter().any(|(f, v)| *f == field && (v - wrote).abs() < 1e-9);
+            let stands = self.stands_ahead();
             let stopped = self.stopped(field, wrote, cx);
             if stands && stopped != wrote {
                 self.joint_write(field, stopped, cx);
             }
+            self.joint.stops.ok &= stands;
+            if self.joint.stops.ok && self.joint.stops.ahead.is_none() {
+                self.finish(true, cx);
+            }
         }
         cx.notify();
+    }
+
+    /// Whether the value is still the one the drag wrote past the part that is known.
+    fn stands_ahead(&self) -> bool {
+        let wrote = self.joint.stops.ahead;
+        wrote.is_some_and(|(field, at)| self.stop_values().iter().any(|(f, v)| *f == field && (v - at).abs() < 1e-9))
+    }
+
+    /// Whether OK has to wait, as the search has not reached the value yet and a contact before it would move it.
+    pub(super) fn holds_ahead(&mut self, ok: bool, cx: &mut Context<Self>) -> bool {
+        self.joint.stops.ok = false;
+        if !ok || !on() || !self.stands_ahead() {
+            return false;
+        }
+        self.stops_look(cx);
+        self.joint.stops.ok = self.joint.stops.running;
+        self.joint.stops.ok
     }
 
     /// `value` held back at the step's limits and at the first contact on the way to it, which is named.
