@@ -116,19 +116,29 @@ impl Pending {
 
 /// Downloads `release` and hands it to Android. Nothing else may be under way.
 pub(super) fn start(release: Release, asset: Asset, own: u64, cx: &mut App) {
-    match phone() {
-        Some(phone) => run(Flow { phone, key: update_sig::shipped(), own }, release, asset, cx),
+    match flow(own) {
+        Some(flow) => run(flow, release, asset, cx),
         None => cx.open_url(DOWNLOAD_URL),
     }
+}
+
+fn flow(own: u64) -> Option<Flow> {
+    #[cfg(test)]
+    if let Some(flow) = tests::POSE.with_borrow(Clone::clone) {
+        return Some(Flow { own, ..flow });
+    }
+    Some(Flow { phone: phone()?, key: update_sig::shipped(), own })
 }
 
 fn run(flow: Flow, release: Release, asset: Asset, cx: &mut App) {
     if let Some(Ready(_, file)) = cx.try_global::<Ready>().filter(|r| r.0 == release && r.1.is_file()) {
         let file = file.clone();
+        set_phase(cx, Phase::Installing);
         cx.spawn(async move |cx| hand_over(flow, release, file, cx).await).detach();
         return;
     }
     forget_file(cx);
+    set_phase(cx, Phase::Downloading(0, updater::NO_SIZE));
     cx.spawn(async move |cx| {
         let size = asset.size.unwrap_or_default();
         if !fits(&flow, size, cx).await {
@@ -143,7 +153,6 @@ fn run(flow: Flow, release: Release, asset: Asset, cx: &mut App) {
 
 /// Whether a download of `size` bytes may start, which it says or asks itself.
 async fn fits(flow: &Flow, size: u64, cx: &mut AsyncApp) -> bool {
-    cx.update(|cx| set_phase(cx, Phase::Downloading(0, updater::NO_SIZE)));
     let phone = flow.phone.clone();
     let (free, metered) = cx.background_executor().spawn(async move { (phone.free(), phone.metered()) }).await;
     if free.is_some_and(|free| free < size * ROOM) {
@@ -305,7 +314,7 @@ pub(super) fn go_on(cx: &mut App) -> Option<PathBuf> {
     }
     let Ok(Target::Android { code }) = install::detect() else { return None };
     let (release, file) = pending?.read(code, now_secs())?;
-    go_on_with(Flow { phone: phone()?, key: update_sig::shipped(), own: code }, release, file.clone(), cx);
+    go_on_with(flow(code)?, release, file.clone(), cx);
     Some(file)
 }
 

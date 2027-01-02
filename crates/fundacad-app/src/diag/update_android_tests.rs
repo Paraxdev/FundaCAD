@@ -12,6 +12,11 @@ use crate::settings::tests::temp_dir;
 const OWN: u64 = 100_300;
 const APK: &[u8] = b"the APK bytes";
 
+std::thread_local! {
+    /// The phone and the key an install started in the app gets on this thread.
+    pub(super) static POSE: std::cell::RefCell<Option<Flow>> = const { std::cell::RefCell::new(None) };
+}
+
 struct Fake {
     free: u64,
     metered: bool,
@@ -97,6 +102,13 @@ fn install(cx: &mut VisualTestContext, flow: Flow, release: &Release, file: &Pat
         run(flow, release, asset, cx);
     });
     cx.run_until_parked();
+}
+
+/// Makes this an Android install whose next updates go to `flow`.
+fn pose(cx: &mut VisualTestContext, flow: Flow) {
+    install::POSE.set(Some(Target::Android { code: flow.own }));
+    POSE.set(Some(flow));
+    cx.update(|_, cx| settings::set(cx, CHANNEL_KEY, &Channel::Stable.id()));
 }
 
 fn key(cx: &mut VisualTestContext, key: &str) {
@@ -202,26 +214,33 @@ fn room_and_a_metered_connection_come_before_the_download(cx: &mut TestAppContex
 #[gpui::test]
 fn the_button_on_android_downloads_and_says_who_installs(cx: &mut TestAppContext) {
     let (cx, dir, _overlay) = home(cx, "apk-button");
-    let (_, _, release, _) = downloaded(Fake::default(), APK, &dir);
+    let (fake, flow, release, file) = downloaded(Fake::default(), APK, &dir);
     assert_eq!((updater::install_label().as_str(), updater::install_hint()), ("Restart & update", None));
-    install::POSE.set(Some(Target::Android { code: OWN }));
-    let toast = updater::toast_for(&crate::diag::update::Outcome::Newer(release), false).unwrap();
-    assert_eq!(toast.action.unwrap().label, "Download & install");
+    pose(cx, flow);
+    let toast = updater::toast_for(&crate::diag::update::Outcome::Newer(release.clone()), false).unwrap();
+    let button = toast.action.unwrap();
+    assert_eq!(button.label, "Download & install");
     assert!(updater::install_hint().unwrap().contains("Android asks"));
+    cx.update(|window, cx| {
+        cx.set_global(Ready(release, file));
+        (button.run)(window, cx);
+        (button.run)(window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(did(&fake), ["install"], "two presses are one update");
 }
 
 #[gpui::test]
 fn a_declined_update_can_be_tried_again_from_its_message(cx: &mut TestAppContext) {
     let (cx, dir, _overlay) = home(cx, "apk-again");
-    let (_, flow, release, file) = downloaded(Fake { answer: Answer::Declined, ..Fake::default() }, APK, &dir);
+    let (fake, flow, release, file) = downloaded(Fake { answer: Answer::Declined, ..Fake::default() }, APK, &dir);
+    pose(cx, flow.clone());
     install(cx, flow, &release, &file);
-    install::POSE.set(Some(Target::Android { code: OWN }));
-    cx.update(|window, cx| {
-        settings::set(cx, CHANNEL_KEY, &Channel::Stable.id());
-        cx.default_global::<State>().phase = Phase::Checking;
-        press_toast(window, cx);
-    });
-    assert!(cx.update(|_, cx| toasts(cx)).last().is_some_and(|t| t == &crate::i18n::t("updates.checking")));
+    cx.update(|window, cx| press_toast(window, cx));
+    cx.run_until_parked();
+    assert_eq!(did(&fake), ["install", "install"]);
+    let said = said(cx);
+    assert!(!said.contains(&t("updates.downloading")), "{said}");
 }
 
 #[gpui::test]
