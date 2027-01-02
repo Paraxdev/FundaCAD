@@ -20,7 +20,7 @@ std::thread_local! {
 struct Fake {
     free: u64,
     metered: bool,
-    inspected: Option<(u64, bool)>,
+    inspected: Option<(u64, bool, &'static str)>,
     allowed: bool,
     allows: bool,
     answer: Answer,
@@ -32,7 +32,7 @@ impl Default for Fake {
         Fake {
             free: u64::MAX,
             metered: false,
-            inspected: Some((OWN + 1, true)),
+            inspected: Some((OWN + 1, true, "2.9.0")),
             allowed: true,
             allows: true,
             answer: Answer::Installed,
@@ -48,8 +48,8 @@ impl Phone for Fake {
     fn metered(&self) -> bool {
         self.metered
     }
-    fn inspect(&self, _: &Path) -> Option<(u64, bool)> {
-        self.inspected
+    fn inspect(&self, _: &Path) -> Option<(u64, bool, String)> {
+        self.inspected.map(|(code, same, version)| (code, same, version.into()))
     }
     fn allowed(&self) -> bool {
         self.allowed
@@ -133,11 +133,13 @@ fn did(fake: &Fake) -> Vec<&'static str> {
 fn what_android_would_refuse_never_reaches_its_prompt(cx: &mut TestAppContext) {
     let (cx, dir, _overlay) = home(cx, "apk-refused");
     for (inspected, bytes, why) in [
-        (Some((OWN + 1, false)), APK, "another key"),
-        (Some((OWN, true)), APK, "not newer"),
-        (Some((OWN - 1, true)), APK, "not newer"),
+        (Some((OWN + 1, false, "2.9.0")), APK, "another key"),
+        (Some((OWN, true, "2.9.0")), APK, "not newer"),
+        (Some((OWN - 1, true, "2.9.0")), APK, "not newer"),
+        (Some((OWN + 1, true, "2.0.0")), APK, "the file is version 2.0.0"),
+        (Some((OWN + 2, true, "2.9.0")), APK, "another build"),
         (None, APK, "no Android app"),
-        (Some((OWN + 1, true)), b"other bytes!!".as_slice(), "signature"),
+        (Some((OWN + 1, true, "2.9.0")), b"other bytes!!".as_slice(), "signature"),
     ] {
         let (fake, flow, release, file) = downloaded(Fake { inspected, ..Fake::default() }, bytes, &dir);
         install(cx, flow, &release, &file);

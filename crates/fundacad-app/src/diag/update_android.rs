@@ -52,8 +52,8 @@ trait Phone: Send + Sync {
     /// Free bytes where the app keeps its files, None when unknown.
     fn free(&self) -> Option<u64>;
     fn metered(&self) -> bool;
-    /// The version code of the APK and whether it is this app with the same key. None for no APK.
-    fn inspect(&self, apk: &Path) -> Option<(u64, bool)>;
+    /// The version code of the APK, whether it is this app with the same key, and its version. None for no APK.
+    fn inspect(&self, apk: &Path) -> Option<(u64, bool, String)>;
     fn allowed(&self) -> bool;
     /// Opens the setting behind `allowed`. True when it is on as the person comes back.
     fn ask_allowed(&self) -> Later<bool>;
@@ -201,8 +201,14 @@ async fn hand_over(flow: Flow, release: Release, file: PathBuf, cx: &mut AsyncAp
             }
             Ok(match f.phone.inspect(&apk) {
                 None => Err(Answer::Failed("the file is no Android app".into())),
-                Some((_, false)) => Err(Answer::OtherKey),
-                Some((code, true)) if code <= f.own => Err(Answer::Older),
+                Some((_, false, _)) => Err(Answer::OtherKey),
+                Some((_, _, is)) if is.trim_start_matches('v') != version => {
+                    Err(Answer::Failed(format!("the file is version {is}, not {version}")))
+                }
+                Some((code, ..)) if code <= f.own => Err(Answer::Older),
+                Some((code, ..)) if Some(code) != asset.code => {
+                    Err(Answer::Failed(format!("the file is another build of {version}")))
+                }
                 Some(_) => Ok(f.phone.allowed()),
             })
         })
@@ -373,7 +379,7 @@ mod here {
             installer::metered()
         }
 
-        fn inspect(&self, apk: &Path) -> Option<(u64, bool)> {
+        fn inspect(&self, apk: &Path) -> Option<(u64, bool, String)> {
             installer::inspect(apk)
         }
 
