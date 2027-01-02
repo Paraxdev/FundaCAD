@@ -177,7 +177,7 @@ pub fn read_text_capped(path: &Path, cap: u64) -> Result<String, String> {
     String::from_utf8(read_capped(path, cap)?).map_err(|_| NOT_TEXT.to_string())
 }
 
-fn read_capped(path: &Path, cap: u64) -> Result<Vec<u8>, String> {
+pub(crate) fn read_capped(path: &Path, cap: u64) -> Result<Vec<u8>, String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
     read_within(file, len, cap)

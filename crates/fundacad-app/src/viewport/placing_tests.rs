@@ -260,7 +260,7 @@ fn dragging_a_placed_part_blocks_live_replacement_until_cancelled(app: &mut Test
     let (v, cx) = mounted(app);
     let (on, _) = places(&v, cx);
     cx.update(|_, cx| {
-        v.update(cx, |v, cx| {
+        v.update(cx, |v, _| {
             v.carry.held = Some(super::Held {
                 body: 0,
                 at: on,
@@ -271,10 +271,16 @@ fn dragging_a_placed_part_blocks_live_replacement_until_cancelled(app: &mut Test
                 ghost: None,
             });
             assert!(v.busy());
-            assert!(v.carry_cancel(cx));
-            assert!(!v.busy());
         })
     });
+    let outside = point(px(-30.0), px(-25.0));
+    cx.simulate_mouse_up(outside, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(!cx.update(|_, cx| v.read(cx).busy()), "releasing beside the view must end the drag");
+    arm(&v, cx, &part().0).unwrap();
+    cx.simulate_mouse_up(outside, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| v.read(cx).placing()), "the panel button can still arm a part");
 }
 
 #[gpui::test]
