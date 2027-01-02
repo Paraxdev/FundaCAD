@@ -898,7 +898,7 @@ impl Viewport {
 
     /// What reading the open document's file found beside it, None for one started in the app.
     pub fn read_beside(&self) -> Option<&engine::Read> {
-        self.session.as_ref().map(|s| &s.read)
+        self.session.as_ref().filter(|_| self.replacement().is_none()).map(|s| &s.read)
     }
 
     pub fn changes(&self) -> u64 {

@@ -1158,6 +1158,10 @@ The format comes from the extension unless given. A .gltf whose buffers sit in s
         }
         let mut stamped = st.doc.clone();
         model::stamp_for_save(&mut stamped);
+        if !fundacad_format::container::keeps_versions(&path, stamped.get("versions"), st.path.as_ref() == Some(&path))
+        {
+            return Ok(failure("Saving could replace saved versions. Open the file again or save under a new name."));
+        }
         if let Err(e) = docfile::write_with(&path, &stamped, Some(&root), &fetched) {
             let why = asking_failed.map_or_else(String::new, |e| format!("\n{}", crate::blobs::engine_problem(&e)));
             return Ok(failure(format!("{e}{why}")));

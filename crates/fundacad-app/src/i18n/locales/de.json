@@ -791,6 +791,7 @@
   "files.showInFolder": "Im Ordner anzeigen",
   "files.startedWhileRead": "{name} wurde nicht geöffnet, während des Lesens wurde ein anderes Dokument begonnen.",
   "files.startedWhileSaving": "{name} wurde nicht gespeichert, während der Rückfrage zum Speichern wurde ein anderes Dokument geöffnet.",
+  "files.versionsConflict": "Beim Speichern könnten gespeicherte Versionen verloren gehen. Öffne die Datei erneut oder speichere sie unter einem neuen Namen.",
   "files.unreadable": "Diese Datei ist kein FundaCAD-Dokument oder sie ist beschädigt: {reason}.",
   "files.unreadable.garbled": "der Inhalt ist verstümmelt oder abgeschnitten",
   "files.unreadable.geometryDamaged": "die eingebettete Geometrie ist beschädigt",

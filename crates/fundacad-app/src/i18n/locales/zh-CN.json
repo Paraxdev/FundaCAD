@@ -791,6 +791,7 @@
   "files.showInFolder": "在文件夹中显示",
   "files.startedWhileRead": "{name} 未打开，读取期间已新建了另一个文档。",
   "files.startedWhileSaving": "{name} 未保存，在保存询问期间打开了另一个文档。",
+  "files.versionsConflict": "保存可能会覆盖已保存的版本。请重新打开文件或另存为新文件。",
   "files.unreadable": "此文件不是 FundaCAD 文档，或已损坏：{reason}。",
   "files.unreadable.garbled": "其内容已损坏或被截断",
   "files.unreadable.geometryDamaged": "其嵌入的几何已损坏",

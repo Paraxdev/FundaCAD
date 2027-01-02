@@ -787,3 +787,40 @@ async fn a_stopped_edit_lets_the_next_call_through_and_never_reaches_the_app() {
     assert!(!added.is_error, "{}", added.text);
     assert_eq!(host.feature_names(), ["from-the-app", "kept"]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bare_save_cannot_replace_the_opened_files_versions_with_the_windows_history() {
+    let engine = RealEngine::start();
+    let mut host = Host::new(engine.socket().await);
+    host.session = Some("doc-a".into());
+    let history = |id: &str| {
+        json!({
+            "current": "main", "branches": {"main": id}, "objects": {"rest": "{}"},
+            "versions": [{"id": id, "branch": "main", "time": 71, "tree": {"features": [], "rest": "rest"}}]
+        })
+    };
+    host.doc["versions"] = history("plate");
+    host.tick().await;
+    let dir = tempfile::Builder::new().prefix("live-save-versions-").tempdir().unwrap();
+    let path = dir.path().join("cap.funda");
+    let mut cap = a_document(7, "cap");
+    cap["versions"] = history("cap");
+    std::fs::write(&path, serde_json::to_vec(&cap).unwrap()).unwrap();
+    let mcp = Mcp::start(&engine.mcp_env("auto", true), dir.path());
+    let (mcp, opened) = while_pumping(mcp, &mut host, "doc_open", json!({"path": path}), 3.0).await;
+    assert!(!opened.is_error, "{}", opened.text);
+    assert_eq!(host.doc["versions"], history("cap"));
+    let (mcp, saved) = while_pumping(mcp, &mut host, "doc_save", json!({}), 3.0).await;
+    assert!(!saved.is_error, "{}", saved.text);
+    let bytes = std::fs::read(&path).unwrap();
+    let text = fundacad_format::read_document(&path, dir.path()).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["versions"], history("cap"));
+
+    // An older window can report its previous file's history even after accepting the open.
+    host.doc["versions"] = history("plate");
+    host.rev += 1;
+    host.tick().await;
+    let (_, bare) = while_pumping(mcp, &mut host, "doc_save", json!({}), 3.0).await;
+    assert!(bare.is_error, "{}", bare.text);
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+}

@@ -791,6 +791,7 @@
   "files.showInFolder": "Afficher dans le dossier",
   "files.startedWhileRead": "{name} n'a pas été ouvert, un autre document a été commencé pendant sa lecture.",
   "files.startedWhileSaving": "{name} n'a pas été enregistré, un autre document a été ouvert pendant la question d'enregistrement.",
+  "files.versionsConflict": "L'enregistrement risque de remplacer des versions enregistrées. Rouvrez le fichier ou enregistrez-le sous un autre nom.",
   "files.unreadable": "Ce fichier n'est pas un document FundaCAD, ou il est endommagé : {reason}.",
   "files.unreadable.garbled": "son contenu est illisible ou tronqué",
   "files.unreadable.geometryDamaged": "sa géométrie intégrée est endommagée",

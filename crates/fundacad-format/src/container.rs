@@ -384,6 +384,64 @@ fn guard(z: &mut zip::ZipArchive<File>) -> Result<(), String> {
     Ok(())
 }
 
+/// A save may append versions and move branch heads, but every saved tree and its objects must survive.
+pub fn keeps_versions(path: &Path, next: Option<&serde_json::Value>, in_place: bool) -> bool {
+    use serde_json::Value;
+    let old = match saved_versions(path) {
+        Ok(Some(history)) => history.versions,
+        Ok(None) => return true,
+        Err(_) => return false,
+    };
+    let Some(old) = old else {
+        return in_place || next.is_none_or(Value::is_null);
+    };
+    if Some(&old) == next {
+        return true;
+    }
+    let Some(repo) = old.as_object() else { return false };
+    let next = next.unwrap_or(&Value::Null);
+    repo.iter().all(|(key, value)| match (key.as_str(), value) {
+        ("current", _) => true,
+        ("branches", Value::Object(branches)) => branches.keys().all(|name| next["branches"].get(name).is_some()),
+        ("versions", Value::Array(rows)) => {
+            rows.is_empty() || next[key].as_array().is_some_and(|new| new.starts_with(rows))
+        }
+        ("objects", Value::Object(objects)) => objects.iter().all(|(id, object)| next[key].get(id) == Some(object)),
+        _ => next.get(key) == Some(value),
+    })
+}
+
+#[derive(Deserialize)]
+struct History {
+    versions: Option<serde_json::Value>,
+}
+
+fn saved_versions(path: &Path) -> Result<Option<History>, String> {
+    use std::io::BufReader;
+    let mut file = match File::open(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        other => other.map_err(|e| e.to_string())?,
+    };
+    let history: History = if crate::fnda::looks_like_fnda(path) {
+        let bytes = crate::fnda::read_section_of_kind(path, crate::fnda::KIND_DOCUMENT)?.ok_or("missing document")?;
+        ciborium::from_reader(bytes.as_slice()).map_err(|e| e.to_string())?
+    } else if looks_like_zip(path) {
+        let mut archive = open_archive(path)?;
+        guard(&mut archive)?;
+        let doc = archive.by_name(DOCUMENT_NAME).map_err(|e| e.to_string())?;
+        serde_json::from_reader(BufReader::new(doc)).map_err(|e| e.to_string())?
+    } else {
+        let mut magic = [0; 8];
+        let n = file.read(&mut magic).map_err(|e| e.to_string())?;
+        if n == 0 || magic[..n].iter().find(|c| !c.is_ascii_whitespace()).is_some_and(|c| *c != b'{') {
+            return Ok(None);
+        }
+        file.rewind().map_err(|e| e.to_string())?;
+        serde_json::from_reader(BufReader::new(file.take(crate::json_doc::MAX_DOC_TEXT))).map_err(|e| e.to_string())?
+    };
+    Ok(Some(history))
+}
+
 /// The manifest alone, without inflating any geometry. The error strings are
 /// user-facing.
 pub fn read_manifest(path: &Path) -> Result<Manifest, String> {
