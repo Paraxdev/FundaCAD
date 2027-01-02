@@ -4590,7 +4590,7 @@
   "tool.fillSurface.oneBody": "Wählen Sie Kanten von nur einem Körper aus.",
   "tool.fillSurface.pick": "{n} ausgewählt · Wählen Sie die Kanten einer geschlossenen Kontur",
   "tool.fillSurface.pickOwn": "Wählen Sie die Kanten der Kontur, die so an ihre Fläche anschließen",
-  "tool.fillSurface.slopeOff": "{n, number}° neben der Tangente",
+  "tool.fillSurface.slopeOff": "{n, number}° von der Tangente ab",
   "tool.fillSurface.bendOff": "Krümmung nicht erreicht",
   "tool.fillet": "Verrundung",
   "tool.fillet.addMember": "Klicken Sie auf eine Kante oder nehmen Sie eine Kantenzeile aus der Geometrieliste, um sie zu {kind, select, chamfer {der Fase} other {der Verrundung}} hinzuzufügen",
