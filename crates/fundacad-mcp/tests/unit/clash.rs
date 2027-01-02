@@ -306,3 +306,19 @@ fn halving_ends_where_the_numbers_hold_nothing_between() {
     assert_eq!(between(1.0, 0.0), Some(0.5));
     assert_eq!(between(1.0, 1.005), None);
 }
+
+#[test]
+fn the_contact_report_distinguishes_consecutive_large_values() {
+    let clear = 2f64.powi(52);
+    let pair = json!({"a": "body1", "b": "body2"});
+    let steps = [
+        Step { value: clear, reply: Ok(json!({"pairs": []})) },
+        Step { value: clear + 1., reply: Ok(json!({"pairs": [pair]})) },
+    ];
+    let line = contact_line("drive", "mm", clear, &steps[1], &pair);
+    assert!(line.contains("still clear at drive = 4503599627370496 mm, overlapping at 4503599627370497 mm."), "{line}");
+    assert!(line.contains("precision"), "{line}");
+    let report = sweep_report("drive", "mm", &steps, 0., &[]);
+    assert!(report.contains("drive = 4503599627370496: clear"), "{report}");
+    assert!(report.contains("drive = 4503599627370497: CLASH"), "{report}");
+}
