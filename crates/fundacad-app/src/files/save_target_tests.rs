@@ -115,7 +115,7 @@ fn a_save_brings_geometry_the_session_lost_back_from_the_file(app: &mut TestAppC
 fn a_save_during_a_save_as_goes_to_the_new_file(app: &mut TestAppContext) {
     let dir = scratch("during");
     let (old, new) = (dir.join("old.funda"), dir.join("new.funda"));
-    write(&old, &new_document(), None).unwrap();
+    super::write(&old, &new_document(), None).unwrap();
     let before = std::fs::read(&old).unwrap();
     let Some((files, _, cx)) = open(app, Some(old.clone())) else { return };
     let picks = dialog::script_picks();
@@ -129,6 +129,8 @@ fn a_save_during_a_save_as_goes_to_the_new_file(app: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(std::fs::read(&old).unwrap(), before, "Save As was there to keep it");
     assert!(cx.update(|_, cx| files.read(cx).is_at(&new)));
-    assert_eq!(read(&new)["parameters"], json!({"width": 40.0}));
+    let saved = fundacad_format::read_document(&new, &dir.join("blobs")).unwrap();
+    let saved: Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved["parameters"], json!({"width": 40.0}));
     std::fs::remove_dir_all(&dir).unwrap();
 }

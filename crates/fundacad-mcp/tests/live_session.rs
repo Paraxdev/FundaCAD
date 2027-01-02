@@ -574,7 +574,7 @@ async fn changing_an_unused_parameter_after_undoing_an_open_never_saves_over_the
     let path = dir.path().join("mine.funda");
     let (_mcp, saved) = while_pumping(mcp, &mut host, "doc_save", json!({"path": path}), 3.0).await;
     assert!(!saved.is_error, "{}", saved.text);
-    let saved: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let (saved, _) = fundacad_mcp::docfile::read_document(&path).unwrap();
     assert_eq!(saved["parameters"]["unused"], 17.5);
 }
 

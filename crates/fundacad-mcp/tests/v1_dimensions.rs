@@ -26,7 +26,7 @@ async fn a_dimension_an_old_document_names_outlives_a_save() {
         let out = dir.path().join(format!("saved{whole}.funda"));
         let r = srv.t_doc_save(args(json!({"path": out.to_string_lossy()}))).await.unwrap();
         assert!(!is_error(&r), "{}", text_of(&r));
-        let saved: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+        let (saved, _) = fundacad_mcp::docfile::read_document(&out).unwrap();
         assert_eq!(saved["parameters"]["thickness"].as_f64(), Some(5.0));
         let def = &saved["paramDefs"]["thickness"];
         assert_eq!((&def["expr"], def["value"].as_f64()), (&json!("5"), Some(5.0)));
