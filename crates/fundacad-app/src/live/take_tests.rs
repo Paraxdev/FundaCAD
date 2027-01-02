@@ -151,3 +151,38 @@ fn a_document_an_assistant_opens_numbers_its_bodies_by_its_own_map(app: &mut Tes
     });
     wait("its numbers", cx, |cx| ids(cx) == json!({"f2:0": "body1", "f1:0": "body2"}));
 }
+
+#[gpui::test]
+fn no_other_document_comes_in_while_a_file_is_read_into_the_open_one(app: &mut TestAppContext) {
+    let Some((_files, viewport, cx)) = open(app, None) else { return };
+    cx.update(|_, cx| {
+        cx.set_global(Live::default());
+        let publish = |cx: &mut gpui::App| {
+            let doc = viewport.read(cx).doc().unwrap().clone();
+            let state = &mut cx.global_mut::<Live>().state;
+            state.show("part", &doc, "part", true);
+            state.revision
+        };
+        let width = |cx: &gpui::App| viewport.read(cx).doc().unwrap()["parameters"]["width"].as_f64();
+        let take = |p, cx: &mut gpui::App| take(p, Mode::Edit, Some("part"), None, &viewport, cx);
+        let other = |width: f64| {
+            let mut doc = new_document();
+            doc.insert("parameters".into(), json!({"width": width}));
+            doc
+        };
+
+        let reading = viewport.read(cx).arriving();
+        let base = publish(cx);
+        take(replacement("early", base, other(11.5)), cx);
+        assert_eq!(width(cx), None);
+        let why = cx.global::<Live>().state.refused[0]["message"].clone();
+        assert!(why.as_str().unwrap().contains("still reading a file"), "{why}");
+        take(proposal("edit", base, 12.5), cx);
+        assert_eq!(width(cx), Some(12.5));
+
+        drop(reading);
+        let base = publish(cx);
+        take(replacement("late", base, other(13.5)), cx);
+        assert_eq!(width(cx), Some(13.5));
+    });
+}

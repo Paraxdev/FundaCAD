@@ -619,6 +619,8 @@ pub struct Viewport {
     radial: radial_drag::Radial,
     carry: placing::Carry,
     import_colors: import_colors::ImportColors,
+    /// Cloned by each task that brings a file or a shape into this document.
+    arriving: std::rc::Rc<()>,
     carry_on: Option<carry_on::CarryOn>,
     right: context::RightPress,
     /// Where a finger went down that drags in the view now.
@@ -750,6 +752,7 @@ impl Viewport {
             radial: Default::default(),
             carry: Default::default(),
             import_colors: Default::default(),
+            arriving: Default::default(),
             carry_on: None,
             right: Default::default(),
             touched: None,
@@ -925,6 +928,16 @@ impl Viewport {
     /// A sketch or a tool is at work, which a version brought back would end without asking.
     pub fn busy(&self) -> bool {
         self.tool.is_some() || self.sketching()
+    }
+
+    /// Held by a task for as long as it reads a file or makes a shape that it then adds to this document.
+    pub fn arriving(&self) -> std::rc::Rc<()> {
+        self.arriving.clone()
+    }
+
+    /// A file is still being read into this document, so no other may take its place as an edit.
+    pub fn awaits_file(&self) -> bool {
+        std::rc::Rc::strong_count(&self.arriving) > 1
     }
 
     pub fn forget_stage(&mut self) {

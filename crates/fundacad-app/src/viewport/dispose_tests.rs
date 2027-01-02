@@ -272,6 +272,7 @@ fn parts(v: &Viewport) -> Vec<(&'static str, bool)> {
         carry,
         carry_on,
         import_colors: _,
+        arriving: _,
         focus: _,
         right: _,
         touched,

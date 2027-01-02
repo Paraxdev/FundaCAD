@@ -71,7 +71,9 @@ fn imported_colors_come_on_with_the_import_and_go_with_it() {
             s.import_paths(vec![fixture.into()], crate::shell::transfer::import::ImportInto::Open, window, cx).detach()
         })
     });
+    assert!(cx.update(|_, cx| v.read(cx).awaits_file()));
     wait("the colors", cx, |cx| worn(v.read(cx)).0 > 0);
+    wait("the end of the import", cx, |cx| !v.read(cx).awaits_file());
     let dressed = cx.update(|_, cx| worn(v.read(cx)));
 
     cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));

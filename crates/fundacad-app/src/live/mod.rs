@@ -219,6 +219,10 @@ pub fn refusal(mode: Mode, same_doc: bool, fresh: bool, busy: bool, document: Op
 
 const NO_DOCUMENT: &str = "no document is open in the FundaCAD window, nothing was applied";
 
+const STILL_READING: &str =
+    "the FundaCAD window is still reading a file or a shape into its open document, which would end up in the one \
+     you put there, nothing was applied; try again when it is in";
+
 #[derive(Default)]
 struct Live {
     shared: Arc<host::Shared>,
@@ -418,7 +422,8 @@ fn take(
         })
     };
     let replaces = p.get("replaces").and_then(Value::as_bool) == Some(true);
-    let refused = refused.or_else(lost);
+    let reading = || (replaces && viewport.read(cx).awaits_file()).then(|| STILL_READING.to_string());
+    let refused = refused.or_else(reading).or_else(lost);
     let edited = match refused {
         Some(why) => Err(why),
         None => {

@@ -287,7 +287,9 @@ impl Onshape {
         let engine = Arc::downgrade(&engine.client);
         cx.notify();
         let keys = Arc::new(keys);
+        let arriving = vp.read(cx).arriving();
         cx.spawn_in(window, async move |this, cx| {
+            let _arriving = arriving;
             let (w, k, s) = (web.clone(), keys.clone(), stop.clone());
             let studios =
                 cx.background_spawn(async move { with_client(&*w, &k, &s, |c| translate::studios_of(c, &link)) }).await;

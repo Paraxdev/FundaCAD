@@ -158,7 +158,9 @@ impl Shell {
         }
         let opened = self.viewport.read(cx).opened();
         let agreed = crate::files::work(&self.bench.files, cx);
+        let arriving = matches!(into, ImportInto::Open).then(|| self.viewport.read(cx).arriving());
         cx.spawn_in(window, async move |this, cx| {
+            let _arriving = arriving;
             let asking: Vec<&str> =
                 paths.iter().filter(|p| asks_for_unit(import_format(p))).map(|p| base_name(p)).collect();
             let unit = if asking.is_empty() {
@@ -435,7 +437,9 @@ impl Shell {
         let (token, stop) =
             self.set_busy(tr!("insert.busy.inserting", name = base_name(&path)), link.client.clone(), window, cx);
         let opened = self.viewport.read(cx).opened();
+        let arriving = self.viewport.read(cx).arriving();
         cx.spawn_in(window, async move |this, cx| {
+            let _arriving = arriving;
             let (client, blob_dir, read, task) =
                 (link.client.clone(), link.blob_dir.clone(), path.clone(), stop.clone());
             let baked = cx.background_spawn(async move { read_and_bake(&client, &read, &blob_dir, &task) }).await;
@@ -524,7 +528,9 @@ impl Shell {
             ids.into_iter().filter_map(|id| Some((link_path(doc, &id)?, id))).collect();
         let (token, stop) = self.set_busy(tr!("insert.busy.refreshing"), link.client.clone(), window, cx);
         let opened = self.viewport.read(cx).opened();
+        let arriving = self.viewport.read(cx).arriving();
         cx.spawn_in(window, async move |this, cx| {
+            let _arriving = arriving;
             let (mut done, mut failed) = (0, Vec::new());
             for (path, id) in targets {
                 let name = base_name(&path).to_owned();
