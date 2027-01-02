@@ -129,6 +129,8 @@ impl InsertError {
 /// Builds the source on its own, writes it to `temp_path` as STEP and reads that back as geometry. `stop` is
 /// checked between the two requests, the engine only cancels one in flight. The caller deletes `temp_path`, a
 /// different path the engine wrote to is deleted here.
+///
+/// What failed while the source was built goes along as `warnings`, as `export_warnings` reads them.
 pub fn bake(
     engine: &Asks<'_>,
     source: &Source<'_>,
@@ -153,7 +155,11 @@ pub fn bake(
     if written != temp_path {
         let _ = std::fs::remove_file(written);
     }
-    read.map_err(InsertError::ReadBack)
+    let mut baked = read.map_err(InsertError::ReadBack)?;
+    if let Some(failed) = exported.get("warnings") {
+        baked.insert("warnings".into(), failed.clone());
+    }
+    Ok(baked)
 }
 
 fn geometry_fields(baked: &Map<String, Value>, f: &mut Map<String, Value>) {

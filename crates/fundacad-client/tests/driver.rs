@@ -72,6 +72,7 @@ fn main() {
             "a_size_search_the_old_engine_never_gave_up_leaves_the_new_one_alone",
             a_size_search_the_old_engine_never_gave_up_leaves_the_new_one_alone,
         ),
+        ("an_insert_keeps_what_its_source_could_not_build", an_insert_keeps_what_its_source_could_not_build),
         (
             "a_document_over_the_frame_limit_fails_and_the_next_edit_builds",
             a_document_over_the_frame_limit_fails_and_the_next_edit_builds,
@@ -228,12 +229,15 @@ fn one_shot(req: &Value, out: &mut impl std::io::Write) {
         write_message(out, &Message::Text(v.to_string())).unwrap();
     }
     match req["op"].as_str().unwrap() {
-        "export" => say(
-            out,
-            json!({"id": id, "ok": true, "result": {
+        "export" => {
+            let mut result = json!({
                 "path": req["path"], "features": req["document"]["features"].as_array().map(Vec::len),
-            }}),
-        ),
+            });
+            if req["document"]["features"][0]["type"] == "broken" {
+                result["warnings"] = json!([{"feature_id": "f1", "message": "no such step"}]);
+            }
+            say(out, json!({"id": id, "ok": true, "result": result}));
+        }
         "import" => {
             say(out, json!({"id": id, "status": "queued"}));
             say(out, json!({"id": id, "status": "importing", "phase": "read", "label": "Reading", "pct": 37}));
@@ -1024,6 +1028,18 @@ fn a_request_pauses_the_size_search_and_an_edit_drops_it() {
     std::thread::sleep(Duration::from_millis(400));
     assert!(f.rx.try_recv().is_err());
     let _ = std::fs::remove_file(f.log.with_extension("cx"));
+}
+
+fn an_insert_keeps_what_its_source_could_not_build() {
+    use fundacad_client::transfer::{export::export_warnings, insert};
+    let f = fake("ok");
+    let baked = |step: &str| {
+        let text = json!({"features": [{"id": "f1", "type": step}]}).to_string();
+        let source = insert::Source { path: "C:/lid.funda", text: &text, stat: insert::LinkStat::Unknown };
+        insert::bake(&f.client.of(Requests::default()), &source, "C:/out/lid.step", || false).unwrap()
+    };
+    assert_eq!(export_warnings(&baked("broken")), [(Some("f1".into()), "no such step".into())]);
+    assert!(export_warnings(&baked("box")).is_empty());
 }
 
 fn a_document_over_the_frame_limit_fails_and_the_next_edit_builds() {

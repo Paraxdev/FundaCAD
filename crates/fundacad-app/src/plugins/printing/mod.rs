@@ -622,7 +622,7 @@ impl Printing {
     /// still open on that file from the last send.
     fn send_to_slicer(&mut self, install: slicer::Install, prefs: slicer::Prefs, name: String, cx: &mut Context<Self>) {
         use fundacad_client::transfer::export::{
-            export_fields, BodyScope, Colors, ExportFormat, ExportSettings, ExportStart,
+            export_fields, export_warnings, BodyScope, Colors, ExportFormat, ExportSettings, ExportStart,
         };
         if self.slicing {
             return;
@@ -681,13 +681,17 @@ impl Printing {
             fields.extend(running);
             let result = client.export(fields).map_err(|r| tr!("printing.slicer.exportFailed", reason = &r.message))?;
             let written = fundacad_client::transfer::export::written_paths(&result);
-            Ok::<_, String>((written.first().map_or(path, PathBuf::from), presets.is_some()))
+            Ok::<_, String>((written.first().map_or(path, PathBuf::from), presets.is_some(), export_warnings(&result)))
         });
         cx.spawn(async move |this, cx| {
             let out = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.slicing = false;
-                match out.and_then(|(model, preset)| this.open_model(&install, &model, preset)) {
+                let opened = out.and_then(|(model, preset, missing)| {
+                    crate::shell::tell_missing(&missing, cx);
+                    this.open_model(&install, &model, preset)
+                });
+                match opened {
                     Ok(line) => overlay::toast(cx, Toast::info(line)),
                     Err(line) => fail_toast(cx, line),
                 }

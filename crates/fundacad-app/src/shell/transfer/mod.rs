@@ -11,6 +11,8 @@ pub(super) mod logic;
 mod picker;
 mod zipped;
 
+pub(crate) use export::tell_missing;
+
 #[cfg(test)]
 mod busy_tests;
 #[cfg(test)]

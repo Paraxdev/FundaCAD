@@ -12,7 +12,8 @@ use gpui::App;
 use serde_json::Value;
 
 use fundacad_client::transfer::export::{
-    export_fields, written_paths, BodyScope, Colors, ExportFormat, ExportSettings, ExportStart, Refinement,
+    export_fields, export_warnings, written_paths, BodyScope, Colors, ExportFormat, ExportSettings, ExportStart,
+    Refinement,
 };
 use fundacad_client::{Client, Requests};
 
@@ -73,6 +74,8 @@ pub struct Written {
     pub size: u64,
     /// Whether the program's own print settings went along.
     pub preset: bool,
+    /// The features that failed, whose bodies are not in the file.
+    pub missing: Vec<(Option<String>, String)>,
 }
 
 /// The document's name, else its file's.
@@ -155,7 +158,7 @@ pub fn prepare(r: &Running, ask: &Ask, cx: &App) -> Result<(Work, Asked), String
             client.of(of).export(fields).map_err(|r| if r.cancelled { CANCELLED.into() } else { r.message })?;
         let path = written_paths(&result).first().map_or(path, PathBuf::from);
         let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
-        Ok(Written { path, size, preset: presets.is_some() })
+        Ok(Written { path, size, preset: presets.is_some(), missing: export_warnings(&result) })
     });
     Ok((work, asked))
 }

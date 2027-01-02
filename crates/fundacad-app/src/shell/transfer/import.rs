@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use fundacad_client::transfer::export::export_warnings;
 use fundacad_client::transfer::files::{base_name, import_format, DOC_EXTS, IMPORT_EXTS};
 use fundacad_client::transfer::import::{asks_for_unit, free_ids, import_features, import_fields, unit_choices};
 use fundacad_client::transfer::insert::{
@@ -26,6 +27,13 @@ use crate::viewport::build_wait::{build_progress, BuildWait, Waited};
 use crate::viewport::import_looks::Looks;
 
 type Baked = (String, LinkStat, Map<String, Value>);
+
+/// What is missing from the geometry of a document whose features did not all build, None for a whole one.
+fn incomplete(name: &str, baked: &Map<String, Value>) -> Option<String> {
+    let warnings = export_warnings(baked);
+    let (_, first) = warnings.first()?;
+    Some(tr!("insert.incomplete", n = warnings.len(), name = name, first = first))
+}
 
 fn stopped() -> InsertError {
     InsertError::Build(Refused { message: "cancelled".into(), cancelled: true })
@@ -441,6 +449,7 @@ impl Shell {
                 s.end_busy(token, w, cx);
                 let gone = stop.is_set() || s.viewport.read(cx).opened() != opened;
                 let baked = baked.and_then(|b| if gone { Err(stopped()) } else { Ok(b) });
+                let missing = baked.as_ref().ok().and_then(|b| incomplete(base_name(&path), &b.2));
                 let added = baked.map_err(|e| insert_error_text(&e)).and_then(|(text, stat, baked)| {
                     let feature = {
                         let doc = s.viewport.read(cx).doc().ok_or_else(|| Some(tr!("field.problem.noDocument")))?;
@@ -455,6 +464,9 @@ impl Shell {
                     Ok(_) => {
                         let key = if mode == InsertMode::Link { "insert.linked" } else { "insert.appended" };
                         overlay::toast(cx, Toast::info(tr!(key, name = base_name(&path))));
+                        if let Some(missing) = missing {
+                            overlay::toast(cx, Toast::error(missing));
+                        }
                     }
                     Err(Some(why)) => overlay::toast(cx, Toast::error(why)),
                     Err(None) => overlay::toast(cx, Toast::info(tr!("insert.cancelled"))),
@@ -523,7 +535,7 @@ impl Shell {
         let (token, stop) = self.set_busy(tr!("insert.busy.refreshing"), link.client.clone(), window, cx);
         let opened = self.viewport.read(cx).opened();
         cx.spawn_in(window, async move |this, cx| {
-            let (mut done, mut failed) = (0, Vec::new());
+            let (mut done, mut failed, mut doubtful) = (0, Vec::new(), Vec::new());
             for (path, id) in targets {
                 let name = base_name(&path).to_owned();
                 let (client, blob_dir, read, task) =
@@ -538,10 +550,15 @@ impl Shell {
                         continue;
                     }
                 };
+                let missing = incomplete(&name, &baked);
                 let edit = move |d: &mut fundacad_client::Doc| {
                     let source = Source { path: &path, text: &text, stat };
                     refresh_link(d, &id, &source, &baked).map_err(|e| insert_error_text(&e).unwrap_or_default())
                 };
+                if let Some(missing) = missing {
+                    doubtful.push((name, missing, edit));
+                    continue;
+                }
                 let edited = this.update(cx, |s, cx| {
                     s.viewport.update(cx, |v, cx| (v.opened() == opened).then(|| v.edit(edit, cx)))
                 });
@@ -555,10 +572,11 @@ impl Shell {
                     Err(_) => return,
                 }
             }
-            let _ = this.update_in(cx, |s, w, cx| {
+            let said = this.update_in(cx, |s, w, cx| {
                 s.end_busy(token, w, cx);
                 if stop.is_set() {
                     overlay::toast(cx, Toast::info(tr!("insert.refreshCancelled")));
+                    doubtful.clear();
                 }
                 if done > 0 {
                     overlay::toast(cx, Toast::info(tr!("insert.refreshed", n = done)));
@@ -567,6 +585,35 @@ impl Shell {
                     overlay::toast(cx, Toast::error(tr!("insert.updateFailed", name = name, error = error)));
                 }
             });
+            if said.is_err() {
+                return;
+            }
+            for (name, missing, edit) in doubtful {
+                if !this.read_with(cx, |s, cx| s.viewport.read(cx).opened() == opened).unwrap_or(false) {
+                    return;
+                }
+                let question = format!("{missing}\n{}", tr!("insert.incompleteAsk"));
+                let choices = vec![
+                    Choice::primary(tr!("insert.incompleteKeep")).icon("check"),
+                    Choice::danger(tr!("insert.update")).icon("sync"),
+                ];
+                let Ok(asked) = cx.update(|w, cx| overlay::confirm(w, cx, question, choices)) else { return };
+                if asked.recv().await.ok().flatten() != Some(1) {
+                    continue;
+                }
+                let _ = this.update(cx, |s, cx| {
+                    let edited =
+                        s.viewport.update(cx, |v, cx| (v.opened() == opened).then(|| v.edit(edit, cx).map(|_| ())));
+                    match edited {
+                        Some(Ok(())) => overlay::toast(cx, Toast::info(tr!("insert.refreshed", n = 1))),
+                        Some(Err(error)) => {
+                            let text = tr!("insert.updateFailed", name = name, error = error);
+                            overlay::toast(cx, Toast::error(text));
+                        }
+                        None => {}
+                    }
+                });
+            }
         })
         .detach();
     }
