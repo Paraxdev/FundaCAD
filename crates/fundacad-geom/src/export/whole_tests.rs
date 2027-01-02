@@ -59,3 +59,28 @@ fn a_cancel_keeps_the_old_file_and_is_too_late_once_the_new_one_is_there() {
     token.cancel();
     assert!(!token.is_cancelled(), "the export is not reported as cancelled with its file replaced");
 }
+
+#[test]
+fn a_cancelled_export_of_separate_bodies_leaves_no_folder_in_the_way_of_the_next() {
+    let doc = json!({"features": [
+        {"id": "a", "type": "box", "length": 31, "width": 17, "height": 9},
+        {"id": "b", "type": "cylinder", "radius": 4, "height": 23},
+        {"id": "m", "type": "move", "x": 37.5},
+    ]});
+    let built = builder::rebuild(&CadDocument::from_value_lenient(&doc).unwrap(), &doc, &builder::NoWatch);
+    let Ok(built) = built else { panic!("it builds") };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("parts.step");
+    let req = Map::from_iter([("separate".to_owned(), json!(true))]);
+    let export = || export_built(&req, &doc, "step", &path.to_string_lossy(), &built.bodies, &[]);
+    let token = fundacad_protocol::CancelToken::new();
+    token.cancel();
+    {
+        let _cancel = crate::cancel::install(Some(token));
+        assert!(export().contains_key("error"));
+    }
+    assert!(files(dir.path()).is_empty());
+    let paths = export()["paths"].as_array().unwrap().clone();
+    assert!(paths.len() == 2 && paths.iter().all(|p| Path::new(p.as_str().unwrap()).is_file()), "{paths:?}");
+    assert_eq!(files(dir.path()).len(), 1);
+}

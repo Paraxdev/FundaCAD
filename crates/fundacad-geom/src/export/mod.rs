@@ -467,6 +467,14 @@ pub fn export_bodies(
     }
 }
 
+fn folder_of(path: &Path) -> &Path {
+    path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."))
+}
+
+fn stage_in(parent: &Path) -> std::io::Result<tempfile::TempDir> {
+    tempfile::Builder::new().prefix(".fundacad-export-").tempdir_in(parent)
+}
+
 fn cancelled() -> Failure {
     Failure("cancelled".into())
 }
@@ -476,8 +484,8 @@ fn cancelled() -> Failure {
 fn whole(path: &Path, write: impl FnOnce(&Path) -> Result<(), Failure>) -> Result<(), Failure> {
     let failed = |e: &dyn std::fmt::Display| Failure(format!("could not write {}: {e}", path.display()));
     let name = path.file_name().ok_or_else(|| failed(&"the path names no file"))?;
-    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let stage = tempfile::Builder::new().prefix(".fundacad-export-").tempdir_in(parent).map_err(|e| failed(&e))?;
+    let parent = folder_of(path);
+    let stage = stage_in(parent).map_err(|e| failed(&e))?;
     let staged = stage.path().join(name);
     write(&staged).map_err(|Failure(m)| Failure(m.replace(&*staged.to_string_lossy(), &path.to_string_lossy())))?;
     let mut files: Vec<_> = std::fs::read_dir(stage.path())
@@ -524,22 +532,21 @@ fn export_inner(
         }
         let (base, ext) = py_splitext(path);
         let outdir = PathBuf::from(base);
-        match std::fs::create_dir(&outdir) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                let shown = outdir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                return Err(Failure(format!(
-                    "{shown} already exists, the separate-bodies export writes a folder of that name. \
-                     Choose another name, or move the existing folder."
-                )));
-            }
-            Err(e) => return Err(Failure(format!("could not create {base}: {e}"))),
-        }
-        let write = |ex: &mut Exporter<'_>, b: &ExportBody<'_>, p: &str| {
-            ex.one_body(b, Path::new(p)).inspect_err(|_| {
-                let _ = std::fs::remove_dir_all(&outdir);
-            })
+        let taken = || {
+            let shown = outdir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            Failure(format!(
+                "{shown} already exists, the separate-bodies export writes a folder of that name. \
+                 Choose another name, or move the existing folder."
+            ))
         };
+        let failed = |e: std::io::Error| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => taken(),
+            _ => Failure(format!("could not create {base}: {e}")),
+        };
+        if outdir.symlink_metadata().is_ok() {
+            return Err(taken());
+        }
+        let stage = stage_in(folder_of(&outdir)).map_err(failed)?;
         let mut written = Vec::new();
         let mut used = std::collections::HashSet::new();
         for b in bodies {
@@ -552,8 +559,20 @@ fn export_inner(
             }
             used.insert(cand.to_lowercase());
             let p = format!("{}{}{cand}{ext}", base, std::path::MAIN_SEPARATOR);
-            write(ex, b, &p)?;
+            let staged = stage.path().join(format!("{cand}{ext}"));
+            ex.one_body(b, &staged).map_err(|Failure(m)| Failure(m.replace(&*staged.to_string_lossy(), &p)))?;
             written.push(Value::String(p));
+        }
+        if !crate::cancel::commit() {
+            return Err(cancelled());
+        }
+        std::fs::create_dir(&outdir).map_err(failed)?;
+        let publish = std::fs::read_dir(stage.path()).and_then(|mut files| {
+            files.try_for_each(|f| f.and_then(|f| std::fs::rename(f.path(), outdir.join(f.file_name()))))
+        });
+        if let Err(e) = publish {
+            let _ = std::fs::remove_dir_all(&outdir);
+            return Err(Failure(format!("could not write {base}: {e}")));
         }
         out.insert("path".into(), Value::String(base.to_string()));
         out.insert("paths".into(), Value::Array(written));
