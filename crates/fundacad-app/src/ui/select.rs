@@ -276,7 +276,7 @@ impl RenderOnce for Select {
         let trigger = stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
             let l = look(&t, pref, s);
             l.apply(d)
-                .child(super::row_label(div(), shown.clone()))
+                .child(super::row_label(div(), super::row_text(shown.clone())))
                 .child(div().absolute().right(px(S_2)).child(super::icon("caretDown", CARET, t.text_dim)))
         });
         let list =

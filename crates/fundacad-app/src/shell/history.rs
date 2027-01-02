@@ -303,7 +303,7 @@ impl Shell {
         let (wash, refuse) = (t.accent_wash, t.error_tint);
         let label = match renaming {
             Some(field) => row_field(t, &field.input, cx).flex_1().min_w_0().into_any_element(),
-            None => crate::ui::row_label(text(t, FS_BODY), name.clone())
+            None => crate::ui::row_label(text(t, FS_BODY), crate::ui::row_text(name.clone()))
                 .text_color(colour)
                 .when(suppressed, |d| d.line_through())
                 .into_any_element(),

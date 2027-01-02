@@ -264,7 +264,7 @@ impl Shell {
             })
             .child(icon(caret, 12., t.text_mute))
             .child(icon("open", 16., t.text_dim))
-            .child(crate::ui::row_label(text(t, FS_BODY).font_weight(W_SEMIBOLD), title.clone()))
+            .child(crate::ui::row_label(text(t, FS_BODY).font_weight(W_SEMIBOLD), crate::ui::row_text(title.clone())))
             .child(text(t, FS_SMALL).text_color(t.text_mute).child(count.to_string()));
         let label = if group.filtered {
             label.into_any_element()

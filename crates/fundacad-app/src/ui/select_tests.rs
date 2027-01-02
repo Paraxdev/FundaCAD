@@ -190,11 +190,13 @@ fn comfortable_text_keeps_the_chosen_label_on_one_line_and_shows_it_whole_on_hov
     struct Narrow;
     impl Render for Narrow {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let options = vec![Choice::new("short", "Short"), Choice::new("long", LABEL)];
+            let options =
+                vec![Choice::new("short", "Short"), Choice::new("long", LABEL), Choice::new("split", "Top\r\nView")];
             div()
                 .w(px(150.))
                 .child(Select::new("first", options.clone(), "short"))
-                .child(Select::new("second", options, "long"))
+                .child(Select::new("second", options.clone(), "long"))
+                .child(Select::new("third", options, "split"))
         }
     }
     app.update(|cx| {
@@ -207,6 +209,7 @@ fn comfortable_text_keeps_the_chosen_label_on_one_line_and_shows_it_whole_on_hov
     cx.run_until_parked();
     let long = cx.debug_bounds("second").unwrap();
     assert_eq!(long.size, cx.debug_bounds("first").unwrap().size);
+    assert_eq!(long.size, cx.debug_bounds("third").unwrap().size);
     cx.simulate_mouse_move(long.center(), None, Modifiers::none());
     cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();

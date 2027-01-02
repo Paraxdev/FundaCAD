@@ -1,8 +1,7 @@
 use crate::theme::{ActiveTheme, FS_BODY};
-use crate::ui::{row_label, text};
+use crate::ui::{row_label, row_text, text};
 use gpui::{
-    accesskit::Node, div, Context, Element, IntoElement, ParentElement, Render, Role, Styled, StyledText, TextLayout,
-    Window,
+    accesskit::Node, div, Context, Element, IntoElement, ParentElement, Render, Role, Styled, TextLayout, Window,
 };
 use serde_json::json;
 
@@ -28,7 +27,7 @@ fn comfortable_text_ends_a_long_row_label_with_an_ellipsis(app: &mut gpui::TestA
     struct Row(TextLayout);
     impl Render for Row {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            let name = StyledText::new("Outside edge of the mounting bracket above the bearing on the left");
+            let name = row_text("Outside edge of the mounting bracket above the bearing on the left");
             self.0 = name.layout().clone();
             div().flex().w(gpui::px(super::WIDTH)).child(row_label(text(cx.theme(), FS_BODY), name))
         }

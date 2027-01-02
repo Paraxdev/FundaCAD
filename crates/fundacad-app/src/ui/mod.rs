@@ -206,7 +206,15 @@ pub fn text(t: &Theme, fs: f32) -> Div {
     div().text_size(px(fs)).line_height(line_normal(fs)).text_color(t.text)
 }
 
-pub fn row_label(style: Div, label: impl IntoElement) -> Div {
+pub fn row_text(label: impl Into<SharedString>) -> StyledText {
+    let label = label.into();
+    if label.contains(['\r', '\n']) {
+        return StyledText::new(label.replace("\r\n", " ").replace(['\r', '\n'], " "));
+    }
+    StyledText::new(label)
+}
+
+pub fn row_label(style: Div, label: StyledText) -> Div {
     style.flex_1().min_w_0().truncate().child(label)
 }
 
