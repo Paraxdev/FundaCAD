@@ -31,6 +31,8 @@ use worker::{FromWorker, Worker};
 
 const RESTART_FLOOR: Duration = Duration::from_millis(500);
 const RESTART_CEILING: Duration = Duration::from_secs(10);
+/// A worker that failed to start this often in a row is tried again only for an edit or a request.
+const START_TRIES: u32 = 4;
 /// A worker that stayed up this long crashed for a new reason, not in a loop.
 const HEALTHY_AFTER: Duration = Duration::from_secs(30);
 /// What stopping a stale rebuild and sending the newest costs over letting it finish: the cancel's round trip and
@@ -243,6 +245,7 @@ impl Client {
             fit_at: None,
             fitting: None,
             restart_delay: RESTART_FLOOR,
+            failed_starts: 0,
             doc: None,
             loads: 0,
             revision: 0,
@@ -488,6 +491,8 @@ struct Driver {
     generation: u64,
     restart_at: Option<Instant>,
     restart_delay: Duration,
+    /// How often a worker failed to start since one last did.
+    failed_starts: u32,
     doc: Option<Doc>,
     loads: u64,
     /// The document's revision, one up for every load and every edit that changed it.
@@ -623,6 +628,7 @@ impl Driver {
     }
 
     fn wanted(&mut self) {
+        self.start_again();
         self.dirty = true;
         self.changed_at = Instant::now();
         if self.edit_at.is_none() {
@@ -731,7 +737,7 @@ impl Driver {
         self.pause_fit();
         let Some(worker) = self.worker.as_mut() else {
             let _ = asked.reply.send(Err(refused("the engine is restarting, try again in a moment")));
-            return;
+            return self.start_again();
         };
         self.next_id += 1;
         let id = format!("rq{}", self.next_id);
@@ -1312,15 +1318,31 @@ impl Driver {
                 }
                 self.worker = Some(w);
                 self.worker_started = Instant::now();
+                self.failed_starts = 0;
             }
             Err(e) => {
                 for (_, r) in self.requests.drain() {
                     let _ = r.asked.reply.send(Err(refused("the engine did not start again")));
                 }
+                self.failed_starts += 1;
+                if self.failed_starts < START_TRIES {
+                    self.restart_at = Some(Instant::now() + self.restart_delay);
+                    self.restart_delay = (self.restart_delay * 2).min(RESTART_CEILING);
+                } else if std::mem::take(&mut self.dirty) {
+                    self.edit_at = None;
+                    self.fresh = false;
+                    let message = format!("the engine did not start: {e}");
+                    self.emit(Event::Failed { revision: self.revision, message, feature_id: None });
+                }
                 self.emit(Event::WorkerStartFailed(e.to_string()));
-                self.restart_at = Some(Instant::now() + self.restart_delay);
-                self.restart_delay = (self.restart_delay * 2).min(RESTART_CEILING);
             }
+        }
+    }
+
+    /// Tries a worker that was given up once more, now that something wants it.
+    fn start_again(&mut self) {
+        if self.worker.is_none() && self.restart_at.is_none() {
+            self.restart_at = Some(Instant::now());
         }
     }
 }

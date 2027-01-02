@@ -81,6 +81,10 @@ fn main() {
             a_worker_that_stops_reading_holds_up_neither_an_edit_nor_a_stop,
         ),
         ("a_worker_that_stops_reading_is_replaced", a_worker_that_stops_reading_is_replaced),
+        (
+            "an_engine_that_will_not_start_fails_the_build_until_it_is_back",
+            an_engine_that_will_not_start_fails_the_build_until_it_is_back,
+        ),
     ];
     let only = std::env::args().skip(1).find(|a| !a.starts_with('-'));
     let mut ran = 0;
@@ -1079,4 +1083,36 @@ fn a_worker_that_stops_reading_is_replaced() {
         assert!(matches!(f.event(), Event::WorkerRestarted { .. }));
         assert_eq!(f.mesh().revision, 1);
     });
+}
+
+fn an_engine_that_will_not_start_fails_the_build_until_it_is_back() {
+    let dir = std::env::temp_dir().join(format!("fc-gone-{}-{}", std::process::id(), rand_tag()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (exe, away) = (dir.join("engine.exe"), dir.join("away.exe"));
+    std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
+    let f = fake_of(&exe, "ok,hold,ok", Options::default());
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    f.wait_sent(2);
+    std::fs::rename(&exe, &away).unwrap();
+    f.client.kill_worker();
+    let mut starts = 0;
+    let failed = loop {
+        match f.event() {
+            Event::WorkerStartFailed(_) if starts < 8 => starts += 1,
+            Event::WorkerRestarted { .. } => {}
+            Event::Failed { revision, .. } => break revision,
+            e => panic!("the build is never given up, got {e:?}"),
+        }
+    };
+    assert_eq!(failed, 2);
+    std::thread::sleep(Duration::from_secs(3));
+    let after = f.rx.try_iter().filter(|e| matches!(e, Event::WorkerStartFailed(_))).count();
+    assert!(after <= 1, "it is not tried again on its own");
+    std::fs::rename(&away, &exe).unwrap();
+    f.grow();
+    assert_eq!(f.mesh().revision, 3);
+    drop(f);
+    let _ = std::fs::remove_dir_all(&dir);
 }
