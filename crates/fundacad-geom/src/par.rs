@@ -120,10 +120,13 @@ fn groups_by(shapes: &[&Shape], parts: impl Fn(&Shape) -> Vec<u64> + Sync + Send
         }
         i
     }
-    let work = Shared(shapes);
-    let listed = map_indexed(shapes.len(), |i| parts(work.get()[i]));
+    // A placed copy repeats the whole list, so keep only a few batches of work in memory.
+    let listed = shapes.chunks(threads().saturating_mul(4)).flat_map(|batch| {
+        let work = Shared(batch);
+        map_indexed(batch.len(), |i| parts(work.get()[i]))
+    });
     let mut owner: HashMap<u64, usize> = HashMap::new();
-    for (i, parts) in listed.into_iter().enumerate() {
+    for (i, parts) in listed.enumerate() {
         for t in parts {
             match owner.entry(t) {
                 std::collections::hash_map::Entry::Occupied(e) => {
