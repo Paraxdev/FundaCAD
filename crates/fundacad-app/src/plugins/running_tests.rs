@@ -443,3 +443,19 @@ fn a_packages_command_runs_on_the_key_its_manifest_asks_for_until_it_stops() {
         assert_eq!(key(cx), None);
     });
 }
+
+#[test]
+fn a_plugin_that_stops_on_a_failed_call_gives_up_its_key() {
+    let mut app = gpui::TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    cx.update(|_, cx| {
+        crate::commands::bind(cx);
+        let _stop = run_probe(&[("probe.count", "Ctrl+Shift+J")], cx);
+        let key = |cx: &gpui::App| crate::commands::hint(cx, "Test.Probe.probe.count");
+        assert!(key(cx).is_some());
+        let r = super::running(cx, "Test.Probe").unwrap();
+        super::send(&r, Event::Command("then-spin:param-set".into()), cx);
+        assert!(r.stopped());
+        assert_eq!(key(cx), None);
+    });
+}

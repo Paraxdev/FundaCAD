@@ -592,6 +592,7 @@ pub(super) fn applied(r: &Rc<Running>, result: Result<(), String>, out: Outbox, 
     if r.stopped() {
         r.calls.stop();
         sheet::host::drop_of(&r.id, cx);
+        crate::commands::plugins_changed(cx);
         cx.refresh_windows();
     }
 }
