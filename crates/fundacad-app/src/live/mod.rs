@@ -116,8 +116,8 @@ pub struct State {
 
 impl State {
     /// Whether `doc` has to go out again, so the caller clones it only then.
-    pub fn differs(&self, doc_id: &str, doc: &Doc) -> bool {
-        doc_id != self.doc_id || self.shown.as_deref() != Some(doc)
+    pub fn differs(&self, doc_id: &str, doc: &Doc, replacement: Option<&str>) -> bool {
+        doc_id != self.doc_id || self.replacement.as_deref() != replacement || self.shown.as_deref() != Some(doc)
     }
 
     /// The body ids a build learned are nobody's edit, and an assistant's edit keeps them, so they move no revision.
@@ -131,7 +131,7 @@ impl State {
     }
 
     /// The document on screen now. The revision moves whenever it differs from the last one published.
-    pub fn show(&mut self, doc_id: &str, doc: &Doc, title: &str, can_edit: bool) {
+    pub fn show(&mut self, doc_id: &str, doc: &Doc, title: &str, can_edit: bool, replacement: Option<&str>) {
         if doc_id != self.doc_id {
             self.doc_id = doc_id.to_string();
             self.guide = Arc::default();
@@ -139,8 +139,12 @@ impl State {
             self.refused.clear();
             self.shown = None;
         }
-        if self.shown.as_deref() != Some(doc) {
-            self.revision += i64::from(!self.same_revision(doc));
+        let replaced = self.replacement.as_deref() != replacement;
+        if replaced {
+            self.replacement = replacement.map(str::to_owned);
+        }
+        if replaced || self.shown.as_deref() != Some(doc) {
+            self.revision += i64::from(replaced || !self.same_revision(doc));
             self.copy += 1;
             self.shown = Some(Arc::new(doc.clone()));
             self.dirty = true;
@@ -152,13 +156,6 @@ impl State {
         if can_edit != self.can_edit || title != self.title {
             self.can_edit = can_edit;
             self.title = title.to_string();
-            self.dirty = true;
-        }
-    }
-
-    fn replacement(&mut self, id: Option<String>) {
-        if self.replacement != id {
-            self.replacement = id;
             self.dirty = true;
         }
     }
@@ -381,19 +378,18 @@ fn tick(cx: &mut App) {
     }
     let title = files.read(cx).name().to_string();
     let folders = viewport.read(cx).blob_dir().map(Path::to_path_buf).zip(blob_store());
+    let replacement = viewport.read(cx).replacement().map(str::to_owned);
     let fresh = match (viewport.read(cx).doc(), doc_id(cx)) {
         (Some(doc), Some(id)) => {
-            let changed = cx.global::<Live>().state.differs(&id, doc);
+            let changed = cx.global::<Live>().state.differs(&id, doc, replacement.as_deref());
             Some((id, changed.then(|| doc.clone())))
         }
         _ => None,
     };
-    let replacement = viewport.read(cx).replacement().map(str::to_owned);
     let live = cx.global_mut::<Live>();
-    live.state.replacement(replacement);
     live.state.folders = folders;
     match fresh {
-        Some((id, Some(doc))) => live.state.show(&id, &doc, &title, mode != Mode::Read),
+        Some((id, Some(doc))) => live.state.show(&id, &doc, &title, mode != Mode::Read, replacement.as_deref()),
         Some((_, None)) => live.state.label(&title, mode != Mode::Read),
         None => {
             live.state.forget();
@@ -430,7 +426,8 @@ fn take(
     let vp = viewport.read(cx);
     let base = p.get("baseRevision").and_then(Value::as_i64);
     let state = &cx.global::<Live>().state;
-    let fresh = current.zip(vp.doc()).is_some_and(|(id, doc)| state.holds(base, id, doc));
+    let fresh = state.replacement.as_deref() == vp.replacement()
+        && current.zip(vp.doc()).is_some_and(|(id, doc)| state.holds(base, id, doc));
     let refused = refusal(mode, same_doc, fresh, vp.busy(), p.get("document"));
     let lost = || {
         let doc = p.get("document")?.as_object()?;

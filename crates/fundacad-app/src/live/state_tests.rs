@@ -36,26 +36,26 @@ fn a_fresh_release_config_does_not_share_until_both_settings_are_on() {
 #[test]
 fn the_revision_moves_only_when_the_document_does() {
     let mut s = State::default();
-    s.show("a", &doc(1), "Part", true);
+    s.show("a", &doc(1), "Part", true, None);
     let first = sent(&mut s);
     assert_eq!(first["op"], "session_host");
     assert_eq!(first["revision"], 1);
     assert_eq!(first["doc"], "a");
     assert_eq!(first["status"]["canEdit"], true);
-    s.show("a", &doc(1), "Part", true);
+    s.show("a", &doc(1), "Part", true, None);
     assert!(s.request().is_none());
-    s.show("a", &doc(2), "Part", true);
+    s.show("a", &doc(2), "Part", true, None);
     assert_eq!(sent(&mut s)["revision"], 2);
 }
 
 #[test]
 fn an_applied_edit_and_its_revision_go_out_together() {
     let mut s = State::default();
-    s.show("a", &doc(1), "Part", true);
+    s.show("a", &doc(1), "Part", true, None);
     let _ = sent(&mut s);
     s.applied("p1");
     s.refused("p2", "busy");
-    s.show("a", &doc(2), "Part", true);
+    s.show("a", &doc(2), "Part", true, None);
     let v = sent(&mut s);
     assert_eq!(v["revision"], 2);
     assert_eq!(v["status"]["applied"], json!(["p1"]));
@@ -65,10 +65,10 @@ fn an_applied_edit_and_its_revision_go_out_together() {
 #[test]
 fn another_document_starts_a_fresh_status_on_a_revision_that_never_goes_back() {
     let mut s = State::default();
-    s.show("a", &doc(1), "Part", true);
+    s.show("a", &doc(1), "Part", true, None);
     s.applied("p1");
     let _ = sent(&mut s);
-    s.show("b", &doc(1), "Other", false);
+    s.show("b", &doc(1), "Other", false, None);
     let v = sent(&mut s);
     assert_eq!(v["doc"], "b");
     assert_eq!(v["revision"], 2);
@@ -89,14 +89,14 @@ fn read_only_another_document_and_busy_refuse_by_name() {
 #[test]
 fn an_unchanged_document_beats_without_it_and_a_changed_one_is_sent_whole() {
     let mut s = State::default();
-    s.show("a", &doc(1), "Part", true);
+    s.show("a", &doc(1), "Part", true, None);
     let first = s.request().unwrap();
     let beat: Value = serde_json::from_str(&first.beat).unwrap();
     assert!(beat.get("document").is_none());
     assert_eq!(beat["revision"], 1);
-    assert!(!s.differs("a", &doc(1)));
-    assert!(s.differs("a", &doc(2)));
-    assert!(s.differs("b", &doc(1)));
+    assert!(!s.differs("a", &doc(1), None));
+    assert!(s.differs("a", &doc(2), None));
+    assert!(s.differs("b", &doc(1), None));
     s.refused("p1", "busy");
     assert_eq!(s.request().unwrap().copy, first.copy);
 }
@@ -104,14 +104,14 @@ fn an_unchanged_document_beats_without_it_and_a_changed_one_is_sent_whole() {
 #[test]
 fn body_ids_a_build_learned_go_out_without_refusing_the_edit_an_assistant_makes_meanwhile() {
     let mut s = State::default();
-    s.show("a", &doc(1), "Part", true);
+    s.show("a", &doc(1), "Part", true, None);
     let first = s.request().unwrap();
     let mut learned = doc(1);
     learned.insert("bodyIds".into(), json!({"box1:0": "body1"}));
     assert!(s.holds(Some(1), "a", &learned), "nobody edited the document");
 
-    assert!(s.differs("a", &learned));
-    s.show("a", &learned, "Part", true);
+    assert!(s.differs("a", &learned, None));
+    s.show("a", &learned, "Part", true, None);
     let second = s.request().expect("the new ids go out");
     assert_ne!(second.copy, first.copy);
     let sent: Value = serde_json::from_str(&second.full).unwrap();
@@ -120,7 +120,7 @@ fn body_ids_a_build_learned_go_out_without_refusing_the_edit_an_assistant_makes_
 
     learned.insert("features".into(), json!([]));
     assert!(!s.holds(Some(1), "a", &learned));
-    s.show("a", &learned, "Part", true);
+    s.show("a", &learned, "Part", true, None);
     assert_eq!(s.request().unwrap().full.matches("\"revision\":2").count(), 1);
 }
 
@@ -147,7 +147,7 @@ fn an_edit_of_an_assistant_leaves_the_saved_versions(app: &mut gpui::TestAppCont
             let n = sent["features"][0]["n"].clone();
             let open = vp.read(cx).doc().unwrap().clone();
             let state = &mut cx.global_mut::<super::Live>().state;
-            state.show("d", &open, "", true);
+            state.show("d", &open, "", true, None);
             let edit = json!({"id": "e", "doc": "d", "baseRevision": state.revision, "document": sent});
             super::take(edit.as_object().unwrap().clone(), Mode::Edit, Some("d"), None, &vp, cx);
             let now = vp.read(cx).doc().unwrap();

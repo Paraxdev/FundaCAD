@@ -26,7 +26,7 @@ fn an_edit_made_on_an_older_document_is_refused_and_the_users_change_stays(app: 
         cx.set_global(Live::default());
         let publish = |cx: &mut gpui::App| {
             let doc = viewport.read(cx).doc().unwrap().clone();
-            cx.global_mut::<Live>().state.show("part", &doc, "part", true);
+            cx.global_mut::<Live>().state.show("part", &doc, "part", true, None);
         };
         let width = |cx: &gpui::App| viewport.read(cx).doc().unwrap()["parameters"]["width"].as_f64();
         let take = |p, cx: &mut gpui::App| take(p, Mode::Edit, Some("part"), None, &viewport, cx);
@@ -79,7 +79,7 @@ fn geometry_an_assistant_imported_comes_along_or_the_edit_is_refused(app: &mut T
         cx.update(|_, cx| {
             let now = viewport.read(cx).doc().unwrap().clone();
             let state = &mut cx.global_mut::<Live>().state;
-            state.show("d", &now, "d", true);
+            state.show("d", &now, "d", true, None);
             let p = json!({"id": id, "doc": "d", "baseRevision": state.revision, "document": doc});
             let p = p.as_object().unwrap().clone();
             take(p, Mode::Edit, Some("d"), Some(&store), &viewport, cx);
@@ -113,7 +113,7 @@ fn a_document_whose_material_lost_its_picture_is_taken_as_it_is(app: &mut TestAp
     cx.update(|_, cx| {
         cx.set_global(Live::default());
         let doc = viewport.read(cx).doc().unwrap().clone();
-        cx.global_mut::<Live>().state.show("part", &doc, "part", true);
+        cx.global_mut::<Live>().state.show("part", &doc, "part", true, None);
         take(p, Mode::Edit, Some("part"), Some(&store), &viewport, cx);
         assert_eq!(cx.global::<Live>().state.refused, Vec::<Value>::new());
         let v = viewport.read(cx);
@@ -145,7 +145,7 @@ fn a_document_an_assistant_opens_numbers_its_bodies_by_its_own_map(app: &mut Tes
     cx.update(|_, cx| {
         cx.set_global(Live::default());
         let doc = viewport.read(cx).doc().unwrap().clone();
-        cx.global_mut::<Live>().state.show("part", &doc, "part", true);
+        cx.global_mut::<Live>().state.show("part", &doc, "part", true, None);
         take(replacement("open", 1, boxes(["f2", "f1"])), Mode::Edit, Some("part"), None, &viewport, cx);
         assert_eq!(ids(cx), json!({}), "the closed document's numbers");
     });
@@ -162,8 +162,7 @@ fn undo_and_redo_publish_the_document_that_the_replacement_restored(app: &mut Te
             let doc = v.doc().unwrap().clone();
             let id = v.replacement().map(str::to_owned);
             let state = &mut cx.global_mut::<Live>().state;
-            state.replacement(id);
-            state.show("part", &doc, "part", true);
+            state.show("part", &doc, "part", true, id.as_deref());
             let sent: Value = serde_json::from_str(&state.request().unwrap().full).unwrap();
             sent["status"]["replacement"].clone()
         };
@@ -198,7 +197,7 @@ fn no_other_document_comes_in_while_a_file_is_read_into_the_open_one(app: &mut T
         let publish = |cx: &mut gpui::App| {
             let doc = viewport.read(cx).doc().unwrap().clone();
             let state = &mut cx.global_mut::<Live>().state;
-            state.show("part", &doc, "part", true);
+            state.show("part", &doc, "part", true, None);
             state.revision
         };
         let width = |cx: &gpui::App| viewport.read(cx).doc().unwrap()["parameters"]["width"].as_f64();
@@ -233,7 +232,7 @@ fn a_guide_command_in_flight_only_reaches_its_own_document(app: &mut TestAppCont
         let show = |id: &str, cx: &mut gpui::App| {
             let doc = viewport.read(cx).doc().unwrap().clone();
             let live = cx.global_mut::<Live>();
-            live.state.show(id, &doc, id, true);
+            live.state.show(id, &doc, id, true, None);
             live.publish();
             live.shared.request.lock().unwrap().clone().unwrap()
         };
@@ -248,5 +247,31 @@ fn a_guide_command_in_flight_only_reaches_its_own_document(app: &mut TestAppCont
         current.guide.lock().unwrap().commands.push(wait);
         super::guide(&viewport, cx);
         assert!(crate::guide::on(cx));
+    });
+}
+
+#[gpui::test]
+fn an_edit_for_the_previous_body_numbers_cannot_cross_a_replacement(app: &mut TestAppContext) {
+    let Some((_files, viewport, cx)) = open(app, None) else { return };
+    cx.update(|_, cx| {
+        cx.set_global(Live::default());
+        let publish = |cx: &mut gpui::App| {
+            let v = viewport.read(cx);
+            let doc = v.doc().unwrap().clone();
+            let id = v.replacement().map(str::to_owned);
+            let state = &mut cx.global_mut::<Live>().state;
+            state.show("part", &doc, "part", true, id.as_deref());
+            state.revision
+        };
+        let base = publish(cx);
+        let mut other = viewport.read(cx).doc().unwrap().clone();
+        other.insert("bodyIds".into(), json!({"f1:0": "body7"}));
+        take(replacement("open", base, other), Mode::Edit, Some("part"), None, &viewport, cx);
+        assert_eq!(viewport.read(cx).replacement(), Some("open"));
+        take(proposal("queued", base, 12.5), Mode::Edit, Some("part"), None, &viewport, cx);
+        assert_eq!(publish(cx), base + 1);
+        take(proposal("late", base, 13.5), Mode::Edit, Some("part"), None, &viewport, cx);
+        assert_eq!(cx.global::<Live>().state.applied, ["open"]);
+        assert_eq!(viewport.read(cx).doc().unwrap()["bodyIds"], json!({"f1:0": "body7"}));
     });
 }

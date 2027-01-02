@@ -74,7 +74,7 @@ fn a_part_imported_in_the_app_is_in_the_engines_store_when_its_document_arrives(
     std::fs::write(crate::refimage::blob_path(&session, &hash), b"a bracket").unwrap();
     let doc = json!({"features": [{"id": "f1", "type": "import", "geom": hash}]});
     let mut state = crate::live::State { folders: Some((session, store)), ..Default::default() };
-    state.show("part", doc.as_object().unwrap(), "part", true);
+    state.show("part", doc.as_object().unwrap(), "part", true, None);
     let shared = Arc::new(Shared::default());
     *shared.request.lock().unwrap() = state.request();
 
