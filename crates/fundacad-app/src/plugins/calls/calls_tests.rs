@@ -203,6 +203,30 @@ fn a_key_goes_to_its_own_address_and_never_to_the_plugin() {
 }
 
 #[test]
+fn what_a_plugin_had_under_way_ends_when_it_is_stopped_for_a_trap() {
+    for render in [false, true] {
+        let mut app = TestAppContext::single();
+        let (cx, _overlay) = overlay::test_window(&mut app);
+        let root = calling("trap", cx);
+        let r = cx.update(|_, cx| the(cx));
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = silent.local_addr().unwrap().port();
+        lock(r.ledger()).set(LOCAL, &format!("127.0.0.1:{port}"), true);
+        assert_eq!(say(&format!("http:http://127.0.0.1:{port}/"), cx), "ok:1");
+        let stop = r.calls.jobs.borrow()[0].stop.clone();
+        if render {
+            assert!(r.tree("spin").is_none());
+        } else {
+            cx.update(|_, cx| running::send(&r, Event::Command("spin".into()), cx));
+        }
+        assert!(r.stopped());
+        assert!(r.calls.jobs.borrow().is_empty(), "nothing is left that could be cancelled only in name");
+        assert!(stop.load(Ordering::Relaxed));
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[test]
 fn a_program_the_person_picked_is_started_with_the_exported_file() {
     let mut app = TestAppContext::single();
     let (cx, _overlay) = overlay::test_window(&mut app);

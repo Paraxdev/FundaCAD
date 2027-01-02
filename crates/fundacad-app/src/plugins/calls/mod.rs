@@ -336,8 +336,8 @@ fn job<T: Send + 'static>(
     cx.spawn(async move |cx| {
         let result = task.await;
         cx.update(|cx| {
-            let Some(r) = live(&weak) else { return };
-            if r.calls.take(request).is_none() {
+            let Some(r) = weak.upgrade() else { return };
+            if r.calls.take(request).is_none() || r.stopped() {
                 return;
             }
             let result = done(&r, result, began.elapsed());

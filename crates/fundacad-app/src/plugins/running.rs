@@ -323,6 +323,9 @@ impl Running {
             return tree.clone();
         }
         let json = self.logic.borrow_mut().as_mut().and_then(|l| l.render(surface).ok());
+        if self.stopped() {
+            self.calls.stop();
+        }
         let tree = json.filter(|j| !j.trim().is_empty()).and_then(|j| {
             ui_tree::parse(&j).map_err(|e| log::warn!("plugin {}: its {surface} tree is refused: {e}", self.id)).ok()
         });
@@ -562,6 +565,7 @@ pub(super) fn applied(r: &Rc<Running>, result: Result<(), String>, out: Outbox, 
     }
     apply(r, out, cx);
     if r.stopped() {
+        r.calls.stop();
         sheet::host::drop_of(&r.id, cx);
         cx.refresh_windows();
     }

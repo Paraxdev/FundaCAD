@@ -252,6 +252,10 @@ impl Guest for Probe {
 
     fn render(surface: String) -> String {
         match surface.as_str() {
+            "spin" => {
+                run("spin");
+                unreachable!()
+            }
             "last" => LAST.with(|l| l.borrow().clone()),
             "count" => COUNT.get().to_string(),
             "renders" => RENDERS.get().to_string(),
