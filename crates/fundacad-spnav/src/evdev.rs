@@ -130,13 +130,14 @@ impl Puck {
 
     /// The state read from the device, on opening it and whenever `stale`.
     pub fn set(&mut self, raw: [i32; AXES], mask: u32) {
-        self.stale = false;
+        // The discarded frame may already have changed the axes or keys without sending a report.
+        let resync = std::mem::take(&mut self.stale);
         let axes = std::array::from_fn(|a| raw[a].saturating_sub(self.centers[a]));
-        if self.axes != axes {
+        if resync || self.axes != axes {
             self.axes = axes;
             self.tell();
         }
-        if self.mask != mask {
+        if resync || self.mask != mask {
             self.mask = mask;
             self.tell_buttons();
         }
@@ -161,6 +162,7 @@ impl Puck {
                 (EV_SYN, SYN_REPORT) if self.lost => {
                     (self.lost, self.stale) = (false, true);
                     (self.frame, self.keyed) = ([false; AXES], false);
+                    break;
                 }
                 (EV_SYN, SYN_REPORT) => self.end(now),
                 _ if self.lost => {}

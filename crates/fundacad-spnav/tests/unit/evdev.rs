@@ -98,6 +98,11 @@ fn after_lost_events_the_state_is_read_anew() {
     p.set([0, 0, 4, 0, 0, 0], 0);
     assert_eq!(all(&mut p), [motion([0, 0, 4, 0, 0, 0]), vec![3, 0, 0, 0, 0]]);
     assert!(!p.stale());
+
+    p.feed(&bytes(&[[3, 2, 0], [1, 0x100, 1], [0, 3, 0], SYN, [3, 2, 8], SYN]), t);
+    assert!(p.stale() && all(&mut p).is_empty());
+    p.set([0; 6], 1);
+    assert_eq!(all(&mut p), [motion([0; 6]), vec![3, 1, 0, 0, 0]]);
 }
 
 #[test]

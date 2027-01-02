@@ -11,6 +11,7 @@ use fundacad_spnav::evdev::{find, held, Node, Puck, AGAIN, EVENT_BYTES};
 
 use super::{Blocked, Opened, Source};
 
+const EVIOCGID: u32 = 0x02;
 const EVIOCGKEY: u32 = 0x18;
 const EVIOCGABS: u32 = 0x40;
 
@@ -42,6 +43,12 @@ impl Events {
     fn open(node: &Node) -> io::Result<Self> {
         let file = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&node.path)?;
         let mut e = Events { file, relative: node.relative, puck: Puck::new(node.relative, [0; 6]) };
+        // An unplug between discovery and open can give the same event number to another device.
+        let mut id = [0u16; 4];
+        e.ask(EVIOCGID, &mut id)?;
+        if (id[1], id[2]) != node.id {
+            return Err(io::ErrorKind::NotFound.into());
+        }
         if !e.relative {
             let mut centers = [0; 6];
             for (axis, center) in centers.iter_mut().enumerate() {
