@@ -215,6 +215,19 @@ fn a_write_that_stops_half_way_gives_the_original_back_what_it_had() {
 }
 
 #[test]
+fn a_failed_replace_restores_the_latest_original_after_a_cut_off_save() {
+    let phone = Phone::new("newer", b"one, from the PC");
+    let path = phone.pick();
+    *phone.cloud.halves.lock().unwrap() = 2;
+    phone.save(&path, b"mine, and long").unwrap_err();
+    phone.change(b"new work from the PC");
+    assert!(phone.originals.changed(&path, None));
+    *phone.cloud.halves.lock().unwrap() = 1;
+    phone.save(&path, b"mine, and longer").unwrap_err();
+    assert_eq!(phone.original(), b"new work from the PC");
+}
+
+#[test]
 fn a_save_knows_that_the_original_changed_since_it_was_opened() {
     let phone = Phone::new("since", b"one");
     let path = phone.pick();

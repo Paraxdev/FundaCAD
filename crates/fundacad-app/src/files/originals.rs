@@ -252,8 +252,10 @@ impl Originals {
         link.unsent = true;
         self.store(folder, link)?;
         // A write empties the original first, so without a copy of it a place that is full ends with neither.
-        if let Err(e) = self.hold(folder, link).and_then(|()| self.place.write(&link.uri, &copy)) {
-            self.put_back(folder, link);
+        let sent = self
+            .hold(folder, link)
+            .and_then(|()| self.place.write(&link.uri, &copy).inspect_err(|_| self.put_back(folder, link)));
+        if let Err(e) = sent {
             link.refused = Some(ours);
             let _ = self.store(folder, link);
             return Err(e);
@@ -264,15 +266,15 @@ impl Originals {
     /// Keeps what the original has, unless an earlier write that left it cut off did already.
     fn hold(&self, folder: &str, link: &Link) -> Result<(), String> {
         let old = self.old_path(folder);
-        if old.is_file() {
-            return Ok(());
-        }
         let part = self.root.join(format!("{folder}.new"));
-        let held = self.place.read(&link.uri, &part);
-        let held = held.and_then(|()| std::fs::rename(&part, &old).map_err(|e| format!("{}: {e}", old.display())));
-        if held.is_err() {
-            let _ = std::fs::remove_file(&part);
-        }
+        let held = self.place.read(&link.uri, &part).and_then(|()| {
+            let copy = self.root.join(folder).join(&link.name);
+            if old.is_file() && (starts(&old, &part) || starts(&copy, &part)) {
+                return Ok(());
+            }
+            std::fs::rename(&part, &old).map_err(|e| format!("{}: {e}", old.display()))
+        });
+        let _ = std::fs::remove_file(&part);
         held
     }
 
