@@ -376,3 +376,16 @@ fn a_curve_point_follows_each_pole_and_the_ends_of_projected_lines() {
         "source": {"kind": "sketchCurve", "sketch": "gone", "entity": "e"}});
     assert_eq!(run(b, &[0, 1]), [poles[0], poles[3]]);
 }
+
+#[test]
+fn a_bridge_cannot_borrow_a_tangent_at_an_interior_pole() {
+    let sketch = json!({"id": "s", "type": "sketch", "plane": "XY", "entities": [
+        {"type": "bspline", "id": "b", "degree": 3, "poles": [
+            {"x": -10, "y": 0}, {"x": 0, "y": 0}, {"x": 5, "y": 12}, {"x": 20, "y": 0}]},
+        {"type": "line", "id": "v", "x1": 0, "y1": -10, "x2": 0, "y2": 0}
+    ]});
+    let c0 = json!({"id": "c0", "type": "curve", "points": at(&[[40.0, 30.0, 0.0], [40.0, 50.0, 0.0]])});
+    let from = json!({"sketch": "s", "entity": "b", "p": 2});
+    let r = build(json!([sketch, c0, bridge(json!({"from": from, "to": {"curve": "c0", "end": "start"}}))]));
+    assert!(r.errors.iter().any(|e| e.message.contains("no free end")), "{:?}", r.errors);
+}

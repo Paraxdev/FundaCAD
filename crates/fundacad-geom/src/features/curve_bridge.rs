@@ -75,12 +75,18 @@ fn end(ctx: &mut Ctx, id: &str, at: &PointAt, word: &str) -> FResult<End> {
     let mut look = Look::new(&*ctx, id);
     let p = look.point(at)?.ok_or_else(gone)?;
     let mut own = Vec::new();
+    let mut spline = false;
     let edges = match at {
         PointAt::Edge { edge, .. } => look.edge(edge).into_iter().collect(),
         PointAt::Sketch { sketch: from, entity, .. } => {
             let Some(s) = ctx.sketches.get(from) else { return Err(gone()) };
-            if s.curves.iter().any(|c| c.construction && c.id.as_ref() == Some(entity)) {
-                return Err(Fail::msg(format!("{NAME}: the {word} curve is a construction curve, pick a normal one.")));
+            if let Some(curve) = s.curves.iter().find(|c| c.id.as_ref() == Some(entity)) {
+                if curve.construction {
+                    return Err(Fail::msg(format!(
+                        "{NAME}: the {word} curve is a construction curve, pick a normal one."
+                    )));
+                }
+                spline = matches!(curve.pieces, Err("spline"));
             }
             own = s.edge_of.iter().map(|of| of.as_ref() == Some(entity)).collect();
             s.edges.clone()
@@ -104,7 +110,7 @@ fn end(ctx: &mut Ctx, id: &str, at: &PointAt, word: &str) -> FResult<End> {
         );
     }
     // A point or a center has no curve of its own, whatever ends there is meant.
-    if ends.iter().any(|(own, _)| *own) {
+    if spline || ends.iter().any(|(own, _)| *own) {
         ends.retain(|(own, _)| *own);
     }
     let mut ends = ends.into_iter().map(|(_, end)| end);
