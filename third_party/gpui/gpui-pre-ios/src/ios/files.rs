@@ -15,8 +15,9 @@ use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{Bool, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_foundation::{
-    NSArray, NSData, NSError, NSFileCoordinator, NSFileCoordinatorReadingOptions, NSFileCoordinatorWritingOptions,
-    NSObject, NSObjectProtocol, NSString, NSURL, NSURLBookmarkCreationOptions, NSURLBookmarkResolutionOptions,
+    NSArray, NSData, NSDataReadingOptions, NSDataWritingOptions, NSError, NSFileCoordinator,
+    NSFileCoordinatorReadingOptions, NSFileCoordinatorWritingOptions, NSObject, NSObjectProtocol, NSString, NSURL,
+    NSURLBookmarkCreationOptions, NSURLBookmarkResolutionOptions,
 };
 use objc2_ui_kit::{UIDocumentPickerDelegate, UIDocumentPickerViewController};
 use objc2_uniform_type_identifiers::UTType;
@@ -49,7 +50,10 @@ pub fn home() -> Option<PathBuf> {
 enum Picked {
     /// In the app's own folder, so it is opened where it is.
     Own(PathBuf),
-    Other { folder: String, uri: String },
+    Other {
+        folder: String,
+        uri: String,
+    },
 }
 
 fn picked(url: &NSURL) -> Result<Picked, String> {
@@ -261,16 +265,15 @@ fn resolve(uri: &str) -> Result<Retained<NSURL>, String> {
     url.map_err(|e| why(&e))
 }
 
-fn path_of(url: NonNull<NSURL>) -> std::io::Result<PathBuf> {
-    // SAFETY: the coordinator's url is alive during the accessor.
-    let path = unsafe { url.as_ref() }.path().ok_or(std::io::ErrorKind::NotFound)?;
+fn path_of(url: &NSURL) -> std::io::Result<PathBuf> {
+    let path = url.path().ok_or(std::io::ErrorKind::NotFound)?;
     Ok(PathBuf::from(path.to_string()))
 }
 
 fn coordinated(
     uri: &str,
     run: impl FnOnce(&NSFileCoordinator, &NSURL, &mut Option<Retained<NSError>>, &block2::DynBlock<dyn Fn(NonNull<NSURL>)>),
-    copy: impl Fn(&Path) -> std::io::Result<()> + 'static,
+    copy: impl Fn(&NSURL) -> std::io::Result<()> + 'static,
 ) -> Result<(), String> {
     autoreleasepool(|_| {
         let url = resolve(uri)?;
@@ -279,7 +282,8 @@ fn coordinated(
         let block = RcBlock::new({
             let done = done.clone();
             move |url: NonNull<NSURL>| {
-                *done.borrow_mut() = Some(path_of(url).and_then(|path| copy(&path)));
+                // SAFETY: the coordinator keeps the URL alive during the accessor.
+                *done.borrow_mut() = Some(copy(unsafe { url.as_ref() }));
             }
         });
         let coordinator = NSFileCoordinator::new();
@@ -303,7 +307,7 @@ pub fn read(uri: &str, to: &Path) -> Result<(), String> {
             let options = NSFileCoordinatorReadingOptions(0);
             coordinator.coordinateReadingItemAtURL_options_error_byAccessor(url, options, Some(error), block);
         },
-        move |from| std::fs::write(&to, std::fs::read(from)?),
+        move |from| std::fs::write(&to, std::fs::read(path_of(from)?)?),
     )
 }
 
@@ -313,10 +317,15 @@ pub fn write(uri: &str, from: &Path) -> Result<(), String> {
     coordinated(
         uri,
         |coordinator, url, error, block| {
-            let options = NSFileCoordinatorWritingOptions(0);
+            let options = NSFileCoordinatorWritingOptions::ForReplacing;
             coordinator.coordinateWritingItemAtURL_options_error_byAccessor(url, options, Some(error), block);
         },
-        move |to| std::fs::write(to, std::fs::read(&from)?),
+        move |to| {
+            let source = NSURL::fileURLWithPath(&NSString::from_str(&from.to_string_lossy()));
+            let data = NSData::dataWithContentsOfURL_options_error(&source, NSDataReadingOptions::MappedIfSafe)
+                .map_err(|e| std::io::Error::other(why(&e)))?;
+            data.writeToURL_options_error(to, NSDataWritingOptions::Atomic).map_err(|e| std::io::Error::other(why(&e)))
+        },
     )
 }
 
@@ -334,9 +343,7 @@ static WATCHED: Mutex<Option<HashMap<PathBuf, Seen>>> = Mutex::new(None);
 
 fn files_in(folder: &Path) -> Seen {
     let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
-    entries
-        .map(|e| (e.path(), e.metadata().ok().and_then(|m| Some((m.modified().ok()?, m.len())))))
-        .collect()
+    entries.map(|e| (e.path(), e.metadata().ok().and_then(|m| Some((m.modified().ok()?, m.len()))))).collect()
 }
 
 /// Tells the keeper of what is written into `folder` from now on.
