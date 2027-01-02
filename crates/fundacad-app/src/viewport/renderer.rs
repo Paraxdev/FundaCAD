@@ -1090,6 +1090,8 @@ pub struct Renderer {
     body_uniform_bytes: Vec<u8>,
     pub(super) edge_rows: super::edge_rows::EdgeRows,
     bodies: Vec<GpuBody>,
+    #[cfg(test)]
+    body_time: std::time::Duration,
     batches: Batches,
     rooms: Rooms,
     scene_revision: u64,
@@ -1244,6 +1246,8 @@ impl Renderer {
             body_uniform_bytes: Vec::new(),
             edge_rows,
             bodies: Vec::new(),
+            #[cfg(test)]
+            body_time: Default::default(),
             batches: Default::default(),
             rooms: Default::default(),
             scene_revision: u64::MAX,
@@ -1353,6 +1357,11 @@ impl Renderer {
 
     pub fn context_generation(&self) -> u64 {
         self.context_generation
+    }
+
+    #[cfg(test)]
+    pub fn frame_cost(&self) -> (usize, std::time::Duration) {
+        (self.batches.draws.get(), self.body_time)
     }
 
     #[cfg(test)]
@@ -1976,6 +1985,8 @@ impl Renderer {
                 None
             }
         };
+        #[cfg(test)]
+        let began = std::time::Instant::now();
         let mut capped = vec![false; self.bodies.len()];
         let mut glowing = vec![false; self.bodies.len()];
         let face_slots = face_slots(self.bodies.len(), &overlay.face_materials);
@@ -2139,6 +2150,10 @@ impl Renderer {
             }
         }
         self.put_graph_rows(&rows);
+        #[cfg(test)]
+        {
+            self.body_time = began.elapsed();
+        }
 
         let triangles = |v: &[DatumVertex]| {
             (!v.is_empty()).then(|| {

@@ -285,8 +285,8 @@ fn drum(at: Vec3, r: f32, h: f32, (n, rings): (u32, u32), id: String) -> Body {
     b
 }
 
-/// Four thousand small parts, and six parts of nearly a million triangles each.
-fn big_models() -> [(&'static str, Vec<Arc<Body>>); 2] {
+/// Two assemblies of small parts, and six parts of nearly a million triangles each.
+fn big_models() -> [(&'static str, Vec<Arc<Body>>); 3] {
     let parts = (0..4000).map(|i| {
         let at = Vec3::new((i % 20) as f32 * 14.0 - 97.0, (i / 20 % 20) as f32 * 13.0 + 6.0, (i / 400) as f32 * 21.0);
         Arc::new(drum(at, 5.0, 17.0, (48, 4), format!("body{i}")))
@@ -295,36 +295,128 @@ fn big_models() -> [(&'static str, Vec<Arc<Body>>); 2] {
         let at = Vec3::new((i % 3) as f32 * 70.0 - 31.0, (i / 3) as f32 * 65.0 + 9.0, i as f32 * 4.0);
         Arc::new(drum(at, 28.0, 90.0, (1200, 370), format!("body{i}")))
     });
-    [("4000 parts", parts.collect()), ("5.3 M triangles", dense.collect())]
+    [
+        ("1100 parts", parts.clone().take(1100).collect()),
+        ("4000 parts", parts.collect()),
+        ("5.3 M triangles", dense.collect()),
+    ]
 }
 
-/// Where a turning frame of a big model goes, at full quality and with what motion may lower lowered.
+fn median<T: Ord + Copy>(samples: &mut [T]) -> T {
+    *samples.select_nth_unstable(samples.len() / 2).1
+}
+
+fn visible_runs(c: &Case, cam: &Camera, aspect: f32) -> (usize, usize) {
+    let mut count = 0;
+    let mut runs = 0;
+    for run in c.scene.bodies.chunks(64) {
+        let shown = run.iter().filter(|b| b.extent.is_none_or(|(lo, hi)| !cam.box_off_screen(lo, hi, aspect))).count();
+        count += shown;
+        runs += usize::from(shown > 0);
+    }
+    (count, runs)
+}
+
+const FRAMES: u32 = 201;
+
+/// Keep whole runs hidden throughout the turn. For timing only, as this also changes the bounce bake.
+fn close_runs(c: &Case, aspect: f32) -> Vec<super::lights::Flags> {
+    let mut flags = Vec::new();
+    for run in c.scene.bodies.chunks(64) {
+        let camera = (1..9 + FRAMES).any(|n| {
+            let cam = turned(&c.cam, n);
+            run.iter().any(|b| b.extent.is_none_or(|(lo, hi)| !cam.box_off_screen(lo, hi, aspect)))
+        });
+        flags.extend(run.iter().map(|_| super::lights::Flags { camera, ..Default::default() }));
+    }
+    flags
+}
+
+fn turning_cost(r: &mut Renderer, gpu: &Gpu, c: &Case, over: &Overlay, px: (u32, u32)) {
+    let ms = |t: std::time::Duration| t.as_secs_f64() * 1e3;
+    let (mut shown, mut runs): (Vec<_>, Vec<_>) =
+        (9..9 + FRAMES).map(|n| visible_runs(c, &turned(&c.cam, n), px.0 as f32 / px.1 as f32)).unzip();
+    println!("{}, {} visible in {} runs", c.name, median(&mut shown), median(&mut runs));
+    settle(r, gpu, c, over, px);
+    for round in 1..=3 {
+        for n in 1..=8 {
+            r.render(&c.scene, &turned(&c.cam, n), over, None, &[], device_px(px));
+        }
+        gpu.0.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let (mut cpu, mut wall, mut bodies) = (Vec::new(), Vec::new(), Vec::new());
+        let mut draws = Vec::new();
+        for n in 9..9 + FRAMES {
+            let cam = turned(&c.cam, n);
+            let t = Instant::now();
+            r.render(&c.scene, &cam, over, None, &[], device_px(px));
+            cpu.push(t.elapsed());
+            gpu.0.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            wall.push(t.elapsed());
+            let (count, time) = r.frame_cost();
+            draws.push(count);
+            bodies.push(time);
+        }
+        println!(
+            "  round {round}, median of {FRAMES}: cpu {:.3} body {:.3} wall {:.3} ms, {} draws",
+            ms(median(&mut cpu)),
+            ms(median(&mut bodies)),
+            ms(median(&mut wall)),
+            median(&mut draws)
+        );
+    }
+}
+
+/// Where a turning frame of a big model goes, fitted and close to its upper corner.
 #[test]
 #[ignore = "needs a GPU, for comparing two builds"]
 fn the_big_model_cost() {
-    const N: u32 = 16;
+    use super::display::{Display, ViewMode};
+    use super::studio::Workspace;
+
     super::display::set_sketch_flat(true);
     let only = std::env::var("FUNDA_COST_ONLY").unwrap_or_default();
     let (w, h) = (2560u32, 1440u32);
+    let px = (w, h);
     for (at, (name, bodies)) in big_models().into_iter().enumerate().filter(|(_, m)| m.0.contains(&only)) {
         let mut scene = Scene::default();
         scene.revision = 500 + at as u64 * 10;
         scene.set(&bodies);
         super::clip::set_content(&scene, None);
         let (lo, hi) = scene.aabb().unwrap();
-        let mut cam = Camera::default();
-        cam.fit_box(lo, hi, w as f32 / h as f32);
+        let mut fitted = Camera::default();
+        fitted.fit_box(lo, hi, px.0 as f32 / px.1 as f32);
+        let close =
+            Camera { target: Vec3::new(lo.x + 10.0, lo.y + 10.0, hi.z - 7.0), distance: 18.0, ..fitted.clone() };
         let blue = Finish { metallic: 0.0, roughness: 0.6, ..Finish::plain(0x2f66d0) };
-        let c = Case { name, finishes: vec![blue; bodies.len()], scene, cam };
+        let mut c = Case { name, finishes: vec![blue; bodies.len()], scene, cam: fitted.clone() };
         let (mut r, gpu) = renderer(true);
-        let studio = overlay(&c);
-        let matcap = super::look::Shading::Matcap { style: super::display::Matcap::Studio, tint: true };
-        let model = Overlay { look: Look::default(), edges: true, ..studio.clone() };
-        for (look, over) in [
-            ("Matcap", Overlay { look: Look { shading: matcap, ..Look::default() }, ..model.clone() }),
-            ("Realtime in Model", model.clone()),
-            ("Realtime in Render", Overlay { edges: true, ..studio }),
+        for (look, view_mode, workspace) in [
+            ("Matcap", ViewMode::Matcap, Workspace::Model),
+            ("Realtime in Model", ViewMode::Realtime, Workspace::Model),
+            ("Realtime in Render", ViewMode::Realtime, Workspace::Render),
         ] {
+            let mut display = Display::default();
+            display.view_mode = view_mode;
+            display.workspace = workspace;
+            display.matcap_tint = true;
+            if workspace == Workspace::Render {
+                display.studio.shadows = true;
+                display.studio.ground = super::studio::Ground::Shadow;
+            }
+            let over = Overlay { look: Look::of(&display), edges: true, ..overlay(&c) };
+            for (view, cam) in [("fitted", &fitted), ("close", &close)] {
+                c.cam = cam.clone();
+                print!("{look}, {view}, {w}x{h}, ");
+                turning_cost(&mut r, &gpu, &c, &over, px);
+            }
+            if view_mode == ViewMode::Realtime && bodies.len() == 1100 {
+                let flags = close_runs(&c, w as f32 / h as f32);
+                print!("{look}, close control with {} parts, ", flags.iter().filter(|f| f.camera).count());
+                turning_cost(&mut r, &gpu, &c, &Overlay { flags, ..over.clone() }, px);
+            }
+            c.cam = fitted.clone();
+            // The timestamp query set fits only a short sample of the motion quality levels.
+            const N: u32 = 16;
             for (level, scale, thin) in [("full", 1.0, 0.0), ("thin", 1.0, 1.0), ("half", 0.5, 0.0), ("both", 0.5, 1.0)]
             {
                 let over = Overlay { thin_edges: thin, ..over.clone() };
