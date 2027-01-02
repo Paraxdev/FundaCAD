@@ -6725,7 +6725,7 @@ impl Window {
         }
         if event.phase == crate::TouchPhase::Cancelled {
             self.press_cut = true;
-            cx.active_drag = None;
+            cx.stop_active_drag(self);
         }
         let recognized_gestures = self.touch_gestures.handle_event(&event);
         if event.phase == crate::TouchPhase::Started

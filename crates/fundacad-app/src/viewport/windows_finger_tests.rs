@@ -240,3 +240,56 @@ fn a_tap_after_a_list_that_stopped_is_a_click(app: &mut TestAppContext) {
     });
     assert_eq!(counts(), (0, 0, 1));
 }
+
+struct DropAndText(Rc<Cell<usize>>, Rc<Cell<usize>>);
+impl Render for DropAndText {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use gpui::AppContext as _;
+        let (d, t) = (self.0.clone(), self.1.clone());
+        let text = gpui::InteractiveText::new("t", gpui::StyledText::new("Clickable text"))
+            .on_click(vec![0..14], move |_, _, _| t.set(t.get() + 1));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(div().id("a").size(gpui::rems(6.)).on_drag(7usize, |_, _, _, cx| cx.new(|_| gpui::Empty)))
+            .child(div().id("b").size(gpui::rems(6.)).on_drop(move |_: &usize, _, _| d.set(d.get() + 1)))
+            .child(text)
+    }
+}
+
+#[gpui::test]
+fn a_finger_cut_short_neither_drops_nor_clicks_text(app: &mut TestAppContext) {
+    let (d, t) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let (d2, t2) = (d.clone(), t.clone());
+    let (_, cx) = app.add_window_view(|_, _| DropAndText(d2, t2));
+    let mut glass = glass();
+    for (cut, want) in [(false, 1), (true, 1), (false, 2)] {
+        play(cx, |s| {
+            glass.down(10, (50., 50.), s);
+            glass.moved(&[(10, (50., 90.))], s);
+        });
+        play(cx, |s| {
+            glass.moved(&[(10, (50., 150.))], s);
+            if cut {
+                glass.pen_down((300., 50.), s);
+                glass.pen_hovers((300., 50.), s);
+            }
+            glass.up(10, (50., 150.), s);
+        });
+        assert_eq!(d.get(), want, "drop {cut}");
+        play(cx, |s| {
+            glass.down(11, (20., 197.), s);
+            glass.moved(&[(11, (30., 197.))], s);
+        });
+        play(cx, |s| {
+            if cut {
+                glass.pen_down((300., 50.), s);
+                glass.pen_hovers((300., 50.), s);
+            }
+            glass.up(11, (30., 197.), s);
+        });
+        assert_eq!(t.get(), want, "text {cut}");
+    }
+    gpui::note_pointer(gpui::PointerKind::Mouse);
+}
