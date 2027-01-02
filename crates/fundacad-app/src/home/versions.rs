@@ -155,7 +155,11 @@ pub fn unread(doc: &Doc) -> bool {
                 r.get("versions").is_none_or(|v| v.as_array().is_some_and(Vec::is_empty))
                     && r.get("objects").is_none_or(|o| o.as_object().is_some_and(Map::is_empty))
             });
-            !empty && live_summary(doc).versions.is_empty()
+            let odd = |key: &str, ours: fn(&Value) -> bool| repo.get(key).is_some_and(|v| !v.is_null() && !ours(v));
+            odd("versions", Value::is_array)
+                || odd("objects", Value::is_object)
+                || odd("branches", Value::is_object)
+                || (!empty && live_summary(doc).versions.is_empty())
         }
     }
 }

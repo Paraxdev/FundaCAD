@@ -300,3 +300,14 @@ fn a_branch_that_cannot_start_leaves_no_branch() {
     assert!(start_branch(&mut d, "lid", "v1").is_err());
     assert_eq!(d, was);
 }
+
+#[test]
+fn a_history_with_one_unreadable_list_is_never_saved_over() {
+    for (part, later) in [("objects", json!(["packed"])), ("branches", json!([["main", "v2"]]))] {
+        let mut d = doc();
+        d["versions"][part] = later;
+        let was = d.clone();
+        assert!(commit(&mut d, "Mine", 500).is_err(), "{part}");
+        assert_eq!(d, was);
+    }
+}
