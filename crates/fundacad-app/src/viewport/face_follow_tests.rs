@@ -160,6 +160,28 @@ fn a_split_leaves_both_halves_dressed_after_undo_redo_and_reopening(app: &mut Te
     assert_eq!(told(cx), 0);
 }
 
+#[gpui::test]
+fn undoing_split_suppression_keeps_the_plain_half_bare(app: &mut TestAppContext) {
+    if no_engine(app) {
+        return;
+    }
+    let (v, cx) = mounted(app);
+    let split = json!([
+        {"id": "b", "type": "box", "length": 30, "width": 20, "height": 10},
+        {"id": "s", "type": "split", "plane": "YZ", "offset": 4.0, "keep": "both"},
+    ]);
+    let halves = dressed(&v, cx, split, 5.0);
+    assert_eq!(halves[ASSIGN_KEY], json!({"body1": "m-steel"}));
+    assert_eq!(caps(&halves), [glass("body1", 5.0)]);
+    built(&v, cx, |v, cx| {
+        v.edit(|d| crate::timeline::ops::set_suppressed(d, &["s".into()], true), cx).unwrap();
+    });
+    assert_eq!(cx.update(|_, cx| v.read(cx).built.len()), 1);
+    let undone = built(&v, cx, |v, cx| v.undo(cx));
+    assert_eq!(cx.update(|_, cx| v.read(cx).built.len()), 2);
+    assert_eq!([&undone[ASSIGN_KEY], &undone[FACE_KEY]], [&halves[ASSIGN_KEY], &halves[FACE_KEY]]);
+}
+
 /// Cuts a boss with a glass cap off with `sketch` and takes it back.
 fn cut_off(app: &mut TestAppContext, sketch: &str) {
     if no_engine(app) {

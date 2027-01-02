@@ -13,6 +13,7 @@ mod loft_cut_volume;
 mod loft_ends;
 mod move_order;
 mod pipe;
+mod references;
 mod rib_web;
 mod split_cutters;
 mod sweep_region;

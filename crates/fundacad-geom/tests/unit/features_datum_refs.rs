@@ -483,11 +483,16 @@ fn a_tangent_plane_touches_the_round_face_at_its_spot_and_follows_the_radius() {
         json!({"parameters": {"r": r}, "features": [
             {"id": "c", "type": "cylinder", "radius": "r", "height": 40}, p]})
     };
-    for r in [10.0, 14.0, 30.0] {
+    for r in [10.0, 14.0, 30.0, 34.0, 40.0] {
         let p = build(doc(r, json!({"offset": 2}))).datum_planes["t"];
         assert!(near(p.origin, [0.0, r + 2.0, 3.0]), "{r}: {p:?}");
         assert!(near(p.normal, [0.0, 1.0, 0.0]) && near(p.xdir, [1.0, 0.0, 0.0]), "{r}: {p:?}");
     }
+    let mut flat = doc(14.0, json!({"offset": 2}));
+    flat["features"][0] = json!({"id": "c", "type": "box", "length": 10, "width": 10, "height": 10});
+    let r = build(flat);
+    assert!(near(r.datum_planes["t"].origin, [0.0, 16.0, 3.0]));
+    assert!(r.diagnostics.iter().any(|d| d["feature_id"] == "t" && d["code"] == "referenceNotFound"));
     let off = json!({"tangent": null});
     assert!(near(build(doc(30.0, off)).datum_planes["t"].origin, [0.0, 14.0, 3.0]), "an old document stays put");
 }

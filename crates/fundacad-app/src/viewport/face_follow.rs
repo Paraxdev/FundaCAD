@@ -93,7 +93,11 @@ impl super::Viewport {
     pub(super) fn parted(&mut self, result: &Map<String, Value>, failed: bool) -> Option<Parted> {
         self.follow_opened();
         let doc = self.session.as_ref().map(|s| &s.doc);
-        let hidden = failed || doc.is_some_and(|d| d.contains_key("rollback"));
+        let hidden = failed
+            || doc.is_some_and(|d| {
+                d.contains_key("rollback")
+                    || d.get("suppressed").and_then(Value::as_array).is_some_and(|s| !s.is_empty())
+            });
         let built = self.built.iter().map(|b| b.id.as_str());
         self.faces.bodies.built(doc, built, result.get("splitFrom"), hidden)
     }

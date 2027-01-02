@@ -19,6 +19,29 @@ fn an_axis_on_an_edge_publishes_where_that_edge_is_now() {
     assert!((at("dir", 1).abs() - 1.0).abs() < 1e-9, "along the edge: {mark}");
 }
 
+#[test]
+fn an_axis_on_an_edge_is_read_off_the_body_it_names() {
+    let edge = json!({"kind": "edge", "by": "nearest", "point": [35, 20, 0]});
+    let mut named = edge.clone();
+    named["body"] = json!("body2");
+    let axis = |sel| json!({"id": "ax", "type": "datumAxis", "origin": [35, 20, 0], "dir": [0, 0, 1], "axisEdge": sel});
+    let first = json!({"id": "a", "type": "box", "length": 40, "width": 40, "height": 40});
+    for sel in [named.clone(), edge] {
+        let r = build(json!({"features": [first,
+            {"id": "b", "type": "box", "length": 10, "width": 10, "height": 10},
+            {"id": "m", "type": "move", "bodies": ["body2"], "dx": 40, "dy": 15}, axis(sel)]}));
+        assert_eq!(r.datum_marks["ax"]["origin"], json!([35.0, 20.0, 0.0]));
+    }
+    let r = build(json!({"features": [first, axis(named)]}));
+    assert!(!r.datum_marks.contains_key("ax"));
+    assert!(r.diagnostics.iter().any(|d| d["feature_id"] == "ax" && d["code"] == "referenceNotFound"));
+
+    let vertical = json!({"kind": "edge", "by": "axis", "axis": "Z", "body": "body1"});
+    let r = build(json!({"features": [first, axis(vertical)]}));
+    assert!(!r.datum_marks.contains_key("ax"), "four vertical edges do not name one axis");
+    assert!(r.diagnostics.iter().any(|d| d["feature_id"] == "ax" && d["kind"] == "referenceLost"));
+}
+
 fn build(doc: serde_json::Value) -> builder::Rebuild {
     let typed = serde_json::from_value(doc.clone()).expect("the document parses");
     let r = builder::rebuild(&typed, &doc, &NoWatch).expect("not cancelled");

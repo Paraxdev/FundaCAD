@@ -137,6 +137,8 @@ pub struct Body {
     uid: u64,
     generation: u64,
     pub id: String,
+    /// Earlier bodies whose faces this one can carry after a split or union.
+    pub(crate) sources: HashSet<String>,
     pub name: String,
     shape: Shape,
     pub owners: Owners,
@@ -223,6 +225,7 @@ impl Body {
         Body {
             uid,
             generation,
+            sources: HashSet::new(),
             id,
             name,
             shape,
@@ -393,11 +396,23 @@ impl Ctx {
         self.new_body_with(shape, name, inherit, ImportedMeta::default())
     }
 
-    /// `new_body` for a piece split off the body at `from`.
-    pub fn new_part(&mut self, shape: Shape, name: String, from: usize) -> usize {
-        let at = self.new_body(shape, Some(name), None);
+    /// `new_body` for a piece split off the body at `from`. `plain` where a feature parts that body alone, as an
+    /// import can come apart into thousands.
+    pub fn new_part(&mut self, shape: Shape, name: String, from: usize, plain: bool) -> usize {
+        let at = if plain && !self.ids.has_slots() {
+            self.new_body(shape, Some(name), None)
+        } else {
+            self.new_body_from(shape, name, from, ImportedMeta::default())
+        };
         self.ids.part_of(&self.bodies[from].id);
+        self.bodies[at].sources = self.sources_of(&[from]);
         at
+    }
+
+    /// `new_body` for a body made from the one at `from`, which its id is remembered by.
+    pub fn new_body_from(&mut self, shape: Shape, name: String, from: usize, meta: ImportedMeta) -> usize {
+        let slot = self.ids.slot(&self.bodies[from].id);
+        self.push_body(shape, Some(name), None, Some(&slot), meta)
     }
 
     /// `new_body` with the import metadata, whose node ref also keys the body id.
@@ -408,14 +423,26 @@ impl Ctx {
         inherit: Option<&str>,
         meta: ImportedMeta,
     ) -> usize {
+        self.push_body(shape, name, inherit, None, meta)
+    }
+
+    fn push_body(
+        &mut self,
+        shape: Shape,
+        name: Option<String>,
+        inherit: Option<&str>,
+        slot: Option<&str>,
+        meta: ImportedMeta,
+    ) -> usize {
         let key = self.ids.key(meta.node_ref.as_deref());
-        let id = self.ids.assign(&key, inherit);
+        let id = self.ids.assign_slot(&key, slot, inherit);
         let name = name.unwrap_or_else(|| format!("Body{}", number(&id)));
         let uid = self.bump();
         let generation = self.bump();
         self.bodies.push(Body {
             uid,
             generation,
+            sources: HashSet::new(),
             id,
             name,
             shape,
@@ -530,6 +557,23 @@ impl Ctx {
     /// warning line in the MCP build reply.
     pub fn advise(&mut self, feature_id: &str, kind: &str, reason: String) {
         self.diagnostics.push(advisory(feature_id, kind, reason));
+    }
+
+    pub fn sources_of(&self, indices: &[usize]) -> HashSet<String> {
+        indices
+            .iter()
+            .flat_map(|&i| {
+                let b = &self.bodies[i];
+                b.sources.iter().chain(std::iter::once(&b.id)).cloned()
+            })
+            .collect()
+    }
+
+    pub fn reference_bodies<'a>(&'a self, body: Option<&'a str>) -> impl Iterator<Item = (usize, &'a Body)> {
+        self.bodies.iter().enumerate().filter(move |(_, b)| match body {
+            None | Some("") => true,
+            Some(id) => b.id == id || b.sources.contains(id),
+        })
     }
 
     pub fn shapes(&self) -> Vec<&Shape> {

@@ -313,6 +313,15 @@ pub fn hole(_: &Doc, s: &Selection) -> Result<Start, String> {
     Ok(Start { feature: f, need: vec![HOLE_FACE, HOLE_POINTS] })
 }
 
+/// A point alone can resolve to a round wall after a flat cap moves.
+pub fn track_hole_face(f: &mut Value, pick: &Pick) {
+    let Pick::Face { normal, .. } = pick else { return };
+    if f["type"] == "hole" && f["face"].is_object() {
+        f["face"]["by"] = json!("tracked");
+        f["face"]["normal"] = json!(round(*normal));
+    }
+}
+
 const HOLE_FACE: Target = Target { field: "face", kind: PickKind::Face, many: false };
 pub const HOLE_POINTS: Target = Target { field: "points", kind: PickKind::Point, many: true };
 

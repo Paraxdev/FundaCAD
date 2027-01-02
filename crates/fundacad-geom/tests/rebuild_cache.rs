@@ -866,6 +866,7 @@ fn blob_at(keys: &[String], index: usize, body: &str) -> String {
             inherit: None,
             id: format!("body{}", n + 1),
             part_of: None,
+            slot: None,
         })
         .collect();
     blob_key(&keys[index], &Numbering::of(&events), body)

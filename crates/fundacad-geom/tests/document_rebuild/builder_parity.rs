@@ -124,7 +124,22 @@ fn check_case(name: &str, case: &Value) -> Vec<String> {
     };
     match expect.get("bodyIds") {
         Some(want) => {
-            let got = serde_json::to_value(&r.body_ids).unwrap_or(Value::Null);
+            // The old engine recorded only positional keys. Check every source alias against those same ids.
+            let mut plain = r.body_ids.clone();
+            for (key, id) in &r.body_ids {
+                if let Some((pos, source)) = key.split_once('@') {
+                    let feature = fundacad_core::body_ids::maker(pos).unwrap();
+                    assert!(r.body_ids.values().any(|b| b == source), "{name}: {key}");
+                    assert!(
+                        r.body_ids.iter().any(|(k, b)| !k.contains('@')
+                            && b == id
+                            && fundacad_core::body_ids::maker(k) == Some(feature)),
+                        "{name}: {key}"
+                    );
+                    plain.shift_remove(key);
+                }
+            }
+            let got = serde_json::to_value(plain).unwrap_or(Value::Null);
             if !changed || &got != want {
                 bad.push(format!("{name}: bodyIds {got} != {want}"));
             }

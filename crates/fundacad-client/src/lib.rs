@@ -1210,7 +1210,8 @@ impl Driver {
             // A restored version can have a map of its own or number by place.
             let stale = f.revision != self.revision || self.unbuilt.is_some();
             let current = doc.get("bodyIds");
-            if !stale || (current == sent.body_ids() && !current.is_some_and(Value::is_null)) {
+            let complete = current.is_some_and(Value::is_object) || !a.result.contains_key("featureErrors");
+            if complete && (!stale || (current == sent.body_ids() && !current.is_some_and(Value::is_null))) {
                 fundacad_core::body_ids::learn(doc, ids, sent.features());
             }
         }

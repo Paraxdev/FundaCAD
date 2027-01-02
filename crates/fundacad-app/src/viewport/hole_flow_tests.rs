@@ -278,6 +278,42 @@ fn a_hole_goes_into_a_round_face_and_slides_round_it(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_hole_on_top_of_a_rod_stays_there_when_the_rod_grows(app: &mut TestAppContext) {
+    let Some((_files, v, cx)) = open(app, None) else { return };
+    for picked_first in [false, true] {
+        let mut low = rod();
+        low["features"][0]["height"] = json!(10.0);
+        load(&v, cx, low);
+        let (on, pick) = spot(
+            &v,
+            cx,
+            |p| matches!(p, Pick::Face { point, normal, .. } if normal[2] > 0.99 && point[0].hypot(point[1]) < 11.0),
+        );
+        if picked_first {
+            cx.update(|_, cx| v.update(cx, |v, cx| v.set_selection(vec![pick], cx)));
+        }
+        start(&v, cx, "hole");
+        let id = running(&v, cx).expect("a running hole").0;
+        if !picked_first {
+            click(&v, cx, on);
+        }
+        ok(&v, cx);
+        let made = step(&v, cx, &id);
+        assert_eq!(made["face"]["by"], "tracked");
+        assert_eq!(made["face"]["normal"], json!([0.0, 0.0, 1.0]));
+        let mut tall = rod();
+        tall["features"].as_array_mut().unwrap().push(made);
+        load(&v, cx, tall);
+        assert!(v.read_with(cx, |v, _| v.issues.is_empty()));
+        let rim = v.read_with(cx, |v, _| {
+            let mut at = v.scene.bodies[0].vertices.iter().map(|p| p.position());
+            at.any(|p| p.z > 19.99 && p.truncate().length() < 13.9)
+        });
+        assert!(rim, "the hole opens on the top");
+    }
+}
+
+#[gpui::test]
 fn a_reopened_hole_in_a_round_face_lies_flat_on_it(app: &mut TestAppContext) {
     let Some((_files, v, cx)) = open(app, None) else { return };
     let at = DVec3::new(14.0 * 0.6, -14.0 * 0.8, 3.0);

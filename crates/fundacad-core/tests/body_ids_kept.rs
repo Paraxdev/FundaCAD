@@ -76,3 +76,23 @@ fn a_document_numbered_by_place_takes_no_record_of_the_one_it_replaces() {
     settle_edit(&now, &mut back);
     assert_eq!(back, old);
 }
+
+#[test]
+fn a_document_without_a_map_takes_none_from_a_build_that_was_rolled_back() {
+    let all = json!([solid("plate"), join("rib", "body1"), solid("peg")]);
+    let mut d = json!({"features": all, "bodyIds": null, "rollback": 1}).as_object().unwrap().clone();
+    let known = json!({"plate:0": "body1"});
+    learn(&mut d, known.as_object().unwrap(), &[solid("plate")]);
+    assert_eq!(d["bodyIds"], Value::Null);
+
+    d.remove("rollback");
+    d.insert("suppressed".into(), json!(["peg"]));
+    let known = json!({"plate:0": "body1", "rib:0": "body2"});
+    learn(&mut d, known.as_object().unwrap(), &[solid("plate"), join("rib", "body1")]);
+    assert_eq!(d["bodyIds"], Value::Null);
+
+    d.remove("suppressed");
+    let known = json!({"plate:0": "body1", "rib:0": "body2", "peg:0": "body3"});
+    learn(&mut d, known.as_object().unwrap(), all.as_array().unwrap());
+    assert_eq!(d["bodyIds"], known);
+}

@@ -470,6 +470,7 @@ pub fn combine(
             let first_name = ctx.bodies[hits[0]].name.clone();
             let first_id = ctx.bodies[hits[0]].id.clone();
             let consumed: HashSet<String> = hits.iter().map(|&i| ctx.bodies[i].id.clone()).collect();
+            let sources = ctx.sources_of(&hits);
             ctx.remove_bodies(&consumed);
             let unified = crate::bench::phase("unify_body", || match merged_signed {
                 Some(v) => kernel::unify_body_known(&merged, v),
@@ -477,6 +478,7 @@ pub fn combine(
             });
             let kept = merged_signed.filter(|_| kernel::is_equal(&unified, &merged));
             let index = ctx.new_body(unified, Some(first_name), Some(&first_id));
+            ctx.bodies[index].sources = sources;
             if let Some(v) = kept {
                 ctx.note_volume(index, v);
             }
@@ -757,6 +759,10 @@ pub fn do_boolean(ctx: &mut Ctx, f: &BooleanFeature) -> FResult {
     }
     let keep_tools = f.extra.get("keepTools").is_some_and(truthy);
     if !(f.keep_originals.unwrap_or(false) || keep_tools) {
+        if kind == BoolKind::Fuse {
+            let sources = ctx.sources_of(&tools);
+            ctx.bodies[target].sources.extend(sources);
+        }
         let consumed: HashSet<String> = tools.iter().map(|&i| ctx.bodies[i].id.clone()).collect();
         ctx.remove_bodies(&consumed);
     }
