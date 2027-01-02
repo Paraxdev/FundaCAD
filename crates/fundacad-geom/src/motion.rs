@@ -109,6 +109,10 @@ fn thin(b: &[f64; 6]) -> f64 {
     (0..3).map(|i| b[i + 3] - b[i]).fold(f64::INFINITY, f64::min)
 }
 
+fn large(b: &[f64; 6]) -> f64 {
+    DVec3::new(b[3] - b[0], b[4] - b[1], b[5] - b[2]).length()
+}
+
 /// Whether nothing in box `a` can meet box `b` however far it turns about or slides along the axis.
 fn passes_by((at, dir): (DVec3, DVec3), turns: bool, a: &[f64; 6], b: &[f64; 6]) -> bool {
     if !turns {
@@ -194,10 +198,13 @@ impl Search<'_> {
     /// How far a part may travel from here and still not jump over another.
     fn travel(&self, bodies: &[BuiltBody], boxes: &[[f64; 6]]) -> f64 {
         let apart = self.pairs(bodies).into_iter().filter(|&(i, j)| !self.passes(&bodies[i], &bodies[j]));
-        apart
-            .map(|(i, j)| gap(&boxes[i], &boxes[j]).max(thin(&boxes[i]).min(thin(&boxes[j]))) / 2.0)
-            .fold(self.size / 8.0, f64::min)
-            .max(self.size / 400.0)
+        let step = |(i, j): (usize, usize)| {
+            let (a, b) = (&boxes[i], &boxes[j]);
+            // Two thin parts side by side would take thousands of steps past each other.
+            let least = large(a).max(large(b)) / 400.0;
+            (gap(a, b).max(thin(a).min(thin(b))) / 2.0).max(least)
+        };
+        apart.map(step).fold(self.size / 8.0, f64::min).max(self.size / 1e5)
     }
 
     /// The change of the value that takes the parts `travel` mm at most, as far as the driven one tells.
@@ -402,7 +409,7 @@ fn range(req: &Map<String, Value>, watch: &dyn Watch) -> Result<Map<String, Valu
         .iter()
         .map(|b| bbox(&b.shape))
         .reduce(|a, b| std::array::from_fn(|i| if i < 3 { a[i].min(b[i]) } else { a[i].max(b[i]) }));
-    s.size = all.map_or(1.0, |b| DVec3::new(b[3] - b[0], b[4] - b[1], b[5] - b[2]).length()).max(1e-3);
+    s.size = all.map_or(1.0, |b| large(&b)).max(1e-3);
     let value = given.or(held).or_else(|| mark["value"].as_f64()).unwrap_or(0.0);
     s.rest = r.bodies;
     if let Some(d) = s.rest.iter().find(|b| b.id == s.driven).map(|b| bbox(&b.shape)) {

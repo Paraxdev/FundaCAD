@@ -168,3 +168,17 @@ fn a_part_a_later_step_takes_further_still_ends_when_asked_in_pieces() {
     }
     assert_eq!((&so_far["low"]["end"], &so_far["high"]["end"]), (&json!("free"), &json!("free")), "{so_far}");
 }
+
+#[test]
+fn a_thin_block_on_a_long_rail_does_not_jump_over_a_thin_stop() {
+    let mut f = Vec::new();
+    f.extend(part("rail", [10000.0, 20.0, 10.0], [0.0, 0.0, -5.0], "body1"));
+    f.extend(part("block", [1.0, 20.0, 10.0], [0.0, 0.0, 5.0], "body2"));
+    f.extend(part("stop", [1.0, 20.0, 10.0], [10.0, 0.0, 5.0], "body3"));
+    f.extend(part("far", [1.0, 20.0, 10.0], [-3000.0, 0.0, 5.0], "body4"));
+    f.push(mechanism("slider", [1.0, 0.0, 0.0], json!({})));
+    let r = ask(&f, "offset", json!({}));
+    side(&r, "high", "contact", 9.0);
+    side(&r, "low", "contact", -2999.0);
+    assert!(r["checks"].as_u64().unwrap() < 200, "{r}");
+}
