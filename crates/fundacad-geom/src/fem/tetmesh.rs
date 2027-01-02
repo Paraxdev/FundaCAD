@@ -1,22 +1,24 @@
 //! Surface mesh to linear tetrahedra by isosurface stuffing (Labelle and Shewchuk, SIGGRAPH 2007): a BCC lattice
 //! of spacing `size`, signed distance through a BVH with pseudonormals, warped cut points and the paper's stencils
-//! keep dihedral angles in about 10.7 to 164.8 degrees. Runs in lattice order, so the output is deterministic.
+//! keep dihedral angles in about 10.7 to 164.8 degrees, on a graded grid at 5 or more. Runs in lattice order, so the
+//! output is deterministic.
 
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::{BuildHasherDefault, Hasher};
 
-use super::{MeshOptions, MeshStats, SurfaceMesh, TetMesh};
+use super::background::Graded;
+use super::{MeshOptions, MeshStats, Need, SurfaceMesh, TetMesh};
 
 /// Warp thresholds of the paper, as fractions of the edge length: a cut point closer than this
 /// to a lattice vertex pulls the vertex onto the surface. Long edges join two vertices of the
 /// same grid (length h), short ones join the two grids (length h sqrt(3) / 2).
-const ALPHA_LONG: f64 = 0.24999;
-const ALPHA_SHORT: f64 = 0.41189;
+pub(super) const ALPHA_LONG: f64 = 0.24999;
+pub(super) const ALPHA_SHORT: f64 = 0.41189;
 /// Empty lattice cells kept around the bounding box, so the lattice border is well outside.
-const MARGIN: usize = 2;
+pub(super) const MARGIN: usize = 2;
 /// Lattice tetrahedra per h^3: three axis edges per cell, four tetrahedra around each.
-const TETS_PER_CELL: f64 = 12.0;
+pub(super) const TETS_PER_CELL: f64 = 12.0;
 /// Stencils split boundary tetrahedra, so a mesh has somewhat more than 12 V / h^3 elements.
 const BOUNDARY_ALLOWANCE: f64 = 1.15;
 /// Lattice vertices allowed, whatever `max_tets` says (about 40 bytes each).
@@ -25,10 +27,13 @@ const MAX_LATTICE: usize = 12_000_000;
 /// vertices on the surface is kept only when its angles are within them.
 const PAPER_DIHEDRAL: [f64; 2] = [10.7, 164.8];
 const MAX_ATTEMPTS: usize = 6;
+/// The lattice keeps a wall when the element is at most this times its thickness: a 1.3 mm wall meshed at 1.5 mm
+/// and came apart at 1.55 mm.
+pub(crate) const WALL_SHARE: f64 = 1.1;
 /// Largest relative difference between the volume of the elements and the volume the surface
 /// encloses; more means a part thinner than an element was dropped or a gap was filled.
 const MAX_VOLUME_CHANGE: f64 = 0.1;
-const TICK_EVERY: usize = 1024;
+pub(super) const TICK_EVERY: usize = 1024;
 
 const IN: i8 = 1;
 const OUT: i8 = -1;
@@ -158,7 +163,7 @@ pub fn tetrahedralize(
 
     let mut attempt = 0;
     let stuffed = loop {
-        let s = stuff(&surf, h, tick)?;
+        let s = stuff(&surf, &Lattice::new(surf.lo, surf.hi, h), h, usize::MAX, tick)?;
         if opts.max_tets == 0 || s.tets.len() <= opts.max_tets {
             break s;
         }
@@ -169,6 +174,54 @@ pub fn tetrahedralize(
         h *= (s.tets.len() as f64 / opts.max_tets as f64).cbrt() * 1.02;
         coarsening = Coarsening::ElementLimit { max_tets: opts.max_tets };
     };
+    finish(surface, &surf, stuffed, h, coarsening, tick)
+}
+
+/// A graded mesh with a flatter element than this, in degrees, is refused.
+pub const MIN_GRADED_DIHEDRAL: f64 = 5.0;
+
+/// [`tetrahedralize`] with smaller elements where `needs` reach and `opts.size` elsewhere. It never grows the size, as
+/// that would lose the walls again: past `opts.max_tets` it stops, mostly before the slow cutting.
+pub fn tetrahedralize_graded(
+    surface: &SurfaceMesh,
+    opts: &MeshOptions,
+    needs: &[Need],
+    tick: &mut dyn FnMut() -> bool,
+) -> Result<(TetMesh, MeshStats), MeshError> {
+    let h = opts.size;
+    if !(h.is_finite() && h > 0.0) {
+        return Err(MeshError::InvalidSize(h));
+    }
+    let surf = Surface::new(surface)?;
+    let most = if opts.max_tets > 0 { opts.max_tets } else { usize::MAX };
+    let too_many = MeshError::TooManyElements { max_tets: opts.max_tets };
+    let grid = Graded::new(&surf, h, needs, lattice_cap(opts.max_tets), tick)?;
+    let stuffed = stuff(&surf, &grid, h, most, tick)?;
+    if stuffed.tets.len() > most {
+        return Err(too_many);
+    }
+    let (mesh, stats) = finish(surface, &surf, stuffed, h, Coarsening::None, tick)?;
+    // An element turned over by the warp counts its volume twice, so the boundary encloses less.
+    let enclosed: f64 = mesh.boundary.iter().map(|f| corner_volume(&f.map(|i| mesh.nodes[i as usize]))).sum();
+    if stats.min_dihedral_deg < MIN_GRADED_DIHEDRAL || (enclosed - stats.volume).abs() > 1e-9 * stats.volume {
+        return Err(MeshError::TooThin { size: h, coarsening: Coarsening::None });
+    }
+    Ok((mesh, stats))
+}
+
+fn corner_volume([a, b, c]: &[V3; 3]) -> f64 {
+    dot(*a, cross(*b, *c)) / 6.0
+}
+
+/// The checks every mesh passes, its boundary and the faces that lies on.
+fn finish(
+    surface: &SurfaceMesh,
+    surf: &Surface,
+    stuffed: Stuffed,
+    h: f64,
+    coarsening: Coarsening,
+    tick: &mut dyn FnMut() -> bool,
+) -> Result<(TetMesh, MeshStats), MeshError> {
     if stuffed.tets.is_empty() {
         return Err(MeshError::TooSmall { size: h, coarsening });
     }
@@ -203,7 +256,7 @@ pub fn tetrahedralize(
         let c = scale(add(add(nodes[f[0] as usize], nodes[f[1] as usize]), nodes[f[2] as usize]), 1.0 / 3.0);
         boundary_face.push(surface.face_ids[surf.nearest_triangle(c)]);
     }
-    let node_faces = node_faces(&surf, surface, &nodes, &boundary, h, tick)?;
+    let node_faces = node_faces(surf, surface, &nodes, &boundary, h, tick)?;
 
     Ok((TetMesh { nodes, tets, boundary, boundary_face, node_faces }, stats))
 }
@@ -256,7 +309,7 @@ pub struct ThinWall {
 }
 
 /// Two triangles face each other across a wall when the cosine of their normals is below minus this.
-const FACING: f64 = 0.7;
+pub(super) const FACING: f64 = 0.7;
 /// The thinnest share of the surface area that does not set the wall, so a sliver or a sharp edge does not.
 const IGNORED_SHARE: f64 = 0.01;
 
@@ -299,6 +352,15 @@ pub fn thinnest_wall(
     Ok(None)
 }
 
+/// Lattice vertices a mesh of at most `max_tets` elements may take.
+fn lattice_cap(max_tets: usize) -> usize {
+    if max_tets > 0 {
+        MAX_LATTICE.min(max_tets.saturating_mul(32).max(1_000_000))
+    } else {
+        MAX_LATTICE
+    }
+}
+
 /// The element size to stuff with: the one asked for, grown when the mesh would exceed
 /// `max_tets` or the lattice would not fit in memory.
 fn choose_size(surf: &Surface, opts: &MeshOptions) -> (f64, Coarsening) {
@@ -311,8 +373,7 @@ fn choose_size(surf: &Surface, opts: &MeshOptions) -> (f64, Coarsening) {
             coarsening = Coarsening::ElementLimit { max_tets: opts.max_tets };
         }
     }
-    let cap =
-        if opts.max_tets > 0 { MAX_LATTICE.min(opts.max_tets.saturating_mul(32).max(1_000_000)) } else { MAX_LATTICE };
+    let cap = lattice_cap(opts.max_tets);
     // Counted in floating point: a tiny size would overflow the integer count. At most `cap`
     // cells along the longest side keeps the count finite for the steps below.
     let longest = (0..3).map(|a| surf.hi[a] - surf.lo[a]).fold(0.0, f64::max);
@@ -332,27 +393,27 @@ fn choose_size(surf: &Surface, opts: &MeshOptions) -> (f64, Coarsening) {
     (h, coarsening)
 }
 
-fn add(a: V3, b: V3) -> V3 {
+pub(super) fn add(a: V3, b: V3) -> V3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
-fn sub(a: V3, b: V3) -> V3 {
+pub(super) fn sub(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
-fn scale(a: V3, s: f64) -> V3 {
+pub(super) fn scale(a: V3, s: f64) -> V3 {
     [a[0] * s, a[1] * s, a[2] * s]
 }
 
-fn dot(a: V3, b: V3) -> f64 {
+pub(super) fn dot(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn cross(a: V3, b: V3) -> V3 {
+pub(super) fn cross(a: V3, b: V3) -> V3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
-fn norm(a: V3) -> f64 {
+pub(super) fn norm(a: V3) -> f64 {
     dot(a, a).sqrt()
 }
 
@@ -389,7 +450,7 @@ pub(super) fn dihedral_range(p: &[V3; 4]) -> (f64, f64) {
 /// Where on a triangle the closest point lies; the sign of the distance comes from the
 /// pseudonormal of that feature (Baerentzen and Aanaes 2005).
 #[derive(Clone, Copy)]
-enum Feature {
+pub(super) enum Feature {
     Face,
     Edge(usize),
     Vertex(usize),
@@ -405,9 +466,9 @@ struct Node {
 }
 
 /// A triangle in BVH leaf order with its corners and pseudonormals.
-struct Tri {
-    v: [V3; 3],
-    face: V3,
+pub(super) struct Tri {
+    pub(super) v: [V3; 3],
+    pub(super) face: V3,
     /// Edge `e` runs from corner `e` to corner `e + 1`.
     edge: [V3; 3],
     vert: [V3; 3],
@@ -416,9 +477,9 @@ struct Tri {
 
 pub(super) struct Surface {
     nodes: Vec<Node>,
-    tris: Vec<Tri>,
-    lo: V3,
-    hi: V3,
+    pub(super) tris: Vec<Tri>,
+    pub(super) lo: V3,
+    pub(super) hi: V3,
     volume: f64,
     /// Closed shells enclosing material (positive volume); the others bound voids.
     solids: usize,
@@ -572,7 +633,12 @@ impl Surface {
             .map(|(slot, q, _)| (self.tris[slot].id as usize, q))
     }
 
-    fn closest_where(&self, p: V3, mut best: f64, keep: &dyn Fn(usize) -> bool) -> Option<(usize, V3, Feature)> {
+    pub(super) fn closest_where(
+        &self,
+        p: V3,
+        mut best: f64,
+        keep: &dyn Fn(usize) -> bool,
+    ) -> Option<(usize, V3, Feature)> {
         let mut found = None;
         let mut stack = [0u32; 96];
         let mut sp = 0;
@@ -621,7 +687,7 @@ impl Surface {
 
     /// Signed distance (negative inside) and the closest surface point. `bound` is an upper
     /// bound of the distance when known, which prunes the search.
-    fn signed(&self, p: V3, bound: f64) -> (f64, V3) {
+    pub(super) fn signed(&self, p: V3, bound: f64) -> (f64, V3) {
         let limit = if bound.is_finite() { bound * bound * (1.0 + 1e-9) + 1e-300 } else { f64::INFINITY };
         let hit = self.closest(p, limit).or_else(|| self.closest(p, f64::INFINITY));
         let (slot, q, feat) = hit.expect("a surface with triangles has a closest point");
@@ -776,7 +842,7 @@ fn box_dist2(n: &Node, p: V3) -> f64 {
 
 /// Closest point of triangle `v` to `p` and the feature it lies on (Ericson, Real-Time
 /// Collision Detection, 5.1.5).
-fn closest_on_triangle(p: V3, v: &[V3; 3]) -> (V3, Feature) {
+pub(super) fn closest_on_triangle(p: V3, v: &[V3; 3]) -> (V3, Feature) {
     let [a, b, c] = *v;
     let ab = sub(b, a);
     let ac = sub(c, a);
@@ -817,29 +883,49 @@ fn closest_on_triangle(p: V3, v: &[V3; 3]) -> (V3, Feature) {
     (add(a, add(scale(ab, vb * denom), scale(ac, vc * denom))), Feature::Face)
 }
 
+/// What the stencils need of the grid they cut: its points, the edges between them and the tetrahedra filling it.
+pub(super) trait Grid {
+    fn count(&self) -> usize;
+    fn position(&self, v: usize) -> V3;
+    /// The points an edge joins to `v`, in place of what `out` held.
+    fn neighbors(&self, v: usize, out: &mut Vec<Neighbor>);
+    /// Hands every tetrahedron with a corner that is not outside to `fill`. False when cancelled.
+    fn each_tet(&self, tick: &mut dyn FnMut() -> bool, sign: &[i8], fill: &mut dyn FnMut([usize; 4])) -> bool;
+    /// The inside vertex the diagonal of the quadrilateral `a`, `b`, cut(b, o), cut(a, o) on the grid's face (`a`, `b`,
+    /// `o`) touches, from the face alone so both tetrahedra on it agree. `val` holds the distances.
+    fn diagonal_end(&self, val: &[f64], a: usize, b: usize, o: usize) -> usize;
+}
+
+pub(super) struct Neighbor {
+    pub(super) to: usize,
+    pub(super) len: f64,
+    /// The share of the edge a cut point pulls the vertex along at most.
+    pub(super) warp: f64,
+}
+
 /// Black vertices sit on the grid points `lo + h (i, j, k)` (shifted by the margin), red ones at
 /// the cell centres. Black vertices come first in the numbering, then red, each x fastest.
-struct Lattice {
+pub(super) struct Lattice {
     base: V3,
-    h: f64,
+    pub(super) h: f64,
     /// Cells per axis.
-    n: [usize; 3],
+    pub(super) n: [usize; 3],
     blacks: usize,
 }
 
 impl Lattice {
     /// Cells per axis, as floating point numbers.
-    fn cells(lo: V3, hi: V3, h: f64) -> [f64; 3] {
+    pub(super) fn cells(lo: V3, hi: V3, h: f64) -> [f64; 3] {
         [0, 1, 2].map(|a| ((hi[a] - lo[a]) / h).ceil().max(1.0) + 2.0 * MARGIN as f64)
     }
 
     /// The number of vertices `Lattice::new(lo, hi, h).count()` would have, without overflow.
-    fn vertices(lo: V3, hi: V3, h: f64) -> f64 {
+    pub(super) fn vertices(lo: V3, hi: V3, h: f64) -> f64 {
         let [x, y, z] = Lattice::cells(lo, hi, h);
         (x + 1.0) * (y + 1.0) * (z + 1.0) + x * y * z
     }
 
-    fn new(lo: V3, hi: V3, h: f64) -> Lattice {
+    pub(super) fn new(lo: V3, hi: V3, h: f64) -> Lattice {
         let n = Lattice::cells(lo, hi, h).map(|c| c as usize);
         Lattice { base: lo, h, n, blacks: (n[0] + 1) * (n[1] + 1) * (n[2] + 1) }
     }
@@ -852,7 +938,7 @@ impl Lattice {
         c[0] + (self.n[0] + 1) * (c[1] + (self.n[1] + 1) * c[2])
     }
 
-    fn red(&self, c: [usize; 3]) -> usize {
+    pub(super) fn red(&self, c: [usize; 3]) -> usize {
         self.blacks + c[0] + self.n[0] * (c[1] + self.n[1] * c[2])
     }
 
@@ -866,30 +952,49 @@ impl Lattice {
         (red, [i % nx, (i / nx) % ny, i / (nx * ny)])
     }
 
-    fn position(&self, v: usize) -> V3 {
+    pub(super) fn position(&self, v: usize) -> V3 {
         let (red, c) = self.coords(v);
         let half = if red { 0.5 } else { 0.0 };
         [0, 1, 2].map(|a| self.base[a] + self.h * (c[a] as f64 - MARGIN as f64 + half))
     }
 
-    /// The (up to) 14 lattice neighbours of `v`, each with whether the edge is long.
-    fn neighbors(&self, v: usize, out: &mut [(usize, bool); 14]) -> usize {
+    /// Parity of a vertex within its own grid; the two ends of a long edge differ.
+    fn parity(&self, v: usize) -> usize {
+        let (_, c) = self.coords(v);
+        (c[0] + c[1] + c[2]) & 1
+    }
+
+    fn same_grid(&self, a: usize, b: usize) -> bool {
+        (a < self.blacks) == (b < self.blacks)
+    }
+}
+
+impl Grid for Lattice {
+    fn count(&self) -> usize {
+        self.count()
+    }
+
+    fn position(&self, v: usize) -> V3 {
+        self.position(v)
+    }
+
+    fn neighbors(&self, v: usize, out: &mut Vec<Neighbor>) {
+        out.clear();
+        let long = |to| Neighbor { to, len: self.h, warp: ALPHA_LONG };
+        let short = |to| Neighbor { to, len: self.h * 3f64.sqrt() * 0.5, warp: ALPHA_SHORT };
         let (red, c) = self.coords(v);
-        let mut k = 0;
         // Same grid, along the axes.
         let limit = if red { self.n.map(|x| x - 1) } else { self.n };
         for a in 0..3 {
             if c[a] > 0 {
                 let mut d = c;
                 d[a] -= 1;
-                out[k] = (if red { self.red(d) } else { self.black(d) }, true);
-                k += 1;
+                out.push(long(if red { self.red(d) } else { self.black(d) }));
             }
             if c[a] < limit[a] {
                 let mut d = c;
                 d[a] += 1;
-                out[k] = (if red { self.red(d) } else { self.black(d) }, true);
-                k += 1;
+                out.push(long(if red { self.red(d) } else { self.black(d) }));
             }
         }
         // The other grid, along the diagonals.
@@ -911,21 +1016,65 @@ impl Lattice {
                 }
             }
             if ok {
-                out[k] = (if red { self.black(d) } else { self.red(d) }, false);
-                k += 1;
+                out.push(short(if red { self.black(d) } else { self.red(d) }));
             }
         }
-        k
     }
 
-    /// Parity of a vertex within its own grid; the two ends of a long edge differ.
-    fn parity(&self, v: usize) -> usize {
-        let (_, c) = self.coords(v);
-        (c[0] + c[1] + c[2]) & 1
+    // A long edge along axis `a` and, around it, the ring of four cell centers; consecutive centers close a positively
+    // oriented tetrahedron.
+    fn each_tet(&self, tick: &mut dyn FnMut() -> bool, sign: &[i8], fill: &mut dyn FnMut([usize; 4])) -> bool {
+        const RING: [[usize; 2]; 4] = [[0, 0], [1, 0], [1, 1], [0, 1]];
+        for a in 0..3 {
+            let (b, c) = ((a + 1) % 3, (a + 2) % 3);
+            let n = self.n;
+            for z in 0..=n[2] {
+                if !tick() {
+                    return false;
+                }
+                for y in 0..=n[1] {
+                    for x in 0..=n[0] {
+                        let p = [x, y, z];
+                        if p[a] >= n[a] || p[b] == 0 || p[b] >= n[b] || p[c] == 0 || p[c] >= n[c] {
+                            continue;
+                        }
+                        let b0 = self.black(p);
+                        let mut q = p;
+                        q[a] += 1;
+                        let b1 = self.black(q);
+                        let ring = RING.map(|[db, dc]| {
+                            let mut r = p;
+                            r[b] = r[b] - 1 + db;
+                            r[c] = r[c] - 1 + dc;
+                            self.red(r)
+                        });
+                        if sign[b0] == OUT && sign[b1] == OUT && ring.iter().all(|&r| sign[r] == OUT) {
+                            continue;
+                        }
+                        for k in 0..4 {
+                            fill([b0, b1, ring[k], ring[(k + 1) % 4]]);
+                        }
+                    }
+                }
+            }
+        }
+        true
     }
 
-    fn same_grid(&self, a: usize, b: usize) -> bool {
-        (a < self.blacks) == (b < self.blacks)
+    /// A long `a`-`b` takes the even end by parity, a short one starts at the inside end of whichever of `a`-`o`,
+    /// `b`-`o` is long (measured a few degrees better).
+    fn diagonal_end(&self, _: &[f64], a: usize, b: usize, o: usize) -> usize {
+        if self.same_grid(a, b) {
+            if self.parity(a) == 0 {
+                a
+            } else {
+                b
+            }
+        } else if self.same_grid(a, o) {
+            a
+        } else {
+            b
+        }
     }
 }
 
@@ -960,9 +1109,15 @@ struct Stuffed {
     tets: Vec<[u32; 4]>,
 }
 
-fn stuff(surf: &Surface, h: f64, tick: &mut dyn FnMut() -> bool) -> Result<Stuffed, MeshError> {
-    let lat = Lattice::new(surf.lo, surf.hi, h);
-    let nv = lat.count();
+/// Fills `grid` up to the surface. Refused before the cutting when more than `most` of its tetrahedra reach inside.
+fn stuff<G: Grid>(
+    surf: &Surface,
+    grid: &G,
+    h: f64,
+    most: usize,
+    tick: &mut dyn FnMut() -> bool,
+) -> Result<Stuffed, MeshError> {
+    let nv = grid.count();
     let eps = 1e-9 * h;
 
     // Signed distance at every lattice vertex. The previous vertex's distance plus the step
@@ -975,7 +1130,7 @@ fn stuff(surf: &Surface, h: f64, tick: &mut dyn FnMut() -> bool) -> Result<Stuff
         if v % TICK_EVERY == 0 && !tick() {
             return Err(MeshError::Cancelled);
         }
-        let p = lat.position(v);
+        let p = grid.position(v);
         let bound = prev.map_or(f64::INFINITY, |(q, d)| d + norm(sub(p, q)));
         let (f, q) = surf.signed(p, bound);
         prev = Some((p, f.abs()));
@@ -989,11 +1144,21 @@ fn stuff(surf: &Surface, h: f64, tick: &mut dyn FnMut() -> bool) -> Result<Stuff
         val.push(f);
     }
 
+    if most < usize::MAX {
+        let mut inside = 0;
+        if !grid.each_tet(tick, &sign, &mut |t| inside += usize::from(t.iter().any(|&v| sign[v] == IN))) {
+            return Err(MeshError::Cancelled);
+        }
+        if inside > most {
+            return Err(MeshError::TooManyElements { max_tets: most });
+        }
+    }
+
     // Cut points on every edge whose ends are strictly on opposite sides, snapped to the
     // closest surface point.
     let mut cuts: Vec<V3> = Vec::new();
     let mut cut_of = CutMap::default();
-    let mut nb = [(0usize, false); 14];
+    let mut nb = Vec::new();
     for v in 0..nv {
         if v % TICK_EVERY == 0 && !tick() {
             return Err(MeshError::Cancelled);
@@ -1001,8 +1166,8 @@ fn stuff(surf: &Surface, h: f64, tick: &mut dyn FnMut() -> bool) -> Result<Stuff
         if sign[v] == ZERO {
             continue;
         }
-        let k = lat.neighbors(v, &mut nb);
-        for &(u, _) in &nb[..k] {
+        grid.neighbors(v, &mut nb);
+        for &Neighbor { to: u, .. } in &nb {
             if u > v && sign[u] == -sign[v] {
                 let (a, b) = if sign[v] == IN { (v, u) } else { (u, v) };
                 cut_of.insert(edge_key(v, u), cuts.len() as u32);
@@ -1013,7 +1178,6 @@ fn stuff(surf: &Surface, h: f64, tick: &mut dyn FnMut() -> bool) -> Result<Stuff
 
     // Warp every vertex a cut point violates onto the closest violating cut point. On the surface it retires the
     // cut points of all its edges, as an edge keeps one exactly while its ends have strictly opposite signs.
-    let short = h * 3f64.sqrt() * 0.5;
     for v in 0..nv {
         if v % TICK_EVERY == 0 && !tick() {
             return Err(MeshError::Cancelled);
@@ -1021,16 +1185,15 @@ fn stuff(surf: &Surface, h: f64, tick: &mut dyn FnMut() -> bool) -> Result<Stuff
         if sign[v] == ZERO {
             continue;
         }
-        let k = lat.neighbors(v, &mut nb);
+        grid.neighbors(v, &mut nb);
         let mut best: Option<(f64, u32)> = None;
-        for &(u, long) in &nb[..k] {
+        for &Neighbor { to: u, len, warp } in &nb {
             if sign[u] != -sign[v] {
                 continue;
             }
             let c = cut_of[&edge_key(v, u)];
-            let (len, alpha) = if long { (h, ALPHA_LONG) } else { (short, ALPHA_SHORT) };
             let d = norm(sub(cuts[c as usize], pos[v])) / len;
-            if d < alpha && best.map_or(true, |(bd, _)| d < bd) {
+            if d < warp && best.map_or(true, |(bd, _)| d < bd) {
                 best = Some((d, c));
             }
         }
@@ -1040,42 +1203,10 @@ fn stuff(surf: &Surface, h: f64, tick: &mut dyn FnMut() -> bool) -> Result<Stuff
         }
     }
 
-    // Stencils for each lattice tetrahedron: a long edge along axis `a` and, around it, the
-    // ring of four cell centres; consecutive centres close a positively oriented tetrahedron.
-    let mut st = Stencils { lat: &lat, pos: &pos, sign: &sign, cuts: &cuts, cut_of: &cut_of, surf, tets: Vec::new() };
-    const RING: [[usize; 2]; 4] = [[0, 0], [1, 0], [1, 1], [0, 1]];
-    for a in 0..3 {
-        let (b, c) = ((a + 1) % 3, (a + 2) % 3);
-        let n = lat.n;
-        for z in 0..=n[2] {
-            if !tick() {
-                return Err(MeshError::Cancelled);
-            }
-            for y in 0..=n[1] {
-                for x in 0..=n[0] {
-                    let p = [x, y, z];
-                    if p[a] >= n[a] || p[b] == 0 || p[b] >= n[b] || p[c] == 0 || p[c] >= n[c] {
-                        continue;
-                    }
-                    let b0 = lat.black(p);
-                    let mut q = p;
-                    q[a] += 1;
-                    let b1 = lat.black(q);
-                    let ring = RING.map(|[db, dc]| {
-                        let mut r = p;
-                        r[b] = r[b] - 1 + db;
-                        r[c] = r[c] - 1 + dc;
-                        lat.red(r)
-                    });
-                    if sign[b0] == OUT && sign[b1] == OUT && ring.iter().all(|&r| sign[r] == OUT) {
-                        continue;
-                    }
-                    for k in 0..4 {
-                        st.fill([b0, b1, ring[k], ring[(k + 1) % 4]]);
-                    }
-                }
-            }
-        }
+    let mut st =
+        Stencils { grid, pos: &pos, val: &val, sign: &sign, cuts: &cuts, cut_of: &cut_of, surf, tets: Vec::new() };
+    if !grid.each_tet(tick, &sign, &mut |t| st.fill(t)) {
+        return Err(MeshError::Cancelled);
     }
     let tets = st.tets;
 
@@ -1098,10 +1229,11 @@ fn stuff(surf: &Surface, h: f64, tick: &mut dyn FnMut() -> bool) -> Result<Stuff
     Ok(Stuffed { nodes, tets })
 }
 
-/// Fills lattice tetrahedra. Node ids: lattice vertex `v` is `v`, cut point `c` is `nv + c`.
-struct Stencils<'a> {
-    lat: &'a Lattice,
+/// Fills the grid's tetrahedra. Node ids: lattice vertex `v` is `v`, cut point `c` is `nv + c`.
+struct Stencils<'a, G: Grid> {
+    grid: &'a G,
     pos: &'a [V3],
+    val: &'a [f64],
     sign: &'a [i8],
     cuts: &'a [V3],
     cut_of: &'a CutMap,
@@ -1109,7 +1241,7 @@ struct Stencils<'a> {
     tets: Vec<[u32; 4]>,
 }
 
-impl Stencils<'_> {
+impl<G: Grid> Stencils<'_, G> {
     fn point(&self, id: u32) -> V3 {
         let nv = self.pos.len();
         let i = id as usize;
@@ -1195,7 +1327,7 @@ impl Stencils<'_> {
             (2, 1) => {
                 let (a, b, z, o) = (ins[0], ins[1], zeros[0], outs[0]);
                 let (ca, cb) = (self.cut(a, o), self.cut(b, o));
-                if self.diagonal_end(a, b, o) == a {
+                if self.grid.diagonal_end(self.val, a, b, o) == a {
                     self.emit([id(z), id(a), id(b), cb]);
                     self.emit([id(z), id(a), cb, ca]);
                 } else {
@@ -1208,7 +1340,8 @@ impl Stencils<'_> {
                 let o = outs[0];
                 let top = [ins[0], ins[1], ins[2]];
                 let bot = top.map(|x| self.cut(x, o));
-                let dirs = [(0, 1), (0, 2), (1, 2)].map(|(i, j)| Some(self.diagonal_end(top[i], top[j], o) == top[i]));
+                let dirs = [(0, 1), (0, 2), (1, 2)]
+                    .map(|(i, j)| Some(self.grid.diagonal_end(self.val, top[i], top[j], o) == top[i]));
                 self.prism(top.map(id), bot, dirs);
             }
             // Two inside, two outside: a prism along the inside edge. Its third quadrilateral
@@ -1218,28 +1351,11 @@ impl Stencils<'_> {
                 let (o1, o2) = (outs[0], outs[1]);
                 let top = [id(a), self.cut(a, o1), self.cut(a, o2)];
                 let bot = [id(b), self.cut(b, o1), self.cut(b, o2)];
-                let d1 = self.diagonal_end(a, b, o1) == a;
-                let d2 = self.diagonal_end(a, b, o2) == a;
+                let d1 = self.grid.diagonal_end(self.val, a, b, o1) == a;
+                let d2 = self.grid.diagonal_end(self.val, a, b, o2) == a;
                 self.prism(top, bot, [Some(d1), Some(d2), None]);
             }
             _ => unreachable!("a tetrahedron has four vertices"),
-        }
-    }
-
-    /// The inside vertex the diagonal of the quadrilateral `a`, `b`, cut(b, o), cut(a, o) on lattice face (`a`, `b`,
-    /// `o`) touches, from the face alone so both tetrahedra on it agree. A long `a`-`b` takes the even end by parity,
-    /// a short one starts at the inside end of whichever of `a`-`o`, `b`-`o` is long (measured a few degrees better).
-    fn diagonal_end(&self, a: usize, b: usize, o: usize) -> usize {
-        if self.lat.same_grid(a, b) {
-            if self.lat.parity(a) == 0 {
-                a
-            } else {
-                b
-            }
-        } else if self.lat.same_grid(a, o) {
-            a
-        } else {
-            b
         }
     }
 
@@ -1615,20 +1731,20 @@ mod tests {
     #[test]
     fn lattice_tetrahedra_are_positive_and_fill_space() {
         let lat = Lattice::new([0.0; 3], [3.0, 4.0, 5.0], 1.0);
-        let mut nb = [(0usize, false); 14];
+        let mut nb = Vec::new();
         // Neighbours are mutual, long edges have length h and short ones h sqrt(3) / 2.
         for v in 0..lat.count() {
-            let k = lat.neighbors(v, &mut nb);
+            lat.neighbors(v, &mut nb);
             let (_, c) = lat.coords(v);
             if c.iter().zip(lat.n).all(|(&x, n)| x >= 1 && x + 1 < n) {
-                assert_eq!(k, 14);
+                assert_eq!(nb.len(), 14);
             }
-            for &(u, long) in &nb[..k] {
+            for &Neighbor { to: u, len, warp } in &nb {
                 let d = norm(sub(lat.position(u), lat.position(v)));
-                assert!((d - if long { 1.0 } else { 0.75f64.sqrt() }).abs() < 1e-12);
-                let mut back = [(0usize, false); 14];
-                let kb = lat.neighbors(u, &mut back);
-                assert!(back[..kb].iter().any(|&(w, _)| w == v));
+                assert!((d - len).abs() < 1e-12 && (warp == ALPHA_LONG) == (d > 0.9));
+                let mut back = Vec::new();
+                lat.neighbors(u, &mut back);
+                assert!(back.iter().any(|n| n.to == v));
             }
         }
         // Every lattice vertex is inside: the stencils emit the lattice tetrahedra themselves,
@@ -1636,9 +1752,18 @@ mod tests {
         let sign = vec![IN; lat.count()];
         let pos: Vec<V3> = (0..lat.count()).map(|v| lat.position(v)).collect();
         let surf = Surface::new(&cuboid([3.0, 4.0, 5.0], &|p| p)).unwrap();
+        let val = vec![-1.0; lat.count()];
         let cut_of = CutMap::default();
-        let mut st =
-            Stencils { lat: &lat, pos: &pos, sign: &sign, cuts: &[], cut_of: &cut_of, surf: &surf, tets: Vec::new() };
+        let mut st = Stencils {
+            grid: &lat,
+            pos: &pos,
+            val: &val,
+            sign: &sign,
+            cuts: &[],
+            cut_of: &cut_of,
+            surf: &surf,
+            tets: Vec::new(),
+        };
         let n = lat.n;
         let mut vol = 0.0;
         for a in 0..3 {
