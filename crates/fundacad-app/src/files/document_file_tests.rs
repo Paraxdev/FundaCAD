@@ -354,3 +354,32 @@ fn saved_versions_carry_imports_missing_from_the_current_model() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn saved_versions_carry_the_pictures_they_show() {
+    let dir = std::env::temp_dir().join(format!("fundacad-{}-version-pictures", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let [photo, sky, oak] = [&b"a photo"[..], b"a sky", b"some oak"].map(|data| {
+        let hash = fundacad_format::container::hash_bytes(data);
+        std::fs::write(dir.join(format!("{hash}.bbrep")), data).unwrap();
+        hash
+    });
+    let graph = json!({"nodes": [{"id": "n1", "type": "picture", "params": {"image": oak}}]});
+    let rest = json!({
+        "referenceImages": [{"id": "r1", "name": "front", "image": photo}],
+        "environment": {"hdr": {"image": sky}},
+        "materials": [{"id": "m1", "name": "Oak", "surfaceGraph": graph}],
+    });
+    let mut doc = new_document();
+    doc.insert("versions".into(), json!({"versions": [], "objects": {"rest": rest.to_string()}}));
+    for ext in ["funda", "fundab"] {
+        let (path, dest) = (dir.join(format!("part.{ext}")), dir.join(ext));
+        std::fs::create_dir_all(&dest).unwrap();
+        write(&path, &doc, Some(&dir)).unwrap();
+        fundacad_format::read_document(&path, &dest).unwrap();
+        for hash in [&photo, &sky, &oak] {
+            assert!(dest.join(format!("{hash}.bbrep")).is_file(), "{ext}");
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -31,20 +31,15 @@ fn material_pictures(doc: &Doc) -> BTreeSet<String> {
     pictures::named(materials.into_iter().flatten())
 }
 
-/// Every blob `doc` names, with the name of what needs it.
-fn needed(doc: &Doc) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::new();
-    for f in crate::tools::features(doc) {
-        if let (Some(hash), Some(id)) = (geometry(f), f["id"].as_str()) {
-            out.entry(hash).or_insert_with(|| crate::timeline::labels::name_of(doc, id));
-        }
-    }
+/// The features and settings of the saved versions that can name a blob.
+fn earlier(doc: &Doc) -> Vec<Doc> {
     let objects = doc.get("versions").and_then(|v| v["objects"].as_object());
-    for text in objects.into_iter().flat_map(|o| o.values()).filter_map(Value::as_str).filter(|s| s.contains("geom")) {
-        if let Some(hash) = serde_json::from_str(text).ok().as_ref().and_then(geometry) {
-            out.entry(hash).or_insert_with(|| t("files.browserSave.earlierImport"));
-        }
-    }
+    let texts = objects.into_iter().flat_map(|o| o.values()).filter_map(Value::as_str);
+    let naming = texts.filter(|s| s.contains("\"geom\"") || s.contains("\"image\""));
+    naming.filter_map(|s| serde_json::from_str(s).ok()).collect()
+}
+
+fn name_pictures(doc: &Doc, out: &mut BTreeMap<String, String>) {
     for r in refimage::list(doc) {
         out.entry(r.image).or_insert(r.name);
     }
@@ -54,6 +49,23 @@ fn needed(doc: &Doc) -> BTreeMap<String, String> {
     for hash in material_pictures(doc) {
         out.entry(hash).or_insert_with(|| t("shader.node.picture"));
     }
+}
+
+/// Every blob `doc` names, with the name of what needs it.
+fn needed(doc: &Doc) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for f in crate::tools::features(doc) {
+        if let (Some(hash), Some(id)) = (geometry(f), f["id"].as_str()) {
+            out.entry(hash).or_insert_with(|| crate::timeline::labels::name_of(doc, id));
+        }
+    }
+    name_pictures(doc, &mut out);
+    for part in earlier(doc) {
+        name_pictures(&part, &mut out);
+        if let Some(hash) = geometry(&Value::Object(part)) {
+            out.entry(hash).or_insert_with(|| t("files.browserSave.earlierImport"));
+        }
+    }
     out.retain(|hash, _| refimage::is_hash(hash));
     out
 }
@@ -62,7 +74,8 @@ fn needed(doc: &Doc) -> BTreeMap<String, String> {
 /// neither, but for what the document shown now was missing before and the pictures of materials, which draw without.
 pub fn take_in(doc: &Doc, shown: Option<&Doc>, dir: &Path, store: Option<&Path>) -> Vec<String> {
     let known = shown.map(needed).unwrap_or_default();
-    let drawn_without = material_pictures(doc);
+    let mut drawn_without = material_pictures(doc);
+    drawn_without.extend(earlier(doc).iter().flat_map(material_pictures));
     let copy = |hash: &str| {
         let from = store.map(|s| refimage::blob_path(s, hash)).filter(|p| p.is_file())?;
         let (tmp, to) = (dir.join(format!("{hash}.tmp")), refimage::blob_path(dir, hash));

@@ -167,15 +167,14 @@ fn geometry_in(doc: &Doc, dir: &Path) -> BTreeMap<String, PathBuf> {
     }
     let mut out = BTreeMap::new();
     doc.values().for_each(|v| walk(v, dir, &mut out));
-    // Version objects store each feature as JSON text, including imports deleted from the current model.
+    // A version keeps its features and its settings as JSON text.
     let objects = doc.get("versions").and_then(|v| v.get("objects")).and_then(Value::as_object);
     for text in objects.into_iter().flat_map(|o| o.values()).filter_map(Value::as_str) {
-        if !text.contains("geom") {
-            continue;
-        }
-        let Ok(feature) = serde_json::from_str::<Value>(text) else { continue };
-        if feature.get("type").and_then(Value::as_str) == Some("import") {
-            walk(&feature["geom"], dir, &mut out);
+        for hash in text.split('"').filter(|s| is_hash(s) && !out.contains_key(*s)).collect::<Vec<_>>() {
+            let blob = dir.join(format!("{hash}.bbrep"));
+            if blob.is_file() {
+                out.insert(hash.to_string(), blob);
+            }
         }
     }
     out
