@@ -42,9 +42,11 @@ pub fn new_pair<'a>(before: &Step, now: &'a Step) -> Option<&'a Value> {
     list(now, "pairs").iter().find(|p| !had.contains(&pair_ids(p)))
 }
 
-/// The value to look at next between a clear one and a clashing one, None once they are close enough.
+/// The value to look at next between a clear one and a clashing one, None once they are close enough or the numbers
+/// are too large to hold one between them.
 pub fn between(clear: f64, clash: f64) -> Option<f64> {
-    ((clash - clear).abs() > FINE).then(|| round9((clear + clash) / 2.0))
+    let mid = round9((clear + clash) / 2.0);
+    ((clash - clear).abs() > FINE && clear.min(clash) < mid && mid < clear.max(clash)).then_some(mid)
 }
 
 /// The line the halving adds.

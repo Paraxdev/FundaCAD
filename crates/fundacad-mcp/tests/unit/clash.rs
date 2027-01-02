@@ -269,3 +269,13 @@ fn a_sweep_refuses_nan_and_infinity_given_as_text() {
     let s = sweep_of(&json!({"param": "a", "from": "0", "to": " 2 ", "steps": "3"})).unwrap();
     assert_eq!(s.values, vec![0.0, 1.0, 2.0]);
 }
+
+#[test]
+fn halving_ends_where_the_numbers_hold_nothing_between() {
+    let next = 2f64.powi(52);
+    assert_eq!(between(next, next + 1.0), None);
+    assert_eq!(between(next + 1.0, next), None);
+    assert_eq!(between(f64::MAX / 2.0, f64::MAX), None);
+    assert_eq!(between(1.0, 0.0), Some(0.5));
+    assert_eq!(between(1.0, 1.005), None);
+}
