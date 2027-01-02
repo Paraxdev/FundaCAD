@@ -437,7 +437,15 @@ fn saved_versions(path: &Path) -> Result<Option<History>, String> {
             return Ok(None);
         }
         file.rewind().map_err(|e| e.to_string())?;
-        serde_json::from_reader(BufReader::new(file.take(crate::json_doc::MAX_DOC_TEXT))).map_err(|e| e.to_string())?
+        let cap = crate::json_doc::MAX_DOC_TEXT;
+        match serde_json::from_reader(BufReader::new(file.take(cap))) {
+            Ok(history) => history,
+            // An approved overwrite can replace a truncated geometry map if no history could be lost.
+            Err(e) if e.is_eof() && !crate::json_doc::read_text_capped(path, cap)?.contains("\"versions\"") => {
+                return Ok(None);
+            }
+            Err(e) => return Err(e.to_string()),
+        }
     };
     Ok(Some(history))
 }

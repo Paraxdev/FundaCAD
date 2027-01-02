@@ -1076,6 +1076,9 @@ The format comes from the extension unless given. A .gltf whose buffers sit in s
             let known = st.live.as_ref().is_none_or(|live| live.save_identity().is_some());
             let saved = st.path.as_ref().filter(|_| known);
             let Some(given) = given.or_else(|| saved.map(|p| p.to_string_lossy().into_owned())) else {
+                if st.live.is_none() {
+                    return Ok(failure("No path given and this document has never been saved."));
+                }
                 return Ok(failure("No path given. Please provide the path to save this document."));
             };
             match self.scoped_in(&st, &given) {

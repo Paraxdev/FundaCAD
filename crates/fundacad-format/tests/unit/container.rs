@@ -408,5 +408,9 @@ fn save_as_cannot_put_another_documents_versions_into_a_file_with_none() {
     assert!(!keeps_versions(&path, Some(&cap), false));
     assert!(keeps_versions(&path, Some(&cap), true));
     assert!(keeps_versions(&path, None, false));
+    std::fs::write(&path, r#"{"features":[],"geometry":{"#).unwrap();
+    assert!(keeps_versions(&path, None, false));
+    std::fs::write(&path, r#"{"versions":{"versions":[{"id":"plate"}]},"geometry":{"#).unwrap();
+    assert!(!keeps_versions(&path, None, false));
     std::fs::remove_dir_all(dir).unwrap();
 }
