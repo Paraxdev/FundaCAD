@@ -66,7 +66,10 @@ impl UndoStack {
         let own = self.mark.as_ref().map_or(0, |m| m.done);
         let over = (self.done.len() - own).saturating_sub(limit() - 1);
         self.done.drain(own..own + over);
-        lighten(&mut step.doc);
+        // Only a replacement crosses between histories. Keep both sides whole for undo and redo.
+        if key.as_deref() != Some(super::REPLACED) {
+            lighten(&mut step.doc);
+        }
         self.made += 1;
         step.no = self.made;
         self.done.push(step);
@@ -172,8 +175,10 @@ impl UndoStack {
         let step = self.done.pop()?;
         self.dropped = None;
         let mut doc = step.doc;
-        carry_history(&mut doc, &now);
-        lighten(&mut now);
+        if step.key.as_deref() != Some(super::REPLACED) {
+            carry_history(&mut doc, &now);
+            lighten(&mut now);
+        }
         self.undone.push(Step { doc: now, no: 0, ..step });
         self.open = None;
         self.walked += 1;
@@ -187,8 +192,10 @@ impl UndoStack {
         let step = self.undone.pop()?;
         self.dropped = None;
         let mut doc = step.doc;
-        carry_history(&mut doc, &now);
-        lighten(&mut now);
+        if step.key.as_deref() != Some(super::REPLACED) {
+            carry_history(&mut doc, &now);
+            lighten(&mut now);
+        }
         self.done.push(Step { doc: now, no: 0, ..step });
         self.open = None;
         self.walked += 1;

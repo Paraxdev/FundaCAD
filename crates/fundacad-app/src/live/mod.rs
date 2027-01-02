@@ -443,6 +443,10 @@ fn take(
     let replaces = p.get("replaces").and_then(Value::as_bool) == Some(true);
     let reading = || (replaces && viewport.read(cx).awaits_file()).then(|| STILL_READING.to_string());
     let foreign = || {
+        // Open and New keep both histories in separate undo steps. A document edit must keep the open history.
+        if replaces && matches!(p.get("note").and_then(Value::as_str), Some("doc_open" | "doc_new")) {
+            return None;
+        }
         let key = crate::home::versions::REPO;
         let sent = p.get("document")?.get(key).filter(|r| !r.is_null());
         let open = viewport.read(cx).doc()?.get(key).filter(|r| !r.is_null());
@@ -461,13 +465,25 @@ fn take(
             let label = note.map_or_else(|| name.to_string(), |n| format!("{name}: {n}"));
             viewport.update(cx, |vp, cx| {
                 vp.close_step();
-                let put = move |d: &mut fundacad_client::Doc| {
-                    crate::home::versions::put_back(d, &doc);
-                    Ok(())
-                };
                 let out = match replaces {
-                    true => vp.replace_doc(&id, label, put, cx),
-                    false => vp.edit_step(None, Some(label), put, cx),
+                    true => vp.replace_doc(
+                        &id,
+                        label,
+                        move |d| {
+                            d.clone_from(&doc);
+                            Ok(())
+                        },
+                        cx,
+                    ),
+                    false => vp.edit_step(
+                        None,
+                        Some(label),
+                        move |d| {
+                            crate::home::versions::put_back(d, &doc);
+                            Ok(())
+                        },
+                        cx,
+                    ),
                 };
                 vp.close_step();
                 out

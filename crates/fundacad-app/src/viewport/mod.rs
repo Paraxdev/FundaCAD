@@ -898,7 +898,7 @@ impl Viewport {
 
     /// What reading the open document's file found beside it, None for one started in the app.
     pub fn read_beside(&self) -> Option<&engine::Read> {
-        self.session.as_ref().map(|s| &s.read)
+        self.session.as_ref().filter(|_| self.replacement().is_none()).map(|s| &s.read)
     }
 
     pub fn changes(&self) -> u64 {
@@ -928,9 +928,13 @@ impl Viewport {
         self.session.as_ref().map(|s| &s.doc)
     }
 
-    /// A sketch or a tool is at work, which a version brought back would end without asking.
+    /// Replacing the document would interrupt an edit.
     pub fn busy(&self) -> bool {
-        self.tool.is_some() || self.sketching()
+        self.tool.is_some()
+            || self.sketching()
+            || self.ref_images_state.dragging()
+            || self.light_drag.is_some()
+            || self.carry.active()
     }
 
     /// Held by a task for as long as it reads a file or makes a shape that it then adds to this document.
@@ -1028,6 +1032,11 @@ impl Viewport {
 
     pub fn replacement(&self) -> Option<&str> {
         self.undo.replacement.as_deref()
+    }
+
+    /// A live open changes the document without starting another engine session.
+    pub fn document_identity(&self) -> (u64, Option<String>) {
+        (self.opened(), self.undo.replacement.clone())
     }
 
     /// Another document in the place of the open one, as one undo step.

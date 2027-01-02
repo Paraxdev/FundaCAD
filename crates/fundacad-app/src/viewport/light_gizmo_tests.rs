@@ -71,3 +71,16 @@ fn two_drags_of_one_light_undo_one_at_a_time(app: &mut gpui::TestAppContext) {
         assert!(!v.light_release(), "no drag, nothing to end");
     });
 }
+
+#[test]
+fn a_light_drag_blocks_live_replacement_until_release() {
+    let mut v = Viewport::new();
+    v.light_drag = Some(LightDrag {
+        id: "lamp".into(),
+        grab: Vec2::new(5.0, -2.0),
+        plane: (Vec3::new(4.0, 7.0, 3.0), Vec3::new(1.0, -2.0, 3.0).normalize()),
+    });
+    assert!(v.busy());
+    assert!(v.light_release());
+    assert!(!v.busy());
+}

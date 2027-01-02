@@ -101,6 +101,12 @@ pub struct Carry {
     pub(super) landing: Option<(Arc<Body>, Arc<Body>)>,
 }
 
+impl Carry {
+    pub(super) fn active(&self) -> bool {
+        self.armed.is_some() || self.held.is_some() || self.shown.is_some()
+    }
+}
+
 /// `bodies` with a landing's built body swapped for its moved copy.
 pub fn hold_landing(bodies: &mut [Arc<Body>], landing: Option<&(Arc<Body>, Arc<Body>)>) {
     let Some((original, ghost)) = landing else { return };
@@ -602,6 +608,10 @@ impl Viewport {
         if let Some(c) = self.carry.armed.clone() {
             self.guest_of(&c, cx);
         } else if !dragging {
+            // A panel drag cancelled outside the view sends no drop.
+            if self.carry.held.is_none() {
+                self.carry.shown = None;
+            }
             self.carry.guest.borrow_mut().clear(cx);
             return;
         }

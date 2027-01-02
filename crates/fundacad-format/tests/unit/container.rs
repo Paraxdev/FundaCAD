@@ -398,3 +398,56 @@ fn the_open_document_and_its_hash_come_from_the_same_file_after_a_rename() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn saves_keep_every_tree_and_object_in_each_file_format() {
+    use serde_json::json;
+    let dir = tmpdir("history");
+    let path = dir.join("part.funda");
+    let first = json!({
+        "objects": {"r1": "{}"}, "branches": {"main": "v1"}, "current": "main",
+        "versions": [{"id": "v1", "branch": "main", "time": 21, "tree": {"rest": "r1", "features": []}}]
+    });
+    let text = json!({"features": [], "versions": first}).to_string();
+    let empty = BTreeMap::new();
+    assert!(keeps_versions(&path, Some(&first), false));
+    for format in ["json", "zip", "binary", "repaired"] {
+        match format {
+            "json" => std::fs::write(&path, &text).unwrap(),
+            "zip" => {
+                write_zip_container(&path, &text, &empty, &empty, "test").unwrap();
+            }
+            _ => {
+                write_container(&path, &text, &empty, &empty, &[], None, "test").unwrap();
+                if format == "repaired" {
+                    File::options().write(true).open(&path).unwrap().write_all(b"?").unwrap();
+                    assert!(fundacad_format::fnda::looks_like_fnda(&path));
+                }
+            }
+        }
+        assert!(keeps_versions(&path, Some(&first), false), "{format}");
+        assert!(!keeps_versions(&path, None, true), "{format}");
+        let mut next = first.clone();
+        next["versions"].as_array_mut().unwrap().push(json!({"id":"v2", "parent":"v1"}));
+        next["branches"]["main"] = json!("v2");
+        assert!(keeps_versions(&path, Some(&next), true), "{format}");
+        next["objects"]["r1"] = json!("changed");
+        assert!(!keeps_versions(&path, Some(&next), true), "{format}");
+        next["objects"] = first["objects"].clone();
+        next["versions"][0]["id"] = json!("different");
+        assert!(!keeps_versions(&path, Some(&next), false), "{format}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn save_as_cannot_put_another_documents_versions_into_a_file_with_none() {
+    let dir = tmpdir("no_history");
+    let path = dir.join("plate.funda");
+    std::fs::write(&path, r#"{"version":10,"features":[]}"#).unwrap();
+    let cap = serde_json::json!({"versions": [{"id":"cap"}]});
+    assert!(!keeps_versions(&path, Some(&cap), false));
+    assert!(keeps_versions(&path, Some(&cap), true));
+    assert!(keeps_versions(&path, None, false));
+    std::fs::remove_dir_all(dir).unwrap();
+}

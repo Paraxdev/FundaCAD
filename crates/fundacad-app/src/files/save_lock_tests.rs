@@ -24,7 +24,7 @@ fn writer(path: &Path, width: u32) -> Write {
         from: Some(path.to_owned()),
         blob_dir: None,
         carried: Vec::new(),
-        opened: 1,
+        opened: (1, None),
     }
 }
 

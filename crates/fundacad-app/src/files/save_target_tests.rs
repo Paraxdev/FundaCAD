@@ -134,3 +134,55 @@ fn a_save_during_a_save_as_goes_to_the_new_file(app: &mut TestAppContext) {
     assert_eq!(saved["parameters"], json!({"width": 40.0}));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[gpui::test]
+fn live_replacement_cancels_a_save_dialog_already_open(app: &mut TestAppContext) {
+    let dir = scratch("live-dialog");
+    let Some((files, viewport, cx)) = open(app, None) else { return };
+    let picks = dialog::script_picks();
+    cx.update(|window, cx| save(files.clone(), false, window, cx));
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        viewport.update(cx, |v, cx| {
+            v.replace_doc(
+                "cap",
+                "Open".into(),
+                |doc| {
+                    doc.insert("parameters".into(), json!({"width": 23.5}));
+                    Ok(())
+                },
+                cx,
+            )
+            .unwrap()
+            .unwrap();
+        });
+    });
+    let target = dir.join("plate.funda");
+    picks.try_send(target.clone()).unwrap();
+    cx.run_until_parked();
+    assert!(!target.exists(), "the dialog belonged to the plate");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn live_replacement_cannot_overwrite_a_different_history_in_save_as(app: &mut TestAppContext) {
+    let dir = scratch("other-versions");
+    let Some((files, viewport, cx)) = open(app, None) else { return };
+    let make = |name| {
+        let mut doc = new_document();
+        crate::home::versions::commit(&mut doc, name, 12).unwrap();
+        doc
+    };
+    cx.update(|_, cx| viewport.update(cx, |v, cx| v.open_doc(make("plate"), cx))).unwrap();
+    let picks = dialog::script_picks();
+    for ext in ["funda", "fundab"] {
+        let target = dir.join(format!("cap.{ext}"));
+        super::write(&target, &make("cap"), None).unwrap();
+        let original = std::fs::read(&target).unwrap();
+        picks.try_send(target.clone()).unwrap();
+        cx.update(|window, cx| save(files.clone(), true, window, cx));
+        cx.run_until_parked();
+        assert!(std::fs::read(&target).unwrap() == original, "Save As replaced the cap's history in {ext}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

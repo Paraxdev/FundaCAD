@@ -111,7 +111,9 @@ impl Session {
         let f = Arc::new(move |d: &mut Doc| {
             let before = d.clone();
             f(d)?;
-            crate::home::versions::keep_history(d, &had);
+            if !whole {
+                crate::home::versions::keep_history(d, &had);
+            }
             if let Some(s) = &signed {
                 s.apply(d);
             }

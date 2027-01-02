@@ -61,3 +61,39 @@ fn a_picture_encodes_as_png() {
     assert_eq!(&png[1..4], b"PNG");
     assert!(encode_png(&[0; 4], 2, 1).is_err());
 }
+
+#[gpui::test]
+fn a_picture_wait_survives_an_edit_but_ends_on_live_replacement(app: &mut TestAppContext) {
+    let Some((v, _, cx)) = with_bodies(app, crate::files::new_document(), vec![]) else { return };
+    let saving = Rc::new(Cell::new(false));
+    cx.update(|window, cx| {
+        cx.set_global(Preparing);
+        screenshot(&v, saving.clone(), None, window, cx);
+    });
+    cx.run_until_parked();
+    assert!(saving.get());
+    cx.update(|_, cx| {
+        let edit = |doc: &mut fundacad_client::Doc| {
+            doc.insert("parameters".into(), serde_json::json!({"width": 12.5}));
+            Ok(())
+        };
+        v.update(cx, |v, cx| v.edit(edit, cx)).unwrap().unwrap();
+    });
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    assert!(saving.get(), "an edit left the same document open");
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            let new = |doc: &mut fundacad_client::Doc| {
+                *doc = crate::files::new_document();
+                Ok(())
+            };
+            v.replace_doc("second", "doc_new".into(), new, cx).unwrap();
+            assert_eq!(v.replacement(), Some("second"));
+        })
+    });
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    assert!(!saving.get(), "the picture should not wait for the replacement's view");
+    assert!(cx.update(|_, cx| crate::overlay::toasts(cx).is_empty()));
+}

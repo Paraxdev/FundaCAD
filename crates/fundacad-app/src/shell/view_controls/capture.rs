@@ -65,10 +65,11 @@ pub(in crate::shell) fn wait_for_view(
     cx: &mut App,
     then: impl FnOnce(bool, &mut Window, &mut App) + 'static,
 ) -> bool {
-    let opened = viewport.read(cx).opened();
+    let document = viewport.read(cx).document_identity();
+    let waiting = document.clone();
     let (v, after) = (viewport.clone(), viewport.clone());
-    let ready = move |cx: &mut App| v.update(cx, |v, _| v.opened() != opened || ready(v));
-    wait_for(ready, window, cx, move |window, cx| then(after.read(cx).opened() == opened, window, cx))
+    let ready = move |cx: &mut App| v.update(cx, |v, _| v.document_identity() != waiting || ready(v));
+    wait_for(ready, window, cx, move |window, cx| then(after.read(cx).document_identity() == document, window, cx))
 }
 
 /// Draws the view first, as FundaCAD 1 reads the pixels before it awaits the dialog, then asks where to save it. The

@@ -292,6 +292,9 @@ pub struct Files {
     path: Option<PathBuf>,
     binary: bool,
     saved_stamp: Option<crate::home::thumbs::Stamp>,
+    /// Undo can bring the owner of the last save back into the window.
+    saved_replacement: Option<String>,
+    detached: bool,
     /// What the original behind `path` had when this was read from it or last written to it.
     base: Option<String>,
     /// The file at `path` as this app read or wrote it last.
@@ -352,8 +355,7 @@ struct Write {
     carried: Vec<(Carried, PathBuf)>,
     /// The file the document came from, which still holds geometry the app's own folder lost.
     from: Option<PathBuf>,
-    /// The viewport's count of opened documents, another one takes nothing over from this save.
-    opened: u64,
+    opened: (u64, Option<String>),
 }
 
 struct Wrote {
@@ -390,6 +392,9 @@ impl Write {
         let over = from.is_some_and(|f| same_document(f, &self.path));
         let mut lost = Vec::new();
         originals::save(&self.path, || {
+            if !container::keeps_versions(&self.path, self.doc.get(crate::home::versions::REPO), over) {
+                return Err(t("files.versionsConflict"));
+            }
             lost = mending(&self.doc, blobs, &self.carried, from.as_slice(), || {
                 let lost = match bring_back(&self.doc, blobs, &self.carried, from.as_slice()) {
                     Err(names) if over => return Err(tr!("files.geometryUnread", names = names.join(", "))),
@@ -416,6 +421,8 @@ impl Files {
             path: None,
             binary: true,
             saved_stamp: None,
+            saved_replacement: None,
+            detached: false,
             base: None,
             seen: Seen::Missing,
             saved: None,
@@ -434,6 +441,9 @@ impl Files {
     }
 
     pub fn name(&self) -> SharedString {
+        if self.detached {
+            return shown_name(None);
+        }
         match (&self.path, &self.copy_name) {
             (None, Some(name)) => name.clone(),
             _ => shown_name(self.path.as_deref()),
@@ -442,7 +452,7 @@ impl Files {
 
     /// The open document is the file at `path`, however its slashes are spelled.
     pub fn is_at(&self, path: &Path) -> bool {
-        self.path.as_deref().is_some_and(|p| same_document(p, path))
+        self.path().is_some_and(|p| same_document(p, path))
     }
 
     /// The open document's versions, read live since it may hold ones its file does not, None for another file.
@@ -460,7 +470,7 @@ impl Files {
     }
 
     pub fn path(&self) -> Option<&Path> {
-        self.path.as_deref()
+        self.path.as_deref().filter(|_| !self.detached)
     }
 
     /// The folder a document not yet saved is meant for.
@@ -471,13 +481,15 @@ impl Files {
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let viewport = self.viewport.read(cx);
         let changes = viewport.changes();
+        self.detached = viewport.replacement() != self.saved_replacement.as_deref();
         let dirty = if self.checked == Some(changes) {
             self.dirty
         } else {
             self.checked = Some(changes);
             let doc = viewport.doc_for_save();
-            let dirty = is_dirty(doc.as_deref(), self.saved.as_ref())
-                && !self.saved.as_ref().zip(doc.as_deref()).is_some_and(|(s, d)| viewport.faces_moved_only(d, s));
+            let dirty = self.detached
+                || (is_dirty(doc.as_deref(), self.saved.as_ref())
+                    && !self.saved.as_ref().zip(doc.as_deref()).is_some_and(|(s, d)| viewport.faces_moved_only(d, s)));
             drop(doc);
             self.count_missing(cx);
             dirty
@@ -536,6 +548,7 @@ impl Files {
     }
 
     fn now_on_disk(&mut self, path: Option<PathBuf>, saved: Option<Doc>, window: &mut Window, cx: &mut Context<Self>) {
+        self.saved_replacement = self.viewport.read(cx).replacement().map(str::to_owned);
         self.saved = saved;
         self.base = path.as_deref().and_then(originals::base);
         self.path = path;
@@ -621,13 +634,7 @@ impl Files {
     pub fn open_unsaved(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match self.viewport.update(cx, |v, cx| v.open(path, cx)) {
             Ok(()) => {
-                self.saved = None;
-                self.path = None;
-                self.checked = None;
-                self.save_folder = None;
-                self.copy_name = None;
-                self.left_out = false;
-                self.refresh(window, cx);
+                self.now_on_disk(None, None, window, cx);
                 self.say_missing(cx);
                 self.store_inline_geometry(cx);
                 true
@@ -649,7 +656,7 @@ impl Files {
         match self.viewport.update(cx, |v, cx| v.edit_step(None, Some(label), move |d| versions::restore(d, &at), cx)) {
             Ok(_) => {
                 if copy {
-                    let name = self.path.as_deref().map(|p| versions::copy_name(p, &message));
+                    let name = self.path().map(|p| versions::copy_name(p, &message));
                     let shown = self.viewport.read(cx).doc_for_save().map(|d| d.into_owned());
                     self.become_copy(name, shown, window, cx);
                 }
@@ -665,7 +672,8 @@ impl Files {
     /// What is shown becomes an unsaved copy called `name`, as clean as a fresh template, so Save asks where and
     /// the original stays as it is.
     fn become_copy(&mut self, name: Option<String>, shown: Option<Doc>, window: &mut Window, cx: &mut Context<Self>) {
-        self.save_folder = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+        self.save_folder = self.path().and_then(Path::parent).map(Path::to_path_buf);
+        self.saved_replacement = self.viewport.read(cx).replacement().map(str::to_owned);
         self.path = None;
         self.saved = shown;
         self.checked = None;
@@ -796,8 +804,8 @@ impl Files {
             picture,
             blob_dir: viewport.blob_dir().map(Path::to_path_buf),
             carried: viewport.read_beside().map(|r| r.carried.clone()).unwrap_or_default(),
-            from: self.path.clone(),
-            opened: viewport.opened(),
+            from: self.path().map(Path::to_path_buf),
+            opened: viewport.document_identity(),
         };
         let (ends, writing) = async_channel::bounded(1);
         self.writing = Some(writing);
@@ -840,7 +848,7 @@ impl Files {
         }
         recent::note(cx, &path);
         crate::diag::trail::file("saved", &path);
-        if self.viewport.read(cx).opened() != opened {
+        if self.viewport.read(cx).document_identity() != opened {
             return Ok(true);
         }
         self.seen = seen;
@@ -921,7 +929,6 @@ async fn write_now(
     seen: Option<Seen>,
     cx: &mut AsyncWindowContext,
 ) -> Result<bool, Seen> {
-    written(files, cx).await;
     let _ = cx.update(|_, cx| crate::shell::stress::settle(cx));
     let Ok(Some((write, ends))) = cx.update(|_, cx| files.update(cx, |f, cx| f.start_write(path, seen, cx))) else {
         return Ok(false);
@@ -1246,7 +1253,7 @@ async fn ask_place(
     let (dialog, name, dir) = cx
         .update(|window, cx| {
             let f = files.read(cx);
-            (file_dialog(window), f.name(), save_dir(f.path.as_deref(), f.save_folder.as_deref()))
+            (file_dialog(window), f.name(), save_dir(f.path(), f.save_folder.as_deref()))
         })
         .ok()?;
     #[cfg(target_os = "android")]
@@ -1352,7 +1359,7 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
     let opened = |cx: &mut AsyncWindowContext| {
         cx.update(|_, cx| {
             let f = files.read(cx);
-            (f.viewport.read(cx).opened(), f.name())
+            (f.viewport.read(cx).document_identity(), f.name())
         })
         .ok()
     };
@@ -1360,11 +1367,9 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
     let Ok((path, binary, savable)) = cx.update(|_, cx| {
         let f = files.read(cx);
         let v = f.viewport.read(cx);
-        (
-            f.path.clone(),
-            f.path.is_none() || f.binary || v.read_beside().is_some_and(|r| !r.carried.is_empty()),
-            v.doc().is_some(),
-        )
+        let path = f.path.clone().filter(|_| f.saved_replacement.as_deref() == v.replacement());
+        let binary = path.is_none() || f.binary || v.read_beside().is_some_and(|r| !r.carried.is_empty());
+        (path, binary, v.doc().is_some())
     }) else {
         return false;
     };
@@ -1399,7 +1404,7 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
         }
         loop {
             written(files, cx).await;
-            if opened(cx).map(|(n, _)| n) != started.as_ref().map(|(n, _)| *n) {
+            if opened(cx).as_ref().map(|(id, _)| id) != started.as_ref().map(|(id, _)| id) {
                 let name = started.map(|(_, name)| name.to_string()).unwrap_or_default();
                 let _ =
                     cx.update(|_, cx| overlay::toast(cx, Toast::warning(tr!("files.startedWhileSaving", name = name))));

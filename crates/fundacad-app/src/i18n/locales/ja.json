@@ -792,6 +792,7 @@
   "files.showInFolder": "フォルダーで表示",
   "files.startedWhileRead": "{name} は開かれませんでした。読み込み中に別のドキュメントが開始されました。",
   "files.startedWhileSaving": "保存の確認中に別のドキュメントが開かれたため、{name} は保存されませんでした。",
+  "files.versionsConflict": "保存すると既存のバージョンが失われる可能性があります。ファイルを開き直すか、別の名前で保存してください。",
   "files.unreadable": "このファイルは FundaCAD ドキュメントではないか、破損しています: {reason}。",
   "files.unreadable.garbled": "内容が壊れているか途中で切れています",
   "files.unreadable.geometryDamaged": "埋め込まれたジオメトリが破損しています",

@@ -125,8 +125,7 @@ fn a_document_whose_material_lost_its_picture_is_taken_as_it_is(app: &mut TestAp
 
 /// A proposal to put `doc` in the place of the open one, as `doc_open` sends it.
 fn replacement(id: &str, base: i64, doc: serde_json::Map<String, Value>) -> serde_json::Map<String, Value> {
-    let p =
-        json!({"id": id, "doc": "part", "baseRevision": base, "document": doc, "name": "doc_open", "replaces": true});
+    let p = json!({"id": id, "doc": "part", "baseRevision": base, "document": doc, "name": "an assistant", "note": "doc_open", "replaces": true});
     p.as_object().cloned().unwrap()
 }
 
@@ -274,4 +273,85 @@ fn an_edit_for_the_previous_body_numbers_cannot_cross_a_replacement(app: &mut Te
         assert_eq!(cx.global::<Live>().state.applied, ["open"]);
         assert_eq!(viewport.read(cx).doc().unwrap()["bodyIds"], json!({"f1:0": "body7"}));
     });
+}
+
+fn versioned(name: &str, width: f64) -> fundacad_client::Doc {
+    let mut doc = new_document();
+    doc.insert("parameters".into(), json!({"width":width}));
+    assert!(crate::home::versions::commit(&mut doc, name, 41).unwrap());
+    doc
+}
+
+#[gpui::test]
+fn live_replacement_keeps_each_files_versions_through_edits_undo_and_redo(app: &mut TestAppContext) {
+    let Some((_, viewport, cx)) = open(app, None) else { return };
+    cx.update(|_, cx| {
+        cx.set_global(Live::default());
+        let a = versioned("plate", 17.25);
+        let b = versioned("cap", 11.5);
+        viewport.update(cx, |v, cx| v.open_doc(a.clone(), cx)).unwrap();
+        let publish = |cx: &mut gpui::App| {
+            let v = viewport.read(cx);
+            let doc = v.doc().unwrap().clone();
+            let id = v.replacement().map(str::to_owned);
+            let state = &mut cx.global_mut::<Live>().state;
+            state.show("part", &doc, "part", true, id.as_deref());
+            state.revision
+        };
+        let history = |cx: &gpui::App| viewport.read(cx).doc().unwrap().get("versions").cloned();
+        take(replacement("open", publish(cx), b.clone()), Mode::Edit, Some("part"), None, &viewport, cx);
+        assert_eq!(history(cx), b.get("versions").cloned());
+        take(proposal("edit", publish(cx), 24.5), Mode::Edit, Some("part"), None, &viewport, cx);
+        assert_eq!(history(cx), b.get("versions").cloned());
+        take(replacement("new", publish(cx), new_document()), Mode::Edit, Some("part"), None, &viewport, cx);
+        assert_eq!(history(cx), None);
+        for expected in [&b, &b, &a] {
+            viewport.update(cx, |v, cx| v.undo(cx));
+            assert_eq!(history(cx), expected.get("versions").cloned());
+        }
+        for expected in [&b, &b, &new_document()] {
+            viewport.update(cx, |v, cx| v.redo(cx));
+            assert_eq!(history(cx), expected.get("versions").cloned());
+        }
+    });
+}
+
+#[gpui::test]
+fn live_replacement_asks_for_a_name_and_never_saves_over_the_previous_file(app: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("fundacad-app-test-{}-live-save", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (a, b) = (dir.join("plate.funda"), dir.join("cap.funda"));
+    write(&a, &versioned("plate", 17.25), None).unwrap();
+    let cap = versioned("cap", 11.5);
+    write(&b, &cap, None).unwrap();
+    let original = std::fs::read(&a).unwrap();
+    let Some((files, viewport, cx)) = open(app, Some(a.clone())) else { return };
+    wait("the plate", cx, |cx| files.read(cx).path() == Some(&a));
+    let picks = crate::files::dialog::script_picks();
+    cx.update(|_, cx| {
+        cx.set_global(Live::default());
+        let doc = viewport.read(cx).doc().unwrap().clone();
+        cx.global_mut::<Live>().state.show("part", &doc, "part", true, None);
+        take(replacement("open", 1, cap.clone()), Mode::Edit, Some("part"), None, &viewport, cx);
+    });
+    cx.run_until_parked();
+    let save = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|window, cx| crate::files::save(files.clone(), false, window, cx));
+        cx.run_until_parked();
+    };
+    save(cx);
+    assert!(std::fs::read(&a).unwrap() == original, "Save overwrote the plate");
+    assert!(cx.update(|_, cx| files.read(cx).path().is_none()));
+    picks.try_send(b.clone()).unwrap();
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| files.read(cx).path() == Some(&b)));
+    let saved = std::fs::read(&b).unwrap();
+    let text = fundacad_format::read_document(&b, &dir).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["versions"], cap["versions"]);
+    cx.update(|_, cx| viewport.update(cx, |v, cx| v.undo(cx)));
+    save(cx);
+    assert_eq!(std::fs::read(&b).unwrap(), saved);
+    drop(picks);
+    cx.run_until_parked();
+    std::fs::remove_dir_all(dir).unwrap();
 }

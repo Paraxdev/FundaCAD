@@ -1200,6 +1200,10 @@ The format comes from the extension unless given. A .gltf whose buffers sit in s
         }
         let mut stamped = st.doc.clone();
         model::stamp_for_save(&mut stamped);
+        if !fundacad_format::container::keeps_versions(&path, stamped.get("versions"), st.path.as_ref() == Some(&path))
+        {
+            return Ok(failure("Saving could replace saved versions. Open the file again or save under a new name."));
+        }
         let mut extras = st.extras.clone();
         if st.path.as_ref() != Some(&path) || path.exists() {
             extras.binary = fundacad_format::container::binary_for_save(&path);

@@ -243,6 +243,55 @@ fn press(cx: &mut VisualTestContext, at: Point<Pixels>) {
 }
 
 #[gpui::test]
+fn placing_a_part_blocks_live_replacement_until_cancelled(app: &mut TestAppContext) {
+    let (v, cx) = mounted(app);
+    arm(&v, cx, &part().0).unwrap();
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            assert!(v.busy());
+            assert!(v.disarm_part(cx));
+            assert!(!v.busy());
+        })
+    });
+}
+
+#[gpui::test]
+fn dragging_a_placed_part_blocks_live_replacement_until_cancelled(app: &mut TestAppContext) {
+    let (v, cx) = mounted(app);
+    let (on, _) = places(&v, cx);
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.carry.held = Some(super::Held {
+                body: 0,
+                at: on,
+                land: part().0.land,
+                from: None,
+                low: -8.0,
+                original: None,
+                ghost: None,
+            });
+            assert!(v.busy());
+            assert!(v.carry_cancel(cx));
+            assert!(!v.busy());
+        })
+    });
+}
+
+#[gpui::test]
+fn dragging_a_part_over_the_view_blocks_live_replacement_until_cancelled(app: &mut TestAppContext) {
+    let (v, cx) = mounted(app);
+    let (on, _) = places(&v, cx);
+    cx.update(|w, cx| {
+        v.update(cx, |v, cx| {
+            v.drag_over(on, &part().0, cx);
+            assert!(v.busy());
+            v.paint_guest(false, w, cx);
+            assert!(!v.busy());
+        })
+    });
+}
+
+#[gpui::test]
 fn an_armed_part_follows_the_pointer_and_a_click_puts_it_there(app: &mut TestAppContext) {
     let (v, cx) = mounted(app);
     let (c, landed) = part();
