@@ -208,3 +208,19 @@ fn a_pattern_taken_back_leaves_the_unit_of_the_script(app: &mut TestAppContext) 
     assert_eq!(r.code(&id), RED);
     assert!(r.graph().node(&id).unwrap().params.get(UNIT).is_none());
 }
+
+#[gpui::test]
+fn undo_in_the_text_past_a_pattern_brings_back_the_unit_of_text_written_before_it(app: &mut TestAppContext) {
+    let Some((mut r, id)) = with_script(app) else { return };
+    r.write(&id);
+    r.type_all(RED);
+    r.cx.update(|window, cx| put(pattern("weave").unwrap(), Some(1.0), window, cx));
+    r.redraw();
+    let text = |r: &mut Rig| r.cx.update(|_, cx| now(cx).unwrap().input.read(cx).value().to_string());
+    assert_eq!(text(&mut r), pattern("weave").unwrap());
+    r.keys(if cfg!(target_os = "macos") { "cmd-z" } else { "ctrl-z" });
+    assert_eq!(text(&mut r), RED);
+    r.keys("ctrl-enter");
+    assert_eq!(r.code(&id), RED);
+    assert!(r.graph().node(&id).unwrap().params.get(UNIT).is_none());
+}

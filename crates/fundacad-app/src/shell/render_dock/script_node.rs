@@ -4,6 +4,8 @@
 #[path = "script_node_tests.rs"]
 mod tests;
 
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use fundacad_osl::{self as osl, Given, Script};
@@ -48,6 +50,8 @@ struct Open {
     read: osl::Result<Script>,
     /// The unit that goes with the text, None to leave the node's.
     unit: Option<f32>,
+    /// The unit each text so far went with, by its hash: undo and redo in the text go past a pattern.
+    units: HashMap<u64, Option<f32>>,
     marks: TextDecorationCollection,
     focus: FocusHandle,
     back: Option<FocusHandle>,
@@ -123,6 +127,7 @@ pub fn open(vp: &Entity<Viewport>, material: &str, node: &str, window: &mut Wind
         node: node.into(),
         read: check(&start),
         unit: None,
+        units: HashMap::from([(hash_of(&start), None)]),
         start,
         input,
         marks,
@@ -134,17 +139,19 @@ pub fn open(vp: &Entity<Viewport>, material: &str, node: &str, window: &mut Wind
     cx.refresh_windows();
 }
 
+fn hash_of(text: &str) -> u64 {
+    let mut h = DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
+}
+
 fn reread(input: &Entity<EditorState>, cx: &mut App) {
     let text = input.read(cx).value();
     let (read, picked) = (check(&text), written_as(&text).is_some());
     if let Some(o) = cx.global_mut::<Writer>().0.as_mut() {
         o.read = read;
-        // Undo and redo in the text go past the pattern, its unit has to go with it.
-        if text.as_ref() == o.start {
-            o.unit = None;
-        } else if picked {
-            o.unit = Some(PATTERN_UNIT);
-        }
+        let goes_with = if picked { Some(PATTERN_UNIT) } else { o.unit };
+        o.unit = *o.units.entry(hash_of(&text)).or_insert(goes_with);
     }
     mark(cx);
     cx.refresh_windows();
