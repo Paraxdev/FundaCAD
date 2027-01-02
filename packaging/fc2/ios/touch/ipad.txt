@@ -1,6 +1,9 @@
 # On an iPad Pro 11, which is 834 x 1210 points, with one recent document.
 wait 10
 shot 1-start
+tap 313 505
+wait 15
+shot 2-template
 turn left
 wait 5
-shot 2-landscape
+shot 3-landscape

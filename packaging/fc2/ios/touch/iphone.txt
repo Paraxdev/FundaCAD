@@ -9,31 +9,35 @@ wait 2
 shot 3-orbit
 pinch 0.6
 wait 2
-shot 4-pinch
-tap 250 480
+tap 208 440
 wait 2
-shot 5-picked
+shot 4-picked
 tap 27 135
 wait 3
-shot 6-search
 type fillet
 wait 3
-shot 7-typed
+shot 5-typed
+tap 220 400
+wait 3
 turn left
 wait 5
-shot 8-landscape
+shot 6-landscape
 turn up
 wait 5
-shot 9-upright
 tap 82 84
 wait 3
-shot 10-menu
-tap 220 700
-wait 2
+shot 7-menu
+tap 82 84
+wait 3
+tap 176 900
+wait 20
+shot 8-render
+tap 105 900
+wait 3
 tap 26 84
 wait 4
-shot 11-home
+shot 9-home
 tap 165 137
 wait 8
-shot 12-open
-tree 12-open
+shot 10-open
+tree 10-open

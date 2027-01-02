@@ -25,6 +25,6 @@ print([d["udid"] for _, some in systems for d in some if all(w in d["name"] for 
 
 play iphone "iPhone Pro"
 # The other half of the app's looks, so one run sees both.
-export SIMCTL_CHILD_FUNDA_THEME=dark
+export SIMCTL_CHILD_FUNDA_THEME=fundacad
 play ipad "iPad Pro 11"
 exit $failed
