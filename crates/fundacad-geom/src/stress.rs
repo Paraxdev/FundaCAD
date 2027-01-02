@@ -17,8 +17,8 @@ use crate::fem::adapt::{self, Refine};
 use crate::fem::elastic::{across, hardest_pull};
 use crate::fem::refine::{self, RefineOptions};
 use crate::fem::solve::{self, Axis, Hold, Load, LoadKind, Problem, SlideFace, Solution, SolveError, Support};
-use crate::fem::tetmesh::{self, MeshError, ThinWall};
-use crate::fem::{MeshOptions, MeshStats, SurfaceMesh, TetMesh};
+use crate::fem::tetmesh::{self, Coarsening, MeshError, ThinWall, WALL_SHARE};
+use crate::fem::{needs, MeshOptions, MeshStats, SurfaceMesh, TetMesh};
 use crate::kernel::{self, Kind};
 use crate::mesh::{tessellate, MeshParams};
 use crate::select::entity::py_round;
@@ -75,9 +75,6 @@ impl Default for StressLimits {
     }
 }
 
-/// The lattice keeps a wall when the element is at most this times its thickness: a 1.3 mm wall meshed at 1.5 mm
-/// and came apart at 1.55 mm.
-const WALL_SHARE: f64 = 1.1;
 /// Every retry after a mesh came apart shrinks the elements at least this much.
 const RETRY_SHRINK: f64 = 0.9;
 /// A finer run's size below the finest one tried when no wall names a size, about twice the elements.
@@ -1113,11 +1110,14 @@ impl NeededFaces {
 struct Retried {
     mesh: Result<(TetMesh, MeshStats), MeshError>,
     wall: Option<ThinWall>,
+    /// Whether the mesh is another than the first, which a graded one does not show in its size.
+    again: bool,
 }
 
 /// Meshes again with smaller elements after the automatic size came apart or lost a face the study needs, until a
 /// mesh carries them or the finest that `ceiling` elements allow did not. A wall that came apart sets the size, as
 /// shrinking by steps would stuff it for nothing, while a lost face has no such size and comes back by lattice phase.
+/// Smaller elements at the thin walls alone come first, when they are fewer than that smaller size takes.
 fn mesh_finer(
     surface: &SurfaceMesh,
     volume: f64,
@@ -1129,22 +1129,30 @@ fn mesh_finer(
     let (mut h, mut came_apart) = match &first {
         Ok((_, stats)) => (stats.size, false),
         Err(MeshError::TooThin { size, .. } | MeshError::TooSmall { size, .. }) => (*size, true),
-        Err(_) => return Retried { mesh: first, wall: None },
+        Err(_) => return Retried { mesh: first, wall: None, again: false },
     };
     let wall = match tetmesh::thinnest_wall(surface, 2.0 * h, tick) {
         Ok(wall) => wall,
-        Err(e) => return Retried { mesh: Err(e), wall: None },
+        Err(e) => return Retried { mesh: Err(e), wall: None, again: false },
     };
     let floor = size_floor(volume, ceiling);
+    let smaller = |h: f64, came_apart: bool| {
+        let to_keep = wall.filter(|_| came_apart).map_or(f64::INFINITY, |w| w.thickness * WALL_SHARE);
+        (h * RETRY_SHRINK).min(to_keep).max(floor)
+    };
+    let even = (TETS_PER_SIZE_CUBED * volume / smaller(h, came_apart).powi(3)) as usize;
+    let coarse = wall.map_or(h, |w| needs::size_for(w.thickness, h));
+    match graded(surface, &MeshOptions { size: coarse, max_tets: ceiling.min(even) }, tick) {
+        Ok(m) if needed.carried_by(&m.0) => return Retried { mesh: Ok(m), wall, again: true },
+        Err(MeshError::Cancelled) => return Retried { mesh: Err(MeshError::Cancelled), wall, again: false },
+        _ => {}
+    }
+    let again = first.is_err();
     let mut kept = first;
     while h > floor {
-        h *= RETRY_SHRINK;
-        if let (true, Some(w)) = (came_apart, wall) {
-            h = h.min(w.thickness * WALL_SHARE);
-        }
-        h = h.max(floor);
+        h = smaller(h, came_apart);
         match tetmesh::tetrahedralize(surface, &MeshOptions { size: h, max_tets: ceiling }, tick) {
-            Ok(m) if needed.carried_by(&m.0) => return Retried { mesh: Ok(m), wall },
+            Ok(m) if needed.carried_by(&m.0) => return Retried { mesh: Ok(m), wall, again: true },
             Ok(m) => {
                 came_apart = false;
                 if kept.is_err() {
@@ -1152,10 +1160,24 @@ fn mesh_finer(
                 }
             }
             Err(MeshError::TooThin { .. } | MeshError::TooSmall { .. }) => came_apart = true,
-            Err(other) => return Retried { mesh: Err(other), wall },
+            Err(other) => return Retried { mesh: Err(other), wall, again: true },
         }
     }
-    Retried { mesh: kept, wall }
+    Retried { mesh: kept, wall, again }
+}
+
+/// Elements of `opts.size` with smaller ones at the walls too thin for them. An error when no wall
+/// is, or when they take too many.
+fn graded(
+    surface: &SurfaceMesh,
+    opts: &MeshOptions,
+    tick: &mut dyn FnMut() -> bool,
+) -> Result<(TetMesh, MeshStats), MeshError> {
+    let walls = needs::thin_walls(surface, opts.size, tick)?;
+    if walls.needs.is_empty() || walls.least > opts.max_tets as f64 {
+        return Err(MeshError::TooThin { size: opts.size, coarsening: Coarsening::None });
+    }
+    tetmesh::tetrahedralize_graded(surface, opts, &walls.needs, tick)
 }
 
 /// What a run past the limits would take, so the person can ask for it once.
@@ -1642,7 +1664,7 @@ fn analyse(
         held: held.iter().map(|h| h.0).collect(),
         loaded: loads.iter().flat_map(|l| l.0.faces.iter().copied()).collect(),
     };
-    let first_size = first.as_ref().ok().map(|m| m.1.size);
+    let mut retried = false;
     let mut offer = None;
     let mut gave_up_at = String::new();
     let meshed = if size.is_some() || first.as_ref().is_ok_and(|m| needed.carried_by(&m.0)) {
@@ -1660,7 +1682,8 @@ fn analyse(
         } else {
             limits.auto_elements.min(adapt::release_elements_within(limits.retry_seconds)).max(max_elements)
         };
-        let Retried { mesh, wall } = mesh_finer(&surface, volume, first, ceiling, &needed, &mut tick);
+        let Retried { mesh, wall, again } = mesh_finer(&surface, volume, first, ceiling, &needed, &mut tick);
+        retried = again;
         let gave_up = match &mesh {
             Ok(m) => !needed.solvable_on(&m.0),
             Err(e) => {
@@ -1676,7 +1699,6 @@ fn analyse(
         mesh
     };
     let (mesh, stats) = meshed.map_err(|e| Refusal { message: mesh_error_text(&e) + &gave_up_at, finer: offer })?;
-    let retried = size.is_none() && first_size != Some(stats.size);
 
     // Every spot in one list, the supports' first, each with its name for a refusal.
     let mut spots = Vec::new();

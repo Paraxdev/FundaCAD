@@ -312,11 +312,84 @@ fn a_mesh_past_the_memory_limit_is_priced_as_a_compact_part() {
     assert!(num(&finer["seconds"]) >= 1.5 * plain, "{r}");
 }
 
+/// The same plate meshed evenly at 0.95 mm, 195365 elements, which a strip of it shows to have settled.
+const WIDE_PLATE_MOVES: f64 = 30.13;
+
 #[test]
-fn walls_of_1_2_mm_retry_past_the_old_limit_without_asking() {
-    let r = run(wide_plate_with_walls(1.2));
-    assert!(r.get("error").is_none(), "{r}");
-    assert!(num(&r["mesh"]["elements"]) > MAX_ELEMENTS as f64, "{}", r["mesh"]);
+fn walls_of_1_2_mm_get_small_elements_alone() {
+    let mut req = wide_plate_with_walls(1.2);
+    req["refine"] = json!("off");
+    let r = run(req);
+    sane(&r);
+    assert!(num(&r["mesh"]["elements"]) < 50_000.0, "{}", r["mesh"]);
+    let moved = num(&r["maxDisplacement"]["value"]);
+    assert!((moved / WIDE_PLATE_MOVES - 1.0).abs() < 0.05, "{moved}");
+}
+
+/// A steel tube with outer radius 5 and 1 mm walls, 60 mm up from a thick block.
+fn tube_on_a_block() -> Value {
+    json!({
+        "document": {"features": [
+            {"id": "block", "type": "box", "length": 30.0, "width": 30.0, "height": 20.0},
+            {"id": "blockm", "type": "move", "dz": -10.0, "bodies": ["body1"]},
+            {"id": "tube", "type": "cylinder", "radius": 5.0, "height": 62.0},
+            {"id": "tubem", "type": "move", "dz": 29.0, "bodies": ["body2"]},
+            {"id": "join", "type": "boolean", "operation": "union", "target": "body1", "tools": ["body2"]},
+            {"id": "bore", "type": "cylinder", "radius": 4.0, "height": 60.0},
+            {"id": "borem", "type": "move", "dz": 30.0, "bodies": ["body3"]},
+            {"id": "cut", "type": "boolean", "operation": "subtract", "target": "body1", "tools": ["body3"]},
+        ]},
+        "body": "body1", "refine": "off", "material": "steel",
+        "fixed": [nearest([0.0, 0.0, -20.0])],
+        "loads": [{"faces": [nearest([4.5, 0.0, 60.0])], "force": [10, 0, 0]}],
+    })
+}
+
+#[test]
+fn a_thin_tube_on_a_thick_block_bends_as_a_beam() {
+    let r = run(tube_on_a_block());
+    sane(&r);
+    let (force, long, e, nu) = (10.0, 60.0, 210_000.0, 0.3);
+    let pi = std::f64::consts::PI;
+    let bending = force * long * long * long / (3.0 * e * pi / 4.0 * (5f64.powi(4) - 4f64.powi(4)));
+    let shear = force * long * 2.0 * (1.0 + nu) / (e * 0.53 * pi * 9.0);
+    // The block gives way under the root as a half space does under a stiff disk.
+    let root = 0.75 * (1.0 - nu * nu) * force * long * long / (e * 5f64.powi(3));
+    let beam = bending + shear + root;
+    let moved = num(&r["maxDisplacement"]["value"]);
+    assert!((moved / beam - 1.0).abs() < 0.05, "{moved} against {beam}");
+}
+
+#[test]
+fn a_part_thin_all_over_keeps_the_even_mesh() {
+    let sheet_box = json!({
+        "document": {"features": [
+            {"id": "outside", "type": "box", "length": 60.0, "width": 50.0, "height": 40.0},
+            {"id": "inside", "type": "box", "length": 57.0, "width": 47.0, "height": 40.0},
+            {"id": "insidem", "type": "move", "dz": 1.5, "bodies": ["body2"]},
+            {"id": "cut", "type": "boolean", "operation": "subtract", "target": "body1", "tools": ["body2"]},
+        ]},
+        "body": "body1", "refine": "off", "material": "PLA",
+        "fixed": [nearest([0.0, 0.0, -20.0])],
+        "loads": [{"faces": [nearest([30.0, 0.0, 0.0])], "force": [-20, 0, 0]}],
+    });
+    let wedge = json!({
+        "document": {"features": [
+            {"id": "s", "type": "sketch", "plane": "XZ", "entities": [
+                {"id": "a", "type": "line", "x1": 0, "y1": 0, "x2": 40, "y2": 0},
+                {"id": "b", "type": "line", "x1": 40, "y1": 0, "x2": 0, "y2": 12},
+                {"id": "c", "type": "line", "x1": 0, "y1": 12, "x2": 0, "y2": 0}]},
+            {"id": "e", "type": "extrude", "sketch": "s", "distance": 20, "operation": "new"},
+        ]},
+        "body": "body1", "refine": "off", "material": "PLA",
+        "fixed": [{"kind": "face", "by": "normal", "dir": [-1, 0, 0]}],
+        "loads": [{"faces": [{"kind": "face", "by": "normal", "dir": [0, 0, -1]}], "force": [0, 0, 20]}],
+    });
+    for (req, size, elements) in [(sheet_box, 1.65, 65_014.0), (wedge, 1.1879, 38_029.0)] {
+        let r = run(req);
+        sane(&r);
+        assert_eq!((num(&r["mesh"]["size"]), num(&r["mesh"]["elements"])), (size, elements), "{}", r["mesh"]);
+    }
 }
 
 fn wide_plate_with_walls(wall: f64) -> Value {

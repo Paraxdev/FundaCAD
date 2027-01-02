@@ -681,7 +681,10 @@ same request gives the same answer every time.
   about 50000 elements (a slender or thin walled one goes further). A mesh that would
   not fit is refused with the `maxElements` that would.
 - Without `size`, a mesh that comes apart or loses a face the study needs is meshed again
-  finer by itself, up to about 148000 elements, what 15 s of a release build allows. A
+  finer by itself, up to about 148000 elements, what 15 s of a release build allows. When
+  that takes fewer elements, only the walls too thin for the size get smaller ones, a half
+  or a quarter of it, and `mesh.size` is the size everywhere else. Otherwise the whole part
+  gets smaller elements. A
   `maxElements` in the request is the ceiling of this retry, except with
   `"refine": "fine"`. Past that the error carries
   `"finer": { "elements": 180000, "seconds": 20 }`, a rough estimate. The same request
