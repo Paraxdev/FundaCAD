@@ -72,7 +72,7 @@ impl Viewport {
     pub fn take_handle(&mut self, from: Point<Pixels>, cx: &mut Context<Self>) -> Option<Point<Pixels>> {
         let h = self.value_handles()?;
         let (on, away) = nearest(&h.lines, Vec2::new(from.x.as_f32(), from.y.as_f32()))?;
-        if away > crate::ui::compact::TARGET / 2. {
+        if away > crate::ui::compact::TARGET {
             return None;
         }
         let at = gpui::point(gpui::px(on.x), gpui::px(on.y));

@@ -169,12 +169,13 @@ fn a_finger_on_the_number_moves_the_box_or_the_handle_under_it_and_a_tap_types(a
     assert_eq!((radius(&v, cx), typing(cx)), (was, false));
 
     let knob = root + (tip - root) * 0.8;
+    let across = (flat(tip) - flat(root)).normalize().perp() * 32.;
+    let near = knob + point(px(across.x), px(across.y));
     let on = number(&v, cx);
-    hand.drag(cx, on, knob - on);
+    hand.drag(cx, on, near - on);
     let over = value_box(cx);
-    assert!(over.contains(&knob), "{over:?} over {knob:?}");
-    let near = knob + point(px(18.), px(0.));
     assert!(over.contains(&near));
+    assert!(flat(number(&v, cx)).distance(flat(near)) < 1.);
     hand.pull(cx, near, (tip - root) * 1.2);
     let clear = value_box(cx);
     assert!(room(clear, [root, tip], 120.) >= 44.);
