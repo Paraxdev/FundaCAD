@@ -179,8 +179,9 @@ fn an_import_stage_shows_its_label_and_percent_only_when_measured() {
 
 #[test]
 fn a_cancelled_import_is_undone_only_while_it_is_the_newest_change() {
-    assert_eq!(import_cancel(1, 7, 7), ImportCancel::Undo(1));
-    assert_eq!(import_cancel(3, 12, 12), ImportCancel::Undo(3));
-    assert_eq!(import_cancel(1, 7, 8), ImportCancel::RebuildOnly);
-    assert_eq!(import_cancel(0, 7, 7), ImportCancel::RebuildOnly);
+    assert_eq!(import_cancel(1, Some(7), 7), ImportCancel::Undo(1));
+    assert_eq!(import_cancel(3, Some(12), 12), ImportCancel::Undo(3));
+    assert_eq!(import_cancel(1, Some(7), 8), ImportCancel::RebuildOnly);
+    assert_eq!(import_cancel(2, None, 7), ImportCancel::RebuildOnly);
+    assert_eq!(import_cancel(0, Some(7), 7), ImportCancel::RebuildOnly);
 }

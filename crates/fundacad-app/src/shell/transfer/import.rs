@@ -62,19 +62,20 @@ pub(super) enum ImportInto {
 }
 
 /// A file the engine read, not in a document yet.
-struct Read {
-    reply: Map<String, Value>,
-    format: &'static str,
-    path: String,
+pub(super) struct Read {
+    pub reply: Map<String, Value>,
+    pub format: &'static str,
+    pub path: String,
 }
 
 #[derive(Default)]
-struct Landed {
-    added: u64,
+pub(super) struct Landed {
+    pub added: u64,
     failed: Vec<String>,
     /// The latest rebuild that holds an import.
     revision: Option<u64>,
-    changes_after: u64,
+    /// `own_changes` after the last of them, None once something else changed the document between two.
+    pub changes_after: Option<u64>,
 }
 
 fn import_failed(path: &str, why: String) -> String {
@@ -368,11 +369,12 @@ impl Shell {
     }
 
     /// Adds what one file gave to the open document.
-    fn land(&mut self, file: &Read, landed: &mut Landed, cx: &mut Context<Self>) {
+    pub(super) fn land(&mut self, file: &Read, landed: &mut Landed, cx: &mut Context<Self>) {
+        let alone = landed.added == 0 || landed.changes_after == Some(self.viewport.read(cx).own_changes());
         match self.add_imported(&file.reply, file.format, &file.path, cx) {
             Ok(r) => {
                 landed.added += 1;
-                landed.changes_after = self.viewport.read(cx).own_changes();
+                landed.changes_after = alone.then(|| self.viewport.read(cx).own_changes());
                 landed.revision = r.or(landed.revision);
             }
             Err(e) => landed.failed.push(import_failed(&file.path, e)),
