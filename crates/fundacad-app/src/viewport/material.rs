@@ -875,7 +875,13 @@ pub fn placed(library: &[Value], incoming: &[Value]) -> (Vec<Value>, usize) {
             updated += 1;
             continue;
         }
-        let new = unique_id(id, &taken);
+        // An earlier import may have given it that id already.
+        let again = library.iter().find(|h| {
+            let number = id_of(h).and_then(|h| h.strip_prefix(id)?.strip_prefix('-')?.parse::<u32>().ok());
+            number.is_some() && name_of(h) == name_of(m) && !incoming.iter().any(|m| id_of(m) == id_of(h))
+        });
+        updated += usize::from(again.is_some());
+        let new = again.and_then(id_of).map_or_else(|| unique_id(id, &taken), str::to_string);
         taken.insert(new.clone());
         moved.insert(id.to_string(), new);
     }

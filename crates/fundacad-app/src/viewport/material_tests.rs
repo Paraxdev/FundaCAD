@@ -643,6 +643,11 @@ fn an_import_leaves_another_material_that_has_the_same_id() {
     let count = library(Some(&d)).len();
     import(&mut d, &rows);
     assert_eq!(library(Some(&d)).len(), count, "a second import of it only updates");
+    let (rows, updated) = placed(&library(Some(&d)), &incoming);
+    assert_eq!((id_of(&rows[0]), updated), (Some("m-material-2"), 2), "nor does the file itself bring it in again");
+    import(&mut d, &incoming);
+    assert_eq!(library(Some(&d)).len(), count);
+    assert_eq!(entry(Some(&d), "m-mix").unwrap()["surfaceGraph"], mixes("m-material-2"));
 }
 
 #[test]
