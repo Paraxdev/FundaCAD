@@ -47,7 +47,7 @@ impl Side {
             past: v["past"].as_f64(),
             end,
             done: v["done"] == true,
-            slow: v["slow"].as_f64().unwrap_or(1.0),
+            slow: v["slow"].as_f64().filter(|v| (0.025..=1.0).contains(v)).unwrap_or(1.0),
             pair: v["a"].is_string().then(|| [(id("a"), id("aName")), (id("b"), id("bName"))]),
         }
     }

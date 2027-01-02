@@ -188,3 +188,13 @@ fn a_thin_block_on_a_long_rail_does_not_jump_over_a_thin_stop() {
     side(&r, "high", "contact", 9.0);
     side(&r, "low", "contact", -2999.0);
 }
+
+#[test]
+fn a_bad_retry_multiplier_cannot_stall_the_search() {
+    let f = slide();
+    let mut so_far = ask(&f, "offset", json!({"budget": 0}));
+    let at = so_far["high"]["at"].as_f64().unwrap();
+    so_far["high"]["slow"] = json!(0);
+    let r = ask(&f, "offset", json!({"budget": 0, "so_far": so_far}));
+    assert!(r["high"]["at"].as_f64().unwrap() > at, "{r}");
+}
