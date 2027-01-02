@@ -1293,7 +1293,8 @@ fn glass_weight(g: Glass, n: vec3f, v: vec3f, l: vec3f, across: bool) -> vec3f {
   var w = select(vec3f(1.0), g.tint, across && (g.thin || g.front));
   var h = n;
   if (g.a >= 1e-3) {
-    w *= g1(abs(dot(n, l)), g.a);
+    // What a facet hides of its neighbor's light leaves in the same lobe, else frosted glass swallows a third of it.
+    if (g.coated) { w *= g1(abs(dot(n, l)), g.a); }
     h = glass_facet(g, g.eta.x, n, v, l, across);
   }
   if (g.film.x > 0.0) { w *= film_share(g.film, g.gain, max(dot(v, h), 0.0), g.eta.x, across); }
