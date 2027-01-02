@@ -491,29 +491,24 @@ fn whole(path: &Path, write: impl FnOnce(&Path) -> Result<(), Failure>) -> Resul
     let mut files: Vec<_> = std::fs::read_dir(stage.path())
         .and_then(|d| d.map(|e| Ok(e?.file_name())).collect::<std::io::Result<_>>())
         .map_err(|e| failed(&e))?;
-    files.sort_by_key(|f| f == name);
-    let aside = tempfile::tempdir_in(stage.path()).map_err(|e| failed(&e))?;
+    files.retain(|f| f != name);
     if !crate::cancel::commit() {
         return Err(cancelled());
     }
     let mut moved = Vec::new();
-    for file in &files {
-        let (to, old) = (parent.join(file), aside.path().join(file));
-        // The file itself is replaced in one step, so it is never missing.
-        let kept = file != name && to.is_file();
-        let put = if kept { std::fs::rename(&to, &old) } else { Ok(()) };
-        if kept && put.is_ok() {
-            moved.push((to.clone(), Some(old)));
+    let mut publish = || -> std::io::Result<()> {
+        for file in files {
+            let to = parent.join(&file);
+            tempfile::TempPath::try_from_path(stage.path().join(file))?.persist_noclobber(&to)?;
+            moved.push(to);
         }
-        if let Err(e) = put.and_then(|()| std::fs::rename(stage.path().join(file), &to)) {
-            for (to, old) in moved.iter().rev() {
-                let _ = old.as_ref().map_or_else(|| std::fs::remove_file(to), |old| std::fs::rename(old, to));
-            }
-            return Err(Failure(format!("could not write {}: {e}", to.display())));
+        std::fs::rename(&staged, path)
+    };
+    if let Err(e) = publish() {
+        for file in moved {
+            let _ = std::fs::remove_file(file);
         }
-        if !kept {
-            moved.push((to, None));
-        }
+        return Err(failed(&e));
     }
     Ok(())
 }

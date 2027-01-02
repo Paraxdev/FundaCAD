@@ -2,7 +2,7 @@
 //! with Z up, as the model stands.
 
 use std::collections::HashSet;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use fundacad_protocol::body::NO_UV;
@@ -50,37 +50,13 @@ impl Names {
     }
 }
 
-const HEADER: &str = "# FundaCAD\n";
-
-/// The library the export at `home` names, and the pictures that library names. Everything else beside it is not ours.
-fn own_files(home: &Path) -> HashSet<String> {
-    let mut own = HashSet::new();
-    let mut head = Vec::new();
-    let read = std::fs::File::open(home).and_then(|f| f.take(4096).read_to_end(&mut head));
-    let head = String::from_utf8_lossy(&head);
-    let mut lines = head.strip_prefix(HEADER).filter(|_| read.is_ok()).into_iter().flat_map(str::lines);
-    let Some(mtl) = lines.next().and_then(|l| l.strip_prefix("mtllib ")).filter(|m| *m == bare(Path::new(m))) else {
-        return own;
-    };
-    let Ok(text) = std::fs::read_to_string(home.with_file_name(mtl)) else { return own };
-    if let Some(text) = text.strip_prefix(HEADER) {
-        own.extend(text.lines().filter(|l| l.starts_with("map_") || l.starts_with("norm ")).filter_map(last_word));
-        own.insert(mtl.to_owned());
-    }
-    own
-}
-
-fn last_word(line: &str) -> Option<String> {
-    line.rsplit(' ').next().map(str::to_owned)
-}
-
-/// A free name next to the model at `home`, or one of its `own` files to replace.
-fn beside(home: &Path, tail: &str, own: &HashSet<String>) -> PathBuf {
+/// A reference in an OBJ or library can be shared by other models.
+fn beside(home: &Path, tail: &str) -> PathBuf {
     let stem = word(&home.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
     let stem = stem.trim_start_matches('-');
     let mut out = home.with_file_name(format!("{stem}{tail}"));
     let mut i = 2;
-    while out.exists() && !own.contains(&bare(&out)) {
+    while out.symlink_metadata().is_ok() || bare(&out).eq_ignore_ascii_case(&bare(home)) {
         out = home.with_file_name(format!("{stem}_{i}{tail}"));
         i += 1;
     }
@@ -114,13 +90,12 @@ pub fn write_file(
     path: &Path,
     home: &Path,
 ) -> io::Result<()> {
-    let own = own_files(home);
-    let mtl = beside(home, ".mtl", &own);
+    let mtl = beside(home, ".mtl");
     let mut names = Names(HashSet::new());
     let named: Vec<String> = library.iter().map(|m| names.free(&m.name)).collect();
     let mut plain: IndexMap<String, String> = IndexMap::new();
     let mut out = io::BufWriter::new(std::fs::File::create(path)?);
-    writeln!(out, "{HEADER}mtllib {}", bare(&mtl))?;
+    writeln!(out, "# FundaCAD\nmtllib {}", bare(&mtl))?;
     // Every index of the file counts from its start.
     let (mut points, mut coords, mut normals) = (1usize, 1usize, 1usize);
     for p in parts {
@@ -182,8 +157,8 @@ pub fn write_file(
         normals += n;
     }
     out.flush()?;
-    let mut files = Files { path, home, own: &own, read, held: IndexMap::new() };
-    let mut text = String::from(HEADER);
+    let mut files = Files { path, home, read, held: IndexMap::new() };
+    let mut text = String::from("# FundaCAD\n");
     for (m, name) in library.iter().zip(&named) {
         text += &material(m, name, &mut files)?;
     }
@@ -198,7 +173,6 @@ pub fn write_file(
 struct Files<'a> {
     path: &'a Path,
     home: &'a Path,
-    own: &'a HashSet<String>,
     read: &'a dyn Fn(&str) -> Option<Vec<u8>>,
     held: IndexMap<String, Option<String>>,
 }
@@ -211,7 +185,7 @@ impl Files<'_> {
         let bytes = (self.read)(hash).and_then(|b| Some((worn::kind(&b)?.1, b)));
         let name = match bytes {
             Some((ending, bytes)) => {
-                let to = beside(self.home, &format!("_{}.{ending}", self.held.len() + 1), self.own);
+                let to = beside(self.home, &format!("_{}.{ending}", self.held.len() + 1));
                 std::fs::write(self.path.with_file_name(bare(&to)), bytes)?;
                 Some(bare(&to))
             }

@@ -17,7 +17,7 @@ fn model_and_library(path: &Path) -> Result<(), Failure> {
 }
 
 #[test]
-fn a_model_and_its_companion_are_replaced_together_or_not_at_all() {
+fn a_model_and_its_companion_are_published_together_or_not_at_all() {
     let file = |name: &str, text: &str| (name.to_owned(), Some(text.to_owned()));
     for blocked in [Some("a.mtl"), Some("a.obj"), None] {
         let dir = tempfile::tempdir().unwrap();
@@ -25,7 +25,7 @@ fn a_model_and_its_companion_are_replaced_together_or_not_at_all() {
             let at = dir.path().join(name);
             if blocked == Some(name) {
                 std::fs::create_dir(at).unwrap();
-            } else {
+            } else if name == "a.obj" {
                 std::fs::write(at, old).unwrap();
             }
         }
@@ -35,6 +35,13 @@ fn a_model_and_its_companion_are_replaced_together_or_not_at_all() {
         let after = [file("a.mtl", "new library"), file("a.obj", "new model")];
         assert_eq!(files(dir.path()), if blocked.is_none() { after.to_vec() } else { before }, "{blocked:?}");
     }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.obj");
+    std::fs::write(&path, "old model").unwrap();
+    std::fs::write(path.with_extension("mtl"), "another library").unwrap();
+    let before = files(dir.path());
+    assert!(whole(&path, model_and_library).is_err());
+    assert_eq!(files(dir.path()), before);
 }
 
 #[test]
