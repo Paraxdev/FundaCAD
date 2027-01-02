@@ -1176,6 +1176,10 @@ pub enum LinkError {
     Loop,
 }
 
+pub(super) fn legacy_flakes(v: Option<&Value>) -> Option<f64> {
+    v?.as_f64().filter(|v| *v > 0.0).map(|v| v.min(1.0))
+}
+
 impl Graph {
     /// The Material node wired to the Material Output, what a material without a graph shows.
     pub fn implicit() -> Graph {
@@ -1186,7 +1190,32 @@ impl Graph {
     }
 
     pub fn of_material(m: &Value) -> Graph {
-        m.get(GRAPH_KEY).and_then(Graph::of_json).unwrap_or_else(Graph::implicit)
+        let mut g = m.get(GRAPH_KEY).and_then(Graph::of_json).unwrap_or_else(Graph::implicit);
+        if let Some(cover) = legacy_flakes(m.get("flakes")) {
+            let size = m.get("flakeSize").and_then(Value::as_f64).unwrap_or(0.1);
+            g.add_glitter(cover, size.clamp(0.01, 5.0));
+        }
+        g
+    }
+
+    /// Take just the gold and its mask from the preset. The old finish, including any graph, stays underneath.
+    fn add_glitter(&mut self, cover: f64, size: f64) {
+        use super::shader_clip::Clip;
+        let preset = super::material_library::built_in("pla-glitter-gold").expect("shipped glitter");
+        let mut gold = Graph::of_json(&preset[GRAPH_KEY]).expect("glitter graph");
+        gold.set_param("flakes", "scale", json!(size));
+        gold.set_param("flakes", "cover", json!(cover));
+        gold.set_param("flakes-there", "b", json!(cover));
+        let ids =
+            gold.nodes.iter().filter(|n| !gold.upstream("bsdf", &n.id, true)).map(|n| n.id.clone()).collect::<Vec<_>>();
+        let clip = Clip::of(&gold, &ids).expect("glitter nodes");
+        let added = self.paste(&clip, (f32::NAN, f32::NAN));
+        let mix = added.iter().find(|id| self.node(id).is_some_and(|n| n.kind == MIX_MATERIALS)).expect("glitter mix");
+        let out = self.output.clone();
+        let base = self.node_mut(&out).unwrap().links.insert("surface".into(), mix.clone());
+        let base = base.unwrap_or_else(|| self.principled().unwrap().id.clone());
+        self.node_mut(mix).unwrap().links.insert("a".into(), base);
+        self.place_unplaced();
     }
 
     /// Reads a stored graph, adding the Material node and the output when it lacks them, and placing nodes that

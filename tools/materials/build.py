@@ -1,4 +1,4 @@
-"""Writes crates/fundacad-core/assets/materials/shipped.fmat, the materials a new document offers.
+"""Writes shipped.fmat and the filament pack, the materials a new document offers.
 
     python tools/materials/build.py
 
@@ -10,7 +10,9 @@ from pathlib import Path
 
 from looks import *
 
-OUT = Path(__file__).resolve().parents[2] / "crates/fundacad-core/assets/materials/shipped.fmat"
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "crates/fundacad-core/assets/materials/shipped.fmat"
+FILAMENTS = ROOT / "plugins/filaments.fmat"
 MATERIALS = []
 # What a field is without its key. Documents leave it out, so a value kept here would read as an edit.
 DEFAULTS = {"metalness": 0.1, "roughness": 0.55, "ior": 1.5, "sheenRoughness": 0.8, "iridescenceIor": 1.33, "wearWidth": 1}
@@ -96,6 +98,7 @@ add(G, "gold-rose", "Gold, rose", "#c98a6c", drift(18, 0.14, 0.23), metalness=1,
 add(G, "gold-white", "Gold, white", "#c2bba9", drift(18, 0.1, 0.19), metalness=1, roughness=0.14)
 
 G = "print"
+first_filament = len(MATERIALS)
 for id, name, color in [("pla-white", "PLA, white", "#e4e3df"), ("pla-gray", "PLA, gray", "#7d8186"),
                         ("pla-black", "PLA, black", "#1e1f22"), ("pla-orange", "PLA, orange", "#e0661a"),
                         ("pla-red", "PLA, red", "#b92a2c"), ("pla-yellow", "PLA, yellow", "#e2b21c"),
@@ -105,6 +108,13 @@ add(G, "pla-silk-gold", "PLA silk, gold", "#c79a3a", layers(0.4, 0.05, 0.26, 0.3
 add(G, "pla-silk-silver", "PLA silk, silver", "#a6a9ae", layers(0.4, 0.05, 0.26, 0.34), metalness=0.5, roughness=0.3, anisotropy=0.6, anisotropyRotation=90)
 add(G, "pla-silk-copper", "PLA silk, copper", "#b0643f", layers(0.4, 0.05, 0.26, 0.34), metalness=0.45, roughness=0.3, anisotropy=0.6, anisotropyRotation=90)
 add(G, "pla-matte-black", "PLA matte, black", "#2a2b2e", layers(0.4, 0.04, 0.78, 0.88), metalness=0, roughness=0.84)
+add(G, "pla-glitter-gold", "PLA glitter, gold on black", "#202126", over(
+    layers(0.4, 0.05, 0.38, 0.48)["nodes"][:-1] + glitter("flakes", 0.42, 0.095, 0.35, cutoff=0.09) + [
+        node("gold", "surface", {"baseColorColor": "#edb64e", "metallic": 1, "roughness": 0.23}, normal="flakes.normal"),
+    ], "bsdf", "gold", "flakes-there"), metalness=0, roughness=0.43)
+add(G, "pla-speckled", "PLA, speckled", "#d9d4c6", printed(glitter("specks", 0.42, 0.045, 0, cutoff=0.09) + [
+    node("tone", "blend", {"aColor": "#d9d4c6", "bColor": "#353336"}, t="specks-there"),
+], 0.4, 0.05, 0.57, 0.67), metalness=0, roughness=0.62)
 add(G, "pla-marble", "PLA, marble", "#d6d4cf", printed([
     noise("specks", 0.9, 3, 0.7),
     stops("tone", "specks", (0.36, "#4b4c4e"), (0.42, "#a9a8a5"), (0.48, "#dddbd6")),
@@ -126,6 +136,7 @@ add(G, "nylon-carbon", "Nylon, carbon filled", "#2b2c2f", printed([
 ], 0.4, 0.06, 0.76, 0.9), metalness=0.05, roughness=0.84)
 add(G, "tpu-black", "TPU, black", "#222326", layers(0.4, 0.05, 0.66, 0.78), metalness=0, roughness=0.72, sheen=0.2)
 add(G, "tpu-white", "TPU, white", "#dcdcd7", layers(0.4, 0.05, 0.5, 0.62), metalness=0, subsurfaceWeight=0.3, subsurfaceRadius=[1, 1, 0.95])
+after_filaments = len(MATERIALS)
 add(G, "nylon-sintered", "Nylon, sintered", "#dcdad4", grained(0.4, 0.6, 0.05, 0.84, 0.95), metalness=0, roughness=0.9)
 add(G, "nylon-sintered-black", "Nylon, dyed black", "#232427", grained(0.4, 0.55, 0.05, 0.8, 0.92), metalness=0, roughness=0.86)
 add(G, "steel-sintered", "Stainless, sintered", "#82837f", grained(0.5, 0.6, 0.05, 0.54, 0.7), metalness=0.8, roughness=0.62)
@@ -625,10 +636,15 @@ add(G, "jade", "Jade", "#6fb58a", graph([
 ], baseColor="tone", roughness="rough"), metalness=0, roughness=0.12, subsurfaceWeight=1, subsurfaceRadius=[0.45, 1, 0.6], subsurfaceScale=2)
 add(G, "wax", "Wax", "#f1e4c6", drift(10, 0.36, 0.46), metalness=0, roughness=0.4, subsurfaceWeight=1, subsurfaceRadius=[1, 0.7, 0.4], subsurfaceScale=1.5)
 
+def write(path, materials):
+    rows = ",\n".join(json.dumps(m, ensure_ascii=False, separators=(",", ":")) for m in materials)
+    path.write_text(f'{{"version":1,"materials":[\n{rows}\n]}}\n', encoding="utf-8", newline="\n")
+    print(path.name, len(materials), "materials,", path.stat().st_size, "bytes")
+
+
 if __name__ == "__main__":
     ids = [m["id"] for m in MATERIALS]
     assert len(set(ids)) == len(ids), "an id is there twice"
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    rows = ",\n".join(json.dumps(m, ensure_ascii=False, separators=(",", ":")) for m in MATERIALS)
-    OUT.write_text(f'{{"version":1,"materials":[\n{rows}\n]}}\n', encoding="utf-8", newline="\n")
-    print(len(ids), "materials,", OUT.stat().st_size, "bytes")
+    write(FILAMENTS, MATERIALS[first_filament:after_filaments])
+    write(OUT, MATERIALS[:first_filament] + MATERIALS[after_filaments:])

@@ -134,11 +134,11 @@ def muted(color, by):
     return "#" + "".join(f"{round(c + (gray - c) * by):02x}" for c in rgb)
 
 
-def glitter(id, size, share, tilt):
+def glitter(id, size, share, tilt, cutoff=0.02):
     """Single flakes over `share` of the surface, and `id`-there, 1 on them."""
     return [
         node(id, "flakes", {"scale": size, "cover": share, "tilt": tilt}),
-        node(f"{id}-on", "math", {"op": "greater", "b": 0.02}, a=id),
+        node(f"{id}-on", "math", {"op": "greater", "b": cutoff}, a=id),
         node(f"{id}-there", "mix", {"b": share}, a=f"{id}-on", t=f"{id}.unseen"),
     ]
 
