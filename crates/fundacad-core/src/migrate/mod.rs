@@ -27,9 +27,10 @@ impl std::fmt::Display for Newer {
     }
 }
 
-/// The version a document is stamped with, 1 when it has none.
+/// The version a document is stamped with, 1 when it has none. A script may write it as 10.0 or "10".
 pub fn version_of(doc: &Map<String, Value>) -> u64 {
-    doc.get("version").and_then(Value::as_u64).unwrap_or(1)
+    let said = doc.get("version").and_then(|v| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok()));
+    said.map_or(1, |v| v as u64)
 }
 
 /// Upgrades `doc` in place and stamps it with this build's version. Returns the version it had.

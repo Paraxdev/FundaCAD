@@ -65,7 +65,7 @@ pub fn unknown_feature_types(doc: &Doc) -> Vec<(String, usize)> {
 /// The facts the app's open notice gives about a file from another version, None for one read whole.
 /// Types are named by their ids, as `feature_add` and `schema` take them.
 pub fn newer_file_note(doc: &Doc) -> Option<String> {
-    let stamp = doc.get("version").and_then(Value::as_i64).unwrap_or(1);
+    let stamp = i64::try_from(fundacad_core::migrate::version_of(doc)).unwrap_or(i64::MAX);
     let newer = stamp > READS_UP_TO;
     let unknown = unknown_feature_types(doc);
     let total: usize = unknown.iter().map(|(_, c)| c).sum();
