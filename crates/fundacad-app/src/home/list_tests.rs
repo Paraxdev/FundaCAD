@@ -25,6 +25,9 @@ fn a_card_names_the_file_and_its_last_two_folders() {
     assert_eq!(folder_label(p), "work/brackets");
     assert_eq!(folder_label(Path::new("/top/lone.funda")), "top");
     assert_eq!(folder_label(Path::new("lone.funda")), "");
+    let iphone = Path::new("/var/mobile/Data/Application/C56F1C1E-A3D7-47A4-B37E-302A12345678");
+    assert_eq!(folder_label(&iphone.join("Documents/wall.funda")), "Documents");
+    assert_eq!(folder_label(&iphone.join("Documents/work/brackets/wall.funda")), "work/brackets");
     assert_eq!(display_name(Path::new("archive.v2.funda")), "archive.v2");
 }
 

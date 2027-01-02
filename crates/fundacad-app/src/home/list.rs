@@ -55,6 +55,11 @@ pub fn display_name(path: &Path) -> String {
     path.file_stem().map_or_else(|| path.display().to_string(), |s| s.to_string_lossy().into())
 }
 
+fn is_uuid(name: &str) -> bool {
+    let groups = name.split('-').map(str::len);
+    groups.eq([8, 4, 4, 4, 12]) && name.chars().all(|c| c == '-' || c.is_ascii_hexdigit())
+}
+
 /// The last two folder names above the file, as "work/brackets".
 pub fn folder_label(path: &Path) -> String {
     let names: Vec<String> = path
@@ -66,7 +71,10 @@ pub fn folder_label(path: &Path) -> String {
             _ => None,
         })
         .collect();
-    names[names.len().saturating_sub(2)..].join("/")
+    // iOS keeps the app's files in a folder named by a UUID, which says nothing to anyone.
+    let own = names.iter().rposition(|n| is_uuid(n)).map_or(0, |i| i + 1);
+    let own = if own == names.len() { 0 } else { own };
+    names[names.len().saturating_sub(2).max(own)..].join("/")
 }
 
 pub fn mtime_ms(meta: &std::fs::Metadata) -> Option<u64> {
