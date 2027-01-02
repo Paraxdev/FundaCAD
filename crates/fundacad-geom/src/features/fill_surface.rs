@@ -6,6 +6,7 @@ use glam::DVec3;
 use opencascade::primitives::{Shape, ShapeType};
 use opencascade::sewing::{Sewing, SewingOptions};
 use opencascade::topology::AncestorMap;
+use serde_json::json;
 
 use super::press_pull::solid_from_shell;
 use crate::builder::{Ctx, FResult, Fail};
@@ -28,6 +29,8 @@ const GAP: f64 = 0.02;
 const SLOPE: f64 = 0.01;
 /// The largest miss in bend a curvature edge may have, as a part of the bend it meets.
 const BEND: f64 = 0.05;
+/// How long the kernel may look for a surface, a dozen curvature edges take most of a minute.
+const SLOW: std::time::Duration = std::time::Duration::from_secs(300);
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Meet {
@@ -84,7 +87,7 @@ pub fn handle(ctx: &mut Ctx, f: &FillSurface) -> FResult {
     let (face, name) = match flat {
         Some(Ok(face)) => (face, "Planar Patch"),
         Some(Err(e)) if boundary.in_one_plane() => return Err(e),
-        _ => (bent(ctx, &f.id, &edges, &meets, &beside)?, "Surface Patch"),
+        _ => (bent(ctx, &f.id, body, &edges, &meets, &beside)?, "Surface Patch"),
     };
     if !join {
         ctx.new_body(face, Some(name.into()), None);
@@ -179,7 +182,7 @@ fn flat(boundary: &Boundary, edges: usize) -> FResult<Shape> {
 }
 
 /// The smooth surface through every edge of the loop, with a note for each edge it cannot meet as asked.
-fn bent(ctx: &mut Ctx, id: &str, edges: &[Shape], meets: &[Meet], beside: &AncestorMap) -> FResult<Shape> {
+fn bent(ctx: &mut Ctx, id: &str, body: usize, edges: &[Shape], meets: &[Meet], beside: &AncestorMap) -> FResult<Shape> {
     let around = in_order(edges)?;
     let mut faces = Vec::with_capacity(edges.len());
     for &i in &around {
@@ -196,10 +199,11 @@ fn bent(ctx: &mut Ctx, id: &str, edges: &[Shape], meets: &[Meet], beside: &Ances
     let copy = kernel::copy_topology(&kernel::compound([&kernel::compound(&ordered), &kernel::compound(&held)]))?;
     let [loop_, held] = kernel::children(&copy).try_into().map_err(|_| Fail::msg(NO_FILL))?;
     let order: Vec<i32> = around.iter().map(|i| meets[*i] as i32).collect();
-    let (face, off) = kernel::fill_loop(&loop_, &held, &order).map_err(|_| Fail::msg(NO_FILL))?;
+    let filled = crate::heartbeat::while_running(SLOW, || kernel::fill_loop(&loop_, &held, &order));
     if crate::cancel::requested() {
         return Err(Fail::msg("cancelled"));
     }
+    let (face, off) = filled.map_err(|_| Fail::msg(NO_FILL))?;
     let area = face.surface_area();
     let whole = kernel::shape_type(&face) == Some(kernel::ShapeType::Face) && face.is_valid().unwrap_or(false);
     if !whole || !area.is_finite() || area <= 1e-14 || off.iter().any(|o| o[0] > GAP) {
@@ -214,8 +218,15 @@ fn bent(ctx: &mut Ctx, id: &str, edges: &[Shape], meets: &[Meet], beside: &Ances
             continue;
         };
         let at = samples(&edges[i]).get(4).copied().unwrap_or_default();
-        let at = at.map(|v| format!("{v:.2}")).join(", ");
-        ctx.advise(id, "patchMisses", format!("the patch {what}, at the edge near ({at})"));
+        let near = at.map(|v| format!("{v:.2}")).join(", ");
+        ctx.advise(id, "patchMisses", format!("the patch {what}, at the edge near ({near})"));
+        let edge = json!({"kind": "edge", "body": ctx.bodies[body].id, "by": "nearest", "point": at});
+        if let Some(said) = ctx.diagnostics.last_mut() {
+            said["edge"] = edge;
+            if *slope > SLOPE {
+                said["slopeOff"] = json!(slope.to_degrees());
+            }
+        }
     }
     Ok(face)
 }

@@ -161,6 +161,7 @@ mod over_trace;
 pub mod paint;
 pub mod panorama;
 mod pass_time;
+mod patch_marks;
 #[cfg(test)]
 #[path = "path_pattern_tests.rs"]
 mod path_pattern_tests;
@@ -2668,6 +2669,7 @@ impl Render for Viewport {
                         let (picked, hover) = (Hsla::from(t.accent), Hsla::from(t.accent_hot));
                         let bg = Hsla::from(t.bg);
                         let t_error = t.error;
+                        let warn = Hsla::from(t.warn);
                         let [accent, error, pick_line, ink] =
                             [t.accent, t.error, t.pick_line, t.text].map(crate::theme::Rgb::number);
                         let select = t.select.map(crate::theme::Rgb::number);
@@ -2732,6 +2734,7 @@ impl Render for Viewport {
                             this.paint_area(bounds, picked, window);
                             this.paint_point_pick([picked, hover, bg], window);
                             this.paint_curve([picked, hover, bg], window);
+                            this.paint_patch_misses(warn, window);
                             this.paint_freeform([sculpted, hover, bg], window);
                             this.paint_section([picked, hover, bg], window);
                             this.paint_len([picked, hover, bg], window);
@@ -2779,6 +2782,7 @@ impl Render for Viewport {
             .children(self.freeform_gizmo_layer(cx))
             .children(self.prop_gizmo_layer(cx))
             .children(self.stress_layer(crate::theme::ActiveTheme::theme(&**cx)))
+            .children(self.patch_layer())
             .children(self.stress_rim_layer(crate::theme::ActiveTheme::theme(&**cx)))
             .children(self.stress_arrow_layer(crate::theme::ActiveTheme::theme(&**cx)))
             .children(self.hook_layers(cx))
