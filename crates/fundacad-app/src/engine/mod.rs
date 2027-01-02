@@ -79,7 +79,7 @@ impl Session {
         &mut self,
         f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
     ) -> Result<Option<u64>, String> {
-        self.edit_as(f, false)
+        self.run_edit(f, false, false)
     }
 
     /// `edit`, held back from the engine until the next edit when `held`, see `Client::edit_held`.
@@ -87,6 +87,23 @@ impl Session {
         &mut self,
         f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
         held: bool,
+    ) -> Result<Option<u64>, String> {
+        self.run_edit(f, held, false)
+    }
+
+    /// `edit` that puts another document in the place of this one, which numbers its bodies by its own map alone.
+    pub fn replace(
+        &mut self,
+        f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
+    ) -> Result<Option<u64>, String> {
+        self.run_edit(f, false, true)
+    }
+
+    fn run_edit(
+        &mut self,
+        f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
+        held: bool,
+        whole: bool,
     ) -> Result<Option<u64>, String> {
         let signed = self.signed.clone();
         let before = Arc::new(self.doc.clone());
@@ -99,16 +116,19 @@ impl Session {
                 s.apply(d);
             }
             crate::tools::thread::keep_groove(d);
-            fundacad_core::body_ids::settle_edit(&before, d);
+            if !whole {
+                fundacad_core::body_ids::settle_edit(&before, d);
+            }
             Ok(())
         });
         if let Err(why) = f(&mut self.doc) {
             self.doc = Arc::unwrap_or_clone(before);
             return Err(why);
         }
-        let edited = match held {
-            true => self.client.edit_held(move |d| f(d)),
-            false => self.client.edit(move |d| f(d)),
+        let edited = match (held, whole) {
+            (true, _) => self.client.edit_held(move |d| f(d)),
+            (_, true) => self.client.replace(move |d| f(d)),
+            _ => self.client.edit(move |d| f(d)),
         };
         match &edited {
             Ok(Some(r)) => self.sent = self.sent.max(*r),

@@ -30,6 +30,7 @@ fn main() {
             "a_build_under_way_teaches_no_ids_to_the_older_document_put_in_place",
             a_build_under_way_teaches_no_ids_to_the_older_document_put_in_place,
         ),
+        ("a_build_of_a_replaced_document_teaches_no_body_ids", a_build_of_a_replaced_document_teaches_no_body_ids),
         ("a_corrupt_frame_fails_and_the_next_edit_goes_whole", a_corrupt_frame_fails_and_the_next_edit_goes_whole),
         ("an_engine_error_names_its_revision_and_feature", an_engine_error_names_its_revision_and_feature),
         (
@@ -580,6 +581,24 @@ fn a_build_under_way_teaches_no_ids_to_the_older_document_put_in_place() {
             assert_eq!(f.client.body_ids(), Some(json!({"f1:0": "body1"})));
         }
     }
+}
+
+fn a_build_of_a_replaced_document_teaches_no_body_ids() {
+    let f = fake("ok,slow,deaf");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    assert_eq!(f.grow(), Some(2));
+    f.wait_sent(2);
+    let own = json!({"f1:0": "body7"});
+    let mut other = doc("b");
+    other.insert("bodyIds".into(), own.clone());
+    let put = move |d: &mut Doc| {
+        *d = other;
+        Ok(())
+    };
+    assert_eq!(f.client.replace(put).unwrap(), Some(3));
+    f.wait_sent(3);
+    assert_eq!(f.client.body_ids(), Some(own));
 }
 
 fn a_corrupt_frame_fails_and_the_next_edit_goes_whole() {

@@ -56,6 +56,21 @@ pub(in crate::shell) fn wait_for(
     true
 }
 
+/// `wait_for` the view of the document open now. `then` hears whether it still is, since a wait for a document that
+/// was closed meanwhile is over.
+pub(in crate::shell) fn wait_for_view(
+    viewport: &Entity<Viewport>,
+    mut ready: impl FnMut(&mut Viewport) -> bool + 'static,
+    window: &mut Window,
+    cx: &mut App,
+    then: impl FnOnce(bool, &mut Window, &mut App) + 'static,
+) -> bool {
+    let opened = viewport.read(cx).opened();
+    let (v, after) = (viewport.clone(), viewport.clone());
+    let ready = move |cx: &mut App| v.update(cx, |v, _| v.opened() != opened || ready(v));
+    wait_for(ready, window, cx, move |window, cx| then(after.read(cx).opened() == opened, window, cx))
+}
+
 /// Draws the view first, as FundaCAD 1 reads the pixels before it awaits the dialog, then asks where to save it. The
 /// view as it stands, or at `chosen`'s scale with its options.
 pub fn screenshot(
@@ -69,12 +84,18 @@ pub fn screenshot(
         return;
     }
     let (v, held, same) = (viewport.clone(), saving.clone(), chosen.clone());
-    let again = move |window: &mut Window, cx: &mut App| {
+    let again = move |still_open, window: &mut Window, cx: &mut App| {
         held.set(false);
-        screenshot(&v, held, same, window, cx);
+        match still_open {
+            true => screenshot(&v, held, same, window, cx),
+            false => cx.refresh_windows(),
+        }
     };
-    let v = viewport.clone();
-    if wait_for(move |cx| v.update(cx, |v, _| v.realtime_ready()), window, cx, again) {
+    let ready = Viewport::realtime_ready;
+    #[cfg(test)]
+    let ready: fn(&mut Viewport) -> bool =
+        if cx.has_global::<super::capture_tests::Preparing>() { |_| false } else { ready };
+    if wait_for_view(viewport, ready, window, cx, again) {
         saving.set(true);
         return cx.refresh_windows();
     }

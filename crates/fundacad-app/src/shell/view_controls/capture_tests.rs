@@ -6,6 +6,7 @@ use std::time::Duration;
 use gpui::TestAppContext;
 
 use super::capture::*;
+use crate::shell::regions::tests::with_bodies;
 
 #[test]
 fn the_save_dialog_offers_the_documents_name() {
@@ -32,6 +33,26 @@ fn a_picture_asked_for_early_is_taken_once_when_the_view_is_ready(app: &mut Test
     assert_eq!(taken.get(), 1);
     assert!(!ask(cx), "a ready view is left to the caller");
     assert_eq!(taken.get(), 1);
+}
+
+pub(super) struct Preparing;
+impl gpui::Global for Preparing {}
+
+#[gpui::test]
+fn a_wait_for_a_picture_ends_with_its_document(app: &mut TestAppContext) {
+    let Some((v, _, cx)) = with_bodies(app, crate::files::new_document(), vec![]) else { return };
+    let saving = Rc::new(Cell::new(false));
+    cx.update(|window, cx| {
+        cx.set_global(Preparing);
+        screenshot(&v, saving.clone(), None, window, cx);
+    });
+    cx.run_until_parked();
+    assert!(saving.get(), "the picture should wait for Realtime");
+    cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(crate::files::new_document(), cx)).unwrap());
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    assert!(!saving.get(), "the wait should end without retrying in the next document");
+    assert!(cx.update(|_, cx| crate::overlay::toasts(cx).is_empty()));
 }
 
 #[test]

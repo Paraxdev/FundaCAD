@@ -29,6 +29,8 @@ const HELD: u8 = 5;
 #[derive(Default)]
 struct Guide {
     agent: Session,
+    /// The window's document `agent` guides in, as `Viewport::opened` counts them.
+    opened: u64,
     tour: Option<tour::Tour>,
     /// The value box field last typed into and its text.
     typed: Option<(String, String)>,
@@ -72,8 +74,19 @@ fn shown(cx: &App) -> Option<(Step, bool)> {
     agent.or_else(|| Some((g.tour.as_ref()?.step.clone(), true)).filter(|_| !crate::home::is_shown(cx)))
 }
 
+/// A step belongs to the document it was made for, and ends where another is opened in the window.
+fn keep_to_document(viewport: &Entity<Viewport>, cx: &mut App) {
+    let opened = viewport.read(cx).opened();
+    let g = cx.default_global::<Guide>();
+    if std::mem::replace(&mut g.opened, opened) != opened && g.agent.active() {
+        g.agent.leave();
+        cx.refresh_windows();
+    }
+}
+
 /// Takes what an assistant sent.
 pub fn apply(commands: &[Value], viewport: &Entity<Viewport>, cx: &mut App) {
+    keep_to_document(viewport, cx);
     if commands.is_empty() {
         return;
     }
@@ -152,6 +165,7 @@ pub fn look(viewport: &Entity<Viewport>, exporting: bool, cx: &mut App) {
     if !on(cx) {
         return;
     }
+    keep_to_document(viewport, cx);
     if cx.global::<Guide>().agent.waiting() {
         let now = snapshot(viewport.read(cx), cx);
         cx.global_mut::<Guide>().agent.observe(now);

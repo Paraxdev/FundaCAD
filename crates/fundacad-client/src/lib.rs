@@ -137,9 +137,16 @@ fn refused(message: impl Into<String>) -> Refused {
     Refused { message: message.into(), cancelled: false }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Step,
+    Held,
+    Whole,
+}
+
 enum Cmd {
     Load(Doc, Sender<u64>),
-    Edit(EditFn, bool, Sender<Edited>),
+    Edit(EditFn, Kind, Sender<Edited>),
     Rebuild,
     ComputeAll,
     Request { op: String, fields: Map<String, Value>, with_doc: bool, asked: Asked },
@@ -249,6 +256,7 @@ impl Client {
             doc: None,
             loads: 0,
             revision: 0,
+            whole: 0,
             held: None,
             unbuilt: None,
             dirty: false,
@@ -310,7 +318,14 @@ impl Client {
     /// the next revision and rebuilds. An error or a panic from `f` leaves the document as it was.
     pub fn edit(&self, f: impl FnOnce(&mut Doc) -> Result<(), String> + Send + 'static) -> Edited {
         let (tx, rx) = mpsc::channel();
-        self.send(Cmd::Edit(Box::new(f), false, tx));
+        self.send(Cmd::Edit(Box::new(f), Kind::Step, tx));
+        rx.recv().unwrap_or_else(|_| Err(STOPPED.to_owned()))
+    }
+
+    /// `edit` that puts another document in the place of this one, which learns no body ids from builds of the old.
+    pub fn replace(&self, f: impl FnOnce(&mut Doc) -> Result<(), String> + Send + 'static) -> Edited {
+        let (tx, rx) = mpsc::channel();
+        self.send(Cmd::Edit(Box::new(f), Kind::Whole, tx));
         rx.recv().unwrap_or_else(|_| Err(STOPPED.to_owned()))
     }
 
@@ -318,7 +333,7 @@ impl Client {
     /// edit builds both, and an edit that brings the document back to before it builds nothing.
     pub fn edit_held(&self, f: impl FnOnce(&mut Doc) -> Result<(), String> + Send + 'static) -> Edited {
         let (tx, rx) = mpsc::channel();
-        self.send(Cmd::Edit(Box::new(f), true, tx));
+        self.send(Cmd::Edit(Box::new(f), Kind::Held, tx));
         rx.recv().unwrap_or_else(|_| Err(STOPPED.to_owned()))
     }
 
@@ -497,6 +512,8 @@ struct Driver {
     loads: u64,
     /// The document's revision, one up for every load and every edit that changed it.
     revision: u64,
+    /// The revision [`Client::replace`] last made. A build from before it is of another document.
+    whole: u64,
     /// What the worker holds, None when the next rebuild must send the document whole.
     held: Option<Held>,
     /// When the draft last shown is meshed in full, unless an edit comes first.
@@ -654,8 +671,8 @@ impl Driver {
                 self.wanted();
                 let _ = reply.send(self.revision);
             }
-            Cmd::Edit(f, held, reply) => {
-                let r = self.edit(f, held);
+            Cmd::Edit(f, kind, reply) => {
+                let r = self.edit(f, kind);
                 let _ = reply.send(r);
             }
             Cmd::Rebuild => {
@@ -696,7 +713,7 @@ impl Driver {
         }
     }
 
-    fn edit(&mut self, f: EditFn, held: bool) -> Edited {
+    fn edit(&mut self, f: EditFn, kind: Kind) -> Edited {
         let Some(d) = self.doc.as_mut() else { return Err("no document is open".into()) };
         let before = d.clone();
         let r = catch_unwind(AssertUnwindSafe(|| f(d)))
@@ -708,7 +725,7 @@ impl Driver {
         if *d == before {
             return Ok(None);
         }
-        if held {
+        if kind == Kind::Held {
             self.unbuilt.get_or_insert(before);
             return Ok(Some(self.revision));
         }
@@ -717,6 +734,9 @@ impl Driver {
             return Ok(Some(self.revision));
         }
         self.revision += 1;
+        if kind == Kind::Whole {
+            self.whole = self.revision;
+        }
         self.drop_fit();
         self.wanted();
         Ok(Some(self.revision))
@@ -1185,7 +1205,7 @@ impl Driver {
         }
         let opened = std::mem::take(&mut self.opening);
         let a = f.assembly;
-        let ids = a.result.get("bodyIds").and_then(Value::as_object);
+        let ids = a.result.get("bodyIds").and_then(Value::as_object).filter(|_| f.revision >= self.whole);
         if let (Some(ids), Some(doc), Some(sent)) = (ids, self.doc.as_mut(), self.held.as_ref()) {
             // A restored version can have a map of its own or number by place.
             let stale = f.revision != self.revision || self.unbuilt.is_some();

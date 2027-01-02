@@ -1710,10 +1710,11 @@ impl Editor {
         }
     }
 
-    /// A point, a label or a pattern's handle is held by the pointer, and an undo under it would step the wrong change.
+    /// The pointer holds a point, a label or a handle, and an undo under it would step the wrong change.
     pub fn held(&self) -> bool {
         self.drag.is_some()
             || self.label_drag.is_some()
+            || self.gizmo.is_some()
             || self.pattern.as_ref().is_some_and(|q| q.grip.is_some() || q.centre_drag)
     }
 

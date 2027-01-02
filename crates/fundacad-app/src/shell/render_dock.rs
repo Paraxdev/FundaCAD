@@ -505,13 +505,15 @@ fn save_picture(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) 
             }
         });
     }
-    let (v, again) = (viewport.clone(), viewport.clone());
-    let ready = move |cx: &mut App| v.update(cx, |v, _| v.realtime_ready());
-    let waits = super::view_controls::capture::wait_for(ready, window, cx, move |window, cx| {
+    let v = viewport.clone();
+    let again = move |still_open, window: &mut Window, cx: &mut App| {
         dock_state(cx).saving = false;
-        save_picture(&again, window, cx);
-    });
-    if waits {
+        match still_open {
+            true => save_picture(&v, window, cx),
+            false => cx.refresh_windows(),
+        }
+    };
+    if super::view_controls::capture::wait_for_view(viewport, Viewport::realtime_ready, window, cx, again) {
         dock_state(cx).saving = true;
         return cx.refresh_windows();
     }

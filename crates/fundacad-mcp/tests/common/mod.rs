@@ -446,6 +446,7 @@ pub struct Host {
     pub refused: Vec<Value>,
     /// The document session it names, as the app does, or none like an older app.
     pub session: Option<String>,
+    pub replacement: Option<String>,
     /// Opened right after the next proposal is applied, before the publish that acknowledges it.
     pub opens_after_apply: Option<String>,
     /// What the window shares as its title, the open file's path.
@@ -469,6 +470,7 @@ impl Host {
             importing: false,
             refused: Vec::new(),
             session: None,
+            replacement: None,
             opens_after_apply: None,
             asks: Vec::new(),
             proposals: Vec::new(),
@@ -490,6 +492,7 @@ impl Host {
                                   "refused": self.refused, "building": false}});
         if let Some(session) = &self.session {
             publish["doc"] = json!(session);
+            publish["status"]["replacement"] = json!(self.replacement);
         }
         let reply = self.call("session_host", publish).await;
         let res = reply.get("result").cloned().unwrap_or_else(|| json!({}));
@@ -504,6 +507,9 @@ impl Host {
                 self.refused.push(json!({"id": id, "message": "an import is still being read into the open document"}));
                 continue;
             }
+            if p.get("replaces") == Some(&json!(true)) {
+                self.replacement = p["id"].as_str().map(str::to_owned);
+            }
             self.doc = p.get("document").cloned().unwrap_or(Value::Null);
             self.rev += 1; // what loadDocument then onDocChange does in the app
             self.applied.push(p.get("id").and_then(Value::as_str).unwrap_or("").to_string());
@@ -512,6 +518,7 @@ impl Host {
             }
             if let Some(next) = self.opens_after_apply.take() {
                 self.session = Some(next);
+                self.replacement = None;
                 self.doc = a_document(1, "another-document");
                 self.rev += 1;
             }

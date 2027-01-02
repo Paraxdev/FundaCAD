@@ -507,6 +507,17 @@ impl Viewport {
         self.engine_behind().then(|| format!("unproved:{sent}"))
     }
 
+    /// An undo or a redo took the step of `key`. A step undone unproved waits, and is proved once a redo brings it back.
+    pub(super) fn unproved_stepped(&mut self, undo: bool, key: Option<&str>) {
+        let Some(u) = self.unproved.as_mut().filter(|u| key == Some(u.key.as_str())) else { return };
+        if undo {
+            u.revision = u64::MAX;
+        } else if let Some(s) = &self.session {
+            u.revision = s.sent;
+            self.undo.reopen_last();
+        }
+    }
+
     /// Takes back a step the build refused after its OK and opens its tool again, unless something else happened since.
     pub(super) fn prove_commit(&mut self, cx: &mut Context<Self>) {
         if self.unproved.as_ref().is_none_or(|u| self.build_done() < u.revision) {

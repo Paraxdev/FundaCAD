@@ -70,19 +70,20 @@ pub(super) enum ImportInto {
 }
 
 /// A file the engine read, not in a document yet.
-struct Read {
-    reply: Map<String, Value>,
-    format: &'static str,
-    path: String,
+pub(super) struct Read {
+    pub reply: Map<String, Value>,
+    pub format: &'static str,
+    pub path: String,
 }
 
 #[derive(Default)]
-struct Landed {
-    added: u64,
+pub(super) struct Landed {
+    pub added: u64,
     failed: Vec<String>,
     /// The latest rebuild that holds an import.
     revision: Option<u64>,
-    changes_after: u64,
+    /// `own_changes` after the last of them, None once something else changed the document between two.
+    pub changes_after: Option<u64>,
 }
 
 fn import_failed(path: &str, why: String) -> String {
@@ -165,7 +166,9 @@ impl Shell {
         }
         let opened = self.viewport.read(cx).opened();
         let agreed = crate::files::work(&self.bench.files, cx);
+        let arriving = matches!(into, ImportInto::Open).then(|| self.viewport.read(cx).arriving());
         cx.spawn_in(window, async move |this, cx| {
+            let _arriving = arriving;
             let asking: Vec<&str> =
                 paths.iter().filter(|p| asks_for_unit(import_format(p))).map(|p| base_name(p)).collect();
             let unit = if asking.is_empty() {
@@ -376,11 +379,12 @@ impl Shell {
     }
 
     /// Adds what one file gave to the open document.
-    fn land(&mut self, file: &Read, landed: &mut Landed, cx: &mut Context<Self>) {
+    pub(super) fn land(&mut self, file: &Read, landed: &mut Landed, cx: &mut Context<Self>) {
+        let alone = landed.added == 0 || landed.changes_after == Some(self.viewport.read(cx).own_changes());
         match self.add_imported(&file.reply, file.format, &file.path, cx) {
             Ok(r) => {
                 landed.added += 1;
-                landed.changes_after = self.viewport.read(cx).own_changes();
+                landed.changes_after = alone.then(|| self.viewport.read(cx).own_changes());
                 landed.revision = r.or(landed.revision);
             }
             Err(e) => landed.failed.push(import_failed(&file.path, e)),
@@ -441,7 +445,9 @@ impl Shell {
         let (token, stop) =
             self.set_busy(tr!("insert.busy.inserting", name = base_name(&path)), link.client.clone(), window, cx);
         let opened = self.viewport.read(cx).opened();
+        let arriving = self.viewport.read(cx).arriving();
         cx.spawn_in(window, async move |this, cx| {
+            let _arriving = arriving;
             let (client, blob_dir, read, task) =
                 (link.client.clone(), link.blob_dir.clone(), path.clone(), stop.clone());
             let baked = cx.background_spawn(async move { read_and_bake(&client, &read, &blob_dir, &task) }).await;
@@ -534,7 +540,9 @@ impl Shell {
             ids.into_iter().filter_map(|id| Some((link_path(doc, &id)?, id))).collect();
         let (token, stop) = self.set_busy(tr!("insert.busy.refreshing"), link.client.clone(), window, cx);
         let opened = self.viewport.read(cx).opened();
+        let arriving = self.viewport.read(cx).arriving();
         cx.spawn_in(window, async move |this, cx| {
+            let _arriving = arriving;
             let (mut done, mut failed, mut doubtful) = (0, Vec::new(), Vec::new());
             for (path, id) in targets {
                 let name = base_name(&path).to_owned();

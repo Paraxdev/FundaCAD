@@ -164,3 +164,21 @@ fn on_a_phone_the_ring_stands_on_the_button_that_opens_the_sheet() {
     }
     crate::ui::compact::INSETS.set(None);
 }
+
+#[test]
+fn a_guide_ends_where_another_document_is_opened() {
+    if fundacad_client::WorkerCommand::locate().is_err() {
+        return eprintln!("skipped: no fundacad-engine");
+    }
+    let mut app = TestAppContext::single();
+    let mut w = win(&mut app);
+    w.point_at(1, json!({}));
+    w.send(json!([{"kind": "wait", "seq": 2, "until": ["feature"]}]));
+    let mut doc = crate::files::new_document();
+    doc.insert("features".into(), json!([{"id": "f1", "type": "box", "length": 4.0, "width": 5.0, "height": 6.0}]));
+    w.cx.update(|_, cx| w.vp.update(cx, |v, cx| v.open_doc(doc, cx)).unwrap());
+    w.draw();
+    let told = w.told();
+    assert_eq!((&told["wait"]["done"], &told["step"]), (&json!("cleared"), &Value::Null), "{told}");
+    assert_eq!(w.at("guide-bubble"), None);
+}

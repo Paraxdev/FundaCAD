@@ -5,6 +5,7 @@ use crate::home::versions::{carry_history, lighten};
 struct Step {
     /// The document as it was before the step.
     doc: Doc,
+    replacement: Option<String>,
     key: Option<String>,
     /// What the step did, when its maker knows better than a diff of the two documents.
     label: Option<String>,
@@ -19,6 +20,8 @@ struct Step {
 /// face undo together, until something else is picked.
 #[derive(Default)]
 pub struct UndoStack {
+    /// The proposal that opened this document, None for the original document of the session.
+    pub(super) replacement: Option<String>,
     done: Vec<Step>,
     undone: Vec<Step>,
     /// The key the last step can still take more changes under.
@@ -47,12 +50,12 @@ fn limit() -> usize {
 impl UndoStack {
     /// The document changed from `before`. A `key` equal to the open one folds the change into the last step.
     pub fn record(&mut self, before: Doc, key: Option<String>, label: Option<String>) {
-        self.push(Step { doc: before, key, label, turn: None, no: 0 });
+        self.push(Step { doc: before, replacement: None, key, label, turn: None, no: 0 });
     }
 
     /// The built in room was turned from `turn`, the document stays `doc`.
     pub fn record_turn(&mut self, doc: Doc, turn: f32, key: String, label: String) {
-        self.push(Step { doc, key: Some(key), label: Some(label), turn: Some(turn), no: 0 });
+        self.push(Step { doc, replacement: None, key: Some(key), label: Some(label), turn: Some(turn), no: 0 });
     }
 
     fn push(&mut self, mut step: Step) {
@@ -171,7 +174,7 @@ impl UndoStack {
         let mut doc = step.doc;
         carry_history(&mut doc, &now);
         lighten(&mut now);
-        self.undone.push(Step { doc: now, key: step.key, label: step.label, turn: step.turn, no: 0 });
+        self.undone.push(Step { doc: now, no: 0, ..step });
         self.open = None;
         self.walked += 1;
         Some(doc)
@@ -186,10 +189,27 @@ impl UndoStack {
         let mut doc = step.doc;
         carry_history(&mut doc, &now);
         lighten(&mut now);
-        self.done.push(Step { doc: now, key: step.key, label: step.label, turn: step.turn, no: 0 });
+        self.done.push(Step { doc: now, no: 0, ..step });
         self.open = None;
         self.walked += 1;
         Some(doc)
+    }
+
+    pub fn swap_replacement(&mut self, undo: bool) {
+        let step = if undo { self.undone.last_mut() } else { self.done.last_mut() };
+        if let Some(step) = step {
+            std::mem::swap(&mut self.replacement, &mut step.replacement);
+        }
+    }
+
+    /// The key of the step the undo or redo right before this took.
+    pub fn stepped_key(&self, undo: bool) -> Option<&str> {
+        if undo { self.undone.last() } else { self.done.last() }?.key.as_deref()
+    }
+
+    /// Lets the step a redo just brought back be taken back again under its own key, see `take_open`.
+    pub fn reopen_last(&mut self) {
+        self.open = self.done.last().and_then(|s| s.key.clone());
     }
 
     /// Called before an undo or a redo that can go: the turn the room goes to when that step turned it. The step then

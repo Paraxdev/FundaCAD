@@ -282,3 +282,26 @@ fn a_step_added_beside_a_new_one_has_the_same_id_after_cancel() {
     assert_eq!(ids(&beside.now), ["f1", "f2", "f3", "f4", "f5"]);
     assert_eq!(ids(&beside.before), ["f1", "f2", "f3", "f5"]);
 }
+
+/// Each parameter a new step brings may read another of its own, so they only go one after the other.
+#[test]
+fn an_edit_beside_a_new_step_whose_values_read_each_other_is_its_own() {
+    let defs = json!({
+        "wall": {"expr": "2", "value": 2.0, "unit": "mm"},
+        "side": {"expr": "37", "value": 37.0, "unit": "mm", "target": {"kind": "feature", "feature": "b1", "field": "width"}},
+        "d2": {"expr": "side * 2", "value": 74.0, "unit": "mm", "target": {"kind": "feature", "feature": "b1", "field": "height"}},
+        "d3": {"expr": "d2 - 9", "value": 65.0, "unit": "mm", "target": {"kind": "feature", "feature": "b1", "field": "depth"}},
+    });
+    let step = json!({"id": "b1", "type": "box", "width": 37.0, "height": 74.0, "depth": 65.0});
+    let values = json!({"wall": 2.0, "side": 37.0, "d2": 74.0, "d3": 65.0});
+    let with = doc(json!({"features": [step], "paramDefs": defs, "parameters": values}));
+    let new = doc(json!({"features": [], "paramDefs": wall(2.0), "parameters": {"wall": 2.0}}));
+    let run = Run::new(new, "t".into(), "l".into(), "b1".into(), Vec::new());
+    let thicker = |d: &mut Doc| fundacad_core::params::edit::set_param_expr(d, "wall", "3").map(drop);
+    let beside = run.beside(&with, &thicker).expect("an edit of its own");
+    assert_eq!(beside.now["parameters"]["wall"], json!(3));
+    assert_eq!(beside.before["parameters"], json!({"wall": 3}), "Cancel keeps the new wall");
+
+    let reads = |d: &mut Doc| fundacad_core::params::edit::set_param_expr(d, "wall", "side / 10").map(drop);
+    assert!(run.beside(&with, &reads).is_none(), "it reads the new step's own value");
+}

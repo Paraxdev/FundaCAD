@@ -178,8 +178,8 @@ pub enum ImportCancel {
 }
 
 /// FundaCAD 1's undoIfTop: the imports are taken back only while they are still the newest change.
-pub fn import_cancel(added: u64, changes_after_import: u64, changes_now: u64) -> ImportCancel {
-    if added > 0 && changes_now == changes_after_import {
+pub fn import_cancel(added: u64, changes_after_import: Option<u64>, changes_now: u64) -> ImportCancel {
+    if added > 0 && changes_after_import == Some(changes_now) {
         ImportCancel::Undo(added)
     } else {
         ImportCancel::RebuildOnly

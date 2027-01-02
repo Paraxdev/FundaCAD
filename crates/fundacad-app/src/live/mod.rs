@@ -84,6 +84,7 @@ pub struct Publish {
     pub full: Arc<str>,
     pub beat: Arc<str>,
     pub blobs: Option<Blobs>,
+    guide: Arc<Mutex<host::Guide>>,
 }
 
 /// Where the imported parts and pictures `doc` names are, and the store an assistant's engine reads them from.
@@ -98,6 +99,9 @@ pub struct Blobs {
 #[derive(Default)]
 pub struct State {
     doc_id: String,
+    replacement: Option<String>,
+    /// Replies still on their way when the document changes go to the previous guide.
+    guide: Arc<Mutex<host::Guide>>,
     /// The folder of the open document's blobs, and the shared store.
     folders: Option<(PathBuf, PathBuf)>,
     shown: Option<Arc<Doc>>,
@@ -112,8 +116,8 @@ pub struct State {
 
 impl State {
     /// Whether `doc` has to go out again, so the caller clones it only then.
-    pub fn differs(&self, doc_id: &str, doc: &Doc) -> bool {
-        doc_id != self.doc_id || self.shown.as_deref() != Some(doc)
+    pub fn differs(&self, doc_id: &str, doc: &Doc, replacement: Option<&str>) -> bool {
+        doc_id != self.doc_id || self.replacement.as_deref() != replacement || self.shown.as_deref() != Some(doc)
     }
 
     /// The body ids a build learned are nobody's edit, and an assistant's edit keeps them, so they move no revision.
@@ -127,15 +131,20 @@ impl State {
     }
 
     /// The document on screen now. The revision moves whenever it differs from the last one published.
-    pub fn show(&mut self, doc_id: &str, doc: &Doc, title: &str, can_edit: bool) {
+    pub fn show(&mut self, doc_id: &str, doc: &Doc, title: &str, can_edit: bool, replacement: Option<&str>) {
         if doc_id != self.doc_id {
             self.doc_id = doc_id.to_string();
+            self.guide = Arc::default();
             self.applied.clear();
             self.refused.clear();
             self.shown = None;
         }
-        if self.shown.as_deref() != Some(doc) {
-            self.revision += i64::from(!self.same_revision(doc));
+        let replaced = self.replacement.as_deref() != replacement;
+        if replaced {
+            self.replacement = replacement.map(str::to_owned);
+        }
+        if replaced || self.shown.as_deref() != Some(doc) {
+            self.revision += i64::from(replaced || !self.same_revision(doc));
             self.copy += 1;
             self.shown = Some(Arc::new(doc.clone()));
             self.dirty = true;
@@ -170,7 +179,9 @@ impl State {
         if !std::mem::take(&mut self.dirty) {
             return None;
         }
-        let status = json!({"canEdit": self.can_edit, "applied": self.applied, "refused": self.refused});
+        let status = json!({
+            "canEdit": self.can_edit, "applied": self.applied, "refused": self.refused, "replacement": self.replacement
+        });
         let mut request = json!({
             "id": "host",
             "op": "session_host",
@@ -183,7 +194,13 @@ impl State {
         request["document"] = json!(self.shown.as_deref());
         let (doc, folders) = (self.shown.clone(), self.folders.clone());
         let blobs = doc.zip(folders).map(|(doc, (from, to))| Blobs { doc, from, to });
-        Some(Publish { copy: self.copy, full: Arc::from(request.to_string()), beat: Arc::from(beat), blobs })
+        Some(Publish {
+            copy: self.copy,
+            full: Arc::from(request.to_string()),
+            beat: Arc::from(beat),
+            blobs,
+            guide: self.guide.clone(),
+        })
     }
 
     /// The next document opens with a fresh status.
@@ -218,6 +235,10 @@ pub fn refusal(mode: Mode, same_doc: bool, fresh: bool, busy: bool, document: Op
 }
 
 const NO_DOCUMENT: &str = "no document is open in the FundaCAD window, nothing was applied";
+
+const STILL_READING: &str =
+    "the FundaCAD window is still reading a file or a shape into its open document, which would end up in the one \
+     you put there, nothing was applied; try again when it is in";
 
 #[derive(Default)]
 struct Live {
@@ -347,7 +368,6 @@ fn tick(cx: &mut App) {
         return;
     };
     let viewport = files.read(cx).viewport().clone();
-    guide(&viewport, cx);
     let doc_id = |cx: &App| {
         let dir = viewport.read(cx).blob_dir()?;
         Some(dir.file_name()?.to_string_lossy().into_owned())
@@ -358,9 +378,10 @@ fn tick(cx: &mut App) {
     }
     let title = files.read(cx).name().to_string();
     let folders = viewport.read(cx).blob_dir().map(Path::to_path_buf).zip(blob_store());
+    let replacement = viewport.read(cx).replacement().map(str::to_owned);
     let fresh = match (viewport.read(cx).doc(), doc_id(cx)) {
         (Some(doc), Some(id)) => {
-            let changed = cx.global::<Live>().state.differs(&id, doc);
+            let changed = cx.global::<Live>().state.differs(&id, doc, replacement.as_deref());
             Some((id, changed.then(|| doc.clone())))
         }
         _ => None,
@@ -368,7 +389,7 @@ fn tick(cx: &mut App) {
     let live = cx.global_mut::<Live>();
     live.state.folders = folders;
     match fresh {
-        Some((id, Some(doc))) => live.state.show(&id, &doc, &title, mode != Mode::Read),
+        Some((id, Some(doc))) => live.state.show(&id, &doc, &title, mode != Mode::Read, replacement.as_deref()),
         Some((_, None)) => live.state.label(&title, mode != Mode::Read),
         None => {
             live.state.forget();
@@ -376,13 +397,14 @@ fn tick(cx: &mut App) {
             return;
         }
     }
-    live.publish();
+    guide(&viewport, cx);
+    cx.global_mut::<Live>().publish();
 }
 
 /// Shows the steps assistants sent and hands back what became of them.
 fn guide(viewport: &Entity<crate::viewport::Viewport>, cx: &mut App) {
-    let shared = cx.global::<Live>().shared.clone();
-    let slot = || shared.guide.lock().unwrap_or_else(|p| p.into_inner());
+    let guide = cx.global::<Live>().state.guide.clone();
+    let slot = || guide.lock().unwrap_or_else(|p| p.into_inner());
     let sent = std::mem::take(&mut slot().commands);
     crate::guide::apply(&sent, viewport, cx);
     if let Some(state) = crate::guide::state(cx) {
@@ -404,7 +426,8 @@ fn take(
     let vp = viewport.read(cx);
     let base = p.get("baseRevision").and_then(Value::as_i64);
     let state = &cx.global::<Live>().state;
-    let fresh = current.zip(vp.doc()).is_some_and(|(id, doc)| state.holds(base, id, doc));
+    let fresh = state.replacement.as_deref() == vp.replacement()
+        && current.zip(vp.doc()).is_some_and(|(id, doc)| state.holds(base, id, doc));
     let refused = refusal(mode, same_doc, fresh, vp.busy(), p.get("document"));
     let lost = || {
         let doc = p.get("document")?.as_object()?;
@@ -417,17 +440,18 @@ fn take(
             )
         })
     };
+    let replaces = p.get("replaces").and_then(Value::as_bool) == Some(true);
+    let reading = || (replaces && viewport.read(cx).awaits_file()).then(|| STILL_READING.to_string());
     let foreign = || {
         let key = crate::home::versions::REPO;
         let sent = p.get("document")?.get(key).filter(|r| !r.is_null());
         let open = viewport.read(cx).doc()?.get(key).filter(|r| !r.is_null());
-        let replaces = p.get("replaces") == Some(&Value::Bool(true));
         ((replaces || sent.is_some()) && sent != open).then(|| {
             "the two documents have different saved histories, nothing was applied; open the file in the FundaCAD window instead"
                 .to_string()
         })
     };
-    let refused = refused.or_else(foreign).or_else(lost);
+    let refused = refused.or_else(reading).or_else(foreign).or_else(lost);
     let edited = match refused {
         Some(why) => Err(why),
         None => {
@@ -437,15 +461,14 @@ fn take(
             let label = note.map_or_else(|| name.to_string(), |n| format!("{name}: {n}"));
             viewport.update(cx, |vp, cx| {
                 vp.close_step();
-                let out = vp.edit_step(
-                    None,
-                    Some(label),
-                    move |d| {
-                        crate::home::versions::put_back(d, &doc);
-                        Ok(())
-                    },
-                    cx,
-                );
+                let put = move |d: &mut fundacad_client::Doc| {
+                    crate::home::versions::put_back(d, &doc);
+                    Ok(())
+                };
+                let out = match replaces {
+                    true => vp.replace_doc(&id, label, put, cx),
+                    false => vp.edit_step(None, Some(label), put, cx),
+                };
                 vp.close_step();
                 out
             })

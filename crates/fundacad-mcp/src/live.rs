@@ -99,10 +99,20 @@ impl LiveLink {
         LiveLink::default()
     }
 
-    /// What tells the app's open document from the next one it opens. An app that names no session gives its title,
-    /// and an untitled one still differs from no document at all.
+    /// Older windows expose only the session or title, enough to notice some switches but not to reuse a path.
     pub fn identity(&self) -> Option<Value> {
-        Some(self.doc.clone().filter(|d| !d.is_null()).unwrap_or_else(|| json!({"title": self.title})))
+        self.save_identity()
+            .or_else(|| Some(self.doc.clone().filter(|d| !d.is_null()).unwrap_or_else(|| json!({"title": self.title}))))
+    }
+
+    pub fn save_identity(&self) -> Option<Value> {
+        let doc = self.doc.as_ref()?.as_str().filter(|s| !s.is_empty())?;
+        let replacement = self.status.get("replacement")?;
+        if replacement.is_null() || replacement.as_str().is_some_and(|s| !s.is_empty()) {
+            Some(json!([doc, replacement]))
+        } else {
+            None
+        }
     }
 
     pub async fn state(&self, link: &EngineLink) -> Result<Value, LiveError> {
@@ -159,7 +169,7 @@ impl LiveLink {
         Ok(st.get("document").and_then(Value::as_object).cloned())
     }
 
-    /// Waits for the app to take `document` and returns the revision it landed on. `replaces` says it is a whole
+    /// Returns the revision and proposal id once the app takes `document`. `replaces` says it is a whole
     /// other document, not an edit of the open one, which the app refuses while an import is read into its own.
     /// `edit`, when given, is the same change in a form the app applies to its open document instead of loading
     /// `document`.
@@ -170,7 +180,7 @@ impl LiveLink {
         note: &str,
         replaces: bool,
         edit: Option<Value>,
-    ) -> Result<i64, LiveError> {
+    ) -> Result<(i64, String), LiveError> {
         if self.base.is_none() {
             self.pull(link).await?;
         }
@@ -210,7 +220,7 @@ impl LiveLink {
         let res = reply.get("result").cloned().unwrap_or_else(|| json!({}));
         if res.get("ok") == Some(&json!(true)) {
             let proposal = res.get("proposal").and_then(Value::as_str).unwrap_or_default().to_string();
-            return self.await_adoption(link, &proposal).await;
+            return self.await_adoption(link, &proposal).await.map(|rev| (rev, proposal));
         }
         let message = res.get("message").and_then(Value::as_str).unwrap_or_default().to_string();
         match res.get("reason").and_then(Value::as_str) {

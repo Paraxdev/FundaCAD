@@ -87,6 +87,51 @@ pub(super) fn corner(v: &View, cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
+fn undo_waits_for_a_held_sketch_gizmo(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    for x in [-21, 17] {
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                let e = v.sketch.as_mut().unwrap();
+                let id = format!("c{}", e.entities.len() + 1);
+                e.entities.push(json!({"id": id, "type": "circle", "x": x, "y": 3, "radius": 6}));
+                e.resolve(false);
+                v.commit_sketch("circle".into(), cx);
+            })
+        });
+    }
+    cx.update(|_, cx| {
+        v.update(cx, |v, _| {
+            let e = v.sketch.as_mut().unwrap();
+            e.selected = vec!["c1".into()];
+            e.arm(Tool::Move);
+        })
+    });
+    let circles = |cx: &mut VisualTestContext| editor(&v, cx, |e| e.entities.clone());
+    let before = circles(cx);
+    let at = spot(&v, cx, -21.0, 3.0);
+    let arrow = px(crate::viewport::gizmo::feel::MOVE_ARROW);
+    let from = point(at.x + arrow * 0.5, at.y);
+    let to = point(at.x + arrow, at.y);
+    cx.simulate_mouse_move(from, None, Modifiers::none());
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::none());
+    assert!(editor(&v, cx, |e| e.gizmo.is_some_and(|s| !s.is_identity())));
+    keys(cx, "ctrl-z");
+    assert_eq!(circles(cx), before, "the second circle went under the held handle");
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    let moved = circles(cx);
+    assert!(moved[0]["x"].as_f64().unwrap() > -21.0);
+    assert_eq!(moved[1], before[1]);
+    keys(cx, "ctrl-z");
+    assert_eq!(circles(cx), before);
+    keys(cx, "ctrl-y");
+    assert_eq!(circles(cx), moved);
+}
+
+#[gpui::test]
 fn undo_in_a_sketch_stops_where_it_was_opened(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     sketch_on_xy(&v, cx);

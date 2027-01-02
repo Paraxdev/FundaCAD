@@ -124,12 +124,18 @@ fn take_back(doc: &mut Doc, mine: &[(usize, Value)]) -> bool {
     }
     let held = |doc: &Doc| {
         let defs = doc.get("paramDefs").and_then(Value::as_object);
-        defs.is_some_and(|defs| defs.values().any(|d| reads_for(d, mine)))
+        defs.map_or(0, |defs| defs.values().filter(|d| reads_for(d, mine)).count())
     };
-    if held(doc) {
+    // One that another of them reads only goes once that one is gone.
+    let mut left = held(doc);
+    while left > 0 {
         fundacad_core::params::edit::recompute(doc);
+        let was = std::mem::replace(&mut left, held(doc));
+        if left == was {
+            return false;
+        }
     }
-    !held(doc)
+    true
 }
 
 impl Run {
