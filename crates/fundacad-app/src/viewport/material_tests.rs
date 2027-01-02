@@ -653,6 +653,32 @@ fn an_import_leaves_another_material_that_has_the_same_id() {
 }
 
 #[test]
+fn an_import_does_not_replace_a_local_material_with_the_next_suffix_and_same_name() {
+    let mut d = doc();
+    let local = json!({"id": "m-material-2", "name": "Blue", "color": "#00ff00"});
+    add(&mut d, &json!({"id": "m-material", "name": "Red", "color": "#ff0000"})).unwrap();
+    add(&mut d, &local).unwrap();
+    assign(&mut d, &["b1".into()], Some("m-material-2"));
+    for (color, updated) in [("#0000ff", 0), ("#123456", 1)] {
+        let file = json!([{"id": "m-material", "name": "Blue", "color": color}]).to_string();
+        let lib = library(Some(&d));
+        let (parsed, _) = parse_library(&file, &lib);
+        let (rows, count) = placed(&lib, &parsed);
+        import(&mut d, &rows);
+        assert_eq!(entry(Some(&d), "m-material-2"), Some(local.clone()));
+        assert_eq!(body_material(&d, "b1").as_deref(), Some("m-material-2"));
+        assert_eq!(count, updated);
+        assert_eq!(entry(Some(&d), "m-material-3").unwrap()["color"], color);
+        assert_eq!(library(Some(&d)).len(), lib.len() + 1 - updated);
+        let copy = entry(Some(&d), "m-material-3").unwrap();
+        assert!(new_entry(Some(&d), Some(&copy), "Copy").get(IMPORT_ID).is_none());
+        let exported = serialize_library(&[copy]);
+        assert!(!exported.contains(IMPORT_ID));
+        d = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
+    }
+}
+
+#[test]
 fn a_file_with_too_many_materials_is_refused() {
     let row = r##"{"name": "A", "color": "#111111"}"##;
     let file = |n: usize| format!("[{}]", vec![row; n].join(","));
