@@ -33,6 +33,26 @@ pub fn version_of(doc: &Map<String, Value>) -> u64 {
     said.map_or(1, |v| v as u64)
 }
 
+fn define(params: &Map<String, Value>, defs: &mut Map<String, Value>) {
+    for (name, value) in params {
+        if !defs.contains_key(name) {
+            defs.insert(name.clone(), json!({"expr": js_string(value), "value": value, "unit": "mm"}));
+        }
+    }
+}
+
+/// The one step of `migrate` a table worked out anew needs: a parameter an old document only gives a value gets a
+/// definition, without which it would be dropped.
+pub fn define_parameters(doc: &mut Map<String, Value>) {
+    let Some(params) = doc.get("parameters").and_then(Value::as_object).cloned() else { return };
+    if params.is_empty() {
+        return;
+    }
+    if let Some(defs) = doc.entry("paramDefs").or_insert_with(|| json!({})).as_object_mut() {
+        define(&params, defs);
+    }
+}
+
 /// Upgrades `doc` in place and stamps it with this build's version. Returns the version it had.
 pub fn migrate(doc: &mut Map<String, Value>) -> Result<u64, Newer> {
     let version = version_of(doc);
@@ -51,11 +71,7 @@ pub fn migrate(doc: &mut Map<String, Value>) -> Result<u64, Newer> {
     constraint_ids(features);
     let params = doc.get("parameters").and_then(Value::as_object).cloned().unwrap_or_default();
     let mut defs = doc.get("paramDefs").and_then(Value::as_object).cloned().unwrap_or_default();
-    for (name, value) in &params {
-        if !defs.contains_key(name) {
-            defs.insert(name.clone(), json!({"expr": js_string(value), "value": value, "unit": "mm"}));
-        }
-    }
+    define(&params, &mut defs);
     bind_bare_names(features, &params, &mut defs);
     if let Some(features) = taken {
         doc.insert("features".into(), Value::Array(features));
