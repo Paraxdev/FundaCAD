@@ -1,6 +1,7 @@
 //! The shape half of src/styles/_tokens.scss, the same in every palette. The items allowed as dead code wait for the
 //! shell panels that adopt them.
 
+use std::cell::Cell;
 use std::time::Duration;
 
 use gpui::{px, FontWeight, Pixels};
@@ -29,8 +30,25 @@ pub const W_SEMIBOLD: FontWeight = FontWeight::BOLD;
 #[allow(dead_code)]
 pub const W_BOLD: FontWeight = FontWeight::BOLD;
 
+thread_local! {
+    static OPEN_LINES: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Comfortable text, which sets lines one and a half times their size apart.
+pub fn set_open_lines(on: bool) {
+    OPEN_LINES.set(on);
+}
+
+/// Lines `ratio` times the size apart, or as far as comfortable text wants them.
+pub fn line_of(fs: f32, ratio: f32) -> Pixels {
+    px((fs * if OPEN_LINES.get() { ratio.max(1.5) } else { ratio }).round())
+}
+
 /// `line-height: normal` as Chrome lays it out: the font's ascent and descent, each rounded to a whole pixel.
 pub fn line_normal(fs: f32) -> Pixels {
+    if OPEN_LINES.get() {
+        return line_of(fs, 1.5);
+    }
     px((0.984 * fs).round() + (0.292 * fs).round())
 }
 

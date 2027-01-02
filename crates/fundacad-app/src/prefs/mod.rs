@@ -2,6 +2,7 @@
 //! store under FundaCAD 1's names and applied the moment it changes.
 
 pub mod announcements;
+pub mod comfort;
 pub mod direct_edit;
 pub mod label_size;
 mod language;
@@ -45,7 +46,7 @@ const ANIMATIONS_KEY: &str = "animations";
 const TARGETS_KEY: &str = "largeTargets";
 const SOLID_KEY: &str = "solidPanels";
 /// What Reset on the Accessibility page drops.
-const ACCESS_KEYS: [&str; 10] = [
+const ACCESS_KEYS: [&str; 11] = [
     announcements::KEY,
     CONTRAST_KEY,
     SOLID_KEY,
@@ -55,6 +56,7 @@ const ACCESS_KEYS: [&str; 10] = [
     commands::SINGLE_KEYS,
     crate::overlay::NOTICE_TIME_KEY,
     label_size::KEY,
+    comfort::KEY,
     spoken_units::KEY,
 ];
 const BACKGROUND_KEY: &str = "background";
@@ -330,6 +332,7 @@ pub fn preset_for_speech(cx: &mut App) {
 /// Every choice of the Accessibility page back to its default.
 pub fn reset_access(cx: &mut App) {
     settings::remove(&ACCESS_KEYS);
+    comfort::apply(cx);
     theme::update(cx, |s, _| *s = theme::Settings { choice: s.choice.clone(), ..theme_settings() });
     crate::viewport::dwell::apply_stored();
     commands::bind(cx);
@@ -344,6 +347,7 @@ pub fn reset_all(window: &mut Window, cx: &mut App) -> Result<std::path::PathBuf
     }
     theme::update(cx, |s, _| *s = theme_settings());
     apply_size(window, cx);
+    comfort::apply(cx);
     apply_stored();
     rotation::apply();
     crate::viewport::trace::worker::set_pref(crate::viewport::trace::prefs::TracePrefs::load().tracer);

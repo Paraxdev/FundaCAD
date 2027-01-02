@@ -180,6 +180,7 @@ fn app() {
         let first = watch.clone();
         let opened = gpui_kit::open_window(options, cx, move |window, cx| {
             prefs::apply_size(window, cx);
+            prefs::comfort::apply(cx);
             window.on_next_frame(|_, cx| safe_mode::mounted(cx));
             window.on_next_frame(move |_, _| first.drawn());
             let viewport = cx.new(|_| viewport::Viewport::new());

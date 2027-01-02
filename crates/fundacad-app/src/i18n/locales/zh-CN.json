@@ -1931,6 +1931,7 @@
   "prefs.brightness.hint": "环境为模型提供照明并显现在其反射中的强度，导入的 HDR 也包括在内。",
   "prefs.brightness.title": "环境亮度",
   "prefs.categories": "偏好设置类别",
+  "prefs.comfortable.hint": "加大行、字母和单词之间的间距，一些弱视或阅读障碍人士读起来会更轻松。",
   "prefs.comfortable.title": "舒适文本",
   "prefs.contrast.hint": "“更高”会提亮浅色文字和边缘，“最高”用完整文字颜色绘制一切。跟随系统会使用系统的对比度设置。",
   "prefs.contrast.maximum": "最高",

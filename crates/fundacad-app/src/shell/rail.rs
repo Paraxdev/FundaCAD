@@ -2,7 +2,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use crate::motion::{self, mix};
-use crate::theme::{Rgb, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, MONO_FONT, RAIL_TILE, R_MD, W_SEMIBOLD};
+use crate::theme::{line_of, Rgb, Theme, FLOAT_GAP, FS_BODY, FS_MICRO, MONO_FONT, RAIL_TILE, R_MD, W_SEMIBOLD};
 use crate::ui::tokens::{RAIL_ICON, RAIL_ICON_COMPACT};
 use crate::ui::{chip, icon, text, tile};
 
@@ -183,6 +183,7 @@ pub(super) fn button(t: &Theme, b: Button, compact: bool, labels: bool) -> Div {
     if !labels && !b.keep_sub {
         return row;
     }
+    let size = if compact { 12. } else { FS_BODY };
     let pill = chip(t)
         .min_h(px(if compact { 24. } else { 28. }))
         .px(px(if compact { 7. } else { 9. }))
@@ -196,9 +197,9 @@ pub(super) fn button(t: &Theme, b: Button, compact: bool, labels: bool) -> Div {
                 .items_center()
                 .gap(px(6.))
                 .child(
-                    text(t, if compact { 12. } else { FS_BODY })
+                    text(t, size)
                         .font_weight(W_SEMIBOLD)
-                        .line_height(px(16.))
+                        .line_height(line_of(size, 16. / size))
                         .whitespace_nowrap()
                         .text_color(label_color)
                         .child(b.label),
@@ -206,7 +207,13 @@ pub(super) fn button(t: &Theme, b: Button, compact: bool, labels: bool) -> Div {
                 .when_some(b.keys.filter(|_| !crate::ui::compact::on()), |d, k| d.child(key_chips(t, &k))),
         )
         .when_some(b.sub, |d, sub| {
-            d.child(text(t, FS_MICRO).line_height(px(13.)).whitespace_nowrap().text_color(t.text_mute).child(sub))
+            d.child(
+                text(t, FS_MICRO)
+                    .line_height(line_of(FS_MICRO, 13. / FS_MICRO))
+                    .whitespace_nowrap()
+                    .text_color(t.text_mute)
+                    .child(sub),
+            )
         });
     let glide = ElementId::Name(format!("rail-label:{}", b.id).into());
     row.child(if b.keep_sub { pill.into_any_element() } else { motion::glass_in(glide, pill).into_any_element() })

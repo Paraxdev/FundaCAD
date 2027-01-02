@@ -15,7 +15,7 @@ use super::own_color::{self, Own};
 use super::render_mode::{self, RenderMode};
 use super::rotation::{self, Rotation};
 use super::units::{self, Unit};
-use super::{direct_edit, quick_measure, spoken_units};
+use super::{comfort, direct_edit, quick_measure, spoken_units};
 use super::{Background, SIZES};
 use crate::commands::{self, MODAL};
 use crate::diag::logfile::{self, Level as LogLevel};
@@ -721,6 +721,7 @@ impl PrefsWindow {
             .icon("web")
             .on_click(|_, w, cx| commands::run("accessibility-manual", w, cx));
         let units = spoken_units::on();
+        let roomy = comfort::on();
         let single = commands::single_keys(cx);
         let wait = dwell::hover_dwell().as_millis() as u64;
         let last = (DWELLS.len() - 1) as f32;
@@ -772,6 +773,16 @@ impl PrefsWindow {
                 t("prefs.singleKeys.hint"),
                 single,
                 move |cx| commands::set_single_keys(cx, !single),
+            )),
+            wide(switch_card(
+                "comfortable",
+                t("prefs.comfortable.title"),
+                t("prefs.comfortable.hint"),
+                roomy,
+                move |cx| {
+                    crate::settings::set(cx, comfort::KEY, &!roomy);
+                    comfort::apply(cx);
+                },
             )),
             wide(
                 PrefsCard::new("pc-viewport-labels", t("prefs.viewportLabels.title"))

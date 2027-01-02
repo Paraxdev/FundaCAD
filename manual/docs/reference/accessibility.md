@@ -19,6 +19,7 @@ Open Preferences with Ctrl+, and pick Accessibility. Accessibility Settings… i
 | Hover delay | How long the pointer rests before one face lights up instead of the whole part |
 | Larger click targets | Buttons and handles react over a larger area, with nothing changing size on screen |
 | Single key shortcuts | Turn it off when voice control types letters, so a word does not start a tool |
+| Comfortable text | Lines, letters and words stand further apart everywhere in the app |
 | Reset to defaults | Puts every choice of this page back |
 
 Under Appearance, Interface size makes everything larger, also with Ctrl+Plus, Ctrl+Minus and Ctrl+0. Theme there has High Contrast Dark, High Contrast Light and Color-Blind Safe among the others. See [Preferences](preferences.md) for the rest.

@@ -1931,6 +1931,7 @@
   "prefs.brightness.hint": "環境がモデルをどれだけ強く照らし、映り込みに現れるかを設定します。読み込んだ HDR にも働きます。",
   "prefs.brightness.title": "環境の明るさ",
   "prefs.categories": "環境設定のカテゴリ",
+  "prefs.comfortable.hint": "行、文字、単語の間隔を広げます。弱視や読字障害のある方には、読みやすくなる場合があります。",
   "prefs.comfortable.title": "読みやすいテキスト",
   "prefs.contrast.hint": "「強め」は薄い文字と輪郭を明るくし、「最大」はすべてを文字色で描きます。「システムに従う」はシステムのコントラスト設定を使います。",
   "prefs.contrast.maximum": "最大",

@@ -1931,6 +1931,7 @@
   "prefs.brightness.hint": "How strongly the environment lights the model and shows in its reflections, an imported HDR included.",
   "prefs.brightness.title": "Environment brightness",
   "prefs.categories": "Preference categories",
+  "prefs.comfortable.hint": "Spaces lines, letters and words further apart, which some people with low vision or dyslexia read more easily.",
   "prefs.comfortable.title": "Comfortable text",
   "prefs.contrast.hint": "More brightens muted text and edges, Maximum draws everything in the full text color. Follow system uses the system's contrast setting.",
   "prefs.contrast.maximum": "Maximum",

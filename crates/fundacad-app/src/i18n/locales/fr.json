@@ -1931,6 +1931,7 @@
   "prefs.brightness.hint": "Intensité avec laquelle l'environnement éclaire le modèle et apparaît dans ses reflets, y compris pour un HDR importé.",
   "prefs.brightness.title": "Luminosité de l'environnement",
   "prefs.categories": "Catégories de préférences",
+  "prefs.comfortable.hint": "Espace davantage les lignes, les lettres et les mots, ce que certaines personnes malvoyantes ou dyslexiques lisent plus facilement.",
   "prefs.comfortable.title": "Texte confortable",
   "prefs.contrast.hint": "Plus éclaircit le texte pâle et les bords, Maximum dessine tout dans la couleur du texte. Suivre le système utilise son réglage de contraste.",
   "prefs.contrast.maximum": "Maximum",
