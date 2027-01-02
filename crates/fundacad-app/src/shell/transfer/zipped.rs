@@ -1,4 +1,4 @@
-//! An export of several files as a single zip, for Android, whose picker hands over one document to write.
+//! An export of several files as a single zip, for phones, whose picker hands over one document to write.
 
 #[cfg(test)]
 #[path = "zipped_tests.rs"]
@@ -23,10 +23,17 @@ impl Zipped {
             name.push(".zip");
             into.set_file_name(name);
         }
-        let parts = into.with_file_name("parts");
-        let _ = std::fs::remove_dir_all(&parts);
-        std::fs::create_dir_all(&parts).map_err(|e| format!("{}: {e}", parts.display()))?;
-        Ok(Self { into, parts })
+        // The picker can give us a path in the user's own folder. Only clean up a directory we made.
+        let mut n = 0u64;
+        loop {
+            n += 1;
+            let parts = into.with_file_name(format!(".fundacad-export-{n}"));
+            match std::fs::create_dir(&parts) {
+                Ok(()) => return Ok(Self { into, parts }),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(format!("{}: {e}", parts.display())),
+            }
+        }
     }
 
     /// The path to export to, without an extension.

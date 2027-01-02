@@ -22,7 +22,12 @@ fn every_body_is_in_the_one_document_that_was_picked() {
     // The system made the document empty, and the person took its extension off.
     let picked = dir.join("Bracket");
     std::fs::write(&picked, "").unwrap();
+    let mine = dir.join("parts");
+    std::fs::create_dir_all(&mine).unwrap();
+    std::fs::write(mine.join("lid.funda"), b"mine").unwrap();
+    let other = Zipped::new(&dir.join("other.zip")).unwrap();
     let zipped = Zipped::new(&picked).unwrap();
+    assert_ne!(other.path().parent(), zipped.path().parent());
     let bodies = zipped.path();
     assert_eq!(bodies.file_name().unwrap(), "Bracket");
     assert!(!bodies.exists() && bodies.parent().unwrap().is_dir(), "the engine makes the folder itself");
@@ -34,7 +39,10 @@ fn every_body_is_in_the_one_document_that_was_picked() {
     let packed = zipped.pack(&written).unwrap();
     assert_eq!(packed, dir.join("Bracket.zip").to_string_lossy());
     assert_eq!(held(&packed), [("Lid.stl".to_owned(), vec![0; 5000]), ("Größe.stl".to_owned(), vec![1; 5000])]);
-    assert!(!dir.join("parts").exists());
+    assert_eq!(std::fs::read(mine.join("lid.funda")).unwrap(), b"mine");
+    assert!(!bodies.parent().unwrap().exists());
+    assert!(other.path().parent().unwrap().is_dir());
+    drop(other);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -70,7 +78,7 @@ fn an_obj_goes_into_the_zip_with_its_materials_and_pictures() {
         want.sort();
         assert_eq!(names, want);
         assert!(held.iter().filter(|f| f.0.ends_with(".png")).all(|f| f.1 == b"a picture"));
-        assert!(!dir.join("parts").exists());
+        assert!(!to.parent().unwrap().exists());
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
