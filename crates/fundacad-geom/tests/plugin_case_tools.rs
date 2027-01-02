@@ -478,6 +478,21 @@ fn posts_up_to_a_lid_reach_it_and_drill_it() {
 }
 
 #[test]
+fn a_hollow_lid_that_shuts_the_screws_in_is_said() {
+    if !component_built() {
+        return;
+    }
+    let mut hollow = plain_box(FLAT, 10.);
+    hollow.extend(FLAT.solid("hollow", 23., json!(4), rect(60., 40.), "cut", "body2"));
+    let mut s = boss(FLAT, true, json!({}));
+    s["faces"][1] = FLAT.face("body2", 0., 0., 30.);
+    let (d, r) = change(hollow, s);
+    near(d[1], -4. * PI * 1.7 * 1.7 * 3.);
+    let a = advice(&r);
+    assert!(a.iter().any(|a| a.contains("has more material above a screw hole")), "{a:?}");
+}
+
+#[test]
 fn a_boss_that_cannot_be_made_says_why_and_changes_nothing() {
     if !component_built() {
         return;

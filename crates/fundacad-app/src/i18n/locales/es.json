@@ -5187,6 +5187,7 @@
   "toolbox.refused.boss.blocked": "Algo de {floor} estorba encima de la torreta {n}",
   "toolbox.refused.boss.loose": "Las torretas no quedan unidas a {floor}",
   "toolbox.refused.boss.weakWall": "Solo quedan {wall} mm de pared alrededor del agujero, {size} sujeta bien desde {good} mm",
+  "toolbox.refused.boss.lidShut": "Un agujero para tornillo termina dentro de {lid}. La pared exterior impide introducir el tornillo.",
   "toolbox.refused.lip.oneBody": "Las dos caras están en {body}, elija un borde en cada uno de dos cuerpos",
   "toolbox.refused.lip.pick": "Elija el borde que recibe el labio y luego el que recibe la ranura",
   "toolbox.refused.lip.notFacing": "Los dos bordes no están enfrentados, gire las piezas para que lo estén",

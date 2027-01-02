@@ -5187,6 +5187,7 @@
   "toolbox.refused.boss.blocked": "Quelque chose sur {floor} gêne au-dessus du bossage {n}",
   "toolbox.refused.boss.loose": "Les bossages ne tiennent pas à {floor}",
   "toolbox.refused.boss.weakWall": "Il ne reste que {wall} mm de paroi autour du trou, {size} tient bien à partir de {good} mm",
+  "toolbox.refused.boss.lidShut": "Un trou de vis s’arrête à l’intérieur de {lid}. La paroi extérieure bloque la vis.",
   "toolbox.refused.lip.oneBody": "Les deux faces sont sur {body}, choisissez un bord sur chacun de deux corps",
   "toolbox.refused.lip.pick": "Choisissez le bord qui reçoit la lèvre, puis celui qui reçoit la rainure",
   "toolbox.refused.lip.notFacing": "Les deux bords ne se font pas face, tournez les pièces pour qu’ils se fassent face",

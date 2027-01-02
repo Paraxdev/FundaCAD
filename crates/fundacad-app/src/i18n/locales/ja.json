@@ -5187,6 +5187,7 @@
   "toolbox.refused.boss.blocked": "ボス {n} の上に {floor} の一部が当たっています",
   "toolbox.refused.boss.loose": "ボスが {floor} につながりません",
   "toolbox.refused.boss.weakWall": "穴の周りの壁は {wall} mm しかありません。{size} は {good} mm 以上でしっかり固定できます",
+  "toolbox.refused.boss.lidShut": "ねじ穴が {lid} の内部で止まっています。外壁があるため、ねじを差し込めません。",
   "toolbox.refused.lip.oneBody": "両方の面が {body} にあります。2 つのボディで縁を 1 つずつ選択してください",
   "toolbox.refused.lip.pick": "リップを付ける縁を選択し、次に溝を付ける縁を選択してください",
   "toolbox.refused.lip.notFacing": "2 つの縁が向かい合っていません。向かい合うように部品を回してください",

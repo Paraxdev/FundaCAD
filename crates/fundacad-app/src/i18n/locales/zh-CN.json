@@ -5187,6 +5187,7 @@
   "toolbox.refused.boss.blocked": "螺钉柱 {n} 上方被 {floor} 的某处挡住",
   "toolbox.refused.boss.loose": "螺钉柱没有与 {floor} 连接",
   "toolbox.refused.boss.weakWall": "孔周围只剩 {wall} mm 壁厚，{size} 需要 {good} mm 以上才牢固",
+  "toolbox.refused.boss.lidShut": "螺钉孔止于 {lid} 内部。外壁挡住了螺钉。",
   "toolbox.refused.lip.oneBody": "两个面都在 {body} 上，请在两个实体上各选一个边缘面",
   "toolbox.refused.lip.pick": "先选择加唇边的边缘面，再选择开凹槽的边缘面",
   "toolbox.refused.lip.notFacing": "两个边缘面没有相对，请转动零件使其相对",

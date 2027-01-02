@@ -5187,6 +5187,7 @@
   "toolbox.refused.boss.blocked": "Something on {floor} is in the way above post {n}",
   "toolbox.refused.boss.loose": "The posts do not hold on to {floor}",
   "toolbox.refused.boss.weakWall": "Only {wall} mm of wall is left around the hole, {size} holds well from {good} mm",
+  "toolbox.refused.boss.lidShut": "A screw hole stops inside {lid}. The outer wall blocks the screw.",
   "toolbox.refused.lip.oneBody": "Both faces are on {body}, pick one rim on each of two bodies",
   "toolbox.refused.lip.pick": "Pick the rim that gets the lip, then the rim that gets the groove",
   "toolbox.refused.lip.notFacing": "The two rims do not face each other, turn the parts so that they do",
