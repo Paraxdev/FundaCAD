@@ -34,7 +34,9 @@ fn edits_recompute_dependents_and_keep_the_original_and_metadata() {
     let original = json!({"document": part(), "extra": [1,2]}).to_string();
     fs::write(dir.join("part.funda"), &original).unwrap();
     run(dir, &["part.funda", "--set", "w=6", "--set", "margin=w / 2", "--out", "big.funda"], 0);
-    let saved: Value = serde_json::from_slice(&fs::read(dir.join("big.funda")).unwrap()).unwrap();
+    assert!(fundacad_format::fnda::looks_like_fnda(&dir.join("big.funda")));
+    let saved: Value =
+        serde_json::from_str(&fundacad_format::read_document(&dir.join("big.funda"), dir).unwrap()).unwrap();
     assert_eq!(saved["extra"], json!([1, 2]));
     assert_eq!(saved["document"]["parameters"], json!({"w":6, "margin":3, "span":15}));
     assert_eq!(saved["document"]["paramDefs"]["margin"]["expr"], "w / 2");
@@ -55,8 +57,8 @@ fn plain_parameters_and_embedded_geometry_survive_a_binary_round_trip() {
     fs::write(dir.join("part.funda"), original.to_string()).unwrap();
     run(dir, &["part.funda", "--set", "scale=2", "-o", "large.fundab"], 0);
     assert!(fundacad_format::fnda::looks_like_fnda(&dir.join("large.fundab")));
-    run(dir, &["large.fundab", "--set", "scale=0.5", "-o", "small.funda"], 0);
-    let saved: Value = serde_json::from_slice(&fs::read(dir.join("small.funda")).unwrap()).unwrap();
+    run(dir, &["large.fundab", "--set", "scale=0.5", "-o", "small.funda.json"], 0);
+    let saved: Value = serde_json::from_slice(&fs::read(dir.join("small.funda.json")).unwrap()).unwrap();
     assert_eq!(saved["geometry"], original["geometry"]);
     assert_eq!(saved["parameters"]["scale"], 0.5);
     assert_eq!(saved["paramDefs"]["scale"]["expr"], "0.5");
@@ -73,7 +75,7 @@ fn invalid_arguments_and_existing_destinations_are_refused() {
     run(dir, &["part.funda", "-o", "new.funda"], 2);
     run(dir, &["part.funda", "-o", "new.funda", "--set", "w="], 2);
     run(dir, &["part.funda", "-o", "new.funda", "--set", "w=1", "--set", "w=2"], 2);
-    for dest in ["part.funda", "kept.funda", "new.stl"] {
+    for dest in ["part.funda", "kept.funda", "new.stl", "new.json"] {
         run(dir, &["part.funda", "--set", "w=6", "--out", dest], 2);
     }
     assert_eq!(fs::read_to_string(dir.join("kept.funda")).unwrap(), "keep");
@@ -123,7 +125,8 @@ fn sketch_variants_solve_the_final_dimensions_and_preserve_the_original() {
     let original = source.to_string();
     fs::write(dir.join("part.funda"), &original).unwrap();
     run(dir, &["part.funda", "--set", "width=26", "-o", "variant.funda"], 0);
-    let saved: Value = serde_json::from_slice(&fs::read(dir.join("variant.funda")).unwrap()).unwrap();
+    let saved: Value =
+        serde_json::from_str(&fundacad_format::read_document(&dir.join("variant.funda"), dir).unwrap()).unwrap();
     let entity = &saved["features"][0]["entities"][0];
     assert_eq!(saved["features"][0]["constraints"][0]["value"], 13);
     assert!((entity["width"].as_f64().unwrap() - 13.).abs() < 1e-8);
@@ -147,7 +150,8 @@ fn sketch_variants_solve_the_final_dimensions_and_preserve_the_original() {
     ]);
     fs::write(dir.join("snapped.funda"), snapped.to_string()).unwrap();
     run(dir, &["snapped.funda", "--set", "width=26", "-o", "loose.funda"], 0);
-    let saved: Value = serde_json::from_slice(&fs::read(dir.join("loose.funda")).unwrap()).unwrap();
+    let saved: Value =
+        serde_json::from_str(&fundacad_format::read_document(&dir.join("loose.funda"), dir).unwrap()).unwrap();
     let left: Vec<_> =
         saved["features"][0]["constraints"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
     assert_eq!(left, ["d1", "d2", "d3", "h1", "r1", "c3"]);

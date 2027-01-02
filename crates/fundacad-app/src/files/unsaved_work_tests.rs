@@ -87,7 +87,12 @@ fn closing_asks_again_about_work_done_while_its_save_ran(app: &mut TestAppContex
     cx.run_until_parked();
     assert_eq!(cx.windows().len(), 1, "the window took the last width with it");
     assert!(cx.update(|_, cx| asking(cx)).is_some());
-    let saved = || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path).unwrap()).unwrap();
+    let saved = || {
+        serde_json::from_str::<serde_json::Value>(
+            &fundacad_format::read_document(&path, path.parent().unwrap()).unwrap(),
+        )
+        .unwrap()
+    };
     assert_eq!(saved()["parameters"]["width"], json!(20.0));
 
     cx.update(|window, cx| press(window, cx, "enter"));

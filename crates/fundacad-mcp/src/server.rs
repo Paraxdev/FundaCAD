@@ -340,7 +340,7 @@ fn went_back(was: &Doc, seen: &Doc, now: &Doc) -> bool {
 struct State {
     doc: Doc,
     path: Option<PathBuf>,
-    /// The app's document `path` and `unread_sections` are of, None while they are the private copy's.
+    /// The app's document `path` and `extras` are of, None while they are the private copy's.
     session: Option<Value>,
     /// What the app showed before a `doc_open` here, so an undo of that is told from an edit of the opened document.
     replaced: Option<Doc>,
@@ -371,9 +371,8 @@ struct State {
     /// the app goes so work moved to a private engine can be compared with it.
     app_build: Option<Value>,
     app_pid: Option<i64>,
-    /// Sections of the opened `.fundab` this build cannot read, which a JSON
-    /// save leaves out.
-    unread_sections: Vec<String>,
+    /// File encoding, picture and sections outside the document.
+    extras: docfile::Extras,
 }
 
 /// What a call that was refused or stopped puts back.
@@ -383,7 +382,7 @@ struct Before {
     session: Option<Value>,
     private_edits: bool,
     private_file: Option<PathBuf>,
-    unread_sections: Vec<String>,
+    extras: docfile::Extras,
 }
 
 impl State {
@@ -394,7 +393,7 @@ impl State {
             session: self.session.clone(),
             private_edits: self.private_edits,
             private_file: self.private_file.clone(),
-            unread_sections: self.unread_sections.clone(),
+            extras: self.extras.clone(),
         }
     }
 
@@ -404,7 +403,7 @@ impl State {
         self.session = before.session;
         self.private_edits = before.private_edits;
         self.private_file = before.private_file;
-        self.unread_sections = before.unread_sections;
+        self.extras = before.extras;
         self.reported = None;
     }
 
@@ -418,7 +417,7 @@ impl State {
         if self.session != session {
             self.session = session;
             self.path = None;
-            self.unread_sections.clear();
+            self.extras = Default::default();
             self.reported = None;
         }
     }
@@ -486,7 +485,7 @@ impl FundaCad {
                 replaced: None,
                 app_build: None,
                 app_pid: None,
-                unread_sections: Vec::new(),
+                extras: Default::default(),
             })),
             turn: Arc::new(Mutex::new(())),
             writing: Arc::default(),
@@ -860,7 +859,7 @@ impl FundaCad {
             if st.replaced.as_ref().is_some_and(|was| went_back(was, &seen, &st.doc)) {
                 st.replaced = None;
                 st.path = None;
-                st.unread_sections.clear();
+                st.extras = Default::default();
             }
             // No invalidate: `view` checks the cached mesh against the document in hand anyway,
             // and dropping it on every pull would make each live build then view rebuild twice.
@@ -990,7 +989,7 @@ impl FundaCad {
         let mut st = self.state.lock().await;
         st.doc = model::new_document();
         st.path = None;
-        st.unread_sections.clear();
+        st.extras = Default::default();
         st.invalidate();
         st.looks = Looks::default();
         st.reported = None;
@@ -999,7 +998,7 @@ impl FundaCad {
 
     #[tool(
         name = "doc_open",
-        description = "Load a .funda document from disk.",
+        description = "Open .funda, .fundab or .funda.json.",
         input_schema = crate::tools::doc_open(),
         annotations(read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
@@ -1013,12 +1012,12 @@ impl FundaCad {
             },
             Err(e) => return Ok(e),
         };
-        let exts = [docfile::TEXT_EXT, docfile::BINARY_EXT];
+        let exts = docfile::EXTENSIONS;
         let path = match self.reached(AskKind::Open, "doc_open", path, &exts).await {
             Ok(p) => p,
             Err(e) => return Ok(e),
         };
-        let (doc, blobs, unread) = match docfile::read_document_full(&path) {
+        let (doc, blobs, extras) = match docfile::read_document_full(&path) {
             Ok(v) => v,
             Err(e) => return Ok(failure(e.to_string())),
         };
@@ -1040,7 +1039,7 @@ impl FundaCad {
         }
         let mut st = self.state.lock().await;
         st.doc = doc;
-        st.unread_sections = unread;
+        st.extras = extras;
         fundacad_core::body_ids::settle_opened(&mut st.doc);
         model::fill_defaults(&mut st.doc);
         st.path = Some(path.clone());
@@ -1048,6 +1047,9 @@ impl FundaCad {
         st.reported = None;
         let newer = model::newer_file_note(&st.doc).map_or(String::new(), |n| format!("\nnote: {n}"));
         let issues = model::recompute_parameters(&mut st.doc);
+        if st.extras.picture.is_some() {
+            st.extras.pictured_doc = docfile::hash(&serde_json::to_vec(&st.doc).unwrap_or_default());
+        }
         st.looks = Looks::of(&st.doc);
         let note = if issues.is_empty() {
             String::new()
@@ -1080,7 +1082,7 @@ The format comes from the extension unless given. A .gltf whose buffers sit in s
 
     #[tool(
         name = "doc_save",
-        description = "Write the document to a .funda file, which the FundaCAD app opens directly. Saves to the path it was opened from if none is given. The path ends in .funda; another kind of file there is kept unless overwrite:true. Any ordinary folder works; home itself, a drive root, hidden (dot) folders and network paths are refused, and a server started with --allow-path keeps to those folders.",
+        description = "Save to the opened path or give a new one: .funda (binary), .fundab (binary), .funda.json (text). Existing documents keep their encoding. Other files require overwrite:true. Use an ordinary local folder within --allow-path if set.",
         input_schema = crate::tools::doc_save(),
         annotations(read_only_hint = false, destructive_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
@@ -1096,7 +1098,13 @@ The format comes from the extension unless given. A .gltf whose buffers sit in s
                 Err(e) => return Ok(e),
             }
         };
-        let ext = if docfile::is_binary_path(&path) { docfile::BINARY_EXT } else { docfile::TEXT_EXT };
+        let ext = if fundacad_format::json_doc::is_text_doc_path(&path) {
+            fundacad_format::json_doc::TEXT_DOC_EXT
+        } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("fundab")) {
+            fundacad_format::json_doc::BINARY_DOC_EXT
+        } else {
+            fundacad_format::json_doc::DOC_EXT
+        };
         let path = match self.reached(AskKind::Save, "doc_save", path, &[ext]).await {
             Ok(p) => p,
             Err(e) => return Ok(e),
@@ -1105,11 +1113,8 @@ The format comes from the extension unless given. A .gltf whose buffers sit in s
         if let Some(why) = write_target::recovery_refusal(&path) {
             return Ok(failure(why));
         }
-        // A .fundab path gets docfile's own refusal, which says how to make one.
-        if !docfile::is_binary_path(&path) {
-            if let Some(why) = write_target::extension_refusal(&path, &[docfile::TEXT_EXT], "doc_save") {
-                return Ok(failure(why));
-            }
+        if let Some(why) = write_target::extension_refusal(&path, &docfile::EXTENSIONS, "doc_save") {
+            return Ok(failure(why));
         }
         model::recompute_parameters(&mut st.doc);
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -1150,8 +1155,9 @@ The format comes from the extension unless given. A .gltf whose buffers sit in s
             )));
         }
         // Judged after the geometry has come from the engine, right before the write.
-        if !docfile::is_binary_path(&path) && !truthy(args.get("overwrite")) {
-            if let Some(why) = write_target::overwrite_refusal(&path, &[docfile::TEXT_EXT], "doc_save") {
+        if !truthy(args.get("overwrite")) {
+            if let Some(why) = write_target::overwrite_refusal(&path, &[fundacad_format::json_doc::DOC_EXT], "doc_save")
+            {
                 return Ok(failure(why));
             }
         }
@@ -1171,7 +1177,16 @@ The format comes from the extension unless given. A .gltf whose buffers sit in s
         }
         let mut stamped = st.doc.clone();
         model::stamp_for_save(&mut stamped);
-        if let Err(e) = docfile::write_with(&path, &stamped, Some(&root), &fetched) {
+        let mut extras = st.extras.clone();
+        if st.path.as_ref() != Some(&path) || path.exists() {
+            extras.binary = fundacad_format::container::binary_for_save(&path);
+        }
+        if extras.picture.is_some()
+            && extras.pictured_doc != docfile::hash(&serde_json::to_vec(&st.doc).unwrap_or_default())
+        {
+            extras.picture = None;
+        }
+        if let Err(e) = docfile::write_file(&path, &stamped, Some(&root), &fetched, &extras, docfile::MAX_DOC_TEXT) {
             let why = asking_failed.map_or_else(String::new, |e| format!("\n{}", crate::blobs::engine_problem(&e)));
             return Ok(failure(format!("{e}{why}")));
         }
@@ -1186,15 +1201,18 @@ The format comes from the extension unless given. A .gltf whose buffers sit in s
                 root.display()
             )
         };
-        let left_out = if st.unread_sections.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "
-note: left out of the file, because this build cannot read them and a .funda has no place for them: {}. Open the original .fundab in FundaCAD and save as .fundab to keep them.",
-                std::mem::take(&mut st.unread_sections).join(", ")
-            )
-        };
+        let mut left_out = String::new();
+        if !extras.dropped.is_empty() {
+            left_out =
+                format!("\nnote: These sections could not be read and were left out: {}.", extras.dropped.join(", "));
+            extras.dropped.clear();
+        }
+        if !extras.binary && !extras.sections.is_empty() {
+            let names =
+                extras.sections.drain(..).map(|(c, _)| docfile::section_name(c.kind, &c.name)).collect::<Vec<_>>();
+            left_out.push_str(&format!("\nnote: Text files cannot keep these binary sections: {}. Save the original as .funda or .fundab to keep them.", names.join(", ")));
+        }
+        st.extras = extras;
         let embedded = docfile::referenced_geometry(&st.doc).len();
         let geometry =
             if embedded > 0 { format!(", with {embedded} imported bodies' geometry") } else { String::new() };

@@ -665,7 +665,7 @@ documents with big imports (`cargo run --release -p fundacad-cli --example bench
 | Stage | What it measures |
 |---|---|
 | `scan <out.stl> [--triangles N]` | writes a deterministic binary STL shaped like a reference scan, 2,000,000 triangles by default |
-| `pack <file> <out_stem>` | imports a file, saves it as `.fundab` and `.funda`, and times deflate level 1 and 6 and BLAKE2b on its biggest blob |
+| `pack <file> <out_stem>` | imports a file, saves it as `.fundab` and `.funda.json`, and times deflate level 1 and 6 and BLAKE2b on its biggest blob |
 | `open <file>` | reads the document into an empty blob store, stage by stage, then the engine side: blob read, `blob_to_shape`, a cold rebuild and the mesh |
 | `reopen <file>` | the same with the blob store already filled, the common case |
 

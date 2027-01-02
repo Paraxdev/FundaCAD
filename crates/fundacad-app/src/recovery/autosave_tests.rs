@@ -81,6 +81,7 @@ fn a_running_apps_slot_is_never_a_leftover_and_a_gone_apps_is() {
     drop(other);
     let want = Leftover { id: "52-3".into(), doc: dir.join("52-3.funda"), envelope: envelope(None, 950) };
     assert_eq!(leftovers(&dir, Some("41-7")), [want]);
+    assert!(fundacad_format::fnda::looks_like_fnda(&dir.join("52-3.funda")));
     assert_eq!(read_doc(&dir.join("52-3.funda"))["features"][0]["width"], json!(9.0));
     drop(own);
     let _ = std::fs::remove_dir_all(&dir);

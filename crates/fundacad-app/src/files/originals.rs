@@ -220,8 +220,8 @@ impl Originals {
 
     /// Moves the app's copy to a folder without an original.
     fn keep(&self, folder: &str, copy: &Path) -> Result<PathBuf, String> {
-        let stem = copy.file_stem().unwrap_or_default().to_string_lossy();
-        let ext = copy.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+        let stem = super::document_stem(copy).unwrap_or_default().to_string_lossy();
+        let ext = &copy.file_name().unwrap_or_default().to_string_lossy()[stem.len()..];
         let n = (2..).find(|n| !self.root.join(format!("{folder}-{n}")).exists()).unwrap_or(2);
         let dir = self.root.join(format!("{folder}-{n}"));
         let to = dir.join(format!("{stem} {n}{ext}"));

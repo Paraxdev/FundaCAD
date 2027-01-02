@@ -1234,6 +1234,7 @@ dependencies = [
  "blake2",
  "flate2",
  "fundacad-core",
+ "fundacad-format",
  "fundacad-osl",
  "fundacad-protocol",
  "fundacad-sketch",

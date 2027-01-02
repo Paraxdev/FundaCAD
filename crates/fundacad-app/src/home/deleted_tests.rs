@@ -17,7 +17,7 @@ fn temp(name: &str) -> PathBuf {
 #[test]
 fn a_deleted_document_comes_back_whole_and_never_over_another() {
     let dir = temp("back");
-    let (bin, doc) = (dir.join("deleted"), dir.join("work/Lid.funda"));
+    let (bin, doc) = (dir.join("deleted"), dir.join("work/Lid.funda.json"));
     fs::write(&doc, "first").unwrap();
     let first = take(&bin, &doc, Some(5), 1000).unwrap();
     assert!(!doc.exists());
@@ -26,7 +26,7 @@ fn a_deleted_document_comes_back_whole_and_never_over_another() {
     assert_eq!(list(&bin), [first.clone(), second.clone()]);
     fs::write(&doc, "third").unwrap();
 
-    assert_eq!(restore(&first, None).unwrap(), dir.join("work/Lid (2).funda"));
+    assert_eq!(restore(&first, None).unwrap(), dir.join("work/Lid (2).funda.json"));
     fs::remove_dir_all(dir.join("work")).unwrap();
     assert_eq!(restore(&second, None).unwrap(), doc, "its folder is made again");
     assert_eq!(fs::read_to_string(&doc).unwrap(), "second");

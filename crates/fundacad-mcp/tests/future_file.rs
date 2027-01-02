@@ -30,15 +30,16 @@ async fn a_newer_file_opens_with_a_note_and_saves_back_whole() {
         "{reply}"
     );
 
-    // A .fundab path is refused by the writer, after the document was stamped.
+    // The writer cannot replace a directory, even after the document was stamped.
     let refused = dir.path().join("saved.fundab");
+    std::fs::create_dir(&refused).unwrap();
     let r = srv.t_doc_save(args(&refused)).await.unwrap();
     assert!(is_error(&r), "{}", text_of(&r));
     let got = srv.t_doc_get(json!({}).as_object().cloned().unwrap()).await.unwrap();
     let got: Value = serde_json::from_str(&text_of(&got)).unwrap();
     assert_eq!(got["version"], input["version"], "a save that fails leaves the document as it was");
 
-    let out = dir.path().join("saved.funda");
+    let out = dir.path().join("saved.funda.json");
     let r = srv.t_doc_save(args(&out)).await.unwrap();
     assert!(!is_error(&r), "{}", text_of(&r));
     let mut saved: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();

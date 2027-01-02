@@ -40,7 +40,7 @@ fn the_json_file_keeps_its_geometry_through_a_save() {
     let blob = blobs.join(format!("{HASH}.bbrep"));
     assert!(blob.exists(), "the blob only w1 names is published");
 
-    let saved = dir.join("saved.funda");
+    let saved = dir.join("saved.funda.json");
     write_document(&saved, &doc, &BTreeMap::from([(HASH.to_string(), blob)]), &BTreeMap::new(), &[], "t").unwrap();
     assert_eq!(serde_json::from_str::<Value>(&std::fs::read_to_string(&saved).unwrap()).unwrap(), input());
     let _ = std::fs::remove_dir_all(&dir);

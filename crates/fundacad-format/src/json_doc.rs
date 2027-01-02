@@ -1,4 +1,4 @@
-//! The readable `.funda`, pretty JSON. JSON has nowhere for an import's BREP, so the referenced geometry rides in one
+//! The readable `.funda.json` and older text documents. JSON has nowhere for an import's BREP, so the referenced geometry rides in one
 //! top-level map of content hash to base64 BinTools bytes, written last so a person sees the feature tree first.
 //! Opening publishes each blob only once its bytes prove the hash, as the binary and ZIP readers do.
 
@@ -13,8 +13,8 @@ use blake2::{Blake2b, Digest};
 
 use crate::preview::PREVIEW_KEY;
 
-/// The extension that selects the binary format. `.funda` and every other
-/// document extension is written as JSON.
+pub const DOC_EXT: &str = "funda";
+pub const TEXT_DOC_EXT: &str = "funda.json";
 pub const BINARY_DOC_EXT: &str = "fundab";
 
 /// Top-level key of a JSON document holding the geometry its imports reference.
@@ -29,7 +29,12 @@ const DAMAGED: &str = "This document's embedded geometry is damaged and cannot b
 type Blake2b128 = Blake2b<U16>;
 
 pub fn is_binary_doc_path(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(BINARY_DOC_EXT))
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case(DOC_EXT) || e.eq_ignore_ascii_case(BINARY_DOC_EXT))
+}
+
+pub fn is_text_doc_path(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"))
+        && path.file_stem().and_then(|s| Path::new(s).extension()).is_some_and(|e| e.eq_ignore_ascii_case(DOC_EXT))
 }
 
 pub(crate) fn is_hash(s: &str) -> bool {
@@ -65,6 +70,16 @@ pub fn write_json_document(
     blob_paths: &BTreeMap<String, PathBuf>,
     preview: Option<&[u8]>,
 ) -> Result<(), String> {
+    write_json_document_within(dest, document_json, blob_paths, preview, MAX_DOC_TEXT)
+}
+
+pub fn write_json_document_within(
+    dest: &Path,
+    document_json: &str,
+    blob_paths: &BTreeMap<String, PathBuf>,
+    preview: Option<&[u8]>,
+    limit: u64,
+) -> Result<(), String> {
     let value: serde_json::Value =
         serde_json::from_str(document_json).map_err(|e| format!("the document is not valid JSON: {e}"))?;
     let obj = value.as_object().ok_or("the document is not a JSON object")?;
@@ -85,7 +100,7 @@ pub fn write_json_document(
     }
     if text_len > MAX_DOC_TEXT {
         return Err(format!(
-            "This document is larger than the {} MiB a .funda file can hold. Save it as a .{BINARY_DOC_EXT} file instead.",
+            "This document is larger than the {} MiB a text file can hold. Save a new .funda file instead.",
             MAX_DOC_TEXT >> 20
         ));
     }
@@ -122,6 +137,9 @@ pub fn write_json_document(
         }
         w(&mut out, "\n}\n")?;
         let file = out.into_inner().map_err(|e| e.to_string())?;
+        if file.metadata().map_err(|e| e.to_string())?.len() > limit.min(MAX_DOC_TEXT) {
+            return Err("This document is too large for a text file. Save a new .funda file instead.".into());
+        }
         file.sync_all().map_err(|e| e.to_string())
     };
     if let Err(e) = build() {

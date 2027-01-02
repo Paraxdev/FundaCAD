@@ -100,7 +100,8 @@ fn a_document_round_trips_through_a_file() {
     for r in &rs {
         assert!(!r.is_error, "{}", r.text);
     }
-    let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("it was saved")).expect("JSON");
+    let doc: Value =
+        serde_json::from_str(&fundacad_format::read_document(&path, tmp.path()).expect("it was saved")).expect("JSON");
     assert_eq!(doc["features"][0]["height"], json!("h"), "the parameter reference was flattened");
     assert_eq!(doc["parameters"]["h"], json!(12.0), "the derived cache the engine reads is missing");
     assert_eq!(doc["paramDefs"]["h"]["expr"], json!("12"));

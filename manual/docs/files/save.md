@@ -8,10 +8,12 @@ Ctrl+S saves, and Ctrl+Shift+S (Save As…) asks where. Save As offers two forma
 
 | Format | What it is |
 |---|---|
-| `.funda` | Readable text that suits git. |
-| `.fundab` | Smaller, and can often repair itself if the disk damages it. It saves fast even when the document holds a big import. |
+| `.funda` | The default for new documents. This binary format compresses large imports and can repair some damage. |
+| `.funda.json` | Readable text for scripts and version control. |
 
-Saving also takes a picture of the model for its card on [Home](home.md). The picture is kept on this computer, not in the file.
+FundaCAD recognizes the format from the contents. Save keeps a text document in text, even when its name ends in `.funda`. You can still open and save binary `.fundab` files. To change formats, use Save As and choose a new name.
+
+Both formats keep saved versions and can store a preview of the model for [Home](home.md) and your file manager.
 
 ## Recovery
 
@@ -24,4 +26,4 @@ A file saved by a newer version of FundaCAD still opens. A notice lists the step
 1. The History shows those steps grayed, and saving writes them back unchanged.
 2. The bodies after them may differ until you open the file in the newer version.
 3. The file's saved versions are kept.
-4. Parts of a `.fundab` file that this version does not read are kept only if you save it as `.fundab` again.
+4. Only a binary file can keep extra sections this version does not read. FundaCAD asks before leaving them out of a text file.

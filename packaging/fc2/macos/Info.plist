@@ -53,6 +53,7 @@
       <array>
         <string>funda</string>
         <string>fundacad</string>
+        <string>funda.json</string>
         <string>fundab</string>
       </array>
     </dict>
@@ -84,7 +85,7 @@
       <string>FundaCAD document</string>
       <key>UTTypeConformsTo</key>
       <array>
-        <string>public.json</string>
+        <string>public.data</string>
       </array>
       <key>UTTypeIconFile</key>
       <string>FundaCAD</string>
@@ -139,6 +140,7 @@
         <key>public.filename-extension</key>
         <array>
           <string>fundacad</string>
+          <string>funda.json</string>
         </array>
         <key>public.mime-type</key>
         <string>application/x-fundacad</string>

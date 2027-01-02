@@ -1,5 +1,5 @@
 //! Document files in both formats. The `.fundab` case is built by the spec in docs/FUNDA-FORMAT.md with parity
-//! shards the reader must step over, since only the app's writer computes them.
+//! shards the reader must step over.
 
 use std::io::Write;
 use std::path::Path;
@@ -208,14 +208,14 @@ fn a_funda_longer_than_the_app_opens_is_not_written() {
     let d = digest(&data);
     let fetched = std::collections::HashMap::from([(d.clone(), data.clone())]);
     let empty = tmp.path().join("empty");
-    let path = tmp.path().join("part.funda");
+    let path = tmp.path().join("part.funda.json");
     assert_eq!(docfile::write_with(&path, &doc(&d), Some(&empty), &fetched).unwrap(), 1);
     let len = std::fs::metadata(&path).unwrap().len();
     std::fs::remove_file(&path).unwrap();
 
     for cap in [len - 1, data.len() as u64] {
         let refused = docfile::write_within(&path, &doc(&d), Some(&empty), &fetched, cap);
-        assert!(refused.is_err_and(|e| e.0.contains(".fundab")), "cap {cap}");
+        assert!(refused.is_err_and(|e| e.0.contains(".funda")), "cap {cap}");
         assert!(!path.exists(), "cap {cap}");
     }
     assert_eq!(docfile::write_within(&path, &doc(&d), Some(&empty), &fetched, len).unwrap(), 1);
@@ -229,7 +229,7 @@ fn json_round_trips_with_geometry_embedded_last() {
     let store = tmp.path().join("blobs");
     std::fs::create_dir_all(&store).unwrap();
     std::fs::write(store.join(format!("{d}.bbrep")), &data).unwrap();
-    let path = tmp.path().join("part.funda");
+    let path = tmp.path().join("part.funda.json");
     assert_eq!(docfile::write(&path, &doc(&d), Some(&store)).unwrap(), 1);
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.find("\"features\"") < text.find("\"geometry\""), "the feature tree reads first");
@@ -328,6 +328,18 @@ fn a_fundab_whose_sections_share_bytes_is_refused() {
 }
 
 #[test]
+fn damaged_optional_sections_do_not_prevent_opening_the_document() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("future.funda");
+    let doc = doc(&digest(&geometry()));
+    write_fundab_edited(&path, &doc, &[], &[(10, "future", vec![3; 40])], |rows| rows[1].5[0] ^= 1);
+    let (read, _, extras) = docfile::read_document_full(&path).unwrap();
+    assert_eq!(doc, read);
+    assert_eq!(extras.dropped, ["future"]);
+    assert!(extras.sections.is_empty());
+}
+
+#[test]
 fn a_fundab_holds_one_byte_budget_across_its_sections() {
     let blobs: Vec<(String, Vec<u8>)> = (0..5u8).map(|i| vec![i; 1000]).map(|b| (digest(&b), b)).collect();
     let err = fundab_error("budget", &blobs, |rows| {
@@ -365,14 +377,28 @@ fn a_fundab_that_lists_one_geometry_twice_reads_it_once() {
 }
 
 #[test]
-fn saving_binary_is_refused_with_the_way_round_it() {
+fn the_binary_writer_produces_a_document_with_parity_and_history_geometry() {
     let tmp = tempfile::tempdir().unwrap();
-    let d = digest(&geometry());
-    let out = docfile::write(&tmp.path().join("part.fundab"), &doc(&d), Some(tmp.path()));
-    let Err(e) = out else {
-        panic!("wrote a .fundab without parity");
-    };
-    assert!(e.0.contains("Save As .fundab"), "{}", e.0);
+    let data = geometry();
+    let d = digest(&data);
+    let doc = with_import_only_in_history(&d);
+    let fetched = std::collections::HashMap::from([(d.clone(), data.clone())]);
+    for name in ["part.funda", "part.fundab"] {
+        let path = tmp.path().join(name);
+        assert_eq!(docfile::write_with(&path, &doc, Some(tmp.path()), &fetched).unwrap(), 1);
+        let mut bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.starts_with(b"FUNDACAD"));
+        let index =
+            fundacad_format::fnda::read_index(&mut std::fs::File::open(&path).unwrap(), &mut Default::default())
+                .unwrap();
+        let document = index.iter().find(|e| e.kind == fundacad_format::fnda::KIND_DOCUMENT).unwrap();
+        bytes[document.offset as usize] ^= 1;
+        std::fs::write(&path, bytes).unwrap();
+        let (text, report) = fundacad_format::container::open_document_checked(&path, tmp.path()).unwrap();
+        assert!(report.repaired_shards > 0);
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), json!(doc));
+        assert_eq!(std::fs::read(tmp.path().join(format!("{d}.bbrep"))).unwrap(), data);
+    }
 }
 
 #[test]
@@ -502,13 +528,18 @@ async fn a_json_save_names_the_sections_of_the_fundab_it_leaves_out() {
     let extra = [(9, "futureIndex", b"later".to_vec()), (12, "futureLog", b"more".to_vec())];
     write_fundab_with(&from, &doc(&d), &blobs, &extra);
     let (failed, reply) = open_and_save(&srv, &from, &tmp.path().join("again.fundab")).await;
-    assert!(failed && !reply.contains("futureIndex"), "{reply}");
+    assert!(!failed && !reply.contains("futureIndex"), "{reply}");
+    let kept = docfile::read_document_full(&tmp.path().join("again.fundab")).unwrap().2.sections;
+    assert_eq!(kept.len(), extra.len());
+    for ((c, data), (kind, name, bytes)) in kept.iter().zip(extra) {
+        assert_eq!((c.kind, c.name.as_str(), data.as_ref()), (kind, name, bytes.as_slice()));
+    }
 
-    let r = srv.t_doc_save(args(&tmp.path().join("part.funda"))).await.unwrap();
+    let r = srv.t_doc_save(args(&tmp.path().join("part.funda.json"))).await.unwrap();
     let reply = text_of(&r);
     assert!(!is_error(&r), "{reply}");
     let note = reply.lines().find(|l| l.starts_with("note: ")).unwrap_or_else(|| panic!("{reply}"));
-    assert!(note.contains("futureIndex") && note.contains("futureLog") && note.contains("save as .fundab"), "{reply}");
+    assert!(note.contains("futureIndex") && note.contains("futureLog") && note.contains(".fundab"), "{reply}");
 
     let r = srv.t_doc_save(args(&tmp.path().join("copy.funda"))).await.unwrap();
     assert!(!text_of(&r).contains("note: "), "a second save has nothing new to leave out: {}", text_of(&r));
@@ -573,4 +604,35 @@ fn the_text_limit_is_the_one_the_app_opens_with() {
     let format = include_str!("../../fundacad-format/src/json_doc.rs");
     assert!(format.contains("pub const MAX_DOC_TEXT: u64 = 1 << 30;"), "fundacad-format moved its limit");
     assert_eq!(docfile::MAX_DOC_TEXT, 1 << 30);
+}
+
+#[tokio::test]
+async fn saving_in_place_keeps_the_encoding_and_conversion_keeps_the_preview_and_versions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let engine = FakeEngine::start(|_, _| json!({"ok": true, "result": {}}));
+    let srv = FundaCad::with_link(engine.link());
+    let versions = json!({"objects": {}, "versions": [{"id":"v1","message":"first"}]});
+    let doc = json!({"version":10,"features":[],"versions":versions});
+    let jpeg = [255, 216, 255, 224, 18];
+    let mut from = tmp.path().join("legacy.funda");
+    fundacad_format::json_doc::write_json_document(&from, &doc.to_string(), &Default::default(), Some(&jpeg)).unwrap();
+    for (name, binary) in [
+        ("legacy.funda", false),
+        ("new.funda", true),
+        ("new.funda", true),
+        ("copy.funda.json", false),
+        ("copy.fundab", true),
+    ] {
+        let to = tmp.path().join(name);
+        let (failed, reply) = open_and_save(&srv, &from, &to).await;
+        assert!(!failed, "{reply}");
+        assert_eq!(fundacad_format::fnda::looks_like_fnda(&to), binary, "{name}");
+        assert_eq!(docfile::read_document(&to).unwrap().0["versions"], versions);
+        assert_eq!(
+            fundacad_format::preview::read(&mut std::fs::File::open(&to).unwrap()).as_deref(),
+            Some(jpeg.as_slice()),
+            "{name}"
+        );
+        from = to;
+    }
 }

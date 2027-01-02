@@ -1,6 +1,6 @@
 //! The FundaCAD document files, shared by the app, the engine and the CLI; docs/FUNDA-FORMAT.md is the specification.
-//! `fnda` is the binary `.fundab`, `container` the ZIP container it replaced plus the reader dispatch, `json_doc` the
-//! readable `.funda`, `preview` the picture in both. Nothing here knows about Tauri or geometry.
+//! `fnda` is binary format 2, `container` the ZIP container it replaced plus the reader dispatch, `json_doc` the
+//! readable JSON, `preview` the picture in both. Nothing here knows about Tauri or geometry.
 
 pub mod container;
 pub mod fnda;

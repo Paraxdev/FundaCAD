@@ -135,13 +135,15 @@ pub fn restore(d: &Deleted, other: Option<&Path>) -> io::Result<PathBuf> {
 /// An empty file in `folder` that holds the name of `file` or the next free one, so nothing there is written over.
 fn reserve(folder: &Path, file: &Path) -> io::Result<PathBuf> {
     let part = |s: Option<&std::ffi::OsStr>| s.unwrap_or_default().to_string_lossy().into_owned();
-    let (stem, ext) = (part(file.file_stem()), part(file.extension()));
+    let stem = part(crate::files::document_stem(file));
+    let name = part(file.file_name());
+    let ext = &name[stem.len()..];
     let mut to = folder.join(file.file_name().unwrap_or_default());
     for n in 2.. {
         match File::create_new(&to) {
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => to = folder.join(format!("{stem} ({n}).{ext}")),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => to = folder.join(format!("{stem} ({n}){ext}")),
             // Windows says so for a folder of that name.
-            Err(_) if to.is_dir() => to = folder.join(format!("{stem} ({n}).{ext}")),
+            Err(_) if to.is_dir() => to = folder.join(format!("{stem} ({n}){ext}")),
             made => return made.map(|_| to),
         }
     }

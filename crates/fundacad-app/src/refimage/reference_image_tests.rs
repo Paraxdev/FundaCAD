@@ -224,7 +224,7 @@ fn an_image_survives_save_and_reopen_with_its_bytes() {
     insert(&mut d, entry("ri1", "bracket.png", &hash, "image/png", [5, 3], &anchor));
     let change = json!({"angle": 30.0, "flipY": true, "opacity": 0.8, "locked": true});
     patch(&mut d, "ri1", change.as_object().unwrap()).unwrap();
-    for name in ["part.funda", "part.fundab"] {
+    for name in ["part.funda", "part.funda.json", "part.fundab"] {
         let path = dir.join(name);
         crate::files::write(&path, &d, Some(&blobs)).unwrap();
         let _ = std::fs::remove_dir_all(&reopened);

@@ -26,7 +26,10 @@ fn pretty_doc(hash: &str) -> String {
 fn only_the_binary_extension_is_binary() {
     assert!(is_binary_doc_path(Path::new("a/part.fundab")));
     assert!(is_binary_doc_path(Path::new("PART.FUNDAB")));
-    for p in ["part.funda", "part.neocad", "part.sindri", "part.json", "part", "fundab"] {
+    assert!(is_binary_doc_path(Path::new("part.FunDa")));
+    assert!(is_text_doc_path(Path::new("part.FunDa.JSON")));
+    assert!(!is_text_doc_path(Path::new("part.json")));
+    for p in ["part.funda.json", "part.neocad", "part.sindri", "part.json", "part", "fundab"] {
         assert!(!is_binary_doc_path(Path::new(p)), "{p}");
     }
 }
@@ -159,9 +162,7 @@ fn a_json_save_past_one_gib_is_refused_before_writing() {
     assert_eq!(
         (got.as_deref(), written),
         (
-            Some(
-                "This document is larger than the 1024 MiB a .funda file can hold. Save it as a .fundab file instead."
-            ),
+            Some("This document is larger than the 1024 MiB a text file can hold. Save a new .funda file instead."),
             false
         )
     );

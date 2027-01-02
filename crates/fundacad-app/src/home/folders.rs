@@ -99,7 +99,8 @@ pub struct Listing {
 }
 
 fn is_doc(path: &Path) -> bool {
-    path.extension().is_some_and(|e| crate::files::DOC_EXTS.iter().any(|d| e.eq_ignore_ascii_case(d)))
+    fundacad_format::json_doc::is_text_doc_path(path)
+        || path.extension().is_some_and(|e| crate::files::DOC_EXTS.iter().any(|d| e.eq_ignore_ascii_case(d)))
 }
 
 /// The documents in `dir` and its subfolders, four levels deep, hidden folders skipped. Errs for a folder that is gone.

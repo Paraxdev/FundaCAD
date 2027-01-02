@@ -1,6 +1,5 @@
 //! The snapshots on disk, FundaCAD 1's recovery_* commands. Each running app owns one slot in `<config>/recovery`:
-//! `<id>.funda` (written as Save writes, so imported geometry comes back, and with a binary document's bytes when it
-//! came from one), `<id>.json` saying where it came from and
+//! `<id>.funda` (a binary copy with the imported geometry), `<id>.json` saying where it came from and
 //! when, and `<id>.lock`, held locked while the app runs. A slot whose lock is free belongs to an app that is gone.
 
 use std::fs::{File, OpenOptions};
@@ -10,7 +9,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use fundacad_client::Doc;
 use fundacad_format::fnda::Carried;
-use fundacad_format::json_doc::is_binary_doc_path;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,12 +106,11 @@ pub fn write_slot(
     stop: &AtomicBool,
 ) -> Result<(), String> {
     let tmp = tmp_path(dir, id);
-    let binary = !carried.is_empty() || envelope.source.as_deref().is_some_and(is_binary_doc_path);
     let lost = crate::files::bring_back(doc, blob_dir, carried, envelope.source.as_deref());
     if !lost.is_empty() {
         log::warn!("autosaved without the geometry of {}", lost.join(", "));
     }
-    crate::files::write_as(&tmp, binary, doc, blob_dir, carried)?;
+    crate::files::write_as(&tmp, true, doc, blob_dir, carried)?;
     if stop.load(Ordering::SeqCst) {
         let _ = std::fs::remove_file(&tmp);
         return Ok(());

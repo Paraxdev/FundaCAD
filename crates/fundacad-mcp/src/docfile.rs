@@ -1,33 +1,27 @@
-//! `.funda` is pretty JSON, `.fundab` the binary format 2 (docs/FUNDA-FORMAT.md), told apart by the first bytes.
-//! Geometry rides beside the document object and reaches the engine's store only once its bytes prove its hash.
-//! A `.fundab` save is refused, since only the app computes its Reed-Solomon parity.
+//! Documents in both encodings, identified by their first bytes.
+//! Geometry reaches the engine's store only once its bytes prove its hash.
 
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use base64::Engine as _;
 use blake2::digest::{Update, VariableOutput};
+use fundacad_format::{container, fnda, json_doc, preview};
 use serde_json::{Map, Value};
 
 #[cfg(test)]
 mod segmented_tests;
 
-pub const BINARY_EXT: &str = "fundab";
-pub const TEXT_EXT: &str = "funda";
-pub const GEOMETRY_KEY: &str = "geometry";
-/// The picture the app puts in a file, never a part of the document.
-const PREVIEW_KEY: &str = "preview";
-const MAGIC: &[u8; 8] = b"FUNDACAD";
-const TAIL_MAGIC: &[u8; 8] = b"FNDATAIL";
-const KIND_DOCUMENT: u8 = 1;
-const KIND_GEOMETRY: u8 = 2;
-/// The last kind this build knows, the app carries every section above it.
-const KIND_PREVIEW: u8 = 5;
+pub const EXTENSIONS: [&str; 3] = [json_doc::DOC_EXT, json_doc::BINARY_DOC_EXT, json_doc::TEXT_DOC_EXT];
+use fnda::{KIND_DOCUMENT, KIND_GEOMETRY, KIND_PREVIEW, MAGIC, TAIL_MAGIC};
+pub use json_doc::EMBEDDED_GEOMETRY_KEY as GEOMETRY_KEY;
+use preview::PREVIEW_KEY;
 const MAX_TOTAL: u64 = 8 << 30;
 // serde_json refuses 128 containers nested in each other, so an item here sits inside at most 126 of them.
 const MAX_CBOR_DEPTH: usize = 126;
-/// The app refuses to open a .funda longer than this (fundacad_format::json_doc::MAX_DOC_TEXT).
-pub const MAX_DOC_TEXT: u64 = 1 << 30;
+pub use json_doc::MAX_DOC_TEXT;
 /// Below the app's budget: this reader holds each geometry body in memory, the app streams it to disk.
 const MAX_GEOMETRY: u64 = 2 << 30;
 
@@ -53,8 +47,13 @@ pub fn blob_dir() -> PathBuf {
         .map_or_else(|| crate::app_session::app_data_dir().join("blobs"), PathBuf::from)
 }
 
-pub fn is_binary_path(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.to_string_lossy().to_ascii_lowercase() == BINARY_EXT)
+#[derive(Clone, Default)]
+pub struct Extras {
+    pub binary: bool,
+    pub sections: Vec<(fnda::Carried, Arc<[u8]>)>,
+    pub dropped: Vec<String>,
+    pub picture: Option<Arc<[u8]>>,
+    pub pictured_doc: String,
 }
 
 pub fn hash(data: &[u8]) -> String {
@@ -128,22 +127,23 @@ pub fn read_document(path: &Path) -> Result<(Map<String, Value>, Vec<(String, Ve
     read_document_full(path).map(|(doc, blobs, _)| (doc, blobs))
 }
 
-/// Also names the `.fundab` sections this build cannot read, which a JSON file has no place for.
+/// Also keep the validated preview and any sections a binary save can carry forward.
 pub fn read_document_full(
     path: &Path,
-) -> Result<(Map<String, Value>, Vec<(String, Vec<u8>)>, Vec<String>), DocumentFileError> {
+) -> Result<(Map<String, Value>, Vec<(String, Vec<u8>)>, Extras), DocumentFileError> {
     let Ok(raw) = std::fs::read(path) else {
         return fail(format!("No such file: {}", path.display()));
     };
     let tail_is_magic = raw.len() >= 64 && &raw[raw.len() - 64..raw.len() - 56] == TAIL_MAGIC;
-    let (doc, blobs, unread) = if raw.starts_with(MAGIC) || tail_is_magic {
+    let binary = raw.starts_with(MAGIC) || tail_is_magic || raw.starts_with(b"PK");
+    let (doc, blobs, mut extras) = if raw.starts_with(MAGIC) || tail_is_magic {
         read_fnda(&raw)?
     } else if raw.starts_with(b"PK") {
         let (doc, blobs) = read_zip(path)?;
-        (doc, blobs, Vec::new())
+        (doc, blobs, Extras::default())
     } else {
         let (doc, blobs) = read_json(path, &raw)?;
-        (doc, blobs, Vec::new())
+        (doc, blobs, Extras::default())
     };
     let Value::Object(mut doc) = doc else {
         return fail(format!("{} is not a FundaCAD document (no `features`).", path.display()));
@@ -155,7 +155,9 @@ pub fn read_document_full(
     if let Some(why) = crate::model::shape_problem(&doc) {
         return fail(format!("{} is not a FundaCAD document ({why}).", path.display()));
     }
-    Ok((doc, blobs, unread))
+    extras.binary = binary;
+    extras.picture = preview::read(&mut std::io::Cursor::new(&raw)).map(Into::into);
+    Ok((doc, blobs, extras))
 }
 
 /// Best effort: a store this process cannot write is no reason to refuse a
@@ -325,7 +327,7 @@ fn importing_features(doc: &Map<String, Value>, digests: &[String]) -> String {
 
 /// Returns the number of geometry blobs embedded.
 pub fn write(path: &Path, doc: &Map<String, Value>, root: Option<&Path>) -> Result<usize, DocumentFileError> {
-    write_with(path, doc, root, &std::collections::HashMap::new())
+    write_with(path, doc, root, &HashMap::new())
 }
 
 /// `fetched` holds geometry from somewhere other than the local store, the engine's socket as a rule.
@@ -333,7 +335,7 @@ pub fn write_with(
     path: &Path,
     doc: &Map<String, Value>,
     root: Option<&Path>,
-    fetched: &std::collections::HashMap<String, Vec<u8>>,
+    fetched: &HashMap<String, Vec<u8>>,
 ) -> Result<usize, DocumentFileError> {
     write_within(path, doc, root, fetched, MAX_DOC_TEXT)
 }
@@ -343,24 +345,50 @@ pub fn write_within(
     path: &Path,
     doc: &Map<String, Value>,
     root: Option<&Path>,
-    fetched: &std::collections::HashMap<String, Vec<u8>>,
+    fetched: &HashMap<String, Vec<u8>>,
     max_text: u64,
 ) -> Result<usize, DocumentFileError> {
-    if is_binary_path(path) {
-        return fail(
-            "a .fundab file carries error correction only the FundaCAD app writes. Save as \
-             .funda here, then open it in FundaCAD and Save As .fundab.",
-        );
-    }
+    let extras = Extras { binary: container::binary_for_save(path), ..Default::default() };
+    write_file(path, doc, root, fetched, &extras, max_text)
+}
+
+pub fn write_file(
+    path: &Path,
+    doc: &Map<String, Value>,
+    root: Option<&Path>,
+    fetched: &HashMap<String, Vec<u8>>,
+    extras: &Extras,
+    max_text: u64,
+) -> Result<usize, DocumentFileError> {
     let root = root.map_or_else(blob_dir, Path::to_path_buf);
-    let mut body: Map<String, Value> =
-        doc.iter().filter(|(k, _)| k.as_str() != GEOMETRY_KEY).map(|(k, v)| (k.clone(), v.clone())).collect();
-    let mut blobs = Vec::new();
+    let mut body = doc.clone();
+    body.shift_remove(GEOMETRY_KEY);
+    body.shift_remove(PREVIEW_KEY);
+    let mut blobs = BTreeMap::new();
+    let mut packed = false;
+    let scratch = tempfile::tempdir().map_err(|e| DocumentFileError(e.to_string()))?;
+    let mut include = |digest: String| -> Result<bool, DocumentFileError> {
+        let path = if let Some(data) = fetched.get(&digest) {
+            if hash(data) != digest {
+                return wrong_geometry();
+            }
+            packed |= data.starts_with(fundacad_core::schema::PACKED_MESH_MAGIC);
+            let path = scratch.path().join(format!("{digest}.bbrep"));
+            std::fs::write(&path, data).map_err(|e| DocumentFileError(e.to_string()))?;
+            path
+        } else if let Some(data) = local_blob(&root, &digest) {
+            packed |= data.starts_with(fundacad_core::schema::PACKED_MESH_MAGIC);
+            root.join(format!("{digest}.bbrep"))
+        } else {
+            return Ok(false);
+        };
+        blobs.insert(digest, path);
+        Ok(true)
+    };
     let mut missing = Vec::new();
     for digest in referenced_geometry(&body) {
-        match fetched.get(&digest).cloned().or_else(|| local_blob(&root, &digest)) {
-            Some(data) => blobs.push((digest, data)),
-            None => missing.push(digest),
+        if !include(digest.clone())? {
+            missing.push(digest);
         }
     }
     if !missing.is_empty() {
@@ -379,58 +407,27 @@ pub fn write_within(
         ));
     }
     for digest in optional_geometry(&body) {
-        if let Some(data) = fetched.get(&digest).cloned().or_else(|| local_blob(&root, &digest)) {
-            blobs.push((digest, data));
-        }
+        include(digest)?;
     }
-    let encoded: u64 = blobs.iter().map(|(_, d)| (d.len() as u64).div_ceil(3) * 4 + 80).sum();
-    if encoded > max_text {
-        return too_long(encoded, max_text);
-    }
-    let packed = blobs.iter().any(|(_, d)| d.starts_with(fundacad_core::schema::PACKED_MESH_MAGIC));
-    let mut geometry = Map::new();
-    for (digest, data) in blobs {
-        geometry.insert(digest, Value::String(base64::engine::general_purpose::STANDARD.encode(data)));
-    }
-    let embedded = geometry.len();
-    // An older document keeps its own version, the app still has its migrations to run on it.
+    // Older documents still need the app's migrations.
     if packed && body.get("version").and_then(Value::as_i64) == Some(crate::model::FORMAT_VERSION) {
         body.insert("version".into(), Value::from(crate::model::READS_UP_TO));
     }
-    if embedded > 0 {
-        body.insert(GEOMETRY_KEY.into(), Value::Object(geometry));
+    let text = serde_json::to_string_pretty(&body).map_err(|e| DocumentFileError(e.to_string()))?;
+    let picture = extras.picture.as_deref();
+    if extras.binary {
+        let mut carried = Vec::new();
+        for (c, data) in &extras.sections {
+            let file = scratch.path().join(format!("{}.bin", c.hash));
+            std::fs::write(&file, data).map_err(|e| DocumentFileError(e.to_string()))?;
+            carried.push((c.clone(), file));
+        }
+        container::write_container(path, &text, &blobs, &BTreeMap::new(), &carried, picture, "FundaCAD 2")
+            .map_err(DocumentFileError)?;
+    } else {
+        json_doc::write_json_document_within(path, &text, &blobs, picture, max_text).map_err(DocumentFileError)?;
     }
-    let mut text = match serde_json::to_string_pretty(&Value::Object(body)) {
-        Ok(t) => t,
-        Err(e) => return fail(format!("the document could not be written: {e}")),
-    };
-    text.push('\n');
-    if text.len() as u64 > max_text {
-        return too_long(text.len() as u64, max_text);
-    }
-    let tmp = path.with_extension(format!(
-        "{}.tmp-{}",
-        path.extension().map_or(String::new(), |e| e.to_string_lossy().into_owned()),
-        std::process::id()
-    ));
-    if std::fs::write(&tmp, text.as_bytes()).is_err() {
-        return fail(format!("cannot write {}", path.display()));
-    }
-    if std::fs::rename(&tmp, path).is_err() {
-        let _ = std::fs::remove_file(&tmp);
-        return fail(format!("cannot write {}", path.display()));
-    }
-    Ok(embedded)
-}
-
-fn too_long<T>(len: u64, max_text: u64) -> Result<T, DocumentFileError> {
-    fail(format!(
-        "the document with its imported geometry comes to {} MiB, more than the {} MiB a .funda file \
-         can hold, so nothing was written. Remove the largest imports, or save it from the FundaCAD \
-         app as .fundab.",
-        len.div_ceil(1 << 20),
-        max_text >> 20
-    ))
+    Ok(blobs.len())
 }
 
 // Format 2, read without repair: the data shards are the stored bytes, so joining them and checking
@@ -462,10 +459,10 @@ fn crc32(data: &[u8]) -> u32 {
 }
 
 fn damaged<T>() -> Result<T, DocumentFileError> {
-    fail("this .fundab file is damaged, open it in FundaCAD to repair it")
+    fail("this binary document is damaged, open it in FundaCAD to repair it")
 }
 
-fn read_fnda(raw: &[u8]) -> Result<(Value, Vec<(String, Vec<u8>)>, Vec<String>), DocumentFileError> {
+fn read_fnda(raw: &[u8]) -> Result<(Value, Vec<(String, Vec<u8>)>, Extras), DocumentFileError> {
     let mut table: Option<&[u8]> = None;
     let heads = [0usize, raw.len().saturating_sub(64)];
     for at in heads {
@@ -525,57 +522,74 @@ fn read_fnda(raw: &[u8]) -> Result<(Value, Vec<(String, Vec<u8>)>, Vec<String>),
             read.push(r);
         }
     }
-    if read.iter().try_fold(0u64, |sum, r| sum.checked_add(r.rawlen as u64)).is_none_or(|sum| sum > MAX_TOTAL) {
+    let Some(mut remaining) = read.iter().try_fold(MAX_TOTAL, |left, r| left.checked_sub(r.rawlen as u64)) else {
         return fail("this document expands to more than 8 GiB and was refused");
-    }
+    };
 
     let mut doc: Option<Value> = None;
     let mut blobs: Vec<(String, Vec<u8>)> = Vec::new();
-    let unread = rows
-        .iter()
-        .filter(|r| r.kind > KIND_PREVIEW)
-        .map(|r| if r.name.is_empty() { format!("kind {}", r.kind) } else { r.name.clone() })
-        .collect();
+    let mut extras = Extras::default();
     for r in read {
-        let (Some(step), Some(stride)) = (r.shard.checked_mul(r.k), (r.k + r.m).checked_mul(r.shard)) else {
-            return damaged();
-        };
-        if r.stored > raw.len() || r.off > raw.len() {
-            return damaged();
-        }
-        let mut data = Vec::with_capacity(r.stored);
-        let mut q = r.off;
-        while q < r.end && q < raw.len() && data.len() < r.stored {
-            data.extend_from_slice(&raw[q..q.saturating_add(step).min(raw.len())]);
-            q = q.saturating_add(stride);
-        }
-        data.truncate(r.stored);
-        // A deflated section is hashed as it streams before it is kept, so one that fails its digest is never held.
-        let body = if r.codec == 1 {
-            let streamed = hash_stream(flate2::read::DeflateDecoder::new(&data[..]).take(r.rawlen as u64 + 1));
-            if streamed != Some((r.digest.clone(), r.rawlen as u64)) {
-                return damaged();
-            }
-            inflate_raw(&data, r.rawlen).unwrap_or_default()
-        } else {
-            if hash(&data) != r.digest {
-                return damaged();
-            }
-            data
-        };
-        if body.len() != r.rawlen {
-            return damaged();
-        }
+        let body = section(raw, r)?;
         if r.kind == KIND_DOCUMENT {
             doc = Some(cbor(&body)?);
         } else if r.name == r.digest {
             blobs.push((r.digest.clone(), body));
         }
     }
-    match doc {
-        Some(doc) => Ok((doc, blobs, unread)),
-        None => fail("this .fundab file has no document in it"),
+    // Optional sections never prevent opening the document, even when damaged.
+    for r in rows.iter().filter(|r| r.kind > KIND_PREVIEW) {
+        let data = remaining.checked_sub(r.rawlen as u64).and_then(|left| {
+            remaining = left;
+            section(raw, r).ok()
+        });
+        if let Some(data) = data {
+            let carried = fnda::Carried { kind: r.kind, name: r.name.clone(), hash: r.digest.clone() };
+            extras.sections.push((carried, data.into()));
+        } else {
+            extras.dropped.push(section_name(r.kind, &r.name));
+        }
     }
+    match doc {
+        Some(doc) => Ok((doc, blobs, extras)),
+        None => fail("this binary file has no document in it"),
+    }
+}
+
+fn section(raw: &[u8], r: &Row) -> Result<Vec<u8>, DocumentFileError> {
+    if !matches!(r.codec, fnda::CODEC_RAW | fnda::CODEC_DEFLATE) {
+        return damaged();
+    }
+    let (Some(step), Some(stride)) = (r.shard.checked_mul(r.k), (r.k + r.m).checked_mul(r.shard)) else {
+        return damaged();
+    };
+    if r.stored > raw.len() || r.off > raw.len() {
+        return damaged();
+    }
+    let mut data = Vec::with_capacity(r.stored);
+    let mut q = r.off;
+    while q < r.end && q < raw.len() && data.len() < r.stored {
+        data.extend_from_slice(&raw[q..q.saturating_add(step).min(raw.len())]);
+        q = q.saturating_add(stride);
+    }
+    data.truncate(r.stored);
+    // A deflated section is hashed as it streams before it is kept, so one that fails its digest is never held.
+    let body = if r.codec == 1 {
+        let streamed = hash_stream(flate2::read::DeflateDecoder::new(&data[..]).take(r.rawlen as u64 + 1));
+        if streamed != Some((r.digest.clone(), r.rawlen as u64)) {
+            return damaged();
+        }
+        inflate_raw(&data, r.rawlen).unwrap_or_default()
+    } else {
+        if hash(&data) != r.digest {
+            return damaged();
+        }
+        data
+    };
+    if body.len() != r.rawlen {
+        return damaged();
+    }
+    Ok(body)
 }
 
 struct Row {
@@ -591,6 +605,14 @@ struct Row {
     shard: usize,
     k: usize,
     m: usize,
+}
+
+pub fn section_name(kind: u8, name: &str) -> String {
+    if name.is_empty() {
+        format!("kind {kind}")
+    } else {
+        name.to_owned()
+    }
 }
 
 fn table_rows(table: &[u8]) -> Result<Vec<Row>, DocumentFileError> {
@@ -696,7 +718,7 @@ fn cbor(b: &[u8]) -> Result<Value, DocumentFileError> {
 }
 
 fn bad_cbor<T>() -> Result<T, DocumentFileError> {
-    fail("this .fundab file's document is not valid CBOR")
+    fail("this binary file's document is not valid CBOR")
 }
 
 fn cbor_len(b: &[u8], p: usize, ai: u8) -> Result<(Option<u64>, usize), DocumentFileError> {

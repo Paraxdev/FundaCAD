@@ -311,8 +311,10 @@ single executable. It still requires the system WebView2 runtime.
 
 ## What each installer registers for Open With
 
-`.funda` (JSON) and `.fundab` (binary) are FundaCAD documents everywhere. Windows
-and macOS take them from `bundle.fileAssociations` in `src-tauri/tauri.conf.json`;
+`.funda` (binary by default, also readable JSON) and `.fundab` (binary)
+are FundaCAD documents everywhere. The text option is `.funda.json`.
+Linux matches the full suffix. No installer claims the generic `.json`
+extension. In FundaCAD 1, Windows and macOS take the associations from `bundle.fileAssociations` in `src-tauri/tauri.conf.json`;
 Linux from the files in `packaging/`. The MIME types are the same on every
 platform, `application/x-fundacad` and `application/x-fundacad-bundle`, and
 `launch_args.rs` checks the config and the Linux files agree.

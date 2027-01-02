@@ -1,6 +1,6 @@
 [package]
 name = "fundacad-format"
-description = "FundaCAD document files: the binary .fundab, the ZIP container and the JSON .funda"
+description = "FundaCAD document files: binary and JSON documents and the old ZIP container"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

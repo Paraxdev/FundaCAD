@@ -55,7 +55,7 @@ use fundacad_client::transfer::files::{route_dropped_name, DropAction, IMPORT_EX
 use fundacad_client::Doc;
 use fundacad_format::container;
 use fundacad_format::fnda::Carried;
-use fundacad_format::json_doc::{self, is_binary_doc_path, BINARY_DOC_EXT};
+use fundacad_format::json_doc::{self, is_text_doc_path, BINARY_DOC_EXT, DOC_EXT, TEXT_DOC_EXT};
 use fundacad_format::preview::PREVIEW_KEY;
 use gpui::*;
 use serde_json::{json, Value};
@@ -66,13 +66,13 @@ use crate::i18n::{t, tr, Label};
 use crate::overlay::{self, Choice, Toast};
 use crate::viewport::Viewport;
 
-const DOC_EXT: &str = "funda";
 /// How long a save waits for the picture it puts in the file.
 const PICTURE_WAIT: Duration = Duration::from_secs(1);
 /// The readable document under its long name, read and saved in place as a .funda is.
 const LONG_DOC_EXT: &str = "fundacad";
 /// What the Open dialog, a drop, Home's folders and the system's file associations take as a document.
-pub const DOC_EXTS: [&str; 5] = [DOC_EXT, LONG_DOC_EXT, BINARY_DOC_EXT, LEGACY_DOC_EXTS[0], LEGACY_DOC_EXTS[1]];
+pub const DOC_EXTS: [&str; 6] =
+    [DOC_EXT, TEXT_DOC_EXT, LONG_DOC_EXT, BINARY_DOC_EXT, LEGACY_DOC_EXTS[0], LEGACY_DOC_EXTS[1]];
 const NOT_SAVABLE: &str = "files.notSavable";
 
 /// The empty document New makes and the app starts with.
@@ -86,9 +86,18 @@ pub fn new_document() -> Doc {
     d
 }
 
+pub(crate) fn document_stem(path: &Path) -> Option<&std::ffi::OsStr> {
+    let stem = path.file_stem()?;
+    if is_text_doc_path(path) {
+        Path::new(stem).file_stem()
+    } else {
+        Some(stem)
+    }
+}
+
 /// The name a document shows, its file's without the extension.
 pub fn shown_name(path: Option<&Path>) -> SharedString {
-    path.and_then(Path::file_stem)
+    path.and_then(document_stem)
         .map_or_else(|| t("document.untitled").into(), |s| s.to_string_lossy().to_string().into())
 }
 
@@ -96,11 +105,11 @@ pub fn window_title(name: &str, dirty: bool) -> String {
     format!("{name}{}, FundaCAD 2", if dirty { "*" } else { "" })
 }
 
-/// Writes `doc` as the file at `path` names, a binary .fundab or a readable .funda, with the imported geometry it uses
+/// Writes `doc` in the destination format, with the imported geometry it uses
 /// that `blob_dir` holds.
 #[cfg(test)]
 pub fn write(path: &Path, doc: &Doc, blob_dir: Option<&Path>) -> Result<(), String> {
-    write_as(path, is_binary_doc_path(path), doc, blob_dir, &[])
+    write_as(path, container::binary_for_save(path), doc, blob_dir, &[])
 }
 
 /// As a binary document `carried` is written back too, a readable one has no place for it.
@@ -187,8 +196,10 @@ fn is_hash(s: &str) -> bool {
 
 /// A save goes to the file as it is when it is a document of today, an older one or an STL is saved as a new .funda.
 pub fn saves_in_place(path: Option<&Path>) -> bool {
-    path.and_then(Path::extension)
-        .is_some_and(|e| [DOC_EXT, LONG_DOC_EXT, BINARY_DOC_EXT].iter().any(|ours| e.eq_ignore_ascii_case(ours)))
+    path.is_some_and(is_text_doc_path)
+        || path
+            .and_then(Path::extension)
+            .is_some_and(|e| [DOC_EXT, LONG_DOC_EXT, BINARY_DOC_EXT].iter().any(|ours| e.eq_ignore_ascii_case(ours)))
 }
 
 /// Where Save As opens: the document's own folder, else the Home folder it was started from.
@@ -272,6 +283,8 @@ pub enum Close {
 pub struct Files {
     viewport: Entity<Viewport>,
     path: Option<PathBuf>,
+    binary: bool,
+    saved_stamp: Option<crate::home::thumbs::Stamp>,
     /// What the original behind `path` had when this was read from it or last written to it.
     base: Option<String>,
     /// The document as last read or written, None while what is shown is not a FundaCAD document.
@@ -302,6 +315,8 @@ pub struct Files {
 /// A save to be made off the UI thread.
 struct Write {
     path: PathBuf,
+    binary: bool,
+    original_stamp: Option<crate::home::thumbs::Stamp>,
     doc: Doc,
     picture: Option<crate::viewport::Picture>,
     blob_dir: Option<PathBuf>,
@@ -321,12 +336,17 @@ struct Wrote {
 
 impl Write {
     fn run(&mut self) -> Result<Wrote, originals::Failed> {
-        let binary = is_binary_doc_path(&self.path);
         let blobs = self.blob_dir.as_deref();
         let lost = bring_back(&self.doc, blobs, &self.carried, self.from.as_deref());
-        let jpeg = self.picture.take().and_then(|p| crate::home::thumbs::jpeg(p, PICTURE_WAIT));
+        let jpeg = self.picture.take().and_then(|p| crate::home::thumbs::jpeg(p, PICTURE_WAIT)).or_else(|| {
+            let from = self.from.as_deref()?;
+            if from == self.path || self.original_stamp? != crate::home::thumbs::stamp(from)? {
+                return None;
+            }
+            fundacad_format::preview::read(&mut std::fs::File::open(from).ok()?)
+        });
         originals::save(&self.path, || {
-            write_pictured(&self.path, binary, &self.doc, blobs, &self.carried, jpeg.as_deref())
+            write_pictured(&self.path, self.binary, &self.doc, blobs, &self.carried, jpeg.as_deref())
         })?;
         Ok(Wrote { taken: crate::home::thumbs::stamp(&self.path), jpeg, lost })
     }
@@ -343,6 +363,8 @@ impl Files {
         Self {
             viewport,
             path: None,
+            binary: true,
+            saved_stamp: None,
             base: None,
             saved: None,
             dirty: false,
@@ -456,6 +478,8 @@ impl Files {
     fn mark_saved(&mut self, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         self.viewport.update(cx, |v, _| v.faces_saved());
         let saved = self.viewport.read(cx).doc_for_save().map(|d| d.into_owned());
+        self.binary = path.as_deref().is_none_or(container::looks_like_container);
+        self.saved_stamp = path.as_deref().and_then(crate::home::thumbs::stamp);
         self.now_on_disk(path, saved, window, cx);
     }
 
@@ -482,7 +506,7 @@ impl Files {
                     self.checked = None;
                     self.refresh(window, cx);
                 }
-                self.unpictured = Some((path.to_path_buf(), crate::home::thumbs::stamp(path)));
+                self.unpictured = Some((path.to_path_buf(), self.saved_stamp));
                 self.say_missing(cx);
                 self.say_damage(path, cx);
                 self.store_inline_geometry(cx);
@@ -518,9 +542,17 @@ impl Files {
         }
     }
 
+    fn binary_at(&self, path: &Path) -> bool {
+        if self.is_at(path) {
+            self.binary
+        } else {
+            container::binary_for_save(path)
+        }
+    }
+
     /// The names of the sections a save at `path` leaves out and the person was not told of yet.
     fn leaves_out(&self, path: &Path, cx: &App) -> Vec<String> {
-        if is_binary_doc_path(path) || (self.left_out && self.is_at(path)) {
+        if self.binary_at(path) || (self.left_out && self.is_at(path)) {
             return Vec::new();
         }
         let read = self.viewport.read(cx).read_beside();
@@ -693,6 +725,8 @@ impl Files {
             return None;
         };
         let write = Write {
+            binary: self.binary_at(&path),
+            original_stamp: self.saved_stamp.filter(|_| !is_dirty(Some(&doc), self.saved.as_ref())),
             path,
             doc,
             picture,
@@ -716,7 +750,7 @@ impl Files {
     ) -> bool {
         self.writing = None;
         cx.notify();
-        let Write { path, doc, carried, opened, .. } = write;
+        let Write { path, binary, doc, carried, opened, .. } = write;
         let Wrote { taken, jpeg, lost } = match wrote {
             Ok(wrote) => wrote,
             Err(originals::Failed::Deliver(error)) => {
@@ -744,7 +778,9 @@ impl Files {
             }
         });
         self.take_picture(path.clone(), taken, jpeg, cx);
-        let left_out = !is_binary_doc_path(&path) && !carried.is_empty();
+        self.binary = binary;
+        self.saved_stamp = taken;
+        let left_out = !binary && !carried.is_empty();
         self.now_on_disk(Some(path), Some(doc), window, cx);
         self.left_out = left_out;
         true
@@ -1094,6 +1130,31 @@ async fn ask_target(files: &Entity<Files>, binary: bool, cx: &mut AsyncWindowCon
     }
 }
 
+fn save_formats(binary: bool) -> [(&'static str, &'static str); 2] {
+    let mut formats = [("files.filter.documentBinary", DOC_EXT), ("files.filter.documentJson", TEXT_DOC_EXT)];
+    if !binary {
+        formats.reverse();
+    }
+    formats
+}
+
+/// Android's picker accepts a name but offers no format filters.
+#[cfg(any(test, target_os = "android"))]
+async fn ask_format(binary: bool, cx: &mut AsyncWindowContext) -> Option<bool> {
+    let [(first, _), (second, _)] = save_formats(binary);
+    let choices = vec![
+        Choice::primary(t(first)).icon(if binary { "save" } else { "text" }),
+        Choice::plain(t(second)).icon(if binary { "text" } else { "save" }),
+        Choice::plain(t("common.cancel")),
+    ];
+    let answer = cx.update(|window, cx| overlay::confirm(window, cx, t("command.saveAs"), choices)).ok()?;
+    match answer.recv().await.ok().flatten()? {
+        0 => Some(binary),
+        1 => Some(!binary),
+        _ => None,
+    }
+}
+
 /// The name typed or picked in the save dialog, and the extension it offered first.
 async fn ask_place(
     files: &Entity<Files>,
@@ -1106,6 +1167,8 @@ async fn ask_place(
             (file_dialog(window), f.name(), save_dir(f.path.as_deref(), f.save_folder.as_deref()))
         })
         .ok()?;
+    #[cfg(target_os = "android")]
+    let binary = ask_format(binary, cx).await?;
     let (ext, filters) = save_filters(binary, cfg!(target_os = "linux"));
     let mut dialog =
         dialog.set_title(Label::Command("command.saveAs").text().to_string()).set_file_name(format!("{name}.{ext}"));
@@ -1128,10 +1191,7 @@ async fn ask_place(
 /// The extension Save As proposes, and its formats. A `typed` dialog, as Linux has, neither puts the picked format's
 /// extension on the name nor says which was picked, so there one entry names both extensions.
 fn save_filters(binary: bool, typed: bool) -> (&'static str, Vec<(String, Vec<&'static str>)>) {
-    let mut formats = [("files.filter.documentJson", DOC_EXT), ("files.filter.documentBinary", BINARY_DOC_EXT)];
-    if binary {
-        formats.reverse();
-    }
+    let formats = save_formats(binary);
     let exts = formats.map(|(_, ext)| ext);
     let filters = match typed {
         true => vec![(format!("{} (.{}, .{})", t("files.filter.document"), exts[0], exts[1]), exts.to_vec())],
@@ -1162,9 +1222,9 @@ async fn ask_leaving(files: &Entity<Files>, path: &Path, cx: &mut AsyncWindowCon
         return Leave::Nothing;
     }
     let n = names.len();
-    let question = tr!("files.leaveOut.ask", n = n, names = names.join(", "), ext = BINARY_DOC_EXT);
+    let question = tr!("files.leaveOut.ask", n = n, names = names.join(", "), ext = DOC_EXT);
     let choices = vec![
-        Choice::primary(tr!("files.leaveOut.keep", ext = BINARY_DOC_EXT)).icon("save"),
+        Choice::primary(tr!("files.leaveOut.keep", ext = DOC_EXT)).icon("save"),
         Choice::danger(tr!("files.leaveOut.drop", n = n)).icon("minus"),
         Choice::plain(t("common.cancel")),
     ];
@@ -1218,10 +1278,14 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
         .ok()
     };
     let started = opened(cx);
-    let Ok((path, carries, savable)) = cx.update(|_, cx| {
+    let Ok((path, binary, savable)) = cx.update(|_, cx| {
         let f = files.read(cx);
         let v = f.viewport.read(cx);
-        (f.path.clone(), v.read_beside().is_some_and(|r| !r.carried.is_empty()), v.doc().is_some())
+        (
+            f.path.clone(),
+            f.path.is_none() || f.binary || v.read_beside().is_some_and(|r| !r.carried.is_empty()),
+            v.doc().is_some(),
+        )
     }) else {
         return false;
     };
@@ -1229,7 +1293,6 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
         let _ = cx.update(|_, cx| overlay::toast(cx, Toast::warning(t(NOT_SAVABLE))));
         return false;
     }
-    let binary = carries || path.as_deref().is_some_and(is_binary_doc_path);
     let mut target = path.filter(|p| !force_ask && saves_in_place(Some(p)));
     let target = loop {
         let picked = match target.take() {

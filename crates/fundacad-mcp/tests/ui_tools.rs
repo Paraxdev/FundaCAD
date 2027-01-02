@@ -236,6 +236,8 @@ fn ui_do_save_as_follows_the_doc_save_rules_before_the_harness_is_asked() {
     let (parts, recovery) = (work.path().join("parts"), data.join("recovery"));
     std::fs::create_dir_all(&parts).unwrap();
     std::fs::create_dir_all(&recovery).unwrap();
+    let binary = parts.join("binary.funda");
+    std::fs::write(&binary, b"FUNDACAD").unwrap();
     let notes = parts.join("notes.funda");
     std::fs::write(&notes, "my notes, not a model").unwrap();
     let s = |p: &Path| p.to_string_lossy().replace('\\', "/");
@@ -252,6 +254,8 @@ fn ui_do_save_as_follows_the_doc_save_rules_before_the_harness_is_asked() {
         assert!(reply.is_error && reply.text.contains(why), "{}: {}", path.display(), reply.text);
     }
     mcp.call("ui_open", json!({}));
+    let refused = mcp.call("ui_do", save(&binary, true));
+    assert!(refused.is_error && refused.text.contains("binary document"), "{}", refused.text);
     let ok = mcp.call("ui_do", save(&notes, true));
     assert!(!ok.is_error && ok.text.contains("did save_as"), "{}", ok.text);
     assert!(!ok.text.contains("overwrite"), "overwrite reached the harness: {}", ok.text);

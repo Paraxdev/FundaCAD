@@ -46,9 +46,9 @@ before the model rebuilds. A changed sketch must satisfy its constraints.
 If a fixed point prevents the change, the command leaves the output unwritten.
 
 Choose a new file under an existing directory with `--out` or `-o`.
-Use `.funda` or `.fundacad` for readable JSON and `.fundab` for binary.
+Use `.funda` or `.fundab` for binary and `.funda.json` or `.fundacad` for readable JSON.
 Embedded geometry travels with the variant. If the source has extra binary
-sections, use `.fundab` to keep them. The command leaves the input intact
+sections, choose binary to keep them. The command leaves the input intact
 and never replaces an existing output.
 
 In a script, check the exit code before exporting. Zero means the variant

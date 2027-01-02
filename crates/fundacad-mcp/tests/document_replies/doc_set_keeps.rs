@@ -56,7 +56,7 @@ fn call<E: std::fmt::Debug>(r: Result<rmcp::model::CallToolResult, E>) {
 async fn saved(srv: &FundaCad, dir: &Path, name: &str) -> Map<String, Value> {
     let path = dir.join(name);
     call(srv.t_doc_save(args(json!({"path": path.to_string_lossy()}))).await);
-    serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
+    fundacad_mcp::docfile::read_document(&path).unwrap().0
 }
 
 async fn opened_server(dir: &Path) -> (FakeEngine, FundaCad) {
