@@ -48,6 +48,8 @@ mod inner {
         pub fn step_assembly_root_count(a: &StepAssembly) -> i32;
         pub fn step_assembly_root_shape(a: &StepAssembly, i: i32) -> Result<UniquePtr<TopoDS_Shape>>;
         pub fn step_assembly_is_assembly(a: &StepAssembly) -> bool;
+        pub fn step_assembly_ahead_planned(a: &StepAssembly) -> usize;
+        pub fn step_assembly_ahead_kept(a: &StepAssembly) -> usize;
         /// Edges of `shape` more than `limit` from a face they bound, the widest gap in `widest[0]`.
         pub fn step_edges_away(shape: &TopoDS_Shape, limit: f64, widest: &mut [f64]) -> Result<i32>;
         pub fn step_widest_tolerance(shape: &TopoDS_Shape) -> Result<f64>;

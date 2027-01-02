@@ -47,6 +47,7 @@ fn entry(edges: Vec<Shape>) -> FResult<SketchEntry> {
         edges,
         face: None,
         curves: Vec::new(),
+        edge_of: Vec::new(),
         spots: HashMap::new(),
     })
 }

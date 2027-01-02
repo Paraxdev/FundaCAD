@@ -7,10 +7,10 @@
 mod tests;
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use fundacad_core::face_prints::{follow_held, follow_parted, FaceTrack, Followed, Held, Parting};
+use fundacad_core::face_prints::{Bodies, Followed, Follower, Held, Parted};
 use serde_json::{Map, Value};
 
 use super::material::{Doc, ASSIGN_KEY, FACE_KEY, PRINTS_KEY};
@@ -19,7 +19,8 @@ use super::scene::Body;
 
 #[derive(Default)]
 pub struct FaceFollow {
-    track: Option<FaceTrack>,
+    follower: Follower,
+    bodies: Bodies,
     /// The face keys as the last follow left them, so an edit since shows.
     saved: Option<(Option<Value>, Option<Value>)>,
     /// The document the track belongs to, by `Viewport::opened`.
@@ -29,21 +30,6 @@ pub struct FaceFollow {
     drawn: RefCell<Option<(Stamp, Worn)>>,
     /// The drawn faces' finishes, read again only when the face keys, the library or the build change.
     pub(super) finishes: RefCell<Option<(Stamp, Option<Value>, u64, FaceFinishes)>>,
-    /// Lost faces whose key a found face took, kept until the document is saved.
-    held: Held,
-    /// The lost faces of the last follow, so a rebuild can tell the ones it lost.
-    lost: Vec<(String, Value)>,
-    /// Each body a split made in the build on screen and the body it was part of.
-    parts: Vec<(String, String)>,
-    /// The bodies of the build on screen, and those a rollback or a failed step only hides. None before a first build.
-    known: Option<HashSet<String>>,
-}
-
-/// What passes between bodies in a build with splits.
-pub(super) struct Parted {
-    old: Vec<Arc<Body>>,
-    parts: Vec<(String, String)>,
-    known: HashSet<String>,
 }
 
 type Stamp = (Option<Value>, Option<Value>, u64, u64);
@@ -72,57 +58,6 @@ fn stamped(stamp: &Stamp, doc: &Doc, builds: u64, opened: u64) -> bool {
         && (stamp.2, stamp.3) == (builds, opened)
 }
 
-fn object(v: Option<&Value>) -> Map<String, Value> {
-    v.and_then(Value::as_object).cloned().unwrap_or_default()
-}
-
-/// The document's face keys followed onto `built`, None when it has none.
-pub fn followed(doc: &Doc, built: &[Arc<Body>], track: Option<&FaceTrack>) -> Option<Followed> {
-    followed_held(doc, &Held::default(), built, track)
-}
-
-pub fn followed_held(doc: &Doc, held: &Held, built: &[Arc<Body>], track: Option<&FaceTrack>) -> Option<Followed> {
-    let materials = doc.get(FACE_KEY).and_then(Value::as_object)?;
-    Some(follow_held(materials, &object(doc.get(PRINTS_KEY)), held, built, track))
-}
-
-fn followed_parted(
-    doc: &Doc,
-    held: &Held,
-    built: &[Arc<Body>],
-    track: Option<&FaceTrack>,
-    p: &Parted,
-) -> Option<Followed> {
-    let materials = doc.get(FACE_KEY).and_then(Value::as_object)?;
-    let was: HashSet<&String> = p.old.iter().map(|b| &b.id).collect();
-    let back = p.known.iter().filter(|id| !was.contains(id)).cloned().collect();
-    let parting = Parting { old: &p.old, parts: &p.parts, back: &back };
-    Some(follow_parted(materials, &object(doc.get(PRINTS_KEY)), held, built, track, &parting))
-}
-
-/// Dresses each body a split has just made in the material and filament color of the body it was part of.
-fn dress_parts(doc: &mut Doc, parts: &[(String, String)], known: &HashSet<String>) {
-    for (part, from) in parts.iter().filter(|(part, _)| !known.contains(part)) {
-        for key in [ASSIGN_KEY, COLORS_KEY] {
-            let Some(map) = doc.get_mut(key).and_then(Value::as_object_mut) else { continue };
-            if let Some(worn) = map.get(from).filter(|_| !map.contains_key(part)).cloned() {
-                map.insert(part.clone(), worn);
-            }
-        }
-    }
-}
-
-/// `doc` with `f`'s saved form in place of its face keys.
-pub fn write(doc: &mut Doc, f: &Followed) {
-    for (key, map) in [(FACE_KEY, &f.materials), (PRINTS_KEY, &f.prints)] {
-        if map.is_empty() {
-            doc.remove(key);
-        } else {
-            doc.insert(key.into(), Value::Object(map.clone()));
-        }
-    }
-}
-
 impl FaceFollow {
     /// Each body's found faces and their material ids, for the build on screen.
     pub fn worn(&self, doc: Option<&Doc>, built: &[Arc<Body>], opened: u64) -> Worn {
@@ -132,11 +67,9 @@ impl FaceFollow {
         }
         let (m, p) = keys(doc);
         let stamp = (m, p, self.builds, opened);
-        let (track, held) = match self.opened == opened {
-            true => (self.track.as_ref(), &self.held),
-            false => (None, &Held::default()),
-        };
-        let worn: Worn = followed_held(doc, held, built, track).map(|f| f.worn_owned()).unwrap_or_default();
+        let fresh = Follower::default();
+        let follower = if self.opened == opened { &self.follower } else { &fresh };
+        let worn: Worn = follower.look(doc, built).map(|f| f.worn_owned()).unwrap_or_default();
         *self.drawn.borrow_mut() = Some((stamp, worn.clone()));
         worn
     }
@@ -156,55 +89,22 @@ impl super::Viewport {
         }
     }
 
-    /// The splits of the build now on screen, whose reply is `result`, after `old`. None for the first build of a
-    /// document, whose bodies keep the look it was saved with.
-    pub(super) fn parted(&mut self, old: &[Arc<Body>], result: &Map<String, Value>, failed: bool) -> Option<Parted> {
+    /// The splits of the build now on screen, whose reply is `result`. None for the first build of a document.
+    pub(super) fn parted(&mut self, result: &Map<String, Value>, failed: bool) -> Option<Parted> {
         self.follow_opened();
-        let named = |m: Option<&Value>| -> Vec<(String, String)> {
-            let pairs = m.and_then(Value::as_object).into_iter().flatten();
-            pairs.filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned()))).collect()
-        };
-        let now = named(result.get("splitFrom"));
-        let mut parts = now.clone();
-        let again: HashSet<&(String, String)> = now.iter().collect();
-        parts.extend(self.faces.parts.iter().filter(|p| !again.contains(p)).cloned());
-        let doc = self.doc();
+        let doc = self.session.as_ref().map(|s| &s.doc);
         let hidden = failed || doc.is_some_and(|d| d.contains_key("rollback"));
-        let ids = named(doc.and_then(|d| d.get("bodyIds")));
-        let mut known: HashSet<String> = self.built.iter().map(|b| b.id.clone()).collect();
-        let before = self.faces.known.take();
-        match &before {
-            Some(k) if hidden => known.extend(k.iter().cloned()),
-            Some(_) => {}
-            None => known.extend(ids.into_iter().map(|(_, id)| id)),
-        }
-        self.faces.known = Some(known);
-        self.faces.parts = if hidden { parts.clone() } else { now };
-        let known = before.filter(|_| !parts.is_empty())?;
-        Some(Parted { old: old.to_vec(), parts, known })
+        let built = self.built.iter().map(|b| b.id.as_str());
+        self.faces.bodies.built(doc, built, result.get("splitFrom"), hidden)
     }
 
-    /// Follows the face keys onto the build on screen and saves the result in the document, outside any undo step.
-    /// Returns how many dressed faces this follow lost that the one before still had. The first follow of a
-    /// document only takes note of the faces its saved keys already lost, and a `quiet` one, of an empty or failed
-    /// build, keeps the lost faces of the follow before, so neither tells of a loss.
-    pub(super) fn follow_faces(&mut self, quiet: bool, parted: Option<Parted>) -> usize {
+    /// Follows the face keys from `old` onto the build on screen and saves the result in the document, outside any
+    /// undo step. Returns how many dressed faces were lost, as [`Follower::follow`] counts them.
+    pub(super) fn follow_faces(&mut self, old: &[Arc<Body>], parted: Option<Parted>, quiet: bool) -> usize {
         self.follow_opened();
         let Some(session) = self.session.as_mut() else { return 0 };
-        let track = self.faces.track.take();
-        let first = track.is_none();
-        let held = std::mem::take(&mut self.faces.held);
         let mut next = session.doc.clone();
-        let f = match &parted {
-            Some(p) => {
-                dress_parts(&mut next, &p.parts, &p.known);
-                followed_parted(&next, &held, &self.built, track.as_ref(), p)
-            }
-            None => followed_held(&next, &held, &self.built, track.as_ref()),
-        };
-        if let Some(f) = &f {
-            write(&mut next, f);
-        }
+        let lost = self.faces.follower.follow(&mut next, old, &self.built, parted.as_ref(), quiet);
         if next != session.doc {
             let written = [FACE_KEY, PRINTS_KEY, ASSIGN_KEY, COLORS_KEY].map(|key| (key, next.get(key).cloned()));
             // Held, so a tool's pending build is still sent with its next edit.
@@ -225,32 +125,18 @@ impl super::Viewport {
             }
         }
         self.faces.saved = Some(keys(&session.doc));
-        let Some(f) = f else {
-            self.faces.lost.clear();
-            return 0;
-        };
-        let newly = f.lost.iter().filter(|l| !self.faces.lost.contains(l) && !f.elsewhere.contains(&l.0)).count();
-        if first || !quiet {
-            self.faces.lost = f.lost;
-        }
-        self.faces.held = f.held;
-        self.faces.track = Some(f.track);
-        if first || quiet {
-            0
-        } else {
-            newly
-        }
+        lost
     }
 
     /// The document is on disk now, which keeps no lost face a found one shadows.
     pub fn faces_saved(&mut self) {
-        self.faces.held = Held::default();
+        self.faces.follower.held = Held::default();
     }
 
     /// An edit or undo of face keys joins the track on the build it was made on, as a fresh face takes its print.
     pub(super) fn follow_edited_faces(&mut self) {
         if self.faces_edited() {
-            self.follow_faces(false, None);
+            self.follow_faces(&[], None, false);
         }
     }
 
@@ -264,7 +150,7 @@ impl super::Viewport {
             return false;
         }
         // A lost face cannot be compared on screen, so any edit that involves one counts as a real change.
-        let on = |d: &Doc| followed(d, &self.built, None).filter(|f| !f.any_lost()).map(|f| f.worn_owned());
+        let on = |d: &Doc| Follower::default().look(d, &self.built).filter(|f| !f.any_lost()).map(|f| f.worn_owned());
         matches!((on(doc), on(saved)), (Some(a), Some(b)) if a == b)
     }
 

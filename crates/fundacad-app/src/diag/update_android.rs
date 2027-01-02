@@ -52,8 +52,8 @@ trait Phone: Send + Sync {
     /// Free bytes where the app keeps its files, None when unknown.
     fn free(&self) -> Option<u64>;
     fn metered(&self) -> bool;
-    /// The version code of the APK and whether it is this app with the same key. None for no APK.
-    fn inspect(&self, apk: &Path) -> Option<(u64, bool)>;
+    /// The version code of the APK, whether it is this app with the same key, and its version. None for no APK.
+    fn inspect(&self, apk: &Path) -> Option<(u64, bool, String)>;
     fn allowed(&self) -> bool;
     /// Opens the setting behind `allowed`. True when it is on as the person comes back.
     fn ask_allowed(&self) -> Later<bool>;
@@ -116,19 +116,29 @@ impl Pending {
 
 /// Downloads `release` and hands it to Android. Nothing else may be under way.
 pub(super) fn start(release: Release, asset: Asset, own: u64, cx: &mut App) {
-    match phone() {
-        Some(phone) => run(Flow { phone, key: update_sig::shipped(), own }, release, asset, cx),
+    match flow(own) {
+        Some(flow) => run(flow, release, asset, cx),
         None => cx.open_url(DOWNLOAD_URL),
     }
+}
+
+fn flow(own: u64) -> Option<Flow> {
+    #[cfg(test)]
+    if let Some(flow) = tests::POSE.with_borrow(Clone::clone) {
+        return Some(Flow { own, ..flow });
+    }
+    Some(Flow { phone: phone()?, key: update_sig::shipped(), own })
 }
 
 fn run(flow: Flow, release: Release, asset: Asset, cx: &mut App) {
     if let Some(Ready(_, file)) = cx.try_global::<Ready>().filter(|r| r.0 == release && r.1.is_file()) {
         let file = file.clone();
+        set_phase(cx, Phase::Installing);
         cx.spawn(async move |cx| hand_over(flow, release, file, cx).await).detach();
         return;
     }
     forget_file(cx);
+    set_phase(cx, Phase::Downloading(0, updater::NO_SIZE));
     cx.spawn(async move |cx| {
         let size = asset.size.unwrap_or_default();
         if !fits(&flow, size, cx).await {
@@ -143,7 +153,6 @@ fn run(flow: Flow, release: Release, asset: Asset, cx: &mut App) {
 
 /// Whether a download of `size` bytes may start, which it says or asks itself.
 async fn fits(flow: &Flow, size: u64, cx: &mut AsyncApp) -> bool {
-    cx.update(|cx| set_phase(cx, Phase::Downloading(0, updater::NO_SIZE)));
     let phone = flow.phone.clone();
     let (free, metered) = cx.background_executor().spawn(async move { (phone.free(), phone.metered()) }).await;
     if free.is_some_and(|free| free < size * ROOM) {
@@ -178,7 +187,7 @@ async fn ask(question: String, yes: Choice, cx: &mut AsyncApp) -> bool {
     answer.recv().await.ok().flatten() == Some(0)
 }
 
-/// Checks the downloaded `file` again, gets the person's permission and their work safe, and has Android install it.
+/// Checks the downloaded `file` again, gets the person's work safe and their permission, and has Android install it.
 async fn hand_over(flow: Flow, release: Release, file: PathBuf, cx: &mut AsyncApp) {
     let Some(asset) = release.asset.clone() else { return };
     cx.update(|cx| set_phase(cx, Phase::Installing));
@@ -192,8 +201,14 @@ async fn hand_over(flow: Flow, release: Release, file: PathBuf, cx: &mut AsyncAp
             }
             Ok(match f.phone.inspect(&apk) {
                 None => Err(Answer::Failed("the file is no Android app".into())),
-                Some((_, false)) => Err(Answer::OtherKey),
-                Some((code, true)) if code <= f.own => Err(Answer::Older),
+                Some((_, false, _)) => Err(Answer::OtherKey),
+                Some((_, _, is)) if is.trim_start_matches('v') != version => {
+                    Err(Answer::Failed(tr!("updates.wrongVersion", actual = is, version = version)))
+                }
+                Some((code, ..)) if code <= f.own => Err(Answer::Older),
+                Some((code, ..)) if Some(code) != asset.code => {
+                    Err(Answer::Failed(tr!("updates.wrongBuild", version = version)))
+                }
                 Some(_) => Ok(f.phone.allowed()),
             })
         })
@@ -209,12 +224,20 @@ async fn hand_over(flow: Flow, release: Release, file: PathBuf, cx: &mut AsyncAp
             })
         }
     };
-    if !allowed && !get_allowed(&flow, &release, &file, cx).await {
-        return;
-    }
+    // Android may end the app as soon as its settings are open, so the work comes before them.
     if !may_leave(cx).await {
         cx.update(kept);
         return;
+    }
+    if !allowed {
+        let asked = cx.update(|cx| updater::work(cx));
+        if !get_allowed(&flow, &release, &file, cx).await {
+            return;
+        }
+        if cx.update(|cx| updater::work(cx)) != asked && !may_leave(cx).await {
+            cx.update(kept);
+            return;
+        }
     }
     cx.update(|cx| overlay::toast(cx, Toast::info(t("updates.installing"))));
     let (phone, apk) = (flow.phone.clone(), file);
@@ -297,25 +320,38 @@ pub(super) fn go_on(cx: &mut App) -> Option<PathBuf> {
     }
     let Ok(Target::Android { code }) = install::detect() else { return None };
     let (release, file) = pending?.read(code, now_secs())?;
-    go_on_with(Flow { phone: phone()?, key: update_sig::shipped(), own: code }, release, file.clone(), cx);
+    go_on_with(flow(code)?, release, file.clone(), cx);
     Some(file)
 }
 
 fn go_on_with(flow: Flow, release: Release, file: PathBuf, cx: &mut App) {
     cx.set_global(Ready(release.clone(), file.clone()));
     cx.spawn(async move |cx| {
-        // The question about the recovered work comes first.
+        // The question about the recovered work comes first, and the check at the start ends by itself.
         loop {
             cx.background_executor().timer(Duration::from_secs(2)).await;
-            if !cx.update(|cx| overlay::question_up(cx)) {
-                break;
+            let resume = cx.update(|cx| {
+                let phase = cx.default_global::<State>().phase.clone();
+                if overlay::question_up(cx) || phase == Phase::Checking {
+                    return None;
+                }
+                let resume = phase == Phase::Idle && updater::channel(cx) == release.channel;
+                if resume {
+                    set_phase(cx, Phase::Installing);
+                }
+                Some(resume)
+            });
+            match resume {
+                None => continue,
+                Some(true) => break,
+                Some(false) => return,
             }
         }
         let phone = flow.phone.clone();
-        let allowed = cx.background_executor().spawn(async move { phone.allowed() }).await;
-        let idle = cx.update(|cx| cx.default_global::<State>().phase == Phase::Idle);
-        if allowed && idle {
+        if cx.background_executor().spawn(async move { phone.allowed() }).await {
             hand_over(flow, release, file, cx).await;
+        } else {
+            cx.update(|cx| set_phase(cx, Phase::Idle));
         }
     })
     .detach();
@@ -356,7 +392,7 @@ mod here {
             installer::metered()
         }
 
-        fn inspect(&self, apk: &Path) -> Option<(u64, bool)> {
+        fn inspect(&self, apk: &Path) -> Option<(u64, bool, String)> {
             installer::inspect(apk)
         }
 

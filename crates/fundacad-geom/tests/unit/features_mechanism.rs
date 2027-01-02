@@ -140,6 +140,31 @@ fn a_drive_stays_between_its_limits() {
 }
 
 #[test]
+fn a_drive_without_a_value_that_rests_outside_its_limits_says_so() {
+    let side = |body: &str| json!({"body": body, "origin": [0, 0, 0], "zdir": [1, 0, 0]});
+    let rests = |mode: &str, limits: [f64; 2]| {
+        let r = build(json!([
+            {"id": "g", "type": "box", "length": 4, "width": 4, "height": 2},
+            {"id": "b", "type": "box", "length": 6, "width": 4, "height": 2},
+            {"id": "m", "type": "mechanism", "ground": "body1", "drive": "j", "min": limits[0], "max": limits[1],
+             "joints": [{"id": "j", "mode": mode, "a": side("body2"), "b": side("body1")}]},
+        ]));
+        ok(&r);
+        assert_at(&r, "body2", DVec3::ZERO);
+        advice(&r)
+    };
+    assert!(rests("slider", [0.0, 9.0]).is_empty() && rests("revolute", [-5.0, 0.0]).is_empty());
+    assert_eq!(
+        rests("slider", [5.0, 9.0]),
+        ["mechanism: with no value set j rests at 0 mm, which is below its lowest value, 5 mm"]
+    );
+    assert_eq!(
+        rests("revolute", [-90.0, -30.0]),
+        ["mechanism: with no value set j rests at 0 deg, which is above its highest value, -30 deg"]
+    );
+}
+
+#[test]
 fn a_linkage_stays_on_the_branch_it_was_modelled_on() {
     // Modelled elbow down, the rocker stays below the ground line all the way
     // round, though the elbow up pose meets every joint as well.

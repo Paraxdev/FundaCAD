@@ -4,9 +4,12 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
+use super::aside::{self, Spot, Stage};
 use super::{room, ValuePopup};
 use crate::motion::{hover_wash, Wash};
 use crate::theme::{Theme, S_3};
+use crate::viewport::box_press::Handles;
+use crate::viewport::Viewport;
 
 #[cfg(test)]
 #[path = "grip_tests.rs"]
@@ -22,13 +25,16 @@ struct Drag {
 #[derive(Default)]
 pub(super) struct Placement {
     pub(super) popup: Bounds<Pixels>,
+    pub(super) gesture: std::rc::Rc<super::finger::Gesture>,
     stage: Bounds<Pixels>,
     manual: Option<Point<Pixels>>,
     drag: Option<Drag>,
+    /// Beside the handles for a finger, until somebody moves the box, and the width it wraps at there.
+    spot: Option<(Spot, Option<f32>)>,
 }
 
 impl Placement {
-    fn press(&mut self, at: Point<Pixels>, reset: bool) {
+    pub(super) fn press(&mut self, at: Point<Pixels>, reset: bool) {
         if reset {
             self.drag = None;
             self.manual = None;
@@ -38,7 +44,11 @@ impl Placement {
         }
     }
 
-    fn moved(&mut self, at: Point<Pixels>) {
+    pub(super) fn let_go(&mut self) {
+        self.drag = None;
+    }
+
+    pub(super) fn moved(&mut self, at: Point<Pixels>) {
         let Some(d) = self.drag.as_mut() else { return };
         let delta = at - d.from;
         if !d.moved && delta.x.abs() < px(3.) && delta.y.abs() < px(3.) {
@@ -48,10 +58,31 @@ impl Placement {
         self.manual = Some(d.origin + delta);
     }
 
+    fn stand_aside(&mut self, handles: Option<Handles>, stage: Stage) {
+        let Some(handles) = handles else {
+            self.spot = None;
+            return;
+        };
+        let size = self.popup.size;
+        let drawn = glam::Vec2::new(size.width.as_f32(), size.height.as_f32());
+        if handles.held && self.manual.is_some() {
+            let at = self.popup.origin;
+            let at = glam::Vec2::new(at.x.as_f32(), at.y.as_f32());
+            if aside::covers(at, drawn, &handles.lines, aside::KEEP) > 0. {
+                self.manual = None;
+                self.spot = None;
+            }
+        }
+        let spot = aside::settle(self.spot.map(|s| s.0), (drawn.x > 0.).then_some(drawn), &handles, &stage);
+        self.spot = spot.map(|s| (s, room::wrap_at(stage.hi.x - stage.lo.x)));
+    }
+
     /// The stage excludes the toolbars and system insets. Keep the grip
     /// reachable even while a tall error message is wrapping.
     pub(super) fn placed(&self) -> Option<(Point<Pixels>, Option<f32>)> {
-        let at = self.manual?;
+        let Some(at) = self.manual else {
+            return self.spot.map(|(s, cap)| (aside::point_of(s.at), cap));
+        };
         let gap = px(S_3);
         let left = self.stage.left() + gap;
         let top = self.stage.top() + gap;
@@ -63,7 +94,41 @@ impl Placement {
     }
 }
 
-pub(super) fn attach(popup: &mut ValuePopup, window: &mut Window, cx: &mut App) {
+/// As `attach`, for a box by the handles of `view`. Under a finger it stands aside of them, lets a held one through and
+/// is moved by a drag on it.
+pub(super) fn attach_by(
+    popup: &mut ValuePopup,
+    view: &Entity<Viewport>,
+    grip: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let by_finger = crate::ui::for_fingers(cx) || crate::ui::touch_prompt();
+    if by_finger {
+        popup.following = false;
+    }
+    if grip {
+        attach(popup, window, cx);
+    }
+    popup.grip = popup.placement.is_some();
+    if !by_finger {
+        if let Some(state) = &popup.placement {
+            state.update(cx, |p, _| p.spot = None);
+        }
+        return;
+    }
+    let state = popup.placement.clone().unwrap_or_else(|| {
+        let key = ElementId::Name(format!("popup-placement:{}", popup.id()).into());
+        window.use_keyed_state(key, cx, |_, _| Placement::default())
+    });
+    let (handles, bounds) = view.update(cx, |v, _| (v.value_handles(), v.win.bounds));
+    popup.following = handles.as_ref().is_some_and(|h| h.held);
+    state.update(cx, |p, _| p.stand_aside(handles, Stage::of(bounds, S_3)));
+    popup.placement = Some(state);
+    popup.by_finger = Some(view.downgrade());
+}
+
+fn attach(popup: &mut ValuePopup, window: &mut Window, cx: &mut App) {
     let key = ElementId::Name(format!("popup-placement:{}", popup.id()).into());
     let state = window.use_keyed_state(key, cx, |_, _| Placement::default());
     let layout = crate::ui::compact::now();

@@ -78,9 +78,9 @@ fn the_tracer_reads_the_stored_limits() {
     let look = feed::traced_look(fundacad_tracer::Look::default(), &l);
     assert_eq!((look.bounces, look.firefly), (3, 0.0));
     assert_eq!(state::cap(l.sample_cap), 32);
-    assert_eq!(state::render_scale(2.0, 700.0, l.trace_scale), 1.0);
+    assert_eq!(state::render_scale(2.0, 700.0, l.trace_scale, false), 1.0);
     reset(View);
-    assert_eq!(state::render_scale(2.0, 700.0, current(View).trace_scale), 0.5);
+    assert_eq!(state::render_scale(2.0, 700.0, current(View).trace_scale, false), 0.5);
 }
 
 #[test]

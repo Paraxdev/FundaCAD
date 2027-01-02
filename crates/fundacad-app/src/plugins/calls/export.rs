@@ -4,7 +4,6 @@
 #[path = "export_tests.rs"]
 mod tests;
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
@@ -12,7 +11,7 @@ use gpui::App;
 use serde_json::Value;
 
 use fundacad_client::transfer::export::{
-    export_fields, written_paths, BodyScope, Colors, ExportFormat, ExportSettings, ExportStart, Refinement,
+    export_fields, export_warnings, BodyScope, Colors, ExportFormat, ExportSettings, ExportStart, Refinement,
 };
 use fundacad_client::{Client, Requests};
 
@@ -69,10 +68,12 @@ pub fn read(json: &str) -> Result<Ask, String> {
 
 #[derive(Debug, PartialEq)]
 pub struct Written {
-    pub path: PathBuf,
+    pub staged: slicer::Staged,
     pub size: u64,
     /// Whether the program's own print settings went along.
     pub preset: bool,
+    /// The features that failed, whose bodies are not in the file.
+    pub missing: Vec<(Option<String>, String)>,
 }
 
 /// The document's name, else its file's.
@@ -91,7 +92,8 @@ pub type Asked = (Weak<Client>, Requests);
 pub fn prepare(r: &Running, ask: &Ask, cx: &App) -> Result<(Work, Asked), String> {
     let vp = running::viewport(cx).ok_or(NO_DOCUMENT)?;
     let vp = vp.read(cx);
-    let link = vp.session_link(None).ok_or(NO_DOCUMENT)?;
+    let files = crate::files::current(cx);
+    let link = vp.session_link(files.as_ref().and_then(|f| f.read(cx).path())).ok_or(NO_DOCUMENT)?;
     if vp.bodies().is_empty() {
         return Err(EMPTY.into());
     }
@@ -128,11 +130,12 @@ pub fn prepare(r: &Running, ask: &Ask, cx: &App) -> Result<(Work, Asked), String
         ask.format == ExportFormat::ThreeMfProject && preset.is_some_and(|p| super::programs::takes_settings(p));
     drop(ledger);
     let file = slicer::staging_name(&name, ask.format.ext());
+    let document = link.document().to_path_buf();
     let client = link.client.clone();
     let of = Requests::default();
     let asked = (Arc::downgrade(&client), of);
     let work: Work = Box::new(move |stop| {
-        let path = slicer::staging_path(&dir, &file).map_err(|e| e.to_string())?;
+        let staged = slicer::Staged::new(&dir, &document, &file).map_err(|e| e.to_string())?;
         let presets = settled.then(|| {
             let datadir = slicer::datadir(None, dirs::config_dir().as_deref()).unwrap_or_default();
             presets::project_settings(&datadir, filaments)
@@ -142,7 +145,7 @@ pub fn prepare(r: &Running, ask: &Ask, cx: &App) -> Result<(Work, Asked), String
         let presets = presets.flatten();
         let colors = (settings.format == ExportFormat::ThreeMfProject)
             .then_some(Colors { palette: &palette, body_colors: &body_colors });
-        let mut fields = export_fields(&settings, &scope, &start, None, &path.to_string_lossy(), colors);
+        let mut fields = export_fields(&settings, &scope, &start, None, &staged.path.to_string_lossy(), colors);
         if let Some(p) = &presets {
             fields.insert("settings".into(), Value::Object(p.iter().cloned().collect()));
         }
@@ -151,9 +154,8 @@ pub fn prepare(r: &Running, ask: &Ask, cx: &App) -> Result<(Work, Asked), String
         }
         let result =
             client.of(of).export(fields).map_err(|r| if r.cancelled { CANCELLED.into() } else { r.message })?;
-        let path = written_paths(&result).first().map_or(path, PathBuf::from);
-        let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
-        Ok(Written { path, size, preset: presets.is_some() })
+        let size = std::fs::metadata(&staged.path).map_err(|e| e.to_string())?.len();
+        Ok(Written { staged, size, preset: presets.is_some(), missing: export_warnings(&result) })
     });
     Ok((work, asked))
 }

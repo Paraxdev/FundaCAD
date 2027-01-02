@@ -42,11 +42,10 @@ pub fn curve_points(result: &Map<String, Value>, id: &str) -> Vec<DVec3> {
     result.get("datumMarks").and_then(|m| m.get(id)?.get("points")).map(points).unwrap_or_default()
 }
 
-/// The longest line of the curve `id` as the build drew it.
+/// The line of the curve `id` the engine follows and joins, which it draws first.
 pub fn curve_line(result: &Map<String, Value>, id: &str) -> Option<Vec<DVec3>> {
     let lines = result.get("datumMarks")?.get(id)?.get("lines")?.as_array()?;
-    let long = |l: &Vec<DVec3>| l.windows(2).map(|w| w[0].distance(w[1])).sum::<f64>();
-    lines.iter().map(points).filter(|l| l.len() > 1).max_by(|a, b| long(a).total_cmp(&long(b)))
+    lines.iter().map(points).find(|l| l.len() > 1)
 }
 
 fn built_plane(result: &Map<String, Value>, id: &str) -> Option<Plane> {

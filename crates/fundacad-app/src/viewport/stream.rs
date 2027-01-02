@@ -96,9 +96,10 @@ impl Viewport {
         }
     }
 
-    /// A rebuild that failed, stopped or was replaced drops what it streamed.
+    /// A rebuild that failed, stopped or was replaced drops what it streamed, an older one too unless its mesh is here.
     pub(super) fn stream_drop(&mut self, revision: Option<u64>) {
-        if self.stream.as_ref().is_some_and(|s| revision.is_none_or(|r| r == s.revision)) {
+        let over = |s: &Stream, r| r == s.revision || r > s.revision && s.held.is_none();
+        if self.stream.as_ref().is_some_and(|s| revision.is_none_or(|r| over(s, r))) {
             self.stream = None;
             self.scene.unstash();
             self.show_built();

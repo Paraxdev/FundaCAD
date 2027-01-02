@@ -43,7 +43,7 @@ nav = [
     { "Print checks" = ["inspect/overhang.md", "inspect/draft-analysis.md", "inspect/printability.md", "inspect/bed-fit.md"] },
     { "Stress" = ["inspect/stress.md", "inspect/stress-results.md"] },
   ] },
-  { "Render" = ["render/materials.md", "render/editing.md", "render/graph.md", "render/environment.md", "render/lights.md", "render/props.md", "render/view-modes.md"] },
+  { "Render" = ["render/materials.md", "render/editing.md", "render/graph.md", "render/environment.md", "render/printed.md", "render/lights.md", "render/props.md", "render/view-modes.md"] },
   { "Files" = ["files/home.md", "files/save.md", "files/versions.md", "files/link.md", "files/import.md", "files/mesh-tools.md", "files/export.md"] },
   { "Plugins" = [
     "plugins/index.md",

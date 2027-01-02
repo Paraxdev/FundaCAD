@@ -74,15 +74,28 @@ fn end(ctx: &mut Ctx, id: &str, at: &PointAt, word: &str) -> FResult<End> {
     let gone = || missing(format!("{NAME}: the {word} curve it joins is not there any more, pick it again."));
     let mut look = Look::new(&*ctx, id);
     let p = look.point(at)?.ok_or_else(gone)?;
+    let mut own = Vec::new();
+    let mut spline = false;
     let edges = match at {
         PointAt::Edge { edge, .. } => look.edge(edge).into_iter().collect(),
-        PointAt::Sketch { sketch: from, .. } | PointAt::Curve { curve: from, .. } => {
-            ctx.sketches.get(from).map(|s| s.edges.clone()).unwrap_or_default()
+        PointAt::Sketch { sketch: from, entity, .. } => {
+            let Some(s) = ctx.sketches.get(from) else { return Err(gone()) };
+            if let Some(curve) = s.curves.iter().find(|c| c.id.as_ref() == Some(entity)) {
+                if curve.construction {
+                    return Err(Fail::msg(format!(
+                        "{NAME}: the {word} curve is a construction curve, pick a normal one."
+                    )));
+                }
+                spline = matches!(curve.pieces, Err("spline"));
+            }
+            own = s.edge_of.iter().map(|of| of.as_ref() == Some(entity)).collect();
+            s.edges.clone()
         }
+        PointAt::Curve { curve: from, .. } => ctx.sketches.get(from).map(|s| s.edges.clone()).unwrap_or_default(),
         _ => return Err(Fail::msg(format!("{NAME}: the {word} side is a single point, pick an edge or a curve."))),
     };
     let mut ends = Vec::new();
-    for e in &edges {
+    for (k, e) in edges.iter().enumerate() {
         let Some(path) = Path::new(e) else { continue };
         let [leg] = path.legs.as_slice() else { continue };
         if path.closed {
@@ -92,10 +105,15 @@ fn end(ctx: &mut Ctx, id: &str, at: &PointAt, word: &str) -> FResult<End> {
             [0.0, 1.0]
                 .into_iter()
                 .filter(|t| leg.at(*t).is_some_and(|(q, _)| q.distance(p) <= JOIN_TOL))
-                .filter_map(|t| run_on(leg, t)),
+                .filter_map(|t| run_on(leg, t))
+                .map(|end| (own.get(k) == Some(&true), end)),
         );
     }
-    let mut ends = ends.into_iter();
+    // A point or a center has no curve of its own, whatever ends there is meant.
+    if spline || ends.iter().any(|(own, _)| *own) {
+        ends.retain(|(own, _)| *own);
+    }
+    let mut ends = ends.into_iter().map(|(_, end)| end);
     match (ends.next(), ends.next()) {
         (Some(end), None) => Ok(end),
         (None, _) => Err(Fail::msg(format!("{NAME}: the {word} curve has no free end there, a closed loop has none."))),

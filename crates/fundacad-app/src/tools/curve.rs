@@ -122,10 +122,15 @@ pub fn follows(p: &Value) -> bool {
 }
 
 pub fn add(doc: &mut Doc, id: &str, spot: &Spot) -> Result<(), String> {
+    // A parameter outlives the point it drove until the table is next worked out, and would drive a new one of its id.
+    let defs = doc.get("paramDefs").and_then(Value::as_object).into_iter().flat_map(|d| d.values());
+    let fields = defs.filter(|d| d["target"]["feature"] == id).filter_map(|d| d["target"]["field"].as_str());
+    let aimed = fields.filter_map(|f| f.strip_prefix("points.p")?.split('.').next()?.parse::<u32>().ok()).max();
     let f = feature_mut(doc, id)?;
     let list = f.entry("points").or_insert_with(|| json!([]));
     let list = list.as_array_mut().ok_or("points is no list")?;
     let last = list.iter().filter_map(|p| p.get("id")?.as_str()?.strip_prefix('p')?.parse::<u32>().ok()).max();
+    let last = last.max(aimed);
     let [x, y, z] = build::round(spot.at.to_array());
     let mut p = json!({"id": format!("p{}", last.unwrap_or(0) + 1), "x": x, "y": y, "z": z});
     if let Some(on) = &spot.by {

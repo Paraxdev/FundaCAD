@@ -1,4 +1,4 @@
-"""Runs installer.nsi's file type macros over a made up registry: python packaging/fc2/windows/test_installer.py"""
+"""Runs installer.nsi's file type and thumbnail macros over a made up registry and folder: python packaging/fc2/windows/test_installer.py"""
 
 import os
 import re
@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SOFTWARE = "Software\\Classes\\"
 OURS = "FundaCAD2Experimental.funda"
 V1 = "FundaCAD document"
+THUMBS = "fundacad-thumbs.dll"
 
 
 class Registry:
@@ -27,7 +28,11 @@ class Registry:
         return (self.key(hive, path) or {}).get(name.lower())
 
     def write(self, hive, path, name, value):
-        self.hives[hive].setdefault(path.lower(), {})[name.lower()] = value
+        parts = path.lower().split("\\")
+        # Every Windows has CLSID itself, so it is not kept.
+        for n in range(1 + (parts[0] == "clsid"), len(parts) + 1):
+            key = self.hives[hive].setdefault("\\".join(parts[:n]), {})
+        key[name.lower()] = value
 
     def delete_value(self, hive, path, name):
         (self.key(hive, path) or {}).pop(name.lower(), None)
@@ -37,7 +42,7 @@ class Registry:
         return [k for k in self.hives[hive] if k == path or k.startswith(path + "\\")]
 
     def delete_key(self, hive, path, if_empty=False):
-        if if_empty and (self.key(hive, path) or len(self.under(hive, path)) > 1):
+        if if_empty and (self.key(hive, path) or set(self.under(hive, path)) - {path.lower()}):
             return
         for k in self.under(hive, path):
             del self.hives[hive][k]
@@ -50,16 +55,39 @@ def macros():
     with open(os.path.join(HERE, "installer.nsi"), encoding="utf-8") as fh:
         text = fh.read()
     found = re.findall(r"^!macro (\w+)([^\n]*)\n(.*?)^!macroend", text, re.M | re.S)
-    calls = [shlex.split(c, posix=True) for c in re.findall(r'^  !insertmacro ((?:UN)?ASSOCIATE\w* .*)$', text, re.M)]
-    return {n: (params.split(), body.splitlines()) for n, params, body in found}, calls
+    calls = [shlex.split(c, posix=True) for c in re.findall(r'^  !insertmacro ((?:(?:UN)?(?:ASSOCIATE|THUMBNAIL)|REPLACE)(?:_\w+)?\b.*)$', text, re.M)]
+    defines = dict(re.findall(r'^!define (THUMBS_\w+) "([^"]*)"', text, re.M))
+    return {n: (params.split(), body.splitlines()) for n, params, body in found}, calls, defines
 
 
-MACROS, CALLS = macros()
+MACROS, CALLS, DEFINES = macros()
+
+
+class Folder:
+    """The install folder. A program in use can be renamed, but not written over or deleted."""
+
+    def __init__(self):
+        self.files, self.in_use = {}, set()
+
+    def delete(self, name):
+        if self.files.get(name) not in self.in_use:
+            self.files.pop(name, None)
+
+    def rename(self, name, to):
+        if name in self.files and to not in self.files:
+            self.files[to] = self.files.pop(name)
+
+    def write(self, name, content):
+        if self.files.get(name) not in self.in_use:
+            self.files[name] = content
+            return True
+        return False
 
 
 class Machine:
-    def __init__(self, reg, silent):
+    def __init__(self, reg, silent, folder=None, version="new"):
         self.reg, self.silent, self.vars = reg, silent, {"INSTDIR": "C:\\Apps\\FundaCAD 2"}
+        self.folder, self.version, self.view, self.overwrite = folder or Folder(), version, "lastused", "on"
 
     def words(self, line, params):
         for k, v in params.items():
@@ -80,7 +108,7 @@ class Machine:
     def run(self, name, args):
         params, body = MACROS[name]
         assert len(params) == len(args), name
-        params = {"NAME": "FundaCAD 2 Experimental", "EXE": "fundacad-app.exe", **dict(zip(params, args))}
+        params = {"NAME": "FundaCAD 2 Experimental", "EXE": "fundacad-app.exe", **DEFINES, **dict(zip(params, args))}
         blocks = []
         for line in body:
             line = line.strip()
@@ -99,14 +127,29 @@ class Machine:
                 blocks.pop()
             elif live:
                 self.step(op, rest)
-        assert not blocks, name
+        assert not blocks and (self.view, self.overwrite) == ("lastused", "on"), name
 
     def step(self, op, rest):
-        sub = lambda path: path[len(SOFTWARE):] if path.startswith(SOFTWARE) else path
+        def sub(path):
+            path = path[len(SOFTWARE):] if path.startswith(SOFTWARE) else path
+            assert not path.startswith("CLSID") or self.view == "64", "Explorer never reads what a 32 bit program writes"
+            return path
+
+        name_of = lambda word: self.value(word).rpartition("\\")[2]
         if op == "!insertmacro":
             self.run(rest[0], [self.value(w) for w in rest[1:]])
         elif op == "StrCpy":
             self.vars[rest[0][1:]] = self.value(rest[1])
+        elif op == "SetRegView":
+            self.view = rest[0]
+        elif op == "SetOverwrite":
+            self.overwrite = rest[0]
+        elif op == "Delete":
+            self.folder.delete(name_of(rest[0]))
+        elif op == "Rename":
+            self.folder.rename(name_of(rest[0]), name_of(rest[1]))
+        elif op == "File":
+            assert self.folder.write(name_of(rest[0]), self.version) or self.overwrite == "try", "the setup would stop"
         elif op == "ReadRegStr":
             var, hive, path, *name = rest
             self.vars[var[1:]] = self.reg.read(hive, sub(path), (name or [""])[0]) or ""
@@ -130,12 +173,12 @@ class Machine:
 
 class InstallerTests(unittest.TestCase):
     def setUp(self):
-        self.reg = Registry()
+        self.reg, self.folder = Registry(), Folder()
 
-    def install(self, silent=False):
+    def install(self, silent=False, version="new"):
         for name, *args in CALLS:
             if not name.startswith("UN"):
-                Machine(self.reg, silent).run(name, args)
+                Machine(self.reg, silent, self.folder, version).run(name, args)
 
     def uninstall(self):
         for name, *args in CALLS:
@@ -229,6 +272,50 @@ class InstallerTests(unittest.TestCase):
             self.reg.write("HKCU", ".funda", OURS + "_backup", saved)
             self.uninstall()
             self.assertEqual(self.reg.hives["HKCU"], {}, saved)
+
+    def thumbnailer(self, ext, hive="HKCU"):
+        return self.reg.read(hive, f".{ext}\\{DEFINES['THUMBS_KEY']}", "")
+
+    def test_documents_get_their_picture_from_the_dll_until_the_uninstall(self):
+        self.install()
+        self.install(silent=True)
+        ours = DEFINES["THUMBS_CLASS"]
+        self.assertEqual([self.thumbnailer(e) for e in ("funda", "fundacad", "fundab", "fplugin")], [ours] * 3 + [None])
+        server = f"CLSID\\{ours}\\InprocServer32"
+        self.assertEqual(self.reg.read("HKCU", server, ""), "C:\\Apps\\FundaCAD 2\\" + THUMBS)
+        self.assertEqual(self.reg.read("HKCU", server, "ThreadingModel"), "Apartment")
+        self.uninstall()
+        self.assertEqual(self.reg.hives["HKCU"], {})
+        with open(os.path.join(HERE, "../../../crates/fundacad-thumbs/src/lib.rs"), encoding="utf-8") as fh:
+            built = re.search(r"CLASS: GUID = GUID::from_u128\(0x(\w+)\)", fh.read())[1]
+        self.assertEqual(built.replace("_", ""), ours.strip("{}").replace("-", "").lower())
+
+    def test_the_picture_handler_of_another_program_stays(self):
+        for hive in ("HKCU", "HKLM"):
+            self.reg = Registry()
+            self.reg.write(hive, f".funda\\{DEFINES['THUMBS_KEY']}", "", "{other}")
+            self.reg.write(hive, ".fundab\\ShellEx\\{menu}", "", "{menu}")
+            before = {k: dict(v) for k, v in self.reg.hives["HKCU"].items()}
+            self.install()
+            self.assertEqual(self.thumbnailer("funda", "HKCR"), "{other}")
+            self.assertEqual(self.thumbnailer("fundab"), DEFINES["THUMBS_CLASS"])
+            self.uninstall()
+            self.assertEqual(self.reg.hives["HKCU"], before, hive)
+
+    def test_an_update_replaces_the_dll_explorer_has_open(self):
+        old = THUMBS + ".old"
+        self.install(version="1")
+        self.install(version="2")
+        self.assertEqual(self.folder.files, {THUMBS: "2"})
+        self.folder.in_use = {"2"}
+        self.install(version="3")
+        self.assertEqual(self.folder.files, {THUMBS: "3", old: "2"})
+        self.folder.in_use = {"2", "3"}
+        self.install(version="4")
+        self.assertEqual(self.folder.files, {THUMBS: "3", old: "2"})
+        self.folder.in_use = set()
+        self.install(version="5")
+        self.assertEqual(self.folder.files, {THUMBS: "5"})
 
 
 if __name__ == "__main__":
