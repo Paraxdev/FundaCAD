@@ -170,7 +170,7 @@ pub fn groups(rows: &[Shortcut], problems: &[Problem], user: &[keymap::UserKey],
 
 /// A group for each plugin with commands, in the order of the plugins' names.
 fn plugin_groups(rows: &[Shortcut], user: &[keymap::UserKey]) -> Vec<Group> {
-    let mut by: std::collections::BTreeMap<&str, Vec<Row>> = Default::default();
+    let mut by: std::collections::BTreeMap<(&str, &str), Vec<Row>> = Default::default();
     for r in rows {
         let Some(p) = &r.plugin else { continue };
         let changed = user.iter().any(|u| u.id == r.id);
@@ -180,7 +180,7 @@ fn plugin_groups(rows: &[Shortcut], user: &[keymap::UserKey]) -> Vec<Group> {
             let keys = keys::shown(&c.to_string());
             Some(tr!("shortcuts.problem.used", keys = keys, action = keys::label_text(by)))
         });
-        by.entry(&p.name).or_default().push(Row {
+        by.entry((&p.name, &p.id)).or_default().push(Row {
             key: r.combo.as_ref().map(|c| keys::shown(&c.to_string())).unwrap_or_default(),
             label: r.label.to_owned(),
             changed,
@@ -188,9 +188,14 @@ fn plugin_groups(rows: &[Shortcut], user: &[keymap::UserKey]) -> Vec<Group> {
             note,
         });
     }
-    let group = |(name, mut rows): (&str, Vec<Row>)| {
+    let mut names = std::collections::BTreeMap::new();
+    for &(name, _) in by.keys() {
+        *names.entry(name).or_insert(0) += 1;
+    }
+    let group = |((name, id), mut rows): ((&str, &str), Vec<Row>)| {
+        let title = if names[name] > 1 { format!("{name} ({id})") } else { name.to_owned() };
         rows.sort_by(|a, b| a.label.cmp(&b.label));
-        Group { name: "", plugin: Some(name.to_owned()), rows }
+        Group { name: "", plugin: Some(title), rows }
     };
     by.into_iter().map(group).collect()
 }

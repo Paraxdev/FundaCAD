@@ -516,7 +516,8 @@ pub(super) fn key_rows(cx: &App) -> Vec<Shortcut> {
     let mut rows: Vec<Shortcut> = Vec::new();
     for r in cx.try_global::<Packages>().iter().flat_map(|p| &p.0).filter(|r| !r.stopped()) {
         for (action, label) in r.labels.borrow().iter() {
-            let plugin = OfPlugin { name: r.name.borrow().clone(), wants: r.keys.get(*action).cloned() };
+            let plugin =
+                OfPlugin { id: r.id.clone(), name: r.name.borrow().clone(), wants: r.keys.get(*action).cloned() };
             let row = Shortcut::of_plugin(action, interned(r.text(label)), plugin);
             match rows.iter_mut().find(|o| o.action == *action) {
                 Some(o) => *o = row,

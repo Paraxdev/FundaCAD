@@ -47,7 +47,11 @@ fn a_key_press_makes_its_combo() {
 #[test]
 fn a_plugins_key_waits_while_another_row_has_it_and_a_persons_own_key_goes_first() {
     let of = |action, wants: &str| {
-        Shortcut::of_plugin(action, action, OfPlugin { name: "Probe".into(), wants: Some(combo(wants)) })
+        Shortcut::of_plugin(
+            action,
+            action,
+            OfPlugin { id: "p".into(), name: "Probe".into(), wants: Some(combo(wants)) },
+        )
     };
     let rows = || {
         let mut rows = table();

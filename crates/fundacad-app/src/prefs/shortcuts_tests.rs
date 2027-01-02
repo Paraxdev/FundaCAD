@@ -385,3 +385,19 @@ fn a_plugins_commands_are_a_group_of_their_own_which_resets_alone() {
     assert_eq!(changed(cx), 1, "Extrude keeps its key");
     assert!(!group(cx).1.rows[0].changed);
 }
+
+#[test]
+fn plugins_with_the_same_name_reset_independently() {
+    use crate::commands::keys::{OfPlugin, Shortcut};
+    let row = |id: &str, action| {
+        Shortcut::of_plugin(action, "Count", OfPlugin { id: id.into(), name: "Probe".into(), wants: None })
+    };
+    let rows = [row("A", "A.count"), row("B", "B.count")];
+    let groups = super::plugin_groups(&rows, &[]);
+    assert_eq!(groups.len(), 2);
+    for (group, row) in groups.iter().zip(&rows) {
+        assert_eq!(group.rows.len(), 1);
+        assert_eq!(group.rows[0].id.as_ref(), Some(&row.id));
+    }
+    assert_ne!(groups[0].title(), groups[1].title());
+}

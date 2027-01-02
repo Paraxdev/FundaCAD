@@ -141,6 +141,7 @@ pub struct Shortcut {
 /// What a row of a plugin's command has beside the table's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OfPlugin {
+    pub id: String,
     /// The plugin's name as shown.
     pub name: String,
     /// The key it asks for, which the row gets while nothing else has it.
