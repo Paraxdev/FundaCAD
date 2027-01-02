@@ -5652,6 +5652,8 @@
   "updates.downloadFailed": "No se pudo descargar la actualización, {why}",
   "updates.downloadingPct": "Descargando la actualización, {pct} %",
   "updates.installFailed": "No se pudo instalar la actualización, {why}",
+  "updates.wrongVersion": "el archivo contiene la versión {actual} en lugar de la {version}",
+  "updates.wrongBuild": "el archivo contiene otra compilación de la versión {version}",
   "updates.installing": "Instalando la actualización…",
   "updates.unverified": "La actualización no pasó la comprobación de firma y no se instaló.",
   "updates.downloadInstall": "Descargar e instalar",

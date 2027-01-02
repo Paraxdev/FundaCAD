@@ -17,6 +17,8 @@ struct Screen {
     under: Under,
     /// A tool holds the drag on the view, so it does not give the finger up.
     tool: bool,
+    /// The list goes on after the finger left.
+    glides: bool,
     log: Vec<String>,
 }
 
@@ -30,11 +32,11 @@ fn ms(t: u64) -> Duration {
 
 impl Screen {
     fn new(under: Under) -> Self {
-        Self { fingers: Fingers::default(), under, tool: false, log: Vec::new() }
+        Self { fingers: Fingers::default(), under, tool: false, glides: false, log: Vec::new() }
     }
 
     fn act(&mut self, f: impl FnOnce(&mut Fingers, &mut dyn FnMut(PlatformInput) -> Answer)) -> Vec<String> {
-        let (under, tool, log) = (self.under, self.tool, &mut self.log);
+        let (under, tool, glides, log) = (self.under, self.tool, self.glides, &mut self.log);
         f(&mut self.fingers, &mut |e| {
             let (line, claimed) = match e {
                 PlatformInput::MouseMove(e) => {
@@ -49,7 +51,7 @@ impl Screen {
                     (format!("take {:?}", e.phase), claimed)
                 }
                 PlatformInput::LongPress(e) => (format!("long {:?}", e.phase), false),
-                PlatformInput::Touch(e) => (format!("raw {:?}", e.phase), false),
+                PlatformInput::Touch(e) => (format!("raw {:?}", e.phase), glides && e.phase == TouchPhase::Started),
                 PlatformInput::Pinch(e) => (format!("pinch {:?} {:.2}", e.phase, e.delta), false),
                 PlatformInput::Scroll(e) => {
                     let ScrollDelta::Pixels(d) = e.delta else { panic!("a finger scrolls in pixels") };
@@ -123,9 +125,15 @@ fn a_finger_on_a_gliding_list_stops_it_without_a_click() {
     s.down(1, at(50., 100.), 0);
     s.moved(&[(1, at(50., 60.))], 16);
     s.up(1, at(50., 40.), 32);
+    s.glides = true;
     assert_eq!(s.down(1, at(50., 100.), 300), ["raw Started"]);
     assert_eq!(s.up(1, at(50., 100.), 350), ["raw Ended", "gone"]);
     assert!(s.down(1, at(50., 100.), 600).is_empty());
+    s.moved(&[(1, at(50., 60.))], 616);
+    s.up(1, at(50., 40.), 700);
+    s.glides = false;
+    s.down(1, at(50., 100.), 900);
+    assert_eq!(s.up(1, at(50., 100.), 950)[3], "down Left 1");
 }
 
 #[test]
@@ -179,7 +187,7 @@ fn a_second_finger_takes_the_view_from_the_first() {
     let mut s = Screen::new(Under::View);
     s.down(1, at(100., 100.), 0);
     s.moved(&[(1, at(140., 100.))], 16);
-    assert_eq!(s.down(2, at(240., 100.), 40), ["take Moved", "up Left", "take Cancelled", "gone"]);
+    assert_eq!(s.down(2, at(240., 100.), 40), ["take Moved", "raw Cancelled", "up Left", "take Cancelled", "gone"]);
     assert_eq!(s.moved(&[(1, at(140., 130.)), (2, at(240., 130.))], 56).len(), 2);
 }
 
@@ -207,7 +215,7 @@ fn a_cancelled_finger_leaves_no_button_held() {
     let mut s = Screen::new(Under::Plain);
     s.down(1, at(100., 100.), 0);
     s.moved(&[(1, at(140., 100.))], 16);
-    assert_eq!(s.act(|f, send| f.cancel(ms(20), send)), ["up Left", "gone"]);
+    assert_eq!(s.act(|f, send| f.cancel(ms(20), send)), ["raw Cancelled", "up Left", "gone"]);
     s.down(1, at(100., 100.), 100);
     assert_eq!(s.up(1, at(100., 100.), 120).len(), 6);
 }

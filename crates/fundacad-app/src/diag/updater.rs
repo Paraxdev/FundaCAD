@@ -292,6 +292,8 @@ pub fn start_install(release: Release, cx: &mut App) {
         super::update_android::start(release, asset, code, cx);
         return;
     }
+    // A second press can come before the task below starts.
+    set_phase(cx, Phase::Downloading(0, NO_SIZE));
     cx.spawn(async move |cx| {
         let Some((file, asset, key)) = fetch(asset, release.version.clone(), cx).await else { return };
         if !may_leave(cx).await {
@@ -373,7 +375,7 @@ pub(super) async fn fetch(
         .ok()
 }
 
-fn work(cx: &App) -> Option<(u64, u64)> {
+pub(super) fn work(cx: &App) -> Option<(u64, u64)> {
     Some(crate::files::work(&crate::files::current(cx)?, cx))
 }
 

@@ -5652,6 +5652,8 @@
   "updates.downloadFailed": "Impossible de télécharger la mise à jour, {why}",
   "updates.downloadingPct": "Téléchargement de la mise à jour, {pct} %",
   "updates.installFailed": "Impossible d'installer la mise à jour, {why}",
+  "updates.wrongVersion": "le fichier contient la version {actual} au lieu de la version {version}",
+  "updates.wrongBuild": "le fichier contient une autre compilation de la version {version}",
   "updates.installing": "Installation de la mise à jour…",
   "updates.unverified": "La mise à jour n'a pas passé le contrôle de signature et n'a pas été installée.",
   "updates.downloadInstall": "Télécharger et installer",

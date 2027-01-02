@@ -5652,6 +5652,8 @@
   "updates.downloadFailed": "Could not download the update, {why}",
   "updates.downloadingPct": "Downloading the update, {pct}%",
   "updates.installFailed": "Could not install the update, {why}",
+  "updates.wrongVersion": "the file is version {actual}, not {version}",
+  "updates.wrongBuild": "the file is another build of {version}",
   "updates.installing": "Installing the update…",
   "updates.unverified": "The update failed its signature check and was not installed.",
   "updates.downloadInstall": "Download & install",
