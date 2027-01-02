@@ -6,6 +6,9 @@ mod binary_document_tests;
 #[cfg(test)]
 #[path = "body_ids_tests.rs"]
 mod body_ids_tests;
+#[cfg(test)]
+#[path = "damaged_geometry_tests.rs"]
+mod damaged_geometry_tests;
 pub mod dialog;
 pub mod drop;
 #[cfg(test)]
@@ -28,7 +31,7 @@ pub mod originals;
 #[cfg(test)]
 #[path = "save_target_tests.rs"]
 mod save_target_tests;
-pub use kept_geometry::{bring_back, hand_out, take_in};
+pub use kept_geometry::{bring_back, hand_out, mending, take_in};
 #[cfg(test)]
 #[path = "picture_in_file_tests.rs"]
 mod picture_in_file_tests;
@@ -323,10 +326,19 @@ impl Write {
     fn run(&mut self) -> Result<Wrote, originals::Failed> {
         let binary = is_binary_doc_path(&self.path);
         let blobs = self.blob_dir.as_deref();
-        let lost = bring_back(&self.doc, blobs, &self.carried, self.from.as_deref());
         let jpeg = self.picture.take().and_then(|p| crate::home::thumbs::jpeg(p, PICTURE_WAIT));
+        let from = self.from.as_deref();
+        let over = from.is_some_and(|f| same_document(f, &self.path));
+        let mut lost = Vec::new();
         originals::save(&self.path, || {
-            write_pictured(&self.path, binary, &self.doc, blobs, &self.carried, jpeg.as_deref())
+            lost = mending(&self.doc, blobs, &self.carried, || {
+                let lost = match bring_back(&self.doc, blobs, &self.carried, from.as_slice()) {
+                    Err(names) if over => return Err(tr!("files.geometryUnread", names = names.join(", "))),
+                    Ok(names) | Err(names) => names,
+                };
+                write_pictured(&self.path, binary, &self.doc, blobs, &self.carried, jpeg.as_deref()).map(|()| lost)
+            })?;
+            Ok(())
         })?;
         Ok(Wrote { taken: crate::home::thumbs::stamp(&self.path), jpeg, lost })
     }

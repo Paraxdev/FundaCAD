@@ -76,6 +76,13 @@ pub fn hash_bytes(data: &[u8]) -> String {
     hex(&h.finalize())
 }
 
+/// `hash_bytes` of a file, read a piece at a time.
+pub fn hash_file(path: &Path) -> std::io::Result<String> {
+    let mut h = Blake2b128::new();
+    std::io::copy(&mut File::open(path)?, &mut h)?;
+    Ok(hex(&h.finalize()))
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }

@@ -16,7 +16,7 @@ fn scratch(tag: &str) -> PathBuf {
     dir
 }
 
-fn widen(files: &Entity<Files>, cx: &mut VisualTestContext) {
+pub(super) fn widen(files: &Entity<Files>, cx: &mut VisualTestContext) {
     let v = cx.update(|_, cx| files.read(cx).viewport().clone());
     let edit = |d: &mut fundacad_client::Doc| {
         d.insert("parameters".into(), json!({"width": 40.0}));

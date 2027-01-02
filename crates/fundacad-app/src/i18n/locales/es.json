@@ -787,6 +787,7 @@
   "files.saveFailed": "No se pudo guardar {path}: {error}",
   "files.saved": "{name} guardado",
   "files.savedWithoutGeometry": "Guardado, pero la geometría de {names} ya no está en esta sesión, así que el archivo se abrirá sin ella. Vuelva a importarla y guarde de nuevo.",
+  "files.geometryUnread": "no se pudo volver a leer de él la geometría de {names}, así que quedó como estaba. Libere espacio en el disco o use Guardar como.",
   "files.showInFolder": "Mostrar en la carpeta",
   "files.startedWhileRead": "{name} no se abrió, se empezó otro documento mientras se leía.",
   "files.startedWhileSaving": "{name} no se guardó, se abrió otro documento mientras el guardado aún preguntaba.",

@@ -52,7 +52,7 @@ fn a_material_picture_that_is_gone_is_named_by_the_save() {
     let (session, _) = folders("material");
     let (part, picture) = (hash_bytes(b"a bracket"), hash_bytes(b"some oak"));
     std::fs::write(blob_path(&session, &part), b"a bracket").unwrap();
-    let names = bring_back(&doc(&part, &picture), Some(&session), &[], None);
+    let names = bring_back(&doc(&part, &picture), Some(&session), &[], &[]).unwrap();
     assert_eq!(names, [crate::i18n::t("shader.node.picture")]);
     std::fs::remove_dir_all(session.parent().unwrap()).unwrap();
 }
@@ -63,6 +63,6 @@ fn parts_of_one_name_are_named_once_by_the_save() {
     let part = |i: usize, name: &str| json!({"id": format!("f{i}"), "type": "import", "name": name, "geom": hash_bytes(&[i as u8])});
     let parts: Vec<_> = (0..12).map(|i| part(i, ["lid", "bolt"][i % 2])).collect();
     let doc = json!({"features": parts}).as_object().unwrap().clone();
-    assert_eq!(bring_back(&doc, Some(&session), &[], None), ["bolt", "lid"]);
+    assert_eq!(bring_back(&doc, Some(&session), &[], &[]).unwrap(), ["bolt", "lid"]);
     std::fs::remove_dir_all(session.parent().unwrap()).unwrap();
 }

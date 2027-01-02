@@ -787,6 +787,7 @@
   "files.saveFailed": "无法保存 {path}：{error}",
   "files.saved": "已保存 {name}",
   "files.savedWithoutGeometry": "已保存，但 {names} 的几何体已不在本次会话中，因此文件打开时将缺少它。请重新导入后再保存。",
+  "files.geometryUnread": "无法从文件中读回 {names} 的几何体，因此文件保持原样。请释放磁盘空间或使用“另存为”。",
   "files.showInFolder": "在文件夹中显示",
   "files.startedWhileRead": "{name} 未打开，读取期间已新建了另一个文档。",
   "files.startedWhileSaving": "{name} 未保存，在保存询问期间打开了另一个文档。",
