@@ -111,3 +111,23 @@ fn home_deletes_a_document_lists_it_and_puts_it_back(app: &mut gpui::TestAppCont
     assert!(lid.exists());
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_folder_under_the_name_of_a_document_is_never_taken_or_cleaned_up() {
+    let dir = temp("folder");
+    let (bin, at) = (dir.join("deleted"), dir.join("work/Part.funda"));
+    fs::create_dir_all(at.join("photos")).unwrap();
+    fs::write(at.join("photos/one.jpg"), "one").unwrap();
+    assert!(take(&bin, &at, None, 1).is_err());
+    assert!(at.join("photos/one.jpg").is_file());
+    assert!(fs::read_dir(&bin).map_or(true, |mut d| d.next().is_none()));
+
+    // What an app before this one took.
+    let held = bin.join("1-0");
+    fs::create_dir_all(&held).unwrap();
+    fs::rename(&at, held.join("Part.funda")).unwrap();
+    fs::write(held.join("from.json"), "{}").unwrap();
+    sweep(&bin, 1 + KEEP_DAYS * DAY);
+    assert!(held.join("Part.funda/photos/one.jpg").is_file());
+    let _ = fs::remove_dir_all(&dir);
+}
