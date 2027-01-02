@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts the simulator's FundaCAD.app and keeps a picture of its start screen and of each document.
 # Usage: start-app.sh <FundaCAD.app> <picture folder> <document>...
-# Needs a booted simulator. Fails when the app is not running any more when its picture is taken.
+# Needs a booted simulator. Fails when the app does not start, or is not running any more when its picture is taken.
 set -euo pipefail
 
 [ $# -ge 2 ] || { sed -n '2,/^set/{/^set/!s/^# \{0,1\}//p;}' "$0" >&2; exit 2; }
@@ -12,16 +12,23 @@ xcrun simctl install booted "$app"
 data=$(xcrun simctl get_app_container booted "$id" data)
 
 picture() {
-  local name=$1; shift
+  local name=$1 said pid; shift
   xcrun simctl terminate booted "$id" 2>/dev/null || true
-  local said
-  said=$(xcrun simctl launch --stdout="$out/$name.out.txt" --stderr="$out/$name.err.txt" booted "$id" "$@")
-  echo "$name: $said"
-  sleep "${WAIT:-45}"
+  if said=$(xcrun simctl launch --stdout="$out/$name.out.txt" --stderr="$out/$name.err.txt" booted "$id" "$@"); then
+    pid=${said##* }
+    sleep "${WAIT:-45}"
+  else
+    pid=
+  fi
   xcrun simctl io booted screenshot "$out/$name.png"
   cp "$data/Documents/Logs/fundacad.log" "$out/$name.log" || true
-  if ! ps -p "${said##* }" >/dev/null; then
-    echo "$name: the app ended"; tail -40 "$out/$name.err.txt" "$out/$name.log" || true
+  if [ -z "$pid" ] || ! ps -p "$pid" >/dev/null; then
+    echo "$name: the app ended or never started"
+    tail -40 "$out/$name.err.txt" "$out/$name.log" || true
+    xcrun simctl spawn booted log show --last 3m --style compact \
+      --predicate 'eventMessage CONTAINS[c] "fundacad" OR process == "fundacad-app"' > "$out/$name.system.txt" || true
+    grep -iE 'error|denied|fail|crash|exit|signal' "$out/$name.system.txt" | head -60 || true
+    find ~/Library/Logs/DiagnosticReports -name 'fundacad-app*' -exec cp {} "$out/" \; || true
     return 1
   fi
 }

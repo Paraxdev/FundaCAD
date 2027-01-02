@@ -13,8 +13,10 @@ work=$(cd "$1" && pwd) kind=$2 out=$(cd "$4" && pwd)
 export FUNDACAD_VERSION=$3
 . "$here/env.sh" "$kind"
 
-# The system gives the main thread 1 MB, where the window's layout runs.
-export "CARGO_TARGET_$(echo "$triple" | tr a-z- A-Z_)_RUSTFLAGS=-C link-arg=-Wl,-stack_size,0x800000"
+# The system gives the main thread 1 MB, where the window's layout runs. The header's room is for the signature that a
+# sideload tool adds.
+flags="-C link-arg=-Wl,-stack_size,0x800000 -C link-arg=-Wl,-headerpad,0x1000"
+export "CARGO_TARGET_$(echo "$triple" | tr a-z- A-Z_)_RUSTFLAGS=$flags"
 (cd "$repo/crates/fundacad-app" &&
   CARGO_TARGET_DIR=$work/target-app cargo build --locked --release --target "$triple" --features one-process)
 rm -rf "$work/kernel/$triple/OCCT/build"
@@ -41,6 +43,9 @@ if [ "$kind" = device ]; then
   (cd "$stage" && zip -qr -X "$ipa" Payload)
   unzip -l "$ipa"
 else
+  # The simulator does not start a folder without a seal, one that names nobody is enough.
+  codesign --force --sign - "$app"
   rm -rf "$out/FundaCAD.app"
   cp -R "$app" "$out/"
+  (cd "$out" && rm -f FundaCAD.app.zip && zip -qr -X FundaCAD.app.zip FundaCAD.app)
 fi

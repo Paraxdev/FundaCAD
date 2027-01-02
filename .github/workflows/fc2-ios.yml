@@ -100,6 +100,13 @@ jobs:
           path: target/ios/kernel
           key: ${{ steps.kernel.outputs.cache-primary-key }}
 
+      - name: Keep the simulator's app
+        if: matrix.kind == 'simulator'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fc2-ios-simulator-app
+          path: dist/FundaCAD.app.zip
+
       - name: Start it in the simulator
         if: matrix.kind == 'simulator'
         run: |
