@@ -198,14 +198,20 @@ fn leaving_by_key_sets_an_open_value_of_the_render_rows() {
     let mut app = TestAppContext::single();
     let (_, _, cx) = bare(&mut app);
     let set = std::rc::Rc::new(std::cell::Cell::new(None));
-    let took = set.clone();
-    let done = cx.update(|window, cx| {
-        let commit = std::rc::Rc::new(move |v, _: &mut gpui::App| took.set(Some(v)));
-        value_field::begin(value_field::Entry::new("roughness", "0.35".into(), (0., 1.), commit), cx);
-        run("region-next", window, cx);
-        value_field::active(cx).is_none()
-    });
-    assert_eq!((done, set.get()), (true, Some(0.35)));
+    for typed in [None, Some("0.35")] {
+        let took = set.clone();
+        let done = cx.update(|window, cx| {
+            let commit = std::rc::Rc::new(move |v, _: &mut gpui::App| took.set(Some(v)));
+            let mut entry = value_field::Entry::new("roughness", "0.20".into(), (0., 1.), commit);
+            if let Some(text) = typed {
+                entry.put(text);
+            }
+            value_field::begin(entry, cx);
+            run("region-next", window, cx);
+            value_field::active(cx).is_none()
+        });
+        assert_eq!((done, set.get()), (true, typed.map(|_| 0.35)));
+    }
 }
 
 #[test]
