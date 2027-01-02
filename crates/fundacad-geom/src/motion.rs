@@ -24,7 +24,7 @@ const TURN: f64 = 360.0;
 const SLOW: Duration = Duration::from_secs(300);
 
 /// One direction, as far as it is known.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Side {
     /// The furthest value found clear.
     at: f64,
@@ -33,6 +33,8 @@ struct Side {
     /// What `past` ran into: `contact`, or `stuck` where the linkage locks. `free` with nothing in the way.
     end: &'static str,
     done: bool,
+    /// What is left of a full step, less after other parts outran the driven one.
+    slow: f64,
     pair: Option<[(String, String); 2]>,
 }
 
@@ -45,6 +47,7 @@ impl Side {
             past: v["past"].as_f64(),
             end,
             done: v["done"] == true,
+            slow: v["slow"].as_f64().unwrap_or(1.0),
             pair: v["a"].is_string().then(|| [(id("a"), id("aName")), (id("b"), id("bName"))]),
         }
     }
@@ -53,6 +56,9 @@ impl Side {
         let mut out = json!({"at": self.at, "end": self.end, "done": self.done});
         if let Some(p) = self.past.filter(|_| !self.done) {
             out["past"] = json!(p);
+        }
+        if self.slow < 1.0 && !self.done {
+            out["slow"] = json!(self.slow);
         }
         if let Some([a, b]) = &self.pair {
             for (k, v) in [("a", &a.0), ("aName", &a.1), ("b", &b.0), ("bName", &b.1)] {
@@ -251,7 +257,6 @@ impl Search<'_> {
     /// Walks one side on from where the motion starts until it ends or `late`.
     fn walk(&mut self, side: &mut Side, way: f64, from: f64, late: &dyn Fn(usize) -> bool) -> Result<(), JobResult> {
         let bound = from + way * if self.turns { TURN } else { self.size * 2.0 };
-        let mut slow = 1.0;
         let mut here: Option<Vec<BuiltBody>> = None;
         while !side.done && !late(self.checks) {
             if let Some(past) = side.past {
@@ -274,7 +279,7 @@ impl Search<'_> {
             };
             let boxes: Vec<[f64; 6]> = bodies.iter().map(|b| bbox(&b.shape)).collect();
             let travel = self.travel(&bodies, &boxes);
-            let step = self.change(&bodies, &boxes, travel) * slow;
+            let step = self.change(&bodies, &boxes, travel) * side.slow;
             let next = if way > 0.0 { (side.at + step).min(bound) } else { (side.at - step).max(bound) };
             let was = side.at;
             if let Some(after) = self.settle(side, next)? {
@@ -283,11 +288,11 @@ impl Search<'_> {
                     let (a, b) = (bbox(&a.shape), bbox(&b.shape));
                     (0..6).map(move |i| (a[i] - b[i]).abs())
                 });
-                if ran.fold(0.0, f64::max) > travel * 2.0 && slow > 0.05 {
-                    (side.at, slow) = (was, slow / 2.0);
+                if ran.fold(0.0, f64::max) > travel * 2.0 && side.slow > 0.05 {
+                    (side.at, side.slow) = (was, side.slow / 2.0);
                     here = Some(bodies);
                 } else {
-                    slow = f64::min(slow * 1.5, 1.0);
+                    side.slow = f64::min(side.slow * 1.5, 1.0);
                     here = Some(after);
                 }
             }

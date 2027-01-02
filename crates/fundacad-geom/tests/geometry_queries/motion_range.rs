@@ -150,3 +150,21 @@ fn a_linkage_that_locks_ends_there_and_a_step_that_is_no_motion_is_refused() {
     let r = ask(&f[..2], "angle", json!({}));
     assert!(r["error"]["message"].as_str().unwrap().contains("not a joint"), "{r}");
 }
+
+#[test]
+fn a_part_a_later_step_takes_further_still_ends_when_asked_in_pieces() {
+    let f = [
+        json!({"id": "block", "type": "box", "length": 20, "width": 20, "height": 10}),
+        json!({"id": "m", "type": "joint", "moving": "body1", "mode": "slider", "offset": 0,
+            "mate": {"origin": [0, 0, 0]}, "to": {"origin": [0, 0, 0]}}),
+        json!({"id": "big", "type": "scale", "factor": 3, "about": [0, 0, 0], "bodies": ["body1"]}),
+    ];
+    let mut so_far = ask(&f, "offset", json!({"budget": 0}));
+    let mut calls = 1;
+    while so_far["done"] != true {
+        so_far = ask(&f, "offset", json!({"budget": 0, "value": 0, "so_far": so_far}));
+        calls += 1;
+        assert!(calls < 200, "{so_far}");
+    }
+    assert_eq!((&so_far["low"]["end"], &so_far["high"]["end"]), (&json!("free"), &json!("free")), "{so_far}");
+}
