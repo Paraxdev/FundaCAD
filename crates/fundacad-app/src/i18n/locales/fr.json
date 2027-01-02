@@ -4709,6 +4709,7 @@
   "tool.mechanism.range.locks": "Le mécanisme ne va pas plus loin",
   "tool.mechanism.range.looking": "Recherche du premier contact…",
   "tool.mechanism.range.lowest": "Minimum",
+  "tool.mechanism.range.playTip": "Fait avancer l’entraînement jusqu’au bout de la plage, puis en sens inverse à la lecture suivante",
   "tool.mechanism.range.set": "Définir comme limites",
   "tool.mechanism.revolute": "Pivot (axe)",
   "tool.mechanism.rigid": "Rigide",

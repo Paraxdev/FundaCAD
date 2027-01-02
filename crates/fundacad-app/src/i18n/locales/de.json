@@ -4709,6 +4709,7 @@
   "tool.mechanism.range.locks": "Weiter reicht das Getriebe nicht",
   "tool.mechanism.range.looking": "Erster Kontakt wird gesucht…",
   "tool.mechanism.range.lowest": "Niedrigster",
+  "tool.mechanism.range.playTip": "Bewegt den Antrieb bis zum Ende des Bereichs und beim nächsten Abspielen von dort zurück",
   "tool.mechanism.range.set": "Als Grenzen setzen",
   "tool.mechanism.revolute": "Drehgelenk (Stift)",
   "tool.mechanism.rigid": "Starr",

@@ -791,6 +791,46 @@ fn ok_before_the_contact_is_found_still_stops_there(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_played_motion_runs_to_each_contact_and_holds_when_asked(app: &mut TestAppContext) {
+    let start = blocked();
+    let Some(mut r) = rig(app, start.clone(), json!({})) else { return };
+    r.built(|v| v.bodies().len() == 5);
+    r.double("step-f13");
+    r.handle();
+    let from = r.made()["angle"].as_f64().unwrap();
+    r.row("range-play");
+    assert!(r.read(Viewport::drive_playing));
+    r.built(|v| !v.drive_playing());
+    let [(low, _), (high, End::Contact(a, b))] = r.read(|v| v.stop_ends("angle")).unwrap() else {
+        panic!("no contact")
+    };
+    assert_eq!(r.made()["angle"], json!(high));
+    assert_eq!(r.said(), Some(tr!("tool.joint.touch", a = a.as_str(), b = b.as_str())));
+
+    r.row("range-play");
+    r.built(|v| v.drive_value().is_some_and(|(_, at)| at < high - 5.0));
+    r.row("range-play");
+    let held = r.made()["angle"].as_f64().unwrap();
+    for _ in 0..5 {
+        r.cx.executor().advance_clock(std::time::Duration::from_millis(50));
+        r.redraw();
+    }
+    assert_eq!((r.read(Viewport::drive_playing), r.made()["angle"].as_f64()), (false, Some(held)));
+
+    r.row("range-play");
+    r.built(|v| !v.drive_playing());
+    assert_eq!(r.made()["angle"], json!(low), "on the way it was held on, started at {from}");
+    r.row("range-play");
+    r.cx.update(|_, cx| r.v.update(cx, |v, cx| v.set_drive_limits([None, Some(from)], cx)));
+    r.built(|v| !v.drive_playing());
+    assert_eq!(r.made()["angle"].as_f64(), Some(from), "its own limit ends it too");
+    r.row("range-play");
+    r.keys("escape");
+    assert_eq!((r.running(), r.steps()), (None, start));
+    assert!(!r.read(Viewport::drive_playing));
+}
+
+#[gpui::test]
 fn the_range_becomes_the_limits_and_they_hold_the_drag(app: &mut TestAppContext) {
     let start = blocked();
     let Some(mut r) = rig(app, start.clone(), json!({})) else { return };

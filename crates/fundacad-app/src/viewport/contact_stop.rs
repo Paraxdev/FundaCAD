@@ -17,7 +17,7 @@ use crate::settings;
 use crate::tools::{self, joint, mechanism, Doc};
 
 const KEY: &str = "stopAtContact";
-/// How long one turn of the search may keep the engine from a rebuild, in ms, and while a handle is held.
+/// How long one turn of the search may keep the engine from a rebuild, in ms, and while a handle is held or the motion plays.
 const TURN: f64 = 120.0;
 const TURN_HELD: f64 = 40.0;
 
@@ -201,7 +201,7 @@ impl Viewport {
         ask.insert("feature".into(), feature.clone().into());
         ask.insert("field".into(), field.into());
         ask.insert("value".into(), start.into());
-        ask.insert("budget".into(), if self.joint_held() { TURN_HELD } else { TURN }.into());
+        ask.insert("budget".into(), if self.joint_held() || self.drive_playing() { TURN_HELD } else { TURN }.into());
         if reply.is_empty() {
             self.joint.stops.searches.retain(|s| s.field != field);
             let param = self.drive.as_ref().and_then(|d| d.param.clone());
@@ -296,11 +296,15 @@ impl Viewport {
         drive.map(limits).unwrap_or_default()
     }
 
-    /// How far the mechanism being driven runs, None for any other tool.
-    pub fn motion_range(&self) -> Option<Range> {
+    pub(crate) fn drive_value(&self) -> Option<(&'static str, f64)> {
         let frame = self.drive_frame()?;
         let field = self.drive.as_ref()?.field;
-        let value = if field == "offset" { frame.offset } else { frame.angle };
+        Some((field, if field == "offset" { frame.offset } else { frame.angle }))
+    }
+
+    /// How far the mechanism being driven runs, None for any other tool.
+    pub fn motion_range(&self) -> Option<Range> {
+        let (field, value) = self.drive_value()?;
         let found = self.stop_search(field);
         let ends = found.map_or([(value, End::Open), (value, End::Open)], Search::ends);
         Some(Range { field, ends, failed: found.is_some_and(|s| s.failed), limits: self.drive_limits() })

@@ -22,6 +22,7 @@ pub(super) struct Handles {
     grab: Option<Grab>,
     hot: Option<Part>,
     pub(super) stops: super::contact_stop::Stops,
+    pub(super) play: super::drive_play::Play,
 }
 
 struct Grab {

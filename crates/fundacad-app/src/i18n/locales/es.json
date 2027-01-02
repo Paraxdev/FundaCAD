@@ -4709,6 +4709,7 @@
   "tool.mechanism.range.locks": "El mecanismo no llega más lejos",
   "tool.mechanism.range.looking": "Buscando el primer contacto…",
   "tool.mechanism.range.lowest": "Mínimo",
+  "tool.mechanism.range.playTip": "Mueve el accionamiento hasta el final del rango y, al reproducirlo de nuevo desde allí, de vuelta",
   "tool.mechanism.range.set": "Usar como límites",
   "tool.mechanism.revolute": "Giro (pasador)",
   "tool.mechanism.rigid": "Rígida",
