@@ -562,7 +562,7 @@ impl Viewport {
             self.depth_let_go(cx);
             return;
         }
-        if ok && self.holds_refused(cx) {
+        if ok && self.holds_refused(cx) || self.holds_ahead(ok, cx) {
             return;
         }
         self.hook_finishing(cx);

@@ -92,3 +92,23 @@ fn a_bridge_waits_for_two_ends_and_takes_no_end_twice() {
     r.pick(&mut d, b, None).unwrap();
     assert_eq!((r.arm, stands(&d["features"][0])), (None, true));
 }
+
+#[test]
+fn a_new_point_is_not_driven_by_the_parameter_of_a_deleted_one() {
+    use fundacad_core::params::edit::{recompute, set_param_expr};
+    let p = |id: &str| json!({"id": id, "x": 1, "y": 2, "z": 3});
+    let mut d = doc(json!([p("p1"), p("p2"), p("p3")]));
+    let target = json!({"kind": "feature", "feature": "c1", "field": "points.p3.z"});
+    d.insert("parameters".into(), json!({"span": 5.0, "d1": 10.0}));
+    d.insert(
+        "paramDefs".into(),
+        json!({"span": {"expr": "5", "value": 5.0, "unit": "mm"},
+            "d1": {"expr": "span * 2", "value": 10.0, "unit": "mm", "target": target}}),
+    );
+    recompute(&mut d);
+    assert_eq!(points(&d["features"][0])[2]["z"], json!(10));
+    d["features"][0]["points"].as_array_mut().unwrap().pop();
+    add(&mut d, "c1", &Spot { at: vec3(4.0, 5.0, 6.0), by: None }).unwrap();
+    set_param_expr(&mut d, "span", "20").unwrap();
+    assert_eq!(points(&d["features"][0])[2], json!({"id": "p4", "x": 4.0, "y": 5.0, "z": 6.0}));
+}

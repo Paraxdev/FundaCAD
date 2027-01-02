@@ -172,6 +172,7 @@ impl Viewport {
         let grab = Some(Grab { from, last: from, held });
         self.joint.feature = tool.feature.clone();
         (self.joint.grab, self.joint.hot) = (grab, Some(part));
+        self.joint.stops.ok = false;
         self.hover = None;
         self.stops_look(cx);
         cx.notify();

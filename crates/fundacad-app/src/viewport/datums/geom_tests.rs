@@ -101,3 +101,11 @@ fn a_plane_seen_edge_on_is_taken_near_its_line_and_a_tilted_one_is_left_to_the_r
     assert_eq!(at(20.0, 0.0, 0.5), None);
     assert!(edge_on_under(&marks, 30.0, DVec2::ZERO, |_| None).is_none());
 }
+
+#[test]
+fn of_two_lines_as_long_the_one_the_engine_follows_is_the_curve() {
+    let lines = json!([[[4, 0, 3], [30, 0, 3]], [[-30, 0, 3], [-4, 0, 3]]]);
+    let built = doc(json!({"datumMarks": {"x1": {"kind": "curve", "lines": lines}}}));
+    let line = curve_line(&built, "x1").unwrap();
+    assert_eq!(line, [DVec3::new(4.0, 0.0, 3.0), DVec3::new(30.0, 0.0, 3.0)]);
+}
