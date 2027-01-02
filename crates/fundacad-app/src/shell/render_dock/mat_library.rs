@@ -12,7 +12,7 @@ use gpui::*;
 use serde_json::Value;
 
 use super::{apply_picks, mat_groups, targets, usage, wearers};
-use crate::files::dialog::{file_dialog, may_replace, write_whole};
+use crate::files::dialog::{export_file, file_dialog, may_replace, write_whole};
 use crate::i18n::{t as t_, tr};
 use crate::overlay::{self, Choice, MenuItem, MenuRow, Toast};
 use crate::timeline::rows::Rows;
@@ -448,7 +448,7 @@ pub(super) fn export(vp: &Entity<Viewport>, only: Option<(Vec<String>, String)>,
         .set_file_name(export_name(&name));
     window
         .spawn(cx, async move |cx| {
-            let Some(picked) = dialog.save_file().await else { return };
+            let Some(picked) = export_file(dialog, cx).await else { return };
             let path = with_library_ext(picked.path().to_path_buf());
             if !may_replace(picked.path(), &path, cx).await {
                 return;
@@ -466,6 +466,8 @@ pub(super) fn export(vp: &Entity<Viewport>, only: Option<(Vec<String>, String)>,
             if let Err(e) = written {
                 let why = tr!("files.writeFailed", path = path.display().to_string(), error = e.to_string());
                 let _ = cx.update(|_, cx| overlay::toast(cx, Toast::error(why)));
+            } else {
+                let _ = picked.finish().await;
             }
         })
         .detach();

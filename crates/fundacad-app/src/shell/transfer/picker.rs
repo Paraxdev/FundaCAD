@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use fundacad_client::transfer::export::ExportFormat;
 use gpui::Window;
 
-use crate::files::dialog::file_dialog;
+use crate::files::dialog::{file_dialog, ExportFile};
 use crate::i18n::t;
 
 /// A path to save to, None when the user backed out.
@@ -16,14 +16,16 @@ pub fn pick_save_path(
     dir: Option<&Path>,
     suggested: &str,
     format: ExportFormat,
-) -> impl Future<Output = Option<PathBuf>> + 'static {
+    cx: &gpui::App,
+) -> impl Future<Output = Option<ExportFile>> + 'static {
     let info = format.info();
     let mut dialog =
         file_dialog(window).set_title(t("export.title")).set_file_name(suggested).add_filter(info.label, info.exts);
     if let Some(dir) = dir {
         dialog = dialog.set_directory(dir);
     }
-    async move { dialog.save_file().await.map(|f| f.path().to_path_buf()) }
+    let cx = cx.to_async();
+    async move { crate::files::dialog::export_file(dialog, &cx).await }
 }
 
 /// Tests never open the system's dialog, they count the asks and get `SAVE_ANSWER` once.
@@ -33,9 +35,10 @@ pub fn pick_save_path(
     _dir: Option<&Path>,
     _suggested: &str,
     _format: ExportFormat,
-) -> impl Future<Output = Option<PathBuf>> + 'static {
+    _cx: &gpui::App,
+) -> impl Future<Output = Option<ExportFile>> + 'static {
     SAVE_ASKS.set(SAVE_ASKS.get() + 1);
-    std::future::ready(SAVE_ANSWER.take())
+    std::future::ready(SAVE_ANSWER.take().map(ExportFile::Direct))
 }
 
 #[cfg(test)]

@@ -751,22 +751,23 @@ fn save_file(r: &Rc<Running>, save: Save, cx: &mut App) {
         let ext = name.rsplit('.').next().unwrap_or_default().to_owned();
         let dialog = window.and_then(|w| w.update(cx, |_, window, _| crate::files::dialog::file_dialog(window)).ok());
         let picked = match dialog {
-            Some(d) => d.set_file_name(&name).add_filter(ext.to_uppercase(), &[ext]).save_file().await,
-            None => None,
-        };
-        let result = match picked {
-            None => Err(CANCELLED.to_owned()),
-            Some(file) => {
-                let path = file.path().to_path_buf();
-                let saved = path.file_name().map_or(name, |n| n.to_string_lossy().into_owned());
-                let write = cx.background_spawn(async move { crate::files::dialog::write_whole(&path, bytes) });
-                let result = write.await.map(|()| saved.clone()).map_err(|e| e.to_string());
-                if result.is_ok() {
-                    lock(&ledger).did(ledger::DID_SAVE, &saved, true, 0, size);
-                }
-                result
+            Some(d) => {
+                let dialog = d.set_file_name(&name).add_filter(ext.to_uppercase(), &[ext]);
+                crate::files::dialog::ExportFile::pick(dialog).await
             }
+            None => Ok(None),
         };
+        let result = async {
+            let file = picked.map_err(|e| e.to_string())?.ok_or_else(|| CANCELLED.to_owned())?;
+            let path = file.path().to_path_buf();
+            let write = cx.background_spawn(async move { crate::files::dialog::write_whole(&path, bytes) });
+            write.await.map_err(|e| e.to_string())?;
+            let path = file.finish().await.ok_or_else(|| CANCELLED.to_owned())?;
+            let saved = path.file_name().map_or(name, |n| n.to_string_lossy().into_owned());
+            lock(&ledger).did(ledger::DID_SAVE, &saved, true, 0, size);
+            Ok(saved)
+        }
+        .await;
         cx.update(|cx| answer(&weak, request, result, cx));
     })
     .detach();

@@ -370,15 +370,11 @@ impl Platform for IosPlatform {
     fn prompt_for_new_path(
         &self,
         _directory: &Path,
-        suggested_name: Option<&str>,
+        _suggested_name: Option<&str>,
     ) -> oneshot::Receiver<Result<Option<PathBuf>>> {
+        // Files replaces the destination immediately. Only files::export with a finished file is safe.
         let (tx, rx) = oneshot::channel();
-        let name = suggested_name.unwrap_or("document").to_owned();
-        let picked = async move {
-            let path = super::files::create(&name).await.unwrap_or_default().into_iter().next();
-            let _ = tx.send(Ok(path));
-        };
-        self.0.foreground_executor.spawn(picked).detach();
+        let _ = tx.send(Ok(None));
         rx
     }
 

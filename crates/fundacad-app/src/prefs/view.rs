@@ -20,7 +20,7 @@ use super::{Background, SIZES};
 use crate::commands::{self, MODAL};
 use crate::diag::logfile::{self, Level as LogLevel};
 use crate::engine::limits;
-use crate::files::dialog::file_dialog;
+use crate::files::dialog::{export_file, file_dialog};
 use crate::home::background::{self as home_bg, Background as HomeBg};
 use crate::i18n::{t, tr};
 use crate::motion::{self, mix, Transition};
@@ -269,18 +269,20 @@ impl PrefsWindow {
             .set_file_name(format!("{name}.css"))
             .add_filter(t("prefs.theme.filter"), &["css"]);
         cx.spawn_in(window, async move |this, cx| {
-            let Some(picked) = dialog.save_file().await else { return };
+            let Some(picked) = export_file(dialog, cx).await else { return };
             let path = super::css_path(picked.path());
-            let _ = this.update(cx, |this, cx| {
-                match super::export_theme(&path, cx) {
-                    Ok(()) => {
-                        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                        overlay::toast(cx, Toast::info(tr!("export.wroteOne", name = name.as_str())));
-                    }
-                    Err(p) => this.theme_error = Some(p.message()),
-                }
-                cx.notify();
-            });
+            let Ok(written) = this.update(cx, |_, cx| super::export_theme(&path, cx)) else { return };
+            if let Err(p) = written {
+                let _ = this.update(cx, |this, cx| {
+                    this.theme_error = Some(p.message());
+                    cx.notify();
+                });
+                return;
+            }
+            let Some(path) = picked.finish().await else { return };
+            let path = super::css_path(&path);
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let _ = cx.update(|_, cx| overlay::toast(cx, Toast::info(tr!("export.wroteOne", name = name.as_str()))));
         })
         .detach();
     }

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use gpui::*;
 
-use crate::files::dialog::{file_dialog, write_whole};
+use crate::files::dialog::{export_file, file_dialog, write_whole, ExportFile};
 use crate::i18n::tr;
 use crate::overlay::{self, Toast};
 use crate::theme::ActiveTheme as _;
@@ -120,7 +120,7 @@ pub fn save_png(
     pick_png_path(fallback, window, cx, move |picked, cx| match picked {
         Some(path) => {
             let read = move || picture.read().ok_or_else(|| "the GPU did not return the picture".to_string());
-            write_png(path, read, (w, h), cx, move |written, cx| done(Some(written), cx));
+            write_png(path, read, (w, h), cx, done);
         }
         None => done(None, cx),
     });
@@ -132,7 +132,7 @@ pub fn pick_png_path(
     fallback: Option<&str>,
     window: &mut Window,
     cx: &mut App,
-    then: impl FnOnce(Option<PathBuf>, &mut App) + 'static,
+    then: impl FnOnce(Option<ExportFile>, &mut App) + 'static,
 ) {
     let doc = document_path(cx);
     let name = match (doc.as_deref(), fallback) {
@@ -145,7 +145,7 @@ pub fn pick_png_path(
         if let Some(dir) = doc.as_deref().and_then(Path::parent) {
             dialog = dialog.set_directory(dir);
         }
-        let picked = dialog.save_file().await.map(|f| f.path().to_path_buf());
+        let picked = export_file(dialog, cx).await;
         let _ = cx.update(|cx| then(picked, cx));
     })
     .detach();
@@ -153,21 +153,25 @@ pub fn pick_png_path(
 
 /// Writes the RGBA rows `read` returns to `path` as a PNG off the main thread, handing `done` the path or the reason.
 pub fn write_png(
-    path: PathBuf,
+    file: ExportFile,
     read: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
     (w, h): (u32, u32),
     cx: &mut App,
-    done: impl FnOnce(Result<PathBuf, String>, &mut App) + 'static,
+    done: impl FnOnce(Option<Result<PathBuf, String>>, &mut App) + 'static,
 ) {
     cx.spawn(async move |cx| {
+        let path = file.path().to_owned();
         let written = cx
             .background_spawn(async move {
                 let rgba = read()?;
-                write_whole(&path, encode_png(&rgba, w, h)?).map_err(|e| e.to_string())?;
-                Ok::<_, String>(path)
+                write_whole(&path, encode_png(&rgba, w, h)?).map_err(|e| e.to_string())
             })
             .await;
-        let _ = cx.update(|cx| done(written, cx));
+        let result = match written {
+            Ok(()) => file.finish().await.map(Ok),
+            Err(e) => Some(Err(e)),
+        };
+        cx.update(|cx| done(result, cx));
     })
     .detach();
 }

@@ -49,6 +49,7 @@ use gpui::*;
 use super::layout::{self, Edge, Part, Place};
 use super::view_controls::widgets;
 use super::Shell;
+use crate::files::dialog::ExportFile;
 use crate::i18n::{t as t_, Label};
 use crate::motion::{self, tinted, Paint, Transition};
 use crate::prefs::render_mode::{self, RenderMode};
@@ -428,7 +429,7 @@ fn trace_not_ready(cx: &mut App) {
 
 const PICTURE_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
-fn start_traced(size: (u32, u32), share: f32, path: std::path::PathBuf, cx: &mut App) {
+fn start_traced(size: (u32, u32), share: f32, path: ExportFile, cx: &mut App) {
     let picture = limits::current(Side::Picture);
     let samples = picture.sample_cap;
     let id = traced::start(size, share, picture);
@@ -444,7 +445,7 @@ fn start_traced(size: (u32, u32), share: f32, path: std::path::PathBuf, cx: &mut
 }
 
 /// Takes the tracer's news of picture `id`, true while it still runs. A finished one is written to `path`.
-fn poll_picture(id: u64, path: &std::path::Path, cx: &mut App) -> bool {
+fn poll_picture(id: u64, path: &ExportFile, cx: &mut App) -> bool {
     let Some(job) = dock_state(cx).job.filter(|j| j.id == id) else { return false };
     let Some(phase) = traced::status(id) else {
         dock_state(cx).job = None;
@@ -461,8 +462,7 @@ fn poll_picture(id: u64, path: &std::path::Path, cx: &mut App) -> bool {
             dock_state(cx).saving = true;
             let size = (shot.width, shot.height);
             let read = move || Ok(std::sync::Arc::unwrap_or_clone(shot).pixels);
-            let path = path.to_path_buf();
-            super::view_controls::capture::write_png(path, read, size, cx, |written, cx| saved(Some(written), cx));
+            super::view_controls::capture::write_png(path.clone(), read, size, cx, saved);
             false
         }
         Phase::Done(Err(why)) => {
@@ -489,7 +489,7 @@ fn save_picture(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) 
         if viewport.read(cx).picture_size(f32::from(scale), true).is_none() {
             return trace_not_ready(cx);
         }
-        // The path is asked for first, so a dismissed dialog cannot throw away a long trace.
+        // Where the picker can give us a path, ask before a long trace.
         dock_state(cx).saving = true;
         cx.refresh_windows();
         let v = viewport.clone();
@@ -531,7 +531,7 @@ pub fn picture_for_shot(viewport: &Entity<Viewport>, path: std::path::PathBuf, s
     if path_traced(viewport, cx) {
         let share = viewport.read(cx).picture_share();
         return match viewport.read(cx).picture_size(scale, true) {
-            Some(size) => start_traced(size, share, path, cx),
+            Some(size) => start_traced(size, share, ExportFile::Direct(path), cx),
             None => log::error!("shot: the tracer is not ready"),
         };
     }
@@ -541,7 +541,7 @@ pub fn picture_for_shot(viewport: &Entity<Viewport>, path: std::path::PathBuf, s
     };
     let size = (picture.width, picture.height);
     let read = move || picture.read().ok_or_else(|| "the GPU did not return the picture".to_string());
-    super::view_controls::capture::write_png(path, read, size, cx, |written, cx| saved(Some(written), cx));
+    super::view_controls::capture::write_png(ExportFile::Direct(path), read, size, cx, saved);
 }
 
 fn edit(viewport: &Entity<Viewport>, cx: &mut App, f: impl FnOnce(&mut Display)) {

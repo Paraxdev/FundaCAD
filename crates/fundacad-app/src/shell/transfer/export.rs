@@ -234,12 +234,13 @@ impl Shell {
         let stored = prefs().export_dir.clone();
         let folder = self.bench.files.read(cx).save_folder();
         let dir = start_dir(stored.as_deref(), link.path.as_deref(), folder, dirs::document_dir());
-        let pick = picker::pick_save_path(window, dir.as_deref(), &name, settings.format);
+        let pick = picker::pick_save_path(window, dir.as_deref(), &name, settings.format, cx);
         self.transfer.modal = None;
         window.focus(&self.focus, cx);
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let Some(picked) = pick.await else { return };
+            let Some(file) = pick.await else { return };
+            let picked = file.path().to_owned();
             let zipped = match zips.then(|| Zipped::new(&picked)).transpose() {
                 Ok(zipped) => zipped,
                 Err(e) => {
@@ -270,6 +271,9 @@ impl Shell {
                     }
                     let result = client.of(task.1).export(fields)?;
                     let written = written_paths(&result);
+                    if cfg!(target_os = "ios") && written.is_empty() {
+                        return Ok((result, written));
+                    }
                     let written = match zipped {
                         Some(zipped) => {
                             vec![zipped.pack(&written).map_err(|message| Refused { message, cancelled: false })?]
@@ -279,23 +283,36 @@ impl Shell {
                     Ok((result, written))
                 })
                 .await;
-            let _ = this.update_in(cx, |s, w, cx| {
-                s.end_busy(token, w, cx);
-                match answer {
-                    Ok((result, written)) => {
-                        let mut p = prefs();
-                        p.export = settings.remembered(&before);
-                        p.export_dir = export_dir_of(&picked.to_string_lossy()).map(str::to_owned);
-                        drop(p);
-                        for path in &written {
-                            crate::diag::trail::file("exported", Path::new(path));
-                        }
-                        overlay::toast(cx, Toast::info(written_summary(&written)));
-                        tell_missing(&export_warnings(&result), cx);
-                    }
-                    Err(r) if r.cancelled => overlay::toast(cx, Toast::info(tr!("export.cancelled"))),
-                    Err(r) => overlay::toast(cx, Toast::error(tr!("export.failed", error = r.message))),
+            if this.update_in(cx, |s, w, cx| s.end_busy(token, w, cx)).is_err() {
+                return;
+            }
+            let (result, mut written) = match answer {
+                Ok(done) => done,
+                Err(r) => {
+                    let toast = if r.cancelled {
+                        Toast::info(tr!("export.cancelled"))
+                    } else {
+                        Toast::error(tr!("export.failed", error = r.message))
+                    };
+                    let _ = cx.update(|_, cx| overlay::toast(cx, toast));
+                    return;
                 }
+            };
+            let Some(picked) = file.finish_transfer(&mut written, stop.is_set()).await else {
+                let message = if written.is_empty() { written_summary(&written) } else { tr!("export.cancelled") };
+                let _ = cx.update(|_, cx| overlay::toast(cx, Toast::info(message)));
+                return;
+            };
+            let _ = this.update_in(cx, |_, _, cx| {
+                let mut p = prefs();
+                p.export = settings.remembered(&before);
+                p.export_dir = export_dir_of(&picked.to_string_lossy()).map(str::to_owned);
+                drop(p);
+                for path in &written {
+                    crate::diag::trail::file("exported", Path::new(path));
+                }
+                overlay::toast(cx, Toast::info(written_summary(&written)));
+                tell_missing(&export_warnings(&result), cx);
             });
         })
         .detach();

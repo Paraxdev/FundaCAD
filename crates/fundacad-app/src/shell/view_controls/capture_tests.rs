@@ -40,3 +40,24 @@ fn a_picture_encodes_as_png() {
     assert_eq!(&png[1..4], b"PNG");
     assert!(encode_png(&[0; 4], 2, 1).is_err());
 }
+
+#[gpui::test]
+fn a_failed_picture_never_asks_files_to_replace_the_original(app: &mut TestAppContext) {
+    use crate::files::dialog::{script_picks, ExportFile};
+
+    let destination = ExportFile::stage("saved.png").unwrap();
+    std::fs::write(destination.path(), b"original").unwrap();
+    let picks = script_picks();
+    picks.try_send(destination.path().to_owned()).unwrap();
+    let file = ExportFile::stage("picture.png").unwrap();
+    let temp = file.path().to_owned();
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.update(|cx| {
+        write_png(file, || Err("read failed".into()), (3, 5), cx, move |result, _| tx.send(result).unwrap());
+    });
+    app.run_until_parked();
+    assert_eq!(rx.try_recv().unwrap(), Some(Err("read failed".into())));
+    assert_eq!(picks.len(), 1);
+    assert_eq!(std::fs::read(destination.path()).unwrap(), b"original");
+    assert!(!temp.parent().unwrap().exists());
+}

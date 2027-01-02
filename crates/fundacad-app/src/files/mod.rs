@@ -60,7 +60,9 @@ use fundacad_format::preview::PREVIEW_KEY;
 use gpui::*;
 use serde_json::{json, Value};
 
-use crate::files::dialog::{file_dialog, may_replace};
+use crate::files::dialog::file_dialog;
+#[cfg(not(target_os = "ios"))]
+use crate::files::dialog::may_replace;
 use crate::files::originals::News;
 use crate::i18n::{t, tr, Label};
 use crate::overlay::{self, Choice, Toast};
@@ -197,6 +199,7 @@ pub fn save_dir(path: Option<&Path>, folder: Option<&Path>) -> Option<PathBuf> {
 }
 
 /// `path` with the extension `ext`, kept when it has one a save writes already.
+#[cfg(any(not(target_os = "ios"), test))]
 pub fn with_doc_ext(path: PathBuf, ext: &str) -> PathBuf {
     if saves_in_place(Some(&path)) {
         path
@@ -1095,6 +1098,7 @@ pub fn open_on_branch(files: Entity<Files>, path: PathBuf, name: String, window:
 }
 
 /// Where the person wants the document, the readable or the binary format offered first.
+#[cfg(not(target_os = "ios"))]
 async fn ask_target(files: &Entity<Files>, binary: bool, cx: &mut AsyncWindowContext) -> Option<PathBuf> {
     loop {
         let (typed, ext) = ask_place(files, binary, cx).await?;
@@ -1107,6 +1111,7 @@ async fn ask_target(files: &Entity<Files>, binary: bool, cx: &mut AsyncWindowCon
 }
 
 /// The name typed or picked in the save dialog, and the extension it offered first.
+#[cfg(not(target_os = "ios"))]
 async fn ask_place(
     files: &Entity<Files>,
     binary: bool,
@@ -1139,6 +1144,7 @@ async fn ask_place(
 
 /// The extension Save As proposes, and its formats. A `typed` dialog, as Linux has, neither puts the picked format's
 /// extension on the name nor says which was picked, so there one entry names both extensions.
+#[cfg(any(not(target_os = "ios"), test))]
 fn save_filters(binary: bool, typed: bool) -> (&'static str, Vec<(String, Vec<&'static str>)>) {
     let mut formats = [("files.filter.documentJson", DOC_EXT), ("files.filter.documentBinary", BINARY_DOC_EXT)];
     if binary {
@@ -1246,29 +1252,31 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
     #[cfg(target_os = "ios")]
     let mut staged = None;
     let target = loop {
-        // The iOS picker replaces a file immediately. Give it the complete document, including any carried sections.
-        #[cfg(target_os = "ios")]
-        if target.is_none() {
-            let Some((_, name)) = &started else { return false };
-            let ext = if binary { BINARY_DOC_EXT } else { DOC_EXT };
-            let name = format!("{name}.{ext}");
-            let file = match gpui_ios::files::stage(&name) {
-                Ok(file) => file,
-                Err(e) => {
-                    let error = tr!("files.saveFailed", path = name, error = e.to_string());
-                    let _ = cx.update(|_, cx| overlay::toast(cx, Toast::error(error)));
-                    return false;
-                }
-            };
-            target = Some(file.path().to_owned());
-            staged = Some(file);
-        }
         let picked = match target.take() {
             Some(own) => match ask_over(files, &own, cx).await {
                 Over::Write => own,
                 Over::Elsewhere => continue,
                 Over::Stay => return false,
             },
+            // The iOS picker replaces a file immediately. Give it the complete document, including any carried sections.
+            #[cfg(target_os = "ios")]
+            None => {
+                let Some((_, name)) = &started else { return false };
+                let ext = if binary { BINARY_DOC_EXT } else { DOC_EXT };
+                let name = format!("{name}.{ext}");
+                let file = match dialog::ExportFile::stage(&name) {
+                    Ok(file) => file,
+                    Err(e) => {
+                        let error = tr!("files.saveFailed", path = name, error = e.to_string());
+                        let _ = cx.update(|_, cx| overlay::toast(cx, Toast::error(error)));
+                        return false;
+                    }
+                };
+                let path = file.path().to_owned();
+                staged = Some(file);
+                path
+            }
+            #[cfg(not(target_os = "ios"))]
             None => match ask_target(files, binary, cx).await {
                 Some(picked) => picked,
                 None => return false,
@@ -1286,9 +1294,8 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
         return false;
     }
     #[cfg(target_os = "ios")]
-    if staged.is_some() {
-        return write_now(files, target, cx, async |path| gpui_ios::files::export(path).await.ok()?.into_iter().next())
-            .await;
+    if let Some(file) = staged {
+        return write_now(files, target, cx, async move |_| file.finish().await).await;
     }
     write_now(files, target, cx, async |path| Some(path.to_owned())).await
 }

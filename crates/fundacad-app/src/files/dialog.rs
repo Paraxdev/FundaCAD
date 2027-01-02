@@ -1,7 +1,12 @@
 //! Every file dialog is made here, so that it belongs to a window and cannot hide behind it. On a phone it is the
 //! system's file picker behind the same calls.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+use picker::AsyncFileDialog;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use rfd::AsyncFileDialog;
 
 use gpui::AsyncWindowContext;
 
@@ -60,6 +65,92 @@ pub fn write_whole(path: &Path, bytes: impl AsRef<[u8]>) -> std::io::Result<()> 
     })
 }
 
+/// On iOS Files moves a completed file. Elsewhere the dialog gives us a path to write to.
+#[derive(Clone)]
+pub enum ExportFile {
+    #[cfg_attr(all(target_os = "ios", not(feature = "shot"), not(test)), allow(dead_code))]
+    Direct(PathBuf),
+    #[cfg(any(target_os = "ios", test))]
+    Staged(std::rc::Rc<Staged>),
+}
+
+#[cfg(any(target_os = "ios", test))]
+pub struct Staged(PathBuf);
+
+#[cfg(any(target_os = "ios", test))]
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+        if let Some(dir) = self.0.parent() {
+            let _ = std::fs::remove_dir(dir);
+        }
+    }
+}
+
+impl ExportFile {
+    #[cfg(any(target_os = "ios", test))]
+    pub fn stage(name: &str) -> std::io::Result<Self> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SAVES: AtomicU64 = AtomicU64::new(0);
+        let name = Path::new(name).file_name().unwrap_or("document".as_ref());
+        loop {
+            let n = SAVES.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!("save-{}-{n}", std::process::id()));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return Ok(Self::Staged(std::rc::Rc::new(Staged(dir.join(name))))),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    pub async fn pick(dialog: AsyncFileDialog) -> std::io::Result<Option<Self>> {
+        #[cfg(target_os = "ios")]
+        return Self::stage(&dialog.name).map(Some);
+        #[cfg(not(target_os = "ios"))]
+        Ok(dialog.save_file().await.map(|file| Self::Direct(file.path().to_owned())))
+    }
+
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::Direct(path) => path,
+            #[cfg(any(target_os = "ios", test))]
+            Self::Staged(file) => &file.0,
+        }
+    }
+
+    /// A phone hands over one file, including for a transfer packed into a ZIP. Cancellation can arrive during packing.
+    pub async fn finish_transfer(self, written: &mut Vec<String>, cancelled: bool) -> Option<PathBuf> {
+        if matches!(self, Self::Direct(_)) {
+            return self.finish().await;
+        }
+        if cancelled || written.is_empty() {
+            return None;
+        }
+        let path = self.finish().await?;
+        *written = vec![path.to_string_lossy().into_owned()];
+        Some(path)
+    }
+
+    /// Called only after the writer succeeded. A dismissed picker leaves the old file alone.
+    pub async fn finish(self) -> Option<PathBuf> {
+        match self {
+            Self::Direct(path) => Some(path),
+            #[cfg(all(target_os = "ios", not(test)))]
+            Self::Staged(file) => gpui_ios::files::export(&file.0).await.ok()?.into_iter().next(),
+            #[cfg(test)]
+            Self::Staged(file) => tests::place(&file.0).await,
+        }
+    }
+}
+
+pub async fn export_file(dialog: AsyncFileDialog, cx: &gpui::AsyncApp) -> Option<ExportFile> {
+    ExportFile::pick(dialog).await.unwrap_or_else(|e| {
+        cx.update(|cx| overlay::toast(cx, overlay::Toast::error(tr!("export.failed", error = e.to_string()))));
+        None
+    })
+}
+
 /// A phone's picker has no title, no start folder and no filter by extension. Callers check what was picked.
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod picker {
@@ -67,7 +158,7 @@ mod picker {
 
     #[derive(Default)]
     pub struct AsyncFileDialog {
-        name: String,
+        pub(super) name: String,
     }
 
     pub struct FileHandle(PathBuf);
@@ -110,6 +201,7 @@ mod picker {
             None
         }
 
+        #[cfg(target_os = "android")]
         pub async fn save_file(self) -> Option<FileHandle> {
             crate::phone::files::create(&self.name).await.ok()?.into_iter().next().map(FileHandle)
         }

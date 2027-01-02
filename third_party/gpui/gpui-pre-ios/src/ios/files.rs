@@ -1,7 +1,7 @@
 // Added by FundaCAD: the system's file picker. What it gives are paths in the app's own folder, which a `Keeper` keeps
 // like the document. A document is named by its bookmark in hex, the one thing that still opens it after a restart.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
@@ -141,7 +141,6 @@ impl Delegate {
 thread_local! {
     // The picker holds its delegate weakly.
     static DELEGATE: RefCell<Option<Retained<Delegate>>> = const { RefCell::new(None) };
-    static SAVES: Cell<u32> = const { Cell::new(0) };
 }
 
 type Paths = Result<Vec<PathBuf>, oneshot::Canceled>;
@@ -171,45 +170,6 @@ pub async fn pick(many: bool) -> Paths {
         Some(picker)
     });
     present(picker).await
-}
-
-pub struct Staged(PathBuf);
-
-impl Staged {
-    pub fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for Staged {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-        if let Some(dir) = self.0.parent() {
-            let _ = std::fs::remove_dir(dir);
-        }
-    }
-}
-
-/// The picker proposes the name of the file it moves.
-pub fn stage(name: &str) -> std::io::Result<Staged> {
-    let count = SAVES.replace(SAVES.get() + 1);
-    let dir = std::env::temp_dir().join(format!("save-{}-{count}", std::process::id()));
-    std::fs::create_dir(&dir)?;
-    Ok(Staged(dir.join(Path::new(name).file_name().unwrap_or("document".as_ref()))))
-}
-
-/// A place for an export that needs its destination before it can be made.
-pub async fn create(name: &str) -> Paths {
-    let Ok(file) = stage(name).inspect_err(|error| log::error!("{name}: {error}")) else {
-        return Ok(Vec::new());
-    };
-    match std::fs::write(file.path(), b"") {
-        Ok(()) => export(file.path()).await,
-        Err(error) => {
-            log::error!("{}: {error}", file.path().display());
-            Ok(Vec::new())
-        }
-    }
 }
 
 /// Moves a finished file to the chosen destination, replacing an earlier one only with the whole file.
