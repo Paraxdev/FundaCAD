@@ -250,6 +250,16 @@ fn a_parameter_named_like_any_choice_or_reference_of_a_step_leaves_it_alone() {
 }
 
 #[test]
+fn a_parameter_named_like_a_choice_of_a_curve_step_leaves_it_alone() {
+    let features = json!([
+        {"id": "c", "type": "curve", "kind": "bridge", "from": {"curve": "a", "end": "end"}, "start": "touch",
+            "startStrength": "touch"},
+        {"id": "p", "type": "fillSurface", "edges": [], "continuity": "touch"}
+    ]);
+    renames_only(&features, &[("bridge", &[]), ("a", &[]), ("touch", &["/0/startStrength"])]);
+}
+
+#[test]
 fn add_param_appends_an_evaluated_row() {
     let mut d = doc();
     let r = add_param(&mut d, "lid", "h / 4 + 0.5", "mm").unwrap();
