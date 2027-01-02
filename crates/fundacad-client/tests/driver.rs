@@ -72,6 +72,10 @@ fn main() {
             "a_size_search_the_old_engine_never_gave_up_leaves_the_new_one_alone",
             a_size_search_the_old_engine_never_gave_up_leaves_the_new_one_alone,
         ),
+        (
+            "a_document_over_the_frame_limit_fails_and_the_next_edit_builds",
+            a_document_over_the_frame_limit_fails_and_the_next_edit_builds,
+        ),
     ];
     let only = std::env::args().skip(1).find(|a| !a.starts_with('-'));
     let mut ran = 0;
@@ -1008,4 +1012,17 @@ fn a_request_pauses_the_size_search_and_an_edit_drops_it() {
     std::thread::sleep(Duration::from_millis(400));
     assert!(f.rx.try_recv().is_err());
     let _ = std::fs::remove_file(f.log.with_extension("cx"));
+}
+
+fn a_document_over_the_frame_limit_fails_and_the_next_edit_builds() {
+    let f = fake("ok,ok");
+    let mut d = doc("a");
+    d.insert("note".into(), json!("x".repeat(129 << 20)));
+    f.client.load(d).unwrap();
+    match f.event() {
+        Event::Failed { revision, message, .. } => assert!(revision == 1 && message.contains("too large"), "{message}"),
+        e => panic!("expected a failure, got {e:?}"),
+    }
+    f.client.edit(|d| Ok(drop(d.remove("note")))).unwrap();
+    assert_eq!(f.mesh().revision, 2);
 }

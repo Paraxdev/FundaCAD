@@ -1,6 +1,7 @@
 //! One engine worker process: spawned with piped stdio, its frames and its exit forwarded to the driver.
 
 use crate::Input;
+use fundacad_protocol::stdio::MAX_PAYLOAD;
 use fundacad_protocol::{read_message, write_message, Message};
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -102,7 +103,12 @@ impl Worker {
         })
     }
 
+    /// `InvalidInput` when `text` is over the frame limit, the worker then goes on as it was.
     pub fn send(&mut self, text: String) -> io::Result<()> {
+        if text.len() > MAX_PAYLOAD {
+            let (is, limit) = (text.len().div_ceil(1 << 20), MAX_PAYLOAD >> 20);
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{is} MB, the limit is {limit} MB")));
+        }
         write_message(&mut self.stdin, &Message::Text(text))
     }
 
