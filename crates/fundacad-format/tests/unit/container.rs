@@ -459,6 +459,8 @@ fn save_as_cannot_put_another_documents_versions_into_a_file_with_none() {
     }
     std::fs::write(&path, r#"{"features":[],"geometry":{"#).unwrap();
     assert!(keeps_versions(&path, None, false));
+    std::fs::write(&path, r#"{"ver\u0073ions":{"ver\u0073ions":[{"id":"plate"}]},"geometry":{"#).unwrap();
+    assert!(!keeps_versions(&path, None, false));
     std::fs::write(&path, r#"{"versions":{"versions":[{"id":"plate"}]},"geometry":{"#).unwrap();
     assert!(!keeps_versions(&path, None, false));
     std::fs::remove_dir_all(dir).unwrap();

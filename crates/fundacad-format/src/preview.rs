@@ -210,10 +210,18 @@ pub(crate) fn cut_broken(text: &[u8]) -> Option<String> {
         None => (text[..at].to_vec(), text.iter().rposition(|b| *b == b'}')?),
     };
     // Older writers can append history after a picture. Never discard it as part of the damage.
-    let versions = b"\"versions\"";
-    if text.get(at..rest)?.windows(versions.len()).any(|w| w == versions) {
+    if may_have_versions(text.get(at..rest)?) {
         return None;
     }
     out.extend_from_slice(&text[rest..]);
     String::from_utf8(out).ok()
+}
+
+pub(crate) fn may_have_versions(text: &[u8]) -> bool {
+    text.split(|&byte| byte == b'"').skip(1).any(|key| {
+        key == b"versions"
+            || (key.len() <= 6 * "versions".len()
+                && key.contains(&b'\\')
+                && serde_json::from_slice::<String>(&[b"\"", key, b"\""].concat()).is_ok_and(|s| s == "versions"))
+    })
 }

@@ -524,8 +524,7 @@ fn saved_versions(path: &Path) -> Result<Option<History>, String> {
                     return serde_json::from_str(&text).map(Some).map_err(|e| e.to_string());
                 }
                 // An approved overwrite can replace a truncated geometry map if no history could be lost.
-                let key = b"\"versions\"";
-                if e.is_eof() && !bytes.windows(key.len()).any(|w| w == key) {
+                if e.is_eof() && !crate::preview::may_have_versions(&bytes) {
                     return Ok(None);
                 }
                 return Err(e.to_string());

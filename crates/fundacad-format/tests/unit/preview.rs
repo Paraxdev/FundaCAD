@@ -208,6 +208,11 @@ fn a_broken_picture_cannot_hide_versions_an_older_writer_appended_after_it() {
   "versions": {"versions":[{"id":"plate"}]}}"#;
     std::fs::write(&path, bytes).unwrap();
     assert!(!fundacad_format::container::keeps_versions(&path, None, true));
+    let escaped = br#"{"features":[],
+  "preview": {broken},
+  "ver\u0073ions": {"ver\u0073ions":[{"id":"plate"}]}}"#;
+    std::fs::write(&path, escaped).unwrap();
+    assert!(!fundacad_format::container::keeps_versions(&path, None, true));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
