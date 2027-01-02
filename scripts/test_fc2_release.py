@@ -318,6 +318,26 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(self.state()["latest"], "v2.0.1")
         self.assertEqual(self.feed("v2-rc")["version"], "2.1.0-rc.1")
 
+    def test_a_late_try_of_an_older_run_cannot_strand_the_finished_android_app(self):
+        def with_app(version, code, tag=None):
+            r = release(version, tag, pre=tag is not None or "-rc." in version)
+            feed = json.loads(r["assets"]["latest.json"])
+            feed["platforms"][uf.ANDROID] = {"url": f"{DOWNLOAD}/v{version}/{uf.APK}", "version_code": code}
+            r["assets"]["latest.json"] = json.dumps(feed)
+            r["assets"].setdefault(uf.APK, "old")
+            return r
+
+        self.state(add={"v2.1.0-rc.1": with_app("2.1.0-rc.1", 100400), "v2-rc": with_app("2.1.0-rc.1", 100400, "v2-rc"),
+                        "v2.0.0": release("2.0.0", pre=False), "v2.0.1": with_app("2.0.1", 100402)})
+        for code, out in ((100401, False), (100403, True)):
+            self.dist("2.1.0")
+            android_app(os.path.join(self.home, "dist", uf.APK), code)
+            self.write(f"dist/{uf.APK}.sig", signature())
+            self.assertEqual(self.run_script("publish", "stable", "2.1.0") == 0, out, self.said)
+            if not out:
+                self.refused("not above the one v2.0.1 has")
+        self.assertEqual(self.state()["latest"], "v2.1.0")
+
     def test_a_dry_run_changes_nothing_and_still_checks(self):
         for kind, version in (("rc", "2.0.0-rc.1"), ("stable", "2.0.0")):
             for flag in ("true", "", "no"):
