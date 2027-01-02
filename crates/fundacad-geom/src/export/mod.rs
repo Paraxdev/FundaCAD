@@ -496,7 +496,7 @@ fn whole(path: &Path, write: impl FnOnce(&Path) -> Result<(), Failure>) -> Resul
         return Err(cancelled());
     }
     let mut moved = Vec::new();
-    let mut publish = || -> std::io::Result<()> {
+    let publish = || -> std::io::Result<()> {
         for file in files {
             let to = parent.join(&file);
             tempfile::TempPath::try_from_path(stage.path().join(file))?.persist_noclobber(&to)?;
