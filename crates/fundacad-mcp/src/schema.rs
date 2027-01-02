@@ -98,8 +98,8 @@ Fields:
   anisotropy: 0 to 1, highlights stretched one way, brushed metal or print layer lines
   anisotropyRotation: 0 to 180 degrees, turns that way about the surface, 0 is upright
   diffuseRoughness: 0 to 1, evens out the shading as on clay, chalk or plaster
-  flakes: 0 to 1, glitter or metal flake density, as in metallic car paint
-  flakeSize: mm per flake
+  flakes: 0 to 1, coverage of gold glitter over the finish, including its graph
+  flakeSize: 0.01 to 5 mm per flake, 0.1 when left out
   wearAmount: 0 to 1, how far the finish is worn off along outer edges and small fillets, 0 is none. Works with and without a graph
   wearWidth: 0.1 to 10 mm, how far wear and dirt reach from an edge
   wearBreakup: 0 to 1, how ragged they are, 0 is an even line

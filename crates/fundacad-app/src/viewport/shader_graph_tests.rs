@@ -23,6 +23,49 @@ fn a_material_without_a_graph_shows_the_material_node_wired_to_the_output() {
 }
 
 #[test]
+fn old_glitter_draws_over_the_stored_finish_and_becomes_editable_once() {
+    let mut d = doc();
+    d.get_mut(LIBRARY_KEY).unwrap()[0] = json!({
+        "id": "m-a", "name": "Teal", "color": "#167773", "flakes": 0.17, "flakeSize": 0.32,
+        "surfaceGraph": {"nodes": [
+            {"id": "flakes", "type": "noise", "params": {"scale": 7}},
+            {"id": "base", "type": "principled", "in": {"roughness": "flakes"}},
+            {"id": "end", "type": "output", "in": {"surface": "base"}}
+        ], "output": "end"}
+    });
+    let was = d.clone();
+    let g = of_doc(Some(&d), "m-a").unwrap();
+    let flakes = g.nodes.iter().find(|n| n.kind == "flakes").unwrap();
+    assert_eq!((flakes.number("cover", 0.0), flakes.number("scale", 0.0)), (0.17, 0.32));
+    assert_eq!(g.source_of("roughness").unwrap().kind, "noise");
+    assert!(g.upstream(&g.output, &flakes.id, false) && g.upstream(&g.output, "base", false));
+    assert!(!g.overlapping());
+    let drawn = material::finish_of(&d[LIBRARY_KEY][0]).unwrap().graph;
+    assert_eq!(d, was);
+    let edit = Edit::Param { id: flakes.id.clone(), key: "scale".into(), value: json!(0.52) };
+    apply(&mut d, "m-a", &edit).unwrap();
+    let m = &d[LIBRARY_KEY][0];
+    assert!(m.get("flakes").is_none() && m.get("flakeSize").is_none());
+    assert_eq!(m["color"], "#167773");
+    let edited = Graph::of_material(m);
+    assert_eq!(edited.nodes.iter().filter(|n| n.kind == "flakes").count(), 1);
+    assert_ne!(material::finish_of(m).unwrap().graph, drawn);
+}
+
+#[test]
+fn a_positive_flakes_value_alone_gives_glitter_at_the_old_default_size() {
+    let mut m = json!({"id": "old", "color": "#324152", "flakes": 0.2});
+    let g = Graph::of_material(&m);
+    assert_eq!(g.node("flakes").unwrap().number("scale", 0.0), 0.1);
+    assert!(!material::finish_of(&m).unwrap().graph.is_empty());
+    for off in [json!(0), json!(-0.2), json!([1, 2])] {
+        m["flakes"] = off;
+        assert_eq!(Graph::of_material(&m), Graph::implicit());
+        assert!(material::finish_of(&m).unwrap().graph.is_empty());
+    }
+}
+
+#[test]
 fn the_principled_inputs_read_the_material_fields() {
     let m = json!({"id": "m", "color": "#fff", "roughness": 0.3, "metalness": 1});
     let f = material::finish_of(&m).unwrap();

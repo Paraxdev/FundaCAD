@@ -29,7 +29,13 @@ fn rows(text: &str) -> Vec<Value> {
 /// Written by tools/materials/build.py.
 pub fn shipped() -> &'static [Value] {
     static SET: OnceLock<Vec<Value>> = OnceLock::new();
-    SET.get_or_init(|| rows(include_str!("../assets/materials/shipped.fmat")))
+    SET.get_or_init(|| {
+        let mut set = rows(include_str!("../assets/materials/shipped.fmat"));
+        let filaments = rows(include_str!("../../../plugins/filaments.fmat"));
+        let at = set.iter().position(|m| m["group"] == "print").expect("the sintered parts");
+        set.splice(at..at, filaments);
+        set
+    })
 }
 
 /// The materials of the sets before this one, which older documents wear and mix by their ids.

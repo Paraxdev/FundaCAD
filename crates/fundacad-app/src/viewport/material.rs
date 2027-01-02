@@ -468,7 +468,7 @@ fn unworn_in(m: &Value, lib: &[Value]) -> Option<Finish> {
     use super::shader_program::blend;
     let own = own_finish(m)?;
     let id = id_of(m).unwrap_or_default();
-    if !blend::mixes(m) {
+    if !blend::mixes(m) && super::shader_graph::legacy_flakes(m.get("flakes")).is_none() {
         let graph = m.get(GRAPH_KEY).map(|g| program_of(id, g)).unwrap_or_default();
         return Some(Finish { graph, ..own });
     }
@@ -1005,6 +1005,11 @@ pub fn serialize_library(library: &[Value]) -> String {
 /// Writes the material's node graph, None (the implicit graph) taking the key off.
 pub fn set_graph(doc: &mut Doc, material: &str, graph: Option<Value>) -> Result<(), String> {
     let m = entry_mut(doc, material)?;
+    // The editor has made the old glitter part of the graph, even if the edit was to remove it.
+    if super::shader_graph::legacy_flakes(m.get("flakes")).is_some() {
+        m.remove("flakes");
+        m.remove("flakeSize");
+    }
     match graph {
         Some(g) => m.insert(super::shader_graph::GRAPH_KEY.into(), g),
         None => m.remove(super::shader_graph::GRAPH_KEY),

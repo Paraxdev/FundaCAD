@@ -108,6 +108,35 @@ fn shown((r, scene): (&mut Renderer, &mut Scene), c: &Case, (w, h): (u32, u32)) 
     got.read().expect("a picture")
 }
 
+#[test]
+#[ignore = "needs a GPU, set FUNDA_GLASS_SHOTS for the pictures"]
+fn filament_inclusions_line_up_in_both_renderers() {
+    set_sketch_flat(true);
+    let at = (840, 640);
+    let (mut r, mut scene) = (renderer(), Scene::default());
+    for id in ["pla-glitter-gold", "pla-speckled"] {
+        let row = fundacad_core::material_library::built_in(id).unwrap();
+        let c = one(id, soft_box(4.0), finish(row.clone()), at.0 as f32 / at.1 as f32);
+        let real = shown((&mut r, &mut scene), &c, at);
+        let path = traced(&c, at, 256);
+        keep(&format!("mat-layers-{id}-realtime"), &real, at);
+        keep(&format!("mat-layers-{id}-traced"), &path, at);
+        let spot = |p: &[u8]| match id {
+            "pla-glitter-gold" => p[0].saturating_sub(p[2]) > 25,
+            _ => p[0] < 165 && p[1] < 165 && p[2] < 165,
+        };
+        let mut both = 0;
+        let mut either = 0;
+        for (a, b) in real.chunks_exact(4).zip(path.chunks_exact(4)) {
+            both += usize::from(spot(a) && spot(b));
+            either += usize::from(spot(a) || spot(b));
+        }
+        println!("{id}: {both} of {either} pixels in common");
+        assert!(both > 1000 && both * 2 > either, "{id}: {both} of {either}");
+    }
+    set_sketch_flat(false);
+}
+
 fn worn_cases(aspect: f32) -> Vec<Case> {
     vec![
         one("bracket", bracket(), painted(), aspect),
