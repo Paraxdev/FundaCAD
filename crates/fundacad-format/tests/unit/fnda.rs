@@ -128,6 +128,35 @@ fn only_a_whole_header_or_trailer_makes_a_file_binary() {
 }
 
 #[test]
+fn a_damaged_version_in_the_header_leaves_the_trailer_to_open_the_file() {
+    let dir = tmpdir("major");
+    let (path, doc, _) = sample(&dir);
+    let whole = std::fs::read(&path).unwrap();
+    let mut bytes = whole.clone();
+    bytes[8] ^= 1;
+    std::fs::write(&path, &bytes).unwrap();
+    let opened = read_file(&path, &dir.join("blobs"), None).unwrap();
+    assert!(same_json(&opened.document_json, &doc));
+    assert!(opened.report.used_backup_index);
+
+    let newer = |at: usize| {
+        let mut h = whole[at..at + 64].to_vec();
+        h[8] = 3;
+        let crc = crc32fast::hash(&h[..56]);
+        h[56..60].copy_from_slice(&crc.to_le_bytes());
+        h
+    };
+    let end = whole.len() - 64;
+    let mut bytes = whole.clone();
+    bytes[end..].copy_from_slice(&newer(end));
+    bytes[0] ^= 1;
+    std::fs::write(&path, &bytes).unwrap();
+    let err = read_file(&path, &dir.join("blobs"), None).err().unwrap();
+    assert!(err.contains("newer"), "only the trailer says so: {err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn refuses_damage_beyond_the_parity() {
     let dir = tmpdir("beyond");
     let (path, _, _) = sample(&dir);

@@ -508,16 +508,16 @@ pub(crate) fn read_index_within<R: Read + Seek>(
     let mut head = vec![0u8; HEADER_LEN as usize];
     f.seek(SeekFrom::Start(0)).map_err(io)?;
     f.read_exact(&mut head).map_err(io)?;
-    if &head[0..8] == MAGIC && major_of(&head) > MAJOR {
-        return Err(format!(
-            "This document uses a newer FundaCAD file format (v{}). Update FundaCAD to open it.",
-            major_of(&head)
-        ));
-    }
     let mut tail = vec![0u8; HEADER_LEN as usize];
     f.seek(SeekFrom::Start(len - HEADER_LEN)).map_err(io)?;
     f.read_exact(&mut tail).map_err(io)?;
 
+    // A later format may lay its header out another way, so one that does not check out counts when none does.
+    let whole = [(&head, MAGIC), (&tail, TAIL_MAGIC)].into_iter().find(|(h, magic)| parse_header(h, magic).is_some());
+    let told = whole.map(|(h, _)| h).or_else(|| (&head[0..8] == MAGIC).then_some(&head));
+    if let Some(major) = told.map(|h| major_of(h)).filter(|m| *m > MAJOR) {
+        return Err(format!("This document uses a newer FundaCAD file format (v{major}). Update FundaCAD to open it."));
+    }
     let headers = [parse_header(&head, MAGIC), parse_header(&tail, TAIL_MAGIC)];
     for (hi, h) in headers.iter().enumerate() {
         let Some(h) = h else { continue };
