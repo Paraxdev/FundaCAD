@@ -169,16 +169,47 @@ pub async fn pick(many: bool) -> Paths {
     present(picker).await
 }
 
-/// A place for a new file, none when the user backs out. The picker saves only a file there is, so it gets an empty one.
-pub async fn create(name: &str) -> Paths {
+pub struct Staged(PathBuf);
+
+impl Staged {
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+        if let Some(dir) = self.0.parent() {
+            let _ = std::fs::remove_dir(dir);
+        }
+    }
+}
+
+/// The picker proposes the name of the file it moves.
+pub fn stage(name: &str) -> std::io::Result<Staged> {
     let count = SAVES.replace(SAVES.get() + 1);
     let dir = std::env::temp_dir().join(format!("save-{}-{count}", std::process::id()));
-    let file = dir.join(Path::new(name).file_name().unwrap_or("document".as_ref()));
-    let made = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&file, b""));
-    if let Err(error) = made {
-        log::error!("{}: {error}", file.display());
+    std::fs::create_dir(&dir)?;
+    Ok(Staged(dir.join(Path::new(name).file_name().unwrap_or("document".as_ref()))))
+}
+
+/// A place for an export that needs its destination before it can be made.
+pub async fn create(name: &str) -> Paths {
+    let Ok(file) = stage(name).inspect_err(|error| log::error!("{name}: {error}")) else {
         return Ok(Vec::new());
+    };
+    match std::fs::write(file.path(), b"") {
+        Ok(()) => export(file.path()).await,
+        Err(error) => {
+            log::error!("{}: {error}", file.path().display());
+            Ok(Vec::new())
+        }
     }
+}
+
+/// Moves a finished file to the chosen destination, replacing an earlier one only with the whole file.
+pub async fn export(file: &Path) -> Paths {
     let picker = main_thread_marker().map(|main_thread| {
         let url = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
         // Moved and not copied, as only then the app may write the file later.
@@ -190,9 +221,7 @@ pub async fn create(name: &str) -> Paths {
         picker.setShouldShowFileExtensions(true);
         picker
     });
-    let paths = present(picker).await;
-    let _ = std::fs::remove_dir_all(&dir);
-    paths
+    present(picker).await
 }
 
 /// The right to a document outside of the app's folder, for as long as this lives.

@@ -807,18 +807,30 @@ async fn written(files: &Entity<Files>, cx: &mut AsyncWindowContext) {
     }
 }
 
-async fn write_now(files: &Entity<Files>, path: PathBuf, cx: &mut AsyncWindowContext) -> bool {
+async fn write_now(
+    files: &Entity<Files>,
+    path: PathBuf,
+    cx: &mut AsyncWindowContext,
+    place: impl std::ops::AsyncFnOnce(&Path) -> Option<PathBuf>,
+) -> bool {
     written(files, cx).await;
     let Ok(Some((write, ends))) = cx.update(|_, cx| files.update(cx, |f, cx| f.start_write(path, cx))) else {
         return false;
     };
-    let (write, wrote) = cx
+    let (mut write, mut wrote) = cx
         .background_spawn(async move {
             let mut write = write;
             let wrote = write.run();
             (write, wrote)
         })
         .await;
+    if let Ok(saved) = &mut wrote {
+        let Some(path) = place(&write.path).await else { return false };
+        if path != write.path {
+            saved.taken = crate::home::thumbs::stamp(&path);
+            write.path = path;
+        }
+    }
     let ok = cx.update(|window, cx| files.update(cx, |f, cx| f.end_write(write, wrote, window, cx)));
     drop(ends);
     ok.unwrap_or(false)
@@ -1231,7 +1243,26 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
     }
     let binary = carries || path.as_deref().is_some_and(is_binary_doc_path);
     let mut target = path.filter(|p| !force_ask && saves_in_place(Some(p)));
+    #[cfg(target_os = "ios")]
+    let mut staged = None;
     let target = loop {
+        // The iOS picker replaces a file immediately. Give it the complete document, including any carried sections.
+        #[cfg(target_os = "ios")]
+        if target.is_none() {
+            let Some((_, name)) = &started else { return false };
+            let ext = if binary { BINARY_DOC_EXT } else { DOC_EXT };
+            let name = format!("{name}.{ext}");
+            let file = match gpui_ios::files::stage(&name) {
+                Ok(file) => file,
+                Err(e) => {
+                    let error = tr!("files.saveFailed", path = name, error = e.to_string());
+                    let _ = cx.update(|_, cx| overlay::toast(cx, Toast::error(error)));
+                    return false;
+                }
+            };
+            target = Some(file.path().to_owned());
+            staged = Some(file);
+        }
         let picked = match target.take() {
             Some(own) => match ask_over(files, &own, cx).await {
                 Over::Write => own,
@@ -1254,7 +1285,12 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
         let _ = cx.update(|_, cx| overlay::toast(cx, Toast::warning(tr!("files.startedWhileSaving", name = name))));
         return false;
     }
-    write_now(files, target, cx).await
+    #[cfg(target_os = "ios")]
+    if staged.is_some() {
+        return write_now(files, target, cx, async |path| gpui_ios::files::export(path).await.ok()?.into_iter().next())
+            .await;
+    }
+    write_now(files, target, cx, async |path| Some(path.to_owned())).await
 }
 
 pub fn save(files: Entity<Files>, as_new: bool, window: &mut Window, cx: &mut App) {

@@ -31,6 +31,51 @@ fn read(path: &Path) -> Value {
 }
 
 #[gpui::test]
+fn a_picker_moves_a_finished_document_and_cancel_keeps_the_edits(app: &mut TestAppContext) {
+    let Some((files, _, cx)) = open(app, None) else { return };
+    let dir = scratch("move");
+    let chosen = dir.join("lid.funda");
+    std::fs::write(&chosen, "theirs").unwrap();
+    widen(&files, cx);
+    for cancel in [true, false] {
+        let current = files.clone();
+        let staged = dir.join("ready.funda");
+        let to = chosen.clone();
+        cx.update(|window, cx| {
+            window
+                .spawn(cx, async move |cx| {
+                    let saved = super::write_now(&current, staged, cx, async |path| {
+                        assert_eq!(read(path)["parameters"], json!({"width": 40.0}));
+                        if cancel {
+                            return None;
+                        }
+                        std::fs::rename(path, &to).unwrap();
+                        Some(to.clone())
+                    })
+                    .await;
+                    assert_ne!(saved, cancel);
+                })
+                .detach();
+        });
+        cx.run_until_parked();
+        if cancel {
+            assert_eq!(std::fs::read(&chosen).unwrap(), b"theirs");
+            cx.update(|_, cx| {
+                assert!(files.read(cx).dirty());
+                assert!(!files.read(cx).writing());
+                assert!(files.read(cx).path().is_none());
+            });
+        }
+    }
+    assert_eq!(read(&chosen)["parameters"], json!({"width": 40.0}));
+    cx.update(|_, cx| {
+        assert_eq!(files.read(cx).path(), Some(chosen.as_path()));
+        assert!(!files.read(cx).dirty());
+    });
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[gpui::test]
 fn a_name_typed_without_its_extension_asks_before_it_replaces_a_file(app: &mut TestAppContext) {
     let dir = scratch("typed");
     let theirs = dir.join("lid.funda");
