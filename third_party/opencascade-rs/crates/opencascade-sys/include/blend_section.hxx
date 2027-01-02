@@ -299,6 +299,7 @@ struct Side {
   int inward_sign = 1;
   gp_Vec inward_cached;
   gp_Vec normal_on_edge_cached;
+  double parameter = 0;
 
   Side(const TopoDS_Face &f, const TopoDS_Edge &edge)
       : face(f), props(f), surf(BRep_Tool::Surface(f)),
@@ -379,6 +380,7 @@ inline Opt<gp_Vec> solve3(const double rows[3][3], const double rhs[3]) {
 struct Ball {
   gp_Vec C;
   gp_Vec feet[2];
+  gp_Pnt2d uv[2];
   gp_Vec normals[2];
   bool rests = true;
 };
@@ -411,9 +413,15 @@ inline bool solve4(double A[4][4], double b[4], double x[4]) {
 inline Opt<Ball> ball_on_centres(const gp_Vec &Pv, const gp_Vec &T, Sides &sides, int s, double r) {
   double x[4], span[4];
   for (int k = 0; k < 2; ++k) {
-    GeomAPI_ProjectPointOnSurf proj(P(Pv), sides[k]->surf);
-    if (proj.NbPoints() == 0) return {};
-    proj.LowerDistanceParameters(x[2 * k], x[2 * k + 1]);
+    if (sides[0]->curved || sides[1]->curved) {
+      auto uv = sides[k]->pcurve.Value(sides[k]->parameter);
+      x[2 * k] = uv.X();
+      x[2 * k + 1] = uv.Y();
+    } else {
+      GeomAPI_ProjectPointOnSurf proj(P(Pv), sides[k]->surf);
+      if (proj.NbPoints() == 0) return {};
+      proj.LowerDistanceParameters(x[2 * k], x[2 * k + 1]);
+    }
     double u0, u1, v0, v1;
     sides[k]->props.Bounds(u0, u1, v0, v1);
     span[2 * k] = std::isfinite(u1 - u0) ? std::max(u1 - u0, 1e-6) : 1.0;
@@ -429,6 +437,7 @@ inline Opt<Ball> ball_on_centres(const gp_Vec &Pv, const gp_Vec &T, Sides &sides
       if (n.Magnitude() < 1e-12) return false;
       n.Normalize();
       out.feet[k] = V(p);
+      out.uv[k] = gp_Pnt2d(at[2 * k], at[2 * k + 1]);
       out.normals[k] = n;
       c[k] = V(p) - n.Multiplied(s * rad);
     }
@@ -494,11 +503,17 @@ inline Opt<Ball> ball_on_centres(const gp_Vec &Pv, const gp_Vec &T, Sides &sides
   return b;
 }
 
-inline Ball ball(const gp_Pnt &Pp, const gp_Vec &T, Sides &sides, gp_Vec n0[2], int s, double r) {
+inline std::string changing_message(int cont) {
+  std::string g = cont >= 3 ? "G3" : "G2";
+  return g + " needs faces that keep one shape along a curved edge. This edge's faces change along it, use G1 here.";
+}
+
+inline Ball ball(const gp_Pnt &Pp, const gp_Vec &T, Sides &sides, gp_Vec n0[2], int s, double r, int cont) {
   gp_Vec Pv = V(Pp);
   if (sides[0]->follow_centres) {
     auto b = ball_on_centres(Pv, T, sides, s, r);
     if (b) return *b;
+    if (sides[0]->curved || sides[1]->curved) throw err(changing_message(cont));
   }
   Ball out;
   out.feet[0] = Pv;
@@ -636,7 +651,7 @@ inline Contacts contacts(const gp_Pnt &Pp, const gp_Vec &T, Sides &sides, int s,
   }
   double r = size * setback_of(cont);
   gp_Vec n0[2] = {n1, n2};
-  Ball b = ball(Pp, T, sides, n0, s, r);
+  Ball b = ball(Pp, T, sides, n0, s, r, cont);
   out.Q[0] = P(b.feet[0]);
   out.Q[1] = P(b.feet[1]);
   out.C = b.C;
@@ -647,8 +662,8 @@ inline Contacts contacts(const gp_Pnt &Pp, const gp_Vec &T, Sides &sides, int s,
   for (int k = 0; k < 2 && cont >= 2; ++k) {
     if (!sides[k]->curved) continue;
     gp_Vec t = V(out.K) - V(out.Q[k]);
-    double u, v;
-    out.rests = out.rests && t.Magnitude() > 1e-12 && sides[k]->uv_of(out.Q[k], u, v) &&
+    double u = b.uv[k].X(), v = b.uv[k].Y();
+    out.rests = out.rests && t.Magnitude() > 1e-12 && (sides[k]->follow_centres || sides[k]->uv_of(out.Q[k], u, v)) &&
                 bend_at(sides[k]->surf, u, v, out.normals[k], t.Normalized(), out.bend[k]);
   }
   return out;
@@ -747,6 +762,7 @@ inline Section section(const gp_Pnt &Pp, const gp_Vec &T, Sides &sides, int s, b
   if (1 + c < 1e-3) throw err("the faces fold back on each other here");
   gp_Vec m = (n1 + n2).Multiplied(1.0 / (1 + c));
   Contacts ct = contacts(Pp, T, sides, s, chamfer, size, size2, cont);
+  if (sides[0]->follow_centres && !ct.rests) throw err(changing_message(cont));
   gp_Pnt *Q = ct.Q;
   Handle(Geom_Curve) curve;
   if (chamfer) {
@@ -801,6 +817,13 @@ inline Section section(const gp_Pnt &Pp, const gp_Vec &T, Sides &sides, int s, b
   run.push_back(K);
   std::vector<gp_Pnt> sk1 = skin(*sides[1], ct.normals[1], Pp, Q[1], s * e, reach);
   run.insert(run.end(), sk1.begin() + 1, sk1.end());
+  if (sides[0]->follow_centres && (sides[0]->curved || sides[1]->curved)) {
+    gp_Vec a = ct.normals[0].Crossed(ct.normals[1]);
+    if (a.Magnitude() < 1e-8) throw err(changing_message(cont));
+    a.Normalize();
+    for (size_t j = 1; j < run.size(); ++j)
+      run[j].Translate(a.Multiplied((V(Pp) - V(run[j])).Dot(a)));
+  }
   run.push_back(Q[1]);
   gp_Vec inner = chamfer ? (V(Q[0]) + V(Q[1])).Multiplied(0.5) : *ct.C;
   // GC_Make* hand back a null curve in a release build of OCCT, where MakeEdge then reads through it.
@@ -1574,9 +1597,74 @@ inline bool flat_across(const TopoDS_Edge &edge, const TopoDS_Face &face, double
   return k >= 0 && k * size < FLAT_ACROSS;
 }
 
-inline std::string changing_message(int cont) {
-  std::string g = cont >= 3 ? "G3" : "G2";
-  return g + " needs faces that keep one shape along a curved edge. This edge's faces change along it, use G1 here.";
+// The loft's V parameters follow chord length. Intersect each isocurve with the exact
+// section plane instead of assuming that halfway along the edge means halfway in V.
+inline bool matches_section(const Handle(Geom_Surface) &surf, const Contacts &c, int s, int cont, double size,
+                            double profile, double fraction) {
+  if (!c.rests) return false;
+  std::vector<gp_Vec> ps = bent_poles(c, s, cont, profile);
+  gp_Vec axis = c.normals[0].Crossed(c.normals[1]);
+  if (axis.Magnitude() < 1e-8) return false;
+  axis.Normalize();
+  double u0, u1, v0, v1;
+  surf->Bounds(u0, u1, v0, v1);
+  double v = v0 + fraction * (v1 - v0);
+  for (int i = 0; i <= 8; ++i) {
+    double u = u0 + (u1 - u0) * i / 8;
+    gp_Vec want = bezier_point(ps, i / 8.0);
+    gp_Pnt p;
+    gp_Vec du, dv;
+    for (int it = 0; it < 9; ++it) {
+      surf->D1(u, v, p, du, dv);
+      double off = (V(p) - want).Dot(axis);
+      if (std::abs(off) < 1e-10 * size) break;
+      if (it == 8 || std::abs(dv.Dot(axis)) < 1e-12) return false;
+      v -= off / dv.Dot(axis);
+      if (!(v >= v0 && v <= v1)) return false;
+    }
+    if (!((V(p) - want).Magnitude() <= 1e-5 * size)) return false;
+    if (i != 0 && i != 8) continue;
+    int j = i == 0 ? 1 : 0;
+    gp_Vec n = du.Crossed(dv);
+    if (n.Magnitude() < 1e-12) return false;
+    n.Normalize();
+    if (n.Dot(c.normals[j]) < 0) n.Reverse();
+    if (!(n.Angle(c.normals[j]) < 0.005 * M_PI / 180)) return false;
+    gp_Vec tangent = axis.Crossed(n);
+    if (tangent.Dot(V(c.K) - want) < 0) tangent.Reverse();
+    Bend actual;
+    if (!bend_at(surf, u, v, n, tangent.Normalized(), actual) ||
+        std::abs(actual.k - c.bend[j].k) * size >= 1e-4 ||
+        (cont >= 3 && std::abs(actual.rate - c.bend[j].rate) * size * size >= 1e-2))
+      return false;
+  }
+  return true;
+}
+
+// A closed edge takes two lofts. Their common section can agree in position and still have a crease.
+inline bool seam_matches(const Handle(Geom_Surface) &a, const Handle(Geom_Surface) &b, int cont, double size) {
+  double u0, u1, v0, v1, x0, x1, y0, y1;
+  a->Bounds(u0, u1, v0, v1);
+  b->Bounds(x0, x1, y0, y1);
+  for (int i = 0; i <= 8; ++i) {
+    double u = u0 + (u1 - u0) * i / 8, x = x0 + (x1 - x0) * i / 8;
+    gp_Pnt p, q;
+    gp_Vec du, dv, dx, dy;
+    a->D1(u, v1, p, du, dv);
+    b->D1(x, y0, q, dx, dy);
+    gp_Vec n = du.Crossed(dv), m = dx.Crossed(dy);
+    if (n.Magnitude() < 1e-12 || m.Magnitude() < 1e-12 || !(p.Distance(q) <= 1e-5 * size)) return false;
+    n.Normalize();
+    m.Normalize();
+    if (!(n.Angle(m) < 0.005 * M_PI / 180)) return false;
+    Bend first, second;
+    if (!bend_at(a, u, v1, n, n.Crossed(du).Normalized(), first) ||
+        !bend_at(b, x, y0, m, m.Crossed(dx).Normalized(), second) ||
+        std::abs(first.k - second.k) * size >= 1e-4 ||
+        (cont >= 3 && std::abs(first.rate - second.rate) * size * size >= 1e-2))
+      return false;
+  }
+  return true;
 }
 
 // The same section all along a straight edge: a plane, or a cylinder or an extrusion whose lines run along it.
@@ -1610,23 +1698,39 @@ inline std::pair<int, std::vector<TopoDS_Shape>> edge_tool(const TopoDS_Shape &s
       gp_Dir d = crv.Line().Direction();
       straight = runs_along(faces[0], d) && runs_along(faces[1], d);
     }
-    if (!straight && !(closed && common_axis(crv, faces, true))) throw err(changing_message(cont));
+    if (!straight && !(closed && common_axis(crv, faces, true)))
+      for (auto &side : sides) {
+        side->follow_centres = true;
+        side->curved = !side->planar;
+      }
   }
 
   struct Frame {
     gp_Pnt P;
     gp_Vec T, n1, n2;
+    double parameter;
   };
   auto frame = [&](double t) {
     gp_Pnt Pp;
     gp_Vec Vv;
     crv.D1(t, Pp, Vv);
     if (Vv.Magnitude() < 1e-12) throw err("the edge has a cusp");
-    return Frame{Pp, Vv.Normalized(), sides[0]->normal_on_edge(t), sides[1]->normal_on_edge(t)};
+    return Frame{Pp, Vv.Normalized(), sides[0]->normal_on_edge(t), sides[1]->normal_on_edge(t), t};
   };
 
+  const bool changing = bent && sides[0]->follow_centres;
   Frame fm = frame(0.5 * (t0 + t1));
   int s = convexity(fm.P, fm.T, sides, fm.n1, fm.n2, tol);
+  // On a bounded spline both probes can project to the boundary. Its oriented edge still tells which side is in.
+  if (changing) {
+    for (TopExp_Explorer it(faces[0], TopAbs_EDGE); it.More(); it.Next()) {
+      if (!edge.IsSame(it.Current())) continue;
+      gp_Vec inward = fm.n1.Crossed(fm.T);
+      if (it.Current().Orientation() == TopAbs_REVERSED) inward.Reverse();
+      s = inward.Dot(fm.n2) < 0 ? 1 : -1;
+      break;
+    }
+  }
   if (s > 0) margin = 1.0;
   // Where the faces turn tangent at an end, like the mitre two rounds leave where they meet, no ball fits and the
   // round shrinks to nothing: the sections stop short of that end and the loft closes on its point.
@@ -1642,6 +1746,7 @@ inline std::pair<int, std::vector<TopoDS_Shape>> edge_tool(const TopoDS_Shape &s
       for (int k = 0; k < 2; ++k) {
         double end = k == 0 ? t0 : t1;
         if (!tangent(end)) continue;
+        if (changing) throw err(changing_message(cont));
         double lo = 0.5 * (t0 + t1), hi = end;
         for (int i = 0; i < 40; ++i) {
           double m = 0.5 * (lo + hi);
@@ -1672,6 +1777,7 @@ inline std::pair<int, std::vector<TopoDS_Shape>> edge_tool(const TopoDS_Shape &s
   if (axis)
     for (auto &sd : sides) sd->planar = sd->planar || straight_meridian(sd->face);
   auto set_frame = [&](const Frame &f) {
+    sides[0]->parameter = sides[1]->parameter = f.parameter;
     sides[0]->normal_on_edge_cached = f.n1;
     sides[1]->normal_on_edge_cached = f.n2;
     if (!chamfer) return;
@@ -1683,7 +1789,9 @@ inline std::pair<int, std::vector<TopoDS_Shape>> edge_tool(const TopoDS_Shape &s
     }
   };
   std::vector<Frame> probes;
-  if (closed)
+  if (changing)
+    for (int k = 0; k < 9; ++k) probes.push_back(frame(ta + (tb - ta) * (k + 0.5) / 9));
+  else if (closed)
     for (int k = 0; k < 8; ++k) probes.push_back(frame(t0 + (t1 - t0) * k / 8));
   else
     probes.push_back(fm);
@@ -1862,85 +1970,122 @@ inline std::pair<int, std::vector<TopoDS_Shape>> edge_tool(const TopoDS_Shape &s
     if (bent) throw err("the blend sections would not loft");
   }
 
-  std::vector<double> ts;
-  if (straight) {
-    ts = {t0, t1};
-  } else {
-    int n = closed ? 48 : 24;
-    for (int k = 0; k <= n; ++k) ts.push_back(ta + (tb - ta) * k / n);
+  // A tilted section through the last vertex can stop inside the body. Run past it before trimming.
+  if (changing && !closed) {
+    gp_Pnt pt;
+    gp_Vec speed;
+    crv.D1(t0, pt, speed);
+    ta -= reach / speed.Magnitude();
+    crv.D1(t1, pt, speed);
+    tb += reach / speed.Magnitude();
+    for (double t : {ta, tb}) {
+      Frame f = frame(t);
+      set_frame(f);
+      Contacts c = contacts(f.P, f.T, sides, s, false, size, size2, cont);
+      for (int j = 0; j < 2; ++j)
+        if (sides[j]->contains(c.Q[j], fuzz, fuzz)) throw err(changing_message(cont));
+    }
   }
-  std::vector<TopoDS_Wire> wires;
-  bool have_prev = false;
-  gp_Vec prev_inner, prev_T;
-  gp_Pnt prev_P;
-  for (double t : ts) {
-    check_cancel();
-    Frame f = frame(t);
-    sides[0]->normal_on_edge_cached = f.n1;
-    sides[1]->normal_on_edge_cached = f.n2;
-    if (chamfer) {
-      const gp_Vec ns[2] = {f.n1, f.n2};
-      for (int k = 0; k < 2; ++k) {
-        gp_Vec d = ns[k].Crossed(f.T);
-        if (d.Magnitude() < 1e-12) throw err("the edge runs along a face normal");
-        sides[k]->inward_cached = d.Normalized().Multiplied(sides[k]->inward_sign);
+  // Refining isolated intervals changes the chord length fit in their neighbors too.
+  for (int n = closed ? 48 : 24; n <= 96; n *= 2) {
+    std::vector<double> ts;
+    if (straight) {
+      ts = {t0, t1};
+    } else {
+      for (int k = 0; k <= n; ++k) ts.push_back(ta + (tb - ta) * k / n);
+    }
+    std::vector<TopoDS_Wire> wires;
+    bool have_prev = false;
+    gp_Vec prev_inner, prev_T;
+    gp_Pnt prev_P;
+    for (double t : ts) {
+      check_cancel();
+      Frame f = frame(t);
+      set_frame(f);
+      Section sec = section(f.P, f.T, sides, s, chamfer, size, size2, cont, profile, nullptr, margin);
+      if (wires.empty() && !tips[0] && !cappable(sec.wire)) throw err("the blend sections would not close into a solid");
+      if (ends && chamfer && straight && s > 0) {
+        Contacts c = contacts(f.P, f.T, sides, s, chamfer, size, size2, cont);
+        ends->push_back({f.P, t == ta ? f.T : f.T.Reversed(), {c.Q[0], c.Q[1]}, {faces[0], faces[1]}});
       }
+      if (have_prev && (sec.inner - prev_inner).Dot(prev_T) <= 1e-3 * f.P.Distance(prev_P))
+        throw err("at this size the blend is tighter than the edge's own curve");
+      have_prev = true;
+      prev_inner = sec.inner;
+      prev_T = f.T;
+      prev_P = f.P;
+      wires.push_back(sec.wire);
     }
-    Section sec = section(f.P, f.T, sides, s, chamfer, size, size2, cont, profile, nullptr, margin);
-    if (wires.empty() && !tips[0] && !cappable(sec.wire)) throw err("the blend sections would not close into a solid");
-    if (ends && chamfer && straight && s > 0) {
-      Contacts c = contacts(f.P, f.T, sides, s, chamfer, size, size2, cont);
-      ends->push_back({f.P, t == ta ? f.T : f.T.Reversed(), {c.Q[0], c.Q[1]}, {faces[0], faces[1]}});
-    }
-    if (have_prev && (sec.inner - prev_inner).Dot(prev_T) <= 1e-3 * f.P.Distance(prev_P))
-      throw err("at this size the blend is tighter than the edge's own curve");
-    have_prev = true;
-    prev_inner = sec.inner;
-    prev_T = f.T;
-    prev_P = f.P;
-    wires.push_back(sec.wire);
-  }
 
-  auto loft = [&tips](const std::vector<TopoDS_Wire> &ws) {
-    BRepOffsetAPI_ThruSections mk(true, ws.size() == 2, LOFT_PLANE_TOL);
-    mk.CheckCompatibility(false);
-    if (tips[0]) mk.AddVertex(BRepBuilderAPI_MakeVertex(*tips[0]).Vertex());
-    for (const TopoDS_Wire &w : ws) mk.AddWire(w);
-    if (tips[1]) mk.AddVertex(BRepBuilderAPI_MakeVertex(*tips[1]).Vertex());
-    check_cancel();
-    mk.Build();
-    if (!mk.IsDone()) throw err("the blend sections would not loft");
-    if (!closed_solid(mk.Shape())) throw err("the blend sections would not close into a solid");
-    return mk.Shape();
-  };
-  auto slice = [](const std::vector<TopoDS_Wire> &ws, size_t a, size_t b) {
-    return std::vector<TopoDS_Wire>(ws.begin() + a, ws.begin() + b);
-  };
+    bool refine = false;
+    std::vector<Handle(Geom_Surface)> strips;
+    auto loft = [&](const std::vector<TopoDS_Wire> &ws, size_t start = 0) {
+      BRepOffsetAPI_ThruSections mk(true, ws.size() == 2, changing ? 1e-8 : LOFT_PLANE_TOL);
+      mk.CheckCompatibility(false);
+      if (tips[0]) mk.AddVertex(BRepBuilderAPI_MakeVertex(*tips[0]).Vertex());
+      for (const TopoDS_Wire &w : ws) mk.AddWire(w);
+      if (tips[1]) mk.AddVertex(BRepBuilderAPI_MakeVertex(*tips[1]).Vertex());
+      check_cancel();
+      mk.Build();
+      if (!mk.IsDone()) throw err("the blend sections would not loft");
+      if (!closed_solid(mk.Shape())) throw err("the blend sections would not close into a solid");
+      if (changing) {
+        TopoDS_Shape strip;
+        for (TopExp_Explorer it(ws.front(), TopAbs_EDGE); it.More(); it.Next()) {
+          auto arc = TopoDS::Edge(it.Current());
+          if (BRepAdaptor_Curve(arc).GetType() == GeomAbs_BezierCurve) strip = mk.GeneratedFace(arc);
+        }
+        if (strip.IsNull()) throw err(changing_message(cont));
+        auto surf = BRep_Tool::Surface(TopoDS::Face(strip));
+        strips.push_back(surf);
+        size_t count = ws.size() - 1;
+        for (size_t j = 0; j < count; ++j) {
+          check_cancel();
+          double t = (ts[start + j] + ts[start + j + 1]) / 2;
+          Frame f = frame(t);
+          set_frame(f);
+          Contacts c = contacts(f.P, f.T, sides, s, false, size, size2, cont);
+          if (!matches_section(surf, c, s, cont, size, profile, (j + 0.5) / count)) {
+            refine = true;
+            break;
+          }
+        }
+      }
+      return mk.Shape();
+    };
+    auto slice = [](const std::vector<TopoDS_Wire> &ws, size_t a, size_t b) {
+      return std::vector<TopoDS_Wire>(ws.begin() + a, ws.begin() + b);
+    };
 
-  std::vector<TopoDS_Shape> tools;
-  size_t half = wires.size() / 2;
-  if (draft && wires.size() > 4) {
-    one_shot_memo().thinned = true;
-    std::vector<size_t> keep;
-    for (size_t k = 0; k < wires.size(); k += 3) keep.push_back(k);
-    if (keep.back() != wires.size() - 1) keep.push_back(wires.size() - 1);
-    if (closed && std::find(keep.begin(), keep.end(), half) == keep.end()) {
-      keep.push_back(half);
-      std::sort(keep.begin(), keep.end());
+    std::vector<TopoDS_Shape> tools;
+    size_t half = wires.size() / 2;
+    if (!changing && draft && wires.size() > 4) {
+      one_shot_memo().thinned = true;
+      std::vector<size_t> keep;
+      for (size_t k = 0; k < wires.size(); k += 3) keep.push_back(k);
+      if (keep.back() != wires.size() - 1) keep.push_back(wires.size() - 1);
+      if (closed && std::find(keep.begin(), keep.end(), half) == keep.end()) {
+        keep.push_back(half);
+        std::sort(keep.begin(), keep.end());
+      }
+      size_t mid = closed ? static_cast<size_t>(std::find(keep.begin(), keep.end(), half) - keep.begin()) : 0;
+      std::vector<TopoDS_Wire> kept;
+      for (size_t k : keep) kept.push_back(wires[k]);
+      if (closed)
+        tools = {loft(slice(kept, 0, mid + 1)), loft(slice(kept, mid, kept.size()))};
+      else
+        tools = {loft(kept)};
+    } else if (closed) {
+      tools = {loft(slice(wires, 0, half + 1)), loft(slice(wires, half, wires.size()), half)};
+    } else {
+      tools = {loft(wires)};
     }
-    size_t mid = closed ? static_cast<size_t>(std::find(keep.begin(), keep.end(), half) - keep.begin()) : 0;
-    std::vector<TopoDS_Wire> kept;
-    for (size_t k : keep) kept.push_back(wires[k]);
-    if (closed)
-      tools = {loft(slice(kept, 0, mid + 1)), loft(slice(kept, mid, kept.size()))};
-    else
-      tools = {loft(kept)};
-  } else if (closed) {
-    tools = {loft(slice(wires, 0, half + 1)), loft(slice(wires, half, wires.size()))};
-  } else {
-    tools = {loft(wires)};
+    if (changing && closed && !refine)
+      refine = !seam_matches(strips[0], strips[1], cont, size) || !seam_matches(strips[1], strips[0], cont, size);
+    if (refine) continue;
+    return {s, apply_trims(tools, trims(shape, edge, faces, s, 50 * reach + 10), fuzz)};
   }
-  return {s, apply_trims(tools, trims(shape, edge, faces, s, 50 * reach + 10), fuzz)};
+  throw err(changing_message(cont));
 }
 
 // --- corners -----------------------------------------------------------------

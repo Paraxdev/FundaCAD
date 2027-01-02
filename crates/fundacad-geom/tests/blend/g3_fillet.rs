@@ -13,7 +13,6 @@ use opencascade::primitives::Shape;
 use serde_json::{json, Value};
 
 const G3_SETBACK: f64 = 1.4588;
-const CHANGING: &str = "needs faces that keep one shape along a curved edge";
 
 fn line(id: &str, a: [f64; 2], b: [f64; 2]) -> Value {
     json!({"type": "line", "id": id, "x1": a[0], "y1": a[1], "x2": b[0], "y2": b[1]})
@@ -287,20 +286,88 @@ fn a_profile_keeps_the_curve_of_a_post() {
     }
 }
 
-/// The rim of a hole through a pipe meets the pipe at another angle all the way round.
-#[test]
-fn g2_and_g3_refuse_faces_that_change_along_the_edge() {
+fn drilled_pipe() -> Vec<Value> {
     let circle = |id: &str, r: f64, y: f64| json!({"type": "circle", "id": id, "x": 0, "y": y, "radius": r});
-    let mut pipe = prism(vec![circle("o", 20.0, 0.0), circle("i", 15.0, 0.0)], 40.0, json!({}));
+    let mut pipe = prism(vec![circle("o", 20.0, 0.0), circle("i", 15.0, 0.0)], 40.0, json!({"regions":[[17,0,0]]}));
     pipe.push(json!({"id": "h", "type": "sketch", "plane": "XZ", "entities": [circle("c", 5.0, 20.0)]}));
     pipe.push(
         json!({"id": "x", "type": "extrude", "sketch": "h", "distance": 60, "symmetric": true, "operation": "cut"}),
     );
-    for c in ["G2", "G3"] {
+    pipe
+}
+
+#[test(alone)]
+fn a_round_on_a_hole_through_a_pipe_keeps_its_contacts_when_moved_and_turned() {
+    use fundacad_geom::select::entity::edges_of;
+    use std::time::{Duration, Instant};
+
+    let pipe = drilled_pipe();
+    let base = built(pipe.clone());
+    assert_eq!(kernel::count(&base, Kind::Face), 6);
+    let point = [5., 375f64.sqrt(), 20.];
+    let spin = kernel::rotated(&base, [0., 0., 33.]).unwrap();
+    let moved = kernel::translated(&spin, [31., -17., 12.]).unwrap();
+    let (y, x) = 33_f64.to_radians().sin_cos();
+    let pick = [31. + x * point[0] - y * point[1], -17. + y * point[0] + x * point[1], 32.];
+    let nearest = edges_of(&moved)
+        .unwrap()
+        .into_iter()
+        .find(|e| kernel::distance_to_point(&e.shape, pick).is_some_and(|d| d < 1e-5))
+        .unwrap()
+        .shape;
+    for (c, level, volume) in [("G2", 2, 21188.0982), ("G3", 3, 21188.82055)] {
         let mut f = pipe.clone();
-        f.push(fillet(&[[5.0, 375f64.sqrt(), 20.0]], 1.0, c));
-        let msg = refusal(f);
-        assert!(msg.contains(&format!("{c} {CHANGING}")) && msg.contains("use G1 here"), "{c}: {msg:?}");
+        f.push(fillet(&[point], 1.0, c));
+        let start = Instant::now();
+        let body = built(f);
+        assert!(start.elapsed() < Duration::from_secs(5), "{c} {:?}", start.elapsed());
+        let start = Instant::now();
+        let copy =
+            ops::section(&moved, std::slice::from_ref(&nearest), false, &[1.], None, 1., level, false, 0.).unwrap();
+        assert!(start.elapsed() < Duration::from_secs(5), "{c} {:?}", start.elapsed());
+        for shape in [&body, &copy] {
+            assert_eq!(kernel::count(shape, Kind::Face), 8);
+            near(kernel::volume(shape), volume, 0.01);
+            healthy(shape, 1.0, c);
+        }
+        near(kernel::volume(&copy), kernel::volume(&body), 1e-3);
+    }
+}
+
+#[test]
+fn a_round_on_a_tapered_post_reaches_its_slanted_end() {
+    let mut post = prism(segment(), 40.0, json!({"taper": 3}));
+    let cut = polygon(&[[-40., 40.], [10., 25.], [10., 60.], [-40., 60.]]);
+    post.push(json!({"id":"sc","type":"sketch","plane":"XZ","entities":cut}));
+    post.push(json!({"id":"cut","type":"extrude","sketch":"sc","distance":60,"symmetric":true,"operation":"cut"}));
+    for (c, radius) in [("G2", 0.782), ("G3", 0.852)] {
+        let mut f = post.clone();
+        f.push(fillet(&[[-1., -1., 16.]], radius, c));
+        let body = built(f);
+        assert_eq!(kernel::count(&body, Kind::Face), 5);
+        healthy(&body, radius, c);
+    }
+}
+
+#[test]
+fn the_bend_of_a_lofted_wall_changes_up_its_edge() {
+    let wall = |id: &str, z: f64, depth: f64| {
+        let mut section = segment();
+        section[1]["my"] = json!(depth);
+        json!({"id":id,"type":"sketch","plane":{"origin":[0,0,z],"normal":[0,0,1],"xdir":[1,0,0]},"entities":section})
+    };
+    for c in ["G2", "G3"] {
+        let f = vec![
+            wall("low", 0., -10.),
+            wall("middle", 18., -11.),
+            wall("high", 40., -9.),
+            json!({"id":"wall","type":"loft","sketches":["low","middle","high"],"operation":"new"}),
+            fillet(&[POST_EDGE], 1.0, c),
+        ];
+        let body = built(f);
+        assert_eq!(kernel::count(&body, Kind::Face), 5);
+        assert!(kernel::volume(&body) < 9155.0);
+        healthy(&body, 1.0, c);
     }
 }
 
