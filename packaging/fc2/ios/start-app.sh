@@ -5,9 +5,11 @@
 set -euo pipefail
 
 [ $# -ge 2 ] || { sed -n '2,/^set/{/^set/!s/^# \{0,1\}//p;}' "$0" >&2; exit 2; }
-app=$1 out=$2; shift 2
+app=$1
+mkdir -p "$2"
+# The system opens the files for the app's output itself, a path of this folder is none there.
+out=$(cd "$2" && pwd); shift 2
 id=dev.fundacad.Experimental
-mkdir -p "$out"
 xcrun simctl install booted "$app"
 data=$(xcrun simctl get_app_container booted "$id" data)
 
