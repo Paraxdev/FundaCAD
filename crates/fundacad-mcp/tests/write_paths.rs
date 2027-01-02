@@ -157,7 +157,7 @@ fn doc_save_replaces_a_file_of_another_kind_only_with_overwrite() {
     assert_eq!(std::fs::read_to_string(&plain).unwrap(), "keep me");
     let r = mcp.call("doc_save", json!({"path": slash(&plain), "overwrite": true}));
     assert!(!r.is_error, "{}", r.text);
-    assert!(std::fs::read_to_string(&plain).unwrap().trim_start().starts_with('{'));
+    assert!(fundacad_format::fnda::looks_like_fnda(&plain));
     let r = mcp.call("doc_save", json!({"path": slash(&plain)}));
     assert!(!r.is_error, "a .funda file is replaced without asking: {}", r.text);
     let empty = folder.join("empty.funda");

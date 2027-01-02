@@ -295,7 +295,15 @@ pub fn write_zip_container(
 /// A new file takes its format from its name. An existing document keeps its encoding, even after a rename.
 pub fn binary_for_save(path: &Path) -> bool {
     if path.metadata().is_ok_and(|m| m.is_file() && m.len() > 0) {
-        return looks_like_container(path);
+        if looks_like_container(path) {
+            return true;
+        }
+        if let Ok(file) = File::open(path) {
+            let first = std::io::BufReader::new(file).bytes().find(|b| !matches!(b, Ok(c) if c.is_ascii_whitespace()));
+            if matches!(first, Some(Ok(b'{'))) {
+                return false;
+            }
+        }
     }
     crate::json_doc::is_binary_doc_path(path)
 }
