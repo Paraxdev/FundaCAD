@@ -316,8 +316,10 @@ struct Seen {
 impl Seen {
     /// Whether the file at `path` holds something else by now. One that is gone has nothing a save could destroy.
     fn changed(&self, path: &Path) -> bool {
-        stamp_of(path)
-            .is_some_and(|now| now != self.stamp && (self.hash.is_none() || originals::hash(path).ok() != self.hash))
+        stamp_of(path).is_some_and(|now| match &self.hash {
+            Some(hash) => originals::hash(path).as_ref() != Ok(hash),
+            None => now != self.stamp,
+        })
     }
 }
 
@@ -509,12 +511,16 @@ impl Files {
         self.seen = stamp.map(|stamp| Seen { stamp, hash: None });
         let (Some(mut seen), path) = (self.seen.clone(), path.to_path_buf()) else { return };
         cx.spawn(async move |this, cx| {
+            let at = path.clone();
             let hashed = cx.background_executor().spawn_with_priority(gpui::Priority::Low, async move {
-                seen.hash = originals::hash(&path).ok().filter(|_| stamp_of(&path).as_ref() == Some(&seen.stamp));
+                seen.hash = originals::hash(&at).ok().filter(|_| stamp_of(&at).as_ref() == Some(&seen.stamp));
                 seen
             });
             let hashed = hashed.await;
             let _ = this.update(cx, |f, _| {
+                if f.path.as_ref() != Some(&path) {
+                    return;
+                }
                 if let Some(seen) = f.seen.as_mut().filter(|s| s.stamp == hashed.stamp) {
                     *seen = hashed;
                 }

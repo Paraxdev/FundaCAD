@@ -158,6 +158,16 @@ fn a_save_over_a_plain_file_another_program_changed_asks_first(app: &mut TestApp
 
     widen(&files, 42.0, cx);
     let theirs = with_width(77.0);
+    let at = std::fs::metadata(&path).unwrap().modified().unwrap();
+    let mut same_size = theirs.clone();
+    same_size.resize(std::fs::metadata(&path).unwrap().len() as usize, b' ');
+    std::fs::write(&path, &same_size).unwrap();
+    std::fs::File::options().write(true).open(&path).unwrap().set_modified(at).unwrap();
+    save_now(&files, cx);
+    assert!(asks(cx), "a sync can keep the file time and size");
+    cx.update(|window, cx| overlay::press(window, cx, "escape"));
+    cx.run_until_parked();
+    assert_eq!(std::fs::read(&path).unwrap(), same_size);
     later(&theirs);
     save_now(&files, cx);
     assert!(asks(cx));
