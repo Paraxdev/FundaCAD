@@ -397,10 +397,15 @@ pub fn branch_name(s: &Summary, typed: &str) -> Result<String, String> {
 
 /// Starts branch `name` at version `from` and moves `doc` onto it.
 pub fn start_branch(doc: &mut Doc, name: &str, from: &str) -> Result<(), String> {
-    version(doc.get(REPO).ok_or_else(|| format!("no version {from}"))?, from)?;
-    let branches = doc.get_mut(REPO).and_then(|r| r.get_mut("branches")).and_then(Value::as_object_mut);
-    branches.ok_or_else(|| format!("no version {from}"))?.insert(name.into(), json!(from));
-    switch_branch(doc, name)
+    if !doc.get(REPO).and_then(|r| r.get("branches")).is_some_and(Value::is_object) {
+        return Err(format!("no version {from}"));
+    }
+    restore(doc, from)?;
+    if let Some(repo) = doc.get_mut(REPO) {
+        repo["branches"][name] = json!(from);
+        repo["current"] = json!(name);
+    }
+    Ok(())
 }
 
 /// Puts the document back to `step`, one `lighten` made.

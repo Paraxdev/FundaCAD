@@ -291,3 +291,12 @@ fn an_old_version_numbers_its_bodies_as_it_did_when_it_was_saved() {
     restore(&mut d, "v1").unwrap();
     assert_eq!(d["bodyIds"], Value::Null);
 }
+
+#[test]
+fn a_branch_that_cannot_start_leaves_no_branch() {
+    let mut d = doc();
+    d["versions"]["objects"].as_object_mut().unwrap().remove("f1");
+    let was = d.clone();
+    assert!(start_branch(&mut d, "lid", "v1").is_err());
+    assert_eq!(d, was);
+}
