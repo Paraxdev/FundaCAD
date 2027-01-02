@@ -526,12 +526,17 @@ impl Viewport {
     }
 
     pub(super) fn carry_cancel(&mut self, cx: &mut Context<Self>) -> bool {
+        let on = self.cancel_part_drag(cx);
+        self.disarm_part(cx) || on
+    }
+
+    pub(super) fn cancel_part_drag(&mut self, cx: &mut Context<Self>) -> bool {
         let on = self.carry.held.take().is_some();
         if on {
             self.carry.shown = None;
             self.settle(cx);
         }
-        self.disarm_part(cx) || on
+        on
     }
 
     pub(super) fn land(&mut self, carried: &Carried, window: &mut Window, cx: &mut Context<Self>) {

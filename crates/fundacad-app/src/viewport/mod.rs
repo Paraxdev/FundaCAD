@@ -2271,6 +2271,7 @@ impl Viewport {
 
     /// A release beside the view ends a pull as one over it does, and clicks nothing.
     fn release_out(&mut self, cx: &mut Context<Self>) {
+        self.cancel_part_drag(cx);
         self.next_pull_release();
         self.picking.edge_press = None;
         self.picking.pressed = None;
