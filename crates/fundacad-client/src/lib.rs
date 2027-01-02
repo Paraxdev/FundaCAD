@@ -1173,7 +1173,10 @@ impl Driver {
         let a = f.assembly;
         let ids = a.result.get("bodyIds").and_then(Value::as_object);
         if let (Some(ids), Some(doc), Some(sent)) = (ids, self.doc.as_mut(), self.held.as_ref()) {
-            fundacad_core::body_ids::learn(doc, ids, sent.features());
+            // An older document put in place since does not take the numbers of the one before it.
+            if !(sent.keeps_ids() && doc.get("bodyIds").is_some_and(Value::is_null)) {
+                fundacad_core::body_ids::learn(doc, ids, sent.features());
+            }
         }
         self.cache.replace(&a.bodies);
         self.crashed_on = None;

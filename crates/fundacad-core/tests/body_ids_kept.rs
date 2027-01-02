@@ -67,3 +67,12 @@ fn the_map_alone_is_no_difference() {
     b.insert("rollback".into(), json!(0));
     assert!(!same_but_map(&a, &b));
 }
+
+#[test]
+fn a_document_numbered_by_place_takes_no_record_of_the_one_it_replaces() {
+    let now = doc(json!([solid("f1"), solid("f2")]), json!({"f1:0": "body1", "f2:0": "body4"}));
+    let old = doc(json!([solid("f1"), solid("f2")]), Value::Null);
+    let mut back = old.clone();
+    settle_edit(&now, &mut back);
+    assert_eq!(back, old);
+}

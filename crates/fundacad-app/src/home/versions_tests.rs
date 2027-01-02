@@ -282,3 +282,12 @@ fn a_version_without_its_settings_is_refused() {
     assert_eq!(d, was);
     assert_eq!(counts_in(&d, "v2", Some("v1")).added, ["f2"]);
 }
+
+#[test]
+fn an_old_version_numbers_its_bodies_as_it_did_when_it_was_saved() {
+    let mut d = doc();
+    d["versions"]["objects"]["r1"] = json!("{\"version\":8,\"parameters\":{}}");
+    d.insert("bodyIds".into(), json!({ "f1:0": "body7" }));
+    restore(&mut d, "v1").unwrap();
+    assert_eq!(d["bodyIds"], Value::Null);
+}

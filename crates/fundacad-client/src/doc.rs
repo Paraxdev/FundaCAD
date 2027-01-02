@@ -23,6 +23,11 @@ impl Held {
         Held { revision, features, side: SIDE_KEYS.map(|k| doc.get(k).cloned()) }
     }
 
+    /// Whether the document sent kept a record of its body ids, an older one numbers by place.
+    pub fn keeps_ids(&self) -> bool {
+        self.side[2].as_ref().is_some_and(Value::is_object)
+    }
+
     pub fn features(&self) -> &[Value] {
         &self.features
     }

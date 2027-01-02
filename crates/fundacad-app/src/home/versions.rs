@@ -112,6 +112,7 @@ fn read_tree(repo: &Value, id: &str, skip: &HashSet<&str>) -> Result<Doc, String
 pub fn restore(doc: &mut Doc, id: &str) -> Result<(), String> {
     let repo = doc.get(REPO).ok_or_else(|| format!("no version {id}"))?;
     let mut next = snapshot_of(repo, id)?;
+    fundacad_core::body_ids::settle_opened(&mut next);
     fundacad_core::migrate::migrate(&mut next).map_err(|e| e.to_string())?;
     let (repo, geometry) = (doc.remove(REPO), doc.remove("geometry"));
     *doc = next;
