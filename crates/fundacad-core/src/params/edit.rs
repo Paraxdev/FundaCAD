@@ -14,7 +14,7 @@ use crate::schema::{Feature, ParamDef, SketchConstraint, SketchEntity, SketchPat
 
 pub const TARGET_GONE: &str = "its dimension or feature no longer exists";
 
-/// `NON_NUM_STRING_FIELDS`: string fields that never hold a bare parameter name, skipped by the legacy scans.
+/// `NON_NUM_STRING_FIELDS`: fields the legacy scans skip unless a feature uses the name for a number.
 pub const NON_NUM_STRING_FIELDS: &[&str] = &[
     "id",
     "type",
@@ -192,7 +192,11 @@ fn bare_name_refs(features: &[Value], name: &str) -> Vec<(Reference, String)> {
         let sketch = ty == "sketch";
         let of_step = |field: String| Reference::Step { kind: ty.to_owned(), id: id.to_owned(), field };
         for (k, v) in f {
-            if named(k, v) {
+            if ty == "thread" && k == "spec" {
+                continue;
+            }
+            let profile = ty == "fillet" && k == "profile" && v.as_str() == Some(name);
+            if profile || named(k, v) {
                 out.push((of_step(k.clone()), format!("/{i}/{}", pointer_key(k))));
             }
             let Some(list) = v.as_array().filter(|_| !(sketch && k == "entities")) else { continue };

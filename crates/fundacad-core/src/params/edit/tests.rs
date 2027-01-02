@@ -231,9 +231,12 @@ fn a_parameter_named_like_any_choice_or_reference_of_a_step_leaves_it_alone() {
             {"type": "horizontal", "id": "k1", "line": "l1"},
             {"type": "distance", "id": "k2", "line": "l1", "value": 4}
         ]},
-        {"id": "f", "type": "fillet", "edges": [], "radius": "radius", "sizeType": "radius"},
+        {"id": "f", "type": "fillet", "edges": [], "radius": "radius", "sizeType": "radius", "profile": "roundness"},
         {"id": "h", "type": "hole", "holeType": "simple", "extent": "through", "fit": "close", "diameter": "close"},
-        {"id": "x", "type": "split", "keep": "both"}
+        {"id": "x", "type": "split", "keep": "both"},
+        {"id": "s1", "type": "sweep", "profile": "roundness", "path": "rail", "operation": "new"},
+        {"id": "t", "type": "thread", "face": {"kind": "face", "by": "nearest", "point": [4, 2, 1]},
+            "profile": [], "pitch": 2, "spec": "fine"}
     ]);
     renames_only(
         &features,
@@ -245,6 +248,8 @@ fn a_parameter_named_like_any_choice_or_reference_of_a_step_leaves_it_alone() {
             ("through", &[]),
             ("close", &["/2/diameter"]),
             ("both", &[]),
+            ("roundness", &["/1/profile"]),
+            ("fine", &[]),
         ],
     );
 }
