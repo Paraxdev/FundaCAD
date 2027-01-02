@@ -124,7 +124,8 @@ impl Limit {
 
     fn passed(self) -> Option<(&'static str, Option<String>)> {
         let v = self.current();
-        Some((self.env()?, (v != self.default()).then(|| v.to_string())))
+        // The worker shares the app's environment, so omitting a reset would leave its previous value there.
+        Some((self.env()?, (cfg!(feature = "one-process") || v != self.default()).then(|| v.to_string())))
     }
 }
 

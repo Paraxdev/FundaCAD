@@ -1,6 +1,7 @@
 //! What a person may raise or lower. The app passes a changed limit to the engine as an environment variable, read once
 //! since a new value comes with a new engine.
 
+#[cfg(not(target_os = "ios"))]
 use std::sync::OnceLock;
 
 use super::{mesh, MAX_IMPORT_FILE_BYTES};
@@ -44,6 +45,13 @@ impl Limits {
     }
 }
 
+// An iOS worker restarts inside the same process, so the first worker's limits cannot be cached here.
+#[cfg(target_os = "ios")]
+pub fn current() -> Limits {
+    Limits::read(|name| std::env::var(name).ok())
+}
+
+#[cfg(not(target_os = "ios"))]
 pub fn current() -> Limits {
     static LIMITS: OnceLock<Limits> = OnceLock::new();
     *LIMITS.get_or_init(|| Limits::read(|name| std::env::var(name).ok()))

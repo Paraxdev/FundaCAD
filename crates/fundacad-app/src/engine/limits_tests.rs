@@ -29,15 +29,24 @@ fn a_typed_limit_is_a_whole_number_in_its_range() {
 #[test]
 fn only_a_changed_limit_is_stored_and_reaches_the_engine() {
     dir("limits-store");
-    assert_eq!(env(), []);
+    let defaults = env();
+    if cfg!(feature = "one-process") {
+        assert_eq!(defaults.len(), 5);
+        assert!(defaults.contains(&("FUNDACAD_IMPORT_TRIANGLES".into(), "150000".into())));
+    } else {
+        assert!(defaults.is_empty());
+    }
     assert!(set(Limit::Triangles, 400_000));
     assert!(set(Limit::UndoSteps, 500));
     assert!(!set(Limit::UndoSteps, 500));
     assert_eq!(changed(), [Limit::Triangles, Limit::UndoSteps]);
-    assert_eq!(env(), [("FUNDACAD_IMPORT_TRIANGLES".to_string(), "400000".to_string())]);
+    let raised = env();
+    assert!(raised.contains(&("FUNDACAD_IMPORT_TRIANGLES".into(), "400000".into())));
+    assert_eq!(raised.len(), defaults.len().max(1));
     set(Limit::Triangles, 150_000);
     set(Limit::UndoSteps, 200);
     assert!(!settings::is_set(KEY) && !settings::is_set(UNPROVEN));
+    assert_eq!(env(), defaults);
 }
 
 #[test]
