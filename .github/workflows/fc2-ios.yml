@@ -71,6 +71,8 @@ jobs:
           xcrun simctl list devices | grep "$device"
           xcrun simctl bootstatus "$device" -b > /dev/null
           bash packaging/fc2/ios/start-app.sh dist/FundaCAD.app shots examples/templates/wall-bracket.funda
+          brew install xcodegen
+          bash packaging/fc2/ios/touch.sh "$device" packaging/fc2/ios/touch/iphone.txt shots
 
       - name: Keep the pictures
         if: always()

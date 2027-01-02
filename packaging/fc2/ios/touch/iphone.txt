@@ -1,0 +1,27 @@
+# On an iPhone Pro Max, which is 440 x 956 points.
+wait 40
+shot 1-start
+tap 327 410
+wait 12
+shot 2-template
+drag 300 700 200 620
+wait 2
+shot 3-orbit
+pinch 2
+wait 2
+shot 4-pinch
+tap 27 135
+wait 4
+shot 5-keyboard
+type fillet
+wait 3
+shot 6-typed
+turn left
+wait 5
+shot 7-landscape
+turn up
+wait 5
+shot 8-upright
+tap 82 84
+wait 3
+shot 9-menu

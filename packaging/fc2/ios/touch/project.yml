@@ -1,0 +1,20 @@
+name: Touch
+options:
+  bundleIdPrefix: dev.fundacad.touch
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  Touch:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Touch.swift]
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+      CODE_SIGNING_ALLOWED: NO
+schemes:
+  Touch:
+    build:
+      targets:
+        Touch: [test]
+    test:
+      targets: [Touch]
