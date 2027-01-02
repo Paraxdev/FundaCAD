@@ -3,7 +3,17 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 use super::recent::{forgotten, noted, Recent, MAX};
-use super::{new_document, save_dir, saves_in_place, shown_name, window_title, with_doc_ext, write};
+use super::{new_document, save_dir, saves_in_place, shown_name, window_title, with_doc_ext, write, Files};
+use gpui::AppContext as _;
+
+/// The open document, with work in it that is not on disk, without the engine a real one needs. Goes when dropped.
+pub(crate) fn unsaved(window: &mut gpui::Window, cx: &mut gpui::App) -> gpui::Entity<Files> {
+    let viewport = cx.new(|_| crate::viewport::Viewport::new());
+    let files = cx.new(|cx| Files::new(viewport, window, cx));
+    files.update(cx, |f, cx| (f.dirty, f.checked) = (true, Some(f.viewport.read(cx).changes())));
+    super::set_current(cx, &files);
+    files
+}
 
 #[test]
 fn a_new_document_is_empty_at_the_current_version() {

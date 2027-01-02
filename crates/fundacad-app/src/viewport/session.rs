@@ -375,10 +375,10 @@ impl Viewport {
         self.run_edit(|r, d| r.set_arm(d, arm), cx);
     }
 
-    /// `arm`, unless the running feature already fills its field, as a blend seeded from a selected face does.
+    /// `arm`, unless the running feature already has what its field needs, as a blend seeded from a selected face does.
     pub fn unfilled(&self, arm: Option<Target>) -> Option<Target> {
         let (tool, doc) = (self.tool.as_ref()?, self.doc()?);
-        arm.filter(|t| tools::feature(doc, &tool.feature).is_none_or(|f| tools::empty(f, t.field)))
+        arm.filter(|t| tools::feature(doc, &tool.feature).is_none_or(|f| tools::wanting(f, t.field)))
     }
 
     /// Arms a pick the tool can do without, see `Run::offer`.
@@ -566,7 +566,7 @@ impl Viewport {
             self.depth_let_go(cx);
             return;
         }
-        if ok && self.holds_refused(cx) {
+        if ok && self.holds_refused(cx) || self.holds_ahead(ok, cx) {
             return;
         }
         self.hook_finishing(cx);

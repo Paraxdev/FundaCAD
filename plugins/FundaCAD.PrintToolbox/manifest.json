@@ -3,7 +3,7 @@
   "hostApi": "1.4",
   "id": "FundaCAD.PrintToolbox",
   "name": "3D Printing Toolbox",
-  "version": "1.4.0",
+  "version": "1.4.3",
   "kind": "builtin",
   "summary": "Print-friendly holes without supports: teardrop and flat-roof holes, bridged counterbores, and sacrificial layers you drill out after printing. For printed cases: lip and groove, screw bosses and snap hooks.",
   "enabledByDefault": true,

@@ -252,6 +252,10 @@ impl Guest for Probe {
 
     fn render(surface: String) -> String {
         match surface.as_str() {
+            "spin" => {
+                run("spin");
+                unreachable!()
+            }
             "last" => LAST.with(|l| l.borrow().clone()),
             "count" => COUNT.get().to_string(),
             "renders" => RENDERS.get().to_string(),
@@ -263,6 +267,8 @@ impl Guest for Probe {
                 .into(),
             "noisy" => {
                 host::notify("from render");
+                let _ = host::settings_set("a", "123");
+                let _ = host::secret_forget("token");
                 host::invalidate("panel");
                 "noisy".into()
             }

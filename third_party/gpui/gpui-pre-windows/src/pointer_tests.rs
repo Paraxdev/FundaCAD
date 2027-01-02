@@ -155,6 +155,10 @@ impl Glass {
         self.nib(WM_POINTERUPDATE, HOVER, at, 0, send)
     }
 
+    pub fn pen_down(&mut self, at: (f32, f32), send: Send) -> Option<isize> {
+        self.nib(WM_POINTERDOWN, TIP, at, 0, send)
+    }
+
     fn nib(&mut self, msg: u32, flags: u32, at: (f32, f32), pen: u32, send: Send) -> Option<isize> {
         self.wait(16);
         self.pen = Some(POINTER_PEN_INFO {
@@ -417,7 +421,7 @@ fn a_palm_beside_the_pen_is_held_back() {
         // The hand comes first and the pen lands beside it.
         glass.down(11, (300., 300.), send);
         glass.moved(&[(11, (300., 340.))], send);
-        glass.nib(WM_POINTERDOWN, TIP, (200., 200.), 0, send);
+        glass.pen_down((200., 200.), send);
         glass.moved(&[(11, (300., 380.))], send);
         glass.down(12, (350., 300.), send);
         glass.up(12, (350., 300.), send);

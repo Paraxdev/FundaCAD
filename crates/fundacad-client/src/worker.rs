@@ -1,15 +1,16 @@
 //! One engine worker process: spawned with piped stdio, its frames and its exit forwarded to the driver.
 
 use crate::Input;
+use fundacad_protocol::stdio::MAX_PAYLOAD;
 use fundacad_protocol::{read_message, write_message, Message};
 use std::collections::VecDeque;
 use std::ffi::OsString;
-use std::io::{self, BufRead, BufReader, BufWriter, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const STDERR_KEEP: usize = 40;
 
@@ -59,12 +60,20 @@ pub(crate) enum FromWorker {
 
 pub(crate) struct Worker {
     child: Child,
-    stdin: BufWriter<ChildStdin>,
+    /// To the thread that writes to the worker, so one that stops reading holds up only that.
+    out: Sender<Message>,
+    unread: Arc<Mutex<Unread>>,
     stderr_tail: Arc<Mutex<VecDeque<String>>>,
     /// Closes when the stderr reader has read to the end.
     stderr_done: Option<Receiver<()>>,
     #[cfg(windows)]
     _job: Option<fundacad_engine::sandbox::Job>,
+}
+
+/// What the worker has not taken yet, and since when it took nothing.
+struct Unread {
+    count: usize,
+    since: Instant,
 }
 
 impl Worker {
@@ -84,17 +93,19 @@ impl Worker {
             c.spawn()?
         };
         let threads = start_readers(&mut child, generation, to);
-        let (stdin, stderr_tail, stderr_done) = match threads {
+        let unread = Arc::new(Mutex::new(Unread { count: 0, since: Instant::now() }));
+        let started = threads.and_then(|(stdin, tail, done)| Ok((start_writer(stdin, unread.clone())?, tail, done)));
+        let (out, stderr_tail, stderr_done) = match started {
             Ok(t) => t,
             Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                let _ = end(child);
                 return Err(e);
             }
         };
         Ok(Worker {
             child,
-            stdin: BufWriter::new(stdin),
+            out,
+            unread,
             stderr_tail,
             stderr_done,
             #[cfg(windows)]
@@ -102,15 +113,30 @@ impl Worker {
         })
     }
 
+    /// `InvalidInput` when `text` is over the frame limit, the worker then goes on as it was.
     pub fn send(&mut self, text: String) -> io::Result<()> {
-        write_message(&mut self.stdin, &Message::Text(text))
+        if text.len() > MAX_PAYLOAD {
+            let (is, limit) = (text.len().div_ceil(1 << 20), MAX_PAYLOAD >> 20);
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{is} MB, the limit is {limit} MB")));
+        }
+        let mut u = self.unread.lock().unwrap_or_else(|p| p.into_inner());
+        if u.count == 0 {
+            u.since = Instant::now();
+        }
+        u.count += 1;
+        self.out.send(Message::Text(text)).map_err(|_| io::ErrorKind::BrokenPipe.into())
+    }
+
+    /// When the worker is given up for leaving what it was sent unread for `grace`, None while it has read it all.
+    pub fn stalled_at(&self, grace: Duration) -> Option<Instant> {
+        let u = self.unread.lock().unwrap_or_else(|p| p.into_inner());
+        (u.count > 0).then(|| u.since + grace)
     }
 
     /// Ends the process and says how it ended, with the last lines it wrote to stderr. Its output already closed,
     /// so one still running is wedged.
     pub fn reap(mut self) -> (String, Vec<String>) {
-        let _ = self.child.kill();
-        let how = match self.child.wait() {
+        let how = match end(self.child) {
             Ok(s) => match s.code() {
                 Some(fundacad_engine::EXIT_BREACH) => "it ended itself over a stalled job".into(),
                 _ => s.to_string(),
@@ -128,6 +154,38 @@ impl Worker {
     pub fn kill(&mut self) {
         let _ = self.child.kill();
     }
+}
+
+/// Killing a process can return before the system has finished its I/O. The driver also serves synchronous edits.
+fn end(mut child: Child) -> io::Result<std::process::ExitStatus> {
+    let _ = child.kill();
+    let began = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if began.elapsed() >= Duration::from_millis(500) {
+            std::thread::Builder::new().name("engine-exit".into()).spawn(move || child.wait())?;
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Ends at the first failed write, the reader then reports how the worker ended.
+fn start_writer(mut stdin: ChildStdin, unread: Arc<Mutex<Unread>>) -> io::Result<Sender<Message>> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new().name("engine-writes".into()).spawn(move || {
+        for m in rx {
+            if write_message(&mut stdin, &m).is_err() {
+                return;
+            }
+            let mut u = unread.lock().unwrap_or_else(|p| p.into_inner());
+            u.count -= 1;
+            u.since = Instant::now();
+        }
+    })?;
+    Ok(tx)
 }
 
 type Readers = (ChildStdin, Arc<Mutex<VecDeque<String>>>, Option<Receiver<()>>);

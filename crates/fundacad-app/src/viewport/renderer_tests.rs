@@ -220,7 +220,7 @@ fn the_shadow_bake_key_follows_each_face_and_every_body() {
 #[test]
 fn the_studio_turns_only_the_solid_bodies_round() {
     use super::{draw_list, last_wins, Draw};
-    let mut list = draw_list(&[2, 0, 1, 3], |i| i != 3, |i| i == 3 || i == 0);
+    let mut list = draw_list(&[2, 0, 1, 3], &[2, 0, 1, 3], |i| i != 3, |i| i == 3 || i == 0);
     let glass = list[3..].to_vec();
     last_wins(&mut list);
     assert_eq!(list[..3], [(1, Draw::Shaded), (0, Draw::Shaded), (2, Draw::Shaded)]);
@@ -230,7 +230,7 @@ fn the_studio_turns_only_the_solid_bodies_round() {
 #[test]
 fn each_see_through_body_tints_then_lights_after_the_opaque_ones() {
     use super::{draw_list, Draw};
-    let list = |order: &[usize], set: &[usize]| draw_list(order, |i| !set.contains(&i), |i| set.contains(&i));
+    let list = |order: &[usize], set: &[usize]| draw_list(order, order, |i| !set.contains(&i), |i| set.contains(&i));
     assert!(list(&[], &[]).is_empty());
     assert_eq!(list(&[2, 0, 1], &[]), vec![(2, Draw::Shaded), (0, Draw::Shaded), (1, Draw::Shaded)]);
     assert_eq!(
@@ -255,9 +255,21 @@ fn each_see_through_body_tints_then_lights_after_the_opaque_ones() {
         vec![(5, Draw::GlassTint), (5, Draw::GlassLight), (6, Draw::GlassTint), (6, Draw::GlassLight)]
     );
     assert_eq!(
-        draw_list(&[0, 1], |_| true, |i| i == 1),
+        draw_list(&[0, 1], &[0, 1], |_| true, |i| i == 1),
         vec![(0, Draw::Shaded), (1, Draw::Shaded), (1, Draw::GlassTint), (1, Draw::GlassLight)],
         "a body with a glass face draws its solid faces first and the glass ones with the see through bodies"
+    );
+    assert_eq!(
+        draw_list(&[0, 1, 2], &[2, 1, 0], |i| i != 2, |i| i != 1),
+        vec![
+            (0, Draw::Shaded),
+            (1, Draw::Shaded),
+            (2, Draw::GlassTint),
+            (2, Draw::GlassLight),
+            (0, Draw::GlassTint),
+            (0, Draw::GlassLight),
+        ],
+        "only the see through bodies are sorted"
     );
 }
 
@@ -328,7 +340,7 @@ fn an_orthographic_view_shades_every_pixel_along_its_axis() {
 #[test]
 fn refracting_splits_the_draws_around_the_copy() {
     use super::{draw_list, Draw, Stage};
-    let list = draw_list(&[0, 1], |_| true, |i| i == 1);
+    let list = draw_list(&[0, 1], &[0, 1], |_| true, |i| i == 1);
     let of = |s: Stage| list.iter().filter(|(_, d)| s.draws(*d)).copied().collect::<Vec<_>>();
     assert_eq!(of(Stage::All), list);
     assert_eq!(of(Stage::Solid), [(0, Draw::Shaded), (1, Draw::Shaded)]);

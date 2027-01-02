@@ -445,7 +445,7 @@ impl Shown {
     }
 
     /// Takes over `next`, keeping the meshes of the props that stay as they are. True when something changed.
-    fn set(&mut self, next: Vec<Prop>) -> bool {
+    pub(super) fn set(&mut self, next: Vec<Prop>) -> bool {
         static LAST: AtomicU64 = AtomicU64::new(0);
         if self.list.len() == next.len() && self.list.iter().zip(&next).all(|(a, b)| a.prop == *b) {
             return false;

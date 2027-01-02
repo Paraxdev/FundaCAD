@@ -106,3 +106,15 @@ fn only_a_dev_build_takes_an_engine_from_a_target_dir_above_it() {
     assert_eq!(target_dir_engine(&start, true).as_deref(), Some(built.as_path()));
     assert_eq!(target_dir_engine(&start, false), None);
 }
+
+#[test]
+fn a_dev_build_finds_the_engine_in_a_custom_cargo_target_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let profile = dir.path().join("build").join("debug");
+    let deps = profile.join("deps");
+    std::fs::create_dir_all(&deps).unwrap();
+    let engine = profile.join(built_engine().file_name().unwrap());
+    std::fs::write(&engine, b"").unwrap();
+    assert_eq!(target_dir_engine(&deps, true), Some(engine));
+    assert_eq!(target_dir_engine(&deps, false), None);
+}

@@ -96,3 +96,54 @@ fn a_spot_on_the_axis_is_refused_and_leaves_the_body() {
     let said: Vec<_> = r.errors.iter().map(|e| e.message.as_str()).collect();
     assert!(said.iter().any(|m| m.contains("no one spot of the curved face")), "{said:?}");
 }
+
+/// A shaft of radius 8 standing on one of radius 14, the shoulder at 0.
+fn stepped() -> Vec<Value> {
+    vec![
+        json!({"id": "top", "type": "cylinder", "radius": 8, "height": 40}),
+        json!({"id": "up", "type": "move", "bodies": ["body1"], "dz": 20}),
+        json!({"id": "low", "type": "cylinder", "radius": 14, "height": 20}),
+        json!({"id": "down", "type": "move", "bodies": ["body2"], "dz": -10}),
+        json!({"id": "both", "type": "boolean", "operation": "join", "target": "body1", "tools": ["body2"]}),
+    ]
+}
+
+#[test]
+fn a_spot_past_the_edge_of_the_face_makes_no_closed_hollow() {
+    let whole = volume(&build(json!({}), json!(stepped())));
+    let at = |z: f64| {
+        let mut f = hole([8.0, 0.0, 5.0], json!({"diameter": 2, "depth": 3}));
+        f["points"] = json!([[8.0, 0.0, z]]);
+        let mut steps = stepped();
+        steps.push(f);
+        build(json!({}), json!(steps))
+    };
+    assert!(volume(&at(5.0)) < whole);
+    let r = at(-5.0);
+    let said: Vec<_> = r.errors.iter().map(|e| e.message.as_str()).collect();
+    assert!(said.iter().any(|m| m.contains("past the edge of the curved face")), "{said:?}");
+    assert!((kernel::volume(&r.bodies[0].shape) - whole).abs() < 1e-6, "the body is left as it was");
+}
+
+#[test]
+fn a_wide_counterbore_in_a_tube_opens_whole_however_the_spot_is_turned() {
+    for turn in [0.0, 11.25, 22.5, 37.0] {
+        let (s, c) = f64::to_radians(turn).sin_cos();
+        let mut steps = vec![
+            json!({"id": "c", "type": "cylinder", "radius": 14, "height": 40}),
+            json!({"id": "in", "type": "cylinder", "radius": 6, "height": 40}),
+            json!({"id": "cut", "type": "boolean", "operation": "cut", "target": "body1", "tools": ["body2"]}),
+        ];
+        let more = json!({"extent": "through", "holeType": "counterbore", "cbDiameter": 11.6, "cbDepth": 2});
+        steps.push(hole([6.0 * c, 6.0 * s, 0.0], more));
+        let r = build(json!({}), json!(steps));
+        volume(&r);
+        // Just outside the hollow's wall, just inside the counterbore's widest.
+        for side in [5.77, -5.77] {
+            let out = (36.0f64 - 5.77 * 5.77).sqrt() + 0.1;
+            let p = [out * c - side * s, out * s + side * c, 0.0];
+            let clear = !kernel::point_inside(&r.bodies[0].shape, p, 1e-6);
+            assert!(clear, "turn {turn}: a skin is left over the counterbore");
+        }
+    }
+}

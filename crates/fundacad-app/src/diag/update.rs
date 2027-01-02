@@ -26,8 +26,10 @@ pub const FEED_ENV: &str = "FUNDA_UPDATE_FEED";
 
 const MAX_FEED: u64 = 1 << 20;
 const MAX_DOWNLOAD: u64 = 2 << 30;
-/// A download that has not finished by then is given up, so a stalled connection cannot hold the updater forever.
+/// A download that has not finished by then is given up, so a slow connection cannot hold the updater forever.
 const DOWNLOAD_LIMIT: Duration = Duration::from_secs(30 * 60);
+/// A connection that sends nothing for this long is given up.
+const STALL: Duration = Duration::from_secs(30);
 /// A failed automatic check tries again after this long.
 pub const RETRY_SECS: u64 = 3600;
 
@@ -323,8 +325,9 @@ pub fn judge(
                     code: number("version_code"),
                 })
             });
-            // Going back is only worth offering when it can be installed here.
-            if downgrade && asset.is_none() {
+            // Going back is only worth offering when it can be installed here. Android says what the release lacks.
+            let android = platform.is_some_and(|key| key.starts_with("fc2-android-"));
+            if downgrade && asset.is_none() && !android {
                 return Outcome::UpToDate;
             }
             let version = version.trim_start_matches('v').to_string();
@@ -378,12 +381,13 @@ pub fn copy_to(
 pub struct Web;
 
 impl Web {
-    fn agent(whole: Duration) -> ureq::Agent {
+    fn agent(whole: Duration, stall: Duration) -> ureq::Agent {
         ureq::Agent::config_builder()
             .https_only(true)
             .timeout_global(Some(whole))
             .timeout_connect(Some(Duration::from_secs(15)))
             .timeout_recv_response(Some(Duration::from_secs(30)))
+            .timeout_per_read(Some(stall))
             .build()
             .into()
     }
@@ -392,7 +396,7 @@ impl Web {
 impl Net for Web {
     fn get(&self, url: &str) -> Fetched {
         let fail = |status, error: String| Fetched { status, body: String::new(), error };
-        match Self::agent(Duration::from_secs(60)).get(url).header("Accept", "application/json").call() {
+        match Self::agent(Duration::from_secs(60), STALL).get(url).header("Accept", "application/json").call() {
             Err(ureq::Error::StatusCode(code)) => fail(Some(code), String::new()),
             Err(e) => fail(None, e.to_string()),
             Ok(resp) => {
@@ -409,7 +413,7 @@ impl Net for Web {
         if !url.starts_with("https://") {
             return Err(format!("{url} is not an https address"));
         }
-        let resp = Self::agent(DOWNLOAD_LIMIT).get(url).call().map_err(|e| match e {
+        let resp = Self::agent(DOWNLOAD_LIMIT, STALL).get(url).call().map_err(|e| match e {
             ureq::Error::StatusCode(code) => format!("the server answered {code}"),
             other => other.to_string(),
         })?;

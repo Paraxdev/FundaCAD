@@ -17,7 +17,7 @@ use crate::settings;
 use crate::tools::{self, joint, mechanism, Doc};
 
 const KEY: &str = "stopAtContact";
-/// How long one turn of the search may keep the engine from a rebuild, in ms, and while a handle is held.
+/// How long one turn of the search may keep the engine from a rebuild, in ms, and while a handle is held or the motion plays.
 const TURN: f64 = 120.0;
 const TURN_HELD: f64 = 40.0;
 
@@ -128,6 +128,8 @@ pub(super) struct Stops {
     running: bool,
     /// What the drag wrote past the part that is known, put back once a contact shows before it.
     ahead: Option<(&'static str, f64)>,
+    /// OK came while the value stood ahead, and is given once it is known to be good.
+    pub(super) ok: bool,
     touching: bool,
     _task: Option<Task<()>>,
 }
@@ -192,13 +194,14 @@ impl Viewport {
         let step = self.tool.as_ref().map(|t| t.feature.clone()).zip(self.doc().cloned());
         let (Some((field, start, reply)), Some(client), Some((feature, doc))) = (next, client, step) else {
             self.joint.stops.running = false;
+            self.joint.stops.ok = false;
             return None;
         };
         let mut ask = Map::new();
         ask.insert("feature".into(), feature.clone().into());
         ask.insert("field".into(), field.into());
         ask.insert("value".into(), start.into());
-        ask.insert("budget".into(), if self.joint_held() { TURN_HELD } else { TURN }.into());
+        ask.insert("budget".into(), if self.joint_held() || self.drive_playing() { TURN_HELD } else { TURN }.into());
         if reply.is_empty() {
             self.joint.stops.searches.retain(|s| s.field != field);
             let param = self.drive.as_ref().and_then(|d| d.param.clone());
@@ -218,13 +221,34 @@ impl Viewport {
             None => s.failed = true,
         }
         if let Some((_, wrote)) = self.joint.stops.ahead.filter(|(f, _)| *f == field) {
-            let stands = self.stop_values().iter().any(|(f, v)| *f == field && (v - wrote).abs() < 1e-9);
+            let stands = self.stands_ahead();
             let stopped = self.stopped(field, wrote, cx);
             if stands && stopped != wrote {
                 self.joint_write(field, stopped, cx);
             }
+            self.joint.stops.ok &= stands;
+            if self.joint.stops.ok && self.joint.stops.ahead.is_none() {
+                self.finish(true, cx);
+            }
         }
         cx.notify();
+    }
+
+    /// Whether the value is still the one the drag wrote past the part that is known.
+    fn stands_ahead(&self) -> bool {
+        let wrote = self.joint.stops.ahead;
+        wrote.is_some_and(|(field, at)| self.stop_values().iter().any(|(f, v)| *f == field && (v - at).abs() < 1e-9))
+    }
+
+    /// Whether OK has to wait, as the search has not reached the value yet and a contact before it would move it.
+    pub(super) fn holds_ahead(&mut self, ok: bool, cx: &mut Context<Self>) -> bool {
+        self.joint.stops.ok = false;
+        if !ok || !on() || !self.stands_ahead() {
+            return false;
+        }
+        self.stops_look(cx);
+        self.joint.stops.ok = self.joint.stops.running;
+        self.joint.stops.ok
     }
 
     /// `value` held back at the step's limits and at the first contact on the way to it, which is named.
@@ -272,11 +296,15 @@ impl Viewport {
         drive.map(limits).unwrap_or_default()
     }
 
-    /// How far the mechanism being driven runs, None for any other tool.
-    pub fn motion_range(&self) -> Option<Range> {
+    pub(crate) fn drive_value(&self) -> Option<(&'static str, f64)> {
         let frame = self.drive_frame()?;
         let field = self.drive.as_ref()?.field;
-        let value = if field == "offset" { frame.offset } else { frame.angle };
+        Some((field, if field == "offset" { frame.offset } else { frame.angle }))
+    }
+
+    /// How far the mechanism being driven runs, None for any other tool.
+    pub fn motion_range(&self) -> Option<Range> {
+        let (field, value) = self.drive_value()?;
         let found = self.stop_search(field);
         let ends = found.map_or([(value, End::Open), (value, End::Open)], Search::ends);
         Some(Range { field, ends, failed: found.is_some_and(|s| s.failed), limits: self.drive_limits() })

@@ -47,7 +47,7 @@ pub(super) struct Frame {
     value: f64,
     pub anchor: Vec3,
     tangent: Option<Vec3>,
-    axis: Vec3,
+    pub axis: Vec3,
     rates: [f64; 2],
 }
 

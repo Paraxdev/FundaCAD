@@ -601,7 +601,7 @@ impl Viewport {
     }
 
     /// A press on the knob of a blend opened from History takes the handle again, the box stays open.
-    fn blend_grab_edit(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+    pub(super) fn blend_grab_edit(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
         let Some(b) = self.blend.as_ref().filter(|b| b.open && b.grab.is_none()) else { return false };
         if b.edit.as_ref().is_none_or(|e| e.rollback.is_some()) {
             return false;
@@ -1133,6 +1133,11 @@ impl Viewport {
     /// The feature the blend makes or edits, until it is let go.
     pub(super) fn blend_editing(&self) -> Option<&str> {
         self.blend.as_ref().filter(|b| !b.released).map(|b| b.id.as_str())
+    }
+
+    /// Where the dragged or open blend's handle stands and its way.
+    pub(super) fn blend_arrow(&self) -> Option<(Vec3, Vec3)> {
+        self.blend.as_ref().filter(|b| b.live()).map(|b| (b.anchor, b.axis()))
     }
 
     pub(super) fn blend_open(&self) -> bool {

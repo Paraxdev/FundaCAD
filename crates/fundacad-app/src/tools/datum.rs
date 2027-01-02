@@ -168,7 +168,10 @@ pub enum Made {
 }
 
 const LEVEL: f64 = 1e-6;
-/// How far apart two edges of one plane may measure, as a share of their distance. The view keeps them as f32.
+/// From here on the engine's `mid` in features/datum_refs.rs takes two planes as parallel.
+const PARALLEL: f64 = 0.999_999_6;
+/// How far apart two edges of one plane may measure, as a share of their distance, and how far one may lean out of it.
+/// The view keeps them as f32.
 const APART: f64 = 1e-4;
 
 /// Where the datum `f` lies on its references, or why they give none.
@@ -182,7 +185,7 @@ pub fn made(f: &Value, on: &[Lies]) -> Result<Made, &'static str> {
             if n == DVec3::ZERO || parallel && da.cross(gap).length() <= APART * (1.0 + gap.length()) {
                 return Err("tool.datum.edgesInLine");
             }
-            match gap.dot(n).abs() > APART * (1.0 + gap.length()) {
+            match gap.dot(n).abs() > APART * (1.0 + gap.length()) || db.dot(n).abs() > APART {
                 true => Err("tool.datum.edgesApart"),
                 false => Ok(Made::Plane(*a, n)),
             }
@@ -208,7 +211,7 @@ pub fn made(f: &Value, on: &[Lies]) -> Result<Made, &'static str> {
 }
 
 fn mid((oa, na): (DVec3, DVec3), (ob, nb): (DVec3, DVec3)) -> Option<Made> {
-    if na.dot(nb).abs() >= 1.0 - LEVEL {
+    if na.dot(nb).abs() >= PARALLEL {
         return Some(Made::Plane(oa + na * (na.dot(ob - oa) / 2.0), na));
     }
     let n = (na - nb).try_normalize()?;

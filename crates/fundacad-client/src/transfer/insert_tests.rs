@@ -28,6 +28,8 @@ fn the_source_builds_to_its_rollback_without_suppressed() {
     assert_eq!(Value::Object(doc), json!({"parameters": {"w": 4}, "features": [{"id": "f2"}]}));
     let shown = buildable_source(r#"{"features":[],"bodyVisibility":{"body1":false}}"#).unwrap();
     assert_eq!(shown.get("bodyVisibility"), Some(&json!({"body1": false})));
+    let numbered = buildable_source(r#"{"features":[{"id":"f2"}],"bodyIds":{"f2:0":"body2"}}"#).unwrap();
+    assert_eq!(numbered.get("bodyIds"), Some(&json!({"f2:0": "body2"})), "a later step names the body by this id");
     assert!(buildable_source("[1]").is_err());
     assert!(buildable_source("{").is_err());
 }

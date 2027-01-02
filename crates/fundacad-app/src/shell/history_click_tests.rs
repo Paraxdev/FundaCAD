@@ -300,6 +300,25 @@ fn a_linked_import_is_updated_or_unlinked_from_its_row_in_one_step_each(app: &mu
     undo(&mut r);
     r.cx.update(|_, cx| assert!(link(cx, "path").is_some() && !v.read(cx).can_undo()));
 
+    // A step of the source failed: the whole body stays unless the user says otherwise.
+    let mut lid = crate::files::new_document();
+    let gone = json!({"id": "f2", "type": "extrude", "sketch": "f7", "distance": 3.0, "operation": "new"});
+    lid.insert(
+        "features".into(),
+        json!([{"id": "f1", "type": "box", "length": 4.0, "width": 5.0, "height": 6.0}, gone]),
+    );
+    std::fs::write(&path, Value::Object(lid).to_string()).unwrap();
+    for (choice, replaced) in [("escape", false), ("right enter", true)] {
+        act(&mut r, "history-menu:Update from linked file");
+        wait("the question", r.cx, |cx| crate::overlay::asking(cx).is_some());
+        r.cx.update(|_, cx| assert!(link(cx, "stamp").is_none(), "nothing is replaced before the answer"));
+        r.redraw();
+        r.cx.simulate_keystrokes(choice);
+        wait("the answer", r.cx, |cx| crate::overlay::asking(cx).is_none());
+        r.cx.update(|_, cx| assert_eq!(link(cx, "stamp").is_some(), replaced, "after {choice}"));
+    }
+    undo(&mut r);
+
     std::fs::remove_dir_all(&dir).unwrap();
     act(&mut r, "history-menu:Update from linked file");
     let said = |cx: &gpui::App| crate::overlay::notice(cx).is_some_and(|n| n.0.contains("lid.funda"));

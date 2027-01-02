@@ -457,6 +457,17 @@ alt = "The Environment tab with six studios, Rotation, Brightness, Backdrop, Flo
 uses = ["render/environment"]
 
 [[picture]]
+file = "manual/docs/img/printed-look.jpg"
+document = "manual/tools/capture/documents/Knob.funda"
+settings = { printedLook = true, printedLayerHeight = 0.6 }
+window = [1300, 1310]
+wait = 20000
+steps = ["workspace-render", "toggle-history", "toggle-items", "fit", "render-tab-environment", "wait:3000"]
+crop = [80, 45, 1210, 1260]
+alt = "A knob shown as a print with 0.60 mm layers, beside the Printed look settings in the Environment tab"
+uses = ["render/printed"]
+
+[[picture]]
 file = "manual/docs/img/camera-tab.png"
 document = "manual/tools/capture/documents/Materials.funda"
 wait = 20000

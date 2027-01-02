@@ -283,6 +283,7 @@ jobs:
         run: |
           CARGO_TARGET_DIR=$APP_TARGET cargo build --locked --release --manifest-path crates/fundacad-app/Cargo.toml
           cargo build --locked --release -p fundacad-cli -p fundacad-mcp
+          [ "$RUNNER_OS" != Windows ] || cargo build --locked --release -p fundacad-thumbs
 
       - name: Package
         if: ${{ !matrix.portable }}
@@ -326,6 +327,8 @@ jobs:
         run: |
           label="experimental-${GITHUB_SHA::9}"
           [ "$GITHUB_EVENT_NAME" = push ] || label="$FUNDACAD_VERSION"
+          # Not in the zip, which registers nothing.
+          cp target/release/fundacad_thumbs.dll "pkg/$DIR/fundacad-thumbs.dll"
           bash packaging/fc2/windows/build-installer.sh "pkg/$DIR" "pkg/${{ matrix.setup }}" "$label"
           ls -lh "pkg/${{ matrix.setup }}"
 

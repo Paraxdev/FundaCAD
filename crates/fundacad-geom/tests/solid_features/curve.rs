@@ -330,3 +330,62 @@ fn a_bridge_that_cannot_be_drawn_says_why() {
         assert!(got.contains(words), "{more}: {got}");
     }
 }
+
+#[test]
+fn a_bridge_leaves_from_the_line_it_names_and_from_no_other_that_ends_there() {
+    let bridged = |across: bool, up: bool| {
+        let mut entities = vec![json!({"type": "line", "id": "h", "x1": -10, "y1": 0, "x2": 0, "y2": 0})];
+        if !across {
+            entities[0]["construction"] = json!(true);
+        }
+        if up {
+            entities.push(json!({"type": "line", "id": "v", "x1": 0, "y1": -10, "x2": 0, "y2": 0}));
+        }
+        let sketch = json!({"id": "s", "type": "sketch", "plane": "XY", "entities": entities});
+        let c0 = json!({"id": "c0", "type": "curve", "points": at(&[[40.0, 30.0, 0.0], [40.0, 50.0, 0.0]])});
+        let from = json!({"sketch": "s", "entity": "h", "p": 1});
+        build(json!([sketch, c0, bridge(json!({"from": from, "to": {"curve": "c0", "end": "start"}}))]))
+    };
+    for up in [false, true] {
+        let (_, way, _) = leaves(&lines(&bridged(true, up))[0]);
+        assert!(way.x > 0.99, "another line there {up}: it sets off along {way}");
+    }
+    let r = bridged(false, true);
+    assert!(r.errors[0].message.contains("is a construction curve"), "{:?}", r.errors);
+}
+
+#[test]
+fn a_curve_point_follows_each_pole_and_the_ends_of_projected_lines() {
+    let poles = [[0.0, 0.0], [5.0, 12.0], [15.0, 9.0], [20.0, 0.0]];
+    let run = |entity: Value, refs: &[usize]| {
+        let points: Vec<Value> = refs
+            .iter()
+            .map(|p| json!({"x": 99, "y": 99, "z": 99, "on": {"sketch": "s", "entity": "b", "p": p}}))
+            .collect();
+        let sketch = json!({"id": "s", "type": "sketch", "plane": "XY", "entities": [entity]});
+        let r = build(json!([sketch, curve(json!({"points": points}))]));
+        quiet(&r);
+        line(&r).iter().map(|p| [p[0], p[1]]).collect::<Vec<_>>()
+    };
+    for closed in [false, true] {
+        let drawn: Vec<Value> = poles.iter().map(|p| json!({"x": p[0], "y": p[1]})).collect();
+        let b = json!({"type": "bspline", "id": "b", "poles": drawn, "degree": 3, "closed": closed});
+        assert_eq!(run(b, &[0, 2, 3, 1]), poles, "closed {closed}");
+    }
+    let b = json!({"type": "projected", "id": "b", "curve": {"kind": "poly", "pts": poles},
+        "source": {"kind": "sketchCurve", "sketch": "gone", "entity": "e"}});
+    assert_eq!(run(b, &[0, 1]), [poles[0], poles[3]]);
+}
+
+#[test]
+fn a_bridge_cannot_borrow_a_tangent_at_an_interior_pole() {
+    let sketch = json!({"id": "s", "type": "sketch", "plane": "XY", "entities": [
+        {"type": "bspline", "id": "b", "degree": 3, "poles": [
+            {"x": -10, "y": 0}, {"x": 0, "y": 0}, {"x": 5, "y": 12}, {"x": 20, "y": 0}]},
+        {"type": "line", "id": "v", "x1": 0, "y1": -10, "x2": 0, "y2": 0}
+    ]});
+    let c0 = json!({"id": "c0", "type": "curve", "points": at(&[[40.0, 30.0, 0.0], [40.0, 50.0, 0.0]])});
+    let from = json!({"sketch": "s", "entity": "b", "p": 2});
+    let r = build(json!([sketch, c0, bridge(json!({"from": from, "to": {"curve": "c0", "end": "start"}}))]));
+    assert!(r.errors.iter().any(|e| e.message.contains("no free end")), "{:?}", r.errors);
+}
