@@ -132,3 +132,43 @@ fn a_save_over_a_newer_original_asks_first(app: &mut TestAppContext) {
     assert_eq!(width_in(&phone.original()), json!(40.0));
     assert!(!cx.update(|_, cx| files.read(cx).dirty()));
 }
+
+#[gpui::test]
+fn a_save_over_a_plain_file_another_program_changed_asks_first(app: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("fundacad-app-test-{}-plain-over", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("part.funda");
+    std::fs::write(&path, with_width(12.5)).unwrap();
+    let Some((files, _, cx)) = open(app, Some(path.clone())) else { return };
+    let asks = |cx: &mut VisualTestContext| cx.update(|_, cx| overlay::asking(cx)).is_some();
+    let later = |bytes: &[u8]| {
+        std::fs::write(&path, bytes).unwrap();
+        let at = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(at).unwrap();
+    };
+    widen(&files, 40.0, cx);
+    later(&std::fs::read(&path).unwrap());
+    save_now(&files, cx);
+    assert!(!asks(cx), "only its time changed");
+    assert_eq!(width_in(&std::fs::read(&path).unwrap()), json!(40.0));
+    widen(&files, 41.0, cx);
+    save_now(&files, cx);
+    assert!(!asks(cx), "this app wrote it last");
+
+    widen(&files, 42.0, cx);
+    let theirs = with_width(77.0);
+    later(&theirs);
+    save_now(&files, cx);
+    assert!(asks(cx));
+    cx.update(|window, cx| overlay::press(window, cx, "escape"));
+    cx.run_until_parked();
+    assert_eq!(std::fs::read(&path).unwrap(), theirs);
+    assert!(cx.update(|_, cx| files.read(cx).dirty()));
+
+    std::fs::remove_file(&path).unwrap();
+    save_now(&files, cx);
+    assert!(!asks(cx), "there is nothing left to replace");
+    assert_eq!(width_in(&std::fs::read(&path).unwrap()), json!(42.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

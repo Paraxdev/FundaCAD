@@ -65,6 +65,7 @@ use serde_json::{json, Value};
 
 use crate::files::dialog::{file_dialog, may_replace};
 use crate::files::originals::News;
+use crate::home::thumbs::{stamp as stamp_of, Stamp};
 use crate::i18n::{t, tr, Label};
 use crate::overlay::{self, Choice, Toast};
 use crate::viewport::Viewport;
@@ -277,6 +278,8 @@ pub struct Files {
     path: Option<PathBuf>,
     /// What the original behind `path` had when this was read from it or last written to it.
     base: Option<String>,
+    /// The file at `path` as this app read or wrote it last.
+    seen: Option<Seen>,
     /// The document as last read or written, None while what is shown is not a FundaCAD document.
     saved: Option<Doc>,
     dirty: bool,
@@ -300,6 +303,22 @@ pub struct Files {
     missing: usize,
     /// Open while a save is on its way to the disk.
     writing: Option<async_channel::Receiver<()>>,
+}
+
+/// A file as it was when this app read or wrote it.
+#[derive(Clone)]
+struct Seen {
+    stamp: Stamp,
+    /// None until it is worked out.
+    hash: Option<String>,
+}
+
+impl Seen {
+    /// Whether the file at `path` holds something else by now. One that is gone has nothing a save could destroy.
+    fn changed(&self, path: &Path) -> bool {
+        stamp_of(path)
+            .is_some_and(|now| now != self.stamp && (self.hash.is_none() || originals::hash(path).ok() != self.hash))
+    }
 }
 
 /// A save to be made off the UI thread.
@@ -356,6 +375,7 @@ impl Files {
             viewport,
             path: None,
             base: None,
+            seen: None,
             saved: None,
             dirty: false,
             closing: false,
@@ -483,12 +503,34 @@ impl Files {
         self.refresh(window, cx);
     }
 
+    /// The file at `path` had `stamp` as this app read or wrote it. Its hash, which tells a change from a new time, is
+    /// worked out off the UI thread.
+    fn note_seen(&mut self, path: &Path, stamp: Option<Stamp>, cx: &mut Context<Self>) {
+        self.seen = stamp.map(|stamp| Seen { stamp, hash: None });
+        let (Some(mut seen), path) = (self.seen.clone(), path.to_path_buf()) else { return };
+        cx.spawn(async move |this, cx| {
+            let hashed = cx.background_executor().spawn_with_priority(gpui::Priority::Low, async move {
+                seen.hash = originals::hash(&path).ok().filter(|_| stamp_of(&path).as_ref() == Some(&seen.stamp));
+                seen
+            });
+            let hashed = hashed.await;
+            let _ = this.update(cx, |f, _| {
+                if let Some(seen) = f.seen.as_mut().filter(|s| s.stamp == hashed.stamp) {
+                    *seen = hashed;
+                }
+            });
+        })
+        .detach();
+    }
+
     fn open_now(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let stamp = stamp_of(path);
         match self.viewport.update(cx, |v, cx| v.open(path, cx)) {
             Ok(()) => {
                 recent::note(cx, path);
                 crate::diag::trail::file("opened", path);
                 self.mark_saved(Some(path.to_path_buf()), window, cx);
+                self.note_seen(path, stamp, cx);
                 if originals::unsent(path) {
                     self.saved = None;
                     self.checked = None;
@@ -733,6 +775,9 @@ impl Files {
             Ok(wrote) => wrote,
             Err(originals::Failed::Deliver(error)) => {
                 recent::note(cx, &path);
+                if self.is_at(&path) {
+                    self.note_seen(&path, stamp_of(&path), cx);
+                }
                 hear(News::NotWritten { name: drop::file_name(&path), error }, cx);
                 return false;
             }
@@ -750,6 +795,7 @@ impl Files {
         if self.viewport.read(cx).opened() != opened {
             return true;
         }
+        self.note_seen(&path, taken, cx);
         self.viewport.update(cx, |v, _| {
             if v.doc_for_save().is_some_and(|d| *d == doc) {
                 v.faces_saved();
@@ -1199,9 +1245,11 @@ enum Over {
 }
 
 async fn ask_over(files: &Entity<Files>, path: &Path, cx: &mut AsyncWindowContext) -> Over {
-    let Ok(base) = cx.update(|_, cx| files.read(cx).base.clone()) else { return Over::Stay };
+    let had = cx.update(|_, cx| (files.read(cx).base.clone(), files.read(cx).seen.clone()));
+    let Ok((base, seen)) = had else { return Over::Stay };
     let at = path.to_path_buf();
-    if !cx.background_executor().spawn(async move { originals::changed(&at, base.as_deref()) }).await {
+    let changed = async move { seen.is_some_and(|s| s.changed(&at)) || originals::changed(&at, base.as_deref()) };
+    if !cx.background_executor().spawn(changed).await {
         return Over::Write;
     }
     let question = tr!("files.original.changed", name = drop::file_name(path));
