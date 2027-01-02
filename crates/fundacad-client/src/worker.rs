@@ -98,8 +98,7 @@ impl Worker {
         let (out, stderr_tail, stderr_done) = match started {
             Ok(t) => t,
             Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                let _ = end(child);
                 return Err(e);
             }
         };
@@ -137,8 +136,7 @@ impl Worker {
     /// Ends the process and says how it ended, with the last lines it wrote to stderr. Its output already closed,
     /// so one still running is wedged.
     pub fn reap(mut self) -> (String, Vec<String>) {
-        let _ = self.child.kill();
-        let how = match self.child.wait() {
+        let how = match end(self.child) {
             Ok(s) => match s.code() {
                 Some(fundacad_engine::EXIT_BREACH) => "it ended itself over a stalled job".into(),
                 _ => s.to_string(),
@@ -155,6 +153,22 @@ impl Worker {
 
     pub fn kill(&mut self) {
         let _ = self.child.kill();
+    }
+}
+
+/// Killing a process can return before the system has finished its I/O. The driver also serves synchronous edits.
+fn end(mut child: Child) -> io::Result<std::process::ExitStatus> {
+    let _ = child.kill();
+    let began = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if began.elapsed() >= Duration::from_millis(500) {
+            std::thread::Builder::new().name("engine-exit".into()).spawn(move || child.wait())?;
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
