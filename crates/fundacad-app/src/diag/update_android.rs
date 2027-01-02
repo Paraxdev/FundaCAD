@@ -330,20 +330,21 @@ fn go_on_with(flow: Flow, release: Release, file: PathBuf, cx: &mut App) {
         // The question about the recovered work comes first, and the check at the start ends by itself.
         loop {
             cx.background_executor().timer(Duration::from_secs(2)).await;
-            let phase = cx.update(|cx| {
+            let resume = cx.update(|cx| {
                 let phase = cx.default_global::<State>().phase.clone();
-                if overlay::question_up(cx) {
-                    return Phase::Checking;
+                if overlay::question_up(cx) || phase == Phase::Checking {
+                    return None;
                 }
-                if phase == Phase::Idle {
+                let resume = phase == Phase::Idle && updater::channel(cx) == release.channel;
+                if resume {
                     set_phase(cx, Phase::Installing);
                 }
-                phase
+                Some(resume)
             });
-            match phase {
-                Phase::Checking => {}
-                Phase::Idle => break,
-                Phase::Downloading(..) | Phase::Installing => return,
+            match resume {
+                None => continue,
+                Some(true) => break,
+                Some(false) => return,
             }
         }
         let phone = flow.phone.clone();

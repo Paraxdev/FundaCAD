@@ -249,6 +249,7 @@ fn a_declined_update_can_be_tried_again_from_its_message(cx: &mut TestAppContext
 fn an_update_android_interrupted_goes_on_after_the_question_about_the_work(cx: &mut TestAppContext) {
     let (cx, dir, _overlay) = home(cx, "apk-go-on");
     let (fake, flow, release, file) = downloaded(Fake::default(), APK, &dir);
+    pose(cx, flow.clone());
     cx.update(|window, cx| {
         let _ = overlay::confirm(window, cx, "Recover?", vec![Choice::primary("Yes")]);
         go_on_with(flow, release, file, cx);
@@ -265,6 +266,27 @@ fn an_update_android_interrupted_goes_on_after_the_question_about_the_work(cx: &
     cx.executor().advance_clock(Duration::from_secs(3));
     cx.run_until_parked();
     assert_eq!(did(&fake), ["install"], "the check at the start ended the update");
+}
+
+#[gpui::test]
+fn an_interrupted_update_stops_if_the_channel_changed(cx: &mut TestAppContext) {
+    let (cx, dir, _overlay) = home(cx, "apk-channel");
+    let (fake, flow, release, file) = downloaded(Fake::default(), APK, &dir);
+    pose(cx, flow.clone());
+    cx.update(|_, cx| {
+        set_phase(cx, Phase::Checking);
+        go_on_with(flow, release, file, cx);
+    });
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        settings::set(cx, CHANNEL_KEY, &Channel::Rc.id());
+        set_phase(cx, Phase::Idle);
+    });
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    assert!(did(&fake).is_empty());
+    assert_eq!(cx.update(|_, cx| cx.default_global::<State>().phase.clone()), Phase::Idle);
 }
 
 #[test]
