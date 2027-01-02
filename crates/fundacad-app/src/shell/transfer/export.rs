@@ -339,7 +339,7 @@ fn export_group(g: &items::TreeGroup) -> TreeGroup {
 }
 
 /// Says which features failed while a file was written, as their bodies are not in it.
-pub(crate) fn tell_missing(warnings: &[(Option<String>, String)], cx: &mut App) {
+fn tell_missing(warnings: &[(Option<String>, String)], cx: &mut App) {
     if let Some((_, first)) = warnings.first() {
         let text = tr!("export.failedFeatures", n = warnings.len(), first = first);
         overlay::toast(cx, Toast::error(text));

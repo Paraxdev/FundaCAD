@@ -294,6 +294,7 @@
   "export.encoding": "エンコード",
   "export.failed": "エクスポートに失敗しました: {error}",
   "export.failedFeatures": "{n, plural, other {# 個のフィーチャが失敗したため、ファイルにボディが含まれていません: {first}}}",
+  "export.incompleteSend": "エクスポートしたモデルは不完全です: {first}\nこのまま送信しますか？",
   "export.files": "ファイル",
   "export.flat.face": "{body} の面",
   "export.flat.partFace": "パーツの面",

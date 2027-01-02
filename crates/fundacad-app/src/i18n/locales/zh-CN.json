@@ -294,6 +294,7 @@
   "export.encoding": "编码",
   "export.failed": "导出失败：{error}",
   "export.failedFeatures": "{n, plural, one {# 个特征失败，文件中缺少其实体：{first}} other {# 个特征失败，文件中缺少它们的实体：{first}}}",
+  "export.incompleteSend": "导出的模型不完整：{first}\n仍要发送吗？",
   "export.files": "文件",
   "export.flat.face": "{body} 的面",
   "export.flat.partFace": "零件的面",

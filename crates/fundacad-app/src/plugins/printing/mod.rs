@@ -663,7 +663,7 @@ impl Printing {
         overlay::toast(cx, Toast::info(tr!("printing.slicer.exporting", program = &install.label)));
         let client = link.client.clone();
         let task = cx.background_spawn(async move {
-            let path = slicer::staging_path(&dir, &document, &file)
+            let staged = slicer::Staged::new(&dir, &document, &file)
                 .map_err(|e| tr!("printing.slicer.exportFailed", reason = &e.to_string()))?;
             let presets = if orca {
                 let datadir = slicer::datadir(plugin_dir.as_deref(), dirs::config_dir().as_deref()).unwrap_or_default();
@@ -674,21 +674,27 @@ impl Printing {
                 None
             };
             let colors = Some(Colors { palette: &palette, body_colors: &body_colors });
-            let mut fields = export_fields(&settings, &scope, &start, None, &path.to_string_lossy(), colors);
+            let mut fields = export_fields(&settings, &scope, &start, None, &staged.path.to_string_lossy(), colors);
             if let Some(p) = &presets {
                 fields.insert("settings".into(), serde_json::Value::Object(p.iter().cloned().collect()));
             }
             fields.extend(running);
             let result = client.export(fields).map_err(|r| tr!("printing.slicer.exportFailed", reason = &r.message))?;
-            let written = fundacad_client::transfer::export::written_paths(&result);
-            Ok::<_, String>((written.first().map_or(path, PathBuf::from), presets.is_some(), export_warnings(&result)))
+            Ok::<_, String>((staged, presets.is_some(), export_warnings(&result)))
         });
         cx.spawn(async move |this, cx| {
             let out = task.await;
+            if let Ok((_, _, missing)) = &out {
+                if !slicer::accepted(missing, cx).await {
+                    let _ = this.update(cx, |this, _| this.slicing = false);
+                    return;
+                }
+            }
             let _ = this.update(cx, |this, cx| {
                 this.slicing = false;
-                let opened = out.and_then(|(model, preset, missing)| {
-                    crate::shell::tell_missing(&missing, cx);
+                let opened = out.and_then(|(staged, preset, _)| {
+                    let model =
+                        staged.publish().map_err(|e| tr!("printing.slicer.exportFailed", reason = &e.to_string()))?;
                     this.open_model(&install, &model, preset)
                 });
                 match opened {

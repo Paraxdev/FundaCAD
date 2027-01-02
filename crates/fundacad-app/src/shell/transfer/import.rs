@@ -32,7 +32,7 @@ type Baked = (String, LinkStat, Map<String, Value>);
 fn incomplete(name: &str, baked: &Map<String, Value>) -> Option<String> {
     let warnings = export_warnings(baked);
     let (_, first) = warnings.first()?;
-    Some(tr!("insert.incomplete", n = warnings.len(), name = name, first = first))
+    Some(tr!("insert.incomplete", n = warnings.len(), name = name, first = &crate::viewport::refusal::plain(first)))
 }
 
 fn stopped() -> InsertError {

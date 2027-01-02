@@ -87,7 +87,6 @@ use layout::{Area, Part, Place, RailAt};
 pub use params::OpenParameters;
 use regions::{Panel, Region};
 pub(crate) use transfer::logic::append_features;
-pub(crate) use transfer::tell_missing;
 pub use transfer::{import_as_new, take_drop};
 use value_popup::room::Side;
 

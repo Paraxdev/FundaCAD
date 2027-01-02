@@ -294,6 +294,7 @@
   "export.encoding": "Encoding",
   "export.failed": "Export failed: {error}",
   "export.failedFeatures": "{n, plural, one {# feature failed, its body is missing from the file: {first}} other {# features failed, their bodies are missing from the file: {first}}}",
+  "export.incompleteSend": "The exported model is incomplete: {first}\nSend it anyway?",
   "export.files": "Files",
   "export.flat.face": "{body} face",
   "export.flat.partFace": "part face",

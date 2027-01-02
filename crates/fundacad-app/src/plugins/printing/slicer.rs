@@ -346,23 +346,63 @@ fn reserved(stem: &str) -> bool {
 /// Exports older than this are swept on the next export, the slicer has long since read them.
 pub const KEEP: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 
-/// Where the export for the slicer goes: `name` in the folder of `document` in `staging`, or a numbered name beside it
-/// when a slicer still holds that file open, after `staging` is swept of exports older than `KEEP`.
-pub fn staging_path(staging: &Path, document: &Path, name: &str) -> std::io::Result<PathBuf> {
-    sweep(staging, KEEP);
-    let dir = staging.join(&crate::home::thumbs::key(document)[..16]);
-    std::fs::create_dir_all(&dir)?;
-    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
-    for n in 1..=99 {
-        let file = if n == 1 { name.to_owned() } else { format!("{stem}-{n}.{ext}") };
-        let path = dir.join(file);
-        match std::fs::remove_file(&path) {
-            Ok(()) => return Ok(path),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(path),
-            Err(_) => continue,
-        }
+/// Keep the reload file intact until the person accepts an incomplete export.
+#[derive(Debug, PartialEq)]
+pub struct Staged {
+    pub path: PathBuf,
+    target: PathBuf,
+}
+
+impl Staged {
+    pub fn new(staging: &Path, document: &Path, name: &str) -> std::io::Result<Self> {
+        sweep(staging, KEEP);
+        let dir = staging.join(&crate::home::thumbs::key(document)[..16]);
+        std::fs::create_dir_all(&dir)?;
+        let id = getrandom::u64().map_err(|e| std::io::Error::other(e.to_string()))?;
+        let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
+        Ok(Self { path: dir.join(format!(".{id:x}.{ext}")), target: dir.join(name) })
     }
-    Err(std::io::Error::other(format!("every name for {name} in {} is in use", dir.display())))
+
+    pub fn publish(self) -> std::io::Result<PathBuf> {
+        let stem = self.target.file_stem().unwrap_or_default().to_string_lossy();
+        let ext = self.target.extension().unwrap_or_default().to_string_lossy();
+        let mut to = self.target.clone();
+        for n in 2..=100 {
+            match std::fs::rename(&self.path, &to) {
+                Ok(()) => return Ok(to),
+                Err(_) if to.is_file() => to = self.target.with_file_name(format!("{stem}-{n}.{ext}")),
+                Err(e) => return Err(e),
+            }
+        }
+        Err(std::io::Error::other(format!("every name for {} is in use", self.target.display())))
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+pub async fn accepted(missing: &[(Option<String>, String)], cx: &mut gpui::AsyncApp) -> bool {
+    use crate::i18n::{t, tr};
+    use crate::overlay::{self, Choice};
+    let Some((_, first)) = missing.iter().find(|(id, msg)| id.is_some() || !msg.starts_with("export is very dense ("))
+    else {
+        return true;
+    };
+    let first = crate::viewport::refusal::plain(first);
+    let asked = cx.update(|cx| {
+        let window = cx.active_window().or_else(|| cx.windows().first().copied())?;
+        let question = tr!("export.incompleteSend", first = &first);
+        let choices = vec![
+            Choice::primary(t("common.cancel")).icon("close"),
+            Choice::danger(t("printing.orca.go")).icon("export"),
+        ];
+        window.update(cx, |_, w, cx| overlay::confirm_held(w, cx, question, choices)).ok()
+    });
+    let Some(asked) = asked else { return false };
+    asked.recv().await.ok().flatten() == Some(1)
 }
 
 /// Removes the files in `dir` and its folders last written more than `age` ago, and the folders that leaves empty.

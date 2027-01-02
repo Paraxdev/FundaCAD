@@ -294,6 +294,7 @@
   "export.encoding": "Codificación",
   "export.failed": "Error al exportar: {error}",
   "export.failedFeatures": "{n, plural, one {Falló # operación, su cuerpo falta en el archivo: {first}} other {Fallaron # operaciones, sus cuerpos faltan en el archivo: {first}}}",
+  "export.incompleteSend": "El modelo exportado está incompleto: {first}\n¿Desea enviarlo de todos modos?",
   "export.files": "Archivos",
   "export.flat.face": "Cara de {body}",
   "export.flat.partFace": "cara de la pieza",
