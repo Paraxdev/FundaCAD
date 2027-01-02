@@ -97,7 +97,8 @@ impl Drop for Own {
 }
 
 /// Writes a slot's snapshot, the document first, so an envelope always has a whole document beside it. Once `stop`
-/// is set the write leaves nothing behind, as the work was given up while it ran.
+/// is set the write leaves nothing behind, as the work was given up while it ran. The snapshot before it stays when
+/// that may be all that is left of the geometry.
 pub fn write_slot(
     dir: &Path,
     id: &str,
@@ -136,9 +137,20 @@ pub fn write_slot(
     std::fs::rename(&tmp, &meta).map_err(|e| format!("{}: {e}", meta.display()))
 }
 
+/// The document first, since one by itself is offered as the work of an app that crashed.
 fn remove_snapshot(dir: &Path, id: &str) {
-    let _ = std::fs::remove_file(meta_path(dir, id));
     let _ = std::fs::remove_file(doc_path(dir, id));
+    let _ = std::fs::remove_file(meta_path(dir, id));
+}
+
+/// What `<id>.json` says, or what the document itself tells when its app ended before that was written.
+fn envelope_of(dir: &Path, id: &str) -> Option<Envelope> {
+    let read = std::fs::read_to_string(meta_path(dir, id)).ok().and_then(|t| serde_json::from_str(&t).ok());
+    read.or_else(|| {
+        let written = std::fs::metadata(doc_path(dir, id)).ok()?.modified().ok()?;
+        let saved_at = written.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
+        Some(Envelope { source: None, saved_at })
+    })
 }
 
 /// Whether the app that owns `id` still runs.
@@ -153,17 +165,14 @@ pub fn leftovers(dir: &Path, own: Option<&str>) -> Vec<Leftover> {
     let mut out: Vec<Leftover> = entries
         .filter_map(Result::ok)
         .filter_map(|e| {
-            let path = e.path();
-            if path.extension().and_then(|x| x.to_str()) != Some("json") {
-                return None;
-            }
-            let id = path.file_stem()?.to_str()?.to_owned();
+            let name = e.file_name().into_string().ok()?;
+            let id = name.strip_suffix(".funda").filter(|_| !name.ends_with(TMP))?.to_owned();
             if Some(id.as_str()) == own || alive(dir, &id) {
                 return None;
             }
-            let envelope = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok())?;
             let doc = doc_path(dir, &id);
-            doc.is_file().then_some(Leftover { id, doc, envelope })
+            let envelope = envelope_of(dir, &id).filter(|_| doc.is_file())?;
+            Some(Leftover { id, doc, envelope })
         })
         .collect();
     out.sort_by(|a, b| b.envelope.saved_at.cmp(&a.envelope.saved_at).then_with(|| a.id.cmp(&b.id)));
@@ -171,7 +180,7 @@ pub fn leftovers(dir: &Path, own: Option<&str>) -> Vec<Leftover> {
 }
 
 /// Deletes what apps that are gone left and cannot be recovered: a lock with no snapshot, a half written document,
-/// an envelope or a document without the other.
+/// an envelope without its document.
 pub fn sweep(dir: &Path, own: Option<&str>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     let names: Vec<String> = entries.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
@@ -201,7 +210,7 @@ pub fn sweep(dir: &Path, own: Option<&str>) {
             let _ = std::fs::remove_file(dir.join(name));
         }
         let _ = std::fs::remove_file(meta_tmp_path(dir, &id));
-        if !(meta_path(dir, &id).is_file() && doc_path(dir, &id).is_file()) {
+        if !doc_path(dir, &id).is_file() {
             remove_snapshot(dir, &id);
             let _ = std::fs::remove_file(lock_path(dir, &id));
         }

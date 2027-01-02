@@ -175,7 +175,6 @@ fn sweep_deletes_what_gone_apps_left_half_and_keeps_whole_or_running_slots() {
     drop(whole);
     std::fs::write(dir.join("4-4.lock"), "").unwrap();
     std::fs::write(dir.join("5-5.json"), "{}").unwrap();
-    std::fs::write(dir.join("6-6.funda"), "{}").unwrap();
     std::fs::write(dir.join("7-7.tmp.funda"), "{").unwrap();
     std::fs::write(dir.join("8-8.json.tmp"), "{").unwrap();
     std::fs::write(dir.join("3-3.tmp.funda.tmp-31-7"), "{").unwrap();
@@ -186,6 +185,31 @@ fn sweep_deletes_what_gone_apps_left_half_and_keeps_whole_or_running_slots() {
     assert_eq!(listing(&dir), ["1-1.lock", "2-2.lock", "2-2.tmp.funda", "3-3.funda", "3-3.json", "notes.txt"]);
     assert_eq!(leftovers(&dir, Some("1-1")).iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["3-3"]);
     drop((own, running));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The document is there first, the app or the disk may give up before its envelope is.
+#[test]
+fn a_snapshot_whose_envelope_was_never_written_is_offered() {
+    let dir = temp("orphan");
+    let slot = Own::claim(&dir, "6-6".into()).unwrap();
+    write_slot(&dir, "6-6", &doc(4.0), None, &[], &envelope(None, 40), &Default::default()).unwrap();
+    drop(slot);
+    for envelope in [None, Some("{")] {
+        std::fs::remove_file(dir.join("6-6.json")).unwrap();
+        if let Some(half) = envelope {
+            std::fs::write(dir.join("6-6.json"), half).unwrap();
+        }
+        sweep(&dir, None);
+        let found = leftovers(&dir, None);
+        assert_eq!(found.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["6-6"]);
+        assert_eq!(found[0].envelope.source, None);
+        assert!(super::store::now_ms() - found[0].envelope.saved_at < 600_000, "its age is the file's");
+        assert_eq!(read_doc(&found[0].doc)["features"][0]["width"], 4.0);
+        std::fs::write(dir.join("6-6.json"), "").unwrap();
+    }
+    discard(&dir, "6-6");
+    assert_eq!(listing(&dir), Vec::<String>::new());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
