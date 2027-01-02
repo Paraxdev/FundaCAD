@@ -104,6 +104,14 @@ pub fn rail_left() -> Option<f32> {
     RAIL_LEFT.get()
 }
 
+/// The boxes over the view that lie within its left and right edge. A tool's settings card keeps off the popup itself.
+pub(super) fn over_view() -> Vec<Bounds<Pixels>> {
+    let within = |k: &str| ["card", "cube", "foot"].contains(&k) || k.starts_with("float-");
+    BOXES.with_borrow(|all| {
+        all.iter().filter(|(k, side, _)| *side == Side::Below || within(k)).map(|(_, _, b)| *b).collect()
+    })
+}
+
 /// A cover over its parent that records it as the floating box `key` each frame. Note: without a top and a left GPUI
 /// lays it out below what its parent holds.
 pub fn measure_box(key: &'static str, side: Side) -> Canvas<()> {

@@ -289,6 +289,14 @@ impl Viewport {
         Some(Handle { root, tip, at, world_per_px })
     }
 
+    pub(super) fn section_arrow(&self) -> Option<(Vec2, Vec2)> {
+        self.section_handle().map(|h| (h.root, h.tip))
+    }
+
+    pub(super) fn section_held(&self) -> bool {
+        self.inspect.cutting.edit.as_ref().is_some_and(|e| e.drag.is_some())
+    }
+
     fn on_section_handle(&self, position: Point<Pixels>) -> bool {
         self.section_handle().is_some_and(|h| parts::push_reach(h.root, h.tip, vec2(position), 1.0) <= 0.0)
     }

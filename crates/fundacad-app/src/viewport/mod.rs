@@ -112,6 +112,7 @@ pub use gizmo::feel::move_step;
 pub use gizmo::parts::snap_scale_factor;
 pub use gizmo::typed::Typed;
 mod bounce;
+pub mod box_press;
 mod bvh;
 #[cfg(test)]
 #[path = "empty_click_tests.rs"]

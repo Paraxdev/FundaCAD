@@ -3617,6 +3617,11 @@ impl Window {
         self.rendered_frame.press_spot(position, self.press_reach).unwrap_or(position)
     }
 
+    /// Where the pointer went down when its press landed on a control beside it, until it is let go.
+    pub fn pressed_beside(&self) -> Option<Point<Pixels>> {
+        self.pressed_beside.map(|(at, _)| at)
+    }
+
     /// The controls a press can reach, each with what cuts it off, for tests.
     #[cfg(any(test, feature = "test-support"))]
     pub fn press_targets(&self) -> Vec<(Bounds<Pixels>, Bounds<Pixels>)> {

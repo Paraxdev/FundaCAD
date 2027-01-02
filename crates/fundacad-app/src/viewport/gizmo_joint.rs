@@ -150,7 +150,7 @@ impl Viewport {
         self.axis_screen(arc)
     }
 
-    fn joint_shapes(&self, f: &Frame) -> (Option<ax::Arrow>, Option<Vec<Vec2>>) {
+    pub(super) fn joint_shapes(&self, f: &Frame) -> (Option<ax::Arrow>, Option<Vec<Vec2>>) {
         let has = |part| f.only.is_none_or(|p| p == part);
         let arrow = has(Part::Arrow).then(|| (f.at.as_vec3(), f.dir.as_vec3()));
         (arrow, has(Part::Arc).then(|| self.joint_dial(f)).flatten())

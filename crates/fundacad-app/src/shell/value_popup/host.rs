@@ -241,7 +241,7 @@ impl Shell {
         };
         // Keep a grip only on a running tool's settings. Edge drags, section
         // readouts and sketch dimensions use their own popup paths.
-        super::grip::attach(&mut popup, window, cx);
+        super::grip::attach_by(&mut popup, &self.viewport, true, window, cx);
         let inputs: Vec<EntityId> = popup.inputs().iter().map(|i| i.entity_id()).collect();
         let was = SHOWN.replace(Some((popup.id().clone(), keys, inputs.clone())));
         // A rebuild that adds a body replaces the inputs, which would leave focus on one that is gone.
@@ -307,7 +307,7 @@ impl Shell {
     }
 
     fn edge_popup_card(&self, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let Some(popup) = self.edge_popup(cx) else {
+        let Some(mut popup) = self.edge_popup(cx) else {
             super::profile_chip::forget();
             super::continuity_chip::forget();
             EDGE_SHOWN.take();
@@ -317,6 +317,7 @@ impl Shell {
             super::profile_chip::forget();
             super::continuity_chip::forget();
         }
+        super::grip::attach_by(&mut popup, &self.viewport, false, window, cx);
         let (ok, cancel) = (self.viewport.downgrade(), self.viewport.downgrade());
         Some(popup.render(
             t,
@@ -384,7 +385,8 @@ impl Shell {
             .active(true)
             .held(r.held)
             .on_tap(self.value_tap());
-        let popup = ValuePopup::new("section").at(Some(r.at)).beside(Some(r.beside)).field(field);
+        let mut popup = ValuePopup::new("section").at(Some(r.at)).beside(Some(r.beside)).field(field);
+        super::grip::attach_by(&mut popup, &self.viewport, false, window, cx);
         let (ok, cancel) = (self.viewport.downgrade(), self.viewport.downgrade());
         Some(popup.render(
             t,
@@ -405,7 +407,8 @@ impl Shell {
         let r = v.len_readout()?;
         let field = Field::new(v.len_label(), v.len_unit()).text(r.text).keyed(true).active(true).held(r.held);
         let popup = ValuePopup::new("edge-length").at(Some(r.at)).beside(Some(r.beside)).field(field);
-        let popup = popup.problem(v.len_problem().map(SharedString::from));
+        let mut popup = popup.problem(v.len_problem().map(SharedString::from));
+        super::grip::attach_by(&mut popup, &self.viewport, false, window, cx);
         let (ok, cancel) = (self.viewport.downgrade(), self.viewport.downgrade());
         Some(popup.render(
             t,
