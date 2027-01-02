@@ -125,7 +125,7 @@ fn a_file_stats_found_or_missing() {
 }
 
 #[test]
-fn an_older_source_is_brought_up_to_date_and_a_newer_one_is_refused() {
+fn insert_and_refresh_link_convert_version_1_polygon_angles_to_degrees_just_like_open() {
     let polygon = json!({"type": "polygon", "id": "e1", "x": 0, "y": 0, "radius": 3, "sides": 4,
                          "angle": std::f64::consts::FRAC_PI_4});
     let old = json!({"parameters": {}, "features": [{"id": "f1", "type": "sketch", "entities": [polygon]}]});
