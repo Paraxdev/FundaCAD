@@ -945,6 +945,7 @@ pub fn generate_request(ins: &Insert) -> Map<String, Value> {
 /// Runs the generator in the engine, inserts its solid as one undo step, then tells the plugin how it went.
 fn insert_shape(r: &Rc<Running>, ins: Insert, cx: &mut App) {
     let weak = Rc::downgrade(r);
+    let asked = weak.clone();
     let reply = move |request: u64, result: Result<String, String>, cx: &mut App| {
         let Some(r) = live(&weak) else { return };
         let (ok, body) = match result {
@@ -980,6 +981,9 @@ fn insert_shape(r: &Rc<Running>, ins: Insert, cx: &mut App) {
             let request = ins.request;
             if v.read(cx).opened() != opened {
                 return reply(request, Err(NO_DOCUMENT.into()), cx);
+            }
+            if live(&asked).is_none() {
+                return v.update(cx, |v, cx| v.settle(cx));
             }
             let made = match answer {
                 Ok(m) => m,
