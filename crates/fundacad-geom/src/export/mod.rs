@@ -247,6 +247,9 @@ impl Exporter<'_> {
                 let (bodies, opts) = *work.get();
                 export_faceted(bodies[i].shape, opts, bodies[i].mesh_passes, carry)
             });
+            if crate::cancel::requested() {
+                return Err(cancelled());
+            }
             for (i, m) in meshed {
                 ntri += m.indices.len() / 3;
                 if let Some(refusal) = budget_refusal(ntri) {
@@ -464,6 +467,10 @@ pub fn export_bodies(
     }
 }
 
+fn cancelled() -> Failure {
+    Failure("cancelled".into())
+}
+
 /// `write` gets a path in a fresh folder beside `path`, and what it wrote there replaces the old file only once it is
 /// whole, after the files a format puts beside it. The file name stays the same, a format may write it into the file.
 fn whole(path: &Path, write: impl FnOnce(&Path) -> Result<(), Failure>) -> Result<(), Failure> {
@@ -478,6 +485,9 @@ fn whole(path: &Path, write: impl FnOnce(&Path) -> Result<(), Failure>) -> Resul
         .map_err(|e| failed(&e))?;
     files.sort_by_key(|f| f == name);
     let aside = tempfile::tempdir_in(stage.path()).map_err(|e| failed(&e))?;
+    if !crate::cancel::commit() {
+        return Err(cancelled());
+    }
     let mut moved = Vec::new();
     for file in &files {
         let (to, old) = (parent.join(file), aside.path().join(file));
@@ -565,6 +575,7 @@ fn export_inner(
 
 /// The `export` op: rebuild, then write what built.
 pub fn export_result(req: &Map<String, Value>, watch: &dyn Watch) -> JobResult {
+    let _cancel = crate::cancel::install(watch.cancel_token());
     let Some(doc) = req.get("document") else {
         return error_result("export: a request needs a document");
     };

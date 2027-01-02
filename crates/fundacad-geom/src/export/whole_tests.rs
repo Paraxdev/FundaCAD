@@ -36,3 +36,26 @@ fn a_model_and_its_companion_are_replaced_together_or_not_at_all() {
         assert_eq!(files(dir.path()), if blocked.is_none() { after.to_vec() } else { before }, "{blocked:?}");
     }
 }
+
+#[test]
+fn a_cancel_keeps_the_old_file_and_is_too_late_once_the_new_one_is_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.obj");
+    std::fs::write(&path, "old model").unwrap();
+    let token = fundacad_protocol::CancelToken::new();
+    {
+        let _cancel = crate::cancel::install(Some(token.clone()));
+        let stopped = whole(&path, |staged| {
+            token.cancel();
+            model_and_library(staged)
+        });
+        assert!(stopped.is_err());
+    }
+    assert_eq!(files(dir.path()), [("a.obj".to_owned(), Some("old model".to_owned()))]);
+
+    let token = fundacad_protocol::CancelToken::new();
+    let _cancel = crate::cancel::install(Some(token.clone()));
+    assert!(whole(&path, model_and_library).is_ok());
+    token.cancel();
+    assert!(!token.is_cancelled(), "the export is not reported as cancelled with its file replaced");
+}
