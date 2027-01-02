@@ -110,7 +110,7 @@ impl Session {
                         next: false,
                     });
                 }
-                Some("clear") => self.clear(),
+                Some("clear") => self.end("the guide was cleared"),
                 Some("wait") => {
                     let mut wait = Wait::read(c, seq);
                     if self.step.as_ref().is_some_and(|s| s.next) {
@@ -125,11 +125,16 @@ impl Session {
         }
     }
 
-    fn clear(&mut self) {
+    fn end(&mut self, why: &str) {
         self.step = None;
         if let Some(w) = &mut self.wait {
-            w.end(Done::Cleared, "the guide was cleared".into());
+            w.end(Done::Cleared, why.into());
         }
+    }
+
+    /// Another document was opened in the window, where the step points at nothing of its own.
+    pub fn leave(&mut self) {
+        self.end("another document was opened in the window");
     }
 
     /// Where the step's target turned out to be. True when that is news.
