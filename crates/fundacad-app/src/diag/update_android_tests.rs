@@ -256,10 +256,15 @@ fn an_update_android_interrupted_goes_on_after_the_question_about_the_work(cx: &
     cx.executor().advance_clock(Duration::from_secs(5));
     cx.run_until_parked();
     assert!(did(&fake).is_empty());
+    cx.update(|_, cx| set_phase(cx, Phase::Checking));
     key(cx, "enter");
+    cx.executor().advance_clock(Duration::from_secs(5));
+    cx.run_until_parked();
+    assert!(did(&fake).is_empty());
+    cx.update(|_, cx| set_phase(cx, Phase::Idle));
     cx.executor().advance_clock(Duration::from_secs(3));
     cx.run_until_parked();
-    assert_eq!(did(&fake), ["install"]);
+    assert_eq!(did(&fake), ["install"], "the check at the start ended the update");
 }
 
 #[test]

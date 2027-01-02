@@ -327,18 +327,30 @@ pub(super) fn go_on(cx: &mut App) -> Option<PathBuf> {
 fn go_on_with(flow: Flow, release: Release, file: PathBuf, cx: &mut App) {
     cx.set_global(Ready(release.clone(), file.clone()));
     cx.spawn(async move |cx| {
-        // The question about the recovered work comes first.
+        // The question about the recovered work comes first, and the check at the start ends by itself.
         loop {
             cx.background_executor().timer(Duration::from_secs(2)).await;
-            if !cx.update(|cx| overlay::question_up(cx)) {
-                break;
+            let phase = cx.update(|cx| {
+                let phase = cx.default_global::<State>().phase.clone();
+                if overlay::question_up(cx) {
+                    return Phase::Checking;
+                }
+                if phase == Phase::Idle {
+                    set_phase(cx, Phase::Installing);
+                }
+                phase
+            });
+            match phase {
+                Phase::Checking => {}
+                Phase::Idle => break,
+                Phase::Downloading(..) | Phase::Installing => return,
             }
         }
         let phone = flow.phone.clone();
-        let allowed = cx.background_executor().spawn(async move { phone.allowed() }).await;
-        let idle = cx.update(|cx| cx.default_global::<State>().phase == Phase::Idle);
-        if allowed && idle {
+        if cx.background_executor().spawn(async move { phone.allowed() }).await {
             hand_over(flow, release, file, cx).await;
+        } else {
+            cx.update(|cx| set_phase(cx, Phase::Idle));
         }
     })
     .detach();
