@@ -352,10 +352,7 @@ pub fn screw_boss(f: &F) -> Result<(), String> {
     if let Some(l) = lid.filter(|_| places.iter().any(|p| p.lid.as_ref().is_some_and(|l| l.shut))) {
         fit::note(
             "lid-shut",
-            format!(
-                "{LABEL}: {} has more material above a screw hole, the outer wall blocks the screw",
-                l.name
-            ),
+            format!("{LABEL}: {} has more material above a screw hole, the outer wall blocks the screw", l.name),
         );
     }
     if around < good_wall - 1e-6 {
