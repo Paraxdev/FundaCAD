@@ -200,6 +200,18 @@ fn a_broken_file_gives_the_true_picture_or_none() {
 }
 
 #[test]
+fn a_broken_picture_cannot_hide_versions_an_older_writer_appended_after_it() {
+    let dir = tmpdir("versions-after-picture");
+    let path = dir.join("part.funda");
+    let bytes = br#"{"features":[],
+  "preview": {broken},
+  "versions": {"versions":[{"id":"plate"}]}}"#;
+    std::fs::write(&path, bytes).unwrap();
+    assert!(!fundacad_format::container::keeps_versions(&path, None, true));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_document_opens_whole_whatever_is_broken_in_its_picture() {
     let dir = tmpdir("opens");
     for geometry in [0, 200] {
