@@ -618,6 +618,53 @@ fn a_round_primitive_face_drags_its_radius() {
 }
 
 #[test]
+fn pulling_a_sphere_torus_or_round_side_changes_the_radius_all_the_way_around() {
+    let curved = Shape::Curved { convex: true };
+    for (mut feature, shape, normal, at, radius, after) in [
+        (json!({"type": "sphere", "radius": 3}), round(None, 3., true), Vec3::Y, [0., 3., 0.], "radius", 3.5),
+        (
+            json!({"type": "torus", "majorRadius": 10, "minorRadius": 1.5}),
+            curved,
+            Vec3::Z,
+            [10., 0., 1.5],
+            "minorRadius",
+            2.,
+        ),
+        (
+            json!({"type": "cylinder", "height": 8, "radius": 2}),
+            round(Some(Vec3::Z), 2., true),
+            Vec3::X,
+            [2., 0., 2.],
+            "radius",
+            2.5,
+        ),
+        (
+            json!({"type": "cone", "height": 10, "bottomRadius": 4, "topRadius": 2}),
+            curved,
+            Vec3::new(1., 0., 0.2).normalize(),
+            [2.5, 0., 2.5],
+            "topRadius",
+            2.7,
+        ),
+    ] {
+        feature["id"] = json!("p");
+        feature["operation"] = json!("join");
+        let mut doc = boxed(json!([
+            {"id": "base", "type": "box", "length": 24, "width": 4, "height": 2},
+            feature,
+            {"id": "m", "type": "move", "bodies": ["body1"], "dx": 7, "dy": -3, "dz": 4}
+        ]));
+        let mut expected = doc.clone();
+        expected["features"][1][radius] = json!(after);
+        let point = Vec3::from_array(at) + Vec3::new(7., -3., 4.);
+        let g = pull(&doc, Some("p"), B1, normal, point, shape).unwrap();
+        assert_eq!(g.motion, Motion::Radial);
+        g.apply(&mut doc, g.value(0.5)).unwrap();
+        assert_eq!(doc, expected);
+    }
+}
+
+#[test]
 fn a_cone_side_drags_the_nearer_end_and_keeps_the_point_under_the_cursor() {
     let d = boxed(json!([{"id": "k", "type": "cone", "bottomRadius": 4, "topRadius": 2, "height": 10}]));
     let side = Shape::Curved { convex: true };
