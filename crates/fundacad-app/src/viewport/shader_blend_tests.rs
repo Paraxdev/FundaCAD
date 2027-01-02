@@ -662,3 +662,22 @@ fn a_solid_layer_that_covers_all_of_its_base_is_named() {
     let lib = [red(), blue(), inner];
     assert_eq!(hiding(made("m", vec![library_node("l", "inner")], "l"), &lib), None, "it is not in this graph");
 }
+
+#[test]
+fn deep_layers_take_no_more_work_than_they_have_nodes() {
+    for sides in [["top", "top"], ["base", "base"], ["top", "base"]] {
+        let mut nodes =
+            vec![json!({"id": "x0", "type": SURFACE, "params": {"transmission": 1, "metallic": 0, "roughness": 0.25}})];
+        nodes.extend((1..=40).map(|i| {
+            let side = sides[i % 2];
+            let other = if side == "top" { "base" } else { "top" };
+            json!({"id": format!("x{i}"), "type": LAYER, "in": {side: format!("x{}", i - 1), other: "x0"},
+                   "params": {"cover": 0.5}})
+        }));
+        let m = made("m", nodes, "x40");
+        let (say, hear) = std::sync::mpsc::channel();
+        std::thread::spawn(move || say.send(finish_in(&m, &[])));
+        let f = hear.recv_timeout(std::time::Duration::from_secs(60)).expect("done in time").unwrap();
+        assert!(near(f.roughness, 0.25), "{sides:?}: {}", f.roughness);
+    }
+}
