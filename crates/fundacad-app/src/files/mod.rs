@@ -1270,6 +1270,8 @@ async fn ask_over(files: &Entity<Files>, path: &Path, cx: &mut AsyncWindowContex
 
 /// Saves, through Save As when the document has no file of its own yet that a save writes. True once it is written.
 pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut AsyncWindowContext) -> bool {
+    // A Save As on its way gives the document another file.
+    written(files, cx).await;
     let opened = |cx: &mut AsyncWindowContext| {
         cx.update(|_, cx| {
             let f = files.read(cx);
@@ -1290,7 +1292,7 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
         return false;
     }
     let binary = carries || path.as_deref().is_some_and(is_binary_doc_path);
-    let mut target = path.filter(|p| !force_ask && saves_in_place(Some(p)));
+    let mut target = path.clone().filter(|p| !force_ask && saves_in_place(Some(p)));
     let target = loop {
         let picked = match target.take() {
             Some(own) => match ask_over(files, &own, cx).await {
@@ -1309,10 +1311,15 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
             Leave::Stay => return false,
         }
     };
+    written(files, cx).await;
     if opened(cx).map(|(n, _)| n) != started.as_ref().map(|(n, _)| *n) {
         let name = started.map(|(_, name)| name.to_string()).unwrap_or_default();
         let _ = cx.update(|_, cx| overlay::toast(cx, Toast::warning(tr!("files.startedWhileSaving", name = name))));
         return false;
+    }
+    let own = path.as_ref() == Some(&target);
+    if own && cx.update(|_, cx| files.read(cx).path != path).unwrap_or(true) {
+        return Box::pin(save_async(files, force_ask, cx)).await;
     }
     write_now(files, target, cx).await
 }
