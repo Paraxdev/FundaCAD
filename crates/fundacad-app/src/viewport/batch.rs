@@ -84,6 +84,8 @@ macro_rules! record {
 
 #[derive(Default)]
 pub struct Batches {
+    #[cfg(test)]
+    pub draws: std::cell::Cell<usize>,
     kept: RefCell<HashMap<&'static str, Kept>>,
     /// Counts the changes of the bodies' buffers, which the draws are told apart by.
     epoch: u64,
@@ -103,6 +105,8 @@ impl Batches {
 
     /// Starts a frame. A pass no longer drawn soon lets go of what its bundle binds.
     pub fn begin_frame(&mut self) {
+        #[cfg(test)]
+        self.draws.set(0);
         self.kept.get_mut().retain(|_, k| {
             k.idle += 1;
             k.idle < IDLE
@@ -120,6 +124,8 @@ impl Batches {
         body: &wgpu::BindGroup,
         items: &[Item<'_>],
     ) {
+        #[cfg(test)]
+        self.draws.set(self.draws.get() + items.len());
         if items.len() < FROM {
             return record!(pass, groups, body, items);
         }
