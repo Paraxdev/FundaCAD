@@ -27,7 +27,9 @@ final class Touch: XCTestCase {
         case "hold": at(1).press(forDuration: 1)
         case "drag": at(1).press(forDuration: 0.05, thenDragTo: at(3))
         case "pinch": app.windows.firstMatch.pinch(withScale: Double(words[1])!, velocity: Double(words[1])! > 1 ? 1 : -1)
-        case "type": app.typeText(words.dropFirst().joined(separator: " "))
+        case "type":
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
+            app.typeText(words.dropFirst().joined(separator: " "))
         // The file picker is another program's view and can take a minute to show on a slow machine.
         case "document":
             func cell(_ name: String) -> XCUIElement {

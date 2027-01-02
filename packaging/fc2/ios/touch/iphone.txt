@@ -1,6 +1,8 @@
 # On an iPhone Pro Max, which is 440 x 956 points, with one recent document.
 wait 10
 shot 1-start
+tap 150 185
+wait 3
 tap 327 545
 wait 15
 shot 2-template
