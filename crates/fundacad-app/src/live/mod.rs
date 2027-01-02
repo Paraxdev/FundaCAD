@@ -418,12 +418,12 @@ fn take(
         })
     };
     let foreign = || {
-        let summary = crate::home::versions::live_summary;
-        let sent = summary(p.get("document")?.as_object()?).versions;
-        let open = viewport.read(cx).doc().map(|d| summary(d).versions).unwrap_or_default();
-        sent.iter().any(|v| open.iter().all(|o| o.id != v.id)).then(|| {
-            "that document has saved versions of its own, which a save would lose, nothing was applied; open its file in \
-             the FundaCAD window instead"
+        let key = crate::home::versions::REPO;
+        let sent = p.get("document")?.get(key).filter(|r| !r.is_null());
+        let open = viewport.read(cx).doc()?.get(key).filter(|r| !r.is_null());
+        let replaces = p.get("replaces") == Some(&Value::Bool(true));
+        ((replaces || sent.is_some()) && sent != open).then(|| {
+            "the two documents have different saved histories, nothing was applied; open the file in the FundaCAD window instead"
                 .to_string()
         })
     };

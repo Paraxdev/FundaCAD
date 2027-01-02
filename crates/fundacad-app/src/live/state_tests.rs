@@ -132,6 +132,9 @@ fn an_edit_of_an_assistant_leaves_the_saved_versions(app: &mut gpui::TestAppCont
     commit(&mut mine, "Mine", 100).unwrap();
     let mut other = doc(3);
     commit(&mut other, "From another file", 200).unwrap();
+    let mut fork = mine.clone();
+    fork["versions"]["branches"]["Lid"] = fork["versions"]["branches"]["main"].clone();
+    fork["features"][0]["n"] = json!(4);
     cx.update(|_, cx| {
         cx.set_global(super::Live {
             shared: Default::default(),
@@ -143,11 +146,12 @@ fn an_edit_of_an_assistant_leaves_the_saved_versions(app: &mut gpui::TestAppCont
             guests: Vec::new(),
         });
         vp.update(cx, |v, cx| v.open_doc(mine, cx)).unwrap();
-        for (sent, taken) in [(doc(2), true), (other, false)] {
+        for (sent, taken) in [(doc(2), true), (other, false), (fork, false)] {
             let open = vp.read(cx).doc().unwrap().clone();
             let state = &mut cx.global_mut::<super::Live>().state;
             state.show("d", &open, "", true);
-            let edit = json!({"id": "e", "doc": "d", "baseRevision": state.revision, "document": sent});
+            let edit =
+                json!({"id": "e", "doc": "d", "baseRevision": state.revision, "document": sent, "replaces": !taken});
             super::take(edit.as_object().unwrap().clone(), Mode::Edit, Some("d"), None, &vp, cx);
             let now = vp.read(cx).doc().unwrap();
             assert_eq!(now["features"][0]["n"], json!(2), "the file with versions of its own was put in place");
