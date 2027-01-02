@@ -247,6 +247,9 @@ impl Exporter<'_> {
                 let (bodies, opts) = *work.get();
                 export_faceted(bodies[i].shape, opts, bodies[i].mesh_passes, carry)
             });
+            if crate::cancel::requested() {
+                return Err(cancelled());
+            }
             for (i, m) in meshed {
                 ntri += m.indices.len() / 3;
                 if let Some(refusal) = budget_refusal(ntri) {
@@ -464,20 +467,48 @@ pub fn export_bodies(
     }
 }
 
+fn folder_of(path: &Path) -> &Path {
+    path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."))
+}
+
+fn stage_in(parent: &Path) -> std::io::Result<tempfile::TempDir> {
+    tempfile::Builder::new().prefix(".fundacad-export-").tempdir_in(parent)
+}
+
+fn cancelled() -> Failure {
+    Failure("cancelled".into())
+}
+
 /// `write` gets a path in a fresh folder beside `path`, and what it wrote there replaces the old file only once it is
-/// whole, the files a format puts beside it after it. The file name stays the same, a format may write it into the file.
+/// whole, after the files a format puts beside it. The file name stays the same, a format may write it into the file.
 fn whole(path: &Path, write: impl FnOnce(&Path) -> Result<(), Failure>) -> Result<(), Failure> {
     let failed = |e: &dyn std::fmt::Display| Failure(format!("could not write {}: {e}", path.display()));
     let name = path.file_name().ok_or_else(|| failed(&"the path names no file"))?;
-    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let stage = tempfile::Builder::new().prefix(".fundacad-export-").tempdir_in(parent).map_err(|e| failed(&e))?;
+    let parent = folder_of(path);
+    let stage = stage_in(parent).map_err(|e| failed(&e))?;
     let staged = stage.path().join(name);
     write(&staged).map_err(|Failure(m)| Failure(m.replace(&*staged.to_string_lossy(), &path.to_string_lossy())))?;
-    let beside: Vec<_> = std::fs::read_dir(stage.path()).and_then(Iterator::collect).map_err(|e| failed(&e))?;
-    std::fs::rename(&staged, path).map_err(|e| failed(&e))?;
-    for file in beside.iter().filter(|f| f.file_name() != name) {
-        let to = parent.join(file.file_name());
-        std::fs::rename(file.path(), &to).map_err(|e| Failure(format!("could not write {}: {e}", to.display())))?;
+    let mut files: Vec<_> = std::fs::read_dir(stage.path())
+        .and_then(|d| d.map(|e| Ok(e?.file_name())).collect::<std::io::Result<_>>())
+        .map_err(|e| failed(&e))?;
+    files.retain(|f| f != name);
+    if !crate::cancel::commit() {
+        return Err(cancelled());
+    }
+    let mut moved = Vec::new();
+    let mut publish = || -> std::io::Result<()> {
+        for file in files {
+            let to = parent.join(&file);
+            tempfile::TempPath::try_from_path(stage.path().join(file))?.persist_noclobber(&to)?;
+            moved.push(to);
+        }
+        std::fs::rename(&staged, path)
+    };
+    if let Err(e) = publish() {
+        for file in moved {
+            let _ = std::fs::remove_file(file);
+        }
+        return Err(failed(&e));
     }
     Ok(())
 }
@@ -496,22 +527,21 @@ fn export_inner(
         }
         let (base, ext) = py_splitext(path);
         let outdir = PathBuf::from(base);
-        match std::fs::create_dir(&outdir) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                let shown = outdir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                return Err(Failure(format!(
-                    "{shown} already exists, the separate-bodies export writes a folder of that name. \
-                     Choose another name, or move the existing folder."
-                )));
-            }
-            Err(e) => return Err(Failure(format!("could not create {base}: {e}"))),
-        }
-        let write = |ex: &mut Exporter<'_>, b: &ExportBody<'_>, p: &str| {
-            ex.one_body(b, Path::new(p)).inspect_err(|_| {
-                let _ = std::fs::remove_dir_all(&outdir);
-            })
+        let taken = || {
+            let shown = outdir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            Failure(format!(
+                "{shown} already exists, the separate-bodies export writes a folder of that name. \
+                 Choose another name, or move the existing folder."
+            ))
         };
+        let failed = |e: std::io::Error| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => taken(),
+            _ => Failure(format!("could not create {base}: {e}")),
+        };
+        if outdir.symlink_metadata().is_ok() {
+            return Err(taken());
+        }
+        let stage = stage_in(folder_of(&outdir)).map_err(failed)?;
         let mut written = Vec::new();
         let mut used = std::collections::HashSet::new();
         for b in bodies {
@@ -524,9 +554,17 @@ fn export_inner(
             }
             used.insert(cand.to_lowercase());
             let p = format!("{}{}{cand}{ext}", base, std::path::MAIN_SEPARATOR);
-            write(ex, b, &p)?;
+            let staged = stage.path().join(format!("{cand}{ext}"));
+            ex.one_body(b, &staged).map_err(|Failure(m)| Failure(m.replace(&*staged.to_string_lossy(), &p)))?;
             written.push(Value::String(p));
         }
+        if !crate::cancel::commit() {
+            return Err(cancelled());
+        }
+        if outdir.symlink_metadata().is_ok() {
+            return Err(taken());
+        }
+        std::fs::rename(stage.path(), &outdir).map_err(failed)?;
         out.insert("path".into(), Value::String(base.to_string()));
         out.insert("paths".into(), Value::Array(written));
         return Ok(out);
@@ -547,6 +585,7 @@ fn export_inner(
 
 /// The `export` op: rebuild, then write what built.
 pub fn export_result(req: &Map<String, Value>, watch: &dyn Watch) -> JobResult {
+    let _cancel = crate::cancel::install(watch.cancel_token());
     let Some(doc) = req.get("document") else {
         return error_result("export: a request needs a document");
     };
@@ -638,6 +677,10 @@ pub fn export_built(
     }
     export_bodies(&mut exporter, &bodies, path, body, separate)
 }
+
+#[cfg(test)]
+#[path = "whole_tests.rs"]
+mod whole_tests;
 
 #[cfg(test)]
 mod tests {

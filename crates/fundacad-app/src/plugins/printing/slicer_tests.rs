@@ -168,13 +168,23 @@ fn a_resend_of_the_same_file_focuses_the_slicer_it_started_while_open() {
     assert_eq!(s.next(model, orca), Next::Launch, "a closed slicer is started again");
 }
 
+fn send(dir: &Path, doc: &str, name: &str) -> PathBuf {
+    let staged = Staged::new(dir, Path::new(doc), name).unwrap();
+    std::fs::write(&staged.path, b"sent").unwrap();
+    staged.publish().unwrap()
+}
+
 #[test]
 fn a_resend_writes_the_same_staged_file() {
     let dir = scratch("resend");
     let name = staging_name(" Bracket ", "3mf");
-    let first = staging_path(&dir, &name).unwrap();
+    let of = |document: &str| send(&dir, document, &name);
+    let first = of("C:/a/Bracket.funda");
     std::fs::write(&first, b"v1").unwrap();
-    assert_eq!(staging_path(&dir, &name).unwrap(), first);
+    let other = of("C:/b/Bracket.funda");
+    assert!(first.exists() && other != first, "another document of the same name leaves it alone");
+    assert_eq!(other.file_name(), first.file_name());
+    assert_eq!(of("C:/a/Bracket.funda"), first);
 }
 
 #[test]
@@ -260,21 +270,28 @@ fn a_stored_path_to_a_script_or_document_is_not_started() {
 #[test]
 fn the_export_reuses_its_name_and_sweeps_old_ones() {
     let dir = scratch("staging").join("staging");
-    let first = staging_path(&dir, "Bracket.3mf").unwrap();
-    assert_eq!(first, dir.join("Bracket.3mf"));
+    let of = |document: &str| send(&dir, document, "Bracket.3mf");
+    let first = of("a");
     std::fs::write(&first, b"old").unwrap();
-    assert_eq!(staging_path(&dir, "Bracket.3mf").unwrap(), first);
-    assert!(!first.exists(), "the previous export is replaced");
+    let incomplete = Staged::new(&dir, Path::new("a"), "Bracket.3mf").unwrap();
+    std::fs::write(&incomplete.path, b"partial").unwrap();
+    drop(incomplete);
+    assert_eq!(std::fs::read(&first).unwrap(), b"old");
+    assert_eq!(of("a"), first);
+    assert_eq!(std::fs::read(&first).unwrap(), b"sent");
 
-    let stale = dir.join("Other.3mf");
-    let fresh = dir.join("Recent.3mf");
-    for p in [&stale, &fresh] {
+    let stale = of("b");
+    let fresh = of("c");
+    let loose = dir.join("Other.3mf");
+    for p in [&stale, &fresh, &loose] {
         std::fs::write(p, b"x").unwrap();
     }
     let long_ago = std::time::SystemTime::now() - KEEP - std::time::Duration::from_secs(60);
-    std::fs::File::options().write(true).open(&stale).unwrap().set_modified(long_ago).unwrap();
-    staging_path(&dir, "Bracket.3mf").unwrap();
-    assert!(!stale.exists() && fresh.exists());
+    for p in [&stale, &loose] {
+        std::fs::File::options().write(true).open(p).unwrap().set_modified(long_ago).unwrap();
+    }
+    of("a");
+    assert!(!stale.exists() && !loose.exists() && fresh.exists());
 }
 
 #[cfg(windows)]
@@ -282,8 +299,9 @@ fn the_export_reuses_its_name_and_sweeps_old_ones() {
 fn an_export_a_slicer_holds_open_gets_a_numbered_name() {
     use std::os::windows::fs::OpenOptionsExt as _;
     let dir = scratch("held");
-    let held = dir.join("Bracket.3mf");
+    let held = send(&dir, "a", "Bracket.3mf");
     std::fs::write(&held, b"x").unwrap();
     let _open = std::fs::File::options().read(true).share_mode(0).open(&held).unwrap();
-    assert_eq!(staging_path(&dir, "Bracket.3mf").unwrap(), dir.join("Bracket-2.3mf"));
+    let next = send(&dir, "a", "Bracket.3mf");
+    assert_eq!(next, held.with_file_name("Bracket-2.3mf"));
 }

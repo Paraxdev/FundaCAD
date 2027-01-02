@@ -78,6 +78,8 @@ fn the_engines_sentences_come_out_in_the_readers_words() {
     let away = "Pipe: a wall of 3 mm leaves no hole in a pipe 5 mm wide, it has to be thinner than 2.5 mm.";
     assert_eq!(plain(away), "The wall leaves no hole, it must be thinner than 2.5 mm");
     crate::i18n::speak("de");
+    let large = "the document is too large to send to the engine: 129 MB, the limit is 128 MB";
+    assert_eq!(plain(large), t("engine.tooLargeRefused"));
     let smooth = "can't chamfer here, 2 of the 3 selected edges are already smooth. The faces meet tangentially.";
     assert_eq!(plain(smooth), tr!("tool.fillet.smooth", kind = "chamfer", n = 2));
     assert_eq!(plain(away), "Die Wand lässt kein Loch, sie muss dünner als 2,5 mm sein");
@@ -92,6 +94,7 @@ fn a_geometry_kernel_that_ended_says_why_in_the_readers_words() {
         "signal: 11 (SIGSEGV)",
         "it did not stop when asked",
         "it ended itself over a stalled job",
+        "it stopped taking requests",
         "the geometry kernel stopped while working on this",
         "the geometry kernel crashed on this operation",
         "one operation stalled for over 30 s, the geometry kernel was restarted",

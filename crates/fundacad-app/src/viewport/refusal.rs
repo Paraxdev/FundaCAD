@@ -11,9 +11,10 @@ use crate::i18n::sentences::{said, Known};
 use crate::i18n::{t, tr};
 use crate::tools;
 
-const CAUSES: [Known; 5] = [
+const CAUSES: [Known; 6] = [
     ("it did not stop when asked", "viewport.engineCause.cancel"),
     ("it ended itself over a stalled job", "viewport.engineCause.stalled"),
+    ("it stopped taking requests", "viewport.engineCause.reading"),
     ("exit code: {code}", "viewport.engineCause.code"),
     ("exit status: {code}", "viewport.engineCause.code"),
     ("signal: {code}", "viewport.engineCause.signal"),
@@ -24,7 +25,8 @@ pub(super) fn stop_cause(cause: &str) -> String {
     said(&CAUSES, cause).unwrap_or_else(|| cause.to_owned())
 }
 
-const REASONS: [Known; 300] = [
+const REASONS: [Known; 301] = [
+    ("the document is too large to send to the engine", "engine.tooLargeRefused"),
     ("the geometry kernel stopped while working on this", "viewport.engineStopped"),
     ("the geometry kernel crashed on this operation", "viewport.engineCrashed"),
     ("one operation stalled for over {n} s, the geometry kernel was restarted", "viewport.engineStalled"),

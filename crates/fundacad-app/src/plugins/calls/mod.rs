@@ -267,6 +267,7 @@ fn go(r: &Rc<Running>, request: u64, what: What, cx: &mut App) {
             (crate::i18n::t("plugins.job.programs").to_string(), None),
             cx,
             |_, _| Ok(programs::slicers()),
+            |_| &[],
             |r, found, _| found.map(|found| programs::list(&mut lock(r.ledger()), found).to_string()),
         ),
         What::Start { path, args, once } => later(r, request, cx, move |r, _| start(r, &path, args, once)),
@@ -289,6 +290,7 @@ fn job<T: Send + 'static>(
     (text, item): (String, Option<(&'static str, String)>),
     cx: &mut App,
     work: impl FnOnce(&AtomicBool, &dyn Fn(u64, Option<u64>)) -> Result<T, String> + Send + 'static,
+    missing: fn(&T) -> &[(Option<String>, String)],
     done: impl FnOnce(&Rc<Running>, Result<T, String>, Duration) -> Result<String, String> + 'static,
 ) {
     let workers = r.calls.workers.clone();
@@ -334,7 +336,16 @@ fn job<T: Send + 'static>(
     })
     .detach();
     cx.spawn(async move |cx| {
-        let result = task.await;
+        let mut result = task.await;
+        if let Ok(value) = &result {
+            let Some(r) = live(&weak) else { return };
+            if !r.calls.jobs.borrow().iter().any(|j| j.request == request) {
+                return;
+            }
+            if !slicer::accepted(missing(value), cx).await {
+                result = Err(CANCELLED.into());
+            }
+        }
         cx.update(|cx| {
             let Some(r) = live(&weak) else { return };
             if r.calls.take(request).is_none() {
@@ -398,15 +409,23 @@ fn http(r: &Rc<Running>, request: u64, mut ask: net::Ask, cx: &mut App) {
     };
     let text = tr!("plugins.job.request", host = &item);
     let target = item.clone();
-    job(r, request, (text, Some((grant, item))), cx, work, move |r, got, took| {
-        let ok = got.as_ref().is_ok_and(|g| g.status < 400);
-        let bytes = sent + got.as_ref().map_or(0, |g| g.body.len() as u64);
-        lock(r.ledger()).did(ledger::DID_REQUEST, &target, ok, took.as_millis() as u64, bytes);
-        let got = got?;
-        let body = json!({"status": got.status, "headers": got.headers, "size": got.body.len()}).to_string();
-        r.keep_bytes(request, got.body);
-        Ok(body)
-    });
+    job(
+        r,
+        request,
+        (text, Some((grant, item))),
+        cx,
+        work,
+        |_| &[],
+        move |r, got, took| {
+            let ok = got.as_ref().is_ok_and(|g| g.status < 400);
+            let bytes = sent + got.as_ref().map_or(0, |g| g.body.len() as u64);
+            lock(r.ledger()).did(ledger::DID_REQUEST, &target, ok, took.as_millis() as u64, bytes);
+            let got = got?;
+            let body = json!({"status": got.status, "headers": got.headers, "size": got.body.len()}).to_string();
+            r.keep_bytes(request, got.body);
+            Ok(body)
+        },
+    );
 }
 
 fn write(r: &Rc<Running>, request: u64, ask: &export::Ask, cx: &mut App) {
@@ -421,12 +440,14 @@ fn write(r: &Rc<Running>, request: u64, ask: &export::Ask, cx: &mut App) {
         (text, None),
         cx,
         |stop, _| work(stop),
+        |w| &w.missing,
         move |r, written, took| {
             let w = written?;
-            let file = w.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let path = w.staged.publish().map_err(|e| e.to_string())?;
+            let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             lock(r.ledger()).did(ledger::DID_EXPORT, &file, true, took.as_millis() as u64, w.size);
             let body = json!({"file": file, "size": w.size, "preset": w.preset}).to_string();
-            r.calls.exports.borrow_mut().insert(file, w.path);
+            r.calls.exports.borrow_mut().insert(file, path);
             Ok(body)
         },
     );
