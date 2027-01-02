@@ -130,8 +130,17 @@ fn the_first_face_shows_the_preview_and_a_ctrl_click_toggles_more(app: &mut Test
     let plain = mesh(&v, cx);
     let ctrl = Modifiers::control();
     for (tool, ty) in FACE_TOOLS {
+        let sent = cx.update(|_, cx| v.read(cx).session.as_ref().unwrap().sent);
         start(&v, cx, tool);
         settled("the rolled back model", &v, cx);
+        if ty == "thicken" {
+            let session = cx.update(|_, cx| {
+                let v = v.read(cx);
+                let session = v.session.as_ref().unwrap();
+                (session.sent, session.doc["bodyIds"].clone())
+            });
+            assert_eq!(session, (sent + 1, json!({"f1:0":"body1", "f3:0":"body2"})));
+        }
         let (at, first) = spot(&v, cx, "body1", FRONT);
         click(cx, at, Modifiers::none());
         assert_eq!(faces(&v, cx, ty), vec![first.selector().unwrap()], "{ty}");
