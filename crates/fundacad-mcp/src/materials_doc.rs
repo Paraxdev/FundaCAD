@@ -1047,17 +1047,3 @@ pub fn unbuilt_faces_note(doc: &Doc) -> Option<String> {
             .to_string()
     })
 }
-
-/// Moves each saved face to the number it has in this build, the way the app does when it saves, so the keys, the list
-/// and a later assign all speak of the same face. Numbers mean nothing here while the timeline is not whole.
-pub fn rekey_faces(doc: &mut Doc, mesh: &[MeshBody]) {
-    let Some(materials) = doc.get("faceMaterials").and_then(Value::as_object).filter(|m| !m.is_empty()) else { return };
-    if faces_unreliable(doc).is_some() {
-        return;
-    }
-    let none = Map::new();
-    let prints = doc.get("facePrints").and_then(Value::as_object).unwrap_or(&none);
-    let (materials, prints) = crate::face_prints::rekeyed(materials, prints, mesh);
-    edit_map(doc, "faceMaterials", |m| *m = materials);
-    edit_map(doc, "facePrints", |m| *m = prints);
-}

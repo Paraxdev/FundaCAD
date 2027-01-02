@@ -350,8 +350,8 @@ fn surf(h: Hit, o: vec3f, d: vec3f) -> Surf {
   return s;
 }
 
-// capped: the walk ran out of steps inside the mesh, so the caller shades the entry as diffuse rather than lose the
-// path.
+// capped: the walk ran out of steps inside the mesh or got out of an open one, so the caller shades the entry as
+// diffuse rather than lose the path.
 struct Walk { ok: bool, capped: bool, s: Surf, thr: vec3f }
 // The subsurface random walk (Chiang et al. 2016, as Cycles has it): isotropic scattering inside the mesh until the
 // path reaches its surface again, the distance drawn from one channel and weighted over all three. Each step traces
@@ -380,9 +380,14 @@ fn walk(o0: vec3f, d0: vec3f, albedo: vec3f, radius: vec3f, eps: f32, lean: f32)
   for (var k = 0u; k < steps; k++) {
     // A miss scatters in free space, so on an open mesh, through a leak or a wall under eps the walk is outside.
     // Past the scene's diagonal from the entry it surely is, and an unbounded probe that misses proves it, as no
-    // closed surface is around it. Such a walk ends with no light, as a miss always did.
-    if (diag > 0.0 && dot(o - o0, o - o0) > diag * diag) { return w; }
-    if ((k & 15u) == 8u && !trace(o, d, 1e30, true, 0xFFu).ok) { return w; }
+    // closed surface is around it.
+    w.capped = diag > 0.0 && dot(o - o0, o - o0) > diag * diag;
+    if (!w.capped && (k & 15u) == 8u) { w.capped = !trace(o, d, 1e30, true, 0xFFu).ok; }
+    if (w.capped) {
+      // Whole, as a closed mesh would have given it back, but for the odd path that weighs many times the others.
+      w.thr = min(w.thr, vec3f(8.0));
+      return w;
+    }
     let c = min(u32(rnd() * 3.0), 2u);
     let sigma = dot(st, select(vec3f(0.0), vec3f(1.0), vec3u(c) == vec3u(0u, 1u, 2u)));
     let t = -log(max(1.0 - rnd(), 1e-12)) / sigma;
@@ -416,6 +421,7 @@ fn walk(o0: vec3f, d0: vec3f, albedo: vec3f, radius: vec3f, eps: f32, lean: f32)
     }
   }
   w.capped = true;
+  w.thr = min(w.thr, vec3f(1.0));
   return w;
 }
 
@@ -1287,7 +1293,8 @@ fn glass_weight(g: Glass, n: vec3f, v: vec3f, l: vec3f, across: bool) -> vec3f {
   var w = select(vec3f(1.0), g.tint, across && (g.thin || g.front));
   var h = n;
   if (g.a >= 1e-3) {
-    w *= g1(abs(dot(n, l)), g.a);
+    // What a facet hides of its neighbor's light leaves in the same lobe, else frosted glass swallows a third of it.
+    if (g.coated) { w *= g1(abs(dot(n, l)), g.a); }
     h = glass_facet(g, g.eta.x, n, v, l, across);
   }
   if (g.film.x > 0.0) { w *= film_share(g.film, g.gain, max(dot(v, h), 0.0), g.eta.x, across); }
@@ -1654,7 +1661,7 @@ fn shade(x: u32, y: u32, pix: u32, block: u32, n: u32) -> Shade {
           if (LOBES) { thr *= under; }
           if (w.capped) {
             // The walk's own throughput keeps the fallback from adding light, bounded by the walk's albedo cap.
-            thr *= clamp(albedo, vec3f(0.0), vec3f(0.999)) * min(w.thr, vec3f(1.0)) * sss * (vec3f(1.0) - fv) / p_sss;
+            thr *= clamp(albedo, vec3f(0.0), vec3f(0.999)) * w.thr * sss * (vec3f(1.0) - fv) / p_sss;
           } else {
             if (!w.ok) { break; }
             thr *= w.thr * sss * (vec3f(1.0) - fv) / p_sss;
