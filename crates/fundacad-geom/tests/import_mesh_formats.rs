@@ -1040,4 +1040,6 @@ fn a_mesh_leaves_as_glb_and_obj_with_the_materials_and_coordinates_it_came_with(
         assert_eq!((&wood["metalness"], &wood["roughness"]), (&json!(0.1), &json!(0.55)), "{fmt}");
         assert_eq!(wood["emissive"].as_f64().unwrap_or(0.0) > 0.0, glows, "{fmt}: {wood}");
     }
+    assert_eq!(beside("my_box.mtl").as_deref(), Some(&b"someone else's"[..]), "exported again");
+    assert!(beside("my_box_3.mtl").is_none(), "an export replaces its own files");
 }

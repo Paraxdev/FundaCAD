@@ -465,7 +465,7 @@ pub fn export_bodies(
 }
 
 /// `write` gets a path in a fresh folder beside `path`, and what it wrote there replaces the old file only once it is
-/// whole, the files a format puts beside it after it. The file name stays the same, a format may write it into the file.
+/// whole, after the files a format puts beside it. The file name stays the same, a format may write it into the file.
 fn whole(path: &Path, write: impl FnOnce(&Path) -> Result<(), Failure>) -> Result<(), Failure> {
     let failed = |e: &dyn std::fmt::Display| Failure(format!("could not write {}: {e}", path.display()));
     let name = path.file_name().ok_or_else(|| failed(&"the path names no file"))?;
@@ -473,11 +473,29 @@ fn whole(path: &Path, write: impl FnOnce(&Path) -> Result<(), Failure>) -> Resul
     let stage = tempfile::Builder::new().prefix(".fundacad-export-").tempdir_in(parent).map_err(|e| failed(&e))?;
     let staged = stage.path().join(name);
     write(&staged).map_err(|Failure(m)| Failure(m.replace(&*staged.to_string_lossy(), &path.to_string_lossy())))?;
-    let beside: Vec<_> = std::fs::read_dir(stage.path()).and_then(Iterator::collect).map_err(|e| failed(&e))?;
-    std::fs::rename(&staged, path).map_err(|e| failed(&e))?;
-    for file in beside.iter().filter(|f| f.file_name() != name) {
-        let to = parent.join(file.file_name());
-        std::fs::rename(file.path(), &to).map_err(|e| Failure(format!("could not write {}: {e}", to.display())))?;
+    let mut files: Vec<_> = std::fs::read_dir(stage.path())
+        .and_then(|d| d.map(|e| Ok(e?.file_name())).collect::<std::io::Result<_>>())
+        .map_err(|e| failed(&e))?;
+    files.sort_by_key(|f| f == name);
+    let aside = tempfile::tempdir_in(stage.path()).map_err(|e| failed(&e))?;
+    let mut moved = Vec::new();
+    for file in &files {
+        let (to, old) = (parent.join(file), aside.path().join(file));
+        // The file itself is replaced in one step, so it is never missing.
+        let kept = file != name && to.is_file();
+        let put = if kept { std::fs::rename(&to, &old) } else { Ok(()) };
+        if kept && put.is_ok() {
+            moved.push((to.clone(), Some(old)));
+        }
+        if let Err(e) = put.and_then(|()| std::fs::rename(stage.path().join(file), &to)) {
+            for (to, old) in moved.iter().rev() {
+                let _ = old.as_ref().map_or_else(|| std::fs::remove_file(to), |old| std::fs::rename(old, to));
+            }
+            return Err(Failure(format!("could not write {}: {e}", to.display())));
+        }
+        if !kept {
+            moved.push((to, None));
+        }
     }
     Ok(())
 }
@@ -638,6 +656,10 @@ pub fn export_built(
     }
     export_bodies(&mut exporter, &bodies, path, body, separate)
 }
+
+#[cfg(test)]
+#[path = "whole_tests.rs"]
+mod whole_tests;
 
 #[cfg(test)]
 mod tests {
