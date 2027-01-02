@@ -741,7 +741,8 @@ fn primitive(
 ) -> Result<Grip, String> {
     let f = &from[0];
     // A cut primitive's faces on the body face into it, so they move the other way.
-    let cut = match f.get("operation").and_then(Value::as_str).unwrap_or("new") {
+    let operation = f.get("operation").and_then(Value::as_str).unwrap_or("new");
+    let cut = match operation {
         "new" | "join" => false,
         "cut" => true,
         op => return Err(format!("faces of a {op} {} do not push yet", kind(f))),
@@ -759,6 +760,8 @@ fn primitive(
     if shape != Shape::Flat {
         return round_side(doc, f, placing, owner, normal, at).map(|g| Grip { rate: g.rate * turn, ..g });
     }
+    // After a join or cut the move belongs to the whole body.
+    let placing = placing.filter(|_| operation == "new");
     let (k, axis) = [Vec3::X, Vec3::Y, Vec3::Z]
         .into_iter()
         .enumerate()
@@ -777,9 +780,7 @@ fn primitive(
     let per_value = 0.5 * normal.dot(axis).signum() as f64;
     let offset = ["dx", "dy", "dz"][k];
     let shift = match placing {
-        None if f.get("operation").and_then(Value::as_str).unwrap_or("new") == "new"
-            && still_named(doc, owner, body) =>
-        {
+        None if operation == "new" && still_named(doc, owner, body) => {
             let features = doc.get("features").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
             let index = features.iter().position(|f| id(f) == Some(owner)).map_or(features.len(), |i| i + 1);
             let move_id = crate::tools::next_id(doc);

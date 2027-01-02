@@ -595,6 +595,11 @@ fn only_the_pulled_end_of_any_starter_shape_moves(app: &mut TestAppContext) {
             {"id": "a", "type": "box", "length": 60, "width": 60, "height": 4},
             {"id": "s", "type": "cylinder", "radius": 8, "height": 14, "operation": "join"}
         ]),
+        json!([
+            {"id": "a", "type": "box", "length": 60, "width": 60, "height": 4},
+            {"id": "s", "type": "cylinder", "radius": 8, "height": 14, "operation": "join"},
+            {"id": "mv", "type": "move", "bodies": ["body1"], "dx": 3, "dy": 1, "dz": -5, "rx": 0, "ry": 0, "rz": 0}
+        ]),
     ];
     let Some(mut b) = bench(app, json!([])) else { return };
     for features in shapes {
@@ -612,10 +617,15 @@ fn only_the_pulled_end_of_any_starter_shape_moves(app: &mut TestAppContext) {
             let at = b.hold(&face, by);
             let held = drawn(&mut b, n);
             assert!((held.0 - was.0).abs() < 1e-3, "{features} held {n} by {by}: {was:?} to {held:?}");
+            assert!((held.1 - was.1 - by).abs() < 0.3 * by.abs(), "{features} held {n} by {by}: {was:?} to {held:?}");
             b.drop_at(at);
             b.built();
             assert_eq!(b.errors(), Vec::<String>::new());
             let now = ends(&mut b, n);
+            assert!((now.1 - held.1).abs() < 1e-3, "{features} released {n} by {by}: {held:?} to {now:?}");
+            if let Some(place) = features.as_array().unwrap().iter().find(|f| f["id"] == "mv") {
+                assert_eq!(&b.feature("mv"), place);
+            }
             assert!((now.0 - was.0).abs() < 1e-3, "{features} {n} by {by}: {was:?} to {now:?}");
             assert!((now.1 - was.1 - by).abs() < 0.3 * by.abs(), "{features} {n} by {by}: {was:?} to {now:?}");
             b.act(|v, cx| v.undo(cx));

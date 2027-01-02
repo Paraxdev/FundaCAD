@@ -726,6 +726,22 @@ fn a_cut_primitive_face_moves_its_size_the_other_way() {
 }
 
 #[test]
+fn pulling_a_cut_floor_leaves_the_move_of_the_whole_part_alone() {
+    let mut d = boxed(json!([
+        {"id": "a", "type": "box", "length": 30, "width": 24, "height": 14},
+        {"id": "base", "type": "move", "bodies": ["body1"], "dz": -5},
+        {"id": "c", "type": "cylinder", "radius": 4, "height": 8, "operation": "cut"},
+        {"id": "m", "type": "move", "bodies": ["body1"], "dx": 2, "dy": 3, "dz": "lift"}
+    ]));
+    let before = d.clone();
+    let g = pull(&d, Some("c"), B1, Vec3::Z, Vec3::new(2., 3., 0.), Shape::Flat).unwrap();
+    g.apply(&mut d, g.value(1.5)).unwrap();
+    assert_eq!(d["features"][4]["distance"], 1.5);
+    g.apply(&mut d, 0.).unwrap();
+    assert_eq!(d, before);
+}
+
+#[test]
 fn a_counterbore_wall_drags_only_a_diameter_it_sits_at() {
     let wall = |hole: Value, radius: f32| {
         let d = holed(hole);
