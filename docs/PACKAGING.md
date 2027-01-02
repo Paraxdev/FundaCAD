@@ -198,8 +198,8 @@ release with the other files.
   with another key is refused. Android takes an update only from the same key, so keep a copy of the keystore.
 - **The version code** is 100000 plus the workflow's run number, so every later run installs over every earlier one, on
   all channels. Android refuses a lower one. Renaming `fc2-app.yml` starts the run number again at 1, raise the 100000
-  then. `release.sh` refuses a version whose APK does not have a higher code than the one on `v2-rc`, and a
-  finished one also when a finished release that is out has the same or a higher code. Switching the channel in the app
+  then. `release.sh` refuses a version whose APK does not have a higher code than the one on `v2-rc`, and also
+  when a finished release that is out has the same or a higher code. Switching the channel in the app
   can name a build made earlier than the installed one, the app then says that it waits for the next.
 - **In the app** `crates/fundacad-app/src/diag/update_android.rs` checks the download as on the other systems, then its
   key and version code, and `Installer.java` hands it to Android, which asks before it installs. An APK from before this

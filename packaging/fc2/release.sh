@@ -164,7 +164,7 @@ publish() {
   if [ -n "$rc_feed" ] && feed_py --after "$VERSION" "$rc_feed"; then
     android_rises "$RC_TAG" "$tmp/rc/latest.json"
   fi
-  if [ "$KIND" = stable ] && [ "$own" != published ]; then
+  if [ -f fundacad-2-experimental-android-arm64.apk ] && [ "$own" != published ]; then
     local tag
     mkdir -p "$tmp/before"
     for tag in "${before[@]}"; do
