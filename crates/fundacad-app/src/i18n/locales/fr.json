@@ -4798,6 +4798,7 @@
   "tool.refused.targetTilted": "La cible de départ ou de fin doit être parallèle à l’esquisse",
   "tool.refused.targetCurved": "Seule une face plane peut servir de cible de départ ou de fin",
   "tool.refused.holeAxis": "Plusieurs points de la face courbe sont aussi proches, cliquez sur la face où placer le trou",
+  "tool.refused.holePast": "Une position se trouve au-delà du bord de la face courbe, déplacez-la sur la face",
   "tool.refused.holeDiameter": "Le diamètre du trou doit être supérieur à 0",
   "tool.refused.holeDepth": "La profondeur du trou doit être supérieure à 0",
   "tool.refused.boreNarrow": "Le lamage doit être plus large que le trou",

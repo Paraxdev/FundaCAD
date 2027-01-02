@@ -96,3 +96,31 @@ fn a_spot_on_the_axis_is_refused_and_leaves_the_body() {
     let said: Vec<_> = r.errors.iter().map(|e| e.message.as_str()).collect();
     assert!(said.iter().any(|m| m.contains("no one spot of the curved face")), "{said:?}");
 }
+
+/// A shaft of radius 8 standing on one of radius 14, the shoulder at 0.
+fn stepped() -> Vec<Value> {
+    vec![
+        json!({"id": "top", "type": "cylinder", "radius": 8, "height": 40}),
+        json!({"id": "up", "type": "move", "bodies": ["body1"], "dz": 20}),
+        json!({"id": "low", "type": "cylinder", "radius": 14, "height": 20}),
+        json!({"id": "down", "type": "move", "bodies": ["body2"], "dz": -10}),
+        json!({"id": "both", "type": "boolean", "operation": "join", "target": "body1", "tools": ["body2"]}),
+    ]
+}
+
+#[test]
+fn a_spot_past_the_edge_of_the_face_makes_no_closed_hollow() {
+    let whole = volume(&build(json!({}), json!(stepped())));
+    let at = |z: f64| {
+        let mut f = hole([8.0, 0.0, 5.0], json!({"diameter": 2, "depth": 3}));
+        f["points"] = json!([[8.0, 0.0, z]]);
+        let mut steps = stepped();
+        steps.push(f);
+        build(json!({}), json!(steps))
+    };
+    assert!(volume(&at(5.0)) < whole);
+    let r = at(-5.0);
+    let said: Vec<_> = r.errors.iter().map(|e| e.message.as_str()).collect();
+    assert!(said.iter().any(|m| m.contains("past the edge of the curved face")), "{said:?}");
+    assert!((kernel::volume(&r.bodies[0].shape) - whole).abs() < 1e-6, "the body is left as it was");
+}

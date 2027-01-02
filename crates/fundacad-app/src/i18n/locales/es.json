@@ -4798,6 +4798,7 @@
   "tool.refused.targetTilted": "El objetivo de inicio o de fin debe ser paralelo al boceto",
   "tool.refused.targetCurved": "Solo una cara plana puede ser objetivo de inicio o de fin",
   "tool.refused.holeAxis": "Varios puntos de la cara curva están igual de cerca, haga clic en la cara donde va el agujero",
+  "tool.refused.holePast": "Una posición queda más allá del borde de la cara curva, muévala sobre la cara",
   "tool.refused.holeDiameter": "El diámetro del agujero debe ser mayor que 0",
   "tool.refused.holeDepth": "La profundidad del agujero debe ser mayor que 0",
   "tool.refused.boreNarrow": "El cajeado debe ser más ancho que el agujero",

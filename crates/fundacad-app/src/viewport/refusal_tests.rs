@@ -117,6 +117,7 @@ fn the_rarer_refusals_come_out_in_german_too() {
         ("Bridge Curve: the start strength must be more than 0 and at most 10, it is 12.", tr!("tool.refused.bridgeStrength", most = 10)),
         ("Bridge Curve: two curves meet at the first end, pick an end that is free.", t("tool.refused.bridgeMeets")),
         ("Intersection Curve: the two do not cross. Move one of them or pick another one.", t("tool.refused.crossMisses")),
+        ("Hole: a position is past the edge of the curved face, where the hole would be a closed hollow. Move it onto the face.", t("tool.refused.holePast")),
         ("Pattern: countX times countY makes 90000 copies, at most 400 are possible, lower one of them", tr!("tool.refused.copiesMany", n = 400)),
         ("Pattern: Fillet 1 is a fillet, which cannot be patterned. Only a feature that cuts or joins material can be patterned. To repeat a whole body, pattern the body instead.", t("tool.refused.copiesKind")),
         ("Cut split Body 1 into 3 pieces", tr!("tool.refused.bodyPieces", n = 3)),

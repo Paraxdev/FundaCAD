@@ -4798,6 +4798,7 @@
   "tool.refused.targetTilted": "起始或终止目标必须与草图平行",
   "tool.refused.targetCurved": "只有平面才能作为起始或终止目标",
   "tool.refused.holeAxis": "曲面上有多个同样近的位置，请在要放置孔的位置点击该面",
+  "tool.refused.holePast": "有一个位置超出了曲面的边缘，请将其移到该面上",
   "tool.refused.holeDiameter": "孔径必须大于 0",
   "tool.refused.holeDepth": "孔深必须大于 0",
   "tool.refused.boreNarrow": "沉头孔必须比孔更宽",

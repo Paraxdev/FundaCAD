@@ -4798,6 +4798,7 @@
   "tool.refused.targetTilted": "Das Start- oder Endziel muss parallel zur Skizze sein",
   "tool.refused.targetCurved": "Nur eine ebene Fläche kann Start- oder Endziel sein",
   "tool.refused.holeAxis": "Mehrere Stellen der gekrümmten Fläche sind gleich nah, klicken Sie auf die Fläche, wo die Bohrung hin soll",
+  "tool.refused.holePast": "Eine Position liegt hinter dem Rand der gekrümmten Fläche, verschieben Sie sie auf die Fläche",
   "tool.refused.holeDiameter": "Der Bohrungsdurchmesser muss größer als 0 sein",
   "tool.refused.holeDepth": "Die Bohrungstiefe muss größer als 0 sein",
   "tool.refused.boreNarrow": "Die Flachsenkung muss breiter als die Bohrung sein",

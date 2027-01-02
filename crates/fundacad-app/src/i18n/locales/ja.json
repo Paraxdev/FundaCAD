@@ -4798,6 +4798,7 @@
   "tool.refused.targetTilted": "開始または終端の対象はスケッチと平行でなければなりません",
   "tool.refused.targetCurved": "開始や終端の対象にできるのは平らな面だけです",
   "tool.refused.holeAxis": "曲面上に同じ近さの位置が複数あります。穴を開ける位置で面をクリックしてください",
+  "tool.refused.holePast": "位置が曲面の縁の外にあります。面の上に移動してください",
   "tool.refused.holeDiameter": "穴の直径は 0 より大きくしてください",
   "tool.refused.holeDepth": "穴の深さは 0 より大きくしてください",
   "tool.refused.boreNarrow": "座ぐりは穴より広くしてください",

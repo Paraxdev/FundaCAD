@@ -4798,6 +4798,7 @@
   "tool.refused.targetTilted": "The start or end target must be parallel to the sketch",
   "tool.refused.targetCurved": "Only a flat face can be a start or end target",
   "tool.refused.holeAxis": "Several spots of the curved face are equally near, click the face where the hole goes",
+  "tool.refused.holePast": "A position is past the edge of the curved face, move it onto the face",
   "tool.refused.holeDiameter": "The hole diameter must be greater than 0",
   "tool.refused.holeDepth": "The hole depth must be greater than 0",
   "tool.refused.boreNarrow": "The counterbore must be wider than the hole",

@@ -419,6 +419,7 @@ fn drill(
             .sqrt();
     let centre = [(bb[0] + bb[3]) / 2.0, (bb[1] + bb[4]) / 2.0, (bb[2] + bb[5]) / 2.0];
     let lift = 0.01f64.max(1e-3 * diag);
+    let hollows = |s: &Shape| kernel::count(s, Kind::Shell).saturating_sub(kernel::count(s, Kind::Solid));
 
     let mut tools = Vec::with_capacity(starts.len());
     for (at, normal, rise) in starts {
@@ -434,6 +435,11 @@ fn drill(
     let cut = kernel::boolean_op(&shape, &refs, BoolKind::Cut)?;
     if kernel::count(&cut, Kind::Solid) == 0 {
         return Err(bad("Hole: the holes removed the whole body"));
+    }
+    if matches!(onto, Onto::Curved(_)) && hollows(&cut) > hollows(&shape) {
+        return Err(bad(
+            "Hole: a position is past the edge of the curved face, where the hole would be a closed hollow. Move it onto the face.",
+        ));
     }
     let after = kernel::volume(&cut);
     let missed = (before - after).abs() < 1e-9;
