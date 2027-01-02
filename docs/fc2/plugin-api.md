@@ -89,7 +89,7 @@ Rules the installer enforces, any failure refuses the whole file:
 | `geometryWasm` | no | Path of the engine component inside the zip. |
 | `logic` | no | Path of the app component inside the zip. |
 | `formerIds` | no | Older ids, for a renamed plugin. |
-| `contributes` | no | `{ "tools": [...] }`, the tools to offer for what is selected. See [Tools for the selection](#tools-for-the-selection). Older versions of FundaCAD ignore it, so it needs no higher `hostApi`. |
+| `contributes` | no | `{ "tools": [...], "keys": {...} }`, the tools to offer for what is selected and the keys its commands start with. See [Tools for the selection](#tools-for-the-selection) and [Keys for the commands](#keys-for-the-commands). Older versions of FundaCAD ignore it, so it needs no higher `hostApi`. |
 | `translations` | no | `{ "<lang>": { "name", "summary" } }`. A bad entry is dropped, not fatal. |
 
 `kind` and `enabledByDefault` belong to FundaCAD 1 manifests and are ignored in a package: installing is switching on.
@@ -115,6 +115,18 @@ A command the logic registers is always in the command palette. Listed here, it 
 | `icon` | With `fits`, a file in the package's `icons/`. Without it the command's own name is looked for, see [Icons for a plugin](plugin-icons.md). |
 
 What is selected stays selected when the command runs, `selection.get` reads it. When edges, faces and bodies are selected together, the rail goes by the edges, then the faces. At most 64 tools, in the order listed, each command once. An entry that does not read refuses the package at its install, and the message names it. FundaCAD.PrintToolbox and FundaCAD.Texture are examples to copy.
+
+### Keys for the commands
+
+Every command the logic registers has a row in the Keyboard shortcuts window, in a group under the plugin's name, where the person sets, clears and resets its key. A plugin can ask for a key to start with:
+
+```json
+"contributes": {
+  "keys": { "compare": "Ctrl+Shift+J", "knurl": "F8" }
+}
+```
+
+The name is the id the logic gives `command.register`, the key is written as the window shows it, with Ctrl and Shift, and Ctrl is Cmd on a Mac. Alt is not available. FundaCAD gives the command its key only while nothing else has it: a key of the app, one the person set and one of a plugin started earlier all go first, and the row then says what has the key. At most 64 keys, each once. An entry that does not read refuses the package at its install, and the message names it.
 
 ## Grants
 

@@ -1,5 +1,5 @@
 use super::keymap::{apply, clash, combo_of, rebind, reset, Clash, UserKey};
-use super::keys::{table, Combo};
+use super::keys::{table, Combo, OfPlugin, Shortcut};
 
 fn combo(text: &str) -> Combo {
     Combo::parse(text).unwrap()
@@ -42,4 +42,38 @@ fn a_key_press_makes_its_combo() {
     assert_eq!(combo_of("left", None, false, true, false), Ok(Some(combo("Shift+Left"))));
     assert_eq!(combo_of("shift", None, false, true, false), Ok(None));
     assert!(combo_of("e", Some("e"), false, false, true).is_err());
+}
+
+#[test]
+fn a_plugins_key_waits_while_another_row_has_it_and_a_persons_own_key_goes_first() {
+    let of = |action, wants: &str| {
+        Shortcut::of_plugin(
+            action,
+            action,
+            OfPlugin { id: "p".into(), name: "Probe".into(), wants: Some(combo(wants)) },
+        )
+    };
+    let rows = || {
+        let mut rows = table();
+        rows.extend([
+            of("p.one", "B"),
+            of("p.two", "Ctrl+Shift+J"),
+            of("p.three", "Ctrl+Shift+J"),
+            of("p.four", "Ctrl+0"),
+        ]);
+        rows
+    };
+    let keys = |user: &[UserKey]| {
+        let (rows, problems) = apply(rows(), user);
+        assert!(problems.is_empty(), "{problems:?}");
+        ["p.one", "p.two", "p.three", "p.four", "chamfer"]
+            .map(|a| rows.iter().find(|r| r.action == a).unwrap().combo.as_ref().map(Combo::to_string))
+    };
+    let text = |k: &str| Some(k.to_string());
+    assert_eq!(keys(&[]), [None, text("Ctrl+Shift+J"), None, None, text("B")]);
+    let moved = rebind(&[], &id_of("chamfer"), Some(&combo("Ctrl+Shift+J")), None);
+    assert_eq!(keys(&moved), [text("B"), None, None, None, text("Ctrl+Shift+J")]);
+    let cleared = rebind(&[], "p.two|plugin", None, None);
+    assert_eq!(keys(&cleared), [None, None, text("Ctrl+Shift+J"), None, text("B")]);
+    assert!(apply(table(), &cleared).1.is_empty(), "the key of a plugin that is off is no problem");
 }

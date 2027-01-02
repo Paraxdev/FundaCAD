@@ -24,18 +24,20 @@ View, 3D Mouse Settings opens its settings.
 
 With `spacenavd` running, FundaCAD reads the mouse through it and needs nothing else. Your `spnavcfg` settings apply here too.
 
-Without it, FundaCAD reads the device itself and needs permission. If it finds the mouse but cannot read it, a message says so. Fix it one of two ways.
+Without it, FundaCAD reads the mouse itself from `/dev/input`, and if that is closed to you, from its `hidraw` device. If it finds the mouse but cannot read it, a message says so. Fix it one of two ways.
 
 1. Start `spacenavd` with `sudo systemctl enable --now spacenavd`.
-2. Install the device rule with `sudo sh packaging/setup-spacemouse.sh` from the source folder, then replug the mouse.
+2. Add a device rule with the command below, then replug the mouse. Older mice from Logitech have `046d` in place of `256f`.
 
-The deb and rpm packages install the rule for you.
+```bash
+echo 'SUBSYSTEM=="input|hidraw", ATTRS{idVendor}=="256f", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-3d-mouse.rules
+```
 
 ### Flatpak
 
-The Flatpak reaches the mouse only through `spacenavd`, so start it as in step 1. When FundaCAD runs as a Flatpak, View, 3D Mouse Settings says so too.
+The Flatpak reads the mouse from `/dev/input` or through `spacenavd`, without any more rights. If a message says it cannot read the mouse, follow one of the two steps above.
 
-To read the device without `spacenavd`, give the Flatpak every device with this command, then restart FundaCAD. It needs the device rule from step 2 as well.
+For a mouse that answers only over `hidraw`, give the Flatpak every device with this command, then restart FundaCAD. It needs the device rule from step 2 as well.
 
 ```bash
 flatpak override --user --device=all dev.fundacad.Experimental

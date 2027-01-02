@@ -334,3 +334,70 @@ fn tab_stays_in_the_question_over_the_shortcuts() {
     key(cx, "enter");
     assert_eq!((asking(cx), changed(cx)), (false, 0));
 }
+
+#[test]
+fn a_plugins_commands_are_a_group_of_their_own_which_resets_alone() {
+    let mut app = TestAppContext::single();
+    let cx = shortcuts(&mut app);
+    let _stop = cx.update(|_, cx| crate::plugins::run_probe(&[("probe.count", "B")], cx));
+    let (extrude, _) = chip(cx);
+    click(extrude, cx);
+    cx.simulate_keystrokes("ctrl-shift-y");
+    cx.run_until_parked();
+
+    let group = |cx: &mut VisualTestContext| {
+        let groups = cx.read(|cx| {
+            let (rows, problems) = crate::commands::rows(cx);
+            super::groups(&rows, &problems, &crate::commands::user_keys(cx), &[])
+        });
+        let at = groups.iter().position(|g| g.plugin.is_some()).expect("the plugin's group");
+        (at, groups[at].clone())
+    };
+    let (at, own) = group(cx);
+    assert_eq!((own.title().as_str(), own.rows.len()), ("Probe", 1));
+    assert_eq!((own.rows[0].key.as_str(), own.rows[0].changed), ("", false));
+    assert!(own.rows[0].note.as_ref().is_some_and(|n| n.starts_with("B ")), "{:?}", own.rows[0].note);
+
+    let (chip, pane) = ("sc-key:Test.Probe.probe.count|plugin", cx.debug_bounds("sc-pane").unwrap());
+    let down = cx.debug_bounds(chip).expect("the command's key").center().y - pane.center().y;
+    cx.update(|window, cx| {
+        let scroll = &super::view(cx).unwrap().read(cx).scroll;
+        scroll.set_offset(scroll.offset() - point(px(0.), down));
+        window.refresh();
+    });
+    cx.run_until_parked();
+    click(chip, cx);
+    assert_eq!(capturing(cx).as_deref(), Some("Test.Probe.probe.count|plugin"));
+    cx.simulate_keystrokes("ctrl-shift-j");
+    cx.run_until_parked();
+    let (_, own) = group(cx);
+    assert_eq!((own.rows[0].key.clone(), own.rows[0].changed), (crate::commands::keys::shown("Ctrl+Shift+J"), true));
+    assert_eq!(own.rows[0].note, None);
+
+    click(format!("sc-reset-group-{at}").leak(), cx);
+    let (title, _) = cx.read(crate::overlay::asking).expect("a question");
+    assert!(title.contains("Probe"), "{title}");
+    cx.update(|window, cx| {
+        crate::overlay::press(window, cx, "left");
+        crate::overlay::press(window, cx, "enter");
+    });
+    cx.run_until_parked();
+    assert_eq!(changed(cx), 1, "Extrude keeps its key");
+    assert!(!group(cx).1.rows[0].changed);
+}
+
+#[test]
+fn plugins_with_the_same_name_reset_independently() {
+    use crate::commands::keys::{OfPlugin, Shortcut};
+    let row = |id: &str, action| {
+        Shortcut::of_plugin(action, "Count", OfPlugin { id: id.into(), name: "Probe".into(), wants: None })
+    };
+    let rows = [row("A", "A.count"), row("B", "B.count")];
+    let groups = super::plugin_groups(&rows, &[]);
+    assert_eq!(groups.len(), 2);
+    for (group, row) in groups.iter().zip(&rows) {
+        assert_eq!(group.rows.len(), 1);
+        assert_eq!(group.rows[0].id.as_ref(), Some(&row.id));
+    }
+    assert_ne!(groups[0].title(), groups[1].title());
+}

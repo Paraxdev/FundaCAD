@@ -15,9 +15,9 @@ finish-args:
   # Not fallback-x11, which hides X11 in a Wayland session: the app goes there when Wayland cuts it off.
   - --socket=x11
   - --device=dri
-  # Game controllers through /dev/input (Flatpak 1.15.6 or newer) and a 3D mouse through spacenavd.
-  # A 3D mouse over hidraw needs: flatpak override --user --device=all dev.fundacad.Experimental
+  # Game controllers and a 3D mouse through /dev/input (Flatpak 1.15.6 or newer).
   - --device=input
+  # A 3D mouse through spacenavd, which keeps the device to itself while it runs.
   - --filesystem=/run/spnav.sock:ro
   # The update check, plugin downloads and Onshape.
   - --share=network

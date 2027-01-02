@@ -44,7 +44,7 @@ flatpak install --user ./FundaCAD-2-experimental-x86_64.flatpak
 flatpak run dev.fundacad.Experimental
 ```
 
-It installs as its own app, so FundaCAD 1 stays where it is. Besides the network and the graphics card, it reaches only game controllers and the `spacenavd` service for a [3D mouse](../plugins/spacemouse.md#flatpak). Of your files, it reaches the FundaCAD folder in Documents and the files you pick in its file chooser.
+It installs as its own app, so FundaCAD 1 stays where it is. Besides the network and the graphics card, it reaches only game controllers and a [3D mouse](../plugins/spacemouse.md#flatpak). Of your files, it reaches the FundaCAD folder in Documents and the files you pick in its file chooser.
 
 The other files:
 

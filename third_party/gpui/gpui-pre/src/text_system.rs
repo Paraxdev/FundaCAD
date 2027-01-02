@@ -227,6 +227,26 @@ impl Drop for MissingGlyphReceiver {
     }
 }
 
+/// Extra room between letters and between words, in parts of the font size.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TextSpacing {
+    /// After every letter.
+    pub letter: f32,
+    /// After every space, on top of `letter`.
+    pub word: f32,
+}
+
+impl TextSpacing {
+    fn after(&self, ch: char, font_size: Pixels) -> Pixels {
+        let word = if matches!(ch, ' ' | '\u{a0}') {
+            self.word
+        } else {
+            0.
+        };
+        font_size * (self.letter + word)
+    }
+}
+
 /// The GPUI text rendering sub system.
 pub struct TextSystem {
     platform_text_system: Arc<dyn PlatformTextSystem>,
@@ -236,6 +256,7 @@ pub struct TextSystem {
     wrapper_pool: Mutex<FxHashMap<FontIdWithSize, Vec<CharWidthCache>>>,
     fallback_font_stack: SmallVec<[Font; 2]>,
     font_generation: Arc<AtomicUsize>,
+    spacing: Arc<RwLock<TextSpacing>>,
     missing_glyph_reporter: Arc<MissingGlyphReporter>,
     missing_glyph_receiver: Mutex<Option<MissingGlyphReceiver>>,
 }
@@ -272,6 +293,7 @@ impl TextSystem {
                 font("Arial"), // macOS, Windows
             ],
             font_generation: Arc::default(),
+            spacing: Arc::default(),
             missing_glyph_reporter: Arc::new(MissingGlyphReporter {
                 generation: missing_glyph_generation.clone(),
                 sender,
@@ -304,6 +326,15 @@ impl TextSystem {
         self.missing_glyph_reporter.reset();
         self.font_generation.fetch_add(1, Ordering::Release);
         Ok(())
+    }
+
+    /// Sets the room all text keeps between letters and words, from the next layout on.
+    pub fn set_spacing(&self, spacing: TextSpacing) {
+        if std::mem::replace(&mut *self.spacing.write(), spacing) == spacing {
+            return;
+        }
+        self.wrapper_pool.lock().values_mut().for_each(Vec::clear);
+        self.font_generation.fetch_add(1, Ordering::Release);
     }
 
     /// Takes the receiver for missing-glyph reports.
@@ -426,6 +457,7 @@ impl TextSystem {
                 }],
             )
             .width
+            + self.spacing.read().after(ch, font_size)
     }
 
     /// Returns the width of an `em`.
@@ -645,6 +677,7 @@ impl WindowTextSystem {
             line_layout_cache: LineLayoutCache::new(
                 text_system.platform_text_system.clone(),
                 text_system.font_generation.clone(),
+                text_system.spacing.clone(),
             ),
             font_runs_buffer: Cell::default(),
             text_system,

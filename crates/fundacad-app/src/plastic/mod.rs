@@ -331,6 +331,16 @@ pub fn pick(doc: &Doc, owner: Option<&str>, body: Faces, normal: Vec3, at: Vec3,
     }
 }
 
+/// [`pick`] for a drag, where only the face held may move. A primitive that joins or cuts has no move of its own to
+/// make up for growing from its middle, so its flat faces press-pull.
+pub fn pull(doc: &Doc, owner: Option<&str>, body: Faces, normal: Vec3, at: Vec3, shape: Shape) -> Result<Grip, String> {
+    let g = pick(doc, owner, body, normal, at, shape)?;
+    match shape == Shape::Flat && g.motion == Motion::Slide && g.rate.abs() == 2.0 {
+        true => press_pull(doc, body.id, normal, at),
+        false => Ok(g),
+    }
+}
+
 /// A press-pull of the flat face of `body` facing `normal` through `at`, added at the rollback marker.
 pub fn press_pull(doc: &Doc, body: &str, normal: Vec3, at: Vec3) -> Result<Grip, String> {
     let normal = normal.normalize_or_zero();
@@ -345,6 +355,8 @@ pub fn press_pull(doc: &Doc, body: &str, normal: Vec3, at: Vec3) -> Result<Grip,
         // An offset of a curved face has no use for it, the engine carries blends around a flat one.
         pp.feature["keepBlends"] = json!(true);
         pp.feature["liftBlends"] = json!(true);
+        pp.feature["readBlends"] = json!(true);
+        pp.feature["allowFacets"] = json!(true);
     }
     Ok(g)
 }
@@ -729,7 +741,8 @@ fn primitive(
 ) -> Result<Grip, String> {
     let f = &from[0];
     // A cut primitive's faces on the body face into it, so they move the other way.
-    let cut = match f.get("operation").and_then(Value::as_str).unwrap_or("new") {
+    let operation = f.get("operation").and_then(Value::as_str).unwrap_or("new");
+    let cut = match operation {
         "new" | "join" => false,
         "cut" => true,
         op => return Err(format!("faces of a {op} {} do not push yet", kind(f))),
@@ -747,6 +760,8 @@ fn primitive(
     if shape != Shape::Flat {
         return round_side(doc, f, placing, owner, normal, at).map(|g| Grip { rate: g.rate * turn, ..g });
     }
+    // After a join or cut the move belongs to the whole body.
+    let placing = placing.filter(|_| operation == "new");
     let (k, axis) = [Vec3::X, Vec3::Y, Vec3::Z]
         .into_iter()
         .enumerate()
@@ -765,9 +780,7 @@ fn primitive(
     let per_value = 0.5 * normal.dot(axis).signum() as f64;
     let offset = ["dx", "dy", "dz"][k];
     let shift = match placing {
-        None if f.get("operation").and_then(Value::as_str).unwrap_or("new") == "new"
-            && still_named(doc, owner, body) =>
-        {
+        None if operation == "new" && still_named(doc, owner, body) => {
             let features = doc.get("features").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
             let index = features.iter().position(|f| id(f) == Some(owner)).map_or(features.len(), |i| i + 1);
             let move_id = crate::tools::next_id(doc);

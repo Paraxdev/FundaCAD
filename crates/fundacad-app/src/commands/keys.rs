@@ -122,6 +122,9 @@ impl fmt::Display for Combo {
     }
 }
 
+/// How the id of a plugin's row ends.
+pub const PLUGIN_ROW: &str = "|plugin";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shortcut {
     /// None when the row is unbound.
@@ -132,13 +135,30 @@ pub struct Shortcut {
     /// What a person's own key is stored against: the action, context and the key it ships with.
     pub id: String,
     pub fixed: bool,
+    pub plugin: Option<OfPlugin>,
+}
+
+/// What a row of a plugin's command has beside the table's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OfPlugin {
+    pub id: String,
+    /// The plugin's name as shown.
+    pub name: String,
+    /// The key it asks for, which the row gets while nothing else has it.
+    pub wants: Option<Combo>,
 }
 
 impl Shortcut {
     fn new(key: &str, mods: &str, action: &'static str, context: Ctx, label: &'static str, fixed: bool) -> Self {
         let combo = (!key.is_empty()).then(|| Combo::new(key, mods.contains('s'), mods.contains('c')));
         let shown = combo.as_ref().map(Combo::to_string).unwrap_or_default();
-        Self { id: format!("{action}|{}|{shown}", context.name()), combo, action, context, label, fixed }
+        Self { id: format!("{action}|{}|{shown}", context.name()), combo, action, context, label, fixed, plugin: None }
+    }
+
+    /// The row of a plugin's command. Its id leaves the key out, so a person's own key outlives a new default.
+    pub fn of_plugin(action: &'static str, label: &'static str, plugin: OfPlugin) -> Self {
+        let id = format!("{action}{PLUGIN_ROW}");
+        Self { id, combo: None, action, context: Ctx::Global, label, fixed: false, plugin: Some(plugin) }
     }
 }
 

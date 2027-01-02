@@ -55,6 +55,8 @@ pub struct Manifest {
     pub logic: Option<String>,
     /// The tools it lists for what is picked, None when it says nothing of them.
     pub tools: Option<Vec<super::offers::Tool>>,
+    /// The key it asks for on a command of its own.
+    pub keys: Vec<(String, crate::commands::keys::Combo)>,
     /// What is wrong with entries that were left out. An install refuses them, a package already there runs on.
     pub faults: Vec<String>,
     pub author: Option<String>,
@@ -217,7 +219,8 @@ impl Manifest {
             return Err(t("plugins.manifest.hostsNoNetwork"));
         }
         let feature_types = tokens(&v, "featureTypes")?;
-        let (tools, faults) = super::offers::read(&v, &feature_types);
+        let (tools, mut faults) = super::offers::read(&v, &feature_types);
+        let keys = super::own_keys::read(&v, &mut faults);
         Ok(Manifest {
             name: text(&v, "name")?,
             version: text(&v, "version")?,
@@ -229,6 +232,7 @@ impl Manifest {
             former_ids,
             feature_types,
             tools,
+            keys,
             faults,
             shape_generators: strings(&v, "shapeGenerators")?,
             exporters: strings(&v, "exporters")?,

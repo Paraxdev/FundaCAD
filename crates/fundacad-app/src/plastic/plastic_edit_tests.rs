@@ -301,6 +301,8 @@ fn a_join_cap_pushed_past_its_sketch_cuts_on_with_a_press_pull() {
         "body": "body1",
         "keepBlends": true,
         "liftBlends": true,
+        "readBlends": true,
+        "allowFacets": true,
     });
     assert_eq!(e["features"][5], want);
     g.apply(&mut e, g.value(-8.3)).unwrap();
@@ -616,6 +618,53 @@ fn a_round_primitive_face_drags_its_radius() {
 }
 
 #[test]
+fn pulling_a_sphere_torus_or_round_side_changes_the_radius_all_the_way_around() {
+    let curved = Shape::Curved { convex: true };
+    for (mut feature, shape, normal, at, radius, after) in [
+        (json!({"type": "sphere", "radius": 3}), round(None, 3., true), Vec3::Y, [0., 3., 0.], "radius", 3.5),
+        (
+            json!({"type": "torus", "majorRadius": 10, "minorRadius": 1.5}),
+            curved,
+            Vec3::Z,
+            [10., 0., 1.5],
+            "minorRadius",
+            2.,
+        ),
+        (
+            json!({"type": "cylinder", "height": 8, "radius": 2}),
+            round(Some(Vec3::Z), 2., true),
+            Vec3::X,
+            [2., 0., 2.],
+            "radius",
+            2.5,
+        ),
+        (
+            json!({"type": "cone", "height": 10, "bottomRadius": 4, "topRadius": 2}),
+            curved,
+            Vec3::new(1., 0., 0.2).normalize(),
+            [2.5, 0., 2.5],
+            "topRadius",
+            2.7,
+        ),
+    ] {
+        feature["id"] = json!("p");
+        feature["operation"] = json!("join");
+        let mut doc = boxed(json!([
+            {"id": "base", "type": "box", "length": 24, "width": 4, "height": 2},
+            feature,
+            {"id": "m", "type": "move", "bodies": ["body1"], "dx": 7, "dy": -3, "dz": 4}
+        ]));
+        let mut expected = doc.clone();
+        expected["features"][1][radius] = json!(after);
+        let point = Vec3::from_array(at) + Vec3::new(7., -3., 4.);
+        let g = pull(&doc, Some("p"), B1, normal, point, shape).unwrap();
+        assert_eq!(g.motion, Motion::Radial);
+        g.apply(&mut doc, g.value(0.5)).unwrap();
+        assert_eq!(doc, expected);
+    }
+}
+
+#[test]
 fn a_cone_side_drags_the_nearer_end_and_keeps_the_point_under_the_cursor() {
     let d = boxed(json!([{"id": "k", "type": "cone", "bottomRadius": 4, "topRadius": 2, "height": 10}]));
     let side = Shape::Curved { convex: true };
@@ -721,6 +770,22 @@ fn a_cut_primitive_face_moves_its_size_the_other_way() {
     assert_eq!((wall.driver, wall.rate), (field("c", "radius"), -1.0));
     let sphere = grip_shaped(&d, "i", B1, Vec3::X, Vec3::new(3.0, 0.0, 0.0), round(None, 3.0, true));
     assert!(sphere.unwrap_err().contains("intersect"));
+}
+
+#[test]
+fn pulling_a_cut_floor_leaves_the_move_of_the_whole_part_alone() {
+    let mut d = boxed(json!([
+        {"id": "a", "type": "box", "length": 30, "width": 24, "height": 14},
+        {"id": "base", "type": "move", "bodies": ["body1"], "dz": -5},
+        {"id": "c", "type": "cylinder", "radius": 4, "height": 8, "operation": "cut"},
+        {"id": "m", "type": "move", "bodies": ["body1"], "dx": 2, "dy": 3, "dz": "lift"}
+    ]));
+    let before = d.clone();
+    let g = pull(&d, Some("c"), B1, Vec3::Z, Vec3::new(2., 3., 0.), Shape::Flat).unwrap();
+    g.apply(&mut d, g.value(1.5)).unwrap();
+    assert_eq!(d["features"][4]["distance"], 1.5);
+    g.apply(&mut d, 0.).unwrap();
+    assert_eq!(d, before);
 }
 
 #[test]

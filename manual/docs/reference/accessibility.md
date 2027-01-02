@@ -12,12 +12,14 @@ Open Preferences with Ctrl+, and pick Accessibility. Accessibility Settings… i
 | --- | --- |
 | Screen reader preset | Apply sets Announcements to Verbose, turns Single key shortcuts off and Solid panels on, and keeps notifications until you close them |
 | Announcements | How much a screen reader is told: Off, Errors, Normal or Verbose. Normal tells prompts, results and errors, Verbose every change as well |
+| Units spoken in full | A screen reader hears millimeters instead of mm in messages and measurements. On by default |
 | Contrast | Follow system, Standard, More or Maximum. Follow system is the default and uses the high contrast setting of your system. More brightens muted text and edges, Maximum draws everything in the full text color |
 | Solid panels | Panels and menus are opaque instead of glass. More and Maximum contrast turn it on |
 | Animations | Off makes menus, panels and camera moves jump at once |
 | Hover delay | How long the pointer rests before one face lights up instead of the whole part |
 | Larger click targets | Buttons and handles react over a larger area, with nothing changing size on screen |
 | Single key shortcuts | Turn it off when voice control types letters, so a word does not start a tool |
+| Comfortable text | Lines, letters and words stand further apart everywhere in the app |
 | Reset to defaults | Puts every choice of this page back |
 
 Under Appearance, Interface size makes everything larger, also with Ctrl+Plus, Ctrl+Minus and Ctrl+0. Theme there has High Contrast Dark, High Contrast Light and Color-Blind Safe among the others. See [Preferences](preferences.md) for the rest.

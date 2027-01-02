@@ -1638,6 +1638,7 @@ impl Viewport {
             p.mask_body = bi;
             p.mesh_plane = plane;
             p.mask = mask;
+            p.stretch_cone(&self.scene.bodies[bi]);
         } else {
             log::info!("the cap of {} does not follow its value, the preview waits for the engine", p.grip.label());
         }
@@ -2071,7 +2072,7 @@ impl Viewport {
         let body = &self.scene.bodies[hit.body];
         let shape = drag::shape(body, hit.face, hit.normal, hit.point);
         let faces = body.faces();
-        let mut grip = plastic::pick(&s.doc, body.owner(hit.face), faces, hit.normal, hit.point, shape)?;
+        let mut grip = plastic::pull(&s.doc, body.owner(hit.face), faces, hit.normal, hit.point, shape)?;
         let chosen = grip.ask().and_then(|(target, _)| self.free_picks.get(target)).cloned();
         if let Some(name) = chosen {
             grip.choose(&name);
@@ -2135,7 +2136,7 @@ impl Viewport {
             .then(|| plastic::press_pull(&before, &body.source.id, axis, hit.point).ok())
             .flatten();
         let grip_feature = grip.feature.clone();
-        self.push = Some(Push {
+        let mut push = Push {
             value: grip.start,
             good: grip.start,
             why: None,
@@ -2157,7 +2158,9 @@ impl Viewport {
             faces: (grip_feature, owner),
             snaps,
             snapped: None,
-        });
+        };
+        push.stretch_cone(body);
+        self.push = Some(push);
         // Each pull is an undo step of its own, the same face pulled twice too.
         self.undo.close();
         self.end_pick_run();

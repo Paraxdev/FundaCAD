@@ -274,6 +274,11 @@ feature_struct!(PressPull {
     /// With `keep_blends`, blends that do not come off move with the end of the body they are on. Absent means false,
     /// as such a face was pushed before.
     #[serde(default, skip_serializing_if = "Option::is_none")] lift_blends: Option<bool>,
+    /// With `keep_blends`, fillets on a body from a file are known by their shape. Absent means false, as such a face
+    /// was pushed before.
+    #[serde(default, skip_serializing_if = "Option::is_none")] read_blends: Option<bool>,
+    /// Sweep a small facet on an imported solid instead of extending its neighbors.
+    #[serde(default, skip_serializing_if = "Option::is_none")] allow_facets: Option<bool>,
 });
 
 feature_struct!(DeleteFace {

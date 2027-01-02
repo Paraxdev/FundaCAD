@@ -13,7 +13,9 @@ use std::{
     },
 };
 
-use super::LineWrapper;
+use super::{LineWrapper, TextSpacing};
+use parking_lot::RwLock;
+use unicode_segmentation::GraphemeCursor;
 
 /// A laid out and styled line of text
 #[derive(Default, Debug)]
@@ -480,6 +482,7 @@ pub(crate) struct LineLayoutCache {
     platform_text_system: Arc<dyn PlatformTextSystem>,
     /// Advances when [`TextSystem::add_fonts`] successfully changes the font database.
     font_generation: Arc<AtomicUsize>,
+    spacing: Arc<RwLock<TextSpacing>>,
     /// Records the generation represented by both frame caches.
     cached_font_generation: AtomicUsize,
 }
@@ -515,6 +518,7 @@ impl LineLayoutCache {
     pub fn new(
         platform_text_system: Arc<dyn PlatformTextSystem>,
         font_generation: Arc<AtomicUsize>,
+        spacing: Arc<RwLock<TextSpacing>>,
     ) -> Self {
         let cached_font_generation = font_generation.load(Ordering::Acquire);
         Self {
@@ -522,6 +526,7 @@ impl LineLayoutCache {
             wrap_scratch: RefCell::default(),
             platform_text_system,
             font_generation,
+            spacing,
             cached_font_generation: AtomicUsize::new(cached_font_generation),
         }
     }
@@ -710,6 +715,8 @@ impl LineLayoutCache {
 
             if let Some(force_width) = force_width {
                 apply_force_width_to_layout(&mut layout, force_width);
+            } else {
+                apply_spacing(&mut layout, &text, *self.spacing.read());
             }
 
             let key = Arc::new(CacheKey {
@@ -742,6 +749,35 @@ impl LineLayoutCache {
             .store(font_generation, Ordering::Release);
         font_generation
     }
+}
+
+// The glyphs stand in the order they are drawn, so the room adds up from the left also where the text runs to the left.
+// Glyphs of one grapheme stay together.
+fn apply_spacing(layout: &mut LineLayout, text: &str, spacing: TextSpacing) {
+    if spacing == TextSpacing::default() {
+        return;
+    }
+    let font_size = layout.font_size;
+    let after = |index: usize| {
+        let ch = text.get(index..).and_then(|rest| rest.chars().next());
+        ch.map_or(px(0.), |ch| spacing.after(ch, font_size))
+    };
+    let parts = |a: usize, b: usize| {
+        a != b
+            && GraphemeCursor::new(a.max(b), text.len(), true)
+                .is_boundary(text, 0)
+                .unwrap_or(true)
+    };
+    let mut shift = px(0.);
+    let mut last = None;
+    for glyph in layout.runs.iter_mut().flat_map(|run| &mut run.glyphs) {
+        if let Some(last) = last.filter(|last| parts(*last, glyph.index)) {
+            shift += after(last);
+        }
+        glyph.position.x += shift;
+        last = Some(glyph.index);
+    }
+    layout.width += shift + last.map_or(px(0.), after);
 }
 
 // Combining marks (e.g. Thai vowel signs, Arabic diacritics) are shaped by

@@ -156,6 +156,23 @@ pub fn cap(
     Some((plane, mask))
 }
 
+impl super::Push {
+    /// A cone has rows of vertices between its rims. Moving only the rim folds the side back on itself.
+    pub(super) fn stretch_cone(&mut self, body: &SceneBody) {
+        if self.mask.is_empty()
+            || !crate::tools::feature(&self.before, &self.grip.feature).is_some_and(|f| f["type"] == "cone")
+        {
+            return;
+        }
+        let height = self.value_at(self.shown) as f32;
+        for (v, weight) in body.vertices.iter().zip(&mut self.mask) {
+            if body.owner(v.face) == Some(self.faces.1.as_str()) {
+                *weight = (1.0 - (self.mesh_plane - v.position().dot(self.axis)) / height).clamp(0.0, 1.0);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;

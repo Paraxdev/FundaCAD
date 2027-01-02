@@ -241,6 +241,9 @@ impl Shell {
         let caret = if group.collapsed { "caretRight" } else { "caretDown" };
         let label = text(t, FS_BODY)
             .id(("history-folder", i))
+            .role(if group.filtered { Role::Label } else { Role::Button })
+            .aria_label(title.clone())
+            .tooltip(tooltip::text(title.clone()))
             .debug_selector(|| format!("history-folder-{key}"))
             .flex()
             .flex_1()
@@ -261,7 +264,7 @@ impl Shell {
             })
             .child(icon(caret, 12., t.text_mute))
             .child(icon("open", 16., t.text_dim))
-            .child(text(t, FS_BODY).min_w_0().flex_1().truncate().font_weight(W_SEMIBOLD).child(title.clone()))
+            .child(crate::ui::row_label(text(t, FS_BODY).font_weight(W_SEMIBOLD), crate::ui::row_text(title.clone())))
             .child(text(t, FS_SMALL).text_color(t.text_mute).child(count.to_string()));
         let label = if group.filtered {
             label.into_any_element()

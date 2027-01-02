@@ -265,7 +265,7 @@ impl Viewport {
                 }
                 let faces = body.faces();
                 let grip = match press {
-                    true => plastic::pick(doc, owner, faces, normal, point, drag::shape(body, face, normal, point))
+                    true => plastic::pull(doc, owner, faces, normal, point, drag::shape(body, face, normal, point))
                         .and_then(|g| if g.adds() { Ok(g) } else { Err("it pushes, no press pull".into()) }),
                     false => plastic::grip(doc, owner.unwrap_or_default(), faces, normal, point),
                 };

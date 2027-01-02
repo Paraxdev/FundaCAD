@@ -7,7 +7,7 @@ use gpui::*;
 
 use super::look::*;
 use super::tokens::*;
-use crate::theme::{ActiveTheme, Rgb, Theme};
+use crate::theme::{line_of, ActiveTheme, Rgb, Theme};
 
 pub fn list_look(t: &Theme, s: Status) -> Look {
     let mut l = Look::new(t);
@@ -135,7 +135,7 @@ impl RenderOnce for InspectorRow {
         let note = self.note.map(|n| {
             div()
                 .text_size(px(FS_11_5))
-                .line_height(px((FS_11_5 * LH_1_35).round()))
+                .line_height(line_of(FS_11_5, LH_1_35))
                 .text_color(t.warn)
                 .pt(px(S_0))
                 .pb(px(S_1_5))

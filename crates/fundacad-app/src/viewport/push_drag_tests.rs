@@ -546,12 +546,6 @@ fn the_face_opposite_a_pulled_one_stays_on_a_fresh_box(app: &mut TestAppContext)
     let fresh = json!([{"id": "bx", "type": "box", "length": 30, "width": 24, "height": 14}]);
     let Some(mut b) = bench(app, fresh) else { return };
     let before = b.doc();
-    let ends = |b: &mut Bench, n: Vec3| {
-        b.act(|v, _| {
-            let on = v.scene.bodies[0].vertices.iter().map(|p| p.position().dot(n));
-            on.fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)))
-        })
-    };
     for (n, field, size) in [(Vec3::Z, "height", 14.0), (Vec3::X, "length", 30.0), (Vec3::NEG_Y, "width", 24.0)] {
         for by in [5.0, -4.0] {
             let was = ends(&mut b, n);
@@ -563,6 +557,77 @@ fn the_face_opposite_a_pulled_one_stays_on_a_fresh_box(app: &mut TestAppContext)
             assert!(grown * by > 0.0, "{field} by {by}: {grown}");
             assert!((now.0 - was.0).abs() < 1e-3, "{field} by {by}: the opposite face went {was:?} to {now:?}");
             assert!((now.1 - was.1 - grown).abs() < 1e-3, "{field} by {by}: {was:?} to {now:?}");
+            b.act(|v, cx| v.undo(cx));
+            b.built();
+            assert_eq!(b.doc(), before, "one undo takes it all back");
+        }
+    }
+}
+
+/// How far the first body reaches against and along `n`, as the engine built it.
+fn ends(b: &mut Bench, n: Vec3) -> (f32, f32) {
+    b.act(|v, _| {
+        let on = v.scene.bodies[0].vertices.iter().map(|p| p.position().dot(n));
+        on.fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)))
+    })
+}
+
+/// The same with the stretch the view draws between two builds.
+fn drawn(b: &mut Bench, n: Vec3) -> (f32, f32) {
+    let (lo, hi) = ends(b, n);
+    b.act(|v, _| {
+        let Some(p) = v.push.as_ref().filter(|p| !p.lost) else { return (lo, hi) };
+        let by = p.axis * (p.target_plane() - p.mesh_plane);
+        let verts = v.scene.bodies[p.mask_body].vertices.iter().zip(&p.mask);
+        let on = verts.map(|(p, m)| (p.position() + by * *m).dot(n));
+        on.fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)))
+    })
+}
+
+#[gpui::test]
+fn only_the_pulled_end_of_any_starter_shape_moves(app: &mut TestAppContext) {
+    let param = |v: f64| json!({"expr": format!("{v}"), "value": v, "unit": "mm"});
+    let shapes = [
+        json!([{"id": "s", "type": "box", "length": "wide", "width": 24, "height": "tall"}]),
+        json!([{"id": "s", "type": "cylinder", "radius": "wide", "height": "tall"}]),
+        json!([{"id": "s", "type": "cone", "bottomRadius": "wide", "topRadius": 4, "height": "tall"}]),
+        json!([
+            {"id": "a", "type": "box", "length": 60, "width": 60, "height": 4},
+            {"id": "s", "type": "cylinder", "radius": 8, "height": 14, "operation": "join"}
+        ]),
+        json!([
+            {"id": "a", "type": "box", "length": 60, "width": 60, "height": 4},
+            {"id": "s", "type": "cylinder", "radius": 8, "height": 14, "operation": "join"},
+            {"id": "mv", "type": "move", "bodies": ["body1"], "dx": 3, "dy": 1, "dz": -5, "rx": 0, "ry": 0, "rz": 0}
+        ]),
+    ];
+    let Some(mut b) = bench(app, json!([])) else { return };
+    for features in shapes {
+        let mut doc = json!({"parameters": {"wide": 12.0, "tall": 14.0}, "features": features});
+        doc["paramDefs"] = json!({"wide": param(12.0), "tall": param(14.0)});
+        b.act(|v, cx| {
+            v.open_doc(doc.as_object().unwrap().clone(), cx).unwrap();
+            v.ignore_builds();
+        });
+        b.built();
+        for (n, by) in [(Vec3::Z, 5.0), (Vec3::Z, -3.0), (Vec3::NEG_Z, 4.0)] {
+            b.look(Vec3::new(0.55, -0.65, 0.5 * n.z));
+            let (before, was) = (b.doc(), ends(&mut b, n));
+            let face = b.find(|s| facing(n)(s) && (s.point.dot(n) - was.1).abs() < 1e-3);
+            let at = b.hold(&face, by);
+            let held = drawn(&mut b, n);
+            assert!((held.0 - was.0).abs() < 1e-3, "{features} held {n} by {by}: {was:?} to {held:?}");
+            assert!((held.1 - was.1 - by).abs() < 0.3 * by.abs(), "{features} held {n} by {by}: {was:?} to {held:?}");
+            b.drop_at(at);
+            b.built();
+            assert_eq!(b.errors(), Vec::<String>::new());
+            let now = ends(&mut b, n);
+            assert!((now.1 - held.1).abs() < 1e-3, "{features} released {n} by {by}: {held:?} to {now:?}");
+            if let Some(place) = features.as_array().unwrap().iter().find(|f| f["id"] == "mv") {
+                assert_eq!(&b.feature("mv"), place);
+            }
+            assert!((now.0 - was.0).abs() < 1e-3, "{features} {n} by {by}: {was:?} to {now:?}");
+            assert!((now.1 - was.1 - by).abs() < 0.3 * by.abs(), "{features} {n} by {by}: {was:?} to {now:?}");
             b.act(|v, cx| v.undo(cx));
             b.built();
             assert_eq!(b.doc(), before, "one undo takes it all back");

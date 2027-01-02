@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value};
 
-use super::labels::type_label;
+use super::labels::{own_name, type_label};
 use super::{features, id_of, ops};
 use crate::i18n::{t, tr};
 use crate::viewport::FeatureIssue;
@@ -63,7 +63,11 @@ pub const HINT: &str = "history.chip.hintPlain";
 
 /// The tooltip of row `i`: its place and type, then each mark as a line, then the hint.
 pub fn tooltip(f: &Map<String, Value>, i: usize, m: &Marks) -> String {
-    let mut lines = vec![format!("{} · {}", i + 1, type_label(f))];
+    let kind = type_label(f);
+    let mut lines = vec![format!("{} · {}", i + 1, kind)];
+    if let Some(name) = own_name(f).filter(|name| *name != kind) {
+        lines.push(name.to_owned());
+    }
     if let Some(file) = &m.file {
         lines.push(tr!("history.chip.file", name = file));
     }

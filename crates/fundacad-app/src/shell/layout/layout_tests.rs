@@ -195,3 +195,27 @@ fn a_narrow_window_opens_items_and_history_one_at_a_time_and_keeps_the_wide_choi
     settle(cx);
     assert_eq!(shown(cx), [true, true]);
 }
+
+/// A window of 1280 by 720 is no narrow one until everything in it is twice as large.
+#[test]
+fn a_large_interface_opens_items_and_history_one_at_a_time_too() {
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = bare(&mut app);
+    cx.simulate_resize(size(px(1280.), px(720.)));
+    settle(cx);
+    let card = |cx: &mut VisualTestContext, id| cx.debug_bounds(id);
+    assert!(card(cx, "docked-items").is_some() && card(cx, "docked-history").is_some());
+    cx.update(|w, cx| w.set_ui_zoom(2., cx));
+    settle(cx);
+    assert!(!crate::ui::compact::on(), "the desktop layout stays");
+    assert!(card(cx, "docked-items").is_none() && card(cx, "docked-history").is_none());
+    for (command, id, other) in
+        [("toggle-items", "docked-items", "docked-history"), ("toggle-history", "docked-history", "docked-items")]
+    {
+        cx.update(|w, cx| crate::commands::run(command, w, cx));
+        settle(cx);
+        let open = card(cx, id).expect("it opens");
+        assert!(open.left() >= px(0.) && open.right() <= px(1280.) && open.bottom() <= px(720.), "{id} {open:?}");
+        assert!(card(cx, other).is_none());
+    }
+}

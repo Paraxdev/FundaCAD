@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::keys::{label_text, Combo, Shortcut, RESERVED};
+use super::keys::{label_text, Combo, Shortcut, PLUGIN_ROW, RESERVED};
 use crate::i18n::tr;
 
 /// The settings key the list is stored under.
@@ -72,6 +72,10 @@ pub fn apply(table: Vec<Shortcut>, user: &[UserKey]) -> (Vec<Shortcut>, Vec<Prob
     let mut problems = Vec::new();
     for u in user {
         let Some(at) = rows.iter().position(|r| r.id == u.id) else {
+            // Its plugin is off or gone, the key waits for it.
+            if u.id.ends_with(PLUGIN_ROW) {
+                continue;
+            }
             problems.push(Problem::Unknown { id: u.id.clone() });
             continue;
         };
@@ -121,6 +125,13 @@ pub fn apply(table: Vec<Shortcut>, user: &[UserKey]) -> (Vec<Shortcut>, Vec<Prob
         }
     }
     first.extend(rest);
+    for at in 0..first.len() {
+        let row = &first[at];
+        let Some(wants) = row.plugin.as_ref().and_then(|p| p.wants.clone()) else { continue };
+        if !mine.contains(&row.id) && clash(&first, &row.id, &wants).is_none() {
+            first[at].combo = Some(wants);
+        }
+    }
     let clashes = conflicts(&first);
     problems.extend(clashes.into_iter().map(|(a, b)| Problem::Conflict {
         key: first[a].combo.as_ref().map(Combo::to_string).unwrap_or_default(),

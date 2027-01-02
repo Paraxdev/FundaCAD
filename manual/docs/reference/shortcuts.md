@@ -11,7 +11,9 @@ Press ? or use Help > Keyboard Shortcuts to see every key. The same list is the 
 3. Press the new keys, or Esc to cancel.
 4. If another command has those keys, pick Replace or Cancel.
 
-Clear leaves a command with no key. Reset puts one key back, Reset all a whole page, after it asks. A key marked fixed cannot be changed. A plugin with its own keys gets its own page.
+Clear leaves a command with no key. Reset puts one key back, Reset all at the top every key, after it asks. A key marked fixed cannot be changed.
+
+The commands of a plugin stand in a group under its name, with a Reset all for that group alone. A plugin can ask for a key of its own. It gets the key only if nothing else has it, and otherwise the row says what has it.
 
 The window reads in the language you chose in Preferences. Key names stay as they are on the keyboard, and the English name of a command still finds it in the search.
 

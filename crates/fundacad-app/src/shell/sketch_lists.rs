@@ -13,7 +13,7 @@ use crate::motion::hover_bg;
 use crate::sketch::lists::{DimRow, ShapeRow};
 use crate::sketch::relations::State;
 use crate::theme::{
-    ActiveTheme as _, Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_LG, S_1, S_2, S_3, S_4,
+    line_of, ActiveTheme as _, Rgb, Theme, FLOAT_CHIP_RADIUS, FS_BODY, FS_MICRO, FS_SMALL, R_LG, S_1, S_2, S_3, S_4,
 };
 use crate::ui::field::Check;
 use crate::ui::{compact, icon, text, tooltip};
@@ -235,7 +235,11 @@ impl Shell {
             .flex_1()
             .min_w_0()
             .child(
-                text(t, FS_SMALL).line_height(relative(1.2)).line_clamp(2).text_color(ink).child(r.dim.label.clone()),
+                text(t, FS_SMALL)
+                    .line_height(line_of(FS_SMALL, 1.2))
+                    .line_clamp(2)
+                    .text_color(ink)
+                    .child(r.dim.label.clone()),
             )
             .tooltip(tooltip::text(match r.state {
                 Some(State::Conflict) => i18n::t("sketchPalette.rel.conflict"),

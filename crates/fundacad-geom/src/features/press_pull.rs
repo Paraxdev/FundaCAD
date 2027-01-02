@@ -423,6 +423,7 @@ fn press_pull_shape(
     follow: bool,
     body: Option<(u64, u64)>,
     blends: Option<(&mut keep_blends::Owned, bool)>,
+    allow_facets: bool,
 ) -> FResult<Shape> {
     if d.abs() < 1e-9 {
         return Ok(part.clone());
@@ -430,6 +431,19 @@ fn press_pull_shape(
     let t = surface_type(face);
     if t == Some(SurfaceType::Plane) {
         if faces_of(part).len() > 300 && kernel::area(face) < 1.0 {
+            if allow_facets && taper == 0.0 {
+                // Extending the planes of the neighboring facets can move the rest of the mesh.
+                return in_piece(part, std::slice::from_ref(face), d > 0.0, |piece| {
+                    if kernel::count(piece, Kind::Solid) != 1 {
+                        return Err(Fail::msg(SWEEP_INVALID));
+                    }
+                    let out = sweep_press_pull(piece, face, d)?;
+                    if kernel::count(&out, Kind::Solid) != 1 {
+                        return Err(Fail::msg(SWEEP_INVALID));
+                    }
+                    Ok(out)
+                });
+            }
             return Err(Fail::msg(
                 "can't press/pull this region, it's a single mesh facet, not a clean face (the imported body is faceted, not prismatic)",
             ));
@@ -439,7 +453,8 @@ fn press_pull_shape(
             return Ok(part.clone());
         }
         if let (true, Some((owned, lift)), Some(inside)) = (taper == 0.0, blends, inner_point(face)) {
-            let sharp = |s: &Shape, f: &Shape| press_pull_shape(s, f, dd, false, 0.0, follow, None, None).ok();
+            owned.read_rounds(part, face);
+            let sharp = |s: &Shape, f: &Shape| press_pull_shape(s, f, dd, false, 0.0, follow, None, None, false).ok();
             if let Some(out) = keep_blends::push(part, face, normal(face), inside, dd, owned, sharp) {
                 return Ok(out);
             }
@@ -634,17 +649,20 @@ pub fn press_pull(ctx: &mut Ctx, f: &PressPull) -> FResult {
     if mode == "auto" && order.len() > 1 {
         order = fixed_order(&f.id, &act_shape, &sels, order);
     }
-    let made: std::collections::HashMap<&str, keep_blends::Made> = ctx
-        .timeline
-        .iter()
-        .filter_map(|s| match s.kind.as_str() {
-            "fillet" => Some((s.id.as_str(), keep_blends::Made::Round)),
-            "chamfer" => Some((s.id.as_str(), keep_blends::Made::Bevel)),
-            _ => None,
-        })
-        .collect();
+    let kinds: std::collections::HashMap<&str, &str> =
+        ctx.timeline.iter().map(|s| (s.id.as_str(), s.kind.as_str())).collect();
+    let owners = || ctx.bodies[act].owners.iter().filter_map(|(k, o)| Some((k.clone(), *kinds.get(o.as_str())?)));
+    let made = |(k, kind)| match kind {
+        "fillet" => Some((k, keep_blends::Made::Round)),
+        "chamfer" => Some((k, keep_blends::Made::Bevel)),
+        _ => None,
+    };
+    let imported = owners().any(|(_, kind)| kind == "import");
+    let read = f.read_blends.unwrap_or(false) && imported;
+    let modeled = |(k, kind)| (!matches!(kind, "import" | "press-pull" | "offset-face" | "joint")).then_some(k);
     let mut owned = keep_blends::Owned::new(
-        ctx.bodies[act].owners.iter().filter_map(|(k, o)| made.get(o.as_str()).map(|m| (k.clone(), *m))).collect(),
+        owners().filter_map(made).collect(),
+        read.then(|| owners().filter_map(modeled).collect()),
     );
     let mut moved = false;
     let mut act_id = ctx.bodies[act].id.clone();
@@ -712,6 +730,7 @@ pub fn press_pull(ctx: &mut Ctx, f: &PressPull) -> FResult {
                 follow,
                 identity_of(ctx, act, &act_shape),
                 keep.then_some((&mut owned, lift)),
+                imported && f.allow_facets.unwrap_or(false),
             )?
         };
         let may_break_out = along_axis || surface_type(&src) != Some(SurfaceType::Plane);
@@ -784,7 +803,7 @@ fn carry_blend(
                 .filter(|f| regrow::on_plane(f, (p, n)))
                 .min_by(|a, b| centre(a).distance(p).total_cmp(&centre(b).distance(p)))
                 .ok_or_else(|| Fail::msg("can't find the wall again on the sharp corner"))?;
-            out = press_pull_shape(&out, &wall, d, false, 0.0, follow, None, None)?;
+            out = press_pull_shape(&out, &wall, d, false, 0.0, follow, None, None, false)?;
             for s in seams.iter_mut().flatten().filter(|s| regrow::on_plane(&wall, **s)) {
                 s.0 += n * d;
             }
@@ -913,7 +932,7 @@ pub fn offset_face(ctx: &mut Ctx, f: &OffsetFace) -> FResult {
     for (sel, _) in sels.iter().zip(&skip).filter(|(_, s)| !**s) {
         let one = fundacad_core::schema::OneOrMany::One(sel.clone());
         for fc in resolve_field(ctx, &f.id, &shape, &one)? {
-            let out = press_pull_shape(&shape, &fc, d, true, 0.0, follow, identity_of(ctx, act, &shape), None)?;
+            let out = press_pull_shape(&shape, &fc, d, true, 0.0, follow, identity_of(ctx, act, &shape), None, false)?;
             let curved = surface_type(&fc) != Some(SurfaceType::Plane);
             if !warned && d < 0.0 && curved && broke_through(&shape, &out, &fc) {
                 warned = true;
