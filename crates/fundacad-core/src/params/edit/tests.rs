@@ -207,6 +207,48 @@ fn a_parameter_named_like_a_path_pattern_choice_leaves_the_choice_alone() {
     assert_eq!(delete_blockers(&d, "keep"), None);
 }
 
+/// Renames every name, and only the numbers it is listed with may follow it.
+fn renames_only(features: &Value, names: &[(&str, &[&str])]) {
+    for (name, numbers) in names {
+        let mut d = obj(json!({"paramDefs": {*name: {"expr": "2", "value": 2, "unit": "mm"}}, "features": features}));
+        assert_eq!(delete_blockers(&d, name).is_some(), !numbers.is_empty(), "{name}");
+        rename_param(&mut d, name, "zz").unwrap();
+        let mut want = features.clone();
+        for at in *numbers {
+            *want.pointer_mut(at).unwrap() = json!("zz");
+        }
+        assert_eq!(d["features"], want, "{name}");
+    }
+}
+
+#[test]
+fn a_parameter_named_like_any_choice_or_reference_of_a_step_leaves_it_alone() {
+    let features = json!([
+        {"id": "s", "type": "sketch", "plane": "XY", "fillRule": "evenodd", "entities": [
+            {"type": "line", "id": "l1", "x1": 0, "y1": 0, "x2": 9, "y2": 0},
+            {"type": "text", "id": "t1", "text": "x", "height": 4, "x": 0, "y": 0, "pathRef": "l1"}
+        ], "constraints": [
+            {"type": "horizontal", "id": "k1", "line": "l1"},
+            {"type": "distance", "id": "k2", "line": "l1", "value": 4}
+        ]},
+        {"id": "f", "type": "fillet", "edges": [], "radius": "radius", "sizeType": "radius"},
+        {"id": "h", "type": "hole", "holeType": "simple", "extent": "through", "fit": "close", "diameter": "close"},
+        {"id": "x", "type": "split", "keep": "both"}
+    ]);
+    renames_only(
+        &features,
+        &[
+            ("evenodd", &[]),
+            ("l1", &[]),
+            ("radius", &["/1/radius"]),
+            ("simple", &[]),
+            ("through", &[]),
+            ("close", &["/2/diameter"]),
+            ("both", &[]),
+        ],
+    );
+}
+
 #[test]
 fn add_param_appends_an_evaluated_row() {
     let mut d = doc();
