@@ -19,7 +19,9 @@ print([d["udid"] for _, some in systems for d in some if all(w in d["name"] for 
   echo "$name: $(xcrun simctl list devices | grep "$device")"
   xcrun simctl bootstatus "$device" -b > /dev/null
   bash "$here/start-app.sh" "$app" "$shots/$name" "$here/../../../examples/templates/wall-bracket.funda" || failed=1
-  for steps in "$here/touch/$name"*.txt; do
+  # Saving adds a second recent document and moves the examples down.
+  for steps in "$here/touch/$name.txt" "$here/touch/$name-"*.txt; do
+    [ -f "$steps" ] || continue
     bash "$here/touch.sh" "$device" "$steps" "$shots/$name" || failed=1
   done
   xcrun simctl shutdown "$device"
@@ -27,6 +29,6 @@ print([d["udid"] for _, some in systems for d in some if all(w in d["name"] for 
 
 play iphone "iPhone Pro"
 # The other half of the app's looks, so one run sees both.
-export SIMCTL_CHILD_FUNDA_THEME=fundacad
+export SIMCTL_CHILD_FUNDA_THEME=fundacad SIMCTL_CHILD_LANGUAGE=de
 play ipad "iPad Pro 11"
 exit $failed
