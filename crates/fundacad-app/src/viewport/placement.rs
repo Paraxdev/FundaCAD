@@ -172,6 +172,17 @@ fn write(g: &Graph, values: impl Iterator<Item = (&'static str, f32)>) -> Result
     }
 }
 
+/// The longest side, or with `thin` the shortest, where two are alike the one grain.wgsl's g_side_of draws by.
+fn side_of(sides: Vec3, thin: bool) -> usize {
+    let h = if thin { -sides } else { sides } * Vec3::new(1.0, 1.0, 1.02);
+    let flat = usize::from(h.x < h.y);
+    if h.z > h[flat] {
+        2
+    } else {
+        flat
+    }
+}
+
 /// Which way the grain of `n` runs before it is placed, None for a pattern that looks alike every way. `sides` are
 /// those of the body's box, which some woods go by.
 fn grain_of(n: &Node, sides: Vec3) -> Option<Vec3> {
@@ -187,8 +198,8 @@ fn grain_of(n: &Node, sides: Vec3) -> Option<Vec3> {
         "wave" => Some(Vec3::new(-a.sin(), a.cos(), 0.0)),
         "wood" => Some(axis("axis")),
         "solidwood" => Some(match n.choice("grain") {
-            "longestSide" => Vec3::AXES[sides.max_position()],
-            "nextSide" => Vec3::AXES[3 - sides.max_position() - sides.min_position()],
+            "longestSide" => Vec3::AXES[side_of(sides, false)],
+            "nextSide" => Vec3::AXES[3 - side_of(sides, false) - side_of(sides, true)],
             _ => axis("grain"),
         }),
         "picture" => Some(Vec3::X),
