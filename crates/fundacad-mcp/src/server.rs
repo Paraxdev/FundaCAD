@@ -2903,20 +2903,25 @@ impl FundaCad {
         if let Some((i, _)) = crate::clash::first_contact(&steps).filter(|_| sweep.refine) {
             let (before, mut clash) = (&steps[i - 1], None);
             let (mut clear, mut past) = (before.value, steps[i].value);
-            while let Some(mid) = crate::clash::between(clear, past) {
+            let unsure = |s: &crate::clash::Step| crate::clash::unsure(s, &steps[i], &bodies).map(|why| (s.value, why));
+            let blank = unsure(before);
+            let mut stopped = blank.clone();
+            while let Some(mid) = crate::clash::between(clear, past).filter(|_| stopped.is_none()) {
                 let step = check(mid).await;
-                if step.reply.is_err() {
-                    break;
-                }
                 if crate::clash::new_pair(before, &step).is_some() {
                     past = mid;
                     clash = Some(step);
+                } else if let Some(why) = unsure(&step) {
+                    stopped = Some(why);
                 } else {
                     clear = mid;
                 }
             }
+            if let Some((at, why)) = stopped {
+                report = format!("{}\n{report}", crate::clash::stopped_line(&sweep.param, &unit, at, &why));
+            }
             let clash = clash.as_ref().unwrap_or(&steps[i]);
-            if let Some(pair) = crate::clash::new_pair(before, clash) {
+            if let Some(pair) = crate::clash::new_pair(before, clash).filter(|_| blank.is_none()) {
                 report = format!("{}\n{report}", crate::clash::contact_line(&sweep.param, &unit, clear, clash, pair));
             }
         }

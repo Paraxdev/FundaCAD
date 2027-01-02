@@ -42,6 +42,26 @@ pub fn new_pair<'a>(before: &Step, now: &'a Step) -> Option<&'a Value> {
     list(now, "pairs").iter().find(|p| !had.contains(&pair_ids(p)))
 }
 
+/// Why `step` cannot say a pair is clear there: something was not built or not checked that was where it clashes.
+pub fn unsure(step: &Step, clash: &Step, asked: &[String]) -> Option<String> {
+    let now = match &step.reply {
+        Ok(r) => r,
+        Err(e) => return Some(e.clone()),
+    };
+    if now.get("truncated").and_then(Value::as_bool) == Some(true) {
+        return Some("the check stopped early".into());
+    }
+    let gaps = |r: &Value| -> Vec<String> {
+        let gone = missing(r, asked).into_iter().map(|b| format!("{b} was not built"));
+        let skipped =
+            list(r, "unchecked").iter().map(|u| format!("{} could not be judged", who(s(u, "id"), s(u, "name"))));
+        let failed = list(r, "errors").iter().map(|e| format!("the feature {} failed", s(e, "feature_id")));
+        gone.chain(skipped).chain(failed).collect()
+    };
+    let had = clash.reply.as_ref().map(gaps).unwrap_or_default();
+    gaps(now).into_iter().find(|g| !had.contains(g))
+}
+
 /// The value to look at next between a clear one and a clashing one, None once they are close enough or the numbers
 /// are too large to hold one between them.
 pub fn between(clear: f64, clash: f64) -> Option<f64> {
@@ -54,6 +74,15 @@ pub fn contact_line(param: &str, unit: &str, clear: f64, clash: &Step, pair_of: 
     let unit = if unit.is_empty() || unit == "count" { String::new() } else { format!(" {unit}") };
     let (last, first) = (g_format(clear), g_format(clash.value));
     format!("First contact: {}, still clear at {param} = {last}{unit}, overlapping at {first}{unit}.", pair(pair_of))
+}
+
+/// The line the halving adds where it could not go on.
+pub fn stopped_line(param: &str, unit: &str, at: f64, why: &str) -> String {
+    let unit = if unit.is_empty() || unit == "count" { String::new() } else { format!(" {unit}") };
+    format!(
+        "The first contact is not pinned down further, {param} = {}{unit} could not be checked: {why}.",
+        g_format(at)
+    )
 }
 
 fn number(v: Option<&Value>, key: &str) -> Result<f64, String> {

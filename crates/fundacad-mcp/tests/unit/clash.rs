@@ -271,6 +271,33 @@ fn a_sweep_refuses_nan_and_infinity_given_as_text() {
 }
 
 #[test]
+fn a_step_with_something_missing_does_not_vouch_for_clear() {
+    let at = |reply| Step { value: 1.0, reply };
+    let asked = ["Block".to_string(), "Pin".to_string()];
+    let both = json!([{"id": "body1", "name": "Block"}, {"id": "body2", "name": "Pin"}]);
+    let clash = at(Ok(json!({"pairs": [{"a": "body1", "b": "body2"}], "checked": both,
+                             "errors": [{"feature_id": "old", "message": "x"}]})));
+    let why = |r| unsure(&at(r), &clash, &asked);
+    assert_eq!(why(Ok(json!({"pairs": [], "checked": both}))), None);
+    assert_eq!(why(Ok(json!({"pairs": [], "checked": both, "errors": [{"feature_id": "old", "message": "y"}]}))), None);
+    for (r, said) in [
+        (json!({"pairs": [], "checked": [{"id": "body1", "name": "Block"}]}), "Pin was not built"),
+        (
+            json!({"pairs": [], "checked": both, "errors": [{"feature_id": "cy1", "message": "x"}]}),
+            "the feature cy1 failed",
+        ),
+        (json!({"pairs": [], "checked": both, "truncated": true}), "the check stopped early"),
+        (
+            json!({"pairs": [], "checked": both, "unchecked": [{"id": "body2", "name": "Pin", "reason": "x"}]}),
+            "body2 \"Pin\" could not be judged",
+        ),
+    ] {
+        assert_eq!(why(Ok(r)).as_deref(), Some(said));
+    }
+    assert_eq!(why(Err("no engine".into())).as_deref(), Some("no engine"));
+}
+
+#[test]
 fn halving_ends_where_the_numbers_hold_nothing_between() {
     let next = 2f64.powi(52);
     assert_eq!(between(next, next + 1.0), None);
