@@ -289,6 +289,9 @@ fn a_cancel_while_the_threads_read_stops_all_of_them() {
         let got = xcaf::read_step_assembly_with(&path, &Progress::new(|| false).start(), &transfer.start());
         (got.map(|a| a.leaves.len()).map_err(|e| e.to_string()), polls.load(Ordering::Relaxed))
     };
+    let (stopped, polls) = transfer_until(1);
+    assert!(stopped.is_err_and(|e| e.contains("cancelled")));
+    assert_eq!(polls, 1, "an already cancelled transfer must stop before planning jobs");
     let (_, all) = transfer_until(u32::MAX);
     for part in 0..10 {
         let (stopped, _) = transfer_until(1 + all * part / 20);

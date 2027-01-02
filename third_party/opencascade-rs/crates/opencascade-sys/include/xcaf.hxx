@@ -782,11 +782,17 @@ inline std::unique_ptr<StepAssembly> step_assembly_read(rust::Str path, int32_t 
   double rest = 19;
   size_t ahead_planned = 0, ahead_kept = 0;
   {
-    StepAhead ahead(reader->ChangeReader());
+    if (whole.UserBreak()) {
+      throw std::runtime_error("cancelled");
+    }
+    StepAhead ahead(reader->ChangeReader(), whole);
     ahead_planned = ahead.planned();
     if (ahead_planned > 0) {
       const double planned = secs(t0);
-      ahead_kept = ahead.run(whole.Next(16)) ? ahead.bind() : 0;
+      if (!ahead.run(whole.Next(16))) {
+        throw std::runtime_error("cancelled");
+      }
+      ahead_kept = ahead.bind();
       rest = 3;
       if (timed) {
         std::fprintf(stderr, "[bench] step ahead %zu of %zu solids, %.3f s, plan %.3f s\n", ahead_kept, ahead_planned,

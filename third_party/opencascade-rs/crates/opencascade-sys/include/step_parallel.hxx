@@ -59,16 +59,17 @@
 #include <XSControl_WorkSession.hxx>
 #include <algorithm>
 #include <set>
+#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 class StepAhead {
 public:
-  explicit StepAhead(STEPControl_Reader &reader) : m_session(reader.WS()) {
+  StepAhead(STEPControl_Reader &reader, const Message_ProgressScope &progress) : m_session(reader.WS()) {
     try {
       OCC_CATCH_SIGNALS
-      plan();
+      plan(progress);
     } catch (const Standard_Failure &) {
       m_jobs.clear();
     }
@@ -91,7 +92,9 @@ public:
     // OCCT fills some tables on their first use and without a lock, a light solid alone does that.
     transfer(m_jobs.back(), ranges.back());
     OSD_Parallel::For(0, static_cast<int>(m_jobs.size()) - 1, [&](int i) { transfer(m_jobs[i], ranges[i]); });
-    return !whole.UserBreak();
+    return !whole.UserBreak() && std::all_of(m_jobs.begin(), m_jobs.end(), [](const Job &job) {
+      return !job.done.IsNull();
+    });
   }
 
   size_t bind() {
@@ -140,6 +143,9 @@ private:
   }
 
   void transfer(Job &job, const Message_ProgressRange &range) const {
+    if (range.UserBreak()) {
+      return;
+    }
     job.done = new Transfer_TransientProcess(std::max(100, job.faces * 8));
     Handle(Message_Messenger) quiet = new Message_Messenger();
     quiet->ChangePrinters().Clear();
@@ -280,7 +286,7 @@ private:
     return false;
   }
 
-  void plan() {
+  void plan(const Message_ProgressScope &progress) {
     const auto model = Handle(StepData_StepModel)::DownCast(m_session->Model());
     if (model.IsNull() || OSD_ThreadPool::DefaultPool()->NbThreads() < 2 || is_ideas(model)) {
       return;
@@ -325,6 +331,9 @@ private:
       return left == 0;
     };
     while (!open.empty()) {
+      if (progress.UserBreak()) {
+        throw std::runtime_error("cancelled");
+      }
       const auto at = open.back();
       open.pop_back();
       std::vector<Handle(StepShape_ShapeRepresentation)> own{at.first};
@@ -338,6 +347,9 @@ private:
       for (const Handle(StepShape_ShapeRepresentation) & rep : own) {
         if (!m_shapes[rep.get()].insert(at.second).second && rep != at.first) {
           continue;
+        }
+        if (progress.UserBreak()) {
+          throw std::runtime_error("cancelled");
         }
         if (too_many(1 + (rep->Items().IsNull() ? 0 : rep->NbItems()))) {
           return;
