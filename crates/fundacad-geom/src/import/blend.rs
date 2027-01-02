@@ -242,13 +242,16 @@ impl<'a> Reader<'a> {
         made
     }
 
-    /// Millimetres in a unit: a unit is a metre times the scale of the scene. A scene that left the scale alone and
-    /// holds something bigger than a house was drawn in millimetres.
+    /// Only a unitless scene can leave the choice between metres and millimetres to the size of the mesh.
     fn unit(&self, meshes: &[(String, Mesh)]) -> f64 {
-        let scale = self.scene().and_then(|s| s.inner("unit")?.num("scale_length"));
+        let unit = self.scene().and_then(|s| s.inner("unit"));
+        let scale = unit.and_then(|u| u.num("scale_length"));
         let scale = scale.filter(|s| s.is_finite() && *s > 0.0).unwrap_or(1.0);
         let extent = meshes.iter().map(|(_, m)| super::gltf::max_extent(&m.pos)).fold(0.0, f64::max);
-        if scale == 1.0 && extent * 1000.0 > super::mesh::GLB_MM_AS_UNITS_ABOVE {
+        if unit.is_none_or(|u| u.int("system") == 0)
+            && scale == 1.0
+            && extent * 1000.0 > super::mesh::GLB_MM_AS_UNITS_ABOVE
+        {
             1.0
         } else {
             scale * 1000.0

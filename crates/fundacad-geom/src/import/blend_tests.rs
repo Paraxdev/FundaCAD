@@ -93,6 +93,26 @@ fn every_packing_of_a_file_places_its_objects_alike() {
 }
 
 #[test]
+fn a_large_metric_object_keeps_its_size_in_metres() {
+    let mut bytes = plain();
+    let (system, scale) = {
+        let file = File::read(bytes.clone()).unwrap();
+        let unit = file.all(b"SC\0\0").next().unwrap().inner("unit").unwrap();
+        (unit.spot("system"), unit.spot("scale_length"))
+    };
+    bytes[scale].copy_from_slice(&1.0f32.to_le_bytes());
+    let meshes = objects(bytes.clone());
+    assert!(super::super::gltf::max_extent(&meshes[0].1.pos) > 10.0);
+    for (kind, mm) in [(0, 1.0), (1, 1000.0), (2, 1000.0)] {
+        bytes[system.clone()].fill(0);
+        bytes[system.start] = kind;
+        let file = File::read(bytes.clone()).unwrap();
+        let read = Reader { file: &file, left: Left::default(), slots: HashMap::new(), looks: Vec::new() };
+        assert_eq!(read.unit(&meshes), mm);
+    }
+}
+
+#[test]
 fn an_import_brings_names_materials_pictures_and_says_what_stayed_behind() {
     let place = Place::new("whole");
     let r = place.import(&fixture()).unwrap();
@@ -174,6 +194,24 @@ fn a_cut_off_or_damaged_file_is_refused_or_read_and_never_breaks() {
         }
         let _ = place.import(&bytes);
     }
+}
+
+#[test]
+fn a_circular_list_of_objects_visits_each_object_once() {
+    let mut bytes = plain();
+    fn root(file: &File) -> Rec<'_> {
+        file.all(b"SC\0\0").next().unwrap().to("master_collection", "Collection").unwrap()
+    }
+    let (first, next) = {
+        let file = File::read(bytes.clone()).unwrap();
+        let collection = root(&file);
+        let first = collection.inner("gobject").unwrap().spot("first");
+        let next = collection.list("gobject", "CollectionObject")[1].spot("next");
+        (first, next)
+    };
+    bytes.copy_within(first, next.start);
+    let file = File::read(bytes).unwrap();
+    assert_eq!(root(&file).list("gobject", "CollectionObject").len(), 2);
 }
 
 #[test]

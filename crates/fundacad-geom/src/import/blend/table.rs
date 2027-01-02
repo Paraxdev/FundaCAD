@@ -2,7 +2,7 @@
 //! file carries. Nothing here knows a layout by heart, fields are found by name, and an address or a size that does
 //! not fit the file reads as nothing.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 
 /// What a packed file may unpack to.
@@ -393,10 +393,10 @@ impl<'a> Rec<'a> {
     /// Everything on a list of `kind`.
     pub fn list(self, name: &str, kind: &str) -> Vec<Rec<'a>> {
         let mut out = Vec::new();
+        let mut seen = HashSet::new();
         let mut next = self.inner(name).map_or(0, |l| l.pointer("first"));
         while let Some(r) = self.at(next, kind) {
-            // A list that bites its tail ends where every block was seen.
-            if out.len() > self.file.blocks.len() {
+            if !seen.insert(r.id()) {
                 break;
             }
             out.push(r);
