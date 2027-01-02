@@ -87,6 +87,41 @@ pub(super) fn corner(v: &View, cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
+fn undo_waits_for_a_held_sketch_gizmo(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    sketch_on_xy(&v, cx);
+    for x in [-21.0, 17.0] {
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                let e = v.sketch.as_mut().unwrap();
+                let id = format!("c{}", e.entities.len() + 1);
+                e.entities.push(json!({"id": id, "type": "circle", "x": x, "y": 3.0, "radius": 6.0}));
+                e.resolve(false);
+                v.commit_sketch("circle".into(), cx);
+            })
+        });
+    }
+    cx.update(|_, cx| {
+        v.update(cx, |v, _| {
+            let e = v.sketch.as_mut().unwrap();
+            e.selected = vec!["c1".into()];
+            e.arm(Tool::Move);
+        })
+    });
+    let at = spot(&v, cx, -21.0, 3.0);
+    let pressed = (4..90).step_by(4).any(|dx| {
+        let p = at + point(px(dx as f32), px(0.0));
+        cx.update(|_, cx| v.update(cx, |v, cx| v.sketch_gizmo_press(p, false, cx)))
+    });
+    assert!(pressed && editor(&v, cx, |e| e.gizmo.is_some()));
+    cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+    assert_eq!(shapes(&v, cx), 2, "the second circle went under the held handle");
+    cx.update(|_, cx| v.update(cx, |v, cx| v.sketch_gizmo_cancel(cx)));
+    cx.update(|_, cx| v.update(cx, |v, cx| v.undo(cx)));
+    assert_eq!(shapes(&v, cx), 1);
+}
+
+#[gpui::test]
 fn undo_in_a_sketch_stops_where_it_was_opened(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     sketch_on_xy(&v, cx);
