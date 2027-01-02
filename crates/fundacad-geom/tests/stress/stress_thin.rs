@@ -171,6 +171,25 @@ fn a_narrow_fixed_face_beside_a_wide_one_gets_a_finer_mesh_by_itself() {
 }
 
 #[test]
+fn a_face_held_on_a_narrow_rib_of_a_large_block_solves_within_the_usual_elements() {
+    let req = json!({
+        "document": {"features": [
+            {"id": "block", "type": "box", "length": 40, "width": 40, "height": 40},
+            {"id": "rib", "type": "box", "length": 2, "width": 20, "height": 2},
+            {"id": "ribm", "type": "move", "dz": 20, "dx": 5, "bodies": ["body2"]},
+            {"id": "join", "type": "boolean", "operation": "union", "target": "body1", "tools": ["body2"]},
+        ]},
+        "body": "body1", "material": "PLA", "refine": "off",
+        "fixed": [nearest([5.0, 0.0, 21.0])],
+        "loads": [{"faces": [nearest([-20.0, 0.0, 0.0])], "force": [0, 0, -20]}],
+    });
+    let r = run(req.clone());
+    sane(&r);
+    assert!(num(&r["mesh"]["elements"]) < 30_000.0, "{}", r["mesh"]);
+    assert!(r == run(req), "the graded study changed on the second run");
+}
+
+#[test]
 fn an_asked_size_that_loses_a_narrow_face_stays_refused() {
     let r = run(json!({
         "document": ribbed_block(RIB), "body": "body1", "size": 3.0,
@@ -402,12 +421,22 @@ fn wide_plate_with_walls(wall: f64) -> Value {
     req
 }
 
-// The solver asked 14.5 GB of this part at 338650 elements, with 8 GiB to give.
+// The solver asked 14.5 GB of this part at 338650 even elements, with 8 GiB to give.
+#[test]
+fn a_wall_too_costly_to_mesh_evenly_fits_and_gets_a_finer_offer_when_limited() {
+    let mut req = wide_plate_with_walls(0.8);
+    req["refine"] = json!("off");
+    let limited = run_within(req.clone(), StressLimits { auto_elements: 30_000, ..no_time_limit() });
+    let r = run(req);
+    sane(&r);
+    assert_eq!(num(&limited["error"]["finer"]["elements"]), num(&r["mesh"]["elements"]));
+}
+
 #[test]
 fn a_wall_the_lifted_memory_cannot_hold_gets_no_button() {
-    let r = run_within(wide_plate_with_walls(0.8), StressLimits { auto_elements: 30_000, ..no_time_limit() });
+    let r = run_within(wide_plate_with_walls(0.3), StressLimits { auto_elements: 30_000, ..no_time_limit() });
     let message = r["error"]["message"].as_str().unwrap_or_else(|| panic!("{r}"));
-    assert!(message.contains("the thinnest wall is about 0.80 mm thick"), "{r}");
+    assert!(message.contains("the thinnest wall is about 0.30 mm thick"), "{r}");
     assert!(r["error"].get("finer").is_none(), "{r}");
 }
 
@@ -489,4 +518,18 @@ fn a_held_face_no_mesh_within_the_limit_carries_stays_on_the_first_mesh_with_its
     for field in ["size", "nodes", "elements"] {
         assert_eq!(warned["mesh"][field], carried["mesh"][field], "{field}");
     }
+}
+
+#[test]
+fn the_finer_offer_counts_the_elements_of_the_graded_run() {
+    let limits = || StressLimits { auto_elements: 30_000, ..no_time_limit() };
+    let mut req = wide_plate_with_walls(1.2);
+    req["refine"] = json!("off");
+    let offered = run_within(req.clone(), limits());
+    let taken = run_within(asking(req), limits());
+    sane(&taken);
+    let count = num(&taken["mesh"]["elements"]);
+    assert!(count > 30_000.0 && count < 50_000.0, "{count}");
+    assert_eq!(num(&offered["error"]["finer"]["elements"]), count);
+    assert_eq!(num(&offered["error"]["finer"]["seconds"]), release_seconds(count as usize).ceil());
 }

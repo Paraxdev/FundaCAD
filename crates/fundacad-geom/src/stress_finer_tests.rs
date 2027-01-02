@@ -5,7 +5,12 @@ const CEILING: usize = 30_000;
 
 fn offer(wall: Option<f64>, ceiling: usize, memory: u64) -> Option<(usize, u64)> {
     let wall = wall.map(|thickness| ThinWall { thickness, at: [0.0; 3], face: 0 });
-    Finer::within(VOLUME, ceiling, wall, memory).map(|f| (f.elements, f.seconds))
+    Finer::within(VOLUME, ceiling, wall, None, memory).map(|f| (f.elements, f.seconds))
+}
+
+fn offer_graded(graded: usize, memory: u64) -> Option<(usize, u64)> {
+    let wall = ThinWall { thickness: 1.3, at: [0.0; 3], face: 0 };
+    Finer::within(VOLUME, CEILING, Some(wall), Some(graded), memory).map(|f| (f.elements, f.seconds))
 }
 
 fn thin(elements: usize) -> Option<(usize, u64)> {
@@ -48,6 +53,16 @@ fn a_wall_is_offered_its_own_elements_only_when_the_memory_holds_them() {
     assert_eq!(offer(Some(1.3), CEILING, solve::FINER_MEMORY_CAP), thin(at(1.3)));
     assert_eq!(offer(Some(1.3), CEILING, 500_000_000), None);
     assert_eq!(offer(Some(0.5), CEILING, solve::FINER_MEMORY_CAP), None);
+}
+
+#[test]
+fn a_graded_mesh_is_offered_when_it_takes_less_than_the_even_one() {
+    let even = offer(Some(1.3), CEILING, solve::FINER_MEMORY_CAP);
+    assert!(even.unwrap().0 > 40_000);
+    assert_eq!(offer_graded(40_000, solve::FINER_MEMORY_CAP), thin(40_000));
+    assert_eq!(offer_graded(40_000, 500_000_000), None);
+    assert_eq!(offer_graded(even.unwrap().0 + 1, solve::FINER_MEMORY_CAP), even);
+    assert_eq!(offer_graded(CEILING, solve::FINER_MEMORY_CAP), even);
 }
 
 #[test]

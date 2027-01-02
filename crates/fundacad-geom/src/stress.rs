@@ -1117,7 +1117,7 @@ struct Retried {
 /// Meshes again with smaller elements after the automatic size came apart or lost a face the study needs, until a
 /// mesh carries them or the finest that `ceiling` elements allow did not. A wall that came apart sets the size, as
 /// shrinking by steps would stuff it for nothing, while a lost face has no such size and comes back by lattice phase.
-/// Smaller elements at the thin walls alone come first, when they are fewer than that smaller size takes.
+/// Try smaller elements at thin walls and narrow faces first when that takes fewer elements.
 fn mesh_finer(
     surface: &SurfaceMesh,
     volume: f64,
@@ -1126,23 +1126,16 @@ fn mesh_finer(
     needed: &NeededFaces,
     tick: &mut dyn FnMut() -> bool,
 ) -> Retried {
-    let (mut h, mut came_apart) = match &first {
-        Ok((_, stats)) => (stats.size, false),
-        Err(MeshError::TooThin { size, .. } | MeshError::TooSmall { size, .. }) => (*size, true),
-        Err(_) => return Retried { mesh: first, wall: None, again: false },
+    let Some((mut h, mut came_apart)) = tried(&first) else {
+        return Retried { mesh: first, wall: None, again: false };
     };
     let wall = match tetmesh::thinnest_wall(surface, 2.0 * h, tick) {
         Ok(wall) => wall,
         Err(e) => return Retried { mesh: Err(e), wall: None, again: false },
     };
     let floor = size_floor(volume, ceiling);
-    let smaller = |h: f64, came_apart: bool| {
-        let to_keep = wall.filter(|_| came_apart).map_or(f64::INFINITY, |w| w.thickness * WALL_SHARE);
-        (h * RETRY_SHRINK).min(to_keep).max(floor)
-    };
-    let even = (TETS_PER_SIZE_CUBED * volume / smaller(h, came_apart).powi(3)) as usize;
-    let coarse = wall.map_or(h, |w| needs::size_for(w.thickness, h));
-    match graded(surface, &MeshOptions { size: coarse, max_tets: ceiling.min(even) }, tick) {
+    let most = ceiling.min(even_retry(volume, h, wall.filter(|_| came_apart), ceiling));
+    match graded(surface, h, wall, needed, most, tick) {
         Ok(m) if needed.carried_by(&m.0) => return Retried { mesh: Ok(m), wall, again: true },
         Err(MeshError::Cancelled) => return Retried { mesh: Err(MeshError::Cancelled), wall, again: false },
         _ => {}
@@ -1150,7 +1143,7 @@ fn mesh_finer(
     let again = first.is_err();
     let mut kept = first;
     while h > floor {
-        h = smaller(h, came_apart);
+        h = smaller(h, wall.filter(|_| came_apart), floor);
         match tetmesh::tetrahedralize(surface, &MeshOptions { size: h, max_tets: ceiling }, tick) {
             Ok(m) if needed.carried_by(&m.0) => return Retried { mesh: Ok(m), wall, again: true },
             Ok(m) => {
@@ -1166,18 +1159,69 @@ fn mesh_finer(
     Retried { mesh: kept, wall, again }
 }
 
-/// Elements of `opts.size` with smaller ones at the walls too thin for them. An error when no wall
-/// is, or when they take too many.
+/// The size of a mesh that finer elements may save, and whether it came apart.
+fn tried(mesh: &Result<(TetMesh, MeshStats), MeshError>) -> Option<(f64, bool)> {
+    match mesh {
+        Ok((_, stats)) => Some((stats.size, false)),
+        Err(MeshError::TooThin { size, .. } | MeshError::TooSmall { size, .. }) => Some((*size, true)),
+        Err(_) => None,
+    }
+}
+
+/// The next size after `h`, at most the one that keeps `lost`, the wall that came apart.
+fn smaller(h: f64, lost: Option<ThinWall>, floor: f64) -> f64 {
+    let to_keep = lost.map_or(f64::INFINITY, |w| w.thickness * WALL_SHARE);
+    (h * RETRY_SHRINK).min(to_keep).max(floor)
+}
+
+/// About the elements the first even retry takes.
+fn even_retry(volume: f64, h: f64, lost: Option<ThinWall>, ceiling: usize) -> usize {
+    (TETS_PER_SIZE_CUBED * volume / smaller(h, lost, size_floor(volume, ceiling)).powi(3)) as usize
+}
+
+/// Elements of `h` with smaller ones at the walls and the needed faces too narrow for them. An error when nothing asks
+/// for any, or when they take more than `most` elements.
 fn graded(
     surface: &SurfaceMesh,
-    opts: &MeshOptions,
+    h: f64,
+    wall: Option<ThinWall>,
+    needed: &NeededFaces,
+    most: usize,
     tick: &mut dyn FnMut() -> bool,
 ) -> Result<(TetMesh, MeshStats), MeshError> {
-    let walls = needs::thin_walls(surface, opts.size, tick)?;
-    if walls.needs.is_empty() || walls.least > opts.max_tets as f64 {
-        return Err(MeshError::TooThin { size: opts.size, coarsening: Coarsening::None });
+    let size = wall.map_or(h, |w| needs::size_for(w.thickness, h));
+    let mut walls = needs::thin_walls(surface, size, tick)?;
+    if walls.least > most as f64 {
+        return Err(MeshError::TooManyElements { max_tets: most });
     }
-    tetmesh::tetrahedralize_graded(surface, opts, &walls.needs, tick)
+    let faces = needed.held.iter().chain(&needed.loaded).copied();
+    walls.needs.extend(needs::narrow_faces(surface, faces, size, tick)?);
+    if walls.needs.is_empty() {
+        return Err(MeshError::TooThin { size, coarsening: Coarsening::None });
+    }
+    tetmesh::tetrahedralize_graded(surface, &MeshOptions { size, max_tets: most }, &walls.needs, tick)
+}
+
+/// Count the finer run's finished mesh, since counting before the cuts can overstate its price by a third.
+fn graded_when_finer(
+    surface: &SurfaceMesh,
+    volume: f64,
+    first: Option<(f64, bool)>,
+    ceiling: usize,
+    wall: Option<ThinWall>,
+    needed: &NeededFaces,
+    tick: &mut dyn FnMut() -> bool,
+) -> Result<Option<usize>, Refusal> {
+    let Some((h, came_apart)) = first else { return Ok(None) };
+    let most = FINER_MAX_ELEMENTS.min(even_retry(volume, h, wall.filter(|_| came_apart), FINER_MAX_ELEMENTS));
+    if most <= ceiling {
+        return Ok(None);
+    }
+    match graded(surface, h, wall, needed, most, tick) {
+        Ok((mesh, _)) if needed.carried_by(&mesh) => Ok(Some(mesh.tets.len())),
+        Err(MeshError::Cancelled) => Err(mesh_error_text(&MeshError::Cancelled).into()),
+        _ => Ok(None),
+    }
 }
 
 /// What a run past the limits would take, so the person can ask for it once.
@@ -1198,11 +1242,23 @@ impl Finer {
 
     /// The run past `ceiling` elements that should keep `wall`, when the lifted limits can hold it, so the button
     /// never promises a run the solver would refuse for memory.
-    fn past(volume: f64, ceiling: usize, wall: Option<ThinWall>, limits: &StressLimits) -> Option<Finer> {
-        Finer::within(volume, ceiling, wall, solve::memory_limit_under(limits.finer_memory_cap))
+    fn past(
+        volume: f64,
+        ceiling: usize,
+        wall: Option<ThinWall>,
+        graded: Option<usize>,
+        limits: &StressLimits,
+    ) -> Option<Finer> {
+        Finer::within(volume, ceiling, wall, graded, solve::memory_limit_under(limits.finer_memory_cap))
     }
 
-    fn within(volume: f64, ceiling: usize, wall: Option<ThinWall>, memory: u64) -> Option<Finer> {
+    fn within(
+        volume: f64,
+        ceiling: usize,
+        wall: Option<ThinWall>,
+        graded: Option<usize>,
+        memory: u64,
+    ) -> Option<Finer> {
         let floor = size_floor(volume, ceiling);
         // No wall found means no thin part to price it as, and a solid one asks more memory and time.
         let (holds, of): (_, fn(usize) -> Finer) = match wall {
@@ -1217,6 +1273,7 @@ impl Finer {
             // No size is known to bring a lost face back, so any finer mesh the memory holds may do.
             _ => elements_at(floor * FINER_STEP).min(most).max(ceiling + 1),
         };
+        let elements = graded.filter(|&n| n > ceiling).map_or(elements, |n| n.min(elements));
         (elements <= most).then(|| of(elements))
     }
 }
@@ -1682,6 +1739,7 @@ fn analyse(
         } else {
             limits.auto_elements.min(adapt::release_elements_within(limits.retry_seconds)).max(max_elements)
         };
+        let initial = tried(&first);
         let Retried { mesh, wall, again } = mesh_finer(&surface, volume, first, ceiling, &needed, &mut tick);
         retried = again;
         let gave_up = match &mesh {
@@ -1693,7 +1751,8 @@ fn analyse(
         if gave_up {
             gave_up_at = wall_words(wall);
             if !finer_asked {
-                offer = Finer::past(volume, ceiling, wall, limits);
+                let graded = graded_when_finer(&surface, volume, initial, ceiling, wall, &needed, &mut tick)?;
+                offer = Finer::past(volume, ceiling, wall, graded, limits);
             }
         }
         mesh

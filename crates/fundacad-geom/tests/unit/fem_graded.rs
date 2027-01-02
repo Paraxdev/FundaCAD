@@ -1,5 +1,5 @@
 use super::fem_tetmesh::{audit, ball, cuboid, digest, join, rotate, slanted, sphere, surface_volume, torus, tube};
-use fundacad_geom::fem::needs::{size_for, thin_walls};
+use fundacad_geom::fem::needs::{narrow_faces, size_for, thin_walls};
 use fundacad_geom::fem::tetmesh::*;
 use fundacad_geom::fem::{MeshOptions, MeshStats, Need, SurfaceMesh, TetMesh};
 
@@ -170,4 +170,22 @@ fn the_elements_walls_take_are_told_before_the_grid_is_built() {
     let told = thin_walls(&s, 1.6, &mut || true).unwrap();
     let built = graded(&s, 1.6, &told.needs).unwrap().0.tets.len() as f64;
     assert!(told.least > 0.1 * built && told.least < built, "{} against {built}", told.least);
+}
+
+#[test]
+fn a_narrow_face_asks_for_two_rows_when_the_study_needs_it() {
+    let s = finned_slab(1.2);
+    let (tip, bottom) = (4, 0);
+    assert_eq!(narrow_faces(&s, [tip], 1.6, &mut || false), Err(MeshError::Cancelled));
+    let needs = narrow_faces(&s, [bottom, tip, tip], 1.6, &mut || true).unwrap();
+    assert_eq!(needs, narrow_faces(&s, [tip], 1.6, &mut || true).unwrap());
+    assert!(!needs.is_empty() && needs.iter().all(|n| n.size > 0.5 && n.size < 0.6), "{needs:?}");
+    assert!(narrow_faces(&s, [bottom], 1.6, &mut || true).unwrap().is_empty());
+    assert!(narrow_faces(&s, [tip], 0.5, &mut || true).unwrap().is_empty());
+    let (m, _) = graded(&s, 1.6, &needs).unwrap();
+    let held = m.node_faces.iter().filter(|n| n.1 == tip).map(|n| m.nodes[n.0 as usize]);
+    let (middle, side) = (slanted([0.0, 0.0, 0.0]), slanted([1.0, 0.0, 0.0]));
+    let across = held.map(|p| (0..3).map(|a| (p[a] - middle[a]) * (side[a] - middle[a])).sum::<f64>());
+    let (lo, hi) = across.fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
+    assert!(lo < -0.25 && hi > 0.25, "{lo} to {hi}");
 }

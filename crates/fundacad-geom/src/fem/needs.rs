@@ -14,8 +14,6 @@ const FINEST: f64 = 0.25;
 
 /// A size for the lattice up to this share of the one asked for is fine when the walls then need larger cells.
 const LEAST_SHARE: f64 = 0.75;
-/// Facets make a round wall measure a little thinner than it is, so a cell stays this much below its size.
-const MARGIN: f64 = 0.95;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ThinWalls {
@@ -27,7 +25,8 @@ pub struct ThinWalls {
 /// The lattice size, at most `h`, whose halves or quarters just carry a wall this thick. Cells come in halves only, so
 /// a wall a little too thin for one would take eight times the elements it needs.
 pub fn size_for(thickness: f64, h: f64) -> f64 {
-    let fits = [2.0, 4.0].map(|cells| MARGIN * cells * WALL_SHARE * thickness);
+    // When shrinking the grid, leave a full cell through the wall. A little more can open a round tube.
+    let fits = [2.0, 4.0].map(|cells| cells * thickness);
     fits.into_iter().find(|size| (LEAST_SHARE * h..h).contains(size)).unwrap_or(h)
 }
 
@@ -39,14 +38,7 @@ pub fn thin_walls(surface: &SurfaceMesh, h: f64, tick: &mut dyn FnMut() -> bool)
     let mut walls = ThinWalls::default();
     let mut patches = 0;
     for tri in &surf.tris {
-        let mut rest = vec![tri.v];
-        while let Some(v) = rest.pop() {
-            let c = scale(add(add(v[0], v[1]), v[2]), 1.0 / 3.0);
-            let radius = v.iter().map(|&p| norm(sub(p, c))).fold(0.0, f64::max);
-            if radius > 0.5 * h {
-                rest.extend(halves(v));
-                continue;
-            }
+        for (v, c, radius) in patches_of(tri.v, 0.5 * h) {
             patches += 1;
             if patches % TICK_EVERY == 0 && !tick() {
                 return Err(MeshError::Cancelled);
@@ -71,6 +63,67 @@ pub fn thin_walls(surface: &SurfaceMesh, h: f64, tick: &mut dyn FnMut() -> bool)
         }
     }
     Ok(walls)
+}
+
+/// A held or loaded strip asks for two rows of nodes across its width, as a part can turn about a single row.
+pub fn narrow_faces(
+    surface: &SurfaceMesh,
+    faces: impl IntoIterator<Item = u32>,
+    h: f64,
+    tick: &mut dyn FnMut() -> bool,
+) -> Result<Vec<Need>, MeshError> {
+    let mut selected: std::collections::BTreeMap<_, Vec<_>> = faces.into_iter().map(|id| (id, Vec::new())).collect();
+    for (&id, &tri) in surface.face_ids.iter().zip(&surface.triangles) {
+        if let Some(tris) = selected.get_mut(&id) {
+            tris.push(tri);
+        }
+    }
+    let corner = |i: u32| surface.positions[i as usize];
+    let mut needs = Vec::new();
+    for tris in selected.values() {
+        let (mut area, mut edges) = (0.0, Vec::new());
+        for t in tris {
+            let [a, b, c] = t.map(corner);
+            area += 0.5 * norm(cross(sub(b, a), sub(c, a)));
+            edges.extend([0, 1, 2].map(|k| {
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                (a.min(b), a.max(b))
+            }));
+        }
+        edges.sort_unstable();
+        let rim: f64 = edges
+            .chunk_by(|a, b| a == b)
+            .filter(|e| e.len() == 1)
+            .map(|e| norm(sub(corner(e[0].1), corner(e[0].0))))
+            .sum();
+        // A strip's width is about twice its area divided by its perimeter.
+        let size = area / rim;
+        if !(FINEST * h..h).contains(&size) {
+            continue;
+        }
+        // Keep the balls within half a fine cell of the face to avoid grading the material behind it.
+        for (_, at, reach) in tris.iter().flat_map(|t| patches_of(t.map(corner), 0.5 * FINEST * h)) {
+            if needs.len() % TICK_EVERY == 0 && !tick() {
+                return Err(MeshError::Cancelled);
+            }
+            needs.push(Need { at, reach, size });
+        }
+    }
+    Ok(needs)
+}
+
+/// Cut a triangle into patches of at most the given radius, each with its center and radius.
+fn patches_of(v: [V3; 3], most: f64) -> impl Iterator<Item = ([V3; 3], V3, f64)> {
+    let mut rest = vec![v];
+    std::iter::from_fn(move || loop {
+        let v = rest.pop()?;
+        let c = scale(add(add(v[0], v[1]), v[2]), 1.0 / 3.0);
+        let radius = v.iter().map(|&p| norm(sub(p, c))).fold(0.0, f64::max);
+        if radius <= most {
+            return Some((v, c, radius));
+        }
+        rest.extend(halves(v));
+    })
 }
 
 /// A triangle cut in two at the middle of its longest edge.
