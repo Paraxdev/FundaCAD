@@ -124,7 +124,7 @@ impl Graded {
         let unit = h / UNITS as f64;
         let mut cubes = Cubes(Default::default());
         touched(surf, &lat, &mut cubes, tick)?;
-        refine(&mut cubes, needs, base, h, cap, tick)?;
+        refine(&mut cubes, needs, base, &lat, cap, tick)?;
         cubes.balance();
         if cubes.count() > cap {
             return Err(too_many);
@@ -216,10 +216,11 @@ fn refine(
     cubes: &mut Cubes,
     needs: &[Need],
     base: V3,
-    h: f64,
+    lat: &Lattice,
     cap: usize,
     tick: &mut dyn FnMut() -> bool,
 ) -> Result<(), MeshError> {
+    let h = lat.h;
     let unit = h / UNITS as f64;
     let lattice: Keys = cubes.0[0].clone();
     for (i, need) in needs.iter().enumerate() {
@@ -237,7 +238,10 @@ fn refine(
             }
             let s = side(level);
             let lo = at.map(|x| (((x - reach) / s as f64).floor() as i32).max(0));
-            let hi = at.map(|x| ((x + reach) / s as f64).floor() as i32);
+            let hi = [0, 1, 2].map(|a| {
+                let last = lat.n[a] as i32 * (UNITS / s) - 1;
+                (((at[a] + reach) / s as f64).floor() as i32).min(last)
+            });
             for z in lo[2]..=hi[2] {
                 for y in lo[1]..=hi[1] {
                     for x in lo[0]..=hi[0] {

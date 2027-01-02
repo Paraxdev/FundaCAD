@@ -95,6 +95,16 @@ fn edges_change_by_one_halving_at_most_around_a_point() {
 }
 
 #[test]
+fn a_ball_extending_far_beyond_the_part_only_refines_the_lattice() {
+    let surf = slab([2.0, 2.0, 2.0], [0.0; 3]);
+    let grid = |reach| graded(&surf, &[Need { at: [1.0; 3], reach, size: 0.5 }]);
+    let whole = grid(10.0);
+    let far = grid(1e12);
+    assert_eq!(far.points, whole.points);
+    assert_eq!(far.tets, whole.tets);
+}
+
+#[test]
 fn the_grid_stops_at_its_cap_and_when_cancelled() {
     let surf = slab([6.3, 5.1, 4.2], [0.0; 3]);
     let needs = [Need { at: [3.0, 2.0, 2.0], reach: 3.0, size: 0.25 }];
