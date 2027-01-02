@@ -526,15 +526,18 @@ fn a_glow_from_a_graph_lights_as_it_shows() {
 fn a_fine_glow_is_the_same_under_a_level_bump() {
     let Some(mut t) = tracer() else { return };
     let glow = driving([[4.0, 0.0, 0.0, 0.0], [0.1, std::f32::consts::FRAC_PI_2, 0.0, 0.0]], 9.0, 12.0);
-    let mut bumped = glow.clone();
-    let level = [[1.0, 1.0, 0.0, 0.0], [0.5; 4], [23.0, 11.0, 1.0, 0.0], [1.0, 1.0, 0.0, 0.0]];
-    bumped.splice(5..5, level);
-    bumped[0][0] = 4.0;
     let mut pic =
         |graph| lamp_scene(&mut t, lamp_bodies(PageMaterial { graph, ..glowing([0.5; 3]) }, LAMP_AT, 1.5), 16);
-    let (plain, bumped) = (pic(glow), pic(bumped));
-    let off = plain.iter().zip(&bumped).filter(|(a, b)| (a[0] - b[0]).abs() > 1e-2).count();
-    assert!(off * 200 < plain.len(), "{off} of {} pixels differ", plain.len());
+    let plain = pic(glow.clone());
+    for (sink, params) in [(25.0, [17.0, 0.0, 1.0, 1.0]), (23.0, [1.0, 1.0, 0.0, 0.0])] {
+        let mut bumped = glow.clone();
+        let level = [[1.0, 1.0, 0.0, 0.0], [0.5; 4], [sink, 11.0, 1.0, 0.0], params];
+        bumped.splice(5..5, level);
+        bumped[0][0] = 4.0;
+        let bumped = pic(bumped);
+        let off = plain.iter().zip(&bumped).filter(|(a, b)| (a[0] - b[0]).abs() > 1e-2).count();
+        assert!(off * 200 < plain.len(), "sink {sink}: {off} of {} pixels differ", plain.len());
+    }
 }
 
 /// A path that leaves a body whose graph drives its glow brings none of it to the next body with a graph.
