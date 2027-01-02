@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{cuboid, env_of, floor, frosted, matte, place, pot, sphere};
+use common::{cuboid, env_of, floor, frosted, furnace, matte, place, pot, sphere};
 use fundacad_tracer::lamps::{Lamp, LampKind, Lamps};
 use fundacad_tracer::{
     Camera, Environment, Estimator, LightDesc, Lights, Look, Mesh, PageMaterial, Tracer, TracerOptions, Up,
@@ -36,6 +36,27 @@ fn channels(t: &mut Tracer, look: &Look, mesh: Mesh, mat: PageMaterial, spp: u32
     t.render_samples(spp);
     let hdr = t.read_hdr();
     [0, 1, 2].map(|k| hdr.iter().map(|c| c[k] as f64).sum::<f64>() / hdr.len() as f64)
+}
+
+/// Clear glass as rough as it goes gives a white room all its light back, as the smooth one does.
+#[test]
+fn frosted_glass_swallows_no_light() {
+    let Some(mut t) = tracer() else { return };
+    for thin_walled in [false, true] {
+        for roughness in [0.0, 0.4, 0.7, 1.0] {
+            let glass = PageMaterial { color: Some([1.0; 3]), thin_walled, ..frosted(roughness, 0.0) };
+            furnace(&mut t, glass, (W, H));
+            t.set_cap(1024);
+            t.render_samples(1024);
+            // The ball's own pixels: the room is white round it.
+            let hdr = t.read_hdr();
+            let at = |x: u32, y: u32| f64::from(hdr[(y * W + x) as usize][1]);
+            let mid: Vec<f64> = (30..42).flat_map(|y| (42..54).map(move |x| (x, y))).map(|(x, y)| at(x, y)).collect();
+            let mean = mid.iter().sum::<f64>() / mid.len() as f64;
+            println!("thin {thin_walled} rough {roughness}: {mean:.4}");
+            assert!((0.98..1.005).contains(&mean), "thin {thin_walled} rough {roughness}: {mean}");
+        }
+    }
 }
 
 #[test]

@@ -367,6 +367,39 @@ fn settings_are_saved_whole_throttled_capped_and_a_bad_file_kept() {
 }
 
 #[test]
+fn a_key_is_forgotten_only_by_a_call_that_returns() {
+    crate::plugins::onshape::keystore::tests::in_memory();
+    for (forget, kept) in [("key-forget", false), ("then-spin:key-forget", true)] {
+        let s = setup(&["secrets"]);
+        let ledger = s.ledger.clone();
+        let key = super::ledger::Key { label: "Test".into(), origin: "https://example.com".into() };
+        super::lock(&ledger).keep_key("token", Some(key));
+        let mut l = started(s);
+        l.render("noisy").unwrap();
+        assert_eq!(cmd(&mut l, "key-has"), "true");
+        let _ = l.on_event(&Event::Command(forget.into()));
+        assert_eq!(super::lock(&ledger).key("token").is_some(), kept, "{forget}");
+    }
+}
+
+#[test]
+fn a_call_that_is_stopped_leaves_the_settings_as_they_were() {
+    let root = temp("settings-trap");
+    let file = root.join("settings.json");
+    let mut s = setup(&[]);
+    s.settings = Some(file.clone());
+    let mut l = started(s);
+    assert_eq!(cmd(&mut l, "set:a=1"), "ok:");
+    assert_eq!(cmd(&mut l, "set:b=2"), "ok:");
+    l.render("noisy").unwrap();
+    assert_eq!(cmd(&mut l, "get:a"), "1");
+    assert!(l.on_event(&Event::Command("then-spin:set:a=3".into())).is_err());
+    drop(l);
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(saved, serde_json::json!({"a": "1", "b": "2"}));
+}
+
+#[test]
 fn a_panel_opens_by_a_plain_surface_name_and_closes_only_itself() {
     let mut l = started(setup(&[]));
     l.take_outbox();

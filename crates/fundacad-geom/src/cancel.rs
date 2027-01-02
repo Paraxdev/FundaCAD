@@ -37,6 +37,11 @@ pub fn requested() -> bool {
     TOKEN.with(|t| t.borrow().as_ref().is_some_and(CancelToken::is_cancelled))
 }
 
+/// [`CancelToken::commit`] on the token of this thread.
+pub fn commit() -> bool {
+    TOKEN.with(|t| t.borrow().as_ref().is_none_or(CancelToken::commit))
+}
+
 /// An indicator OCCT polls, from any thread, that says stop once the job is
 /// cancelled. Never stops without an installed token.
 pub fn progress() -> Progress {

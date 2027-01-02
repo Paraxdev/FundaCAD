@@ -96,6 +96,15 @@ fn a_wall_or_patch_note_is_said_in_every_language() {
 }
 
 #[test]
+fn a_patch_note_counts_the_edges_it_misses_on_its_own_step() {
+    let miss = |id: &str, at: i32| json!({"feature_id": id, "reason": format!("at {at}"), "code": "patchMisses"});
+    let result = json!({ "diagnostics": [miss("p", 1), miss("p", 2), miss("q", 3)] });
+    let notes: Vec<String> = of_result(result.as_object().unwrap()).into_iter().map(|i| i.message).collect();
+    assert_eq!(notes, [1, 2].map(|n| tr!("feature.note.patchMisses", n = 3 - n)));
+    assert!(notes[0].contains("2 edges") && notes[1].contains("1 edge "), "{notes:?}");
+}
+
+#[test]
 fn a_blend_that_runs_past_a_face_is_said_with_the_size_that_fits() {
     let past = "runs past a face beside the edge through (1, 2, 3) on Body 1, so it cuts that corner off instead of \
                 resting on both faces.";

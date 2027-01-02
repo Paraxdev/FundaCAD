@@ -14,6 +14,7 @@ use crate::{feature, kernel, Shape, F};
 const LABEL: &str = "Screw boss";
 const LEAST_WALL: f64 = 0.4;
 const MOST_POSTS: usize = 200;
+const OVERCUT: f64 = 0.5;
 /// What stays of the lid under a screw head.
 const UNDER_CONE: f64 = 0.2;
 const UNDER_HEAD: f64 = 1.0;
@@ -40,7 +41,14 @@ struct Post {
 struct Place {
     at: V,
     height: f64,
-    lid: Option<f64>,
+    lid: Option<Lid>,
+}
+
+/// The stretch of lid right over a post.
+struct Lid {
+    thick: f64,
+    /// The lid has more material further up, which the screw hole leaves shut.
+    shut: bool,
 }
 
 fn half_up(v: f64) -> f64 {
@@ -140,8 +148,8 @@ fn disc(at: V, n: V, r: f64, from: f64, to: f64) -> Result<Shape, String> {
     kernel::make_cylinder(g::lin(at, &[(from, n)]), n, r, to - from)
 }
 
-/// The lid's underside and thickness over a post, both checked to be flat there.
-fn under_lid(lid: &Seat, at: V, n: V, outer: f64) -> Result<(f64, f64), String> {
+/// The height of the lid's underside over a post, checked to be flat there, and the lid itself.
+fn under_lid(lid: &Seat, at: V, n: V, outer: f64) -> Result<(f64, Lid), String> {
     let runs = fit::material_along(&lid.shape, g::lin(at, &[(0.05, n)]), n, 2000.0);
     let Some((lo, hi)) = runs.first().map(|(a, b)| (a + 0.05, b + 0.05)) else {
         return Err(format!("{LABEL}: {} does not reach over every post", lid.name));
@@ -152,14 +160,15 @@ fn under_lid(lid: &Seat, at: V, n: V, outer: f64) -> Result<(f64, f64), String> 
     {
         return Err(format!("{LABEL}: the underside of {} is not flat above every post", lid.name));
     }
-    Ok((lo, hi - lo))
+    let shut = runs.iter().skip(1).any(|(_, end)| end + 0.05 > hi + OVERCUT);
+    Ok((lo, Lid { thick: hi - lo, shut }))
 }
 
 /// What the screw takes out of the lid over one post.
 fn lid_hole(lid: &Seat, at: &Place, thick: f64, n: V, size: &str, head: &str) -> Result<Vec<Shape>, String> {
     let through = clearance(size).map_or(0.0, |c| c[1]);
     let top = at.height + thick;
-    let mut cuts = vec![disc(at.at, n, through / 2.0, at.height - 0.5, top + 0.5)?];
+    let mut cuts = vec![disc(at.at, n, through / 2.0, at.height - OVERCUT, top + OVERCUT)?];
     let (wide, deep, floor) = match head {
         "countersunk" => {
             let d = countersink(size).unwrap_or(through);
@@ -274,11 +283,11 @@ pub fn screw_boss(f: &F) -> Result<(), String> {
     let mut places = Vec::with_capacity(spots.len());
     for s in &spots {
         let at = frame.at(*s, 0.0);
-        let (height, thick) = match &lid {
-            Some(l) => under_lid(l, at, n, outer).map(|(h, t)| (h, Some(t)))?,
+        let (height, lid) = match &lid {
+            Some(l) => under_lid(l, at, n, outer).map(|(h, l)| (h, Some(l)))?,
             None => (typed_height, None),
         };
-        places.push(Place { at, height, lid: thick });
+        places.push(Place { at, height, lid });
     }
     let shortest = places.iter().map(|p| p.height).fold(f64::INFINITY, f64::min);
     let depth = match (typed_depth > 0.0, with_insert) {
@@ -316,8 +325,8 @@ pub fn screw_boss(f: &F) -> Result<(), String> {
         }
         posts.push(post_solid(&post, p, &frame)?);
         holes.push(hole_solid(&post, p, &frame)?);
-        if let (Some(l), Some(thick)) = (&lid, p.lid) {
-            lid_cuts.extend(lid_hole(l, p, thick, n, size, head)?);
+        if let (Some(l), Some(over)) = (&lid, &p.lid) {
+            lid_cuts.extend(lid_hole(l, p, over.thick, n, size, head)?);
         }
     }
 
@@ -339,6 +348,15 @@ pub fn screw_boss(f: &F) -> Result<(), String> {
     feature::set_body_shape(floor.body, &done)?;
     if let Some((body, out)) = lid_done {
         feature::set_body_shape(body, &out)?;
+    }
+    if let Some(l) = lid.filter(|_| places.iter().any(|p| p.lid.as_ref().is_some_and(|l| l.shut))) {
+        fit::note(
+            "lid-shut",
+            format!(
+                "{LABEL}: {} has more material above a screw hole, the outer wall blocks the screw",
+                l.name
+            ),
+        );
     }
     if around < good_wall - 1e-6 {
         fit::note(

@@ -304,7 +304,6 @@ fn photons(@builtin(global_invocation_id) id: vec3u) {
         }
       }
     }
-    if (rough) { thr *= g1(abs(dot(ns, d)), alpha); }
     if (b >= 4u) {
       let q = clamp(max(thr.x, max(thr.y, thr.z)) / start, 0.05, 1.0);
       if (rnd() > q) { return; }

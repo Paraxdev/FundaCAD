@@ -4,9 +4,12 @@
 use fundacad_core::CadDocument;
 use fundacad_geom::builder::{self, NoWatch};
 use fundacad_geom::export;
-use fundacad_geom::mesh::{self, viewport_profile};
+use fundacad_geom::kernel::{self, Kind};
+use fundacad_geom::mesh::{self, viewport_profile, MeshBody};
 use fundacad_isolated_test::isolated_test as test;
 use opencascade::primitives::Shape;
+use opencascade::progress::ProgressRange;
+use opencascade::shape_io::BrepWriteOptions;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -104,5 +107,22 @@ fn a_body_exports_closed_after_the_tool_it_kept_was_exported_finer() {
             (0, 0, 0, 0, 0),
             "{copies} bump(s), open sides: STL of the joined body, fine STL of its tool, the joined body's STL again, its viewport mesh, the tool's STL"
         );
+    }
+}
+
+/// A kernel edge keeps a polygon for each face that is meshed along it, and two threads that add one at once lose one.
+#[test]
+fn bodies_that_share_only_edges_keep_every_polygon_along_them() {
+    let (count, sides) = (1000, 4);
+    for run in 0..5 {
+        let side = kernel::subshapes(&kernel::make_box(1.0, 1.0, 1.0).unwrap(), Kind::Face).remove(0);
+        let rim = kernel::outer_wire(&side).unwrap();
+        let lids: Vec<Shape> = (0..count).map(|_| kernel::face_from_wire(&rim).unwrap()).collect();
+        let bodies: Vec<MeshBody> = lids.iter().map(|s| MeshBody { shape: Some(s), ..Default::default() }).collect();
+        mesh::mesh_result(&bodies, 0.01, &serde_json::Map::new());
+        let options = BrepWriteOptions { with_triangles: true, ..Default::default() };
+        let text = kernel::compound(&lids).to_brep_text(options, &ProgressRange::detached()).unwrap();
+        let polygons = text.lines().find_map(|l| l.strip_prefix("PolygonOnTriangulations ")).unwrap();
+        assert_eq!(polygons.trim(), (count * sides).to_string(), "run {run}");
     }
 }

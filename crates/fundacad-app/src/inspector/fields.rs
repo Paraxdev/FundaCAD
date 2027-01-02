@@ -2,6 +2,8 @@
 
 use std::collections::HashMap;
 
+pub use fundacad_core::params::targets::read_field;
+use fundacad_core::params::targets::{entry_name, field_holder_mut};
 use serde_json::{Map, Value};
 
 use crate::i18n::{t, tr};
@@ -217,7 +219,7 @@ fn raw_num_fields(values: &Map<String, Value>) -> Vec<NumField> {
         }
         let Some(list) = v.as_array().filter(|l| !l.is_empty()) else { continue };
         let entries: Option<Vec<(&str, &Map<String, Value>)>> =
-            list.iter().map(|e| Some((e.get("id")?.as_str()?, e.as_object()?))).collect();
+            list.iter().map(|e| e.as_object().and_then(|e| Some((entry_name(e)?, e)))).collect();
         for (id, e) in entries.into_iter().flatten() {
             for (ek, _) in e.iter().filter(|(ek, ev)| *ek != "id" && ev.is_number()) {
                 out.push(NumField::new(format!("{k}.{id}.{ek}"), format!("{k} {id} {ek}"), C));
@@ -227,65 +229,12 @@ fn raw_num_fields(values: &Map<String, Value>) -> Vec<NumField> {
     out
 }
 
-/// The holder of a path and the key in it. The segment after a list names an entry by `id`, so a path survives a
-/// reorder.
-fn holder<'a>(holder: &'a Map<String, Value>, parts: &[&str]) -> Option<&'a Map<String, Value>> {
-    match parts {
-        [] => None,
-        [_] => Some(holder),
-        [head, rest @ ..] => match holder.get(*head)? {
-            Value::Array(list) => {
-                let (id, rest) = rest.split_first()?;
-                if rest.is_empty() {
-                    return None;
-                }
-                let entry = list
-                    .iter()
-                    .filter_map(Value::as_object)
-                    .find(|e| e.get("id").and_then(Value::as_str) == Some(id))?;
-                self::holder(entry, rest)
-            }
-            Value::Object(m) => self::holder(m, rest),
-            _ => None,
-        },
-    }
-}
-
-fn holder_mut<'a>(holder: &'a mut Map<String, Value>, parts: &[&str]) -> Option<&'a mut Map<String, Value>> {
-    match parts {
-        [] => None,
-        [_] => Some(holder),
-        [head, rest @ ..] => match holder.get_mut(*head)? {
-            Value::Array(list) => {
-                let (id, rest) = rest.split_first()?;
-                if rest.is_empty() {
-                    return None;
-                }
-                let entry = list
-                    .iter_mut()
-                    .filter_map(Value::as_object_mut)
-                    .find(|e| e.get("id").and_then(Value::as_str) == Some(id))?;
-                holder_mut(entry, rest)
-            }
-            Value::Object(m) => holder_mut(m, rest),
-            _ => None,
-        },
-    }
-}
-
-pub fn read_field<'a>(root: &'a Map<String, Value>, path: &str) -> Option<&'a Value> {
-    let parts: Vec<&str> = path.split('.').collect();
-    holder(root, &parts)?.get(*parts.last()?)
-}
-
 /// Sets or, with None, removes the value at a path. False when the path leads nowhere.
 pub fn write_field(root: &mut Map<String, Value>, path: &str, value: Option<Value>) -> bool {
-    let parts: Vec<&str> = path.split('.').collect();
-    let Some(key) = parts.last().map(|k| k.to_string()) else { return false };
-    let Some(at) = holder_mut(root, &parts) else { return false };
+    let Some((at, key)) = field_holder_mut(root, path) else { return false };
     match value {
-        Some(v) => at.insert(key, v),
-        None => at.remove(&key),
+        Some(v) => at.insert(key.to_owned(), v),
+        None => at.remove(key),
     };
     true
 }

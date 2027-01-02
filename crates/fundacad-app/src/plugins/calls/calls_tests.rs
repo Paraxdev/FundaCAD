@@ -203,6 +203,30 @@ fn a_key_goes_to_its_own_address_and_never_to_the_plugin() {
 }
 
 #[test]
+fn what_a_plugin_had_under_way_ends_when_it_is_stopped_for_a_trap() {
+    for render in [false, true] {
+        let mut app = TestAppContext::single();
+        let (cx, _overlay) = overlay::test_window(&mut app);
+        let root = calling("trap", cx);
+        let r = cx.update(|_, cx| the(cx));
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = silent.local_addr().unwrap().port();
+        lock(r.ledger()).set(LOCAL, &format!("127.0.0.1:{port}"), true);
+        assert_eq!(say(&format!("http:http://127.0.0.1:{port}/"), cx), "ok:1");
+        let stop = r.calls.jobs.borrow()[0].stop.clone();
+        if render {
+            assert!(r.tree("spin").is_none());
+        } else {
+            cx.update(|_, cx| running::send(&r, Event::Command("spin".into()), cx));
+        }
+        assert!(r.stopped());
+        assert!(r.calls.jobs.borrow().is_empty(), "nothing is left that could be cancelled only in name");
+        assert!(stop.load(Ordering::Relaxed));
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[test]
 fn a_program_the_person_picked_is_started_with_the_exported_file() {
     let mut app = TestAppContext::single();
     let (cx, _overlay) = overlay::test_window(&mut app);
@@ -235,5 +259,42 @@ fn a_program_the_person_picked_is_started_with_the_exported_file() {
     assert!(last(cx).contains(r#"true {"started":true,"focused":false}"#), "{}", last(cx));
     assert_eq!(programs::tests::started_with(&exe), ["--open".to_owned(), file.to_string_lossy().into_owned()]);
     assert_eq!(record(cx).last().unwrap().0, "start");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[gpui::test]
+fn an_incomplete_export_waits_before_replacing_the_slicers_file(app: &mut TestAppContext) {
+    use crate::shell::test_app::{open, wait};
+    let Some((_, vp, cx)) = open(app, None) else { return };
+    let root = calling("partial", cx);
+    let r = cx.update(|_, cx| {
+        vp.update(cx, |v, cx| {
+            v.edit(
+                |d| {
+                    d.insert(
+                        "features".into(),
+                        json!([
+                            {"id":"f1","type":"box","length":31,"width":17,"height":9},
+                            {"id":"f2","type":"extrude","sketch":"f7","distance":3,"operation":"new"}
+                        ]),
+                    );
+                    Ok(())
+                },
+                cx,
+            )
+        })
+        .unwrap();
+        the(cx)
+    });
+    wait("the surviving box", cx, |cx| !vp.read(cx).building() && vp.read(cx).body_count() == 1);
+    for send in [false, true] {
+        say(r#"export:{"format":"3mf","name":"Lid"}"#, cx);
+        wait("a question or an answer", cx, |cx| overlay::asking(cx).is_some() || r.calls.busy() == 0);
+        assert!(question(cx).is_some(), "{}", last(cx));
+        assert!(r.calls.exports.borrow().is_empty());
+        press(if send { &["right", "enter"] } else { &["escape"] }, cx);
+        wait("the export reply", cx, |_| r.calls.busy() == 0);
+        assert_eq!(r.calls.exports.borrow().get("Lid.3mf").is_some_and(|p| p.is_file()), send, "{}", last(cx));
+    }
     let _ = std::fs::remove_dir_all(root);
 }

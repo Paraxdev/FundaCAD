@@ -42,16 +42,63 @@ pub fn new_pair<'a>(before: &Step, now: &'a Step) -> Option<&'a Value> {
     list(now, "pairs").iter().find(|p| !had.contains(&pair_ids(p)))
 }
 
-/// The value to look at next between a clear one and a clashing one, None once they are close enough.
+/// Why `step` cannot say a pair is clear there: something was not built or not checked that was where it clashes.
+pub fn unsure(step: &Step, clash: &Step, asked: &[String]) -> Option<String> {
+    let now = match &step.reply {
+        Ok(r) => r,
+        Err(e) => return Some(e.clone()),
+    };
+    if now.get("truncated").and_then(Value::as_bool) == Some(true) {
+        return Some("the check stopped early".into());
+    }
+    let gaps = |r: &Value| -> Vec<String> {
+        let gone = missing(r, asked).into_iter().map(|b| format!("{b} was not built"));
+        let skipped =
+            list(r, "unchecked").iter().map(|u| format!("{} could not be judged", who(s(u, "id"), s(u, "name"))));
+        let failed = list(r, "errors").iter().map(|e| format!("the feature {} failed", s(e, "feature_id")));
+        gone.chain(skipped).chain(failed).collect()
+    };
+    let had = clash.reply.as_ref().map(gaps).unwrap_or_default();
+    gaps(now).into_iter().find(|g| !had.contains(g))
+}
+
+/// The value to look at next between a clear one and a clashing one, None once they are close enough or the numbers
+/// are too large to hold one between them.
 pub fn between(clear: f64, clash: f64) -> Option<f64> {
-    ((clash - clear).abs() > FINE).then(|| round9((clear + clash) / 2.0))
+    let mid = round9((clear + clash) / 2.0);
+    ((clash - clear).abs() > FINE && clear.min(clash) < mid && mid < clear.max(clash)).then_some(mid)
+}
+
+fn sweep_value(v: f64) -> String {
+    let short = g_format(v);
+    if short.parse::<f64>() == Ok(v) {
+        short
+    } else {
+        v.to_string()
+    }
 }
 
 /// The line the halving adds.
 pub fn contact_line(param: &str, unit: &str, clear: f64, clash: &Step, pair_of: &Value) -> String {
     let unit = if unit.is_empty() || unit == "count" { String::new() } else { format!(" {unit}") };
-    let (last, first) = (g_format(clear), g_format(clash.value));
-    format!("First contact: {}, still clear at {param} = {last}{unit}, overlapping at {first}{unit}.", pair(pair_of))
+    let (last, first) = (sweep_value(clear), sweep_value(clash.value));
+    let mut line = format!(
+        "First contact: {}, still clear at {param} = {last}{unit}, overlapping at {first}{unit}.",
+        pair(pair_of)
+    );
+    if (clash.value - clear).abs() > FINE && between(clear, clash.value).is_none() {
+        line.push_str(" Floating-point precision prevented further refinement.");
+    }
+    line
+}
+
+/// The line the halving adds where it could not go on.
+pub fn stopped_line(param: &str, unit: &str, at: f64, why: &str) -> String {
+    let unit = if unit.is_empty() || unit == "count" { String::new() } else { format!(" {unit}") };
+    format!(
+        "The first contact is not pinned down further, {param} = {}{unit} could not be checked: {why}.",
+        sweep_value(at)
+    )
 }
 
 fn number(v: Option<&Value>, key: &str) -> Result<f64, String> {
@@ -428,7 +475,7 @@ pub fn sweep_paged(
     page: Page,
     full: bool,
 ) -> String {
-    let at = |v: f64| format!("{param} = {}", g_format(v));
+    let at = |v: f64| format!("{param} = {}", sweep_value(v));
     let mut left_out = false;
     let mut lines = Vec::new();
     let mut clashing: Vec<String> = Vec::new();
@@ -454,7 +501,7 @@ pub fn sweep_paged(
         let mut line = if pairs.is_empty() {
             format!("{}: {}", at(st.value), if skipped.is_empty() { "clear" } else { "no overlap found" })
         } else {
-            clashing.push(g_format(st.value));
+            clashing.push(sweep_value(st.value));
             let (said, more) = step_pairs(pairs, page, full);
             left_out |= more;
             format!("{}: CLASH {said}", at(st.value))
@@ -482,8 +529,8 @@ pub fn sweep_paged(
             line.push_str(&format!(" ({} not judged, its pairs not checked)", ids.join(", ")));
             for b in skipped {
                 match unjudged_at.iter_mut().find(|(k, _)| *k == b) {
-                    Some((_, at)) => at.push(g_format(st.value)),
-                    None => unjudged_at.push((b, vec![g_format(st.value)])),
+                    Some((_, at)) => at.push(sweep_value(st.value)),
+                    None => unjudged_at.push((b, vec![sweep_value(st.value)])),
                 }
             }
         }
@@ -492,8 +539,8 @@ pub fn sweep_paged(
             line.push_str(&format!(" ({} not built)", absent.join(", ")));
             for a in absent {
                 match absent_at.iter_mut().find(|(b, _)| *b == a) {
-                    Some((_, at)) => at.push(g_format(st.value)),
-                    None => absent_at.push((a, vec![g_format(st.value)])),
+                    Some((_, at)) => at.push(sweep_value(st.value)),
+                    None => absent_at.push((a, vec![sweep_value(st.value)])),
                 }
             }
         }
@@ -532,7 +579,7 @@ pub fn sweep_paged(
             Some((d, who, v)) => summary.push_str(&format!(
                 " Closest any non-overlapping pair gets: {} ({who}, at {param} = {}{unit}).",
                 if d < 1e-6 { "touching".to_string() } else { format!("{} mm", mm(d)) },
-                g_format(v)
+                sweep_value(v)
             )),
             None => summary.push_str(&format!(" No other pair comes within {} mm at any step.", mm(clearance))),
         }

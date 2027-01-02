@@ -7,7 +7,7 @@ use super::Shell;
 use crate::i18n::{self, tr};
 use crate::inspector::fields::Kind;
 use crate::theme::{Theme, FS_SMALL, S_1, S_2, W_SEMIBOLD};
-use crate::ui::{text, Button, Control as _};
+use crate::ui::{button::Size, text, tooltip, Button, Control as _};
 use crate::viewport::contact_stop::{End, Range};
 
 fn spell(r: &Range, value: f64) -> String {
@@ -47,15 +47,29 @@ impl Shell {
                 )
                 .child(text(t, FS_SMALL).text_color(t.text_mute).child(why))
         };
+        let playing = self.viewport.read(cx).drive_playing();
         let found = r.to_set();
         let known = !r.failed && r.ends.iter().all(|(_, end)| *end != End::Open);
         let set = known && found != [None, None] && found != r.limits;
         let act = |id: &'static str, label: &'static str, glyph: &'static str, limits: [Option<f64>; 2]| {
-            let button = Button::new(id, i18n::t(label)).icon(glyph).on_click(cx.listener(move |this, _, _, cx| {
-                this.viewport.update(cx, |v, cx| v.set_drive_limits(limits, cx));
-            }));
+            let button = Button::new(id, i18n::t(label)).size(Size::Row).icon(glyph).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.viewport.update(cx, |v, cx| v.set_drive_limits(limits, cx));
+                },
+            ));
             div().debug_selector(move || id.into()).child(button)
         };
+        let (glyph, word) = if playing { ("pause", "stress.results.pause") } else { ("play", "stress.results.play") };
+        let play = Button::new("range-play", i18n::t(word))
+            .size(Size::Row)
+            .icon(glyph)
+            .selected(playing)
+            .on_click(cx.listener(|this, _, _, cx| this.viewport.update(cx, |v, cx| v.toggle_drive_play(cx))));
+        let play = div()
+            .id("range-play-tip")
+            .debug_selector(|| "range-play".into())
+            .tooltip(tooltip::text(i18n::t("tool.mechanism.range.playTip")))
+            .child(play);
         let buttons = div()
             .flex()
             .flex_wrap()
@@ -74,7 +88,15 @@ impl Shell {
             .pt(px(S_2))
             .border_t_1()
             .border_color(t.line)
-            .child(text(t, FS_SMALL).font_weight(W_SEMIBOLD).child(i18n::t("tool.mechanism.range")))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(S_2))
+                    .child(text(t, FS_SMALL).font_weight(W_SEMIBOLD).child(i18n::t("tool.mechanism.range")))
+                    .when(!r.failed, |d| d.child(play)),
+            )
             .map(|d| match r.failed {
                 true => d.child(failed()),
                 false => d.children(ends(r).map(line)),
