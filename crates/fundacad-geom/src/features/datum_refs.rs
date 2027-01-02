@@ -72,7 +72,9 @@ impl<'c> Look<'c> {
     pub fn edge(&mut self, sel: &Selector) -> Option<Shape> {
         let found = self.part(sel).and_then(|part| {
             let v = serde_json::to_value(sel).ok()?;
-            Resolver::new(Some(&mut self.notes), Some(self.id)).edges(&part, &v).ok()?.into_iter().next()
+            let edges = Resolver::new(Some(&mut self.notes), Some(self.id)).edges(&part, &v).ok()?;
+            let [edge] = edges.as_slice() else { return None };
+            Some(edge.clone())
         });
         found.or_else(|| self.miss("edge", sel))
     }

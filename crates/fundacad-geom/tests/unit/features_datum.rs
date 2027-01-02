@@ -35,6 +35,11 @@ fn an_axis_on_an_edge_is_read_off_the_body_it_names() {
     let r = build(json!({"features": [first, axis(named)]}));
     assert!(!r.datum_marks.contains_key("ax"));
     assert!(r.diagnostics.iter().any(|d| d["feature_id"] == "ax" && d["code"] == "referenceNotFound"));
+
+    let vertical = json!({"kind": "edge", "by": "axis", "axis": "Z", "body": "body1"});
+    let r = build(json!({"features": [first, axis(vertical)]}));
+    assert!(!r.datum_marks.contains_key("ax"), "four vertical edges do not name one axis");
+    assert!(r.diagnostics.iter().any(|d| d["feature_id"] == "ax" && d["kind"] == "referenceLost"));
 }
 
 fn build(doc: serde_json::Value) -> builder::Rebuild {
