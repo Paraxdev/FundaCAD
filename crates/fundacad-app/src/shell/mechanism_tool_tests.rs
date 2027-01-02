@@ -780,6 +780,14 @@ fn ok_before_the_contact_is_found_still_stops_there(app: &mut TestAppContext) {
     r.cx.update(|_, cx| v.update(cx, |v, cx| v.stops_go(cx)));
     r.redraw();
     assert_eq!((r.running(), r.steps()), (None, start), "Esc takes the waiting OK back");
+
+    past_it(&mut r);
+    let (from, back) = r.read(|v| v.joint_turn(&[-way * 5.0]));
+    r.drag(from, &back);
+    r.cx.update(|_, cx| v.update(cx, |v, cx| v.stops_go(cx)));
+    r.built(|v| v.running().is_none() || v.stop_ends("angle").is_some());
+    assert!(r.running().is_some(), "a new drag takes it back too");
+    r.drop_at(back[0]);
 }
 
 #[gpui::test]

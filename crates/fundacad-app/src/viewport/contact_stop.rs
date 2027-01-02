@@ -129,7 +129,7 @@ pub(super) struct Stops {
     /// What the drag wrote past the part that is known, put back once a contact shows before it.
     ahead: Option<(&'static str, f64)>,
     /// OK came while the value stood ahead, and is given once it is known to be good.
-    ok: bool,
+    pub(super) ok: bool,
     touching: bool,
     _task: Option<Task<()>>,
 }
