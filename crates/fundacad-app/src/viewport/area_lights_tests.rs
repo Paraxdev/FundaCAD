@@ -353,23 +353,13 @@ fn now<F: std::future::Future>(f: F) -> F::Output {
 }
 
 /// Builds the studio with its area lights and prepares a frame with a rect, a sphere and a glowing box on every
-/// backend found, DX12 once with FXC and once with the compiler wgpu picks itself.
+/// backend found.
 #[test]
-#[ignore = "needs a GPU"]
 fn the_area_lights_build_on_every_backend() {
     use super::super::shadow::{Scene, StudioGpu, Targets};
     use gpui_wgpu::wgpu;
-    let mut ran = 0;
-    for (backends, fxc) in [(wgpu::Backends::VULKAN, false), (wgpu::Backends::GL, false)] {
-        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        desc.backends = backends;
-        if fxc {
-            desc.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::Fxc;
-        }
-        let instance = wgpu::Instance::new(desc);
-        let Ok(adapter) = now(instance.request_adapter(&Default::default())) else { continue };
+    crate::viewport::studio_build_tests::on_backends(|adapter, device, queue| {
         let info = adapter.get_info();
-        let Ok((device, queue)) = now(adapter.request_device(&Default::default())) else { continue };
         retry();
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
@@ -420,17 +410,10 @@ fn the_area_lights_build_on_every_backend() {
         studio.prepare(&device, &queue, look, bounds, 1, &[], f32::MAX, &scene);
         device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
         let error = now(internal.pop()).or(now(validation.pop()));
-        assert!(error.is_none(), "{:?} fxc {fxc}: {error}", info.backend, error = error.unwrap());
-        eprintln!(
-            "studio built on {:?} {} fxc {fxc} in {built:?}, area lights {}",
-            info.backend,
-            info.name,
-            studio.area_lit()
-        );
-        assert!(studio.area_lit() || !enabled(), "{:?} fxc {fxc}: the area lights did not build", info.backend);
-        ran += 1;
-    }
-    assert!(ran > 0, "no adapter");
+        assert!(error.is_none(), "{:?}: {error}", info.backend, error = error.unwrap());
+        eprintln!("studio built on {:?} {} in {built:?}, area lights {}", info.backend, info.name, studio.area_lit());
+        assert!(studio.area_lit() || !enabled(), "{:?}: the area lights did not build", info.backend);
+    });
 }
 
 #[test]

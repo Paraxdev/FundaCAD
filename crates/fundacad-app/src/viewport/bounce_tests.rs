@@ -405,22 +405,12 @@ fn layouts(device: &wgpu::Device) -> (wgpu::BindGroupLayout, wgpu::BindGroupLayo
 }
 
 /// Builds the studio with its bounce light, records the gather, bakes a whole volume of an empty room and reads a
-/// probe back, on every backend found, DX12 once with FXC and once with the compiler wgpu picks itself.
+/// probe back, on every backend found.
 #[test]
-#[ignore = "needs a GPU"]
 fn the_bounce_builds_and_draws_on_every_backend() {
     use super::super::shadow::{StudioGpu, Targets};
-    let mut ran = 0;
-    for (backends, fxc) in [(wgpu::Backends::VULKAN, false), (wgpu::Backends::GL, false)] {
-        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        desc.backends = backends;
-        if fxc {
-            desc.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::Fxc;
-        }
-        let instance = wgpu::Instance::new(desc);
-        let Ok(adapter) = now(instance.request_adapter(&Default::default())) else { continue };
+    crate::viewport::studio_build_tests::on_backends(|adapter, device, queue| {
         let info = adapter.get_info();
-        let Ok((device, queue)) = now(adapter.request_device(&Default::default())) else { continue };
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
         let (main, body) = layouts(&device);
@@ -503,14 +493,12 @@ fn the_bounce_builds_and_draws_on_every_backend() {
             seen = half(u16::from_le_bytes([bytes[last], bytes[last + 1]]));
         }
         let error = now(internal.pop()).or(now(validation.pop()));
-        assert!(error.is_none(), "{:?} fxc {fxc}: {error}", info.backend, error = error.unwrap());
-        assert!(built, "{:?} fxc {fxc}: the bounce did not build", info.backend);
+        assert!(error.is_none(), "{:?}: {error}", info.backend, error = error.unwrap());
+        assert!(built, "{:?}: the bounce did not build", info.backend);
         // An empty room: the probe sees all of it, Y0 times the sphere.
-        assert!((seen - Y0 * 4.0 * PI).abs() < 0.03, "{:?} fxc {fxc}: the last probe saw {seen}", info.backend);
-        eprintln!("bounce drew on {:?} {} fxc {fxc}", info.backend, info.name);
-        ran += 1;
-    }
-    assert!(ran > 0, "no adapter");
+        assert!((seen - Y0 * 4.0 * PI).abs() < 0.03, "{:?}: the last probe saw {seen}", info.backend);
+        eprintln!("bounce drew on {:?} {}", info.backend, info.name);
+    });
 }
 
 /// Times the gather at 1440x900 over the floor and wall, every pixel a surface, and a bake batch's projection, on
