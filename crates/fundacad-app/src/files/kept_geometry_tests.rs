@@ -84,7 +84,7 @@ fn a_picture_only_an_earlier_version_shows_comes_back_from_the_file() {
         std::fs::remove_file(blob_path(&session, hash)).unwrap();
     }
     assert_eq!(take_in(&d, None, &session, None), ["front.png"], "a material draws without its picture");
-    assert!(bring_back(&d, Some(&session), &[], Some(&file)).is_empty());
+    assert!(bring_back(&d, Some(&session), &[], &[&file]).unwrap().is_empty());
     assert!(blob_path(&session, &oak).is_file() && blob_path(&session, &photo).is_file());
     std::fs::remove_dir_all(session.parent().unwrap()).unwrap();
 }

@@ -69,10 +69,12 @@ fn converting_an_unchanged_document_keeps_its_picture_and_versions_without_a_ren
     let Some((files, _, cx)) = open(app, Some(path.clone())) else { return };
     for name in ["converted.funda", "converted.funda.json", "converted.fundab"] {
         let to = path.with_file_name(name);
-        let (mut write, ends) = cx.update(|_, cx| files.update(cx, |f, cx| f.start_write(to.clone(), cx))).unwrap();
+        let (mut write, ends) = cx
+            .update(|_, cx| files.update(cx, |f, cx| f.start_write(to.clone(), Some(super::Seen::at(&to)), cx)))
+            .unwrap();
         write.picture = None;
         let wrote = write.run();
-        assert!(cx.update(|window, cx| files.update(cx, |f, cx| f.end_write(write, wrote, window, cx))));
+        assert!(cx.update(|window, cx| files.update(cx, |f, cx| f.end_write(write, wrote, window, cx))).unwrap());
         drop(ends);
         assert_eq!(picture(&to).as_deref(), Some(jpeg.as_slice()));
         let text = fundacad_format::read_document(&to, to.parent().unwrap()).unwrap();
