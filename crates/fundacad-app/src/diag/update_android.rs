@@ -203,11 +203,11 @@ async fn hand_over(flow: Flow, release: Release, file: PathBuf, cx: &mut AsyncAp
                 None => Err(Answer::Failed("the file is no Android app".into())),
                 Some((_, false, _)) => Err(Answer::OtherKey),
                 Some((_, _, is)) if is.trim_start_matches('v') != version => {
-                    Err(Answer::Failed(format!("the file is version {is}, not {version}")))
+                    Err(Answer::Failed(tr!("updates.wrongVersion", actual = is, version = version)))
                 }
                 Some((code, ..)) if code <= f.own => Err(Answer::Older),
                 Some((code, ..)) if Some(code) != asset.code => {
-                    Err(Answer::Failed(format!("the file is another build of {version}")))
+                    Err(Answer::Failed(tr!("updates.wrongBuild", version = version)))
                 }
                 Some(_) => Ok(f.phone.allowed()),
             })

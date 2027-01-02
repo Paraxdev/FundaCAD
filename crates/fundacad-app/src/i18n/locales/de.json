@@ -5646,6 +5646,8 @@
   "updates.downloadFailed": "Das Update konnte nicht heruntergeladen werden, {why}",
   "updates.downloadingPct": "Das Update wird heruntergeladen, {pct} %",
   "updates.installFailed": "Das Update konnte nicht installiert werden, {why}",
+  "updates.wrongVersion": "die Datei enthält Version {actual} statt {version}",
+  "updates.wrongBuild": "die Datei enthält einen anderen Build von {version}",
   "updates.installing": "Das Update wird installiert…",
   "updates.unverified": "Das Update hat die Signaturprüfung nicht bestanden und wurde nicht installiert.",
   "updates.downloadInstall": "Herunterladen & installieren",

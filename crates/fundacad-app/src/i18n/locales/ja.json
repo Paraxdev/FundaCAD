@@ -5646,6 +5646,8 @@
   "updates.downloadFailed": "アップデートをダウンロードできませんでした（{why}）",
   "updates.downloadingPct": "アップデートをダウンロードしています（{pct}%）",
   "updates.installFailed": "アップデートをインストールできませんでした（{why}）",
+  "updates.wrongVersion": "ファイルのバージョンは{version}ではなく{actual}です",
+  "updates.wrongBuild": "ファイルはバージョン{version}の別のビルドです",
   "updates.installing": "アップデートをインストールしています…",
   "updates.unverified": "アップデートは署名の確認に失敗したため、インストールされませんでした。",
   "updates.downloadInstall": "ダウンロードしてインストール",

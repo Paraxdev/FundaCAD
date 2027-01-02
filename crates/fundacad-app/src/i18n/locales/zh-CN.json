@@ -5646,6 +5646,8 @@
   "updates.downloadFailed": "无法下载更新（{why}）",
   "updates.downloadingPct": "正在下载更新（{pct}%）",
   "updates.installFailed": "无法安装更新（{why}）",
+  "updates.wrongVersion": "文件中的版本是 {actual}，应为 {version}",
+  "updates.wrongBuild": "文件是版本 {version} 的另一个构建",
   "updates.installing": "正在安装更新…",
   "updates.unverified": "更新未通过签名校验，因此未安装。",
   "updates.downloadInstall": "下载并安装",
