@@ -223,9 +223,8 @@ pub fn referenced_geometry(doc: &Map<String, Value>) -> Vec<String> {
 // The version history keeps each feature as JSON text, and the app requires every import it names
 // (src/document/versions.ts referencedGeometry).
 fn history_geometry(doc: &Map<String, Value>) -> Vec<String> {
-    let objects = doc.get("versions").and_then(|v| v.get("objects")).and_then(Value::as_object);
     let mut out: Vec<String> = Vec::new();
-    for text in objects.into_iter().flat_map(|o| o.values()).filter_map(Value::as_str) {
+    for text in history_texts(doc) {
         if !text.contains("\"geom\"") {
             continue;
         }
@@ -260,6 +259,12 @@ pub fn optional_geometry(doc: &Map<String, Value>) -> Vec<String> {
             walk(v, &mut out);
         }
     }
+    // The settings of a saved version are JSON text.
+    let seen: std::collections::HashSet<&str> =
+        history_texts(doc).flat_map(|t| t.split('"')).filter(|s| is_hash(s)).collect();
+    out.extend(seen.into_iter().map(str::to_string));
+    out.sort();
+    out.dedup();
     out.retain(|d| !strict.contains(d));
     out
 }
@@ -274,7 +279,13 @@ pub fn lacking(doc: &Map<String, Value>, root: &Path) -> Vec<String> {
     out
 }
 
-/// The hash and a name of every picture `doc` shows: its reference images, the environment and those in materials.
+fn history_texts(doc: &Map<String, Value>) -> impl Iterator<Item = &str> {
+    let objects = doc.get("versions").and_then(|v| v.get("objects")).and_then(Value::as_object);
+    objects.into_iter().flat_map(|o| o.values()).filter_map(Value::as_str)
+}
+
+/// The hash and a name of every picture `doc` or a saved version of it shows: its reference images, the environment
+/// and those in materials.
 pub fn pictures(doc: &Map<String, Value>) -> Vec<(String, String)> {
     fn nodes(v: &Value, name: &str, out: &mut Vec<(String, String)>) {
         match v {
@@ -301,8 +312,12 @@ pub fn pictures(doc: &Map<String, Value>) -> Vec<(String, String)> {
     for m in list("materials") {
         nodes(m, &str_of(m, "name").unwrap_or_default(), &mut out);
     }
+    for text in history_texts(doc).filter(|t| t.contains("\"image\"")) {
+        out.extend(serde_json::from_str(text).map(|part| pictures(&part)).unwrap_or_default());
+    }
     out.retain(|(h, _)| is_hash(h));
-    out.dedup_by(|a, b| a == b);
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|(h, _)| seen.insert(h.clone()));
     out
 }
 

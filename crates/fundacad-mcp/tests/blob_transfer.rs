@@ -235,3 +235,27 @@ async fn a_picture_nobody_has_is_named_and_a_damaged_file_that_may_hold_it_stays
         assert!(text.contains(name), "{name} went without a word: {text}");
     }
 }
+
+#[tokio::test]
+async fn a_save_keeps_the_pictures_of_an_earlier_version_or_names_them() {
+    empty_local_store();
+    let [photo, sky, oak] = [40, 41, 42].map(geometry);
+    let mut rest = picture_doc(&digest(&photo), &digest(&sky), &digest(&oak));
+    rest.as_object_mut().unwrap().remove("features");
+    let doc = json!({"version": 5, "parameters": {}, "features": [], "versions": {
+        "objects": {"r1": rest.to_string()},
+        "versions": [{"id": "v1", "parent": null, "branch": "main", "message": "", "time": 1,
+                      "tree": {"features": [], "rest": "r1"}}],
+        "branches": {"main": "v1"}, "current": "main"}});
+    let held = HashMap::from([(digest(&sky), sky.clone()), (digest(&oak), oak.clone())]);
+    let srv = FundaCad::with_link(engine_holding(Arc::new(Mutex::new(held))).link());
+    srv.t_doc_set(args(json!({"document": doc}))).await.unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let path = a_path(&out, "part.funda");
+    let r = srv.t_doc_save(args(json!({"path": path.to_string_lossy()}))).await.unwrap();
+    assert!(!is_error(&r) && text_of(&r).contains("front.png"), "{}", text_of(&r));
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    for data in [&sky, &oak] {
+        assert_eq!(saved["geometry"][&digest(data)], json!(b64(data)));
+    }
+}
