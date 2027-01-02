@@ -1,27 +1,39 @@
-# On an iPhone Pro Max, which is 440 x 956 points.
+# On an iPhone Pro Max, which is 440 x 956 points, with one recent document.
 wait 10
 shot 1-start
-tap 327 410
-wait 12
+tap 327 545
+wait 15
 shot 2-template
-drag 300 700 200 620
+drag 200 760 320 700
 wait 2
 shot 3-orbit
-pinch 2
+pinch 0.6
 wait 2
 shot 4-pinch
+tap 250 480
+wait 2
+shot 5-picked
 tap 27 135
-wait 4
-shot 5-keyboard
+wait 3
+shot 6-search
 type fillet
 wait 3
-shot 6-typed
+shot 7-typed
 turn left
 wait 5
-shot 7-landscape
+shot 8-landscape
 turn up
 wait 5
-shot 8-upright
+shot 9-upright
 tap 82 84
 wait 3
-shot 9-menu
+shot 10-menu
+tap 220 700
+wait 2
+tap 26 84
+wait 4
+shot 11-home
+tap 165 137
+wait 8
+shot 12-open
+tree 12-open

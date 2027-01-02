@@ -1,0 +1,6 @@
+# On an iPad Pro 11, which is 834 x 1210 points, with one recent document.
+wait 10
+shot 1-start
+turn left
+wait 5
+shot 2-landscape
