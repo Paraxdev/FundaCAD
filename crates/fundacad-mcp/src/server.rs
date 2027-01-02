@@ -319,19 +319,38 @@ fn doc_file(st: &State) -> Option<PathBuf> {
     }
 }
 
+/// One step, parameter or material, with the key it is under and its name there.
+type Part<'a> = (&'a str, &'a str, &'a Value);
+
+fn parts(d: &Doc) -> Vec<Part<'_>> {
+    let mut out = Vec::new();
+    for (key, v) in d.iter().filter(|(k, _)| *k != "bodyIds") {
+        match v {
+            Value::Array(all) => out.extend(all.iter().map(|v| (key.as_str(), "", v))),
+            Value::Object(all) => out.extend(all.iter().map(|(name, v)| (key.as_str(), name.as_str(), v))),
+            v => out.push((key, "", v)),
+        }
+    }
+    out
+}
+
 /// Whether `now` is the document from before a `doc_open`, maybe changed since, and not `seen`, the opened one. Where
 /// that cannot be told it is, since a `doc_save` that asks for a path is better than one over the opened file.
 fn went_back(was: &Doc, seen: &Doc, now: &Doc) -> bool {
-    if was == now {
+    use fundacad_core::body_ids::same_but_map as same;
+    if same(was, seen) || same(seen, now) {
+        return false;
+    }
+    if same(was, now) {
         return true;
     }
-    let only = |a: &Doc, b: &Doc| {
-        let not_in_b = model::features(a).iter().filter(|f| !model::features(b).contains(f));
-        let kept = not_in_b.clone().filter(|f| model::features(now).contains(f)).count();
-        (not_in_b.count(), kept)
+    let (was, seen, now) = (parts(was), parts(seen), parts(now));
+    let only = |a: &[Part], b: &[Part]| {
+        let not_in_b = a.iter().filter(|p| !b.contains(p));
+        (not_in_b.clone().count(), not_in_b.filter(|p| now.contains(p)).count())
     };
-    let ((_, of_was), (opened, of_opened)) = (only(was, seen), only(seen, was));
-    of_was > of_opened || opened > 0 && of_opened == 0
+    let ((before, of_was), (opened, of_opened)) = (only(&was, &seen), only(&seen, &was));
+    of_was > of_opened || of_opened == 0 && (opened > 0 || before == 0)
 }
 
 struct State {
