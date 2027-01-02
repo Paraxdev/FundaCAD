@@ -84,6 +84,7 @@ pub struct Publish {
     pub full: Arc<str>,
     pub beat: Arc<str>,
     pub blobs: Option<Blobs>,
+    guide: Arc<Mutex<host::Guide>>,
 }
 
 /// Where the imported parts and pictures `doc` names are, and the store an assistant's engine reads them from.
@@ -98,6 +99,8 @@ pub struct Blobs {
 #[derive(Default)]
 pub struct State {
     doc_id: String,
+    /// Replies still on their way when the document changes go to the previous guide.
+    guide: Arc<Mutex<host::Guide>>,
     /// The folder of the open document's blobs, and the shared store.
     folders: Option<(PathBuf, PathBuf)>,
     shown: Option<Arc<Doc>>,
@@ -130,6 +133,7 @@ impl State {
     pub fn show(&mut self, doc_id: &str, doc: &Doc, title: &str, can_edit: bool) {
         if doc_id != self.doc_id {
             self.doc_id = doc_id.to_string();
+            self.guide = Arc::default();
             self.applied.clear();
             self.refused.clear();
             self.shown = None;
@@ -183,7 +187,13 @@ impl State {
         request["document"] = json!(self.shown.as_deref());
         let (doc, folders) = (self.shown.clone(), self.folders.clone());
         let blobs = doc.zip(folders).map(|(doc, (from, to))| Blobs { doc, from, to });
-        Some(Publish { copy: self.copy, full: Arc::from(request.to_string()), beat: Arc::from(beat), blobs })
+        Some(Publish {
+            copy: self.copy,
+            full: Arc::from(request.to_string()),
+            beat: Arc::from(beat),
+            blobs,
+            guide: self.guide.clone(),
+        })
     }
 
     /// The next document opens with a fresh status.
@@ -351,7 +361,6 @@ fn tick(cx: &mut App) {
         return;
     };
     let viewport = files.read(cx).viewport().clone();
-    guide(&viewport, cx);
     let doc_id = |cx: &App| {
         let dir = viewport.read(cx).blob_dir()?;
         Some(dir.file_name()?.to_string_lossy().into_owned())
@@ -380,13 +389,14 @@ fn tick(cx: &mut App) {
             return;
         }
     }
-    live.publish();
+    guide(&viewport, cx);
+    cx.global_mut::<Live>().publish();
 }
 
 /// Shows the steps assistants sent and hands back what became of them.
 fn guide(viewport: &Entity<crate::viewport::Viewport>, cx: &mut App) {
-    let shared = cx.global::<Live>().shared.clone();
-    let slot = || shared.guide.lock().unwrap_or_else(|p| p.into_inner());
+    let guide = cx.global::<Live>().state.guide.clone();
+    let slot = || guide.lock().unwrap_or_else(|p| p.into_inner());
     let sent = std::mem::take(&mut slot().commands);
     crate::guide::apply(&sent, viewport, cx);
     if let Some(state) = crate::guide::state(cx) {

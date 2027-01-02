@@ -186,3 +186,29 @@ fn no_other_document_comes_in_while_a_file_is_read_into_the_open_one(app: &mut T
         assert_eq!(width(cx), Some(13.5));
     });
 }
+
+#[gpui::test]
+fn a_guide_command_in_flight_only_reaches_its_own_document(app: &mut TestAppContext) {
+    let Some((_files, viewport, cx)) = open(app, None) else { return };
+    cx.update(|_, cx| {
+        cx.set_global(Live::default());
+        let show = |id: &str, cx: &mut gpui::App| {
+            let doc = viewport.read(cx).doc().unwrap().clone();
+            let live = cx.global_mut::<Live>();
+            live.state.show(id, &doc, id, true);
+            live.publish();
+            live.shared.request.lock().unwrap().clone().unwrap()
+        };
+        let old = show("first", cx);
+        viewport.update(cx, |v, cx| v.open_doc(new_document(), cx)).unwrap();
+        let current = show("second", cx);
+        let wait = json!({"kind": "wait", "seq": 1, "until": ["feature"]});
+        old.guide.lock().unwrap().commands.push(wait.clone());
+        super::guide(&viewport, cx);
+        assert!(!crate::guide::on(cx), "the previous document started a wait here");
+
+        current.guide.lock().unwrap().commands.push(wait);
+        super::guide(&viewport, cx);
+        assert!(crate::guide::on(cx));
+    });
+}
