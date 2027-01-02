@@ -145,9 +145,7 @@ pub fn write_container(
     let meshes: BTreeMap<String, PathBuf> =
         mesh_paths.iter().filter(|(k, p)| is_safe_key(k) && p.exists()).map(|(k, p)| (k.clone(), p.clone())).collect();
     let carried: Vec<(crate::fnda::Carried, PathBuf)> = carried.iter().filter(|(_, p)| p.exists()).cloned().collect();
-    for src in blob_paths.values() {
-        std::fs::metadata(src).map_err(|e| format!("could not read geometry {}: {e}", src.display()))?;
-    }
+    crate::fnda::check_writable(&document, blob_paths)?;
     if let Some(parent) = dest.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;

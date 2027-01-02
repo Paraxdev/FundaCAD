@@ -546,3 +546,19 @@ fn a_document_section_past_the_json_cap_is_refused_before_it_is_read() {
     assert!(err.contains("1024 MiB"), "{err}");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn a_save_past_what_an_open_reads_is_refused_before_writing() {
+    let dir = tmpdir("toobig");
+    let path = dir.join("part.fundab");
+    std::fs::rename(sample(&dir).0, &path).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let big = dir.join("big.bin");
+    File::create(&big).unwrap().set_len(1 << 30).unwrap();
+    let blobs: BTreeMap<String, PathBuf> = (0..9).map(|i| (format!("{i:032x}"), big.clone())).collect();
+    let err =
+        fundacad_format::container::write_document(&path, "{}", &blobs, &BTreeMap::new(), &[], "test").unwrap_err();
+    assert!(err.contains("8 GiB"), "{err}");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let _ = std::fs::remove_dir_all(&dir);
+}

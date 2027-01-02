@@ -690,6 +690,22 @@ fn check_document_len(entry: &Entry) -> Result<(), String> {
     Ok(())
 }
 
+/// Refuses a document that `read_file` would not open again, before any of it is written.
+pub(crate) fn check_writable(document: &[u8], blobs: &BTreeMap<String, PathBuf>) -> Result<(), String> {
+    if document.len() as u64 > crate::json_doc::MAX_DOC_TEXT {
+        return Err(crate::json_doc::too_big(crate::json_doc::MAX_DOC_TEXT));
+    }
+    let mut total = 0u64;
+    for src in blobs.values() {
+        let meta = std::fs::metadata(src).map_err(|e| format!("could not read geometry {}: {e}", src.display()))?;
+        total = total.saturating_add(meta.len());
+    }
+    if total > MAX_RAW {
+        return Err(format!("The imported geometry is larger than the {} GiB a document can hold.", MAX_RAW >> 30));
+    }
+    Ok(())
+}
+
 fn decode_section<S: Write>(
     mut reader: SectionReader,
     entry: &Entry,
