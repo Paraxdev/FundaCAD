@@ -183,3 +183,38 @@ fn a_list_opened_by_key_and_closed_with_the_pointer_keeps_the_keys_outside_a_sec
         }
     }
 }
+
+#[gpui::test]
+fn comfortable_text_keeps_the_chosen_label_on_one_line_and_shows_it_whole_on_hover(app: &mut TestAppContext) {
+    const LABEL: &str = "Use the direction of the longest straight edge of the selected mounting plate";
+    struct Narrow;
+    impl Render for Narrow {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let options = vec![Choice::new("short", "Short"), Choice::new("long", LABEL)];
+            div()
+                .w(px(150.))
+                .child(Select::new("first", options.clone(), "short"))
+                .child(Select::new("second", options, "long"))
+        }
+    }
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(crate::theme::Settings::default(), vec![], cx);
+        crate::settings::set(cx, crate::prefs::comfort::KEY, &true);
+        crate::prefs::comfort::apply(cx);
+    });
+    let (_, cx) = app.add_window_view(|_, _| Narrow);
+    cx.run_until_parked();
+    let long = cx.debug_bounds("second").unwrap();
+    assert_eq!(long.size, cx.debug_bounds("first").unwrap().size);
+    cx.simulate_mouse_move(long.center(), None, Modifiers::none());
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let tip = cx.debug_bounds("tooltip-box").expect("hover shows the choice");
+    assert!(tip.size.width > long.size.width && tip.size.height > long.size.height, "{tip:?}");
+    let button = trigger(&Ctl::new("second"), LABEL.into(), false);
+    let mut node = accesskit::Node::new(button.a11y_role().unwrap());
+    button.write_a11y_info(&mut node);
+    assert_eq!((node.role(), node.label()), (Role::ComboBox, Some(LABEL)));
+}

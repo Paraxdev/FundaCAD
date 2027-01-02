@@ -296,20 +296,16 @@ impl Shell {
         let fc = self.source.is_some();
         let renaming = self.timeline.field.as_ref().filter(|x| x.id == id && x.kind == FieldKind::Rename);
         let step = steps::features(&self.timeline.doc).get(i).copied();
-        let tip: SharedString = step.map(|g| chips::tooltip(g, i, &marks)).unwrap_or_default().into();
+        let tip = step.filter(|_| fc && grouping.is_none()).map(|g| chips::tooltip(g, i, &marks).into());
         let plane = step.and_then(|g| g.get("type")?.as_str()) == Some("datumPlane");
         let (key, menu_key, drop_key, over_key) = (id.to_owned(), id.to_owned(), id.to_owned(), id.to_owned());
         let doc = self.timeline.doc.clone();
         let (wash, refuse) = (t.accent_wash, t.error_tint);
         let label = match renaming {
             Some(field) => row_field(t, &field.input, cx).flex_1().min_w_0().into_any_element(),
-            None => text(t, FS_BODY)
-                .flex_1()
-                .min_w_0()
-                .truncate()
+            None => crate::ui::row_label(text(t, FS_BODY), name.clone())
                 .text_color(colour)
                 .when(suppressed, |d| d.line_through())
-                .child(name.clone())
                 .into_any_element(),
         };
         let flag = match (&marks.failed, &marks.warning, f.health) {
@@ -319,8 +315,7 @@ impl Shell {
             (None, None, Health::Ok) if marks.unbuilt => Some(icon("pause", 14., t.warn)),
             (None, None, Health::Ok) => None,
         };
-        let el = div()
-            .id(("step", i))
+        let el = step_button(i, name.clone(), tip)
             .when(nested, |d| d.ml(px(S_4)))
             .debug_selector(|| format!("step-{id}"))
             .relative()
@@ -347,7 +342,6 @@ impl Shell {
                         this.open_menu(&menu_key, window.from_area_at(ev.position), cx)
                     }),
                 )
-                .tooltip(crate::ui::tooltip::text(tip))
                 .when(renaming.is_none(), |d| {
                     d.on_drag(DragRow { id: id.to_owned(), glyph: f.glyph, name: name.clone() }, |row, _, _, cx| {
                         cx.new(|_| row.clone())
@@ -423,6 +417,14 @@ impl Shell {
     }
 }
 
+fn step_button(i: usize, name: SharedString, tip: Option<SharedString>) -> Stateful<Div> {
+    div()
+        .id(("step", i))
+        .role(Role::Button)
+        .aria_label(name.clone())
+        .tooltip(crate::ui::tooltip::text(tip.unwrap_or(name)))
+}
+
 /// The rename or note field of a row, `.t-rename` in TimelineBar.vue.
 fn row_field(t: &Theme, input: &Entity<InputState>, cx: &mut Context<Shell>) -> Div {
     div()
@@ -477,6 +479,10 @@ pub(super) fn format_value(v: f64) -> String {
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" { "0" } else { s }.to_string()
 }
+
+#[cfg(test)]
+#[path = "history_name_tests.rs"]
+mod name_tests;
 
 #[cfg(test)]
 mod tests {

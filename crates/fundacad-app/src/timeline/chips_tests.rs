@@ -87,7 +87,7 @@ fn the_tooltip_reads_place_and_type_then_each_mark() {
     };
     assert_eq!(
         tip(0, &full).as_deref(),
-        Some("1 · Sketch\nFile: clip.step\nFailed: no profile\nSuppressed\nSwitched off: its Active when condition is 0\nYour note: ask Ana")
+        Some("1 · Sketch\nOutline\nFile: clip.step\nFailed: no profile\nSuppressed\nSwitched off: its Active when condition is 0\nYour note: ask Ana")
     );
     let advisory = Marks { warning: Some("sealed a void".into()), advisory: true, ..Marks::default() };
     assert_eq!(tip(3, &advisory).as_deref(), Some("4 · Extrude\nNote: sealed a void"));

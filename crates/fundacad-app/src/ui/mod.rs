@@ -206,6 +206,10 @@ pub fn text(t: &Theme, fs: f32) -> Div {
     div().text_size(px(fs)).line_height(line_normal(fs)).text_color(t.text)
 }
 
+pub fn row_label(style: Div, label: impl IntoElement) -> Div {
+    style.flex_1().min_w_0().truncate().child(label)
+}
+
 /// A bare name is the app's own icon, `plugin/name` one a plugin ships, as `printing/print`.
 pub fn icon_path(name: &str) -> String {
     if name.contains('/') {

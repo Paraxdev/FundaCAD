@@ -204,6 +204,14 @@ impl Control for Select {
     }
 }
 
+fn trigger(ctl: &Ctl, shown: SharedString, open: bool) -> Stateful<Div> {
+    ctl.root()
+        .role(Role::ComboBox)
+        .aria_label(shown.clone())
+        .aria_expanded(open)
+        .when(!open && !shown.is_empty(), |d| d.tooltip(super::tooltip::text(shown)))
+}
+
 impl RenderOnce for Select {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme().clone();
@@ -218,7 +226,7 @@ impl RenderOnce for Select {
         let is_open = really_open || ctl.forced.is_some_and(|s| s.on > 0.);
         ctl.status = ctl.status.with_on(is_open);
         let shown = options.iter().find(|o| o.value == value).map_or(value.clone(), |o| o.label.clone());
-        let mut el = ctl.root().relative().flex().items_center().w_full();
+        let mut el = trigger(&ctl, shown.clone(), is_open).relative().flex().items_center().w_full();
         let disabled: Rc<[bool]> = options.iter().map(|o| o.disabled).collect();
         let selected = options.iter().position(|o| o.value == value);
         if !ctl.status.disabled {
@@ -268,9 +276,7 @@ impl RenderOnce for Select {
         let trigger = stateful(ctl.id.clone(), el, ctl.status, ctl.forced, move |d, s| {
             let l = look(&t, pref, s);
             l.apply(d)
-                .child(
-                    div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(shown.clone()),
-                )
+                .child(super::row_label(div(), shown.clone()))
                 .child(div().absolute().right(px(S_2)).child(super::icon("caretDown", CARET, t.text_dim)))
         });
         let list =
