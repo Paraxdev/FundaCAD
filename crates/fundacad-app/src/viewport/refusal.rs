@@ -25,7 +25,8 @@ pub(super) fn stop_cause(cause: &str) -> String {
     said(&CAUSES, cause).unwrap_or_else(|| cause.to_owned())
 }
 
-const REASONS: [Known; 299] = [
+const REASONS: [Known; 300] = [
+    ("the document is too large to send to the engine", "engine.tooLargeRefused"),
     ("the geometry kernel stopped while working on this", "viewport.engineStopped"),
     ("the geometry kernel crashed on this operation", "viewport.engineCrashed"),
     ("one operation stalled for over {n} s, the geometry kernel was restarted", "viewport.engineStalled"),
