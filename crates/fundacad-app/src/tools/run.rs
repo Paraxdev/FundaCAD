@@ -38,6 +38,9 @@ pub struct Run {
     pub broken: bool,
     /// The steps that failed before this run, None when no build had answered. Runtime only, never saved.
     pub failing: Option<Vec<String>>,
+    /// The revision of the last edit made beside this run and what failed before it, until that is built. Runtime only,
+    /// never saved.
+    pub beside: Option<(u64, Vec<String>)>,
     /// What a Move that carries sketches writes on them. Runtime only, never saved.
     pub moved: Option<Arc<Moved>>,
     /// The reference the next click replaces. Runtime only, never saved.
@@ -144,6 +147,7 @@ impl Run {
             ambient: false,
             broken: false,
             failing: None,
+            beside: None,
             moved: None,
             repick: None,
             told: Default::default(),

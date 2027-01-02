@@ -1024,6 +1024,7 @@ impl Viewport {
         if self.blend.is_some() {
             return Err(i18n::t("viewport.edgeDragged"));
         }
+        let failed = self.failed_beside();
         let session = self.session.as_mut().ok_or_else(|| i18n::t("files.openDocumentFirst"))?;
         let before = session.doc.clone();
         let moved = self.tool.as_ref().and_then(|t| t.moved.clone());
@@ -1044,7 +1045,10 @@ impl Viewport {
             // A running tool's own edits are one step, recorded when it finishes.
             match (self.tool.as_mut(), aside) {
                 (None, _) => self.undo.record(before, key, label),
-                (Some(t), Some(aside)) => self.undo.record(t.take_beside(aside), key, label),
+                (Some(t), Some(aside)) => {
+                    self.undo.record(t.take_beside(aside), key, label);
+                    self.edited_beside(failed);
+                }
                 (Some(_), None) => {}
             }
             self.settle_tool(cx);
@@ -1071,6 +1075,7 @@ impl Viewport {
             return false;
         };
         let Some(before) = self.undo.take_open(&key) else { return false };
+        let failed = self.failed_beside();
         let Some(session) = self.session.as_mut() else { return false };
         let back = match self.tool.as_mut() {
             Some(t) => {
@@ -1086,6 +1091,7 @@ impl Viewport {
         }) {
             log::info!("the canceled drag did not go back: {why}");
         }
+        self.edited_beside(failed);
         self.win.changes += 1;
         self.show_built();
         cx.notify();
@@ -1425,6 +1431,7 @@ impl Viewport {
         if let Some(mesh) = latest.filter(|m| !self.stream_hold(m, cx)) {
             self.apply_mesh(mesh, cx);
         }
+        self.settle_beside();
         self.prove_commit(cx);
         self.next_pull_go(cx);
         self.len_tick(cx);

@@ -319,3 +319,33 @@ fn a_value_written_in_history_names_the_later_step_it_breaks_until_the_next_edit
     assert!(write(&v, cx, 1.5).is_some(), "the next value that breaks it says so too");
     assert_eq!(write(&v, cx, 5.0), None);
 }
+
+#[gpui::test]
+fn a_step_broken_by_an_edit_beside_the_tool_does_not_hold_it(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    let mut with = corner_and_rim(4.0);
+    let post = json!({"id": "f4", "type": "cylinder", "radius": 2.0, "height": 50.0, "operation": "new"});
+    with["features"].as_array_mut().unwrap().push(post);
+    load(&v, cx, with);
+    let beside = |v: &Entity<Viewport>, cx: &mut VisualTestContext, radius: i32| {
+        let set = move |d: &mut Doc| {
+            d["features"][3]["radius"] = json!(radius);
+            Ok(())
+        };
+        cx.update(|_, cx| v.update(cx, |v, cx| v.edit_step(None, None, set, cx))).unwrap().unwrap();
+        settled(v, cx);
+        assert_eq!(cx.update(|_, cx| v.read(cx).failing()).unwrap().contains(&"f4".to_owned()), radius == 0);
+    };
+    begin(&v, cx);
+    beside(&v, cx, 0);
+    assert_eq!(refusal(&v, cx), None, "the tool did not break it");
+    enter(&v, cx, "2");
+    let why = refusal(&v, cx).expect("the tool's own value breaks the chamfer");
+    assert!(why.starts_with("Chamfer 1 "), "{why}");
+    beside(&v, cx, 3);
+    assert!(refusal(&v, cx).is_some_and(|w| w.starts_with("Chamfer 1 ")), "another edit does not excuse it");
+    beside(&v, cx, 0);
+    enter(&v, cx, "5");
+    assert!(!open_tool(&v, cx));
+    assert_eq!(doc(&v, cx)["features"][1]["radius"], json!(5));
+}
