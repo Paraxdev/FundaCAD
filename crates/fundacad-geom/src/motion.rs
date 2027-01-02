@@ -198,13 +198,10 @@ impl Search<'_> {
     /// How far a part may travel from here and still not jump over another.
     fn travel(&self, bodies: &[BuiltBody], boxes: &[[f64; 6]]) -> f64 {
         let apart = self.pairs(bodies).into_iter().filter(|&(i, j)| !self.passes(&bodies[i], &bodies[j]));
-        let step = |(i, j): (usize, usize)| {
-            let (a, b) = (&boxes[i], &boxes[j]);
-            // Two thin parts side by side would take thousands of steps past each other.
-            let least = large(a).max(large(b)) / 400.0;
-            (gap(a, b).max(thin(a).min(thin(b))) / 2.0).max(least)
-        };
-        apart.map(step).fold(self.size / 8.0, f64::min).max(self.size / 1e5)
+        apart
+            .map(|(i, j)| gap(&boxes[i], &boxes[j]).max(thin(&boxes[i]).min(thin(&boxes[j]))) / 2.0)
+            .fold(self.size / 8.0, f64::min)
+            .max(DEEP)
     }
 
     /// The change of the value that takes the parts `travel` mm at most, as far as the driven one tells.

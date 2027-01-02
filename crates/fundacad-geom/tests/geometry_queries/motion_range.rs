@@ -181,4 +181,10 @@ fn a_thin_block_on_a_long_rail_does_not_jump_over_a_thin_stop() {
     side(&r, "high", "contact", 9.0);
     side(&r, "low", "contact", -2999.0);
     assert!(r["checks"].as_u64().unwrap() < 200, "{r}");
+
+    // A stop spanning the rail is still only 1 mm thick along the travel.
+    f[4]["width"] = json!(10000);
+    let r = ask(&f, "offset", json!({}));
+    side(&r, "high", "contact", 9.0);
+    side(&r, "low", "contact", -2999.0);
 }
