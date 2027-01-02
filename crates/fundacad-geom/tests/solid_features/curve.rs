@@ -330,3 +330,26 @@ fn a_bridge_that_cannot_be_drawn_says_why() {
         assert!(got.contains(words), "{more}: {got}");
     }
 }
+
+#[test]
+fn a_bridge_leaves_from_the_line_it_names_and_from_no_other_that_ends_there() {
+    let bridged = |across: bool, up: bool| {
+        let mut entities = vec![json!({"type": "line", "id": "h", "x1": -10, "y1": 0, "x2": 0, "y2": 0})];
+        if !across {
+            entities[0]["construction"] = json!(true);
+        }
+        if up {
+            entities.push(json!({"type": "line", "id": "v", "x1": 0, "y1": -10, "x2": 0, "y2": 0}));
+        }
+        let sketch = json!({"id": "s", "type": "sketch", "plane": "XY", "entities": entities});
+        let c0 = json!({"id": "c0", "type": "curve", "points": at(&[[40.0, 30.0, 0.0], [40.0, 50.0, 0.0]])});
+        let from = json!({"sketch": "s", "entity": "h", "p": 1});
+        build(json!([sketch, c0, bridge(json!({"from": from, "to": {"curve": "c0", "end": "start"}}))]))
+    };
+    for up in [false, true] {
+        let (_, way, _) = leaves(&lines(&bridged(true, up))[0]);
+        assert!(way.x > 0.99, "another line there {up}: it sets off along {way}");
+    }
+    let r = bridged(false, true);
+    assert!(r.errors[0].message.contains("is a construction curve"), "{:?}", r.errors);
+}
