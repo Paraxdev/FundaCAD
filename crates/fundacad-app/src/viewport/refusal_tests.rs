@@ -78,6 +78,8 @@ fn the_engines_sentences_come_out_in_the_readers_words() {
     let away = "Pipe: a wall of 3 mm leaves no hole in a pipe 5 mm wide, it has to be thinner than 2.5 mm.";
     assert_eq!(plain(away), "The wall leaves no hole, it must be thinner than 2.5 mm");
     crate::i18n::speak("de");
+    let large = "the document is too large to send to the engine: 129 MB, the limit is 128 MB";
+    assert_eq!(plain(large), t("engine.tooLargeRefused"));
     let smooth = "can't chamfer here, 2 of the 3 selected edges are already smooth. The faces meet tangentially.";
     assert_eq!(plain(smooth), tr!("tool.fillet.smooth", kind = "chamfer", n = 2));
     assert_eq!(plain(away), "Die Wand lässt kein Loch, sie muss dünner als 2,5 mm sein");
@@ -92,6 +94,7 @@ fn a_geometry_kernel_that_ended_says_why_in_the_readers_words() {
         "signal: 11 (SIGSEGV)",
         "it did not stop when asked",
         "it ended itself over a stalled job",
+        "it stopped taking requests",
         "the geometry kernel stopped while working on this",
         "the geometry kernel crashed on this operation",
         "one operation stalled for over 30 s, the geometry kernel was restarted",
@@ -117,6 +120,7 @@ fn the_rarer_refusals_come_out_in_german_too() {
         ("Bridge Curve: the start strength must be more than 0 and at most 10, it is 12.", tr!("tool.refused.bridgeStrength", most = 10)),
         ("Bridge Curve: two curves meet at the first end, pick an end that is free.", t("tool.refused.bridgeMeets")),
         ("Intersection Curve: the two do not cross. Move one of them or pick another one.", t("tool.refused.crossMisses")),
+        ("Hole: a position is past the edge of the curved face, where the hole would be a closed hollow. Move it onto the face.", t("tool.refused.holePast")),
         ("Pattern: countX times countY makes 90000 copies, at most 400 are possible, lower one of them", tr!("tool.refused.copiesMany", n = 400)),
         ("Pattern: Fillet 1 is a fillet, which cannot be patterned. Only a feature that cuts or joins material can be patterned. To repeat a whole body, pattern the body instead.", t("tool.refused.copiesKind")),
         ("Cut split Body 1 into 3 pieces", tr!("tool.refused.bodyPieces", n = 3)),
@@ -124,6 +128,7 @@ fn the_rarer_refusals_come_out_in_german_too() {
         ("Body 1 is not a closed solid, 4 of its edges bound only one face, so it has no inside", t("tool.refused.surface")),
         ("mechanism: joints[j1].a is on body4, which is missing or was consumed", t("tool.refused.bodyGone")),
         ("mechanism: the angle 20 deg on j1 is below its lowest value, 30.5 deg", "Der Antrieb liegt unter seinem kleinsten Wert, 30,5°".into()),
+        ("mechanism: with no value set j1 rests at 0 mm, which is below its lowest value, 5 mm", "Der Antrieb liegt unter seinem kleinsten Wert, 5 mm".into()),
         (apart, tr!("tool.refused.mechApart", joint = "j2")),
         (reach, "Das Gestänge erreicht diesen Wert nicht, es sperrt bei etwa 41,5°".into()),
         (gives, "Das Gestänge erreicht diesen Wert nicht, es sperrt bei etwa 41,5 mm".into()),
@@ -360,4 +365,34 @@ fn a_value_written_in_history_names_the_later_step_it_breaks_until_the_next_edit
     assert!(write(&v, cx, 2.0).is_some_and(|w| w.starts_with("Chamfer 1 fails with this value: ")));
     assert!(write(&v, cx, 1.5).is_some(), "the next value that breaks it says so too");
     assert_eq!(write(&v, cx, 5.0), None);
+}
+
+#[gpui::test]
+fn a_step_broken_by_an_edit_beside_the_tool_does_not_hold_it(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    let mut with = corner_and_rim(4.0);
+    let post = json!({"id": "f4", "type": "cylinder", "radius": 2.0, "height": 50.0, "operation": "new"});
+    with["features"].as_array_mut().unwrap().push(post);
+    load(&v, cx, with);
+    let beside = |v: &Entity<Viewport>, cx: &mut VisualTestContext, radius: i32| {
+        let set = move |d: &mut Doc| {
+            d["features"][3]["radius"] = json!(radius);
+            Ok(())
+        };
+        cx.update(|_, cx| v.update(cx, |v, cx| v.edit_step(None, None, set, cx))).unwrap().unwrap();
+        settled(v, cx);
+        assert_eq!(cx.update(|_, cx| v.read(cx).failing()).unwrap().contains(&"f4".to_owned()), radius == 0);
+    };
+    begin(&v, cx);
+    beside(&v, cx, 0);
+    assert_eq!(refusal(&v, cx), None, "the tool did not break it");
+    enter(&v, cx, "2");
+    let why = refusal(&v, cx).expect("the tool's own value breaks the chamfer");
+    assert!(why.starts_with("Chamfer 1 "), "{why}");
+    beside(&v, cx, 3);
+    assert!(refusal(&v, cx).is_some_and(|w| w.starts_with("Chamfer 1 ")), "another edit does not excuse it");
+    beside(&v, cx, 0);
+    enter(&v, cx, "5");
+    assert!(!open_tool(&v, cx));
+    assert_eq!(doc(&v, cx)["features"][1]["radius"], json!(5));
 }

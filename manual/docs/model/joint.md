@@ -29,4 +29,17 @@ The card beside the view lists the joints so far. Its choices also answer to the
 
 Double-click the mechanism in History or in Items to drive it. Drag the arrow or the dial, or type the value, and the linkage follows. A value the linkage cannot reach says so and leaves the parts where they last fit. If a parameter alone holds the value, dragging changes the parameter. With no drive, or a value held by an expression, its values open in History instead.
 
-Stop at contact works here as it does for a joint. The card also shows the range of motion, how far the drive goes each way and what stops it there. Set as limits keeps the drive between those two values from then on, and Remove limits lets it go further again. A value past a limit is refused.
+Stop at contact works here as it does for a joint.
+
+### Range of motion
+
+The card also shows the range of motion, how far the drive goes each way and what stops it there, either two parts that touch or the linkage reaching no further.
+
+1. Double-click the mechanism in History.
+2. Wait until the card shows a value, or Nothing in the way, for Lowest and Highest.
+3. Click Play to watch the parts move. Play stops at the first contact and names the two parts. Play again runs the other way, and Pause holds the parts where they are.
+4. Click Set as limits to keep the drive between those two values from then on.
+
+Play stays within the range even while Stop at contact is off, and it ends at a limit that comes before the contact. A turn with nothing in the way goes round until you pause it. The parts stay where the motion ended, Esc puts them back.
+
+Remove limits lets the drive go further again. A value past a limit is refused.

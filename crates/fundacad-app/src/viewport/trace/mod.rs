@@ -214,7 +214,8 @@ impl Host {
 
     /// The traced picture's size in pixels for a view `size` device pixels big.
     fn trace_size(v: &View) -> (u32, u32) {
-        let k = state::render_scale(v.scale, v.size.height.0 as f32 / v.scale.max(0.1), v.limits.trace_scale);
+        let css_height = v.size.height.0 as f32 / v.scale.max(0.1);
+        let k = state::render_scale(v.scale, css_height, v.limits.trace_scale, v.printed > 0.0);
         let k = if worker().status().cpu { k * CPU_SCALE } else { k };
         let w = (v.size.width.0.max(1) as f32 * k).round().max(1.0) as u32;
         let h = (v.size.height.0.max(1) as f32 * k).round().max(1.0) as u32;
@@ -416,7 +417,7 @@ impl Host {
                         flags: flags(i),
                         faces: v.faces.get(i).cloned().unwrap_or_default(),
                         at: v.apart.get(i).copied().unwrap_or_default(),
-                        printed,
+                        printed: printed && i < v.scene.bodies.len(),
                     })
                     .collect(),
             ));

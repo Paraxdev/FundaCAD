@@ -84,6 +84,9 @@ fn android_is_offered_only_an_apk_it_takes() {
         assert!(got.reached() && got.message("").contains("without an app for Android"), "{}", got.message(""));
     }
 
+    // Going back to a release without an app for Android is no news that this build is the latest.
+    assert_eq!(judge(Channel::Stable, &feed("2.0.0", "{}")), Outcome::NoApk("2.0.0".into()));
+
     // Another channel can name an older version, which installs only when it was built later.
     assert!(matches!(judge(Channel::Stable, &feed("2.0.0", &apk(100_301))), Outcome::Newer(r) if r.downgrade));
     for code in [100_300, 100_299] {
@@ -289,4 +292,29 @@ fn a_local_feed_reads_files_beside_it() {
     assert_eq!(std::fs::read(&to).unwrap(), b"payload");
     assert_eq!(seen.last(), Some(&(7, Some(7))));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_download_that_stands_still_ends_long_before_its_time_is_up() {
+    use std::io::{Read as _, Write as _};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/a.apk", server.local_addr().unwrap());
+    let (done, held) = std::sync::mpsc::channel::<()>();
+    let serve = std::thread::spawn(move || {
+        let (mut to, _) = server.accept().unwrap();
+        let _ = to.read(&mut [0; 4096]);
+        to.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\nthe first bytes").unwrap();
+        let _ = held.recv();
+    });
+    let began = std::time::Instant::now();
+    let agent = Web::agent(Duration::from_secs(20), Duration::from_millis(300));
+    let resp = agent.get(&url).config().https_only(false).build().call().unwrap();
+    let to = std::env::temp_dir().join(format!("fundacad-stalled-{}", std::process::id()));
+    let mut got = 0;
+    let end = copy_to(&mut resp.into_body().into_reader(), &to, Some(1000), &mut |n, _| got = n);
+    drop(done);
+    serve.join().unwrap();
+    let _ = std::fs::remove_file(&to);
+    assert!(end.is_err() && got == 15, "{end:?} after {got} bytes");
+    assert!(began.elapsed() < Duration::from_secs(10), "it took {:?}", began.elapsed());
 }

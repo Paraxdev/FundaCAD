@@ -197,8 +197,8 @@ enum Onto {
 /// How far a hollow face rises over its tangent plane within `r` of `p`, so the tool can start above all of it.
 fn rise(face: &Face, p: DVec3, n: DVec3, r: f64) -> f64 {
     let (x, y) = n.any_orthonormal_pair();
-    let over = |k: usize| {
-        let (s, c) = (k as f64 / 16.0 * std::f64::consts::TAU).sin_cos();
+    let over = |turn: f64| {
+        let (s, c) = (turn / 16.0 * std::f64::consts::TAU).sin_cos();
         let mut q = p + (x * c + y * s) * r;
         for _ in 0..8 {
             let Some((on, slope)) = foot(face, q) else { return r };
@@ -210,7 +210,22 @@ fn rise(face: &Face, p: DVec3, n: DVec3, r: f64) -> f64 {
         }
         (q - p).dot(n).clamp(0.0, r)
     };
-    (0..16).map(over).fold(0.0, f64::max)
+    let (most, top) =
+        (0..16).map(|k| (over(f64::from(k)), f64::from(k))).fold((0.0, 0.0), |a, b| if b.0 > a.0 { b } else { a });
+    if most <= 0.0 {
+        return 0.0;
+    }
+    // The highest spot can lie between two of the directions.
+    let (mut lo, mut hi) = (top - 1.0, top + 1.0);
+    for _ in 0..12 {
+        let (a, b) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
+        if over(a) < over(b) {
+            lo = a;
+        } else {
+            hi = b;
+        }
+    }
+    over((lo + hi) / 2.0).max(most)
 }
 
 fn tool_solid(d: &Dims, lift: f64, through_depth: f64) -> FResult<Shape> {
@@ -419,6 +434,7 @@ fn drill(
             .sqrt();
     let centre = [(bb[0] + bb[3]) / 2.0, (bb[1] + bb[4]) / 2.0, (bb[2] + bb[5]) / 2.0];
     let lift = 0.01f64.max(1e-3 * diag);
+    let hollows = |s: &Shape| kernel::count(s, Kind::Shell).saturating_sub(kernel::count(s, Kind::Solid));
 
     let mut tools = Vec::with_capacity(starts.len());
     for (at, normal, rise) in starts {
@@ -434,6 +450,11 @@ fn drill(
     let cut = kernel::boolean_op(&shape, &refs, BoolKind::Cut)?;
     if kernel::count(&cut, Kind::Solid) == 0 {
         return Err(bad("Hole: the holes removed the whole body"));
+    }
+    if matches!(onto, Onto::Curved(_)) && hollows(&cut) > hollows(&shape) {
+        return Err(bad(
+            "Hole: a position is past the edge of the curved face, where the hole would be a closed hollow. Move it onto the face.",
+        ));
     }
     let after = kernel::volume(&cut);
     let missed = (before - after).abs() < 1e-9;

@@ -97,25 +97,55 @@ fn scratch() -> PathBuf {
     dir
 }
 
-fn use_threads(count: i32) {
+/// The thread pools take their size once per process.
+fn use_threads(count: &str) {
+    std::env::set_var("FUNDACAD_THREADS", count);
     fundacad_geom::par::configure_occt();
-    opencascade_sys::osd_smp::osd_smp_configure(count);
 }
 
 /// The whole reply, the hash of the stored body with it.
-fn read(path: &Path, threads: i32) -> Result<String, String> {
-    use_threads(threads);
+fn read(path: &Path) -> Result<String, String> {
     let store = BlobStore::open(path.parent().unwrap()).unwrap();
     let out = import::import_geometry(path.to_str().unwrap(), "step", &store)?;
     Ok(serde_json::to_string(&out).unwrap())
 }
 
-fn same_on_any_thread_count(path: &Path) -> Result<String, String> {
-    let alone = read(path, 1);
-    for run in 0..10 {
-        assert_eq!(read(path, 8), alone, "{}, run {run}", path.display());
+const ALONE: &str = "FUNDACAD_STEP_READ_ALONE";
+
+#[core::prelude::v1::test]
+fn reads_one_file_on_one_thread_for_the_others() {
+    if let Some(path) = std::env::var_os(ALONE).map(PathBuf::from) {
+        use_threads("1");
+        std::fs::write(path.with_extension("alone"), format!("{:?}", read(&path))).unwrap();
     }
-    alone
+}
+
+/// What a process of its own with one thread reads.
+fn read_alone(path: &Path) -> String {
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &format!("{module}::reads_one_file_on_one_thread_for_the_others")])
+        .env(ALONE, path)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+    std::fs::read_to_string(path.with_extension("alone")).unwrap()
+}
+
+fn same_on_any_thread_count(path: &Path) -> Result<String, String> {
+    let alone = read_alone(path);
+    use_threads("8");
+    for run in 0..9 {
+        assert_eq!(format!("{:?}", read(path)), alone, "{}, run {run}", path.display());
+    }
+    read(path)
+}
+
+/// The solids given to other threads, and those the result has from there.
+fn ahead(path: &Path) -> (usize, usize) {
+    use_threads("8");
+    let go = Progress::new(|| false);
+    xcaf::read_step_assembly_with(path, &go.start(), &go.start()).unwrap().ahead
 }
 
 fn bodies(reply: &Result<String, String>) -> usize {
@@ -131,15 +161,7 @@ fn solids_of_one_part_come_out_in_their_order() {
     let path = file.write("flat");
     assert_eq!(bodies(&same_on_any_thread_count(&path)), 40);
 
-    use_threads(8);
-    let threads = Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()));
-    let seen = threads.clone();
-    let transfer = Progress::new(move || {
-        seen.lock().unwrap().insert(std::thread::current().id());
-        false
-    });
-    xcaf::read_step_assembly_with(&path, &Progress::new(|| false).start(), &transfer.start()).unwrap();
-    assert!(threads.lock().unwrap().len() > 1, "all 40 solids were read on one thread");
+    assert_eq!(ahead(&path), (40, 40));
 }
 
 #[test]
@@ -173,7 +195,37 @@ fn solids_listed_twice_or_sharing_a_shell_are_read_as_before() {
         .rep(90_003, BREP, &[solids[3]], MM)
         .add("#90004 = SHAPE_ASPECT('','',#4,.F.);\n#90005 = PROPERTY_DEFINITION('','',#90004);")
         .add("#90006 = SHAPE_DEFINITION_REPRESENTATION(#90005,#90003);");
-    same_on_any_thread_count(&file.write("twice")).unwrap();
+    let path = file.write("twice");
+    same_on_any_thread_count(&path).unwrap();
+    assert_eq!(ahead(&path), (4, 4), "no solid is read twice");
+}
+
+#[test]
+fn solids_that_share_faces_in_shells_of_their_own_are_read_once() {
+    let mut file = File::new();
+    let mut solids = file.solids(4);
+    let shell = file.added.lines().find(|l| l.starts_with("#1016 ")).unwrap().replace("#1016 ", "#90002 ");
+    file.add(shell).add("#90001 = MANIFOLD_SOLID_BREP('shared',#90002);");
+    solids.push(90_001);
+    file.rep(10, BREP, &solids, MM);
+    let path = file.write("faces");
+    same_on_any_thread_count(&path).unwrap();
+    assert_eq!(ahead(&path), (3, 3));
+}
+
+#[test]
+fn many_products_on_one_much_related_shape_are_left_to_one_thread() {
+    let mut file = File::new();
+    let solids = file.solids(4);
+    file.rep(10, BREP, &solids, MM);
+    for i in 0..300 {
+        file.product(1_000_000 + 5 * i, 10).rep(2_000_000 + i, "SHAPE_REPRESENTATION", &[], MM).add(format!(
+            "#{} = SHAPE_REPRESENTATION_RELATIONSHIP('','',#10,#{});",
+            3_000_000 + i,
+            2_000_000 + i
+        ));
+    }
+    assert_eq!(ahead(&file.write("related")), (0, 0), "300 products by 300 relationships were followed");
 }
 
 #[test]
@@ -228,7 +280,8 @@ fn a_cancel_while_the_threads_read_stops_all_of_them() {
     let solids = file.solids(40);
     file.rep(10, BREP, &solids, MM);
     let path = file.write("cancel");
-    let whole = read(&path, 8);
+    use_threads("8");
+    let whole = read(&path);
     let transfer_until = |stop_at: u32| {
         let polls = Arc::new(AtomicU32::new(0));
         let seen = polls.clone();
@@ -236,10 +289,13 @@ fn a_cancel_while_the_threads_read_stops_all_of_them() {
         let got = xcaf::read_step_assembly_with(&path, &Progress::new(|| false).start(), &transfer.start());
         (got.map(|a| a.leaves.len()).map_err(|e| e.to_string()), polls.load(Ordering::Relaxed))
     };
+    let (stopped, polls) = transfer_until(1);
+    assert!(stopped.is_err_and(|e| e.contains("cancelled")));
+    assert_eq!(polls, 1, "an already cancelled transfer must stop before planning jobs");
     let (_, all) = transfer_until(u32::MAX);
     for part in 0..10 {
         let (stopped, _) = transfer_until(1 + all * part / 20);
         assert!(stopped.as_ref().is_err_and(|e| e.contains("cancelled")), "{part}: {stopped:?}");
     }
-    assert_eq!(read(&path, 8), whole, "a cancelled read leaves the reader usable");
+    assert_eq!(read(&path), whole, "a cancelled read leaves the reader usable");
 }

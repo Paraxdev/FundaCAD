@@ -9,13 +9,16 @@ use serde_json::Value;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 
 /// A per-request cancel flag, shared between the request's job and whatever
 /// handles the `cancel` op.
 #[derive(Debug, Clone, Default)]
-pub struct CancelToken(Arc<AtomicBool>);
+pub struct CancelToken(Arc<AtomicU8>);
+
+const CANCELLED: u8 = 1;
+const COMMITTED: u8 = 2;
 
 impl CancelToken {
     pub fn new() -> Self {
@@ -23,11 +26,17 @@ impl CancelToken {
     }
 
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::SeqCst);
+        let _ = self.0.compare_exchange(0, CANCELLED, Ordering::SeqCst, Ordering::SeqCst);
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
+        self.0.load(Ordering::SeqCst) == CANCELLED
+    }
+
+    /// The job is about to do what it cannot take back, so a later cancel changes nothing. False when one came first.
+    pub fn commit(&self) -> bool {
+        let _ = self.0.compare_exchange(0, COMMITTED, Ordering::SeqCst, Ordering::SeqCst);
+        !self.is_cancelled()
     }
 }
 

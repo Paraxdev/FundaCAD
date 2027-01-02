@@ -123,7 +123,6 @@ fn now<F: std::future::Future>(f: F) -> F::Output {
 /// Builds the studio on a real device and draws a frame lit by lamps that cast, the cube faces of a point inside
 /// the model, a sun and a spot, on each backend the app asks for.
 #[test]
-#[ignore = "needs a GPU"]
 fn lamp_shadows_bake_and_draw_on_a_real_device() {
     use super::lights::{Kind, Light};
     use super::scene::Vertex;
@@ -132,13 +131,7 @@ fn lamp_shadows_bake_and_draw_on_a_real_device() {
     use super::trace::rooms::Room;
     use gpui_wgpu::wgpu;
     use gpui_wgpu::wgpu::util::DeviceExt;
-    let mut ran = 0;
-    for backends in [wgpu::Backends::VULKAN, wgpu::Backends::GL] {
-        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        desc.backends = backends;
-        let instance = wgpu::Instance::new(desc);
-        let Ok(adapter) = now(instance.request_adapter(&Default::default())) else { continue };
-        let (device, queue) = now(adapter.request_device(&Default::default())).expect("device");
+    crate::viewport::studio_build_tests::on_backends(|adapter, device, queue| {
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let uniform = wgpu::BindGroupLayoutEntry {
             binding: 0,
@@ -295,7 +288,5 @@ fn lamp_shadows_bake_and_draw_on_a_real_device() {
         let error = now(scope.pop());
         assert!(error.is_none(), "{:?}: {error:?}", adapter.get_info().backend);
         eprintln!("lamp shadows drew on {:?} {}", adapter.get_info().backend, adapter.get_info().name);
-        ran += 1;
-    }
-    assert!(ran > 0, "no adapter");
+    });
 }

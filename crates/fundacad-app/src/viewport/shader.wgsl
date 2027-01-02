@@ -57,7 +57,7 @@ struct Body {
   // x: where the body's edges start in edge_map, y and z: how far the program looks for outer and inner ones, w: a
   // number no other draw has, which changes with the map
   wear: vec4<f32>,
-  // x: the body's lowest point along the draft pull
+  // x: the body's lowest point along the draft pull, y: 1 for a prop, which the Printed look leaves smooth
   draft: vec4<f32>,
 }
 
@@ -284,6 +284,10 @@ fn print_on() -> bool {
   return u.print.x > 0.0 && dot(u.shade.xyz, u.shade.xyz) == 0.0;
 }
 
+fn print_here() -> bool {
+  return print_on() && body.draft.y < 0.5;
+}
+
 // Each pattern's footprint in world units, taken at the top of the entry point while control flow is uniform:
 // x along Z, y and z along the two infill diagonals.
 fn print_foot(world: vec3<f32>) -> vec3<f32> {
@@ -392,7 +396,7 @@ fn fs(in: Varying) -> @location(0) vec4<f32> {
     let shade = matcap_shade(matcap_normal(n, view_dir), i32(u.look.y + 0.5));
     return vec4<f32>(encode(neutral(colour * shade)), alpha);
   }
-  if (print_on()) {
+  if (print_here()) {
     var p = printed(u.print.xyz, in.world, raw, foot);
     if (inside) {
       p.n = -p.n;

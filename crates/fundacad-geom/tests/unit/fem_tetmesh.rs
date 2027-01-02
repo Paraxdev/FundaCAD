@@ -69,7 +69,7 @@ pub(crate) fn cuboid(size: V3, place: &dyn Fn(V3) -> V3) -> SurfaceMesh {
 }
 
 /// Latitude and longitude sphere; face id 0 above the equator, 1 below.
-fn sphere(centre: V3, r: f64, nu: usize, nv: usize) -> SurfaceMesh {
+pub(crate) fn sphere(centre: V3, r: f64, nu: usize, nv: usize) -> SurfaceMesh {
     let mut s = Shape::default();
     let north = s.vertex(add(centre, [0.0, 0.0, r]));
     let mut rings = Vec::new();
@@ -103,7 +103,7 @@ fn sphere(centre: V3, r: f64, nu: usize, nv: usize) -> SurfaceMesh {
 }
 
 /// Torus around z with major radius `big` and tube radius `small`, face id 0.
-fn torus(big: f64, small: f64, nu: usize, nv: usize) -> SurfaceMesh {
+pub(crate) fn torus(big: f64, small: f64, nu: usize, nv: usize) -> SurfaceMesh {
     let mut s = Shape::default();
     let tau = 2.0 * std::f64::consts::PI;
     let mut grid = vec![vec![0u32; nv]; nu];
@@ -173,8 +173,56 @@ pub(crate) fn holed_plate(half: f64, thick: f64, r: f64, segments: usize) -> Sur
     s.mesh()
 }
 
+/// A ball of `8 * 4^depth` triangles, built with no angle function, so its bits are the same on every system.
+pub(crate) fn ball(center: V3, r: f64, depth: usize) -> SurfaceMesh {
+    let mut tris: Vec<[V3; 3]> = Vec::new();
+    for k in 0..8 {
+        let [x, y, z] = [0, 1, 2].map(|a| if (k >> a) & 1 == 1 { -1.0 } else { 1.0 });
+        tris.push([[x, 0.0, 0.0], [0.0, y, 0.0], [0.0, 0.0, z]]);
+    }
+    let mid = |p: V3, q: V3| {
+        let m = add(p, q);
+        scale(m, 1.0 / norm(m))
+    };
+    for _ in 0..depth {
+        tris = tris
+            .into_iter()
+            .flat_map(|[a, b, c]| {
+                let (ab, bc, ca) = (mid(a, b), mid(b, c), mid(c, a));
+                [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]
+            })
+            .collect();
+    }
+    let mut s = Shape::default();
+    for t in tris {
+        let ids = t.map(|p| {
+            let p = add(center, scale(p, r));
+            s.pos.iter().position(|q| *q == p).map_or_else(|| s.vertex(p), |i| i as u32)
+        });
+        s.tri(ids, 0, add(add(t[0], t[1]), t[2]));
+    }
+    s.mesh()
+}
+
+/// A digest of every bit of a mesh: nodes, elements, boundary and faces.
+pub(crate) fn digest(m: &TetMesh) -> u64 {
+    let nodes = m.nodes.iter().flatten().map(|x| x.to_bits());
+    let ids = m.tets.iter().flatten().chain(m.boundary.iter().flatten()).chain(&m.boundary_face);
+    let faces = m.node_faces.iter().flat_map(|p| [p.0, p.1]);
+    nodes.chain(ids.copied().chain(faces).map(u64::from)).fold(0xcbf2_9ce4_8422_2325, |h, x| {
+        let h = (h ^ x).wrapping_mul(0x0000_0100_0000_01b3);
+        h ^ (h >> 29)
+    })
+}
+
+/// A turn by two right triangles of whole sides, so a slanted box has the same bits on every system.
+pub(crate) fn slanted(p: V3) -> V3 {
+    let p = [0.8 * p[0] - 0.6 * p[1], 0.6 * p[0] + 0.8 * p[1], p[2]];
+    [p[0] + 0.31, 12.0 / 13.0 * p[1] - 5.0 / 13.0 * p[2] - 0.17, 5.0 / 13.0 * p[1] + 12.0 / 13.0 * p[2] + 0.53]
+}
+
 /// Both surfaces as one mesh.
-fn join(a: &SurfaceMesh, b: &SurfaceMesh) -> SurfaceMesh {
+pub(crate) fn join(a: &SurfaceMesh, b: &SurfaceMesh) -> SurfaceMesh {
     let mut m = a.clone();
     let off = m.positions.len() as u32;
     m.positions.extend_from_slice(&b.positions);
@@ -183,7 +231,7 @@ fn join(a: &SurfaceMesh, b: &SurfaceMesh) -> SurfaceMesh {
     m
 }
 
-fn surface_volume(m: &SurfaceMesh) -> f64 {
+pub(crate) fn surface_volume(m: &SurfaceMesh) -> f64 {
     m.triangles
         .iter()
         .map(|t| {
@@ -193,13 +241,13 @@ fn surface_volume(m: &SurfaceMesh) -> f64 {
         .sum()
 }
 
-fn mesh(surface: &SurfaceMesh, size: f64) -> (TetMesh, MeshStats) {
+pub(crate) fn mesh(surface: &SurfaceMesh, size: f64) -> (TetMesh, MeshStats) {
     tetrahedralize(surface, &MeshOptions { size, max_tets: 0 }, &mut || true).expect("meshes")
 }
 
 /// Checks the mesh invariants: positive tetrahedra, every node used, conforming, `pieces`
 /// face-connected pieces, a closed and consistently wound boundary enclosing the elements.
-fn audit(m: &TetMesh, stats: &MeshStats, pieces: usize) -> Result<(), String> {
+pub(crate) fn audit(m: &TetMesh, stats: &MeshStats, pieces: usize) -> Result<(), String> {
     let mut used = vec![false; m.nodes.len()];
     for t in &m.tets {
         let p = t.map(|i| m.nodes[i as usize]);
@@ -446,6 +494,25 @@ fn deterministic() {
     assert!(a == b);
 }
 
+// The digests were taken before the mesher learned to grade its grid.
+#[test]
+fn an_even_mesh_keeps_its_bits() {
+    let hollow = {
+        let outside = cuboid([9.0, 7.0, 6.0], &slanted);
+        let mut hole = ball(slanted([4.5, 3.5, 3.0]), 1.9, 2);
+        hole.triangles.iter_mut().for_each(|t| t.swap(1, 2));
+        join(&outside, &hole)
+    };
+    let digests = [(ball([0.13, -0.42, 0.77], 5.0, 3), 0.9), (cuboid([12.0, 8.0, 1.5], &slanted), 0.7), (hollow, 0.8)]
+        .map(|(surface, size)| {
+            let (m, stats) = mesh(&surface, size);
+            audit(&m, &stats, 1).unwrap();
+            (m.tets.len(), digest(&m))
+        });
+    let before = [(9282, 0xf5cf_4620_d4d7_63c1), (6127, 0x78bd_8a1d_c443_83a5), (9032, 0x64f2_ba41_cef3_2d49)];
+    assert_eq!(digests, before);
+}
+
 #[test]
 fn max_tets_coarsens_the_mesh() {
     let s = sphere([0.0; 3], 10.0, 64, 32);
@@ -567,7 +634,7 @@ fn coarsening_errors_ask_for_more_elements() {
 }
 
 /// A tube along z from 0 to `height`; face ids 0 top, 1 bottom, 2 outside, 3 bore.
-fn tube(outer: f64, inner: f64, height: f64, segments: usize) -> SurfaceMesh {
+pub(crate) fn tube(outer: f64, inner: f64, height: f64, segments: usize) -> SurfaceMesh {
     let mut s = Shape::default();
     let ring = |s: &mut Shape, r: f64, z: f64| -> Vec<u32> {
         (0..segments)

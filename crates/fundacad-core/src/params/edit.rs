@@ -5,15 +5,16 @@
 use std::collections::HashSet;
 
 use indexmap::IndexMap;
+use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::targets::{number, target_resolves, write_target, Wrote};
 use super::{is_ident_name, is_reserved_name, parse_expr, refs_of, rename_refs, resolve, validate_expr};
-use crate::schema::ParamDef;
+use crate::schema::{Feature, ParamDef, SketchConstraint, SketchEntity, SketchPattern};
 
 pub const TARGET_GONE: &str = "its dimension or feature no longer exists";
 
-/// `NON_NUM_STRING_FIELDS`: string fields that never hold a bare parameter name, skipped by the legacy scans.
+/// `NON_NUM_STRING_FIELDS`: fields the legacy scans skip unless a feature uses the name for a number.
 pub const NON_NUM_STRING_FIELDS: &[&str] = &[
     "id",
     "type",
@@ -150,6 +151,35 @@ fn pointer_key(k: &str) -> String {
     k.replace('~', "~0").replace('/', "~1")
 }
 
+fn misfit<T: for<'de> Deserialize<'de>>(v: &Value, invalid: fn(&T) -> bool) -> bool {
+    T::deserialize(v).map_or(true, |read| invalid(&read))
+}
+
+/// Whether the string at `spot` under `features` could be a number, so a choice or an id that only reads like a
+/// parameter is none. What does not read as it is tells nothing and counts.
+fn could_be_number(features: &[Value], spot: &str) -> bool {
+    let Some((step, field)) = spot[1..].split_once('/') else { return true };
+    let Some(step) = step.parse::<usize>().ok().and_then(|i| features.get(i)) else { return true };
+    let parts: Vec<&str> = field.split('/').collect();
+    let (holder, field, misfit): (_, _, fn(&Value) -> bool) = match parts[..] {
+        [list @ ("entities" | "constraints" | "patterns"), i, field] if step["type"] == "sketch" => {
+            let Some(entry) = step.pointer(&format!("/{list}/{i}")) else { return true };
+            let misfit: fn(&Value) -> bool = match list {
+                "entities" => |v| misfit(v, SketchEntity::is_invalid),
+                "constraints" => |v| misfit(v, SketchConstraint::is_invalid),
+                _ => |v| misfit(v, SketchPattern::is_invalid),
+            };
+            (entry, field, misfit)
+        }
+        _ => (step, field, |v| misfit(v, Feature::is_invalid)),
+    };
+    let mut trial = holder.clone();
+    if let Some(v) = trial.pointer_mut(&format!("/{field}")) {
+        *v = Value::from(0);
+    }
+    !misfit(&trial) || misfit(holder)
+}
+
 /// Every legacy string field equal to `name`, from files older than the table: its label and its JSON pointer under
 /// `features`. All string fields but the denylist count, since such a file could hold a bare name on any number.
 fn bare_name_refs(features: &[Value], name: &str) -> Vec<(Reference, String)> {
@@ -162,7 +192,11 @@ fn bare_name_refs(features: &[Value], name: &str) -> Vec<(Reference, String)> {
         let sketch = ty == "sketch";
         let of_step = |field: String| Reference::Step { kind: ty.to_owned(), id: id.to_owned(), field };
         for (k, v) in f {
-            if named(k, v) {
+            if ty == "thread" && k == "spec" {
+                continue;
+            }
+            let profile = ty == "fillet" && k == "profile" && v.as_str() == Some(name);
+            if profile || named(k, v) {
                 out.push((of_step(k.clone()), format!("/{i}/{}", pointer_key(k))));
             }
             let Some(list) = v.as_array().filter(|_| !(sketch && k == "entities")) else { continue };
@@ -192,6 +226,7 @@ fn bare_name_refs(features: &[Value], name: &str) -> Vec<(Reference, String)> {
             }
         }
     }
+    out.retain(|(_, spot)| could_be_number(features, spot));
     out
 }
 

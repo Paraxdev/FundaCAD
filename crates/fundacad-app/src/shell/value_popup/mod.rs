@@ -4,8 +4,10 @@
 //! A tool builds a `ValuePopup` each frame from its state, renders it with what OK and Cancel do, and passes its
 //! window's key presses to `key` first so Tab, Enter and Esc reach the popup wherever focus is.
 
+mod aside;
 mod blend;
 pub mod continuity_chip;
+mod finger;
 mod grip;
 mod host;
 pub mod profile_chip;
@@ -196,6 +198,9 @@ pub struct ValuePopup {
     problem: Option<SharedString>,
     following: bool,
     placement: Option<Entity<grip::Placement>>,
+    grip: bool,
+    /// The view whose handles the box hangs by, when a finger or a pen works it.
+    by_finger: Option<WeakEntity<crate::viewport::Viewport>>,
 }
 
 impl ValuePopup {
@@ -211,6 +216,8 @@ impl ValuePopup {
             problem: None,
             following: false,
             placement: None,
+            grip: false,
+            by_finger: None,
         }
     }
 
@@ -347,6 +354,7 @@ impl ValuePopup {
         if compact {
             ENDS.set(Some((ok.clone(), (self.id != "section").then(|| cancel.clone()))));
         }
+        let top = self.by_finger.as_ref().map(|_| Rc::new(finger::Top::default()));
         let fingers = for_fingers(cx) || compact;
         let size = if fingers { FINGER } else { CELL };
         let (chip_icon, end_icon) = if fingers { (22., 22.) } else { (18., 16.) };
@@ -387,7 +395,7 @@ impl ValuePopup {
                     }
                 });
             match &c.wrap {
-                Some(wrap) => wrap(chip),
+                Some(wrap) => wrap(chip.when_some(top.clone(), |d, top| d.relative().child(finger::own(top)))),
                 None => chip
                     .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                         cx.stop_propagation();
@@ -440,16 +448,23 @@ impl ValuePopup {
                 (_, true) => d.block_mouse_except_scroll(),
                 _ => d.occlude(),
             })
-            .when_some(self.placement.as_ref(), |d, state| d.child(grip::handle(t, state, size, fingers, cx)))
+            .when_some(self.placement.as_ref().filter(|_| self.grip), |d, state| {
+                d.child(grip::handle(t, state, size, fingers, cx))
+            })
             .children(fields)
             .children(opts)
             .when(!compact, |d| d.child(tick).child(cross));
         let problem = self.problem.clone().map(|why| problem_line(t, why, self.id.to_string(), own_cap));
         let measured = self.placement.clone();
+        let guard = self.by_finger.clone().zip(self.placement.clone());
+        let guard = guard.zip(top.clone()).map(|((view, state), top)| finger::guard(state, view, top));
         let measure = canvas(
             move |bounds, window, cx| {
                 if let Some(state) = &measured {
                     state.update(cx, |p, _| p.popup = bounds);
+                }
+                if let Some(top) = &top {
+                    *top.hit.borrow_mut() = Some(window.insert_hitbox(bounds, HitboxBehavior::Normal));
                 }
                 let sized = room::set_size(bounds.size.width.as_f32(), bounds.size.height.as_f32(), cap.is_some());
                 if room::set_popup(bounds) | sized {
@@ -461,7 +476,8 @@ impl ValuePopup {
         .absolute()
         .size_full();
         let row = div().flex().flex_col().items_start().gap(px(S_1)).child(row).children(problem);
-        let row = div().relative().flex().flex_col().child(layout::scaled(Area::Values, row)).child(measure);
+        let row =
+            div().relative().flex().flex_col().children(guard).child(layout::scaled(Area::Values, row)).child(measure);
         let corner = if self.docked { Anchor::TopRight } else { Anchor::TopLeft };
         let popup = deferred(
             anchored()

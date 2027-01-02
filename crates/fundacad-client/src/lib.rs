@@ -31,6 +31,8 @@ use worker::{FromWorker, Worker};
 
 const RESTART_FLOOR: Duration = Duration::from_millis(500);
 const RESTART_CEILING: Duration = Duration::from_secs(10);
+/// A worker that failed to start this often in a row is tried again only for an edit or a request.
+const START_TRIES: u32 = 4;
 /// A worker that stayed up this long crashed for a new reason, not in a loop.
 const HEALTHY_AFTER: Duration = Duration::from_secs(30);
 /// What stopping a stale rebuild and sending the newest costs over letting it finish: the cancel's round trip and
@@ -105,13 +107,15 @@ pub struct Options {
     /// Where an opened document's blobs are unpacked, also handed to the worker. None uses a folder of this client's
     /// own in the temp dir, removed when the client drops.
     pub blob_dir: Option<PathBuf>,
+    /// How long the worker may leave what it is sent unread before it is replaced.
+    pub write_grace: Duration,
     /// Called after every event is queued, so a UI loop can wake without polling.
     pub notify: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl Default for Options {
     fn default() -> Options {
-        Options { tolerance: 0.1, blob_dir: None, notify: None }
+        Options { tolerance: 0.1, blob_dir: None, write_grace: Duration::from_secs(60), notify: None }
     }
 }
 
@@ -216,6 +220,7 @@ pub struct Client {
 }
 
 const STOPPED: &str = "the engine link stopped";
+const ENDED_OVER: &str = "the geometry kernel stopped while working on this";
 
 impl Client {
     /// Starts the worker and the thread that drives it. Fails only when the first worker cannot start.
@@ -237,6 +242,7 @@ impl Client {
             events: etx,
             notify: opts.notify,
             tolerance: opts.tolerance,
+            write_grace: opts.write_grace,
             worker: Some(worker),
             worker_started: Instant::now(),
             generation: 1,
@@ -246,6 +252,7 @@ impl Client {
             fit_at: None,
             fitting: None,
             restart_delay: RESTART_FLOOR,
+            failed_starts: 0,
             doc: None,
             loads: 0,
             revision: 0,
@@ -424,9 +431,9 @@ impl Asks<'_> {
     }
 
     /// An `export` of the open document. `fields` carry the format, the path and the options [`transfer::export`]
-    /// builds. Bodies come from the document cut at the rollback marker, a sketch or face goes whole as in FundaCAD 1,
-    /// since the engine reads a flat source straight from the document and a suppressed sketch still exports. A
-    /// `document` in `fields` goes in place of the open one.
+    /// builds. Bodies and their faces come from the document cut at the rollback marker, as the face was picked on a
+    /// body shown. A sketch goes whole as in FundaCAD 1, since the engine reads it straight from the document and a
+    /// suppressed one still exports. A `document` in `fields` goes in place of the open one.
     pub fn export(&self, fields: Map<String, Value>) -> Answer {
         self.ask("export", fields, true)
     }
@@ -493,11 +500,14 @@ struct Driver {
     events: Sender<Event>,
     notify: Option<Arc<dyn Fn() + Send + Sync>>,
     tolerance: f64,
+    write_grace: Duration,
     worker: Option<Worker>,
     worker_started: Instant,
     generation: u64,
     restart_at: Option<Instant>,
     restart_delay: Duration,
+    /// How often a worker failed to start since one last did.
+    failed_starts: u32,
     doc: Option<Doc>,
     loads: u64,
     /// The document's revision, one up for every load and every edit that changed it.
@@ -556,6 +566,7 @@ impl Driver {
                 .chain(self.fit_at)
                 .chain(self.overrun_at())
                 .chain(self.cancelled.values().copied().min())
+                .chain(self.stalled_at())
                 .min()
             {
                 Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
@@ -568,6 +579,9 @@ impl Driver {
                         }
                         if self.cancelled.values().any(|t| *t <= now) {
                             self.worker_ended("it did not answer a cancel".into(), Some("it did not stop when asked"));
+                        }
+                        if self.stalled_at().is_some_and(|t| t <= now) {
+                            self.worker_stalled();
                         }
                         self.pump();
                         if self.refine_at.is_some_and(|t| t <= now) {
@@ -631,6 +645,7 @@ impl Driver {
     }
 
     fn wanted(&mut self) {
+        self.start_again();
         self.dirty = true;
         self.changed_at = Instant::now();
         if self.edit_at.is_none() {
@@ -734,8 +749,7 @@ impl Driver {
                 let _ = asked.reply.send(Err(refused("no document is open")));
                 return;
             };
-            let flat = fields.contains_key("sketch") || fields.contains_key("face");
-            let built = if flat { Cow::Borrowed(d) } else { doc::built(d) };
+            let built = if fields.contains_key("sketch") { Cow::Borrowed(d) } else { doc::built(d) };
             let sent = doc::sent(&built);
             fields.insert("document".into(), Value::Object(sent));
         }
@@ -743,7 +757,7 @@ impl Driver {
         self.pause_fit();
         let Some(worker) = self.worker.as_mut() else {
             let _ = asked.reply.send(Err(refused("the engine is restarting, try again in a moment")));
-            return;
+            return self.start_again();
         };
         self.next_id += 1;
         let id = format!("rq{}", self.next_id);
@@ -1248,6 +1262,19 @@ impl Driver {
         }
     }
 
+    fn stalled_at(&self) -> Option<Instant> {
+        self.worker.as_ref()?.stalled_at(self.write_grace)
+    }
+
+    /// One of the requests may be what it stopped over, so none goes to the next worker.
+    fn worker_stalled(&mut self) {
+        for (id, r) in self.requests.drain() {
+            let message = ENDED_OVER.to_owned();
+            let _ = r.asked.reply.send(Err(Refused { message, cancelled: self.cancelled.contains_key(&id) }));
+        }
+        self.worker_ended("it left its input unread".into(), Some("it stopped taking requests"));
+    }
+
     /// `cause` is told in place of how the process ended, for one this ends itself.
     fn worker_ended(&mut self, why: String, cause: Option<&str>) {
         let Some(w) = self.worker.take() else { return };
@@ -1266,7 +1293,7 @@ impl Driver {
                 self.requests.insert(id, r);
                 continue;
             }
-            let message = "the geometry kernel stopped while working on this".to_owned();
+            let message = ENDED_OVER.to_owned();
             let _ = r.asked.reply.send(Err(Refused { message, cancelled: stopped }));
         }
         if let Some(f) = self.flight.take().filter(|f| !f.refine || f.stopped.is_some()) {
@@ -1311,15 +1338,31 @@ impl Driver {
                 }
                 self.worker = Some(w);
                 self.worker_started = Instant::now();
+                self.failed_starts = 0;
             }
             Err(e) => {
                 for (_, r) in self.requests.drain() {
                     let _ = r.asked.reply.send(Err(refused("the engine did not start again")));
                 }
+                self.failed_starts += 1;
+                if self.failed_starts < START_TRIES {
+                    self.restart_at = Some(Instant::now() + self.restart_delay);
+                    self.restart_delay = (self.restart_delay * 2).min(RESTART_CEILING);
+                } else if std::mem::take(&mut self.dirty) {
+                    self.edit_at = None;
+                    self.fresh = false;
+                    let message = format!("the engine did not start: {e}");
+                    self.emit(Event::Failed { revision: self.revision, message, feature_id: None });
+                }
                 self.emit(Event::WorkerStartFailed(e.to_string()));
-                self.restart_at = Some(Instant::now() + self.restart_delay);
-                self.restart_delay = (self.restart_delay * 2).min(RESTART_CEILING);
             }
+        }
+    }
+
+    /// Tries a worker that was given up once more, now that something wants it.
+    fn start_again(&mut self) {
+        if self.worker.is_none() && self.restart_at.is_none() {
+            self.restart_at = Some(Instant::now());
         }
     }
 }

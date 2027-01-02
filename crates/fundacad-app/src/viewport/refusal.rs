@@ -11,9 +11,10 @@ use crate::i18n::sentences::{said, Known};
 use crate::i18n::{t, tr};
 use crate::tools;
 
-const CAUSES: [Known; 5] = [
+const CAUSES: [Known; 6] = [
     ("it did not stop when asked", "viewport.engineCause.cancel"),
     ("it ended itself over a stalled job", "viewport.engineCause.stalled"),
+    ("it stopped taking requests", "viewport.engineCause.reading"),
     ("exit code: {code}", "viewport.engineCause.code"),
     ("exit status: {code}", "viewport.engineCause.code"),
     ("signal: {code}", "viewport.engineCause.signal"),
@@ -24,7 +25,8 @@ pub(super) fn stop_cause(cause: &str) -> String {
     said(&CAUSES, cause).unwrap_or_else(|| cause.to_owned())
 }
 
-const REASONS: [Known; 299] = [
+const REASONS: [Known; 301] = [
+    ("the document is too large to send to the engine", "engine.tooLargeRefused"),
     ("the geometry kernel stopped while working on this", "viewport.engineStopped"),
     ("the geometry kernel crashed on this operation", "viewport.engineCrashed"),
     ("one operation stalled for over {n} s, the geometry kernel was restarted", "viewport.engineStalled"),
@@ -54,6 +56,7 @@ const REASONS: [Known; 299] = [
     ("Hole: the countersink angle must be", "tool.refused.sinkAngle"),
     ("Hole: the countersink is deeper", "tool.refused.sinkDeep"),
     ("Hole: no one spot of the curved face", "tool.refused.holeAxis"),
+    ("Hole: a position is past the edge of the curved face", "tool.refused.holePast"),
     ("Hole: the face to drill is no longer", "tool.refused.faceGone"),
     ("the holes removed the whole body", "tool.refused.holeWhole"),
     ("the holes miss the body", MISSES),
@@ -423,6 +426,39 @@ impl Viewport {
             .find_map(|id| self.issues.iter().find(|i| i.feature_id == id && !i.warning).map(|i| (id, &i.message)))?;
         let name = crate::timeline::labels::name_of(doc, step);
         Some(tr!("field.problem.laterFails", name = name, message = why))
+    }
+
+    /// What failed before the edit about to be made beside the running tool, or before the ones still to be built.
+    pub(super) fn failed_beside(&self) -> Option<Vec<String>> {
+        let sent = self.session.as_ref()?.sent;
+        let waiting = self.tool.as_ref()?.beside.as_ref().filter(|(at, _)| *at == sent);
+        waiting.map(|(_, failed)| failed.clone()).or_else(|| self.failing())
+    }
+
+    /// Has the build of the edit just made beside the running tool say which steps that edit broke. When a value of
+    /// the tool was still being built nobody can tell, and no later step is held against the tool.
+    pub(super) fn edited_beside(&mut self, failed: Option<Vec<String>>) {
+        let sent = self.session.as_ref().map_or(0, |s| s.sent);
+        let Some(run) = self.tool.as_mut() else { return };
+        run.beside = failed.map(|f| (sent, f));
+        if run.beside.is_none() {
+            run.failing = None;
+        }
+    }
+
+    pub(super) fn settle_beside(&mut self) {
+        let run = self.tool.as_ref().or_else(|| self.unproved.as_ref().map(|u| &u.run));
+        if run.is_none_or(|r| r.beside.is_none()) {
+            return;
+        }
+        let (Some(now), Some(sent)) = (self.failing(), self.session.as_ref().map(|s| s.sent)) else { return };
+        let Some(run) = self.tool.as_mut().or(self.unproved.as_mut().map(|u| &mut u.run)) else { return };
+        let Some((at, was)) = run.beside.take() else { return };
+        run.failing = run.failing.take().filter(|_| at == sent).map(|mut failing| {
+            failing.retain(|id| now.contains(id) || !was.contains(id));
+            failing.extend(now.into_iter().filter(|id| !was.contains(id)));
+            failing
+        });
     }
 
     /// Holds the edit of `revision` to `feature` against the steps after it. `failing` is what failed before it.

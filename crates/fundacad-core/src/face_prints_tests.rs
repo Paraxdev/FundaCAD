@@ -13,6 +13,18 @@ impl Boxy {
     pub(super) fn slide(&mut self, by: f32) {
         self.positions.chunks_exact_mut(3).for_each(|p| p[0] += by);
     }
+
+    /// `other`'s faces after these, turned inside out when it is a hollow.
+    pub(super) fn join(&mut self, other: &Boxy, hollow: bool) {
+        let base = (self.positions.len() / 3) as u32;
+        self.positions.extend(&other.positions);
+        self.indices.extend(other.indices.chunks_exact(3).flat_map(|t| match hollow {
+            true => [t[0] + base, t[2] + base, t[1] + base],
+            false => [t[0] + base, t[1] + base, t[2] + base],
+        }));
+        self.face_ids.extend(other.face_ids.iter().map(|f| f + self.faces as u32));
+        self.faces += other.faces;
+    }
 }
 
 impl FaceMesh for Boxy {

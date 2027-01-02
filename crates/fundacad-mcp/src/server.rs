@@ -25,6 +25,7 @@ use crate::budget::{self, Page};
 use crate::describe;
 use crate::docfile;
 use crate::docget;
+use crate::face_prints::Looks;
 use crate::flatpak_folder::{reach, AskKind, EngineAsker, PathAsk, Sandbox};
 use crate::link::{args as call_args, EngineLink, Mode};
 use crate::live::{LiveError, LiveLink};
@@ -238,6 +239,8 @@ struct Rebuilt {
     result: Value,
     mesh: Arc<Vec<MeshBody>>,
     problems: Vec<String>,
+    /// Dressed faces this build took away.
+    lost: usize,
 }
 
 /// Shown to the user beside the editing indicator: the tool plus the argument that says what it touched.
@@ -388,6 +391,7 @@ struct State {
     mesh: Arc<Vec<MeshBody>>,
     /// The document signature `mesh` belongs to.
     built_for: Option<String>,
+    looks: Looks,
     /// Each body's line from the last `build`, so the next one says only what changed:
     /// a 32-body assembly listed in full after every edit eats an agent's context.
     reported: Option<HashMap<String, (String, u64)>>,
@@ -505,6 +509,7 @@ impl FundaCad {
                 probed_at: None,
                 mesh: Arc::default(),
                 built_for: None,
+                looks: Looks::default(),
                 reported: None,
                 replaced: None,
                 app_build: None,
@@ -735,6 +740,7 @@ impl FundaCad {
             st.doc = doc.unwrap_or_else(model::new_document);
             model::fill_defaults(&mut st.doc);
             st.invalidate();
+            st.looks = Looks::default();
             st.reported = None;
             (old, st.private_file.take())
         };
@@ -790,6 +796,7 @@ impl FundaCad {
             let mut st = self.state.lock().await;
             let lost = std::mem::replace(&mut st.link, Arc::new(EngineLink::private()));
             st.live = None;
+            st.looks = Looks::of(&st.doc);
             st.session = None;
             st.probed_at = None;
             st.invalidate();
@@ -1013,6 +1020,7 @@ impl FundaCad {
         st.path = None;
         st.unread_sections.clear();
         st.invalidate();
+        st.looks = Looks::default();
         st.reported = None;
         Ok(text("New empty document."))
     }
@@ -1068,6 +1076,7 @@ impl FundaCad {
         st.reported = None;
         let newer = model::newer_file_note(&st.doc).map_or(String::new(), |n| format!("\nnote: {n}"));
         let issues = model::recompute_parameters(&mut st.doc);
+        st.looks = Looks::of(&st.doc);
         let note = if issues.is_empty() {
             String::new()
         } else {
@@ -1174,12 +1183,27 @@ The format comes from the extension unless given. A .gltf whose buffers sit in s
                 return Ok(failure(why));
             }
         }
+        let mut warning = String::new();
+        if st.live.is_none() && st.built_for.is_none() && st.looks.pending(&st.doc) {
+            drop(st);
+            let built = match self.rebuild().await {
+                Ok(r) => r,
+                Err(e) => return Ok(e),
+            };
+            st = self.state.lock().await;
+            if built.lost > 0 {
+                if let Some(note) = materials_doc::lost_faces_note(&st.doc, &built.mesh) {
+                    warning = format!("\nwarning: {note}");
+                }
+            }
+        }
         let mut stamped = st.doc.clone();
         model::stamp_for_save(&mut stamped);
         if let Err(e) = docfile::write_with(&path, &stamped, Some(&root), &fetched) {
             let why = asking_failed.map_or_else(String::new, |e| format!("\n{}", crate::blobs::engine_problem(&e)));
             return Ok(failure(format!("{e}{why}")));
         }
+        st.looks.saved();
         st.path = Some(path.clone());
         let lost = if lost.is_empty() {
             String::new()
@@ -1203,7 +1227,7 @@ note: left out of the file, because this build cannot read them and a .funda has
         let geometry =
             if embedded > 0 { format!(", with {embedded} imported bodies' geometry") } else { String::new() };
         Ok(text(format!(
-            "Saved {} features to {}{geometry}.{left_out}{lost}",
+            "Saved {} features to {}{geometry}.{left_out}{lost}{warning}",
             model::features(&st.doc).len(),
             path.display()
         )))
@@ -1486,7 +1510,7 @@ note: left out of the file, because this build cannot read them and a .funda has
 
     #[tool(
         name = "material_set",
-        description = "Create or edit one render material, for its looks only (stress takes its own material). Name an existing `id` to edit: the fields you leave out stay, a field sent as null goes back to its default. Otherwise it creates one. Glass: low opacity and roughness. Glow: emissive. Car paint: clearcoat 1, flakes. Fields without a description and the surface patterns are in schema(\"material\"). Then `material_assign` puts it on bodies or faces.",
+        description = "Create or edit one render material, for its looks only (stress takes its own material). Name an existing `id` to edit: the fields you leave out stay, a field sent as null goes back to its default. Otherwise it creates one. Glass: transmissionWeight 1, low roughness. Glow: emissive. Car paint: clearcoat 1, flakes. Fields without a description and the surface patterns are in schema(\"material\"). Then `material_assign` puts it on bodies or faces.",
         input_schema = crate::tools::material_set(),
         annotations(read_only_hint = false, destructive_hint = true, idempotent_hint = false, open_world_hint = false)
     )]
@@ -2097,6 +2121,48 @@ impl FundaCad {
             (st.link.clone(), (st.doc.clone(), problems))
         };
         let (document, problems) = doc;
+        let unseen = {
+            let mut st = self.state.lock().await;
+            let private = st.live.is_none();
+            let State { looks, doc, .. } = &mut *st;
+            looks.unseen(doc).filter(|_| private)
+        };
+        if let Some(mut first) = unseen {
+            if let Ok((result, mesh)) = Self::built(&link, &first).await {
+                let mut st = self.state.lock().await;
+                let keys = ["faceMaterials", "facePrints"];
+                let as_opened = keys.map(|k| st.doc.get(k) == first.get(k));
+                st.looks.follow(&mut first, &mesh, &result);
+                if as_opened == [true, true] {
+                    for k in keys {
+                        if let Some(v) = first.get(k) {
+                            st.doc.insert(k.into(), v.clone());
+                        }
+                    }
+                }
+            }
+        }
+        let (result, mesh) = Self::built(&link, &document).await?;
+        let lost = {
+            let mut st = self.state.lock().await;
+            if let Some(ids) = result.get("bodyIds") {
+                st.doc.insert("bodyIds".into(), ids.clone());
+            }
+            if let Some(tracked) = result.get("trackedFaces").and_then(Value::as_object) {
+                model::write_tracked_faces(&mut st.doc, tracked);
+            }
+            // In live mode the window's document already holds the looks of the window's own build.
+            let private = st.live.is_none();
+            let State { looks, doc, .. } = &mut *st;
+            let lost = if private { looks.follow(doc, &mesh, &result) } else { 0 };
+            st.mesh = mesh.clone();
+            st.built_for = Some(signature(&st.doc));
+            lost
+        };
+        Ok(Rebuilt { link, document, result, mesh, problems, lost })
+    }
+
+    async fn built(link: &EngineLink, document: &Doc) -> Result<(Value, Arc<Vec<MeshBody>>), CallToolResult> {
         let (reply, framed) = match link
             .call_meshed(
                 "rebuild",
@@ -2134,26 +2200,11 @@ impl FundaCad {
         } else {
             framed
         });
-        {
-            let mut st = self.state.lock().await;
-            if let Some(ids) = result.get("bodyIds") {
-                st.doc.insert("bodyIds".into(), ids.clone());
-            }
-            if let Some(tracked) = result.get("trackedFaces").and_then(Value::as_object) {
-                model::write_tracked_faces(&mut st.doc, tracked);
-            }
-            // In live mode the window's document already holds the numbers of the window's own build.
-            if st.live.is_none() {
-                materials_doc::rekey_faces(&mut st.doc, &mesh);
-            }
-            st.mesh = mesh.clone();
-            st.built_for = Some(signature(&st.doc));
-        }
-        Ok(Rebuilt { link, document, result, mesh, problems })
+        Ok((result, mesh))
     }
 
     async fn build(&self, full: bool, page: Page) -> CallToolResult {
-        let Rebuilt { link, document, result, mesh, problems } = match self.rebuild().await {
+        let Rebuilt { link, document, result, mesh, problems, lost } = match self.rebuild().await {
             Ok(r) => r,
             Err(e) => return e,
         };
@@ -2273,6 +2324,10 @@ impl FundaCad {
         }
         if !problems.is_empty() {
             lines.push(format!("document problems: {}", problems.join("; ")));
+        }
+        if lost > 0 {
+            let st = self.state.lock().await;
+            lines.extend(materials_doc::lost_faces_note(&st.doc, &mesh).map(|n| format!("warning: {n}")));
         }
         lines.extend(self.build_mismatch().await);
         // isError reflects a partial build too, so an agent gating on it need not string match "FEATURE FAILED".
@@ -2931,20 +2986,25 @@ impl FundaCad {
         if let Some((i, _)) = crate::clash::first_contact(&steps).filter(|_| sweep.refine) {
             let (before, mut clash) = (&steps[i - 1], None);
             let (mut clear, mut past) = (before.value, steps[i].value);
-            while let Some(mid) = crate::clash::between(clear, past) {
+            let unsure = |s: &crate::clash::Step| crate::clash::unsure(s, &steps[i], &bodies).map(|why| (s.value, why));
+            let blank = unsure(before);
+            let mut stopped = blank.clone();
+            while let Some(mid) = crate::clash::between(clear, past).filter(|_| stopped.is_none()) {
                 let step = check(mid).await;
-                if step.reply.is_err() {
-                    break;
-                }
                 if crate::clash::new_pair(before, &step).is_some() {
                     past = mid;
                     clash = Some(step);
+                } else if let Some(why) = unsure(&step) {
+                    stopped = Some(why);
                 } else {
                     clear = mid;
                 }
             }
+            if let Some((at, why)) = stopped {
+                report = format!("{}\n{report}", crate::clash::stopped_line(&sweep.param, &unit, at, &why));
+            }
             let clash = clash.as_ref().unwrap_or(&steps[i]);
-            if let Some(pair) = crate::clash::new_pair(before, clash) {
+            if let Some(pair) = crate::clash::new_pair(before, clash).filter(|_| blank.is_none()) {
                 report = format!("{}\n{report}", crate::clash::contact_line(&sweep.param, &unit, clear, clash, pair));
             }
         }
@@ -3125,7 +3185,11 @@ impl FundaCad {
         }
         // The saved keys must hold the numbers this build shows before a face is named. A document that does not
         // build fails below if it has to, a clear by number still works.
-        if !faces.is_empty() && self.state.lock().await.live.is_none() {
+        let follow = {
+            let st = self.state.lock().await;
+            st.live.is_none() && (material.is_some() || !faces.is_empty() || st.looks.pending(&st.doc))
+        };
+        if follow {
             _ = self.catch_up().await;
         }
         let (link, doc) = {
@@ -3207,6 +3271,10 @@ impl FundaCad {
             return doc_error(e);
         }
         materials_doc::write_prints(&mut st.doc, prints);
+        if st.live.is_none() && !face_keys.is_empty() {
+            let State { looks, doc, mesh, .. } = &mut *st;
+            looks.edited(doc, mesh);
+        }
         let (b, f) = (body_ids.len(), face_keys.len());
         text(match material {
             Some(id) => format!("{id} is now on {b} bodies and {f} faces."),

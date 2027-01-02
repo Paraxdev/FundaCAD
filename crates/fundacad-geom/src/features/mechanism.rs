@@ -6,7 +6,7 @@ mod solve;
 
 use std::collections::HashSet;
 
-use fundacad_core::schema::{JointMode, MateConnector, Mechanism};
+use fundacad_core::schema::{JointMode, MateConnector, Mechanism, Num};
 use glam::{DMat3, DVec3};
 use opencascade::primitives::Shape;
 use serde_json::json;
@@ -226,6 +226,28 @@ pub fn handle(ctx: &mut Ctx, f: &Mechanism) -> FResult {
             e.sides[0].0,
             e.sides[1].0
         )));
+    }
+    if let (Some(k), None) = (drive, target) {
+        let at = problem.coordinate(&pose, k);
+        let at = if slide { at } else { solve::wrap(at).to_degrees() };
+        let limit = |n: &Option<Num>| n.as_ref().and_then(|n| ctx.val(n).ok());
+        let (lowest, highest) = (limit(&f.min), limit(&f.max));
+        let past = |v: f64| {
+            let low = lowest.filter(|l| v < l - 1e-6).map(|l| ("below its lowest", l));
+            low.or_else(|| highest.filter(|h| v > h + 1e-6).map(|h| ("above its highest", h)))
+        };
+        // Limits of a turn further on, as 300 to 400, hold the same pose.
+        let turned = !slide && lowest.and(highest).is_some() && [-360.0, 360.0].iter().any(|t| past(at + t).is_none());
+        if let Some((side, limit)) = past(at).filter(|_| !turned) {
+            let unit = if slide { "mm" } else { "deg" };
+            let reason = format!(
+                "mechanism: with no value set {} rests at {} {unit}, which is {side} value, {} {unit}",
+                entries[k].id,
+                py_g((at * 1e3).round() / 1e3 + 0.0),
+                py_g(limit)
+            );
+            ctx.advise(&f.id, "mechanism", reason);
+        }
     }
     if let (Some(k), Some(value)) = (drive, target) {
         let from = problem.coordinate(&pose, k);

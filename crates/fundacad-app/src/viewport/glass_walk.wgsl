@@ -712,12 +712,25 @@ fn fs_glass_walk(given: Varying) -> @location(0) vec4<f32> {
   if (clipping && w.a != 0.0 && body.glow.z >= 0.5 && s > abs(w.a) + 0.004) {
     discard;
   }
-  if (w.a <= 0.0 || body.glow.z < 0.5 || body.selected.w > 0.5 || clipping || w.r < 0.0) {
-    return bent_glass(in);
+  let bent = w.a <= 0.0 || body.glow.z < 0.5 || body.selected.w > 0.5 || clipping || w.r < 0.0;
+  if (bent && bent_hidden(in)) {
+    discard;
   }
   // Glass writes no depth, so edges stay visible through it, and the walk from the nearest face covers the rest.
-  if (dot(in.normal, to_eye(in.world)) <= 0.0 || s > w.a + 0.004) {
+  if (!bent && (dot(in.normal, to_eye(in.world)) <= 0.0 || s > w.a + 0.004)) {
     discard;
+  }
+  if (body.selected.w > 0.5) {
+    return vec4<f32>(encode(behind_pixel(in.world)), 1.0);
+  }
+  // One call for every way on, as drivers compile the whole surface again for each.
+  let own = body.optics.x < 1.0 || body.graph.x > 0.0 || studio.lamp_count.x > 0.5 || emitters_on() || body.finish.z > 0.0;
+  var lit = Lit(vec3<f32>(0.0), vec3<f32>(0.0));
+  if (bent || own) {
+    lit = studio_lit(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0));
+  }
+  if (bent) {
+    return bent_glass(in, lit.room + lit.own);
   }
   if (body.optics.x <= 0.0) {
     let n = glass_normal(in);
@@ -725,13 +738,11 @@ fn fs_glass_walk(given: Varying) -> @location(0) vec4<f32> {
     let rough = max(body.finish.y, 0.0525);
     let k = (max(body.optics.y, 1.0) - 1.0) / (max(body.optics.y, 1.0) + 1.0);
     let mirror = env_brdf(vec3<f32>(k * k), max(dot(n, v), 0.0), rough) * env_light(reflect(-v, n), rough) * u.light.x;
-    let lit = studio_light(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0));
     let a = body.optics.w;
-    return vec4<f32>(encode(neutral(a * lit + (1.0 - a) * mirror) + (1.0 - a) * w.rgb), 1.0);
+    return vec4<f32>(encode(neutral(a * (lit.room + lit.own) + (1.0 - a) * mirror) + (1.0 - a) * w.rgb), 1.0);
   }
   var seen = w.rgb;
-  if (body.optics.x < 1.0 || body.graph.x > 0.0 || studio.lamp_count.x > 0.5 || emitters_on() || body.finish.z > 0.0) {
-    let lit = studio_lit(in, foot, 1.0, vec4<f32>(0.0), vec3<f32>(0.0));
+  if (own) {
     seen = neutral(mix(lit.room, unneutral(seen), shown.trans) + lit.own);
   }
   if (body.optics.w < 1.0) {

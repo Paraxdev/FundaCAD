@@ -259,6 +259,8 @@ pub struct SketchEntry {
     pub plane: kernel::Frame,
     /// Every sketch curve, located, for Divide to imprint.
     pub edges: Vec<Shape>,
+    /// The id of the entity each of `edges` is drawn from.
+    pub edge_of: Vec<Option<String>>,
     /// The face selector the sketch follows, which names the body a Divide splits.
     pub face: Option<fundacad_core::schema::Selector>,
     /// Every sketch curve in the sketch's own 2D, for a thin extrude's wall.

@@ -75,8 +75,9 @@ pub fn own() -> Option<(u64, String)> {
     Some((code.parse().ok()?, cert.to_owned()))
 }
 
-/// The version code of the APK at `path` and whether it is this app, signed with the same key. None for no APK.
-pub fn inspect(path: &Path) -> Option<(u64, bool)> {
+/// The version code of the APK at `path`, whether it is this app, signed with the same key, and its version name. None
+/// for no APK.
+pub fn inspect(path: &Path) -> Option<(u64, bool, String)> {
     let app = crate::platform::app()?;
     let said = with_activity(&app, "reading an APK", |env, activity| {
         let path = env.new_string(path.to_string_lossy())?;
@@ -90,8 +91,8 @@ pub fn inspect(path: &Path) -> Option<(u64, bool)> {
             .l()?;
         if said.is_null() { Ok(None) } else { env.cast_local::<JString>(said)?.try_to_string(env).map(Some) }
     })??;
-    let (code, same) = said.split_once('\n')?;
-    Some((code.parse().ok()?, same == "true"))
+    let mut lines = said.splitn(3, '\n');
+    Some((lines.next()?.parse().ok()?, lines.next()? == "true", lines.next()?.to_owned()))
 }
 
 /// Whether the person lets this app ask for installs.

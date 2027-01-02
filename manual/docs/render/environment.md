@@ -35,7 +35,7 @@ For a room of your own, press Import HDR… under Your environments and pick a p
 
 ## Show it as a print
 
-Turn on Show as a print, under Printed look, to see layer lines and droop on the part, and set Layer height to yours. It only changes the view, not the shape or an export.
+Under Printed look, turn on Show as a print to see layer lines and droop on the part, see [Printed look](printed.md).
 
 ## Set the lens
 

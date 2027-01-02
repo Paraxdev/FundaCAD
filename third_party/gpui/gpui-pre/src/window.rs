@@ -1351,6 +1351,8 @@ pub struct Window {
     press_reach: Pixels,
     /// Where the button went down and where that press landed instead.
     pressed_beside: Option<(Point<Pixels>, Point<Pixels>)>,
+    /// The finger that pressed was taken away, so its release is no click and no drop.
+    pub(crate) press_cut: bool,
     /// The frames left that scroll the focused field into view, and where this frame drew it.
     revealing: u8,
     focus_drawn: Option<Bounds<Pixels>>,
@@ -2552,6 +2554,7 @@ impl Window {
             area_zoom: 1.,
             press_reach: px(0.),
             pressed_beside: None,
+            press_cut: false,
             revealing: 0,
             focus_drawn: None,
             bounds_observers: SingleSubscriberSet::new(),
@@ -3595,6 +3598,7 @@ impl Window {
             return;
         }
         self.ui_zoom = zoom;
+        self.touch_gestures.zoom = zoom;
         self.bounds_changed(cx);
     }
 
@@ -3615,6 +3619,11 @@ impl Window {
             return position;
         }
         self.rendered_frame.press_spot(position, self.press_reach).unwrap_or(position)
+    }
+
+    /// Where the pointer went down when its press landed on a control beside it, until it is let go.
+    pub fn pressed_beside(&self) -> Option<Point<Pixels>> {
+        self.pressed_beside.map(|(at, _)| at)
     }
 
     /// The controls a press can reach, each with what cuts it off, for tests.
@@ -6521,6 +6530,7 @@ impl Window {
                 PlatformInput::MouseMove(mouse_move)
             }
             PlatformInput::MouseDown(mouse_down) => {
+                self.press_cut = false;
                 self.mouse_position = mouse_down.position;
                 self.modifiers = mouse_down.modifiers;
                 PlatformInput::MouseDown(mouse_down)
@@ -6718,6 +6728,10 @@ impl Window {
         if !self.touch_prediction_enabled {
             event.predicted_position = None;
         }
+        if event.phase == crate::TouchPhase::Cancelled {
+            self.press_cut = true;
+            cx.stop_active_drag(self);
+        }
         let recognized_gestures = self.touch_gestures.handle_event(&event);
         if event.phase == crate::TouchPhase::Started
             && let Some(touch_drag) = self.touch_gestures.offer_touch_drag(event.id)
@@ -6736,6 +6750,8 @@ impl Window {
         }
         if event.phase == crate::TouchPhase::Started {
             self.schedule_long_press_timer(cx);
+            // The sender of the raw touches makes a tap of its own from one that stopped nothing.
+            self.default_prevented = self.touch_gestures.caught();
         } else if self.touch_gestures.pending_long_press().is_none() {
             self.long_press_timer.take();
         }

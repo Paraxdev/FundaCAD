@@ -123,6 +123,13 @@ pub fn target_dir_engine(start: &Path, dev_build: bool) -> Option<PathBuf> {
     if !dev_build {
         return None;
     }
+    // Cargo puts test binaries in the profile's deps folder even with a custom target directory.
+    if start.ends_with("debug/deps") || start.ends_with("release/deps") {
+        let engine = start.parent()?.join(exe_name());
+        if engine.is_file() {
+            return Some(engine);
+        }
+    }
     start.ancestors().take(8).find_map(|dir| {
         ["debug", "release"]
             .iter()
