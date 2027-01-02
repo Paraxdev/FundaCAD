@@ -47,7 +47,7 @@ impl Side {
             past: v["past"].as_f64(),
             end,
             done: v["done"] == true,
-            slow: v["slow"].as_f64().filter(|v| (0.025..=1.0).contains(v)).unwrap_or(1.0),
+            slow: v["slow"].as_f64().filter(|v| *v > 0.0 && *v <= 1.0).unwrap_or(1.0),
             pair: v["a"].is_string().then(|| [(id("a"), id("aName")), (id("b"), id("bName"))]),
         }
     }
@@ -292,8 +292,9 @@ impl Search<'_> {
                     let (a, b) = (bbox(&a.shape), bbox(&b.shape));
                     (0..6).map(move |i| (a[i] - b[i]).abs())
                 });
-                if ran.fold(0.0, f64::max) > travel * 2.0 && side.slow > 0.05 {
-                    (side.at, side.slow) = (was, side.slow / 2.0);
+                let ran = ran.fold(0.0, f64::max);
+                if ran > travel * 2.0 && step > FINE {
+                    (side.at, side.slow) = (was, side.slow * (travel / ran));
                     here = Some(bodies);
                 } else {
                     side.slow = f64::min(side.slow * 1.5, 1.0);

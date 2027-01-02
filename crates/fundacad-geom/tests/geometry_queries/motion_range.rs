@@ -198,3 +198,22 @@ fn a_bad_retry_multiplier_cannot_stall_the_search() {
     let r = ask(&f, "offset", json!({"budget": 0, "so_far": so_far}));
     assert!(r["high"]["at"].as_f64().unwrap() > at, "{r}");
 }
+
+#[test]
+fn a_scaled_slider_does_not_skip_the_stop_on_its_smallest_retry() {
+    let mut f = Vec::new();
+    f.extend(part("block", [0.01, 0.1, 0.1], [0.0; 3], "body1"));
+    f.extend(part("stop", [1.0, 10.0, 10.0], [10.0, 0.0, 0.0], "body2"));
+    f.push(json!({"id": "m", "type": "joint", "moving": "body1", "mode": "slider", "offset": 0,
+        "mate": {"origin": [0, 0, 0], "zdir": [1, 0, 0]}, "to": {"origin": [0, 0, 0], "zdir": [1, 0, 0]}}));
+    f.push(json!({"id": "big", "type": "scale", "factor": 100, "about": [0, 0, 0], "bodies": ["body1"]}));
+    let mut r = ask(&f, "offset", json!({"budget": 0}));
+    for _ in 0..30 {
+        if r["high"]["done"] == true {
+            break;
+        }
+        r = ask(&f, "offset", json!({"budget": 0, "so_far": r}));
+    }
+    assert_eq!(r["high"]["done"], true, "{r}");
+    side(&r, "high", "contact", 0.09);
+}
