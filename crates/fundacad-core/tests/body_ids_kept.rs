@@ -67,3 +67,23 @@ fn the_map_alone_is_no_difference() {
     b.insert("rollback".into(), json!(0));
     assert!(!same_but_map(&a, &b));
 }
+
+#[test]
+fn a_document_without_a_map_takes_none_from_a_build_that_was_rolled_back() {
+    let all = json!([solid("plate"), join("rib", "body1"), solid("peg")]);
+    let mut d = json!({"features": all, "bodyIds": null, "rollback": 1}).as_object().unwrap().clone();
+    let known = json!({"plate:0": "body1"});
+    learn(&mut d, known.as_object().unwrap(), &[solid("plate")]);
+    assert_eq!(d["bodyIds"], Value::Null);
+
+    d.remove("rollback");
+    d.insert("suppressed".into(), json!(["peg"]));
+    let known = json!({"plate:0": "body1", "rib:0": "body2"});
+    learn(&mut d, known.as_object().unwrap(), &[solid("plate"), join("rib", "body1")]);
+    assert_eq!(d["bodyIds"], Value::Null);
+
+    d.remove("suppressed");
+    let known = json!({"plate:0": "body1", "rib:0": "body2", "peg:0": "body3"});
+    learn(&mut d, known.as_object().unwrap(), all.as_array().unwrap());
+    assert_eq!(d["bodyIds"], known);
+}

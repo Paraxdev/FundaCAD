@@ -203,6 +203,10 @@ fn features(doc: &serde_json::Map<String, Value>) -> &[Value] {
 /// Takes `known`, the map a build of the features `then` answered, into `doc`, which may have been edited since.
 /// Records of a feature that is gone or joins other targets now stay as `doc` has them.
 pub fn learn(doc: &mut serde_json::Map<String, Value>, known: &serde_json::Map<String, Value>, then: &[Value]) {
+    // A partial map switches a legacy document to join inheritance before its later bodies have ids.
+    if !doc.get("bodyIds").is_some_and(Value::is_object) && then != features(doc) {
+        return;
+    }
     take(doc, known, then, true);
 }
 

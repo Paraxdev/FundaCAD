@@ -1173,7 +1173,9 @@ impl Driver {
         let a = f.assembly;
         let ids = a.result.get("bodyIds").and_then(Value::as_object);
         if let (Some(ids), Some(doc), Some(sent)) = (ids, self.doc.as_mut(), self.held.as_ref()) {
-            fundacad_core::body_ids::learn(doc, ids, sent.features());
+            if doc.get("bodyIds").is_some_and(Value::is_object) || !a.result.contains_key("featureErrors") {
+                fundacad_core::body_ids::learn(doc, ids, sent.features());
+            }
         }
         self.cache.replace(&a.bodies);
         self.crashed_on = None;
