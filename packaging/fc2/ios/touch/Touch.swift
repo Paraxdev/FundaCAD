@@ -7,7 +7,8 @@ final class Touch: XCTestCase {
         let env = ProcessInfo.processInfo.environment
         let steps = try String(contentsOfFile: env["STEPS"]!, encoding: .utf8)
         let app = XCUIApplication(bundleIdentifier: "dev.fundacad.Experimental")
-        app.launch()
+        // touch.sh has started it, the test's own launch gives up on a slow machine.
+        app.activate()
         for line in steps.split(separator: "\n") where !line.hasPrefix("#") {
             print("step \(line)")
             try step(line.split(separator: " ").map(String.init), app, env["SHOTS"]!)

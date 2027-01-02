@@ -1,5 +1,5 @@
 # On an iPhone Pro Max, which is 440 x 956 points.
-wait 40
+wait 10
 shot 1-start
 tap 327 410
 wait 12
