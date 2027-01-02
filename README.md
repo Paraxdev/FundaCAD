@@ -102,6 +102,7 @@ Building from source, running the tests and fixing common build problems are in
 7. [`docs/PLUGINS.md`](docs/PLUGINS.md), writing plugins and what they may reach
 8. [`docs/I18N.md`](docs/I18N.md), the languages of the interface, adding a line or a language
 9. [`docs/CLI.md`](docs/CLI.md), creating variants and exporting from the command line
+10. [`docs/IOS.md`](docs/IOS.md), the trial for iPhone and iPad and how to sideload it
 
 ## Reporting problems
 

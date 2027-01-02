@@ -215,6 +215,11 @@ refuses a feed with a key outside `fc2-` or a download on those tags, and `--che
 and `fc2-release` before the first upload when the tag is one of them, when the tag and the version do not belong
 together, or when it would mark a version with a suffix as Latest.
 
+### iPhone and iPad
+
+`fc2-ios` builds an unsigned `.ipa` and plays with the app in the simulator. It is a trial, publishes nothing and runs
+only on the branch `feat/ios-trial` or by hand. [IOS.md](IOS.md) has the scripts and how to install it.
+
 ### Early files from a `dev` push
 
 The `fc2-early` job puts each download on the `v2-early` pre-release as soon as its job finishes, the Android APK

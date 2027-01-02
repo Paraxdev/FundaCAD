@@ -17,7 +17,7 @@ pulls them in through `[patch.crates-io]`. The `examples` folder and its `[[exam
 | gpui-pre | src/scene.rs, src/window.rs, src/style.rs, src/styled.rs | `CornerShape` (`Auto`, `Squircle`): `Style::corner_shape`, set by `Styled::squircle()`, goes through `Window::paint_shaped_quad` (`PaintQuad` is unchanged, gpui-base builds it) to `Quad` in the second byte of the border style word (`BorderStyle` is a byte now, `Quad` keeps its size) and to `Shadow` in its last word; `paint_drop_shadows` and `paint_inset_shadows` take it |
 | gpui-pre | src/app.rs, src/window.rs | `KeystrokeEvent::is_held` tells keystroke interceptors that a held key repeats |
 | gpui-pre | src/pointer.rs, src/gpui.rs, src/window.rs | new: `last_pointer` tells a mouse press from a finger's or a pen's, and `hold_virtual_keyboard` keeps the virtual keyboard shut while the app shows keys of its own |
-| gpui-pre | src/fingers.rs, src/gpui.rs | new: `Fingers` makes taps, drags, scrolls, pans, pinches and long presses of the fingers on a window, for gpui-pre-android and gpui-pre-windows |
+| gpui-pre | src/fingers.rs, src/gpui.rs | new: `Fingers` makes taps, drags, scrolls, pans, pinches and long presses of the fingers on a window, for gpui-pre-android, gpui-pre-ios and gpui-pre-windows |
 | gpui-pre | src/debug_overlay.rs | its quads carry `CornerShape::Auto` |
 | gpui-pre | src/app.rs, src/platform.rs | `App::on_quit_request` and `App::cancel_quit`: the app is asked before macOS ends it and may answer later |
 | gpui-pre | src/app/test_context.rs, src/platform/test/platform.rs | `simulate_quit_request` and `quit_answer` test the same |
@@ -85,3 +85,15 @@ used: gpui-pre-mobile (its source is AGPL now), parallax-android (a large Java e
 - `names` holds the names of Android's key codes, for a keyboard with keys and for the arrows of the one on the screen.
 - The input method starts over when another field gets the focus, or it would type its unfinished text there again.
 - `files` keeps a document that came from the system's picker tied to its original through the app's `Keeper`.
+
+## gpui-pre-ios
+
+The upstream 0.3.14 crate opens a UIKit window and reports scene activation, backgrounding, return to the foreground
+and disconnection. It reports the safe area and keyboard frame, handles marked text and delivers individual touches.
+It has no equivalent of Android's `Fingers` gestures or FundaCAD's control over when the keyboard appears. Both path
+prompts return errors. Its Metal renderer owns a separate device and cannot paint the viewport's wgpu textures.
+
+The fork keeps the UIKit window, scene callbacks and text input. It uses the shared `Fingers` recognizer, handles
+Return and keyboard dismissal, and draws on the window's Metal layer with the same wgpu device as the viewport.
+`files.rs` presents the system document picker. Files in Documents open in place. For other locations it keeps a
+bookmark and uses coordinated reads and writes with the same `Keeper` as Android.
