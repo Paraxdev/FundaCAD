@@ -211,16 +211,27 @@ impl Viewport {
         let before = session.doc.clone();
         let mut opened = before.clone();
         f(&mut opened)?;
-        session.edit_as(f, opens_still(&before, &opened, &feature))?;
-        session.signed = tools::build::SignedOp::for_run(&before, &opened, &feature);
+        let added = tools::feature(&before, &feature).is_none();
+        let step = tools::feature(&opened, &feature);
+        let kind = step.and_then(|f| f["type"].as_str()).unwrap_or("step");
+        let mut run = ToolRun::new(before, title, label, feature, need);
+        if added && kind == "thicken" && step.is_some_and(|f| tools::empty(f, "faces")) {
+            // With no faces the engine thickens the active body. Arm in the same edit so the join cannot learn its id.
+            let mut rolled = opened.clone();
+            run.set_arm(&mut rolled, run.need.iter().copied().find(|t| t.field == "faces"));
+            session.edit(move |d| {
+                d.clone_from(&rolled);
+                Ok(())
+            })?;
+        } else {
+            session.edit_as(f, opens_still(&run.before, &opened, &run.feature))?;
+        }
+        session.signed = tools::build::SignedOp::for_run(&run.before, &opened, &run.feature);
         self.win.changes += 1;
         self.undo.close();
-        self.before_model = tools::feature(&before, &feature).is_none().then(|| self.built.clone());
-        let broken = self.step_refusal(&feature).is_some();
-        let kind = tools::feature(&opened, &feature).and_then(|f| f["type"].as_str()).unwrap_or("step");
-        crate::diag::trail::tool(kind, if self.before_model.is_some() { "started" } else { "reopened" });
-        let mut run = ToolRun::new(before, title, label, feature, need);
-        run.broken = broken;
+        self.before_model = added.then(|| self.built.clone());
+        crate::diag::trail::tool(kind, if added { "started" } else { "reopened" });
+        run.broken = self.step_refusal(&run.feature).is_some();
         run.failing = failing;
         run.moved = tools::feature(&opened, &run.feature).filter(|f| tools::sketch_move::carries(f)).and_then(|f| {
             let bodies = (!tools::sketch_move::alone(f)).then(|| tools::sources_extent(f, &self.shown_bodies()));
