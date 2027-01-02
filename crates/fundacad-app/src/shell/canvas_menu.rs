@@ -504,7 +504,7 @@ impl Shell {
         let shell = cx.weak_entity();
         MenuRow::Item(MenuItem::call(label, move |_, cx| {
             let keys = keys.clone();
-            let _ = shell.update(cx, |s, cx| s.delete_rows_of_items(keys, Vec::new(), cx));
+            let _ = shell.update(cx, |s, cx| s.delete_rows_of_items(keys, vec![], vec![], cx));
         }))
     }
 

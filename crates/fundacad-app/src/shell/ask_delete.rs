@@ -66,6 +66,6 @@ impl Shell {
 
     pub(super) fn ask_delete_items(&mut self, keys: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
         let (steps, ..) = crate::items::delete_targets(&keys);
-        self.ask_delete(&steps, move |s, cx| s.delete_rows_of_items(keys, Vec::new(), cx), window, cx);
+        self.ask_delete(&steps, move |s, cx| s.delete_rows_of_items(keys, vec![], vec![], cx), window, cx);
     }
 }

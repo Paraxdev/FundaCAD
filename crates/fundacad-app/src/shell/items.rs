@@ -629,11 +629,16 @@ impl Shell {
         }
     }
 
-    /// Deletes the bodies, elements and steps behind `keys`, and with them `lights`, as one undo step, a step being
-    /// edited ended first.
-    pub(super) fn delete_rows_of_items(&mut self, keys: Vec<String>, lights: Vec<String>, cx: &mut Context<Self>) {
+    /// Deletes the bodies, elements and steps behind `keys`, and with them `lights` and `props`, as one undo step, a
+    /// step being edited ended first.
+    pub(super) fn delete_rows_of_items(
+        &mut self,
+        keys: Vec<String>,
+        lights: Vec<String>,
+        props: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
         let (steps, bodies, elements) = items::delete_targets(&keys);
-        let props = items::prop_targets(&keys, None);
         let n = steps.len() + bodies.len() + elements.len();
         // Remove Body goes in at the marker, which an open edit holds rolled back, so that edit ends first.
         let mut touched = steps.clone();
