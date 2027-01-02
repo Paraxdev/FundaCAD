@@ -1160,8 +1160,9 @@ impl Element for InteractiveText {
                         window.on_mouse_event(
                             move |event: &MouseUpEvent, phase, window: &mut Window, cx| {
                                 if phase == DispatchPhase::Bubble && hitbox.is_hovered(window) {
-                                    if let Ok(mouse_up_index) =
-                                        text_layout.index_for_position(event.position)
+                                    if !window.press_cut
+                                        && let Ok(mouse_up_index) =
+                                            text_layout.index_for_position(event.position)
                                     {
                                         click_listener(
                                             &clickable_ranges,

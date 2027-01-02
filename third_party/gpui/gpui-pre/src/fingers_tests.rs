@@ -179,7 +179,7 @@ fn a_second_finger_takes_the_view_from_the_first() {
     let mut s = Screen::new(Under::View);
     s.down(1, at(100., 100.), 0);
     s.moved(&[(1, at(140., 100.))], 16);
-    assert_eq!(s.down(2, at(240., 100.), 40), ["take Moved", "up Left", "take Cancelled", "gone"]);
+    assert_eq!(s.down(2, at(240., 100.), 40), ["take Moved", "raw Cancelled", "up Left", "take Cancelled", "gone"]);
     assert_eq!(s.moved(&[(1, at(140., 130.)), (2, at(240., 130.))], 56).len(), 2);
 }
 
@@ -207,7 +207,7 @@ fn a_cancelled_finger_leaves_no_button_held() {
     let mut s = Screen::new(Under::Plain);
     s.down(1, at(100., 100.), 0);
     s.moved(&[(1, at(140., 100.))], 16);
-    assert_eq!(s.act(|f, send| f.cancel(ms(20), send)), ["up Left", "gone"]);
+    assert_eq!(s.act(|f, send| f.cancel(ms(20), send)), ["raw Cancelled", "up Left", "gone"]);
     s.down(1, at(100., 100.), 100);
     assert_eq!(s.up(1, at(100., 100.), 120).len(), 6);
 }

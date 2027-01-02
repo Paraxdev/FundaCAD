@@ -454,6 +454,9 @@ impl Fingers {
             }
             State::Drag { id, start, claimed } => {
                 let at = place(id);
+                if !lifted {
+                    send(raw(id, phase, at));
+                }
                 send(release(MouseButton::Left, at, 1));
                 if claimed {
                     send(drag(phase, start, at));

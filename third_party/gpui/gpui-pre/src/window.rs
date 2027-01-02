@@ -1351,6 +1351,8 @@ pub struct Window {
     press_reach: Pixels,
     /// Where the button went down and where that press landed instead.
     pressed_beside: Option<(Point<Pixels>, Point<Pixels>)>,
+    /// The finger that pressed was taken away, so its release is no click and no drop.
+    pub(crate) press_cut: bool,
     /// The frames left that scroll the focused field into view, and where this frame drew it.
     revealing: u8,
     focus_drawn: Option<Bounds<Pixels>>,
@@ -2552,6 +2554,7 @@ impl Window {
             area_zoom: 1.,
             press_reach: px(0.),
             pressed_beside: None,
+            press_cut: false,
             revealing: 0,
             focus_drawn: None,
             bounds_observers: SingleSubscriberSet::new(),
@@ -6521,6 +6524,7 @@ impl Window {
                 PlatformInput::MouseMove(mouse_move)
             }
             PlatformInput::MouseDown(mouse_down) => {
+                self.press_cut = false;
                 self.mouse_position = mouse_down.position;
                 self.modifiers = mouse_down.modifiers;
                 PlatformInput::MouseDown(mouse_down)
@@ -6717,6 +6721,10 @@ impl Window {
         let mut event = event.clone();
         if !self.touch_prediction_enabled {
             event.predicted_position = None;
+        }
+        if event.phase == crate::TouchPhase::Cancelled {
+            self.press_cut = true;
+            cx.active_drag = None;
         }
         let recognized_gestures = self.touch_gestures.handle_event(&event);
         if event.phase == crate::TouchPhase::Started
