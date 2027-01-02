@@ -209,6 +209,11 @@ pub(crate) fn cut_broken(text: &[u8]) -> Option<String> {
         Some(geometry) => ([&text[..at], b","].concat(), at + geometry),
         None => (text[..at].to_vec(), text.iter().rposition(|b| *b == b'}')?),
     };
+    // Older writers can append history after a picture. Never discard it as part of the damage.
+    let versions = b"\"versions\"";
+    if text.get(at..rest)?.windows(versions.len()).any(|w| w == versions) {
+        return None;
+    }
     out.extend_from_slice(&text[rest..]);
     String::from_utf8(out).ok()
 }
