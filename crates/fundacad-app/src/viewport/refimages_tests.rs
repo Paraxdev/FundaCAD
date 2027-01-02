@@ -14,6 +14,21 @@ fn ready() -> Slot {
 }
 
 #[test]
+fn a_reference_image_drag_blocks_live_replacement_until_release() {
+    use glam::{DVec2, Vec3};
+    let mut v = super::Viewport::new();
+    v.ref_images_state.drag = Some(super::Drag {
+        id: "ri2".into(),
+        plane: super::Plane::on_face(Vec3::new(4.0, 7.0, 3.0), Vec3::new(1.0, -2.0, 3.0)),
+        from: DVec2::new(9.0, -2.0),
+        start: [3.0, 5.0],
+    });
+    assert!(v.busy());
+    assert!(v.ref_release());
+    assert!(!v.busy());
+}
+
+#[test]
 fn a_gone_image_drops_its_pixels_and_the_panel_selection() {
     let mut s = RefImages { selected: Some("ri2".into()), ..Default::default() };
     s.pixels.insert(picture(&image("ri1", 'a')), ready());

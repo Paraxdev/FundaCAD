@@ -53,6 +53,10 @@ pub struct RefImages {
 }
 
 impl RefImages {
+    pub(super) fn dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
     /// Drops the decoded pictures no image names now, and the panel's image once an undo or a delete took it away.
     pub fn forget_gone(&mut self, list: &[RefImage]) {
         self.pixels.retain(|key, _| list.iter().any(|r| &refimage::picture(r) == key));

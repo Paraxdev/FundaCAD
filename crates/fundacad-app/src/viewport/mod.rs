@@ -928,9 +928,13 @@ impl Viewport {
         self.session.as_ref().map(|s| &s.doc)
     }
 
-    /// A sketch or a tool is at work, which a version brought back would end without asking.
+    /// Replacing the document would interrupt an edit.
     pub fn busy(&self) -> bool {
-        self.tool.is_some() || self.sketching()
+        self.tool.is_some()
+            || self.sketching()
+            || self.ref_images_state.dragging()
+            || self.light_drag.is_some()
+            || self.carry.active()
     }
 
     /// Held by a task for as long as it reads a file or makes a shape that it then adds to this document.
