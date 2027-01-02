@@ -356,6 +356,7 @@ pub fn press_pull(doc: &Doc, body: &str, normal: Vec3, at: Vec3) -> Result<Grip,
         pp.feature["keepBlends"] = json!(true);
         pp.feature["liftBlends"] = json!(true);
         pp.feature["readBlends"] = json!(true);
+        pp.feature["allowFacets"] = json!(true);
     }
     Ok(g)
 }

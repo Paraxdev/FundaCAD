@@ -314,13 +314,51 @@ fn two_faces_of_a_box_rounded_all_over_move_at_once() {
 
 /// The body `features` build, as a file would bring it in.
 fn imported(features: Vec<Value>) -> Vec<Value> {
+    let shape = build(&json!({"parameters": {}, "features": features}));
+    from_file(&shape, "step")
+}
+
+fn from_file(shape: &Shape, format: &str) -> Vec<Value> {
     use base64::Engine;
-    let text = build(&json!({"parameters": {}, "features": features}))
-        .to_brep_text(Default::default(), &opencascade::progress::ProgressRange::detached())
-        .expect("a brep");
+    let text =
+        shape.to_brep_text(Default::default(), &opencascade::progress::ProgressRange::detached()).expect("a brep");
     let from = text.find("CASCADE").expect("the header");
     let data = base64::engine::general_purpose::STANDARD.encode(&text[from..]);
-    vec![json!({"id": "imp", "type": "import", "name": "part", "format": "step", "brep": data})]
+    vec![json!({"id": "imp", "type": "import", "name": "part", "format": format, "brep": data})]
+}
+
+#[test]
+fn a_small_facet_of_a_sewn_mesh_can_be_pulled_either_way() {
+    // A toothed disk, two triangles per flank and a fan on each end.
+    const N: u32 = 304;
+    let mut pos = vec![3., -2., 4., 3., -2., 5.];
+    let mut idx = Vec::new();
+    for i in 0..N {
+        let a = std::f64::consts::TAU * f64::from(i) / f64::from(N);
+        let r = 18. + 0.3 * f64::from(i % 2);
+        for z in [4., 5.] {
+            pos.extend([3. + r * a.cos(), -2. + r * a.sin(), z]);
+        }
+        let (p, q) = (2 + 2 * i, 2 + 2 * ((i + 1) % N));
+        idx.extend([0, q, p, 1, p + 1, q + 1, p, q, q + 1, p, q + 1, p + 1]);
+    }
+    let mesh = fundacad_geom::import::mesh::sew_triangles(&pos, &idx).map_err(String::from).unwrap();
+    assert_eq!(kernel::count(&mesh, Kind::Face), N as usize + 2);
+    let pick =
+        tracked([(pos[6] + pos[12]) * 0.5, (pos[7] + pos[13]) * 0.5, 4.5], [pos[13] - pos[7], pos[6] - pos[12], 0.]);
+    let mut raw = press_pull(from_file(&mesh, "stl"), pick, 0.05, true);
+    let doc: CadDocument = serde_json::from_value(raw.clone()).unwrap();
+    let old = builder::rebuild(&doc, &raw, &NoWatch).unwrap();
+    assert!(format!("{:?}", old.errors).contains("single mesh facet"));
+    let before = kernel::volume(&mesh);
+    raw["features"][1]["allowFacets"] = json!(true);
+    for d in [0.05, -0.05] {
+        raw["features"][1]["distance"] = json!(d);
+        raw["features"][1]["operation"] = json!(if d > 0. { "join" } else { "cut" });
+        let change = kernel::volume(&build(&raw)) - before;
+        let area = (pos[13] - pos[7]).hypot(pos[6] - pos[12]);
+        assert!((change - d * area).abs() < 0.003, "{change} for {d}");
+    }
 }
 
 fn read(features: Vec<Value>, distance: f64) -> Value {
