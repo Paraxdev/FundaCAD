@@ -50,7 +50,13 @@ final class Touch: XCTestCase {
                 }
             }
             XCTAssertTrue(file.waitForExistence(timeout: 30))
-            file.tap()
+            // Files can list the cell before the folder transition finishes and ignore the first tap.
+            for _ in 0..<2 {
+                if file.exists && file.isHittable { file.tap() }
+                let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: browse)
+                if XCTWaiter.wait(for: [closed], timeout: 10) == .completed { return }
+            }
+            XCTFail("Files stayed open after selecting \(words[1])")
         case "button":
             let button = app.buttons[words.dropFirst().joined(separator: " ")].firstMatch
             XCTAssertTrue(button.waitForExistence(timeout: 90))
