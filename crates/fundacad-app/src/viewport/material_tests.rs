@@ -633,21 +633,23 @@ fn an_import_leaves_another_material_that_has_the_same_id() {
         json!({"id": "m-material", "name": "\u{9752}\u{3044}", "color": "#0000ff"}),
         json!({"id": "m-mix", "name": "Mix", "color": "#808080", "surfaceGraph": mixes("m-material")}),
     ];
-    let (rows, updated) = placed(&library(Some(&d)), &incoming);
-    assert_eq!(updated, 0);
-    assert_eq!(id_of(&rows[0]), Some("m-material-2"));
-    import(&mut d, &rows);
-    assert_eq!(entry(Some(&d), "m-material"), Some(mine));
-    assert_eq!(entry(Some(&d), "m-material-2").unwrap()["color"], json!("#0000ff"));
-    assert_eq!(entry(Some(&d), "m-mix").unwrap()["surfaceGraph"], mixes("m-material-2"));
+    let file = serde_json::to_string(&incoming).unwrap();
+    let local = json!({"id": "m-material-1", "name": incoming[0]["name"], "color": "#00ff00"});
+    add(&mut d, &local).unwrap();
     let count = library(Some(&d)).len();
-    import(&mut d, &rows);
-    assert_eq!(library(Some(&d)).len(), count, "a second import of it only updates");
-    let (rows, updated) = placed(&library(Some(&d)), &incoming);
-    assert_eq!((id_of(&rows[0]), updated), (Some("m-material-2"), 2), "nor does the file itself bring it in again");
-    import(&mut d, &incoming);
-    assert_eq!(library(Some(&d)).len(), count);
-    assert_eq!(entry(Some(&d), "m-mix").unwrap()["surfaceGraph"], mixes("m-material-2"));
+    for expected in [0, 2] {
+        let lib = library(Some(&d));
+        let (parsed, problem) = parse_library(&file, &lib);
+        assert_eq!(problem, None);
+        let (rows, updated) = placed(&lib, &parsed);
+        assert_eq!((id_of(&rows[0]), updated), (Some("m-material-2"), expected));
+        import(&mut d, &rows);
+        assert_eq!(library(Some(&d)).len(), count + 2);
+        assert_eq!(entry(Some(&d), "m-material").as_ref(), Some(&mine));
+        assert_eq!(entry(Some(&d), "m-material-1").as_ref(), Some(&local));
+        assert_eq!(entry(Some(&d), "m-material-2").unwrap()["color"], json!("#0000ff"));
+        assert_eq!(entry(Some(&d), "m-mix").unwrap()["surfaceGraph"], mixes("m-material-2"));
+    }
 }
 
 #[test]
