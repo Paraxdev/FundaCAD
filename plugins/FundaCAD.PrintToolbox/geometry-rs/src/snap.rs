@@ -172,6 +172,12 @@ pub fn snap_hook(f: &F) -> Result<(), String> {
         }
     }
 
+    let first = hook.pocket()[0];
+    let thin = seated.iter().any(|s| {
+        s.block([0.0, hook.catch], [first - LEAST_BEHIND, first], hook.width / 2.0)
+            .is_ok_and(|shoulder| !fit::full(&with_pockets, &shoulder))
+    });
+
     feature::set_body_shape(arm.body, &with_hooks)?;
     feature::set_body_shape(other.body, &with_pockets)?;
     let strain = hook.strain();
@@ -184,6 +190,15 @@ pub fn snap_hook(f: &F) -> Result<(), String> {
                 "{LABEL}: closing it bends the arm to {} % strain, more than {} should bear again and again. A longer or thinner arm or a smaller catch lowers it",
                 mm(strain),
                 over.join(", ")
+            ),
+        );
+    }
+    if thin {
+        fit::note(
+            "snap-shoulder",
+            format!(
+                "{LABEL}: less than {} mm of the wall is left beside the pocket for the hook to hold on to, a longer arm puts the pocket deeper",
+                mm(LEAST_BEHIND)
             ),
         );
     }

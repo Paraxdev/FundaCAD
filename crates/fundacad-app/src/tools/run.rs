@@ -12,7 +12,7 @@ use fundacad_core::body_ids::same_but_map;
 use serde_json::{json, Value};
 
 use super::sketch_move::{self, Moved};
-use super::{empty, feature, index_of, set_target, Doc, Target};
+use super::{empty, feature, index_of, set_target, wanting, Doc, Target};
 use crate::i18n;
 use crate::selection::{Pick, PickKind};
 
@@ -38,6 +38,9 @@ pub struct Run {
     pub broken: bool,
     /// The steps that failed before this run, None when no build had answered. Runtime only, never saved.
     pub failing: Option<Vec<String>>,
+    /// The revision of the last edit made beside this run and what failed before it, until that is built. Runtime only,
+    /// never saved.
+    pub beside: Option<(u64, Vec<String>)>,
     /// What a Move that carries sketches writes on them. Runtime only, never saved.
     pub moved: Option<Arc<Moved>>,
     /// The reference the next click replaces. Runtime only, never saved.
@@ -144,6 +147,7 @@ impl Run {
             ambient: false,
             broken: false,
             failing: None,
+            beside: None,
             moved: None,
             repick: None,
             told: Default::default(),
@@ -278,7 +282,7 @@ impl Run {
     fn next_empty(&self, doc: &Doc) -> Option<Target> {
         let f = feature(doc, &self.feature)?;
         let armed = self.arm.map(|a| a.field);
-        self.need.iter().copied().find(|t| Some(t.field) != armed && empty(f, t.field))
+        self.need.iter().copied().find(|t| Some(t.field) != armed && wanting(f, t.field))
     }
 
     /// Why `value` cannot go in `field`: a boolean keeping a body and using it at once, a Press/Pull stopping at

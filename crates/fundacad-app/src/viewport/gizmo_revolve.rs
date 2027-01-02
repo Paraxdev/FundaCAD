@@ -145,7 +145,7 @@ impl Viewport {
     }
 
     /// A fixed screen length on round from the sweep's end, the way the sweep turns.
-    fn revolve_arc(&self, f: &Frame) -> Option<Vec<Vec2>> {
+    pub(super) fn revolve_arc(&self, f: &Frame) -> Option<Vec<Vec2>> {
         let span = screw::arc_span_deg(f.zero().length(), self.mm_per_px(f.end.as_vec3()), ARC_PX);
         let span = if f.angle < 0.0 { -span } else { span };
         let pts = screw::sweep_arc(f.at, (f.origin, f.dir), f.angle, f.pitch, span, ARC_SEGMENTS);

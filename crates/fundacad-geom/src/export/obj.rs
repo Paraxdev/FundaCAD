@@ -50,14 +50,13 @@ impl Names {
     }
 }
 
-/// A file next to the model at `home`. Files of an earlier export of the same model are replaced, others keep their
-/// names.
-fn beside(home: &Path, tail: &str, replace: bool) -> PathBuf {
+/// A reference in an OBJ or library can be shared by other models.
+fn beside(home: &Path, tail: &str) -> PathBuf {
     let stem = word(&home.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
     let stem = stem.trim_start_matches('-');
     let mut out = home.with_file_name(format!("{stem}{tail}"));
     let mut i = 2;
-    while !replace && out.exists() {
+    while out.symlink_metadata().is_ok() || bare(&out).eq_ignore_ascii_case(&bare(home)) {
         out = home.with_file_name(format!("{stem}_{i}{tail}"));
         i += 1;
     }
@@ -91,8 +90,7 @@ pub fn write_file(
     path: &Path,
     home: &Path,
 ) -> io::Result<()> {
-    let replace = home.exists();
-    let mtl = beside(home, ".mtl", replace);
+    let mtl = beside(home, ".mtl");
     let mut names = Names(HashSet::new());
     let named: Vec<String> = library.iter().map(|m| names.free(&m.name)).collect();
     let mut plain: IndexMap<String, String> = IndexMap::new();
@@ -159,7 +157,7 @@ pub fn write_file(
         normals += n;
     }
     out.flush()?;
-    let mut files = Files { path, home, replace, read, held: IndexMap::new() };
+    let mut files = Files { path, home, read, held: IndexMap::new() };
     let mut text = String::from("# FundaCAD\n");
     for (m, name) in library.iter().zip(&named) {
         text += &material(m, name, &mut files)?;
@@ -175,7 +173,6 @@ pub fn write_file(
 struct Files<'a> {
     path: &'a Path,
     home: &'a Path,
-    replace: bool,
     read: &'a dyn Fn(&str) -> Option<Vec<u8>>,
     held: IndexMap<String, Option<String>>,
 }
@@ -188,7 +185,7 @@ impl Files<'_> {
         let bytes = (self.read)(hash).and_then(|b| Some((worn::kind(&b)?.1, b)));
         let name = match bytes {
             Some((ending, bytes)) => {
-                let to = beside(self.home, &format!("_{}.{ending}", self.held.len() + 1), self.replace);
+                let to = beside(self.home, &format!("_{}.{ending}", self.held.len() + 1));
                 std::fs::write(self.path.with_file_name(bare(&to)), bytes)?;
                 Some(bare(&to))
             }

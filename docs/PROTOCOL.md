@@ -198,7 +198,10 @@ Reply `result` is one of:
   is `notSolid`, said only when the feature was meant to give a solid and the bodies
   it worked on were closed solids facing outward: an import that does not close, a
   copy of a surface, and a surface a later feature was handed and passed on (what a
-  thicken starts from) are surfaces on purpose and say nothing.
+  thicken starts from) are surfaces on purpose and say nothing. `patchMisses` comes
+  once per edge of a `fillSurface` loop that does not reach its continuity, measured
+  on the made surface: `edge` is a selector of that edge, and `slopeOff` the largest
+  miss in degrees where the slope is off, absent where only the curvature is.
 - **Fatal**, nothing built at all: `{ "error": { "message": "...", "feature_id": "..." } }`.
 - **Stalled worker**, one operation ran past the stall timeout (60 s of no build
   progress): the engine returns
@@ -681,16 +684,19 @@ same request gives the same answer every time.
   about 50000 elements (a slender or thin walled one goes further). A mesh that would
   not fit is refused with the `maxElements` that would.
 - Without `size`, a mesh that comes apart or loses a face the study needs is meshed again
-  finer by itself, up to about 148000 elements, what 15 s of a release build allows. A
-  `maxElements` in the request is the ceiling of this retry, except with
-  `"refine": "fine"`. Past that the error carries
-  `"finer": { "elements": 180000, "seconds": 20 }`, a rough estimate. The same request
-  with `"finer": true` may then reach 250000 elements and 8 GiB once, the free memory rule
-  still applies. There is no `finer` when that many elements would not fit that memory:
-  8 GiB holds about 220000 of a thin walled part and about 100000 of a part with no thin
-  wall, whose `seconds` are about 4 times as long, so such a part that loses a face past
-  the 148000 gets no `finer`. An error from a wall that gave way names its thickness and
-  place in `message`.
+  finer by itself, up to about 148000 elements, what 15 s of a release build allows. When
+  that takes fewer elements, only the walls too thin for the size and the fixed or loaded
+  faces too narrow for it get smaller ones, a half or a quarter of it, and `mesh.size` is
+  the size everywhere else. Otherwise the whole part gets smaller elements.
+  `maxElements` limits this retry, except with `"refine": "fine"`. Past that the error
+  carries `"finer": { "elements": 180000, "seconds": 20 }`, a rough estimate that uses
+  the graded mesh count when smaller. The same request with `"finer": true` may then
+  reach 250000 elements and 8 GiB once. The free memory rule still applies. There is no
+  `finer` when that many elements would not fit that memory: 8 GiB holds about 220000
+  elements of a thin walled part and about 100000 of a part with no thin wall, whose
+  `seconds` are about 4 times as long, so such a part that loses a face past the 148000
+  gets no `finer`. An error from a wall that gave way names its thickness and place
+  in `message`.
 - A study the solver would run with a warning, only some fixed faces lost, also retries,
   within `maxElements` (30000 by default). When a retry keeps those faces the answer has a
   finer mesh and other numbers than the warned run of an earlier build. When none does,

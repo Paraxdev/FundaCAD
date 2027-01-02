@@ -38,7 +38,7 @@ mod picture_in_file_tests;
 pub mod recent;
 #[cfg(test)]
 #[path = "document_file_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 pub mod thumbnail;
 #[cfg(test)]
 #[path = "thumbnail_tests.rs"]

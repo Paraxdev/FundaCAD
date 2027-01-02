@@ -3,9 +3,13 @@
 #[path = "../../../../third_party/gpui/gpui-pre-windows/src/pointer_tests.rs"]
 mod recorded;
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::{
-    div, px, zoomed, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, PlatformInput, Point,
-    Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, TestAppContext, VisualTestContext, Window,
+    canvas, div, px, zoomed, Context, DispatchPhase, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, Pixels, PlatformInput, Point, Render, ScrollHandle, StatefulInteractiveElement as _,
+    Styled as _, TestAppContext, TouchDragEvent, VisualTestContext, Window,
 };
 use gpui_windows::pointer::{with_keys, Pointers, Screen};
 
@@ -141,4 +145,151 @@ fn a_flicked_list_in_a_scaled_panel_glides_on_until_a_finger_stops_it(app: &mut 
     let held = scroll.offset().y;
     assert_eq!(frames(cx), held);
     play(cx, |s| glass.up(11, (100., 300.), s));
+}
+
+/// A list of one long button, and beside it a button in something that takes a finger's drag as the view does.
+struct Panel {
+    list: ScrollHandle,
+    pressed: Rc<Cell<usize>>,
+    clicked: Rc<Cell<usize>>,
+    beside: Rc<Cell<usize>>,
+}
+
+impl Render for Panel {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let count = |n: &Rc<Cell<usize>>| {
+            let n = n.clone();
+            move || n.set(n.get() + 1)
+        };
+        let (pressed, clicked, beside) = (count(&self.pressed), count(&self.clicked), count(&self.beside));
+        let row = div().id("row").w(px(100.)).h(px(4000.)).flex_shrink_0();
+        let row = row.on_mouse_down(MouseButton::Left, move |_, _, _| pressed()).on_click(move |_, _, _| clicked());
+        let claims = canvas(
+            |bounds, _, _| bounds,
+            |_, bounds, window, _| {
+                window.on_mouse_event(move |e: &TouchDragEvent, phase, window, _| {
+                    if phase == DispatchPhase::Bubble && bounds.contains(&e.start_position) {
+                        window.prevent_default();
+                    }
+                })
+            },
+        );
+        let list = div().id("list").w(px(100.)).h(px(150.)).overflow_y_scroll().track_scroll(&self.list);
+        let view = div().id("view").w(px(100.)).h(px(150.)).relative().on_click(move |_, _, _| beside());
+        div().size_full().flex().child(list.child(row)).child(view.child(claims.absolute().size_full()))
+    }
+}
+
+/// How often the list's button was pressed and clicked, and the one beside it clicked.
+fn panel(app: &mut TestAppContext) -> (ScrollHandle, impl Fn() -> (usize, usize, usize), &mut VisualTestContext) {
+    let (list, [a, b, c]) = (ScrollHandle::new(), [0; 3].map(|n| Rc::new(Cell::new(n))));
+    let (scroll, counts) = (list.clone(), [a.clone(), b.clone(), c.clone()]);
+    let (_, cx) = app.add_window_view(|_, _| Panel { list, pressed: a, clicked: b, beside: c });
+    (scroll, move || (counts[0].get(), counts[1].get(), counts[2].get()), cx)
+}
+
+#[gpui::test]
+fn a_press_the_pen_cuts_short_clicks_nothing(app: &mut TestAppContext) {
+    let (_, counts, cx) = panel(app);
+    let mut glass = glass();
+    play(cx, |s| {
+        glass.down(10, (30., 50.), s);
+        glass.moved(&[(10, (40., 50.))], s);
+        glass.up(10, (40., 50.), s);
+    });
+    assert_eq!(counts(), (1, 1, 0), "a finger that lifts on the button clicks it");
+    play(cx, |s| {
+        glass.down(11, (30., 50.), s);
+        glass.moved(&[(11, (40., 50.))], s);
+        glass.pen_down((300., 50.), s);
+    });
+    assert_eq!(counts(), (2, 1, 0));
+    gpui::note_pointer(gpui::PointerKind::Mouse);
+}
+
+#[gpui::test]
+fn a_short_scroll_at_twice_the_size_presses_nothing(app: &mut TestAppContext) {
+    let (list, counts, cx) = panel(app);
+    cx.update(|window, cx| window.set_ui_zoom(2., cx));
+    cx.run_until_parked();
+    let mut glass = glass();
+    play(cx, |s| {
+        glass.down(10, (60., 100.), s);
+        glass.moved(&[(10, (60., 88.))], s);
+        glass.up(10, (60., 88.), s);
+    });
+    assert!(list.offset().y <= px(-6.));
+    assert_eq!(counts(), (0, 0, 0));
+}
+
+#[gpui::test]
+fn a_tap_after_a_list_that_stopped_is_a_click(app: &mut TestAppContext) {
+    let (list, counts, cx) = panel(app);
+    let mut glass = glass();
+    play(cx, |s| {
+        glass.down(10, (50., 100.), s);
+        glass.moved(&[(10, (50., 60.))], s);
+        // The glide goes by the real clock.
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        glass.up(10, (50., 60.), s);
+    });
+    assert!(list.offset().y < px(-30.));
+    play(cx, |s| {
+        glass.down(11, (150., 50.), s);
+        glass.up(11, (150., 50.), s);
+    });
+    assert_eq!(counts(), (0, 0, 1));
+}
+
+struct DropAndText(Rc<Cell<usize>>, Rc<Cell<usize>>);
+impl Render for DropAndText {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use gpui::AppContext as _;
+        let (d, t) = (self.0.clone(), self.1.clone());
+        let text = gpui::InteractiveText::new("t", gpui::StyledText::new("Clickable text"))
+            .on_click(vec![0..14], move |_, _, _| t.set(t.get() + 1));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(div().id("a").size(gpui::rems(6.)).on_drag(7usize, |_, _, _, cx| cx.new(|_| gpui::Empty)))
+            .child(div().id("b").size(gpui::rems(6.)).on_drop(move |_: &usize, _, _| d.set(d.get() + 1)))
+            .child(text)
+    }
+}
+
+#[gpui::test]
+fn a_finger_cut_short_neither_drops_nor_clicks_text(app: &mut TestAppContext) {
+    let (d, t) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let (d2, t2) = (d.clone(), t.clone());
+    let (_, cx) = app.add_window_view(|_, _| DropAndText(d2, t2));
+    let mut glass = glass();
+    for (cut, want) in [(false, 1), (true, 1), (false, 2)] {
+        play(cx, |s| {
+            glass.down(10, (50., 50.), s);
+            glass.moved(&[(10, (50., 90.))], s);
+        });
+        play(cx, |s| {
+            glass.moved(&[(10, (50., 150.))], s);
+            if cut {
+                glass.pen_down((300., 50.), s);
+                glass.pen_hovers((300., 50.), s);
+            }
+            glass.up(10, (50., 150.), s);
+        });
+        assert_eq!(d.get(), want, "drop {cut}");
+        play(cx, |s| {
+            glass.down(11, (20., 197.), s);
+            glass.moved(&[(11, (30., 197.))], s);
+        });
+        play(cx, |s| {
+            if cut {
+                glass.pen_down((300., 50.), s);
+                glass.pen_hovers((300., 50.), s);
+            }
+            glass.up(11, (30., 197.), s);
+        });
+        assert_eq!(t.get(), want, "text {cut}");
+    }
+    gpui::note_pointer(gpui::PointerKind::Mouse);
 }

@@ -246,6 +246,16 @@ fn interference_reports_overlaps_and_gaps_and_sweeps_a_parameter() {
     );
     assert!(r.text.contains("Overlaps at 2 of 4 steps"), "{}", r.text);
 
+    // Halfway the pin fails, so nothing says the pair is clear there.
+    let pin = |expr| json!({"ops": [{"op": "param", "name": "pinh", "expr": expr}, {"op": "update", "id": "cy1", "patch": {"height": "pinh"}}]});
+    let r = mcp.call("edit", pin("if(drop == 1; 0; 10)"));
+    assert!(!r.is_error, "{}", r.text);
+    let swept = json!({"param": "drop", "from": 0, "to": 2, "steps": 2, "refine": true});
+    let r = mcp.call("interference", json!({"bodies": ["Block", "Pin"], "sweep": swept}));
+    let top: Vec<&str> = r.text.lines().take(2).collect();
+    assert!(top[0].ends_with("still clear at drop = 0 mm, overlapping at 2 mm."), "{}", r.text);
+    assert!(top[1].contains("drop = 1 mm could not be checked: Pin was not built"), "{}", r.text);
+
     // A body whose feature fails at one step is a note on that step, with the
     // reason it failed, and the rest of the sweep still counts.
     let r = mcp.call(

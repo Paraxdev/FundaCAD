@@ -154,6 +154,30 @@ fn insert_over_a_page_shows_the_model_and_keeps_the_part_in_the_hand(app: &mut T
 }
 
 #[gpui::test]
+fn a_part_of_a_plugin_turned_off_meanwhile_never_lands(app: &mut TestAppContext) {
+    let Some((vp, cx)) = drawn(app) else { return };
+    run("fasteners", cx);
+    cx.update(|_, cx| vp.update(cx, |v, cx| v.set_selection(vec![top()], cx)));
+    cx.run_until_parked();
+    let before = cx.read(|cx| vp.read(cx).doc().unwrap().clone());
+    let at = cx.debug_bounds("plugin-ui:FundaCAD.Screws:library:insert:button").expect("the button").center();
+    cx.update(|window, cx| {
+        let (button, position) = (gpui::MouseButton::Left, at);
+        let down = gpui::MouseDownEvent { button, position, click_count: 1, ..Default::default() };
+        let up = gpui::MouseUpEvent { button, position, click_count: 1, ..Default::default() };
+        window.dispatch_event(gpui::PlatformInput::MouseDown(down), cx);
+        window.dispatch_event(gpui::PlatformInput::MouseUp(up), cx);
+        running::stop("FundaCAD.Screws", cx);
+    });
+    for _ in 0..40 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+    }
+    assert_eq!(cx.read(|cx| vp.read(cx).doc().unwrap().clone()), before);
+    assert_eq!(cx.read(|cx| vp.read(cx).body_count()), 1);
+}
+
+#[gpui::test]
 fn a_part_dragged_off_the_panel_shows_the_model(app: &mut TestAppContext) {
     let Some((vp, cx)) = drawn(app) else { return };
     run("fasteners", cx);

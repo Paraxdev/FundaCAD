@@ -90,6 +90,9 @@ fn references_that_give_no_datum_say_so() {
     let line = |at: DVec3, dir: DVec3| Lies::Line(at, dir);
     assert_eq!(of("plane-two-edges", &[line(X, X), line(X * 9.0, X)]), Err("tool.datum.edgesInLine"));
     assert_eq!(of("plane-two-edges", &[line(Z, X), line(X, Y)]), Err("tool.datum.edgesApart"));
+    let turned = |deg: f64, to: DVec3| (X * deg.to_radians().cos() + to * deg.to_radians().sin()).normalize();
+    assert_eq!(of("plane-two-edges", &[line(Y, X), line(Z * 10.0, turned(0.03, Y))]), Err("tool.datum.edgesApart"));
+    assert!(of("plane-two-edges", &[line(DVec3::ZERO, X), line(Z * 10.0, turned(0.03, Z))]).is_ok(), "one plane");
     assert_eq!(of("plane-angle", &[line(X, Z), Lies::Plane(X, Z)]), Err("tool.datum.angleSquare"));
     assert_eq!(of("axis-planes", &[Lies::Plane(X, Z), Lies::Plane(Z, Z)]), Err("tool.datum.planesRefused"));
 }

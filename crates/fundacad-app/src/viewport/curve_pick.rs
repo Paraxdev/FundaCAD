@@ -42,7 +42,10 @@ impl Viewport {
 
     /// The shown curve in space under `position`, as a pick names a path.
     pub(super) fn curve_under(&self, position: Point<Pixels>) -> Option<Pick> {
-        let mut marks = self.datum_marks();
+        self.curve_among(self.datum_marks(), position)
+    }
+
+    fn curve_among(&self, mut marks: Vec<Mark>, position: Point<Pixels>) -> Option<Pick> {
         let own = self.tool.as_ref().map(|t| t.feature.as_str());
         marks.retain(|m| matches!(m, Mark::Curve { .. }) && Some(m.id()) != own);
         let (cursor, size) = (self.local(position), self.view_size());
@@ -97,10 +100,21 @@ impl Viewport {
         }
     }
 
+    /// The curve in space under `position` by the one line of it an end can name.
+    fn bridge_curve_under(&self, position: Point<Pixels>) -> Option<Pick> {
+        let mut marks = self.datum_marks();
+        for m in &mut marks {
+            if let Mark::Curve { id, lines } = m {
+                *lines = self.curve_line(id).into_iter().collect();
+            }
+        }
+        self.curve_among(marks, position)
+    }
+
     /// The end a click at `position` joins.
     pub(super) fn bridge_end_under(&self, position: Point<Pixels>) -> Option<(Value, Vec3)> {
         let edge = || Some(self.picks_ranked(position, self.edge_reach()).1?.2);
-        let pick = self.curve_under(position).or_else(edge);
+        let pick = self.bridge_curve_under(position).or_else(edge);
         let mut ends = pick.map(|p| self.ends_of(&p)).unwrap_or_default();
         if ends.is_empty() {
             ends = self.sketch_ends(position);

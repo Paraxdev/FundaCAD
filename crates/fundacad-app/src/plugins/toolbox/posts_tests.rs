@@ -169,3 +169,14 @@ fn a_place_counts_from_the_floors_point_nearest_the_origin() {
     let got = DVec3::from(posts::Floor::new(on.into(), n.into()).unwrap().at([3., 4.]));
     assert!(got.distance(want) < 1e-9, "{got} {want}");
 }
+
+#[test]
+fn a_floor_almost_square_to_x_keeps_the_axes_its_geometry_counts_along() {
+    for tilt in [2e-5, 2e-6, 2e-7, 0.] {
+        let n = DVec3::new(1., tilt, 0.).normalize();
+        let axis = if tilt < 1e-6 { DVec3::Y } else { DVec3::X };
+        let x = (axis - n * axis.dot(n)).normalize();
+        let got = DVec3::from(posts::Floor::new([0.; 3], n.into()).unwrap().at([10., 5.]));
+        assert!(got.distance(x * 10. + n.cross(x) * 5.) < 1e-6, "{got}");
+    }
+}

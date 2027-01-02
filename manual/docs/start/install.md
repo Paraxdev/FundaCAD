@@ -19,7 +19,7 @@ The file names below are the same in all three, except the Android app, which on
 1. Run `fundacad-2-experimental-windows-x64-setup.exe`. It installs for your user only, no admin rights needed.
 2. When Windows protects your PC, click More info, then Run anyway.
 
-The installer adds a Start menu entry and an uninstaller, and opens `.funda`, `.fundacad`, `.fundab` and `.fplugin` files with FundaCAD 2.
+The installer adds a Start menu entry and an uninstaller, and opens `.funda`, `.fundacad`, `.fundab` and `.fplugin` files with FundaCAD 2. Explorer then shows the model of a document as its icon, for files saved with version 2.1 or later. The other Windows files below leave the icons as they are.
 
 The other Windows files:
 

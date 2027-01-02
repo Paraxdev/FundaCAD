@@ -1,7 +1,9 @@
 //! The parameter expressions through `fundacad-core::params`, held to `src/params/{parse,eval}.ts`: an agent's
 //! `hub_d/2 - wall` and the app opening that file must get the same number.
 
-use super::{eval_expr, is_reserved_name, parse_expr, refs_of, Scope};
+use serde_json::json;
+
+use super::{eval_expr, is_reserved_name, parse_expr, refs_of, targets, Scope};
 
 struct Vals(Vec<(&'static str, f64)>);
 
@@ -160,4 +162,11 @@ fn nothing_is_evaluated_that_is_not_arithmetic() {
     for src in ["__import__('os')", "1 if 1 else 2", "[1,2][0]", "a.b"] {
         assert!(refused(src, &[("a", 1.0)]), "{src:?} evaluated instead of being refused");
     }
+}
+
+#[test]
+fn a_parameter_drives_an_entry_named_by_its_key() {
+    let mut features = vec![json!({"id": "s1", "type": "screwBoss", "points": [{"key": "p1", "x": 3, "y": 4}]})];
+    assert!(targets::write_feature_target(&mut features, "s1", "points.p1.x", 7.0));
+    assert_eq!(features[0]["points"], json!([{"key": "p1", "x": 7, "y": 4}]));
 }

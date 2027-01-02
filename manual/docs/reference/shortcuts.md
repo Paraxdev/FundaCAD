@@ -118,6 +118,8 @@ In the distance and angle boxes of Extrude and Press/Pull, and the size box of F
 
 An empty box steps from 0. A box that holds a parameter name or an expression is left as typed, and a step past what the box takes is refused. Ctrl+Z takes a step back.
 
+On a touchscreen, drag the number to move the box. Tap the number to open the number pad.
+
 ## Mouse
 
 | Mouse | What it does |
