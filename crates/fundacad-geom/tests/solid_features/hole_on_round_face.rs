@@ -124,3 +124,26 @@ fn a_spot_past_the_edge_of_the_face_makes_no_closed_hollow() {
     assert!(said.iter().any(|m| m.contains("past the edge of the curved face")), "{said:?}");
     assert!((kernel::volume(&r.bodies[0].shape) - whole).abs() < 1e-6, "the body is left as it was");
 }
+
+#[test]
+fn a_wide_counterbore_in_a_tube_opens_whole_however_the_spot_is_turned() {
+    for turn in [0.0, 11.25, 22.5, 37.0] {
+        let (s, c) = f64::to_radians(turn).sin_cos();
+        let mut steps = vec![
+            json!({"id": "c", "type": "cylinder", "radius": 14, "height": 40}),
+            json!({"id": "in", "type": "cylinder", "radius": 6, "height": 40}),
+            json!({"id": "cut", "type": "boolean", "operation": "cut", "target": "body1", "tools": ["body2"]}),
+        ];
+        let more = json!({"extent": "through", "holeType": "counterbore", "cbDiameter": 11.6, "cbDepth": 2});
+        steps.push(hole([6.0 * c, 6.0 * s, 0.0], more));
+        let r = build(json!({}), json!(steps));
+        volume(&r);
+        // Just outside the hollow's wall, just inside the counterbore's widest.
+        for side in [5.77, -5.77] {
+            let out = (36.0f64 - 5.77 * 5.77).sqrt() + 0.1;
+            let p = [out * c - side * s, out * s + side * c, 0.0];
+            let clear = !kernel::point_inside(&r.bodies[0].shape, p, 1e-6);
+            assert!(clear, "turn {turn}: a skin is left over the counterbore");
+        }
+    }
+}
