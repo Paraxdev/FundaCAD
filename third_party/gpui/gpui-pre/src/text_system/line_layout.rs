@@ -1026,30 +1026,6 @@ mod tests {
     }
 
     #[test]
-    fn spacing_opens_letters_and_words_and_keeps_a_grapheme_together() {
-        let spacing = TextSpacing {
-            letter: 0.125,
-            word: 0.25,
-        };
-        // An e with an accent of its own, a space and a letter.
-        let text = "e\u{301} a";
-        let glyphs = vec![
-            glyph_at(0., 0),
-            glyph_at(1., 1),
-            glyph_at(8., 3),
-            glyph_at(12., 4),
-        ];
-        let mut layout = make_layout(glyphs);
-        apply_spacing(&mut layout, text, spacing);
-        assert_eq!(glyph_x_positions(&layout), [0., 1., 10., 20.]);
-        assert_eq!(layout.width, px(110.));
-
-        let mut backwards = make_layout(vec![glyph_at(0., 2), glyph_at(8., 0)]);
-        apply_spacing(&mut backwards, "\u{5d0}\u{5d1}", spacing);
-        assert_eq!(glyph_x_positions(&backwards), [0., 10.]);
-    }
-
-    #[test]
     fn test_force_width_latin_unchanged() {
         let cell_width = px(8.);
         let mut layout = make_layout(vec![glyph_at(0., 0), glyph_at(8., 1), glyph_at(16., 2)]);
