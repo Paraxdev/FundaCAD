@@ -1155,12 +1155,27 @@ The format comes from the extension unless given. A .gltf whose buffers sit in s
                 return Ok(failure(why));
             }
         }
+        let mut warning = String::new();
+        if st.live.is_none() && st.built_for.is_none() && st.looks.pending(&st.doc) {
+            drop(st);
+            let built = match self.rebuild().await {
+                Ok(r) => r,
+                Err(e) => return Ok(e),
+            };
+            st = self.state.lock().await;
+            if built.lost > 0 {
+                if let Some(note) = materials_doc::lost_faces_note(&st.doc, &built.mesh) {
+                    warning = format!("\nwarning: {note}");
+                }
+            }
+        }
         let mut stamped = st.doc.clone();
         model::stamp_for_save(&mut stamped);
         if let Err(e) = docfile::write_with(&path, &stamped, Some(&root), &fetched) {
             let why = asking_failed.map_or_else(String::new, |e| format!("\n{}", crate::blobs::engine_problem(&e)));
             return Ok(failure(format!("{e}{why}")));
         }
+        st.looks.saved();
         st.path = Some(path.clone());
         let lost = if lost.is_empty() {
             String::new()
@@ -1184,7 +1199,7 @@ note: left out of the file, because this build cannot read them and a .funda has
         let geometry =
             if embedded > 0 { format!(", with {embedded} imported bodies' geometry") } else { String::new() };
         Ok(text(format!(
-            "Saved {} features to {}{geometry}.{left_out}{lost}",
+            "Saved {} features to {}{geometry}.{left_out}{lost}{warning}",
             model::features(&st.doc).len(),
             path.display()
         )))

@@ -358,19 +358,21 @@ fn both_halves_of_a_split_keep_the_body_and_face_materials_as_in_the_app() {
             worn("faceMaterials").iter().map(|(k, m)| (k.split('#').next().unwrap().to_owned(), m.clone())).collect();
         (worn("bodyMaterial"), faces)
     };
-    for first_build in [true, false] {
+    for (reopen, build) in [(false, true), (true, true), (true, false), (false, false)] {
         let mut mcp = Mcp::start(&BTreeMap::new(), &std::env::temp_dir());
         box_part(&mut mcp);
         ok(mcp.call("material_assign", json!({"material": "steel", "bodies": ["body1"]})));
         ok(mcp.call("material_assign", json!({"material": "glass", "faces": [top]})));
-        if !first_build {
+        if reopen {
             let path = std::env::temp_dir().join(format!("mcp-materials-{}-whole.funda", std::process::id()));
             ok(mcp.call("doc_save", json!({"path": path})));
             ok(mcp.call("doc_open", json!({"path": path})));
             _ = std::fs::remove_file(&path);
         }
         ok(mcp.call("feature_add", split.clone()));
-        ok(mcp.call("build", json!({})));
+        if build {
+            ok(mcp.call("build", json!({})));
+        }
         let saved = saved_document(&mut mcp, "halves");
         let (bodies, mut faces) = dressed(&saved);
         faces.sort_by(|a, b| a.0.cmp(&b.0));

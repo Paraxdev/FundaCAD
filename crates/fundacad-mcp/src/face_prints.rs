@@ -57,17 +57,33 @@ pub struct Looks {
 }
 
 impl Looks {
-    pub fn of(doc: &Map<String, Value>) -> Looks {
-        let worn = ["bodyMaterial", "bodyColors", "faceMaterials"];
-        let dressed = worn.iter().any(|k| doc.get(*k).and_then(Value::as_object).is_some_and(|m| !m.is_empty()));
-        Looks { opened: dressed.then(|| doc.clone()), ..Default::default() }
+    fn dressed(doc: &Map<String, Value>) -> bool {
+        ["bodyMaterial", "bodyColors", "faceMaterials"]
+            .iter()
+            .any(|k| doc.get(*k).and_then(Value::as_object).is_some_and(|m| !m.is_empty()))
     }
 
-    /// The document as it came in when its steps changed before any build. The app always shows a file before an edit,
-    /// so that build comes first and the edit's parts take their looks from it.
+    pub fn of(doc: &Map<String, Value>) -> Looks {
+        Looks { opened: Self::dressed(doc).then(|| doc.clone()), ..Default::default() }
+    }
+
+    /// A save can come straight after an edit, before a build. Leave an untouched file as it came in.
+    pub fn pending(&self, doc: &Map<String, Value>) -> bool {
+        Self::dressed(doc)
+            && self.opened.as_ref().is_none_or(|d| ["features", "parameters"].iter().any(|k| d.get(*k) != doc.get(*k)))
+    }
+
+    /// The app always shows a file before an edit, so that build comes first and the edit's parts take their looks from it.
     pub fn unseen(&mut self, doc: &Map<String, Value>) -> Option<Map<String, Value>> {
-        let changed = |d: &Map<String, Value>| ["features", "parameters"].iter().any(|k| d.get(*k) != doc.get(*k));
-        self.opened.take().filter(changed)
+        if self.pending(doc) {
+            self.opened.take()
+        } else {
+            None
+        }
+    }
+
+    pub fn saved(&mut self) {
+        self.follower.held = shared::Held::default();
     }
 
     /// Moves every look in `doc` to where it is in this build and hands the parts of a split the looks of the whole.
