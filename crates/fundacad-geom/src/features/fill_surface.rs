@@ -24,9 +24,8 @@ const NO_FILL: &str =
 const NOT_OPEN: &str = "Surface Patch: joining needs the rim of an open surface, an edge of this loop already has a face on both sides. Turn off Join.";
 const NOT_JOINED: &str = "Surface Patch: the patch could not be joined to the body. Turn off Join to keep it apart.";
 
-/// The furthest a patch may stay off its loop, in mm, and off the slope beside it, in radians.
+/// The furthest a patch may stay off its loop, in mm.
 const GAP: f64 = 0.02;
-const SLOPE: f64 = 0.01;
 /// The largest miss in bend a curvature edge may have, as a part of the bend it meets.
 const BEND: f64 = 0.05;
 /// How long the kernel may look for a surface, a dozen curvature edges take most of a minute.
@@ -210,7 +209,7 @@ fn bent(ctx: &mut Ctx, id: &str, body: usize, edges: &[Shape], meets: &[Meet], b
         return Err(Fail::msg(NO_FILL));
     }
     for (&i, [_, slope, bend]) in around.iter().zip(&off) {
-        let what = if *slope > SLOPE {
+        let what = if *slope >= kernel::PATCH_SLOPE {
             format!("is off the slope of the face beside it by up to {:.1} degrees", slope.to_degrees())
         } else if *bend > BEND {
             "meets the slope of the face beside it, but not its curvature".to_owned()
@@ -223,7 +222,7 @@ fn bent(ctx: &mut Ctx, id: &str, body: usize, edges: &[Shape], meets: &[Meet], b
         let edge = json!({"kind": "edge", "body": ctx.bodies[body].id, "by": "nearest", "point": at});
         if let Some(said) = ctx.diagnostics.last_mut() {
             said["edge"] = edge;
-            if *slope > SLOPE {
+            if *slope >= kernel::PATCH_SLOPE {
                 said["slopeOff"] = json!(slope.to_degrees());
             }
         }

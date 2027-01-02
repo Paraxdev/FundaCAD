@@ -44,6 +44,7 @@ mod inner {
             loop_edges: &TopoDS_Shape,
             beside: &TopoDS_Shape,
             order: &[i32],
+            slope_limit: f64,
             off: &mut [f64],
         ) -> Result<UniquePtr<TopoDS_Shape>>;
         pub fn fo_axial_extent(

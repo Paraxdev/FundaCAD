@@ -430,7 +430,8 @@ inline double fo_fill_side(const TopoDS_Face &made, const gp_Pnt &p, const gp_Pn
 // Per edge how far `made` stays off it in mm, and off the slope and the bend of the face beside, -1 where nothing was
 // asked. A patch that runs back over the face beside it is off by half a turn, not by nothing. Returns the mean of all
 // misses, each as a part of what is allowed.
-inline double fo_fill_off(const TopoDS_Face &made, const std::vector<FoRim> &rims, double size, std::vector<double> &off) {
+inline double fo_fill_off(const TopoDS_Face &made, const std::vector<FoRim> &rims, double size, double slope_limit,
+                          std::vector<double> &off) {
   const Handle(Geom_Surface) got = BRep_Tool::Surface(made);
   ShapeAnalysis_Surface find(got);
   const int steps = 24;
@@ -462,14 +463,15 @@ inline double fo_fill_off(const TopoDS_Face &made, const std::vector<FoRim> &rim
       if (rim.order == 0 || k == 0 || k == steps || !fo_lies_across(got, uv, d, here, bends) ||
           !rim.leaves(t, p, out, there, asked))
         continue;
-      const double turned = side == 0.0 ? std::min(here.Angle(there), M_PI - here.Angle(there))
-                                        : (d.Crossed(here) * side).Angle(out);
+      // Compare the full normals. Projecting across the edge hides tilt along an approximate fit.
+      const double angle = here.Angle(there);
+      const double turned = side == 0.0 ? std::min(angle, M_PI - angle) : (side == rim.turn ? angle : M_PI - angle);
       if (here.Dot(there) < 0.0) {
         there.Reverse();
         asked = -asked;
       }
       slope = std::max(slope, turned);
-      sum += turned / 1e-2;
+      sum += turned / slope_limit;
       if (rim.order > 1) {
         const double miss = std::abs(bends - asked) / std::max(std::abs(asked), 1.0 / size);
         bend = std::max(bend, miss);
@@ -531,32 +533,37 @@ inline void fo_run_on(BRepOffsetAPI_MakeFilling &mk, const std::vector<FoRim> &r
 // with the next. It starts from a flat face and cannot leave along a wall that stands upright on that, so some tries
 // start from a raised one. Its own bend constraint ends up flat across the edge, so points past the edge stand in.
 inline BoShape fo_fill_loop_impl(const TopoDS_Shape &loop, const TopoDS_Shape &beside, rust::Slice<const int32_t> order,
-                                 rust::Slice<double> off) {
+                                 double slope_limit, rust::Slice<double> off) {
   struct Try {
     int points, rounds;
     double lift, reach;
     int rows;
   };
-  const Try tries[] = {{20, 3, 0.0, 0.08, 2}, {15, 2, 0.0, 0.04, 3}, {30, 2, 0.0, 0.08, 2}, {10, 1, 0.0, 0.04, 3},
-                       {20, 3, 0.6, 0.08, 2}, {15, 2, 0.6, 0.04, 3}, {20, 3, 0.3, 0.08, 2}, {20, 3, 1.0, 0.08, 2}};
   const std::vector<FoRim> rims = fo_rims(loop, beside, order);
   const bool bends = std::any_of(rims.begin(), rims.end(), [](const FoRim &r) { return r.order > 1; });
+  const bool tangent = !bends && std::any_of(rims.begin(), rims.end(), [](const FoRim &r) { return r.order == 1; });
+  // Start tangent fits with the densest constraints, then raise the center for steep or flared walls.
+  const Try slopes[] = {{30, 2, 0.0, 0, 0}, {20, 2, 0.75, 0, 0}, {20, 3, 0.6, 0, 0}, {15, 2, 0.6, 0, 0},
+                        {20, 3, 0.3, 0, 0}, {20, 3, 1.0, 0, 0}, {20, 3, 0.0, 0, 0}, {15, 2, 0.0, 0, 0},
+                        {10, 1, 0.0, 0, 0}};
+  const Try tries[] = {{20, 3, 0.0, 0.08, 2}, {15, 2, 0.0, 0.04, 3}, {30, 2, 0.0, 0.08, 2}, {10, 1, 0.0, 0.04, 3},
+                       {20, 3, 0.6, 0.08, 2}, {15, 2, 0.6, 0.04, 3}, {15, 2, 0.75, 0.04, 3}, {20, 3, 0.3, 0.08, 2},
+                       {20, 3, 1.0, 0.08, 2}};
   Bnd_Box box;
   BRepBndLib::Add(loop, box);
   const double size = std::sqrt(box.SquareExtent());
   TopoDS_Shape best;
   double least = 0.0;
-  bool holds = false;
   std::string failed = "StdFail_NotDone";
   std::vector<double> found;
-  for (const Try &t : tries) {
-    if (t.lift == 0.0 && holds && !bends) continue;
+  for (const Try &t : (tangent ? slopes : tries)) {
     fc_range();
     try {
-      BRepOffsetAPI_MakeFilling mk(bends ? 4 : 3, t.points, t.rounds, false, 1e-5, 1e-4, 1e-2, 0.1, 8, 15);
+      BRepOffsetAPI_MakeFilling mk(bends ? 4 : 3, t.points, t.rounds, false, 1e-5, 1e-4, tangent ? slope_limit : 1e-2,
+                                   0.1, 8, t.lift > 0.0 ? 30 : 15);
       if (t.lift > 0.0) {
         gp_Pnt top;
-        if (!fo_fill_top(rims, t.lift, top)) break;
+        if (!fo_fill_top(rims, t.lift, top)) continue;
         BRepOffsetAPI_MakeFilling raised(3, 15, 2);
         for (TopoDS_Iterator e(loop); e.More(); e.Next()) raised.Add(TopoDS::Edge(e.Value()), GeomAbs_C0);
         raised.Add(top);
@@ -575,17 +582,16 @@ inline BoShape fo_fill_loop_impl(const TopoDS_Shape &loop, const TopoDS_Shape &b
       if (!mk.IsDone()) continue;
       const TopoDS_Shape made = mk.Shape();
       if (made.IsNull() || made.ShapeType() != TopAbs_FACE || !fo_valid(made)) continue;
-      double mean = fo_fill_off(TopoDS::Face(made), rims, size, found), gap = 0.0, worst = 0.0;
+      double mean = fo_fill_off(TopoDS::Face(made), rims, size, slope_limit, found), gap = 0.0, worst = 0.0;
       for (size_t k = 0; k < found.size(); k += 3) {
         gap = std::max(gap, found[k]);
-        worst = std::max({worst, found[k] / 1e-2, found[k + 1] / 1e-2, found[k + 2] / 5e-2});
+        worst = std::max({worst, found[k] / 1e-2, found[k + 1] / slope_limit, found[k + 2] / 5e-2});
       }
       if (gap > 2e-2) mean += 1e6 * gap;
       // A raise the edges did not ask for is only worth it when it brings the surface much nearer.
-      if (best.IsNull() || mean < (t.lift > 0.0 ? 0.5 : 1.0) * least) {
+      if (worst < 1.0 || best.IsNull() || mean < (t.lift > 0.0 ? 0.5 : 1.0) * least) {
         best = made;
         least = mean;
-        holds = gap <= 2e-2;
         std::copy(found.begin(), found.end(), off.begin());
       }
       if (worst < 1.0) break;
@@ -598,8 +604,8 @@ inline BoShape fo_fill_loop_impl(const TopoDS_Shape &loop, const TopoDS_Shape &b
 }
 
 inline BoShape fo_fill_loop(const TopoDS_Shape &loop, const TopoDS_Shape &beside, rust::Slice<const int32_t> order,
-                            rust::Slice<double> off) {
-  BO_GUARD(return fo_fill_loop_impl(loop, beside, order, off);)
+                            double slope_limit, rust::Slice<double> off) {
+  BO_GUARD(return fo_fill_loop_impl(loop, beside, order, slope_limit, off);)
 }
 
 // --- skins through rows of one outline ---------------------------------------

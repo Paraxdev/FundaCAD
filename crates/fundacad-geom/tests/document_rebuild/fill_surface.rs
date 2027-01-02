@@ -306,13 +306,19 @@ fn a_patch_over_a_rising_rim_leaves_every_wall_as_asked_and_never_folds_back() {
         let rim = open_edges(&rebuild(vec![bowl(4, wave, flare)]).bodies[0].shape);
         assert_eq!(rim.len(), 8);
         let made = |continuity: &str| {
-            let r = rebuild(vec![
-                bowl(4, wave, flare),
-                patch(rim.clone(), json!({"continuity": continuity, "join": true})),
-            ]);
+            let (r, slopes) = kernel::noting_patch_slopes(|| {
+                rebuild(vec![bowl(4, wave, flare), patch(rim.clone(), json!({"continuity": continuity, "join": true}))])
+            });
             assert!(r.errors.is_empty(), "{continuity}: {:?}", r.errors);
             assert_eq!((r.bodies.len(), kernel::count(&r.bodies[0].shape, Kind::Solid)), (1, 1));
             let jumps = contact_jumps(&r.bodies[0].shape, 10.0, 5.0).unwrap();
+            if continuity != "touch" {
+                assert_eq!(slopes.len(), rim.len());
+                let peak = slopes.into_iter().fold(0.0, f64::max).to_degrees();
+                let crease = jumps.crease_deg;
+                eprintln!("wave {wave}, flare {flare}, {continuity}, engine {peak:.6}°, contact_jumps {crease:.6}°");
+                assert!((peak - crease).abs() <= 0.02, "{continuity}, engine {peak}°, {jumps:?}");
+            }
             assert!(jumps.valid, "{continuity}");
             (jumps, notes(&r, "patchMisses").len())
         };

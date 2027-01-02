@@ -537,24 +537,34 @@ pub struct Fallback {
 
 thread_local! {
     static FALLBACKS: RefCell<Option<Vec<Fallback>>> = const { RefCell::new(None) };
+    static PATCH_SLOPES: RefCell<Option<Vec<f64>>> = const { RefCell::new(None) };
 }
 
 /// `f`, and every boolean in it whose result came from a fallback, in order.
 /// Booleans outside such a call are not kept.
 pub fn noting_fallbacks<R>(f: impl FnOnce() -> R) -> (R, Vec<Fallback>) {
-    struct Restore(Option<Vec<Fallback>>);
-    impl Drop for Restore {
+    noting(&FALLBACKS, f)
+}
+
+/// The result and the measured slope errors in radians for each smooth patch edge, in build order.
+pub fn noting_patch_slopes<R>(f: impl FnOnce() -> R) -> (R, Vec<f64>) {
+    noting(&PATCH_SLOPES, f)
+}
+
+type Notes<T> = &'static std::thread::LocalKey<RefCell<Option<Vec<T>>>>;
+
+fn noting<T: Copy + 'static, R>(slot: Notes<T>, f: impl FnOnce() -> R) -> (R, Vec<T>) {
+    struct Restore<T: 'static>(Notes<T>, Option<Vec<T>>);
+    impl<T> Drop for Restore<T> {
         fn drop(&mut self) {
-            let outer = self.0.take();
-            FALLBACKS.with(|c| *c.borrow_mut() = outer);
+            self.0.set(self.1.take());
         }
     }
-    let outer = FALLBACKS.with(|c| c.borrow_mut().replace(Vec::new()));
-    let restore = Restore(outer);
+    let restore = Restore(slot, slot.replace(Some(Vec::new())));
     let out = f();
-    let noted = FALLBACKS.with(|c| c.borrow_mut().take()).unwrap_or_default();
+    let noted = slot.take().unwrap_or_default();
     drop(restore);
-    FALLBACKS.with(|c| {
+    slot.with(|c| {
         if let Some(outer) = c.borrow_mut().as_mut() {
             outer.extend(noted.iter().copied());
         }
@@ -1051,6 +1061,8 @@ pub fn bezier(poles: &[[f64; 3]]) -> KResult<Shape> {
     run("Geom_BezierCurve", || format!("{poles:?}"), || fo::fo_bezier(poles.as_flattened()))
 }
 
+pub(crate) const PATCH_SLOPE: f64 = 0.1_f64.to_radians();
+
 /// The surface over the edges of `around`, which run one after another. `order` asks 0 touch, 1 tangent or 2 curvature
 /// against the face in the same place of `beside`. Per edge how far it is off that, in mm, radians and part of the bend.
 pub fn fill_loop(around: &Shape, beside: &Shape, order: &[i32]) -> KResult<(Shape, Vec<[f64; 3]>)> {
@@ -1058,9 +1070,15 @@ pub fn fill_loop(around: &Shape, beside: &Shape, order: &[i32]) -> KResult<(Shap
     let face = run(
         "BRepOffsetAPI_MakeFilling",
         || format!("{} edges, continuity {order:?}", order.len()),
-        || fo::fo_fill_loop(around.raw(), beside.raw(), order, &mut off),
+        || fo::fo_fill_loop(around.raw(), beside.raw(), order, PATCH_SLOPE, &mut off),
     )?;
-    Ok((face, off.as_chunks::<3>().0.to_vec()))
+    let errors = off.as_chunks::<3>().0;
+    PATCH_SLOPES.with_borrow_mut(|notes| {
+        if let Some(notes) = notes {
+            notes.extend(errors.iter().map(|e| e[1]).filter(|slope| *slope >= 0.0));
+        }
+    });
+    Ok((face, errors.to_vec()))
 }
 
 /// The part of an edge between two fractions of its length.
