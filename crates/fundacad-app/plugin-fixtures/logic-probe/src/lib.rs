@@ -263,6 +263,8 @@ impl Guest for Probe {
                 .into(),
             "noisy" => {
                 host::notify("from render");
+                let _ = host::settings_set("a", "123");
+                let _ = host::secret_forget("token");
                 host::invalidate("panel");
                 "noisy".into()
             }
