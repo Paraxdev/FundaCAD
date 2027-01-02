@@ -31,9 +31,9 @@ const USAGE: &str = "usage:
                                           deviation for STL and 3MF (default 0.02); any
                                           feature that fails to rebuild fails the export
   fundacad-engine run <script.json>        apply a list of feature and parameter edits to a new
-                                          document, rebuild and print its .funda JSON
-  fundacad-engine params <doc> --set name=value [--set name=expression ...] --out <new.funda|new.fundab>
-                                          edit existing parameters, rebuild and save a new document
+                                          document, rebuild and print its JSON
+  fundacad-engine params <doc> --set name=value [--set name=expression ...] --out <new.funda|new.funda.json|new.fundab>
+                                          edit parameters and save a new binary document, or text with .funda.json
   fundacad-engine rebuild <doc.json> [--json] [--tolerance <t>]
                                           rebuild one document; --json prints the whole reply
   fundacad-engine doc-json <file> [--blob-dir <dir>]

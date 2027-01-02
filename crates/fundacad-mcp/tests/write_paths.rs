@@ -1,4 +1,4 @@
-//! Over stdio: doc_save writes only .funda files, and export only files of the chosen format.
+//! Over stdio: doc_save writes only .funda or .fundab or .funda.json files, and export only files of the chosen format.
 
 mod common;
 
@@ -50,11 +50,11 @@ fn doc_save_writes_only_funda_files() {
     for name in ["a.txt", "a.cmd", "a", "a.funda.bat", "a.cmd.", "a.cmd ", "a.json"] {
         let r = mcp.call("doc_save", json!({"path": slash(&folder.join(name))}));
         assert!(r.is_error, "{name:?}: {}", r.text);
-        assert!(r.text.contains("only .funda files"), "{name:?}: {}", r.text);
+        assert!(r.text.contains("only .funda or .fundab or .funda.json files"), "{name:?}: {}", r.text);
     }
     assert!(names_in(&folder).is_empty(), "{:?}", names_in(&folder));
     let r = mcp.call("doc_save", json!({"path": "rel.txt"}));
-    assert!(r.is_error && r.text.contains("only .funda files"), "{}", r.text);
+    assert!(r.is_error && r.text.contains("only .funda or .fundab or .funda.json files"), "{}", r.text);
     let upper = folder.join("b.FUNDA");
     let r = mcp.call("doc_save", json!({"path": slash(&upper)}));
     assert!(!r.is_error, "{}", r.text);
@@ -63,8 +63,13 @@ fn doc_save_writes_only_funda_files() {
     assert!(!r.is_error, "saving again to the path it was saved to: {}", r.text);
     let binary = folder.join("c.fundab");
     let r = mcp.call("doc_save", json!({"path": slash(&binary)}));
-    assert!(r.is_error && r.text.contains("Save As .fundab"), "{}", r.text);
-    assert!(!binary.exists());
+    assert!(!r.is_error, "{}", r.text);
+    assert!(fundacad_format::fnda::looks_like_fnda(&binary));
+    assert!(fundacad_format::fnda::looks_like_fnda(&upper));
+    let text = folder.join("c.FUNDA.JSON");
+    let r = mcp.call("doc_save", json!({"path": slash(&text)}));
+    assert!(!r.is_error, "{}", r.text);
+    assert!(std::fs::read_to_string(text).unwrap().starts_with('{'));
 }
 
 #[test]
@@ -79,7 +84,7 @@ fn doc_save_refuses_a_funda_name_that_leads_to_another_kind_of_file() {
     }
     let mut mcp = server(own.path(), &folder);
     let r = mcp.call("doc_save", json!({"path": slash(&link)}));
-    assert!(r.is_error && r.text.contains("only .funda files"), "{}", r.text);
+    assert!(r.is_error && r.text.contains("only .funda or .fundab or .funda.json files"), "{}", r.text);
     assert_eq!(std::fs::read_to_string(&notes).unwrap(), "keep me");
     assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
 }
@@ -152,7 +157,7 @@ fn doc_save_replaces_a_file_of_another_kind_only_with_overwrite() {
     assert_eq!(std::fs::read_to_string(&plain).unwrap(), "keep me");
     let r = mcp.call("doc_save", json!({"path": slash(&plain), "overwrite": true}));
     assert!(!r.is_error, "{}", r.text);
-    assert!(std::fs::read_to_string(&plain).unwrap().trim_start().starts_with('{'));
+    assert!(fundacad_format::fnda::looks_like_fnda(&plain));
     let r = mcp.call("doc_save", json!({"path": slash(&plain)}));
     assert!(!r.is_error, "a .funda file is replaced without asking: {}", r.text);
     let empty = folder.join("empty.funda");

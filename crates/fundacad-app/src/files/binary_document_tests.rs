@@ -1,5 +1,5 @@
 //! The compact binary document beside the readable one: round trips, the sections this build cannot read, and what a
-//! save into a .funda asks first.
+//! save into a .funda.json asks first.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -61,7 +61,7 @@ fn every_fixture_comes_back_whole_from_both_formats() {
         let text = doc.to_string();
         let mut used = blobs;
         used.retain(|name, _| text.contains(name.trim_end_matches(".bbrep")));
-        for (ext, binary) in [("fundab", true), ("funda", false)] {
+        for (ext, binary) in [("fundab", true), ("funda", true), ("funda.json", false)] {
             let copy = dir.join(format!("{i}.{ext}"));
             write_as(&copy, binary, doc.as_object().unwrap(), Some(&read), &carried).unwrap();
             assert_eq!(fnda::looks_like_fnda(&copy), binary, "{}", file.display());
@@ -131,25 +131,32 @@ fn a_binary_document_saves_in_place_and_keeps_what_it_cannot_read(app: &mut Test
 #[gpui::test]
 fn a_save_as_readable_says_what_it_leaves_out_before_it_writes(app: &mut TestAppContext) {
     let dir = scratch("leaves-out");
-    let path = from_the_future(&dir, "part.funda");
-    let before = std::fs::read(&path).unwrap();
-    let Some((files, _, cx)) = open(app, Some(path.clone())) else { return };
+    let original = from_the_future(&dir, "part.funda");
+    let path = dir.join("part.funda.json");
+    let before = std::fs::read(&original).unwrap();
+    let Some((files, _, cx)) = open(app, Some(original.clone())) else { return };
     widen(&files, cx);
-
-    save_now(&files, cx);
+    let picks = super::dialog::script_picks();
+    let save_as = |cx: &mut VisualTestContext| {
+        picks.try_send(path.clone()).unwrap();
+        cx.update(|window, cx| save(files.clone(), true, window, cx));
+        cx.run_until_parked();
+    };
+    save_as(cx);
     let (question, choices) = cx.update(|_, cx| overlay::asking(cx)).unwrap();
     assert_eq!(
         question,
-        "A .funda file cannot hold a section (futureIndex) that this version of FundaCAD does not read. A .fundab \
+        "A .funda.json file cannot hold a section (futureIndex) that this version of FundaCAD does not read. A .funda \
          file keeps it."
     );
-    assert_eq!(choices, ["Save as .fundab", "Save without it", "Cancel"]);
+    assert_eq!(choices, ["Save as .funda", "Save without it", "Cancel"]);
     cx.update(|window, cx| overlay::press(window, cx, "escape"));
     cx.run_until_parked();
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(std::fs::read(&original).unwrap(), before);
+    assert!(!path.exists());
     assert!(cx.update(|_, cx| files.read(cx).dirty()));
 
-    save_now(&files, cx);
+    save_as(cx);
     cx.update(|window, cx| {
         overlay::press(window, cx, "tab");
         overlay::press(window, cx, "enter");

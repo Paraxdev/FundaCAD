@@ -4,9 +4,11 @@ Hover over an underlined word anywhere in the manual to see its meaning from thi
 
 ## Files
 
-**.funda.** FundaCAD's own readable document, which keeps your steps and history.
+**.funda.** FundaCAD's document, with your steps and history. New files are binary. Older text files stay readable when saved.
 
-**.fundab.** The same document as a smaller binary file that can repair itself.
+**.funda.json.** A FundaCAD document saved as readable text.
+
+**.fundab.** An older name for a binary FundaCAD document. It still opens and saves.
 
 **3MF.** A mesh format that slicers open.
 

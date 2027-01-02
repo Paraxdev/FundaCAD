@@ -185,7 +185,7 @@ fn stage_pack(args: &[String]) {
         let _ = container::hash_bytes(&data);
         emit("blake2b", ms(t.elapsed()), data.len() as u64, json!({}));
     }
-    for ext in ["fundab", "funda"] {
+    for ext in ["fundab", "funda.json"] {
         let dest = PathBuf::from(format!("{stem}.{ext}"));
         let (took, ()) = median_of(repeat, || {
             let t = Instant::now();

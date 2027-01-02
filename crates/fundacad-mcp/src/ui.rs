@@ -14,7 +14,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 use crate::server::{failure, image_side, log, text, truthy, FundaCad};
-use crate::{docfile, write_target};
+use crate::write_target;
 
 pub const UI_TOOLS: &[&str] = &["ui_open", "ui_do", "ui_read", "ui_shot", "ui_close"];
 
@@ -322,9 +322,17 @@ impl FundaCad {
                     Err(e) => return Ok(e),
                 };
                 if saves {
-                    if let Some(why) = write_target::save_refusal(&p, &[docfile::TEXT_EXT], "ui_do save_as", overwrite)
-                    {
+                    if let Some(why) = write_target::save_refusal(
+                        &p,
+                        &[fundacad_format::json_doc::DOC_EXT],
+                        "ui_do save_as",
+                        overwrite,
+                    ) {
                         return Ok(failure(why));
+                    }
+                    // The browser harness downloads text and cannot write back a binary document.
+                    if fundacad_format::container::looks_like_container(&p) {
+                        return Ok(failure("The browser saves text only. Choose a new .funda path to leave the binary document intact."));
                     }
                 }
                 step.insert("path".into(), json!(p.to_string_lossy()));

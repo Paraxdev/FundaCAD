@@ -40,7 +40,7 @@ fn a_save_puts_the_picture_in_the_file_and_goes_on_without_one(app: &mut TestApp
         drop(ends);
         cx.update(|_, cx| assert!(!files.read(cx).dirty()));
     };
-    for name in ["saved.funda", "saved.fundab"] {
+    for name in ["saved.funda", "saved.funda.json", "saved.fundab"] {
         let to = path.with_file_name(name);
         save(&to, cx);
         let jpeg = picture(&to).unwrap_or_else(|| panic!("a picture in {name}"));
@@ -55,6 +55,28 @@ fn a_save_puts_the_picture_in_the_file_and_goes_on_without_one(app: &mut TestApp
         save(&to, cx);
         assert_eq!(picture(&to), None, "{name} while the model is still being built");
         cx.update(|_, cx| v.update(cx, |v, _| v.set_building(false)));
+    }
+}
+
+#[gpui::test]
+fn converting_an_unchanged_document_keeps_its_picture_and_versions_without_a_renderer(app: &mut TestAppContext) {
+    let path = block("convert.funda");
+    let mut doc = new_document();
+    let versions = json!({"objects": {}, "versions": [{"id":"v1", "message":"first"}]});
+    doc.insert("versions".into(), versions.clone());
+    let jpeg = [255, 216, 255, 224, 17];
+    super::write_pictured(&path, false, &doc, None, &[], Some(&jpeg)).unwrap();
+    let Some((files, _, cx)) = open(app, Some(path.clone())) else { return };
+    for name in ["converted.funda", "converted.funda.json", "converted.fundab"] {
+        let to = path.with_file_name(name);
+        let (mut write, ends) = cx.update(|_, cx| files.update(cx, |f, cx| f.start_write(to.clone(), cx))).unwrap();
+        write.picture = None;
+        let wrote = write.run();
+        assert!(cx.update(|window, cx| files.update(cx, |f, cx| f.end_write(write, wrote, window, cx))));
+        drop(ends);
+        assert_eq!(picture(&to).as_deref(), Some(jpeg.as_slice()));
+        let text = fundacad_format::read_document(&to, to.parent().unwrap()).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["versions"], versions);
     }
 }
 

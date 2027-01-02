@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use serde_json::{json, Value};
 
-use super::{dialog, new_document, save, write, Files};
+use super::{dialog, new_document, save, Files};
 use crate::overlay::{asking, press, toasts};
 use crate::shell::test_app::{open, wait};
 
@@ -47,7 +47,7 @@ fn a_name_typed_without_its_extension_asks_before_it_replaces_a_file(app: &mut T
     cx.update(|window, cx| press(window, cx, "escape"));
     cx.run_until_parked();
     assert_eq!(std::fs::read(&theirs).unwrap(), b"theirs");
-    assert!(dir.join("cup.funda").is_file(), "the dialog came back for another name");
+    assert!(fundacad_format::fnda::looks_like_fnda(&dir.join("cup.funda")), "the dialog came back for another name");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -84,7 +84,7 @@ fn a_save_brings_geometry_the_session_lost_back_from_the_file(app: &mut TestAppC
     });
     doc.insert(crate::refimage::KEY.into(), json!([image]));
     let path = dir.join("part.funda");
-    write(&path, &doc, Some(&blobs)).unwrap();
+    super::write_as(&path, false, &doc, Some(&blobs), &[]).unwrap();
     let geometry = |doc: &Value| doc[fundacad_format::json_doc::EMBEDDED_GEOMETRY_KEY].clone();
     let kept = geometry(&read(&path));
     assert!(kept.is_object());

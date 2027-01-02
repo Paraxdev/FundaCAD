@@ -763,7 +763,7 @@
   "files.filter.svg": "SVG (図面)",
   "files.launch.oneAtATime": "{name} を開きました。FundaCAD は一度に 1 つのドキュメントしか開けません",
   "files.leftOutSections": "このバージョンの FundaCAD が読み込まないセクション ({names}) を除いて保存しました。残すには .{ext} として保存してください。",
-  "files.leaveOut.ask": "このバージョンの FundaCAD が読み取れない {n, plural, other {# 個のセクション}}（{names}）は、.funda ファイルには保存できません。.{ext} ファイルなら保持されます。",
+  "files.leaveOut.ask": "このバージョンの FundaCAD が読み取れない {n, plural, other {# 個のセクション}}（{names}）は、.funda.json ファイルには保存できません。.{ext} ファイルなら保持されます。",
   "files.leaveOut.keep": ".{ext} で保存",
   "files.leaveOut.drop": "含めずに保存",
   "files.replaceAsk": "{name} は既に存在します。置き換えますか?",

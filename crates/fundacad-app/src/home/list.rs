@@ -52,7 +52,7 @@ impl Sort {
 
 /// The file's name without its extension.
 pub fn display_name(path: &Path) -> String {
-    path.file_stem().map_or_else(|| path.display().to_string(), |s| s.to_string_lossy().into())
+    crate::files::document_stem(path).map_or_else(|| path.display().to_string(), |s| s.to_string_lossy().into())
 }
 
 /// The last two folder names above the file, as "work/brackets".

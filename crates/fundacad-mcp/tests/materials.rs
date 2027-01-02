@@ -29,7 +29,7 @@ fn box_part(mcp: &mut Mcp) -> Value {
 fn saved_document(mcp: &mut Mcp, name: &str) -> Value {
     let path = std::env::temp_dir().join(format!("mcp-materials-{}-{name}.funda", std::process::id()));
     ok(mcp.call("doc_save", json!({"path": path})));
-    let saved = serde_json::from_slice(&std::fs::read(&path).expect("saved")).expect("JSON");
+    let saved = Value::Object(fundacad_mcp::docfile::read_document(&path).expect("saved").0);
     _ = std::fs::remove_file(&path);
     saved
 }
@@ -210,7 +210,7 @@ fn a_saved_file_holds_what_the_app_reads_and_opens_again_unchanged() {
 
     let path = std::env::temp_dir().join(format!("mcp-materials-{}-file.funda", std::process::id()));
     ok(mcp.call("doc_save", json!({"path": path})));
-    let saved: Value = serde_json::from_slice(&std::fs::read(&path).expect("saved")).expect("JSON");
+    let saved: Value = Value::Object(fundacad_mcp::docfile::read_document(&path).expect("saved").0);
     if std::env::var_os("BLESS_MCP_MATERIALS").is_some() {
         let mut blessed = saved.clone();
         let worn = ["m-teal-paint", "m-green-glass", "steel"];

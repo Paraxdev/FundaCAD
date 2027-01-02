@@ -8,7 +8,8 @@ const SNIFF: u64 = 4096;
 pub const RECORDING_HEADER: &[u8] = b"# Recorded by fundacad-harness ";
 
 fn fits(path: &Path, exts: &[&str]) -> bool {
-    path.extension().is_some_and(|e| exts.contains(&e.to_string_lossy().to_ascii_lowercase().as_str()))
+    exts.contains(&fundacad_format::json_doc::TEXT_DOC_EXT) && fundacad_format::json_doc::is_text_doc_path(path)
+        || path.extension().is_some_and(|e| exts.contains(&e.to_string_lossy().to_ascii_lowercase().as_str()))
 }
 
 /// None when `path`, and the file it leads to, both end in one of `exts` (any case), else the refusal.

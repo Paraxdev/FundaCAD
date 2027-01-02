@@ -19,6 +19,7 @@ tokio-tungstenite = "0.29"
 futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+fundacad-format = { path = "../fundacad-format" }
 fundacad-core = { path = "../fundacad-core" }
 fundacad-osl = { path = "../fundacad-osl" }
 fundacad-protocol = { path = "../fundacad-protocol" }
@@ -27,13 +28,13 @@ base64 = "0.22"
 flate2 = "1"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 png = "0.17"
+tempfile = "3"
 blake2 = "0.10"
 getrandom = { version = "0.3", features = ["std"] }
 
 [dev-dependencies]
 blake2 = "0.10"
 flate2 = "1"
-tempfile = "3"
 tokio-tungstenite = "0.29"
 
 [target.'cfg(unix)'.dependencies]

@@ -78,8 +78,9 @@ The app's own folders (the system temp folder, `<app data>/recovery` and the
 blob dir, `FUNDACAD_BLOB_DIR`) are reached in full, inside the app's data
 folder too, as tempfile names its folders `.tmpXXXX`.
 
-`doc_save` writes only a `.funda` file (a `.fundab` path is told to use Save
-As in the app), and `export` without `separate` only a file with its format's
+`doc_save` writes binary `.funda` or `.fundab` files and readable `.funda.json`
+files. Existing documents keep their encoding, including text `.funda` files.
+`export` without `separate` writes only a file with its format's
 extension (`.step` or `.stp`, `.stl`, `.3mf`, `.dxf`, `.svg`), any case. The
 name and the file a link points at are both checked. Neither replaces an
 existing file that does not look like the kind it writes (a FundaCAD file, or
@@ -89,8 +90,10 @@ before it moves the first one. `export` refuses any format but STEP, STL,
 3MF, DXF and SVG, and `doc_save` refuses the app's recovery folder, since the
 app offers each file there back at launch.
 
-The `save_as` step of `ui_do` keeps to the `doc_save` rules, and the `record`
-of `ui_open` to the same rules for a `.py` file: not into the recovery folder,
+The browser harness behind `ui_do` downloads text only. Its `save_as` step
+accepts a `.funda` path and refuses to replace a binary document, even with
+`overwrite: true`. The `record` of `ui_open` follows the same folder and
+overwrite checks for a `.py` file: not into the recovery folder,
 only into a folder that exists, and over a file only when it is an earlier
 recording (its first line starts `# Recorded by fundacad-harness`) unless the
 step, or the `ui_open` call, passes `overwrite: true`.

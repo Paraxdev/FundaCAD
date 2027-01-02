@@ -103,8 +103,9 @@ async fn a_save_takes_the_geometry_from_the_engine_that_holds_it() {
     let path = a_path(&out, "part.funda");
     let r = srv.t_doc_save(args(json!({"path": path.to_string_lossy()}))).await.unwrap();
     assert!(!is_error(&r), "{}", text_of(&r));
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    assert_eq!(saved["geometry"][&h], json!(b64(&data)));
+    assert!(fundacad_format::fnda::looks_like_fnda(&path));
+    let (_, blobs) = fundacad_mcp::docfile::read_document(&path).unwrap();
+    assert_eq!(blobs, vec![(h, data)]);
     assert!(engine.ops().iter().filter(|o| *o == "blobRead").count() > 1);
 }
 

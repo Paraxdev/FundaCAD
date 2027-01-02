@@ -126,7 +126,7 @@ async fn doc_open_reads_the_file_the_user_picked() {
     assert!(text_of(&out).contains("source.funda"), "{}", text_of(&out));
     let ask = &asks(&engine)[0];
     assert_eq!(ask["kind"], json!("open"), "{ask}");
-    assert_eq!(ask["exts"], json!(["funda", "fundab"]), "{ask}");
+    assert_eq!(ask["exts"], json!(["funda", "fundab", "funda.json"]), "{ask}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

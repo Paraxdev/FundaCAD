@@ -1,18 +1,22 @@
-# The FundaCAD document files: .funda and .fundab
+# FundaCAD document files
 
-A document is saved in one of two formats, chosen by the extension, the way a
-slicer writes `.gcode` or `.bgcode`:
+Opening reads the first bytes, regardless of the name. Saving an existing
+document preserves its encoding. In particular, a text `.funda` stays text.
+Save As, MCP `doc_save` and CLI `params --out` use the following names for new files:
 
 | Extension | Format | For |
 |---|---|---|
-| `.funda` | JSON, pretty-printed | reading, diffing, version control, scripts |
-| `.fundab` | binary, format 2 below | smaller files, error correction, large imports |
+| `.funda` | binary, format 2 below | default, compression, error correction |
+| `.funda.json` | JSON, pretty-printed | reading, diffing, version control, scripts |
+| `.fundab` | binary, format 2 | compatibility with the earlier name |
 
-Saving picks the format from the extension. Opening ignores the extension and
-reads the format from the first bytes, so a file with the wrong name still opens.
-`.neocad`, `.sindri` and `.json` are older names and are saved as JSON.
+Both encodings keep the document's saved versions, including geometry used only
+by earlier versions. A new recovery snapshot is a binary `.funda`. The app and
+CLI also accept `.fundacad` for JSON. Repository examples and golden files stay
+in text. The binary format has not changed. The 2.0 reader already recognizes
+it under either name.
 
-## JSON (.funda)
+## JSON (.funda.json)
 
 The document object exactly as the app holds it, indented by two spaces. When the
 document has imported bodies, one more top-level key comes last:
@@ -103,8 +107,9 @@ and the file managers:
   picture instead of a wrong one.
 - Opening removes the key from the document wherever it stands, as it does with
   `geometry`. The name is reserved, never a document key.
-- It is optional. A writer that has no picture leaves it out, and must not keep the
-  one it read.
+- It is optional. An encoding change can reuse a verified JPEG, with a new hash
+  for the new encoding. After a model edit, a writer with no fresh picture
+  leaves it out.
 
 The reference writer and reader is `crates/fundacad-format/src/json_doc.rs`, the
 picture's `preview.rs` beside it.
@@ -182,13 +187,11 @@ and `faces` (the body's face count). A fillet or a cut renumbers the faces, and
 the print finds each one again. A file without `facePrints` keeps its indices on
 its first build; an older reader ignores the prints and reads the indices.
 
-## Binary (.fundab), format 2
+## Binary (.funda or .fundab), format 2
 
-A `.fundab` file holds one FundaCAD document and the geometry it references. It is
-a binary file that finds and repairs damage to itself: every part of it carries a
-checksum, every section carries Reed-Solomon parity, and the index that locates
-the sections is stored twice. Between the FundaCAD release that introduced format
-2 and the one that split the extensions, these files were also named `.funda`.
+A binary file holds one FundaCAD document and the geometry it references.
+Every part carries a checksum, every section carries Reed-Solomon parity for
+repair, and the index that locates the sections is stored twice.
 
 The reference writer and reader is `crates/fundacad-format/src/fnda.rs`. This document is the
 contract; where the two disagree, the code has a bug.
@@ -506,10 +509,10 @@ Reader rules:
   (above), never document keys.
 - A `stress`, `environment` or `versions` value the reader cannot read is kept
   whole and written back for as long as the document has none of its own.
-- A `.fundab` section of a kind above `5` in codec `0` or `1` is verified against
+- A binary section of a kind above `5` in codec `0` or `1` is verified against
   its `raw_hash`, kept, and written again with the same name, kind and raw bytes
-  when the document is saved as `.fundab`. A JSON `.funda` has no sections, so
-  saving as `.funda` drops it. A section of such a kind in another codec cannot
+  when the document is saved in binary. JSON has no sections, so
+  saving as `.funda.json` drops it. A section of such a kind in another codec cannot
   be verified or written back, so it is skipped, and a damaged one never stops
   the open. A damaged one, or one past what is left of the reader's limit, is
   dropped too, and the app warns on open that a save over the file leaves it
@@ -529,13 +532,9 @@ Writer rules:
   `doc_save`: a stamp above its own is lowered to its own, the rest of the
   file is written as it was. A stamp below its own stays, because MCP does not
   run the app's migrations and a higher stamp would make the app skip them.
-  MCP cannot write a `.fundab`, and a JSON file has no sections, so a section
-  carried in a `.fundab` is dropped by an MCP save, as the app drops it when
-  it saves as `.funda`. Only the app keeps it, by saving as `.fundab`. Neither
-  save is silent about it: MCP `doc_save` names the sections in a `note:` line
-  of its reply and says to save as `.fundab` in the app, and the app shows the
-  same as a notice after a `.funda` save. MCP says it once, on the save that
-  left them out. A failed `doc_save` stamps nothing, because the stamp goes on
+  MCP and the app both keep extra sections on a binary save. For text output
+  the app asks first and MCP names the omitted sections in its reply.
+  A failed `doc_save` stamps nothing, because the stamp goes on
   a copy of the document that is written.
 - A new reference to geometry is a lowercase hex BLAKE2b-128 string held as a
   string value, never as an object key, so an older writer finds it and keeps

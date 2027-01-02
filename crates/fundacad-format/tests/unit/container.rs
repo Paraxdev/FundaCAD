@@ -195,7 +195,7 @@ fn extension_picks_the_format() {
     let blobs = BTreeMap::from([(h.clone(), blob(&dir, "g.bin", &data))]);
     let doc = pretty_doc(&h);
 
-    let json = dir.join("part.funda");
+    let json = dir.join("part.funda.json");
     let bin = dir.join("part.FundaB");
     write_document(&json, &doc, &blobs, &BTreeMap::new(), &[], "t").unwrap();
     write_document(&bin, &doc, &blobs, &BTreeMap::new(), &[], "t").unwrap();
@@ -207,6 +207,23 @@ fn extension_picks_the_format() {
     assert!(text.find("\"features\"").unwrap() < text.find("\"geometry\"").unwrap());
     assert!(std::fs::metadata(&bin).unwrap().len() < std::fs::metadata(&json).unwrap().len());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_renamed_document_keeps_its_encoding_on_save() {
+    let dir = tmpdir("renamed");
+    let doc = r#"{"version": 9, "features": []}"#;
+    for (from, to, binary) in
+        [("a.funda.json", "a.funda", false), ("b.funda", "b.funda.json", true), ("c.funda.json", "c.fundab", false)]
+    {
+        let write = |path: &Path| write_document(path, doc, &BTreeMap::new(), &BTreeMap::new(), &[], "test").unwrap();
+        write(&dir.join(from));
+        let path = dir.join(to);
+        std::fs::rename(dir.join(from), &path).unwrap();
+        write(&path);
+        assert_eq!(looks_like_container(&path), binary);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -227,7 +244,7 @@ fn a_document_held_as_bytes_publishes_its_geometry_like_one_opened_by_path() {
     let blobs = BTreeMap::from([(h.clone(), blob(&dir, "g.bin", &data))]);
     let doc = format!(r#"{{"version":9,"features":[{{"id":"im","type":"import","geom":"{h}"}}]}}"#);
 
-    for (name, binary) in [("part.funda", false), ("part.fundab", true)] {
+    for (name, binary) in [("part.funda", true), ("part.funda.json", false), ("part.fundab", true)] {
         let dest = dir.join(name);
         write_document(&dest, &doc, &blobs, &BTreeMap::new(), &[], "test").unwrap();
         let store = dir.join(format!("store-{name}"));
@@ -265,7 +282,7 @@ fn a_section_this_version_does_not_read_survives_a_save_as_fundab_only() {
     let carried: Vec<_> = opened.carried.iter().map(|c| (c.clone(), carry.join(format!("{}.bin", c.hash)))).collect();
 
     let bin = dir.join("again.fundab");
-    let json = dir.join("again.funda");
+    let json = dir.join("again.funda.json");
     write_document(&bin, &opened.document, &b, &m, &carried, "t").unwrap();
     write_document(&json, &opened.document, &b, &m, &carried, "t").unwrap();
     let again = open_document_full(&bin, &dir.join("blobs"), Some(&dir.join("sections2"))).unwrap();

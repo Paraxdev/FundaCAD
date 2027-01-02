@@ -308,7 +308,23 @@ pub fn write_zip_container(
     Ok(manifest)
 }
 
-/// Write a document in the format its extension names. A JSON file has no
+/// A new file takes its format from its name. An existing document keeps its encoding, even after a rename.
+pub fn binary_for_save(path: &Path) -> bool {
+    if path.metadata().is_ok_and(|m| m.is_file() && m.len() > 0) {
+        if looks_like_container(path) {
+            return true;
+        }
+        if let Ok(file) = File::open(path) {
+            let first = std::io::BufReader::new(file).bytes().find(|b| !matches!(b, Ok(c) if c.is_ascii_whitespace()));
+            if matches!(first, Some(Ok(b'{'))) {
+                return false;
+            }
+        }
+    }
+    crate::json_doc::is_binary_doc_path(path)
+}
+
+/// Write a document in the format selected by `binary_for_save`. A JSON file has no
 /// sections, so `carried` is written to a binary one only.
 pub fn write_document(
     dest: &Path,
@@ -318,7 +334,7 @@ pub fn write_document(
     carried: &[(crate::fnda::Carried, PathBuf)],
     app: &str,
 ) -> Result<(), String> {
-    if crate::json_doc::is_binary_doc_path(dest) {
+    if binary_for_save(dest) {
         write_container(dest, document_json, blob_paths, mesh_paths, carried, None, app).map(|_| ())
     } else {
         crate::json_doc::write_json_document(dest, document_json, blob_paths, None)

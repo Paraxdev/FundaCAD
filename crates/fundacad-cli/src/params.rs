@@ -69,9 +69,8 @@ fn parse(args: &[String]) -> Result<Args<'_>, String> {
         return Err("params needs at least one --set name=value".into());
     }
     let ext = out.extension().and_then(|s| s.to_str()).unwrap_or_default();
-    if !json_doc::is_binary_doc_path(out) && !ext.eq_ignore_ascii_case("funda") && !ext.eq_ignore_ascii_case("fundacad")
-    {
-        return Err("--out needs a .funda, .fundacad or .fundab file".into());
+    if !json_doc::is_binary_doc_path(out) && !json_doc::is_text_doc_path(out) && !ext.eq_ignore_ascii_case("fundacad") {
+        return Err("--out needs a .funda, .funda.json, .fundacad or .fundab file".into());
     }
     if out.exists() {
         return Err(format!("{} already exists, choose another file", out.display()));
@@ -93,7 +92,7 @@ fn variant(args: &Args<'_>) -> Result<(), String> {
         return Err("the document has damaged sections that cannot be preserved".into());
     }
     if !opened.carried.is_empty() && !json_doc::is_binary_doc_path(args.out) {
-        return Err("this document has extra binary sections, use --out with a .fundab file".into());
+        return Err("this document has extra binary sections, use --out with a binary .funda file".into());
     }
     let mut raw: Value = serde_json::from_str(&opened.document).map_err(|e| e.to_string())?;
     let model = if raw["document"].is_object() { &mut raw["document"] } else { &mut raw };

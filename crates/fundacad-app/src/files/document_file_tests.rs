@@ -26,6 +26,7 @@ fn a_new_document_is_empty_at_the_current_version() {
 fn names_and_titles() {
     assert_eq!(shown_name(None), "Untitled");
     assert_eq!(shown_name(Some(Path::new("D:/parts/Lid v2.funda"))), "Lid v2");
+    assert_eq!(shown_name(Some(Path::new("Lid v2.FUNDA.JSON"))), "Lid v2");
     assert_eq!(window_title("Lid v2", false), "Lid v2, FundaCAD 2");
     assert_eq!(window_title("Untitled", true), "Untitled*, FundaCAD 2");
 }
@@ -38,6 +39,8 @@ fn only_a_document_of_today_saves_in_place() {
     assert!(saves_in_place(Some(Path::new("a/b.Fundab"))));
     assert!(!saves_in_place(Some(Path::new("a/b.neocad"))));
     assert!(!saves_in_place(Some(Path::new("a/b.stl"))));
+    assert!(saves_in_place(Some(Path::new("part.FUNDA.json"))));
+    assert!(!saves_in_place(Some(Path::new("part.json"))));
     assert!(!saves_in_place(None));
     assert_eq!(with_doc_ext(PathBuf::from("a/b.funda"), "funda"), PathBuf::from("a/b.funda"));
     assert_eq!(with_doc_ext(PathBuf::from("a/b.fundacad"), "funda"), PathBuf::from("a/b.fundacad"));
@@ -88,7 +91,7 @@ fn only_a_file_with_a_packed_mesh_needs_the_newer_version() {
         let text = fundacad_format::read_document(&path, &dir).unwrap();
         serde_json::from_str::<serde_json::Value>(&text).unwrap()["version"].clone()
     };
-    for ext in ["funda", "fundab"] {
+    for ext in ["funda", "funda.json", "fundab"] {
         assert_eq!(stamped(b"\nOpen CASCADE Topology V3 (c)\n", ext), json!(DOCUMENT_VERSION));
         assert_eq!(stamped(&[PACKED_MESH_MAGIC, b"rest"].concat(), ext), json!(PACKED_MESH_VERSION));
     }
@@ -217,6 +220,28 @@ mod guard {
     }
 
     #[test]
+    fn a_picker_without_filters_asks_for_the_encoding_first() {
+        let mut app = TestAppContext::single();
+        let (cx, _overlay) = test_window(&mut app);
+        for (binary, keys, expected) in [
+            (true, vec!["enter"], Some(true)),
+            (true, vec!["tab", "enter"], Some(false)),
+            (false, vec!["enter"], Some(false)),
+            (false, vec!["escape"], None),
+        ] {
+            let got = Rc::new(RefCell::new(None));
+            let g = got.clone();
+            cx.update(|window, cx| {
+                window.spawn(cx, async move |cx| *g.borrow_mut() = Some(super::super::ask_format(binary, cx).await))
+            })
+            .detach();
+            cx.run_until_parked();
+            answer(cx, &keys);
+            assert_eq!(*got.borrow(), Some(expected));
+        }
+    }
+
+    #[test]
     fn a_clean_document_goes_on_without_a_question() {
         let mut app = TestAppContext::single();
         let (cx, _overlay) = test_window(&mut app);
@@ -314,11 +339,11 @@ fn a_dialog_that_does_not_say_which_format_was_picked_offers_them_as_one() {
     let (ext, filters) = super::save_filters(true, false);
     assert_eq!(
         (ext, filters.iter().map(|f| f.1.clone()).collect::<Vec<_>>()),
-        ("fundab", vec![vec!["fundab"], vec!["funda"]])
+        ("funda", vec![vec!["funda"], vec!["funda.json"]])
     );
     assert_eq!(
         super::save_filters(false, true),
-        ("funda", vec![("FundaCAD Document (.funda, .fundab)".to_string(), vec!["funda", "fundab"])])
+        ("funda.json", vec![("FundaCAD Document (.funda.json, .funda)".to_string(), vec!["funda.json", "funda"])])
     );
 }
 
@@ -326,7 +351,19 @@ fn a_dialog_that_does_not_say_which_format_was_picked_offers_them_as_one() {
 fn open_offers_cad_files_and_routes_a_step_to_an_import() {
     use fundacad_client::transfer::files::{route_dropped_name, DropAction};
     let offered = super::openable();
-    for ext in ["funda", "neocad", "sindri", "step", "stp", "iges", "stl", "3mf", crate::plugins::package::EXT] {
+    for ext in [
+        "funda",
+        "funda.json",
+        "fundab",
+        "neocad",
+        "sindri",
+        "step",
+        "stp",
+        "iges",
+        "stl",
+        "3mf",
+        crate::plugins::package::EXT,
+    ] {
         assert!(offered.contains(&ext), "{ext}");
     }
     assert_eq!(route_dropped_name("D:/parts/Bracket.STEP"), DropAction::Import);
@@ -350,7 +387,7 @@ fn saved_versions_carry_imports_missing_from_the_current_model() {
             "objects":{"part-object":import.to_string(), "unrelated":"invalid"}
         }),
     );
-    for ext in ["funda", "fundab"] {
+    for ext in ["funda", "funda.json", "fundab"] {
         let path = dir.join(format!("transfer.{ext}"));
         let dest = dir.join(ext);
         std::fs::create_dir_all(&dest).unwrap();

@@ -23,6 +23,6 @@ async fn an_older_stamp_stays_since_mcp_does_not_migrate() {
     let out = dir.path().join("saved.funda");
     let r = srv.t_doc_save(args(&out)).await.unwrap();
     assert!(!is_error(&r), "{}", text_of(&r));
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    let saved: Value = serde_json::from_str(&fundacad_format::read_document(&out, dir.path()).unwrap()).unwrap();
     assert_eq!(saved["version"], json!(8), "a v10 stamp on v8 shapes would skip the app's migrations");
 }

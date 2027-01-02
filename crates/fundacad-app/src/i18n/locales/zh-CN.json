@@ -763,7 +763,7 @@
   "files.filter.svg": "SVG（图纸）",
   "files.launch.oneAtATime": "已打开 {name}，FundaCAD 一次只能打开一个文档",
   "files.leftOutSections": "已保存，但未包含此版本 FundaCAD 无法读取的 {n, number} 个部分（{names}）。要保留它们，请另存为 .{ext}。",
-  "files.leaveOut.ask": "此版本的 FundaCAD 无法读取的 {n, plural, other {# 个区段}}（{names}）无法存入 .funda 文件。.{ext} 文件会保留{n, plural, other {它们}}。",
+  "files.leaveOut.ask": "此版本的 FundaCAD 无法读取的 {n, plural, other {# 个区段}}（{names}）无法存入 .funda.json 文件。.{ext} 文件会保留{n, plural, other {它们}}。",
   "files.leaveOut.keep": "另存为 .{ext}",
   "files.leaveOut.drop": "不含这些区段保存",
   "files.replaceAsk": "{name} 已存在。要替换它吗？",

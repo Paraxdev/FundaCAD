@@ -763,7 +763,7 @@
   "files.filter.svg": "SVG (dibujo)",
   "files.launch.oneAtATime": "{name} abierto, FundaCAD abre un solo documento a la vez",
   "files.leftOutSections": "Guardado sin {n, plural, one {una sección} other {# secciones}} ({names}) que esta versión de FundaCAD no lee. Guarde como .{ext} para {n, plural, one {conservarla} other {conservarlas}}.",
-  "files.leaveOut.ask": "Un archivo .funda no puede guardar {n, plural, one {una sección} other {# secciones}} ({names}) que esta versión de FundaCAD no lee. Un archivo .{ext} {n, plural, one {la} other {las}} conserva.",
+  "files.leaveOut.ask": "Un archivo .funda.json no puede guardar {n, plural, one {una sección} other {# secciones}} ({names}) que esta versión de FundaCAD no lee. Un archivo .{ext} {n, plural, one {la} other {las}} conserva.",
   "files.leaveOut.keep": "Guardar como .{ext}",
   "files.leaveOut.drop": "Guardar sin {n, plural, one {ella} other {ellas}}",
   "files.replaceAsk": "{name} ya existe. ¿Desea reemplazar el archivo?",

@@ -2,9 +2,9 @@
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-fundacad">
     <comment>FundaCAD document</comment>
-    <sub-class-of type="application/json"/>
     <icon name="dev.fundacad.Experimental"/>
     <glob pattern="*.funda"/>
+    <glob pattern="*.funda.json"/>
     <glob pattern="*.fundacad"/>
   </mime-type>
   <mime-type type="application/x-fundacad-bundle">

@@ -17,6 +17,8 @@ fn writer(path: &Path, width: u32) -> Write {
     Write {
         path: path.to_owned(),
         seen: Seen::at(path),
+        binary: fundacad_format::container::binary_for_save(path),
+        original_stamp: None,
         doc,
         picture: None,
         from: Some(path.to_owned()),
@@ -49,7 +51,8 @@ fn two_writers_that_saw_the_same_document_cannot_both_replace_it() {
         (first.join().unwrap(), second.join().unwrap())
     });
     let winner = a.xor(b).expect("exactly one save went through");
-    let saved: fundacad_client::Doc = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let saved = fundacad_format::read_document(&path, &dir.join("blobs")).unwrap();
+    let saved: fundacad_client::Doc = serde_json::from_str(&saved).unwrap();
     assert_eq!(saved, winner);
     assert!(!beside(&path).exists());
     std::fs::remove_dir_all(dir).unwrap();
