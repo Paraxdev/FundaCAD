@@ -3152,7 +3152,11 @@ impl FundaCad {
         }
         // The saved keys must hold the numbers this build shows before a face is named. A document that does not
         // build fails below if it has to, a clear by number still works.
-        if (material.is_some() || !faces.is_empty()) && self.state.lock().await.live.is_none() {
+        let follow = {
+            let st = self.state.lock().await;
+            st.live.is_none() && (material.is_some() || !faces.is_empty() || st.looks.pending(&st.doc))
+        };
+        if follow {
             _ = self.catch_up().await;
         }
         let (link, doc) = {

@@ -419,3 +419,15 @@ fn the_cap_of_a_boss_that_is_cut_away_does_not_dress_the_floor_of_the_pit() {
     let list = ok(mcp.call("material_list", json!({})));
     assert!(!list.contains("On no face"), "{list}");
 }
+
+#[test]
+fn clearing_one_half_before_a_build_leaves_the_other_half_dressed() {
+    let mut mcp = Mcp::start(&BTreeMap::new(), &std::env::temp_dir());
+    box_part(&mut mcp);
+    ok(mcp.call("material_assign", json!({"material": "steel", "bodies": ["body1"]})));
+    let split = json!({"id": "sp", "type": "split", "plane": "YZ", "keep": "both"});
+    ok(mcp.call("feature_add", json!({"feature": split})));
+    ok(mcp.call("material_assign", json!({"material": null, "bodies": ["body1"]})));
+    let saved = reopened(&mut mcp, "cleared-half");
+    assert_eq!(saved["bodyMaterial"], json!({"body2": "steel"}));
+}
