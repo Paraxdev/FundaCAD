@@ -134,6 +134,7 @@ fn a_wood_laid_by_the_sides_of_its_body_runs_as_it_is_drawn_also_on_a_cube() {
             { "id": "p", "type": "solidwood", "params": { "grain": grain } }
         ]))
     };
+    assert_eq!(runs(&wood("nextSide"), Vec3::new(51.0, 51.0, 50.0)), Vec3::Y);
     let lengths = [10.0, 10.1, 30.0];
     for (x, y, z) in lengths.iter().flat_map(|x| lengths.iter().flat_map(move |y| lengths.map(|z| (*x, *y, z)))) {
         let sides = Vec3::new(x, y, z);

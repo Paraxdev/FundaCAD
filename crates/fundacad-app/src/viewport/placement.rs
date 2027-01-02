@@ -199,7 +199,11 @@ fn grain_of(n: &Node, sides: Vec3) -> Option<Vec3> {
         "wood" => Some(axis("axis")),
         "solidwood" => Some(match n.choice("grain") {
             "longestSide" => Vec3::AXES[side_of(sides, false)],
-            "nextSide" => Vec3::AXES[3 - side_of(sides, false) - side_of(sides, true)],
+            "nextSide" => {
+                let next = 3 - side_of(sides, false) - side_of(sides, true);
+                // When all weighted sides tie, g_upright uses Y for axis 3.
+                Vec3::AXES.get(next).copied().unwrap_or(Vec3::Y)
+            }
             _ => axis("grain"),
         }),
         "picture" => Some(Vec3::X),
