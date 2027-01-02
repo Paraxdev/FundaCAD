@@ -55,7 +55,7 @@ mod sketch_lists;
 mod sketch_tab_tests;
 pub(crate) mod status;
 mod step;
-mod stress;
+pub(crate) mod stress;
 #[cfg(test)]
 pub(crate) mod test_app;
 mod text_fonts;

@@ -188,6 +188,11 @@ fn with_panel(cx: &mut App, f: impl FnOnce(&mut StressPanel, &mut Context<Stress
     }
 }
 
+/// Writes an edit of the study that still waits to the document, before that is saved or left.
+pub fn settle(cx: &mut App) {
+    with_panel(cx, |p, cx| p.save_now(false, cx));
+}
+
 pub(super) fn install(viewport: &Entity<Viewport>, window: &mut Window, cx: &mut App) {
     let v = viewport.clone();
     let panel = cx.new(|cx| StressPanel::new(v, window, cx));

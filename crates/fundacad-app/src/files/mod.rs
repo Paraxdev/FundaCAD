@@ -867,6 +867,7 @@ async fn written(files: &Entity<Files>, cx: &mut AsyncWindowContext) {
 
 async fn write_now(files: &Entity<Files>, path: PathBuf, cx: &mut AsyncWindowContext) -> bool {
     written(files, cx).await;
+    let _ = cx.update(|_, cx| crate::shell::stress::settle(cx));
     let Ok(Some((write, ends))) = cx.update(|_, cx| files.update(cx, |f, cx| f.start_write(path, cx))) else {
         return false;
     };
@@ -897,11 +898,13 @@ pub(crate) async fn may_still_go(
     cx: &mut AsyncWindowContext,
 ) -> bool {
     written(files, cx).await;
+    let _ = cx.update(|_, cx| crate::shell::stress::settle(cx));
     cx.update(|_, cx| work(files, cx)).ok() == agreed || may_discard(files, question, cx).await
 }
 
 pub(crate) async fn may_discard(files: &Entity<Files>, question: String, cx: &mut AsyncWindowContext) -> bool {
     written(files, cx).await;
+    let _ = cx.update(|_, cx| crate::shell::stress::settle(cx));
     let dirty = cx.update(|_, cx| files.read(cx).dirty).unwrap_or(false);
     ask_discard(dirty, question, Some(files), cx).await
 }
@@ -1353,6 +1356,7 @@ async fn ask_close(question: String, cx: &mut AsyncWindowContext) -> Close {
 pub(crate) async fn may_leave(files: &Entity<Files>, cx: &mut AsyncWindowContext) -> bool {
     loop {
         written(files, cx).await;
+        let _ = cx.update(|_, cx| crate::shell::stress::settle(cx));
         let asks = cx.update(|_, cx| {
             let f = files.read(cx);
             f.dirty.then(|| tr!("unsaved.beforeClose", name = f.name().to_string()))
@@ -1372,6 +1376,8 @@ pub(crate) async fn may_leave(files: &Entity<Files>, cx: &mut AsyncWindowContext
 
 /// Asks to save before the window closes with unsaved changes. Returns whether it may close now.
 pub fn should_close(files: &Entity<Files>, window: &mut Window, cx: &mut App) -> bool {
+    crate::shell::stress::settle(cx);
+    files.update(cx, |f, cx| f.refresh(window, cx));
     let f = files.read(cx);
     if f.closing || !f.dirty() {
         crate::recovery::give_up(cx);
