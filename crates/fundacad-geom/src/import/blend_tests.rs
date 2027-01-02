@@ -197,6 +197,24 @@ fn a_cut_off_or_damaged_file_is_refused_or_read_and_never_breaks() {
 }
 
 #[test]
+fn a_circular_list_of_objects_visits_each_object_once() {
+    let mut bytes = plain();
+    fn root(file: &File) -> Rec<'_> {
+        file.all(b"SC\0\0").next().unwrap().to("master_collection", "Collection").unwrap()
+    }
+    let (first, next) = {
+        let file = File::read(bytes.clone()).unwrap();
+        let collection = root(&file);
+        let first = collection.inner("gobject").unwrap().spot("first");
+        let next = collection.list("gobject", "CollectionObject")[1].spot("next");
+        (first, next)
+    };
+    bytes.copy_within(first, next.start);
+    let file = File::read(bytes).unwrap();
+    assert_eq!(root(&file).list("gobject", "CollectionObject").len(), 2);
+}
+
+#[test]
 fn a_table_of_structs_with_endless_names_is_refused() {
     let file = |name: usize| {
         let mut dna = b"SDNANAME\x01\0\0\0".to_vec();
