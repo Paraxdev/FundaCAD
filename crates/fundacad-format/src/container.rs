@@ -34,6 +34,10 @@ const DOCUMENT_NAME: &str = "document.json";
 /// ratio: sparse blobs and pretty JSON deflate ~1000x legitimately, and the expanded size is what makes a bomb harmful.
 const MAX_TOTAL_UNCOMPRESSED: u64 = 8 << 30; // 8 GiB
 
+/// A save that stored geometry under a hash it does not have would leave a file no open accepts.
+pub(crate) const GEOMETRY_DAMAGED: &str =
+    "The imported geometry of this document is damaged, so the file was not written.";
+
 type Blake2b128 = Blake2b<U16>;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -165,6 +169,9 @@ pub fn write_container(
         let entries = crate::fnda::write(&mut file, &sections)?;
         let file = file.into_inner().map_err(|e| e.to_string())?;
         file.sync_all().map_err(|e| e.to_string())?;
+        if entries.iter().any(|e| e.kind == crate::fnda::KIND_GEOMETRY && e.name != hex(&e.raw_hash)) {
+            return Err(GEOMETRY_DAMAGED.into());
+        }
         Ok(entries)
     };
     let entries = match build() {

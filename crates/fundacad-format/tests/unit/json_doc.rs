@@ -166,3 +166,24 @@ fn a_json_save_past_one_gib_is_refused_before_writing() {
         )
     );
 }
+
+#[test]
+fn geometry_that_is_not_what_its_hash_says_never_replaces_a_good_file() {
+    let dir = tmpdir("badblob");
+    let (h, blobs) = blob(&dir, &[7u8; 9_000]);
+    for name in ["part.funda", "part.fundab"] {
+        let dest = dir.join(name);
+        let save = || {
+            fundacad_format::container::write_document(&dest, &pretty_doc(&h), &blobs, &BTreeMap::new(), &[], "test")
+        };
+        std::fs::write(&blobs[&h], [7u8; 9_000]).unwrap();
+        save().unwrap();
+        let before = std::fs::read(&dest).unwrap();
+        std::fs::write(&blobs[&h], [8u8; 9_000]).unwrap();
+        let err = save().unwrap_err();
+        assert!(err.contains("damaged"), "{name}: {err}");
+        assert_eq!(std::fs::read(&dest).unwrap(), before, "{name}");
+    }
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3, "the unfinished files are gone");
+    let _ = std::fs::remove_dir_all(&dir);
+}
