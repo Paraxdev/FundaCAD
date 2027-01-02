@@ -253,7 +253,7 @@ impl Fingers {
         let place = |id: u64| self.down.iter().find(|(i, _)| *i == id).map(|(_, p)| *p);
         match self.state {
             State::Waiting { id, start, glide, .. } => {
-                let Some(at) = place(id).filter(|at| length(*at - start) > SLOP) else { return };
+                let Some(at) = place(id).filter(|at| length(*at - start) > SLOP + 0.01) else { return };
                 if glide {
                     send(raw(id, TouchPhase::Cancelled, start));
                 }

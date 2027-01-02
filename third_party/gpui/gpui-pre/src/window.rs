@@ -3598,6 +3598,7 @@ impl Window {
             return;
         }
         self.ui_zoom = zoom;
+        self.touch_gestures.zoom = zoom;
         self.bounds_changed(cx);
     }
 

@@ -546,6 +546,8 @@ pub(crate) struct TouchGestureRecognizer {
     state: TouchGestureState,
     momentum: Option<Momentum>,
     last_tap: Option<CompletedTap>,
+    /// The window's zoom, which the distance before a touch pans does not grow with.
+    pub(crate) zoom: f32,
 }
 
 /// A semantic event recognized from raw touches, ready to dispatch through
@@ -635,6 +637,7 @@ impl TouchGestureRecognizer {
             state: TouchGestureState::Idle,
             momentum: None,
             last_tap: None,
+            zoom: 1.,
         }
     }
 
@@ -708,7 +711,7 @@ impl TouchGestureRecognizer {
                     touch.velocity_tracker.push(now, event.position);
                     touch.last_position = event.position;
                     let accumulated = event.position - touch.start_position;
-                    if accumulated.magnitude() > f64::from(self.tuning.touch_slop) {
+                    if accumulated.magnitude() > f64::from(self.tuning.touch_slop / self.zoom) {
                         // Carry the full movement so far into the first scroll
                         // step: the content catches up to the finger instead
                         // of losing the slop distance.

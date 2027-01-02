@@ -206,3 +206,18 @@ fn a_press_the_pen_cuts_short_clicks_nothing(app: &mut TestAppContext) {
     assert_eq!(counts(), (2, 1, 0));
     gpui::note_pointer(gpui::PointerKind::Mouse);
 }
+
+#[gpui::test]
+fn a_short_scroll_at_twice_the_size_presses_nothing(app: &mut TestAppContext) {
+    let (list, counts, cx) = panel(app);
+    cx.update(|window, cx| window.set_ui_zoom(2., cx));
+    cx.run_until_parked();
+    let mut glass = glass();
+    play(cx, |s| {
+        glass.down(10, (60., 100.), s);
+        glass.moved(&[(10, (60., 88.))], s);
+        glass.up(10, (60., 88.), s);
+    });
+    assert!(list.offset().y <= px(-6.));
+    assert_eq!(counts(), (0, 0, 0));
+}
