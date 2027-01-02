@@ -1026,14 +1026,24 @@ impl Viewport {
         self.edit_by(By::Window, key, label, f, cx)
     }
 
+    pub fn replacement(&self) -> Option<&str> {
+        self.undo.replacement.as_deref()
+    }
+
     /// Another document in the place of the open one, as one undo step.
     pub fn replace_doc(
         &mut self,
+        proposal: &str,
         label: String,
         f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
         cx: &mut Context<Self>,
     ) -> Result<Option<u64>, String> {
-        self.edit_by(By::Replacing, Some(REPLACED.into()), Some(label), f, cx)
+        let edited = self.edit_by(By::Replacing, Some(REPLACED.into()), Some(label), f, cx)?;
+        if edited.is_some() {
+            self.undo.swap_replacement(false);
+            self.undo.replacement = Some(proposal.into());
+        }
+        Ok(edited)
     }
 
     /// `edit` of what the running tool writes beside its own step, which goes with the tool when it is cancelled.
@@ -1265,7 +1275,7 @@ impl Viewport {
             Ok(())
         };
         let edited = match stepped.as_deref() {
-            Some(REPLACED) => session.replace(put),
+            Some(REPLACED) => session.replace(put).inspect(|_| self.undo.swap_replacement(undo)),
             _ => session.edit(put),
         };
         if let Err(e) = edited {

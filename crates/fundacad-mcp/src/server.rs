@@ -322,56 +322,11 @@ fn doc_file(st: &State) -> Option<PathBuf> {
     }
 }
 
-/// One step, parameter or material, with the key it is under and its name there.
-type Part<'a> = (&'a str, &'a str, &'a Value);
-
-fn parts(d: &Doc) -> Vec<Part<'_>> {
-    let mut out = Vec::new();
-    for (key, v) in d.iter().filter(|(k, _)| *k != "bodyIds") {
-        match v {
-            Value::Array(all) => out.extend(all.iter().map(|v| (key.as_str(), "", v))),
-            Value::Object(all) => out.extend(all.iter().map(|(name, v)| (key.as_str(), name.as_str(), v))),
-            v => out.push((key, "", v)),
-        }
-    }
-    out
-}
-
-/// Whether `now` is the document from before a `doc_open`, maybe changed since, and not `seen`, the opened one. Where
-/// that cannot be told it is, since a `doc_save` that asks for a path is better than one over the opened file.
-fn went_back(was: &Doc, seen: &Doc, now: &Doc) -> bool {
-    use fundacad_core::body_ids::same_but_map as same;
-    if seen == now {
-        return false;
-    }
-    if was == now {
-        return true;
-    }
-    if same(was, seen) {
-        return was != seen && was.get("bodyIds") == now.get("bodyIds");
-    }
-    if same(seen, now) {
-        return false;
-    }
-    if same(was, now) {
-        return true;
-    }
-    let (was, seen, now) = (parts(was), parts(seen), parts(now));
-    let only = |a: &[Part], b: &[Part]| {
-        let not_in_b = a.iter().filter(|p| !b.contains(p));
-        (not_in_b.clone().count(), not_in_b.filter(|p| now.contains(p)).count())
-    };
-    let ((before, of_was), (opened, of_opened)) = (only(&was, &seen), only(&seen, &was));
-    of_was > of_opened || of_opened == 0 && (opened > 0 || before == 0)
-}
-
 struct State {
     doc: Doc,
     path: Option<PathBuf>,
     /// The app's document `path` and `unread_sections` are of, None while they are the private copy's.
     session: Option<Value>,
-    /// What the app showed before a `doc_open` here, so an undo of that is told from an edit of the opened document.
-    replaced: Option<Doc>,
     link: Arc<EngineLink>,
     /// Set while working on the document a running app has open; None means the document here is private.
     live: Option<LiveLink>,
@@ -511,7 +466,6 @@ impl FundaCad {
                 built_for: None,
                 looks: Looks::default(),
                 reported: None,
-                replaced: None,
                 app_build: None,
                 app_pid: None,
                 unread_sections: Vec::new(),
@@ -855,7 +809,12 @@ impl FundaCad {
         let replaces = matches!(name, "doc_new" | "doc_open" | "doc_set");
         let edit = matches!(name, "material_set" | "material_remove" | "material_assign")
             .then(|| materials_doc::live_edit(before, document));
-        live.push(&link, document, &edit_note(name, args), replaces, edit).await
+        let (rev, proposal) = live.push(&link, document, &edit_note(name, args), replaces, edit).await?;
+        if replaces {
+            // The acknowledgement can already show a later undo or another open.
+            st.session = Some(json!([live.doc, proposal]));
+        }
+        Ok(rev)
     }
 
     /// One tool against the app's open document: pulled before, so the tool sees what the user sees, and pushed
@@ -882,14 +841,8 @@ impl FundaCad {
             let session = live.identity();
             st.belongs_to(session);
             st.change_stands = false;
-            let mut now = pulled.unwrap_or_else(model::new_document);
-            model::fill_defaults(&mut now);
-            let seen = std::mem::replace(&mut st.doc, now);
-            if st.replaced.as_ref().is_some_and(|was| went_back(was, &seen, &st.doc)) {
-                st.replaced = None;
-                st.path = None;
-                st.unread_sections.clear();
-            }
+            st.doc = pulled.unwrap_or_else(model::new_document);
+            model::fill_defaults(&mut st.doc);
             // No invalidate: `view` checks the cached mesh against the document in hand anyway,
             // and dropping it on every pull would make each live build then view rebuild twice.
             st.before()
@@ -910,7 +863,14 @@ impl FundaCad {
             (st.doc != before.doc, st.doc.clone())
         };
         if !changed {
-            return Ok(Ok(CallToolResponse::Complete(result))); // nothing to offer
+            // An identical file never reached the app, so it has no replacement identity.
+            if name == "doc_open" {
+                let mut st = self.state.lock().await;
+                if st.path != before.path {
+                    st.path = None;
+                }
+            }
+            return Ok(Ok(CallToolResponse::Complete(result)));
         }
         let mut pushed = self.offer(name, args, &before.doc, &document).await;
         if let Some(why) = pushed.as_ref().err().filter(|e| e.is_lost()).map(|e| e.message().to_string()) {
@@ -937,9 +897,6 @@ impl FundaCad {
         }
         match pushed {
             Ok(rev) => {
-                if name == "doc_open" {
-                    self.state.lock().await.replaced = Some(before.doc);
-                }
                 Ok(Ok(CallToolResponse::Complete(append(result, &format!("\n(applied in FundaCAD, revision {rev})")))))
             }
             Err(e) => {
@@ -1116,8 +1073,10 @@ The format comes from the extension unless given. A .gltf whose buffers sit in s
         let path = {
             let st = self.state.lock().await;
             let given = args.get("path").and_then(Value::as_str).filter(|p| !p.is_empty()).map(str::to_string);
-            let Some(given) = given.or_else(|| st.path.as_ref().map(|p| p.to_string_lossy().into_owned())) else {
-                return Ok(failure("No path given and this document has never been saved."));
+            let known = st.live.as_ref().is_none_or(|live| live.save_identity().is_some());
+            let saved = st.path.as_ref().filter(|_| known);
+            let Some(given) = given.or_else(|| saved.map(|p| p.to_string_lossy().into_owned())) else {
+                return Ok(failure("No path given. Please provide the path to save this document."));
             };
             match self.scoped_in(&st, &given) {
                 Ok(p) => p,

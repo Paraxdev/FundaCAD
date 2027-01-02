@@ -153,6 +153,44 @@ fn a_document_an_assistant_opens_numbers_its_bodies_by_its_own_map(app: &mut Tes
 }
 
 #[gpui::test]
+fn undo_and_redo_publish_the_document_that_the_replacement_restored(app: &mut TestAppContext) {
+    let Some((_files, viewport, cx)) = open(app, None) else { return };
+    cx.update(|_, cx| {
+        cx.set_global(Live::default());
+        let publish = |cx: &mut gpui::App| {
+            let v = viewport.read(cx);
+            let doc = v.doc().unwrap().clone();
+            let id = v.replacement().map(str::to_owned);
+            let state = &mut cx.global_mut::<Live>().state;
+            state.replacement(id);
+            state.show("part", &doc, "part", true);
+            let sent: Value = serde_json::from_str(&state.request().unwrap().full).unwrap();
+            sent["status"]["replacement"].clone()
+        };
+        let open = |id, size, cx: &mut gpui::App| {
+            let base = cx.global::<Live>().state.revision;
+            let mut other = new_document();
+            other.insert("parameters".into(), json!({"unused": size}));
+            take(replacement(id, base, other), Mode::Edit, Some("part"), None, &viewport, cx);
+        };
+        assert_eq!(publish(cx), Value::Null);
+        open("b", 12.5, cx);
+        assert_eq!(publish(cx), "b");
+        open("c", 17.5, cx);
+        assert_eq!(publish(cx), "c");
+        viewport.update(cx, |v, cx| v.undo(cx));
+        assert_eq!(publish(cx), "b");
+        viewport.update(cx, |v, cx| v.redo(cx));
+        assert_eq!(publish(cx), "c");
+        viewport.update(cx, |v, cx| {
+            v.undo(cx);
+            v.undo(cx);
+        });
+        assert_eq!(publish(cx), Value::Null);
+    });
+}
+
+#[gpui::test]
 fn no_other_document_comes_in_while_a_file_is_read_into_the_open_one(app: &mut TestAppContext) {
     let Some((_files, viewport, cx)) = open(app, None) else { return };
     cx.update(|_, cx| {

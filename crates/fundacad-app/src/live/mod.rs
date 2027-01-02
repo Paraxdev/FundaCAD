@@ -99,6 +99,7 @@ pub struct Blobs {
 #[derive(Default)]
 pub struct State {
     doc_id: String,
+    replacement: Option<String>,
     /// Replies still on their way when the document changes go to the previous guide.
     guide: Arc<Mutex<host::Guide>>,
     /// The folder of the open document's blobs, and the shared store.
@@ -155,6 +156,13 @@ impl State {
         }
     }
 
+    fn replacement(&mut self, id: Option<String>) {
+        if self.replacement != id {
+            self.replacement = id;
+            self.dirty = true;
+        }
+    }
+
     pub fn applied(&mut self, id: &str) {
         self.applied.push(id.to_string());
         let over = self.applied.len().saturating_sub(KEEP);
@@ -174,7 +182,9 @@ impl State {
         if !std::mem::take(&mut self.dirty) {
             return None;
         }
-        let status = json!({"canEdit": self.can_edit, "applied": self.applied, "refused": self.refused});
+        let status = json!({
+            "canEdit": self.can_edit, "applied": self.applied, "refused": self.refused, "replacement": self.replacement
+        });
         let mut request = json!({
             "id": "host",
             "op": "session_host",
@@ -378,7 +388,9 @@ fn tick(cx: &mut App) {
         }
         _ => None,
     };
+    let replacement = viewport.read(cx).replacement().map(str::to_owned);
     let live = cx.global_mut::<Live>();
+    live.state.replacement(replacement);
     live.state.folders = folders;
     match fresh {
         Some((id, Some(doc))) => live.state.show(&id, &doc, &title, mode != Mode::Read),
@@ -448,7 +460,7 @@ fn take(
                     Ok(())
                 };
                 let out = match replaces {
-                    true => vp.replace_doc(label, put, cx),
+                    true => vp.replace_doc(&id, label, put, cx),
                     false => vp.edit_step(None, Some(label), put, cx),
                 };
                 vp.close_step();
