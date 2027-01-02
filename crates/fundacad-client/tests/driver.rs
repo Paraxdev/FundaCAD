@@ -541,19 +541,22 @@ fn a_reply_for_a_replaced_document_is_dropped() {
 }
 
 fn a_build_under_way_teaches_no_ids_to_the_older_document_put_in_place() {
-    let f = fake("slow,slow");
-    let mut now = doc("a");
-    now.insert("bodyIds".into(), json!({}));
-    f.client.load(now).unwrap();
-    let older = |d: &mut Doc| {
-        d.insert("bodyIds".into(), Value::Null);
-        Ok(())
-    };
-    f.client.edit(older).unwrap();
-    assert_eq!(f.mesh().revision, 1);
-    assert_eq!(f.client.body_ids(), Some(Value::Null));
-    assert_eq!(f.mesh().revision, 2);
-    assert_eq!(f.client.body_ids(), Some(json!({"f1:0": "body1"})));
+    for ids in [json!({}), Value::Null] {
+        let f = fake("slow,slow");
+        let mut now = doc("a");
+        now.insert("bodyIds".into(), ids);
+        f.client.load(now).unwrap();
+        let older = |d: &mut Doc| {
+            d.insert("bodyIds".into(), Value::Null);
+            d["features"][0]["size"] = json!(2.0);
+            Ok(())
+        };
+        f.client.edit(older).unwrap();
+        assert_eq!(f.mesh().revision, 1);
+        assert_eq!(f.client.body_ids(), Some(Value::Null));
+        assert_eq!(f.mesh().revision, 2);
+        assert_eq!(f.client.body_ids(), Some(json!({"f1:0": "body1"})));
+    }
 }
 
 fn a_corrupt_frame_fails_and_the_next_edit_goes_whole() {
