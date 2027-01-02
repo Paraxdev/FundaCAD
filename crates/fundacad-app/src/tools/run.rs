@@ -12,7 +12,7 @@ use fundacad_core::body_ids::same_but_map;
 use serde_json::{json, Value};
 
 use super::sketch_move::{self, Moved};
-use super::{empty, feature, index_of, set_target, Doc, Target};
+use super::{empty, feature, index_of, set_target, wanting, Doc, Target};
 use crate::i18n;
 use crate::selection::{Pick, PickKind};
 
@@ -282,7 +282,7 @@ impl Run {
     fn next_empty(&self, doc: &Doc) -> Option<Target> {
         let f = feature(doc, &self.feature)?;
         let armed = self.arm.map(|a| a.field);
-        self.need.iter().copied().find(|t| Some(t.field) != armed && empty(f, t.field))
+        self.need.iter().copied().find(|t| Some(t.field) != armed && wanting(f, t.field))
     }
 
     /// Why `value` cannot go in `field`: a boolean keeping a body and using it at once, a Press/Pull stopping at

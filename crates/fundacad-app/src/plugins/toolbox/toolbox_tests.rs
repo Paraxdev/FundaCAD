@@ -280,7 +280,7 @@ fn a_case_tool_keeps_faces_of_two_bodies_in_order_and_waits_for_the_second() {
                 f.get("faces").and_then(Value::as_array).into_iter().flatten().map(|x| x["body"].clone()).collect();
             assert_eq!(bodies, picks.iter().map(|p| json!(p.body())).collect::<Vec<_>>());
             assert_eq!(k.short(f).is_some(), picks.len() < *least, "{ty} with {}", picks.len());
-            assert_eq!(s.need.len(), 1, "the pick stays armed for the other part");
+            assert_eq!(s.arm().is_some(), picks.len() < *least, "{ty} with {}", picks.len());
             assert!(!crate::shell::tool_card_done_at_once(false, form.at_once, &s));
         }
     }
