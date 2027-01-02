@@ -73,6 +73,11 @@ fn the_engines_sentences_come_out_in_the_readers_words() {
     assert_eq!(plain("Fillet failed on f3: the faces do not meet"), "Fillet failed on f3: the faces do not meet");
     let changing = "Fillet failed on Body 1: G3 needs faces that keep one shape along a curved edge. This edge's faces change along it, use G1 here.";
     assert_eq!(plain(changing), tr!("tool.fillet.continuityBlocked", level = "G3"));
+    for level in ["G2", "G3"] {
+        let message =
+            format!("Fillet failed on Body 1: {level} cannot maintain continuity along this edge. Use G1 here.");
+        assert_eq!(plain(&message), tr!("tool.fillet.continuityBlocked", level = level));
+    }
     let blend = "Fillet failed on Body 1: at 12mm the fillet does not fit the edge through (1, 2, 3), it would run into the fillet on the neighboring edge. It fits up to 4.5mm, so try that or a smaller value.";
     assert_eq!(plain(blend), "Radius too large for the faces around this edge, it fits up to 4.5 mm");
     let away = "Pipe: a wall of 3 mm leaves no hole in a pipe 5 mm wide, it has to be thinner than 2.5 mm.";

@@ -505,7 +505,7 @@ inline Opt<Ball> ball_on_centres(const gp_Vec &Pv, const gp_Vec &T, Sides &sides
 
 inline std::string changing_message(int cont) {
   std::string g = cont >= 3 ? "G3" : "G2";
-  return g + " needs faces that keep one shape along a curved edge. This edge's faces change along it, use G1 here.";
+  return g + " cannot maintain continuity along this edge. Use G1 here.";
 }
 
 inline Ball ball(const gp_Pnt &Pp, const gp_Vec &T, Sides &sides, gp_Vec n0[2], int s, double r, int cont) {

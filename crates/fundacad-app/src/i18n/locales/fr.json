@@ -4596,7 +4596,7 @@
   "tool.fillet.continuity.g1": "G1, arrondi circulaire",
   "tool.fillet.continuity.g2": "G2, continuité de courbure",
   "tool.fillet.continuity.g3": "G3, continuité de la variation de courbure",
-  "tool.fillet.continuityBlocked": "{level} exige des faces qui gardent leur forme le long de l'arête, et une change ici. Utilisez G1 là",
+  "tool.fillet.continuityBlocked": "La continuité {level} ne peut pas être maintenue le long de cette arête. Utilisez G1 ici",
   "tool.fillet.continuityKept": "{why}, le congé est donc G1 à présent",
   "tool.fillet.drag": "{kind}, {n, plural, one {# arête} other {# arêtes}} · faites glisser ou saisissez {field, select, distance {une distance} other {un rayon}} · Haut ou Bas change par pas{profile, select, yes { · profil {value}} other {}}{param, select, yes { · définit le paramètre \"{name}\"} other {}} · Tab · Entrée · Échap",
   "tool.fillet.dragOut": "Tirez vers l'extérieur pour un {kind}, vers l'arrière pour un {other} · Échap",
