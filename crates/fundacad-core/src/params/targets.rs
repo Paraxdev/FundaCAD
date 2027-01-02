@@ -133,7 +133,7 @@ fn point_fields(values: &Map<String, Value>) -> Vec<(String, FieldKind)> {
 }
 
 /// `rawNumFields`: every number on the feature, and every number in a list of
-/// entries that carry string ids, by `list.<id>.field`.
+/// entries that are all named, by `list.<name>.field`.
 fn raw_num_fields(values: &Map<String, Value>) -> Vec<(String, FieldKind)> {
     let mut out = Vec::new();
     for (k, v) in values {
@@ -144,11 +144,9 @@ fn raw_num_fields(values: &Map<String, Value>) -> Vec<(String, FieldKind)> {
             out.push((k.clone(), Count));
         }
         let Some(list) = v.as_array() else { continue };
-        if list.is_empty() || !list.iter().all(|e| e.get("id").is_some_and(Value::is_string)) {
-            continue;
-        }
-        for e in list.iter().filter_map(Value::as_object) {
-            let id = e["id"].as_str().unwrap_or_default();
+        let named: Option<Vec<_>> =
+            list.iter().map(|e| e.as_object().and_then(|e| Some((entry_name(e)?, e)))).collect();
+        for (id, e) in named.into_iter().flatten() {
             for (ek, ev) in e {
                 if ek != "id" && ev.is_number() {
                     out.push((format!("{k}.{id}.{ek}"), Count));
@@ -159,8 +157,13 @@ fn raw_num_fields(values: &Map<String, Value>) -> Vec<(String, FieldKind)> {
     out
 }
 
-/// `fieldHolder`: the object a field path lands in and its key. A segment after a list names the entry by its `id`,
-/// so `nodes.n3.sx` stays the same node however the list is reordered.
+/// What a field path calls an entry of a list: its `id`, or the `key` a plugin's form gave it instead.
+pub fn entry_name(entry: &Map<String, Value>) -> Option<&str> {
+    entry.get("id").or_else(|| entry.get("key"))?.as_str()
+}
+
+/// `fieldHolder`: the object a field path lands in and its key. A segment after a list names the entry by its
+/// `entry_name`, so `nodes.n3.sx` stays the same node however the list is reordered.
 pub fn field_holder<'a, 'p>(root: &'a Map<String, Value>, path: &'p str) -> Option<(&'a Map<String, Value>, &'p str)> {
     let parts: Vec<&str> = path.split('.').collect();
     let n = parts.len();
@@ -171,7 +174,7 @@ pub fn field_holder<'a, 'p>(root: &'a Map<String, Value>, path: &'p str) -> Opti
             Value::Array(list) => {
                 i += 1;
                 let id = parts[i];
-                list.iter().filter_map(Value::as_object).find(|e| e.get("id").and_then(Value::as_str) == Some(id))?
+                list.iter().filter_map(Value::as_object).find(|e| entry_name(e) == Some(id))?
             }
             Value::Object(next) => next,
             _ => return None,
@@ -197,9 +200,7 @@ pub fn field_holder_mut<'a, 'p>(
             Value::Array(list) => {
                 i += 1;
                 let id = parts[i];
-                list.iter_mut()
-                    .filter_map(Value::as_object_mut)
-                    .find(|e| e.get("id").and_then(Value::as_str) == Some(id))?
+                list.iter_mut().filter_map(Value::as_object_mut).find(|e| entry_name(e) == Some(id))?
             }
             Value::Object(next) => next,
             _ => return None,
