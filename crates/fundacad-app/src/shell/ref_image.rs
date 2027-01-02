@@ -80,9 +80,9 @@ pub fn insert_path(path: PathBuf, window: &mut Window, cx: &mut App) {
 /// `path` None asks for the file.
 fn insert(v: WeakEntity<Viewport>, path: Option<PathBuf>, window: &mut Window, cx: &mut App) {
     let Some(viewport) = v.upgrade() else { return };
-    let (dir, anchor, opened) = {
+    let (dir, anchor, document) = {
         let vp = viewport.read(cx);
-        (vp.blob_dir().map(Path::to_path_buf), vp.ref_anchor(), vp.opened())
+        (vp.blob_dir().map(Path::to_path_buf), vp.ref_anchor(), vp.document_identity())
     };
     let Some(dir) = dir else {
         overlay::toast(cx, Toast::error(t("files.openDocumentFirst")));
@@ -102,7 +102,7 @@ fn insert(v: WeakEntity<Viewport>, path: Option<PathBuf>, window: &mut Window, c
         let read = path.clone();
         let loaded = cx.background_spawn(async move { load(&read, &dir) }).await;
         let _ = cx.update(|cx| match loaded {
-            _ if viewport.read(cx).opened() != opened => {}
+            _ if viewport.read(cx).document_identity() != document => {}
             Ok(l) => {
                 let px = l.px;
                 let pixels = Some(std::sync::Arc::new(l.pixels));

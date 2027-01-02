@@ -280,10 +280,10 @@ impl Viewport {
         let name = material::name_of(&entry).to_string();
         let message = t_with("render.mat.wentOn", &[("n", faces.len().into()), ("name", name.into())]);
         let label = t_with("render.mat.wholeBody", &[("n", bodies.len().into())]);
-        let (view, opened, id) = (cx.weak_entity(), self.opened(), id.to_string());
+        let (view, document, id) = (cx.weak_entity(), self.document_identity(), id.to_string());
         let toast = Toast::info(message).with_action("body", label, move |_, cx| {
             view.update(cx, |v, cx| {
-                if v.opened() != opened {
+                if v.document_identity() != document {
                     return;
                 }
                 let id = id.clone();
@@ -300,11 +300,11 @@ impl Viewport {
         if !self.doc().is_some_and(|d| keeps_own(d, bodies, id, |b, f| self.has_face(b, f))) {
             return;
         }
-        let (view, opened, bodies) = (cx.weak_entity(), self.opened(), bodies.to_vec());
+        let (view, document, bodies) = (cx.weak_entity(), self.document_identity(), bodies.to_vec());
         let toast =
             Toast::info(t_("render.mat.facesKeep")).with_action("minus", t_("render.mat.clearFaces"), move |_, cx| {
                 view.update(cx, |v, cx| {
-                    if v.opened() == opened {
+                    if v.document_identity() == document {
                         v.material_step(bodies.clone(), material::clear_faces, cx);
                     }
                 })

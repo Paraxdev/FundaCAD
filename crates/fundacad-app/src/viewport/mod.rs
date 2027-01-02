@@ -1034,6 +1034,11 @@ impl Viewport {
         self.undo.replacement.as_deref()
     }
 
+    /// A live open changes the document without starting another engine session.
+    pub fn document_identity(&self) -> (u64, Option<String>) {
+        (self.opened(), self.undo.replacement.clone())
+    }
+
     /// Another document in the place of the open one, as one undo step.
     pub fn replace_doc(
         &mut self,

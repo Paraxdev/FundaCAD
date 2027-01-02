@@ -401,6 +401,39 @@ mod shell {
         assert_eq!(wears(&v, cx), (Some(a), json!({"body1#2": b})));
     }
 
+    fn stale_toast(app: &mut TestAppContext, clear: bool) {
+        let Some((_files, v, cx)) = open(app, None) else { return };
+        show(&v, slanted_box(), cx);
+        let (a, b) = (starter(3), starter(5));
+        drop_on(&v, 2, &b, cx);
+        if clear {
+            drop_on(&v, WHOLE, &a, cx);
+        }
+        let before = wears(&v, cx);
+        cx.update(|_, cx| {
+            v.update(cx, |v, cx| {
+                let replace = |d: &mut Doc| {
+                    d["features"][0]["length"] = json!(23.5);
+                    Ok(())
+                };
+                v.replace_doc("lid", "Open".into(), replace, cx).unwrap().unwrap();
+            });
+        });
+        wait("the other body", cx, |cx| v.read(cx).has_face("body1", 2) && v.read(cx).message.is_none());
+        click("toast-action", cx);
+        assert_eq!(wears(&v, cx), before);
+    }
+
+    #[gpui::test]
+    fn whole_body_from_a_toast_stops_at_a_live_replacement(app: &mut TestAppContext) {
+        stale_toast(app, false);
+    }
+
+    #[gpui::test]
+    fn clearing_faces_from_a_toast_stops_at_a_live_replacement(app: &mut TestAppContext) {
+        stale_toast(app, true);
+    }
+
     #[gpui::test]
     fn a_body_of_one_face_says_nothing(app: &mut TestAppContext) {
         let Some((_files, v, cx)) = open(app, None) else { return };
