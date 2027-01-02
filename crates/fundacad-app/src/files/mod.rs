@@ -28,6 +28,10 @@ pub(crate) mod open_notice;
 mod original_changes_tests;
 #[cfg_attr(not(any(test, target_os = "android")), allow(dead_code))]
 pub mod originals;
+mod save_lock;
+#[cfg(all(test, not(target_os = "android")))]
+#[path = "save_lock_tests.rs"]
+mod save_lock_tests;
 #[cfg(test)]
 #[path = "save_target_tests.rs"]
 mod save_target_tests;
@@ -279,7 +283,7 @@ pub struct Files {
     /// What the original behind `path` had when this was read from it or last written to it.
     base: Option<String>,
     /// The file at `path` as this app read or wrote it last.
-    seen: Option<Seen>,
+    seen: Seen,
     /// The document as last read or written, None while what is shown is not a FundaCAD document.
     saved: Option<Doc>,
     dirty: bool,
@@ -305,27 +309,29 @@ pub struct Files {
     writing: Option<async_channel::Receiver<()>>,
 }
 
-/// A file as it was when this app read or wrote it.
-#[derive(Clone)]
-struct Seen {
-    stamp: Stamp,
-    /// None until it is worked out.
-    hash: Option<String>,
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Seen {
+    Missing,
+    Content(String),
+    Unreadable(Stamp),
 }
 
 impl Seen {
-    /// Whether the file at `path` holds something else by now. One that is gone has nothing a save could destroy.
-    fn changed(&self, path: &Path) -> bool {
-        stamp_of(path).is_some_and(|now| match &self.hash {
-            Some(hash) => originals::hash(path).as_ref() != Ok(hash),
-            None => now != self.stamp,
-        })
+    fn at(path: &Path) -> Self {
+        let Some(stamp) = stamp_of(path) else { return Self::Missing };
+        container::hash_file(path).map_or(Self::Unreadable(stamp), Self::Content)
     }
+}
+
+enum Attempt {
+    Changed(Seen),
+    Written(Result<Wrote, originals::Failed>),
 }
 
 /// A save to be made off the UI thread.
 struct Write {
     path: PathBuf,
+    seen: Seen,
     doc: Doc,
     picture: Option<crate::viewport::Picture>,
     blob_dir: Option<PathBuf>,
@@ -344,10 +350,23 @@ struct Wrote {
 }
 
 impl Write {
-    fn run(&mut self) -> Result<Wrote, originals::Failed> {
+    fn run(&mut self) -> Attempt {
+        let jpeg = self.picture.take().and_then(|p| crate::home::thumbs::jpeg(p, PICTURE_WAIT));
+        let guard = save_lock::acquire(&self.path);
+        let now = Seen::at(&self.path);
+        if guard.is_err() || now != Seen::Missing && now != self.seen {
+            return Attempt::Changed(now);
+        }
+        let wrote = self.save(jpeg);
+        if matches!(wrote, Ok(_) | Err(originals::Failed::Deliver(_))) {
+            self.seen = Seen::at(&self.path);
+        }
+        Attempt::Written(wrote)
+    }
+
+    fn save(&self, jpeg: Option<Vec<u8>>) -> Result<Wrote, originals::Failed> {
         let binary = is_binary_doc_path(&self.path);
         let blobs = self.blob_dir.as_deref();
-        let jpeg = self.picture.take().and_then(|p| crate::home::thumbs::jpeg(p, PICTURE_WAIT));
         let from = self.from.as_deref();
         let over = from.is_some_and(|f| same_document(f, &self.path));
         let mut lost = Vec::new();
@@ -377,7 +396,7 @@ impl Files {
             viewport,
             path: None,
             base: None,
-            seen: None,
+            seen: Seen::Missing,
             saved: None,
             dirty: false,
             closing: false,
@@ -505,38 +524,18 @@ impl Files {
         self.refresh(window, cx);
     }
 
-    /// The file at `path` had `stamp` as this app read or wrote it. Its hash, which tells a change from a new time, is
-    /// worked out off the UI thread.
-    fn note_seen(&mut self, path: &Path, stamp: Option<Stamp>, cx: &mut Context<Self>) {
-        self.seen = stamp.map(|stamp| Seen { stamp, hash: None });
-        let (Some(mut seen), path) = (self.seen.clone(), path.to_path_buf()) else { return };
-        cx.spawn(async move |this, cx| {
-            let at = path.clone();
-            let hashed = cx.background_executor().spawn_with_priority(gpui::Priority::Low, async move {
-                seen.hash = originals::hash(&at).ok().filter(|_| stamp_of(&at).as_ref() == Some(&seen.stamp));
-                seen
-            });
-            let hashed = hashed.await;
-            let _ = this.update(cx, |f, _| {
-                if f.path.as_ref() != Some(&path) {
-                    return;
-                }
-                if let Some(seen) = f.seen.as_mut().filter(|s| s.stamp == hashed.stamp) {
-                    *seen = hashed;
-                }
-            });
-        })
-        .detach();
-    }
-
     fn open_now(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let stamp = stamp_of(path);
         match self.viewport.update(cx, |v, cx| v.open(path, cx)) {
             Ok(()) => {
                 recent::note(cx, path);
                 crate::diag::trail::file("opened", path);
                 self.mark_saved(Some(path.to_path_buf()), window, cx);
-                self.note_seen(path, stamp, cx);
+                self.seen = self
+                    .viewport
+                    .read(cx)
+                    .read_beside()
+                    .and_then(|r| r.hash.clone())
+                    .map_or(Seen::Missing, Seen::Content);
                 if originals::unsent(path) {
                     self.saved = None;
                     self.checked = None;
@@ -745,7 +744,12 @@ impl Files {
         opened(true, cx);
     }
 
-    fn start_write(&mut self, path: PathBuf, cx: &mut Context<Self>) -> Option<(Write, async_channel::Sender<()>)> {
+    fn start_write(
+        &mut self,
+        path: PathBuf,
+        approved: Option<Seen>,
+        cx: &mut Context<Self>,
+    ) -> Option<(Write, async_channel::Sender<()>)> {
         let picture = self.viewport.update(cx, |v, _| v.picture_for_file());
         let viewport = self.viewport.read(cx);
         let Some(doc) = viewport.doc_for_save().map(|d| d.into_owned()) else {
@@ -754,6 +758,7 @@ impl Files {
         };
         let write = Write {
             path,
+            seen: approved.unwrap_or_else(|| self.seen.clone()),
             doc,
             picture,
             blob_dir: viewport.blob_dir().map(Path::to_path_buf),
@@ -770,26 +775,30 @@ impl Files {
     fn end_write(
         &mut self,
         write: Write,
-        wrote: Result<Wrote, originals::Failed>,
+        attempt: Attempt,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) -> Result<bool, Seen> {
         self.writing = None;
         cx.notify();
-        let Write { path, doc, carried, opened, .. } = write;
+        let wrote = match attempt {
+            Attempt::Changed(now) => return Err(now),
+            Attempt::Written(wrote) => wrote,
+        };
+        let Write { path, doc, carried, opened, seen, .. } = write;
         let Wrote { taken, jpeg, lost } = match wrote {
             Ok(wrote) => wrote,
             Err(originals::Failed::Deliver(error)) => {
                 recent::note(cx, &path);
                 if self.is_at(&path) {
-                    self.note_seen(&path, stamp_of(&path), cx);
+                    self.seen = seen;
                 }
                 hear(News::NotWritten { name: drop::file_name(&path), error }, cx);
-                return false;
+                return Ok(false);
             }
             Err(originals::Failed::Write(e)) => {
                 overlay::toast(cx, Toast::error(tr!("files.saveFailed", path = path.display().to_string(), error = e)));
-                return false;
+                return Ok(false);
             }
         };
         if !lost.is_empty() {
@@ -799,9 +808,9 @@ impl Files {
         recent::note(cx, &path);
         crate::diag::trail::file("saved", &path);
         if self.viewport.read(cx).opened() != opened {
-            return true;
+            return Ok(true);
         }
-        self.note_seen(&path, taken, cx);
+        self.seen = seen;
         self.viewport.update(cx, |v, _| {
             if v.doc_for_save().is_some_and(|d| *d == doc) {
                 v.faces_saved();
@@ -811,7 +820,7 @@ impl Files {
         let left_out = !is_binary_doc_path(&path) && !carried.is_empty();
         self.now_on_disk(Some(path), Some(doc), window, cx);
         self.left_out = left_out;
-        true
+        Ok(true)
     }
 }
 
@@ -871,11 +880,16 @@ async fn written(files: &Entity<Files>, cx: &mut AsyncWindowContext) {
     }
 }
 
-async fn write_now(files: &Entity<Files>, path: PathBuf, cx: &mut AsyncWindowContext) -> bool {
+async fn write_now(
+    files: &Entity<Files>,
+    path: PathBuf,
+    seen: Option<Seen>,
+    cx: &mut AsyncWindowContext,
+) -> Result<bool, Seen> {
     written(files, cx).await;
     let _ = cx.update(|_, cx| crate::shell::stress::settle(cx));
-    let Ok(Some((write, ends))) = cx.update(|_, cx| files.update(cx, |f, cx| f.start_write(path, cx))) else {
-        return false;
+    let Ok(Some((write, ends))) = cx.update(|_, cx| files.update(cx, |f, cx| f.start_write(path, seen, cx))) else {
+        return Ok(false);
     };
     let (write, wrote) = cx
         .background_spawn(async move {
@@ -886,7 +900,7 @@ async fn write_now(files: &Entity<Files>, path: PathBuf, cx: &mut AsyncWindowCon
         .await;
     let ok = cx.update(|window, cx| files.update(cx, |f, cx| f.end_write(write, wrote, window, cx)));
     drop(ends);
-    ok.unwrap_or(false)
+    ok.unwrap_or(Ok(false))
 }
 
 /// The document open now and the count of its changes.
@@ -1150,13 +1164,15 @@ pub fn open_on_branch(files: Entity<Files>, path: PathBuf, name: String, window:
 }
 
 /// Where the person wants the document, the readable or the binary format offered first.
-async fn ask_target(files: &Entity<Files>, binary: bool, cx: &mut AsyncWindowContext) -> Option<PathBuf> {
+async fn ask_target(files: &Entity<Files>, binary: bool, cx: &mut AsyncWindowContext) -> Option<(PathBuf, Seen)> {
     loop {
         let (typed, ext) = ask_place(files, binary, cx).await?;
         // A Linux dialog hands a typed name back as it is.
         let path = with_doc_ext(typed.clone(), ext);
+        let at = path.clone();
+        let seen = cx.background_spawn(async move { Seen::at(&at) }).await;
         if may_replace(&typed, &path, cx).await {
-            return Some(path);
+            return Some((path, seen));
         }
     }
 }
@@ -1253,14 +1269,7 @@ enum Over {
     Stay,
 }
 
-async fn ask_over(files: &Entity<Files>, path: &Path, cx: &mut AsyncWindowContext) -> Over {
-    let had = cx.update(|_, cx| (files.read(cx).base.clone(), files.read(cx).seen.clone()));
-    let Ok((base, seen)) = had else { return Over::Stay };
-    let at = path.to_path_buf();
-    let changed = async move { seen.is_some_and(|s| s.changed(&at)) || originals::changed(&at, base.as_deref()) };
-    if !cx.background_executor().spawn(changed).await {
-        return Over::Write;
-    }
+async fn ask_over(path: &Path, cx: &mut AsyncWindowContext) -> Over {
     let question = tr!("files.original.changed", name = drop::file_name(path));
     let choices = vec![
         Choice::primary(t("files.original.saveCopy")).icon("save"),
@@ -1302,35 +1311,51 @@ pub(crate) async fn save_async(files: &Entity<Files>, force_ask: bool, cx: &mut 
     }
     let binary = carries || path.as_deref().is_some_and(is_binary_doc_path);
     let mut target = path.clone().filter(|p| !force_ask && saves_in_place(Some(p)));
-    let target = loop {
-        let picked = match target.take() {
-            Some(own) => match ask_over(files, &own, cx).await {
-                Over::Write => own,
-                Over::Elsewhere => continue,
-                Over::Stay => return false,
-            },
+    loop {
+        let (picked, mut approved) = match target.take() {
+            Some(own) => {
+                let Ok(base) = cx.update(|_, cx| files.read(cx).base.clone()) else { return false };
+                let at = own.clone();
+                if cx.background_spawn(async move { originals::changed(&at, base.as_deref()) }).await {
+                    match ask_over(&own, cx).await {
+                        Over::Write => {}
+                        Over::Elsewhere => continue,
+                        Over::Stay => return false,
+                    }
+                }
+                (own, None)
+            }
             None => match ask_target(files, binary, cx).await {
-                Some(picked) => picked,
+                Some((picked, seen)) => (picked, Some(seen)),
                 None => return false,
             },
         };
         match ask_leaving(files, &picked, cx).await {
-            Leave::Nothing => break picked,
-            Leave::AskBinary => {}
+            Leave::Nothing => {}
+            Leave::AskBinary => continue,
             Leave::Stay => return false,
         }
-    };
-    written(files, cx).await;
-    if opened(cx).map(|(n, _)| n) != started.as_ref().map(|(n, _)| *n) {
-        let name = started.map(|(_, name)| name.to_string()).unwrap_or_default();
-        let _ = cx.update(|_, cx| overlay::toast(cx, Toast::warning(tr!("files.startedWhileSaving", name = name))));
-        return false;
+        loop {
+            written(files, cx).await;
+            if opened(cx).map(|(n, _)| n) != started.as_ref().map(|(n, _)| *n) {
+                let name = started.map(|(_, name)| name.to_string()).unwrap_or_default();
+                let _ =
+                    cx.update(|_, cx| overlay::toast(cx, Toast::warning(tr!("files.startedWhileSaving", name = name))));
+                return false;
+            }
+            if path.as_ref() == Some(&picked) && cx.update(|_, cx| files.read(cx).path != path).unwrap_or(true) {
+                return Box::pin(save_async(files, force_ask, cx)).await;
+            }
+            match write_now(files, picked.clone(), approved, cx).await {
+                Ok(done) => return done,
+                Err(now) => match ask_over(&picked, cx).await {
+                    Over::Write => approved = Some(now),
+                    Over::Elsewhere => break,
+                    Over::Stay => return false,
+                },
+            }
+        }
     }
-    let own = path.as_ref() == Some(&target);
-    if own && cx.update(|_, cx| files.read(cx).path != path).unwrap_or(true) {
-        return Box::pin(save_async(files, force_ask, cx)).await;
-    }
-    write_now(files, target, cx).await
 }
 
 pub fn save(files: Entity<Files>, as_new: bool, window: &mut Window, cx: &mut App) {

@@ -165,9 +165,16 @@ fn a_save_over_a_plain_file_another_program_changed_asks_first(app: &mut TestApp
     std::fs::File::options().write(true).open(&path).unwrap().set_modified(at).unwrap();
     save_now(&files, cx);
     assert!(asks(cx), "a sync can keep the file time and size");
+    let newer = with_width(86.0);
+    later(&newer);
+    for key in ["right", "enter"] {
+        cx.update(|window, cx| overlay::press(window, cx, key));
+    }
+    cx.run_until_parked();
+    assert!(asks(cx), "Replace only agreed to the change the question was about");
     cx.update(|window, cx| overlay::press(window, cx, "escape"));
     cx.run_until_parked();
-    assert_eq!(std::fs::read(&path).unwrap(), same_size);
+    assert_eq!(std::fs::read(&path).unwrap(), newer);
     later(&theirs);
     save_now(&files, cx);
     assert!(asks(cx));

@@ -174,7 +174,7 @@ pub fn read_text_within(src: impl Read, len: u64, cap: u64) -> Result<String, St
 }
 
 /// `len` is the size the file system reports. The read is capped too, as a file can grow after the check.
-fn read_within(src: impl Read, len: u64, cap: u64) -> Result<Vec<u8>, String> {
+pub(crate) fn read_within(src: impl Read, len: u64, cap: u64) -> Result<Vec<u8>, String> {
     if len > cap {
         return Err(too_big(cap));
     }
@@ -190,7 +190,11 @@ fn read_within(src: impl Read, len: u64, cap: u64) -> Result<Vec<u8>, String> {
 /// document without the map and without its picture. Text that is not a JSON object comes back untouched for the
 /// frontend to report.
 pub fn read_json_document(path: &Path, blob_dir: &Path) -> Result<String, String> {
-    let mut text = match String::from_utf8(read_capped(path, MAX_DOC_TEXT)?) {
+    unpack(read_capped(path, MAX_DOC_TEXT)?, blob_dir)
+}
+
+pub(crate) fn unpack(bytes: Vec<u8>, blob_dir: &Path) -> Result<String, String> {
+    let mut text = match String::from_utf8(bytes) {
         Ok(text) => text,
         Err(e) => crate::preview::cut_broken(e.as_bytes()).ok_or(NOT_TEXT)?,
     };

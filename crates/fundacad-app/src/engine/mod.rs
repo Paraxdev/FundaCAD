@@ -39,6 +39,7 @@ pub struct Session {
 /// What reading a file found beside its document.
 #[derive(Default)]
 pub struct Read {
+    pub hash: Option<String>,
     /// The sections of a binary file this build cannot read, each with its copy in the session's folder.
     pub carried: Vec<(Carried, PathBuf)>,
     /// Sections it could not even copy out.
@@ -129,7 +130,8 @@ pub fn too_new(path: &Path) -> String {
 
 fn read_file(path: &Path, blob_dir: &Path) -> Result<(Doc, Read), String> {
     let sections = blob_dir.join("sections");
-    let file = fundacad_format::container::open_document_full(path, blob_dir, Some(&sections))?;
+    let input = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let (file, hash) = fundacad_format::container::open_document_hashed(input, blob_dir, Some(&sections))?;
     let Ok(Value::Object(mut doc)) = serde_json::from_str::<Value>(&file.document) else {
         return Err(format!("{} is not a document", path.display()));
     };
@@ -137,7 +139,7 @@ fn read_file(path: &Path, blob_dir: &Path) -> Result<(Doc, Read), String> {
     fundacad_core::migrate::migrate(&mut doc).map_err(|_| too_new(path))?;
     let carried = file.carried.into_iter().map(|c| (c.clone(), sections.join(format!("{}.bin", c.hash)))).collect();
     let repaired = file.report.repaired_shards > 0 || file.report.used_backup_index;
-    Ok((doc, Read { carried, dropped: file.report.dropped_sections, repaired }))
+    Ok((doc, Read { hash: Some(hash), carried, dropped: file.report.dropped_sections, repaired }))
 }
 
 /// `wake` runs on the engine thread after every event.

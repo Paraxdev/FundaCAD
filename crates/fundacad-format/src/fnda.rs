@@ -109,7 +109,10 @@ pub fn hex(bytes: &[u8]) -> String {
 }
 
 pub fn looks_like_fnda(path: &Path) -> bool {
-    let Ok(mut f) = File::open(path) else { return false };
+    File::open(path).is_ok_and(|mut f| has_header(&mut f))
+}
+
+pub(crate) fn has_header(f: &mut File) -> bool {
     let mut magic = [0u8; 8];
     if f.read_exact(&mut magic).is_ok() && &magic == MAGIC {
         return true;
@@ -828,7 +831,15 @@ pub fn read_file_with(
     carry_dir: Option<&Path>,
     o: &ReadOptions,
 ) -> Result<Opened, String> {
-    let mut f = File::open(path).map_err(io)?;
+    read_from(File::open(path).map_err(io)?, blob_dir, carry_dir, o)
+}
+
+pub(crate) fn read_from(
+    mut f: File,
+    blob_dir: &Path,
+    carry_dir: Option<&Path>,
+    o: &ReadOptions,
+) -> Result<Opened, String> {
     let mut report = RepairReport::default();
     let entries = read_index(&mut f, &mut report)?;
     let doc = entries.iter().find(|e| e.kind == KIND_DOCUMENT).ok_or_else(|| DAMAGED.to_string())?;
