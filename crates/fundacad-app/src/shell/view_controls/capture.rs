@@ -91,7 +91,11 @@ pub fn screenshot(
             false => cx.refresh_windows(),
         }
     };
-    if wait_for_view(viewport, Viewport::realtime_ready, window, cx, again) {
+    let ready = Viewport::realtime_ready;
+    #[cfg(test)]
+    let ready: fn(&mut Viewport) -> bool =
+        if cx.has_global::<super::capture_tests::Preparing>() { |_| false } else { ready };
+    if wait_for_view(viewport, ready, window, cx, again) {
         saving.set(true);
         return cx.refresh_windows();
     }

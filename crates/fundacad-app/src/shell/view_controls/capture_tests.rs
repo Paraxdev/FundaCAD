@@ -35,24 +35,24 @@ fn a_picture_asked_for_early_is_taken_once_when_the_view_is_ready(app: &mut Test
     assert_eq!(taken.get(), 1);
 }
 
-#[test]
-fn a_wait_for_a_picture_ends_with_its_document() {
-    for closed in [false, true] {
-        let mut app = TestAppContext::single();
-        let Some((v, _, cx)) = with_bodies(&mut app, crate::files::new_document(), vec![]) else { return };
-        let (ready, heard) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(None)));
-        let (r, h) = (ready.clone(), heard.clone());
-        assert!(cx.update(|window, cx| {
-            wait_for_view(&v, move |_| r.get(), window, cx, move |still_open, _, _| h.set(Some(still_open)))
-        }));
-        match closed {
-            true => cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(crate::files::new_document(), cx)).unwrap()),
-            false => ready.set(true),
-        }
-        cx.executor().advance_clock(Duration::from_millis(200));
-        cx.run_until_parked();
-        assert_eq!(heard.get(), Some(!closed));
-    }
+pub(super) struct Preparing;
+impl gpui::Global for Preparing {}
+
+#[gpui::test]
+fn a_wait_for_a_picture_ends_with_its_document(app: &mut TestAppContext) {
+    let Some((v, _, cx)) = with_bodies(app, crate::files::new_document(), vec![]) else { return };
+    let saving = Rc::new(Cell::new(false));
+    cx.update(|window, cx| {
+        cx.set_global(Preparing);
+        screenshot(&v, saving.clone(), None, window, cx);
+    });
+    cx.run_until_parked();
+    assert!(saving.get(), "the picture should wait for Realtime");
+    cx.update(|_, cx| v.update(cx, |v, cx| v.open_doc(crate::files::new_document(), cx)).unwrap());
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    assert!(!saving.get(), "the wait should end without retrying in the next document");
+    assert!(cx.update(|_, cx| crate::overlay::toasts(cx).is_empty()));
 }
 
 #[test]
