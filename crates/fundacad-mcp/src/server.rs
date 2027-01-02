@@ -340,6 +340,8 @@ fn went_back(was: &Doc, seen: &Doc, now: &Doc) -> bool {
 struct State {
     doc: Doc,
     path: Option<PathBuf>,
+    /// Content hash of each document file as it was last read or written here.
+    files: HashMap<PathBuf, String>,
     /// The app's document `path` and `unread_sections` are of, None while they are the private copy's.
     session: Option<Value>,
     /// What the app showed before a `doc_open` here, so an undo of that is told from an edit of the opened document.
@@ -380,6 +382,7 @@ struct State {
 struct Before {
     doc: Doc,
     path: Option<PathBuf>,
+    files: HashMap<PathBuf, String>,
     session: Option<Value>,
     private_edits: bool,
     private_file: Option<PathBuf>,
@@ -391,6 +394,7 @@ impl State {
         Before {
             doc: self.doc.clone(),
             path: self.path.clone(),
+            files: self.files.clone(),
             session: self.session.clone(),
             private_edits: self.private_edits,
             private_file: self.private_file.clone(),
@@ -401,11 +405,26 @@ impl State {
     fn put_back(&mut self, before: Before) {
         self.doc = before.doc;
         self.path = before.path;
+        self.files = before.files;
         self.session = before.session;
         self.private_edits = before.private_edits;
         self.private_file = before.private_file;
         self.unread_sections = before.unread_sections;
         self.reported = None;
+    }
+
+    fn changed_elsewhere(&self, path: &Path) -> bool {
+        self.files.get(path).is_some_and(|known| match fundacad_format::container::hash_file(path) {
+            Ok(now) => now != *known,
+            Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+        })
+    }
+
+    fn remember_file(&mut self, path: &Path, hash: std::io::Result<String>) {
+        match hash {
+            Ok(hash) => self.files.insert(path.to_path_buf(), hash),
+            Err(_) => self.files.remove(path),
+        };
     }
 
     fn invalidate(&mut self) {
@@ -470,6 +489,7 @@ impl FundaCad {
             state: Arc::new(Mutex::new(State {
                 doc: model::new_document(),
                 path: None,
+                files: HashMap::new(),
                 session: None,
                 link: Arc::new(link),
                 live: None,
@@ -1018,6 +1038,8 @@ impl FundaCad {
             Ok(p) => p,
             Err(e) => return Ok(e),
         };
+        // Hashed before the read, so a change between the two is refused at the save and not missed.
+        let hash = fundacad_format::container::hash_file(&path);
         let (doc, blobs, unread) = match docfile::read_document_full(&path) {
             Ok(v) => v,
             Err(e) => return Ok(failure(e.to_string())),
@@ -1044,6 +1066,7 @@ impl FundaCad {
         fundacad_core::body_ids::settle_opened(&mut st.doc);
         model::fill_defaults(&mut st.doc);
         st.path = Some(path.clone());
+        st.remember_file(&path, hash);
         st.invalidate();
         st.reported = None;
         let newer = model::newer_file_note(&st.doc).map_or(String::new(), |n| format!("\nnote: {n}"));
@@ -1169,6 +1192,13 @@ The format comes from the extension unless given. A .gltf whose buffers sit in s
                 }
             }
         }
+        if !truthy(args.get("overwrite")) && st.changed_elsewhere(&path) {
+            return Ok(failure(format!(
+                "Nothing was written. {} was changed since it was opened or saved here, so saving would lose that \
+                 change. Give another path, open the file again with doc_open, or pass overwrite: true to replace it.",
+                path.display()
+            )));
+        }
         let mut stamped = st.doc.clone();
         model::stamp_for_save(&mut stamped);
         if let Err(e) = docfile::write_with(&path, &stamped, Some(&root), &fetched) {
@@ -1177,6 +1207,7 @@ The format comes from the extension unless given. A .gltf whose buffers sit in s
         }
         st.looks.saved();
         st.path = Some(path.clone());
+        st.remember_file(&path, fundacad_format::container::hash_file(&path));
         let lost = if lost.is_empty() {
             String::new()
         } else {

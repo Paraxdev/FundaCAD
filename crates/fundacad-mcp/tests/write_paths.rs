@@ -162,6 +162,35 @@ fn doc_save_replaces_a_file_of_another_kind_only_with_overwrite() {
 }
 
 #[test]
+fn doc_save_keeps_what_someone_else_saved_into_the_opened_file() {
+    let (own, _work, folder) = dirs();
+    let file = folder.join("shared.funda");
+    let mut mcp = server(own.path(), &folder);
+    let r = mcp.call("doc_save", json!({"path": slash(&file)}));
+    assert!(!r.is_error, "{}", r.text);
+    let r = mcp.call("doc_open", json!({"path": slash(&file)}));
+    assert!(!r.is_error, "{}", r.text);
+    let r = mcp.call("feature_add", json!({"feature": {"type": "box", "length": 10, "width": 10, "height": 10}}));
+    assert!(!r.is_error, "{}", r.text);
+
+    let theirs = format!("{}\n", std::fs::read_to_string(&file).unwrap());
+    std::fs::write(&file, &theirs).unwrap();
+    for args in [json!({}), json!({"path": slash(&file)})] {
+        let r = mcp.call("doc_save", args);
+        assert!(r.is_error && r.text.contains("changed since"), "{}", r.text);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
+    }
+
+    let r = mcp.call("doc_save", json!({"overwrite": true}));
+    assert!(!r.is_error, "{}", r.text);
+    let r = mcp.call("doc_save", json!({}));
+    assert!(!r.is_error, "its own save is not a change by someone else: {}", r.text);
+    std::fs::remove_file(&file).unwrap();
+    let r = mcp.call("doc_save", json!({}));
+    assert!(!r.is_error && file.exists(), "{}", r.text);
+}
+
+#[test]
 fn export_replaces_a_file_of_another_kind_only_with_overwrite() {
     let (own, _work, folder) = dirs();
     let mut mcp = server(own.path(), &folder);

@@ -19,6 +19,7 @@ tokio-tungstenite = "0.29"
 futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+fundacad-format = { path = "../fundacad-format" }
 fundacad-core = { path = "../fundacad-core" }
 fundacad-osl = { path = "../fundacad-osl" }
 fundacad-protocol = { path = "../fundacad-protocol" }
