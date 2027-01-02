@@ -51,7 +51,7 @@ impl Clicks {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum State {
     Idle,
-    /// One finger down that has not moved. `glide` when GPUI got it too, to stop a gliding list.
+    /// One finger down that has not moved. `glide` when it stopped a gliding list.
     Waiting {
         id: u64,
         start: Point<Pixels>,
@@ -184,9 +184,10 @@ impl Fingers {
         self.down.push((id, at));
         match self.state {
             State::Idle => {
-                let glide = self.scrolled.take().is_some_and(|t| now.saturating_sub(t) < GLIDE);
-                if glide {
-                    send(raw(id, TouchPhase::Started, at));
+                let may_glide = self.scrolled.take().is_some_and(|t| now.saturating_sub(t) < GLIDE);
+                let glide = may_glide && send(raw(id, TouchPhase::Started, at)).claimed;
+                if may_glide && !glide {
+                    send(raw(id, TouchPhase::Cancelled, at));
                 }
                 self.state = State::Waiting { id, start: at, since: now, glide };
             }

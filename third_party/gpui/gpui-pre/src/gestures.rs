@@ -1041,6 +1041,11 @@ impl TouchGestureRecognizer {
         };
     }
 
+    /// Whether the touch that is down stopped a fling.
+    pub(crate) fn caught(&self) -> bool {
+        matches!(self.state, TouchGestureState::Caught(_))
+    }
+
     pub(crate) fn has_momentum(&self) -> bool {
         self.momentum.is_some()
     }

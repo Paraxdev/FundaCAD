@@ -6745,6 +6745,8 @@ impl Window {
         }
         if event.phase == crate::TouchPhase::Started {
             self.schedule_long_press_timer(cx);
+            // The sender of the raw touches makes a tap of its own from one that stopped nothing.
+            self.default_prevented = self.touch_gestures.caught();
         } else if self.touch_gestures.pending_long_press().is_none() {
             self.long_press_timer.take();
         }

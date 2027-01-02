@@ -221,3 +221,22 @@ fn a_short_scroll_at_twice_the_size_presses_nothing(app: &mut TestAppContext) {
     assert!(list.offset().y <= px(-6.));
     assert_eq!(counts(), (0, 0, 0));
 }
+
+#[gpui::test]
+fn a_tap_after_a_list_that_stopped_is_a_click(app: &mut TestAppContext) {
+    let (list, counts, cx) = panel(app);
+    let mut glass = glass();
+    play(cx, |s| {
+        glass.down(10, (50., 100.), s);
+        glass.moved(&[(10, (50., 60.))], s);
+        // The glide goes by the real clock.
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        glass.up(10, (50., 60.), s);
+    });
+    assert!(list.offset().y < px(-30.));
+    play(cx, |s| {
+        glass.down(11, (150., 50.), s);
+        glass.up(11, (150., 50.), s);
+    });
+    assert_eq!(counts(), (0, 0, 1));
+}
