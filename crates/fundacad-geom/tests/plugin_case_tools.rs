@@ -584,6 +584,24 @@ fn a_hook_bent_too_far_is_built_and_says_the_strain() {
 }
 
 #[test]
+fn a_pocket_that_runs_into_the_walls_edge_is_said() {
+    if !component_built() {
+        return;
+    }
+    let held = |edge: f64| {
+        let mut f = plain_box(FLAT, 4.);
+        let notch = vec![json!({"type": "rectangle", "width": 30, "height": 6, "x": 0, "y": -22})];
+        f.extend(FLAT.solid("notch", edge, json!(20. - edge), notch, "cut", "body1"));
+        let mut s = snap(FLAT, &[], json!({"release": "stays"}));
+        s["faces"].as_array_mut().unwrap().push(FLAT.face("body1", 0., -20., 5.));
+        let a = advice(&change(f, s).1);
+        !a.iter().any(|a| a.contains("of the wall is left beside the pocket"))
+    };
+    // The pocket starts 11.8 down the arm, at 8.2.
+    assert!(held(9.) && !held(8.3) && !held(8.2));
+}
+
+#[test]
 fn a_hook_that_cannot_be_made_says_why_and_changes_nothing() {
     if !component_built() {
         return;

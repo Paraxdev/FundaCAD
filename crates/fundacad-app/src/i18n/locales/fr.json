@@ -5219,6 +5219,7 @@
   "toolbox.refused.snap.pocketThin": "La paroi fait {thick} mm d’épaisseur, un logement pour une accroche de {catch} mm demande {needs} mm",
   "toolbox.refused.snap.pocketFit": "Le logement ne tient pas ici dans la paroi de {body}, déplacez-le ou réduisez-le",
   "toolbox.refused.snap.strain": "À la fermeture, le bras se déforme de {strain} %, plus que {over} ne devrait supporter. Allongez le bras ou réduisez l’accroche.",
+  "toolbox.refused.snap.shoulder": "Il reste moins de {least} mm de paroi pour retenir le crochet. Allongez le bras pour éloigner la poche du bord.",
   "toolbox.tool.teardrop": "Goutte",
   "toolbox.tool.threadRibs": "Nervures formant le filet",
   "toolbox.tool.verticalFillet": "Congé d’arêtes verticales",

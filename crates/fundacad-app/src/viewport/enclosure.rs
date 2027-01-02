@@ -5,7 +5,7 @@ use crate::i18n::sentences::Known;
 /// How the plugin opens a message of each tool.
 const LABELS: [&str; 3] = ["Screw boss: ", "Lip and groove: ", "Snap hook: "];
 
-pub(crate) const REFUSALS: [Known; 62] = [
+pub(crate) const REFUSALS: [Known; 63] = [
     (": the face picked on {body} is not flat", "toolbox.refused.notFlat"),
     ("must not be below 0", "toolbox.refused.belowZero"),
     ("the screw holes would cut {body} apart", "toolbox.refused.cutsApart"),
@@ -86,6 +86,10 @@ pub(crate) const REFUSALS: [Known; 62] = [
     (
         "the wall is {thick} mm thick, a pocket for a catch of {catch} mm needs {needs} mm",
         "toolbox.refused.snap.pocketThin",
+    ),
+    (
+        "less than {least} mm of the wall is left beside the pocket for the hook to hold on to",
+        "toolbox.refused.snap.shoulder",
     ),
     ("the pocket does not fit into the wall of {body} here", "toolbox.refused.snap.pocketFit"),
     (

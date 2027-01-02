@@ -5219,6 +5219,7 @@
   "toolbox.refused.snap.pocketThin": "La pared tiene {thick} mm de grosor, un hueco para un enganche de {catch} mm necesita {needs} mm",
   "toolbox.refused.snap.pocketFit": "El hueco no cabe aquí en la pared de {body}, muévalo o hágalo más pequeño",
   "toolbox.refused.snap.strain": "Al cerrarlo el brazo se deforma un {strain} %, más de lo que {over} debería soportar. Alargue el brazo o reduzca el enganche.",
+  "toolbox.refused.snap.shoulder": "Quedan menos de {least} mm de pared para sujetar el gancho. Alargue el brazo para alejar el alojamiento del borde.",
   "toolbox.tool.teardrop": "Gota",
   "toolbox.tool.threadRibs": "Nervaduras formadoras de rosca",
   "toolbox.tool.verticalFillet": "Redondeo de aristas verticales",

@@ -5219,6 +5219,7 @@
   "toolbox.refused.snap.pocketThin": "壁の厚さは {thick} mm ですが、{catch} mm の引っかかり用ポケットには {needs} mm 必要です",
   "toolbox.refused.snap.pocketFit": "ここでは {body} の壁にポケットが収まりません。動かすか小さくしてください",
   "toolbox.refused.snap.strain": "閉じるときのアームのひずみは {strain} % で、{over} の許容値を超えます。アームを長くするか、引っかかりを小さくしてください。",
+  "toolbox.refused.snap.shoulder": "フックを支える壁が {least} mm 未満です。アームを長くしてポケットを縁から離してください。",
   "toolbox.tool.teardrop": "ティアドロップ",
   "toolbox.tool.threadRibs": "ねじ形成リブ",
   "toolbox.tool.verticalFillet": "垂直エッジのフィレット",

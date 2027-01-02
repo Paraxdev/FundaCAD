@@ -5219,6 +5219,7 @@
   "toolbox.refused.snap.pocketThin": "Die Wand ist {thick} mm dick, eine Tasche für eine Rastnase von {catch} mm braucht {needs} mm",
   "toolbox.refused.snap.pocketFit": "Die Tasche passt hier nicht in die Wand von {body}, versetzen oder verkleinern Sie sie",
   "toolbox.refused.snap.strain": "Beim Schließen dehnt sich der Arm um {strain} %, mehr als {over} aushalten sollte. Verlängern Sie den Arm oder verkleinern Sie die Rastnase.",
+  "toolbox.refused.snap.shoulder": "Zum Halten des Hakens bleiben weniger als {least} mm Wand. Verlängern Sie den Arm, damit die Tasche weiter vom Rand liegt.",
   "toolbox.tool.teardrop": "Tropfenform",
   "toolbox.tool.threadRibs": "Gewindeformende Rippen",
   "toolbox.tool.verticalFillet": "Verrundung senkrechter Kanten",

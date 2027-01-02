@@ -5219,6 +5219,7 @@
   "toolbox.refused.snap.pocketThin": "壁厚 {thick} mm，卡入深度 {catch} mm 的卡槽需要 {needs} mm",
   "toolbox.refused.snap.pocketFit": "卡槽在此处放不进 {body} 的侧壁，请移动或缩小它",
   "toolbox.refused.snap.strain": "合上时悬臂应变达 {strain} %，超过 {over} 的承受范围。请加长悬臂或减小卡入深度。",
+  "toolbox.refused.snap.shoulder": "用于扣住卡钩的壁厚不足 {least} mm。请加长悬臂，让凹槽远离边缘。",
   "toolbox.tool.teardrop": "泪滴形",
   "toolbox.tool.threadRibs": "成螺纹肋",
   "toolbox.tool.verticalFillet": "垂直边圆角",

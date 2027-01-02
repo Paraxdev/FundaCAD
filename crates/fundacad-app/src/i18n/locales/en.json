@@ -5219,6 +5219,7 @@
   "toolbox.refused.snap.pocketThin": "The wall is {thick} mm thick, a pocket for a catch of {catch} mm needs {needs} mm",
   "toolbox.refused.snap.pocketFit": "The pocket does not fit into the wall of {body} here, move it or make it smaller",
   "toolbox.refused.snap.strain": "Closing it strains the arm by {strain} %, more than {over} should bear. Make the arm longer or the catch smaller.",
+  "toolbox.refused.snap.shoulder": "Less than {least} mm of wall remains to hold the hook. Lengthen the arm to move the pocket farther from the edge.",
   "toolbox.tool.teardrop": "Teardrop",
   "toolbox.tool.threadRibs": "Thread-Forming Ribs",
   "toolbox.tool.verticalFillet": "Vertical Edge Fillet",
