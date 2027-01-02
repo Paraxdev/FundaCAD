@@ -195,7 +195,22 @@ fn solids_listed_twice_or_sharing_a_shell_are_read_as_before() {
         .rep(90_003, BREP, &[solids[3]], MM)
         .add("#90004 = SHAPE_ASPECT('','',#4,.F.);\n#90005 = PROPERTY_DEFINITION('','',#90004);")
         .add("#90006 = SHAPE_DEFINITION_REPRESENTATION(#90005,#90003);");
-    same_on_any_thread_count(&file.write("twice")).unwrap();
+    let path = file.write("twice");
+    same_on_any_thread_count(&path).unwrap();
+    assert_eq!(ahead(&path), (4, 4), "no solid is read twice");
+}
+
+#[test]
+fn solids_that_share_faces_in_shells_of_their_own_are_read_once() {
+    let mut file = File::new();
+    let mut solids = file.solids(4);
+    let shell = file.added.lines().find(|l| l.starts_with("#1016 ")).unwrap().replace("#1016 ", "#90002 ");
+    file.add(shell).add("#90001 = MANIFOLD_SOLID_BREP('shared',#90002);");
+    solids.push(90_001);
+    file.rep(10, BREP, &solids, MM);
+    let path = file.write("faces");
+    same_on_any_thread_count(&path).unwrap();
+    assert_eq!(ahead(&path), (3, 3));
 }
 
 #[test]

@@ -205,11 +205,13 @@ private:
            (!exact.IsNull() && !exact->GlobalUnitAssignedContext().IsNull());
   }
 
-  static std::vector<Handle(StepShape_Face)> faces_of(const Handle(StepRepr_RepresentationItem) & item) {
-    std::vector<Handle(StepShape_Face)> faces;
-    auto add = [&faces](const Handle(StepShape_ConnectedFaceSet) & shell) {
-      for (int i = 1; !shell.IsNull() && !shell->CfsFaces().IsNull() && i <= shell->NbCfsFaces(); ++i) {
-        faces.push_back(shell->CfsFacesValue(i));
+  static std::set<Handle(StepShape_ConnectedFaceSet)> shells_of(const Handle(StepRepr_RepresentationItem) & item) {
+    std::set<Handle(StepShape_ConnectedFaceSet)> shells;
+    auto add = [&shells](const Handle(StepShape_ConnectedFaceSet) & shell) {
+      const auto turned = Handle(StepShape_OrientedClosedShell)::DownCast(shell);
+      const Handle(StepShape_ConnectedFaceSet) faces = turned.IsNull() ? shell : turned->ClosedShellElement();
+      if (!faces.IsNull() && !faces->CfsFaces().IsNull()) {
+        shells.insert(faces);
       }
     };
     if (const auto solid = Handle(StepShape_ManifoldSolidBrep)::DownCast(item)) {
@@ -225,7 +227,45 @@ private:
       add(shell.OpenShell());
       add(shell.ClosedShell());
     }
-    return faces;
+    return shells;
+  }
+
+  // The jobs whose solids have a shell or a face in common, each would build all of it again.
+  std::set<const Job *> sharing() {
+    std::set<const Job *> found;
+    std::unordered_map<Key, const Job *> owner;
+    const auto claim = [&](Key part, const Job &job) {
+      const auto first = owner.emplace(part, &job);
+      if (first.first->second != &job) {
+        found.insert({&job, first.first->second});
+      }
+      return first.second;
+    };
+    for (Job &job : m_jobs) {
+      int faces = 0;
+      for (const Handle(StepShape_ConnectedFaceSet) & shell : shells_of(job.item)) {
+        if (!claim(shell.get(), job)) {
+          continue;
+        }
+        faces += shell->NbCfsFaces();
+        for (int i = 1; i <= shell->NbCfsFaces(); ++i) {
+          claim(shell->CfsFacesValue(i).get(), job);
+        }
+      }
+      job.faces = std::max(1, faces);
+    }
+    return found;
+  }
+
+  bool faces_only_checked(const Job &job) const {
+    for (const Handle(StepShape_ConnectedFaceSet) & shell : shells_of(job.item)) {
+      for (int i = 1; i <= shell->NbCfsFaces(); ++i) {
+        if (!only_checked(shell->CfsFacesValue(i).get(), job)) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   static bool is_ideas(const Handle(StepData_StepModel) & model) {
@@ -368,13 +408,9 @@ private:
       }
     }
     // A mesh of a solid can name its faces, such a one is left to the serial transfer before it costs time.
-    for (Job &job : m_jobs) {
-      const std::vector<Handle(StepShape_Face)> faces = faces_of(job.item);
-      job.faces = std::max<int>(1, static_cast<int>(faces.size()));
-      const bool free = only_checked(job.item.get(), job) &&
-                        std::all_of(faces.begin(), faces.end(), [&](const Handle(StepShape_Face) & face) {
-                          return only_checked(face.get(), job);
-                        });
+    const std::set<const Job *> shared = sharing();
+    for (const Job &job : m_jobs) {
+      const bool free = shared.count(&job) == 0 && only_checked(job.item.get(), job) && faces_only_checked(job);
       if (!free && taken.erase(job.item.get()) != 0) {
         m_met.erase(job.item.get());
         meet(job.item, nullptr, taken);
