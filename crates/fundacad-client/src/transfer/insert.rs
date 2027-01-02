@@ -92,11 +92,13 @@ fn link_of(source: &Source<'_>) -> Value {
 /// The document the source would build: its features up to its own rollback, without what it suppresses, with
 /// its own body visibility and the numbers its bodies go by.
 pub fn buildable_source(text: &str) -> Result<Map<String, Value>, String> {
-    let parsed: Map<String, Value> = match serde_json::from_str(text) {
+    let mut parsed: Map<String, Value> = match serde_json::from_str(text) {
         Ok(Value::Object(m)) => m,
         Ok(_) => return Err("it is not a document".into()),
         Err(e) => return Err(e.to_string()),
     };
+    fundacad_core::body_ids::settle_opened(&mut parsed);
+    fundacad_core::migrate::migrate(&mut parsed).map_err(|e| e.to_string())?;
     let built = doc::built(&parsed);
     let mut out = Map::new();
     out.insert("parameters".into(), built.get("parameters").cloned().unwrap_or(json!({})));
@@ -104,7 +106,7 @@ pub fn buildable_source(text: &str) -> Result<Map<String, Value>, String> {
     if let Some(v) = built.get("bodyVisibility").filter(|v| v.as_object().is_some_and(|m| !m.is_empty())) {
         out.insert("bodyVisibility".into(), v.clone());
     }
-    if let Some(ids) = built.get("bodyIds") {
+    if let Some(ids) = built.get("bodyIds").filter(|v| v.is_object()) {
         out.insert("bodyIds".into(), ids.clone());
     }
     Ok(out)

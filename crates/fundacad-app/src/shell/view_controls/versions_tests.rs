@@ -134,3 +134,23 @@ fn an_older_version_opens_and_a_branch_starts_from_it_in_one_undo_step_each(app:
     assert_eq!((w.width(), w.history().current), (Some(20), "main".to_string()));
     assert_eq!(w.told(), Vec::<String>::new());
 }
+
+#[gpui::test]
+fn a_version_waits_for_the_open_edit_of_a_rounding(app: &mut TestAppContext) {
+    let Some(mut w) = opened(app) else { return };
+    w.cx.update(|window, cx| {
+        w.vp.update(cx, |v, cx| {
+            let round = |d: &mut fundacad_client::Doc| {
+                let edge = json!([{"kind": "edge", "by": "nearest", "point": [5.0, 2.5, 0.0], "body": "body1"}]);
+                let f = json!({"id": "f2", "type": "fillet", "radius": 1.0, "edges": edge});
+                d["features"].as_array_mut().unwrap().push(f);
+                Ok(())
+            };
+            v.edit_step(None, None, round, cx).unwrap();
+            assert!(v.open_blend_step("f2", window, cx));
+        })
+    });
+    w.enter(MESSAGE, "Half way");
+    assert!(w.history().versions.is_empty());
+    assert_eq!(w.told(), [crate::i18n::t("document.version.finishFirst")]);
+}

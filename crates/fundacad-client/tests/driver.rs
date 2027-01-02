@@ -26,6 +26,10 @@ fn main() {
         ("a_crash_resends_once_and_keeps_the_last_stderr", a_crash_resends_once_and_keeps_the_last_stderr),
         ("a_second_crash_fails_that_revision_only", a_second_crash_fails_that_revision_only),
         ("a_reply_for_a_replaced_document_is_dropped", a_reply_for_a_replaced_document_is_dropped),
+        (
+            "a_build_under_way_teaches_no_ids_to_the_older_document_put_in_place",
+            a_build_under_way_teaches_no_ids_to_the_older_document_put_in_place,
+        ),
         ("a_corrupt_frame_fails_and_the_next_edit_goes_whole", a_corrupt_frame_fails_and_the_next_edit_goes_whole),
         ("an_engine_error_names_its_revision_and_feature", an_engine_error_names_its_revision_and_feature),
         (
@@ -554,6 +558,28 @@ fn a_reply_for_a_replaced_document_is_dropped() {
     assert_eq!(f.client.load(doc("b")).unwrap(), 3);
     assert_eq!(f.mesh().revision, 3);
     assert_eq!(f.sent()[2], (3, None, true, false), "document b went out without a's bodyIds");
+}
+
+fn a_build_under_way_teaches_no_ids_to_the_older_document_put_in_place() {
+    for (ids, saved) in [(json!({}), Value::Null), (Value::Null, Value::Null), (json!({}), json!({"f1:0": "body7"}))] {
+        let f = fake("slow,slow");
+        let mut now = doc("a");
+        now.insert("bodyIds".into(), ids);
+        f.client.load(now).unwrap();
+        let restored = saved.clone();
+        let older = move |d: &mut Doc| {
+            d.insert("bodyIds".into(), restored.clone());
+            d["features"][0]["size"] = json!(2.0);
+            Ok(())
+        };
+        f.client.edit(older).unwrap();
+        assert_eq!(f.mesh().revision, 1);
+        assert_eq!(f.client.body_ids(), Some(saved.clone()));
+        assert_eq!(f.mesh().revision, 2);
+        if saved.is_null() {
+            assert_eq!(f.client.body_ids(), Some(json!({"f1:0": "body1"})));
+        }
+    }
 }
 
 fn a_corrupt_frame_fails_and_the_next_edit_goes_whole() {

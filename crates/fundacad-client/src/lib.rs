@@ -1187,7 +1187,12 @@ impl Driver {
         let a = f.assembly;
         let ids = a.result.get("bodyIds").and_then(Value::as_object);
         if let (Some(ids), Some(doc), Some(sent)) = (ids, self.doc.as_mut(), self.held.as_ref()) {
-            fundacad_core::body_ids::learn(doc, ids, sent.features());
+            // A restored version can have a map of its own or number by place.
+            let stale = f.revision != self.revision || self.unbuilt.is_some();
+            let current = doc.get("bodyIds");
+            if !stale || (current == sent.body_ids() && !current.is_some_and(Value::is_null)) {
+                fundacad_core::body_ids::learn(doc, ids, sent.features());
+            }
         }
         self.cache.replace(&a.bodies);
         self.crashed_on = None;

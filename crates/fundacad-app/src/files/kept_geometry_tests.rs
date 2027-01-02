@@ -5,7 +5,7 @@ use fundacad_client::Doc;
 use fundacad_format::container::hash_bytes;
 use serde_json::json;
 
-use super::{bring_back, hand_out};
+use super::{bring_back, hand_out, take_in};
 use crate::refimage::blob_path;
 
 fn folders(tag: &str) -> (PathBuf, PathBuf) {
@@ -64,5 +64,27 @@ fn parts_of_one_name_are_named_once_by_the_save() {
     let parts: Vec<_> = (0..12).map(|i| part(i, ["lid", "bolt"][i % 2])).collect();
     let doc = json!({"features": parts}).as_object().unwrap().clone();
     assert_eq!(bring_back(&doc, Some(&session), &[], &[]).unwrap(), ["bolt", "lid"]);
+    std::fs::remove_dir_all(session.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_picture_only_an_earlier_version_shows_comes_back_from_the_file() {
+    let (session, _) = folders("earlier");
+    let [part, oak, photo] = [&b"a bracket"[..], b"some oak", b"a photo"].map(hash_bytes);
+    for (hash, data) in [(&part, &b"a bracket"[..]), (&oak, b"some oak"), (&photo, b"a photo")] {
+        std::fs::write(blob_path(&session, hash), data).unwrap();
+    }
+    let mut d = doc(&part, &oak);
+    let image = json!({"id": "r1", "name": "front.png", "image": photo, "px": [4, 4], "width": 10, "plane": "XY"});
+    let rest = json!({"referenceImages": [image], "materials": d.remove("materials")});
+    d.insert("versions".into(), json!({"versions": [], "objects": {"rest": rest.to_string()}}));
+    let file = session.with_file_name("part.funda");
+    crate::files::write(&file, &d, Some(&session)).unwrap();
+    for hash in [&oak, &photo] {
+        std::fs::remove_file(blob_path(&session, hash)).unwrap();
+    }
+    assert_eq!(take_in(&d, None, &session, None), ["front.png"], "a material draws without its picture");
+    assert!(bring_back(&d, Some(&session), &[], Some(&file)).is_empty());
+    assert!(blob_path(&session, &oak).is_file() && blob_path(&session, &photo).is_file());
     std::fs::remove_dir_all(session.parent().unwrap()).unwrap();
 }

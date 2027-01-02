@@ -123,3 +123,15 @@ fn a_file_stats_found_or_missing() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(same_path("C:\\A\\b.funda", "c:/a/B.FUNDA"));
 }
+
+#[test]
+fn insert_and_refresh_link_convert_version_1_polygon_angles_to_degrees_just_like_open() {
+    let polygon = json!({"type": "polygon", "id": "e1", "x": 0, "y": 0, "radius": 3, "sides": 4,
+                         "angle": std::f64::consts::FRAC_PI_4});
+    let old = json!({"parameters": {}, "features": [{"id": "f1", "type": "sketch", "entities": [polygon]}]});
+    let built = buildable_source(&old.to_string()).unwrap();
+    assert_eq!(built["features"][0]["entities"][0]["angle"], json!(45));
+    let of_today = json!({"version": 10, "features": [], "bodyIds": {"f1:0": "body3"}});
+    assert_eq!(buildable_source(&of_today.to_string()).unwrap()["bodyIds"], json!({"f1:0": "body3"}));
+    assert!(buildable_source(r#"{"version":99,"features":[]}"#).unwrap_err().contains("newer"));
+}

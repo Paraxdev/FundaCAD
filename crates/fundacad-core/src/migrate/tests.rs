@@ -239,3 +239,21 @@ fn a_parameter_named_in_a_curve_point_owns_that_place() {
     let owner = doc["paramDefs"].as_object().unwrap().values().find(|d| d.get("target") == Some(&target));
     assert_eq!(owner.map(|d| &d["expr"]), Some(&json!("h")));
 }
+
+#[test]
+fn a_version_written_as_a_decimal_or_a_text_is_the_number_it_says() {
+    let doc = |version: Value| {
+        obj(json!({"version": version, "features": [{"id": "s", "type": "sketch", "entities": [
+            {"type": "polygon", "id": "e", "x": 0, "y": 0, "radius": 3, "sides": 5, "angle": 45}
+        ]}]}))
+    };
+    for stamp in [json!(10.0), json!("10"), json!("10.0")] {
+        let mut d = doc(stamp.clone());
+        assert_eq!(migrate(&mut d), Ok(10), "{stamp}");
+        assert_eq!(d["features"][0]["entities"][0]["angle"], json!(45), "{stamp}");
+    }
+    for stamp in [json!(99.0), json!("99")] {
+        assert_eq!(migrate(&mut doc(stamp)), Err(Newer { version: 99 }));
+    }
+    assert_eq!(version_of(&doc(Value::Null)), 1);
+}

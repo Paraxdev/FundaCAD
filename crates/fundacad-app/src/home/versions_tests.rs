@@ -271,3 +271,43 @@ fn a_newer_apps_history_is_left_as_it_is() {
     }
     assert_eq!(commit(&mut d, "Mine", 100), Ok(true));
 }
+
+#[test]
+fn a_version_without_its_settings_is_refused() {
+    let mut d = doc();
+    d["versions"]["objects"].as_object_mut().unwrap().remove("r1");
+    let was = d.clone();
+    assert_eq!(restore(&mut d, "v1"), Err(crate::i18n::tr!("versions.error.missingSettings", id = "v1")));
+    assert!(switch_branch(&mut d, "Wide").is_err());
+    assert_eq!(d, was);
+    assert_eq!(counts_in(&d, "v2", Some("v1")).added, ["f2"]);
+}
+
+#[test]
+fn an_old_version_numbers_its_bodies_as_it_did_when_it_was_saved() {
+    let mut d = doc();
+    d["versions"]["objects"]["r1"] = json!("{\"version\":8,\"parameters\":{}}");
+    d.insert("bodyIds".into(), json!({ "f1:0": "body7" }));
+    restore(&mut d, "v1").unwrap();
+    assert_eq!(d["bodyIds"], Value::Null);
+}
+
+#[test]
+fn a_branch_that_cannot_start_leaves_no_branch() {
+    let mut d = doc();
+    d["versions"]["objects"].as_object_mut().unwrap().remove("f1");
+    let was = d.clone();
+    assert!(start_branch(&mut d, "lid", "v1").is_err());
+    assert_eq!(d, was);
+}
+
+#[test]
+fn a_history_with_one_unreadable_list_is_never_saved_over() {
+    for (part, later) in [("objects", json!(["packed"])), ("branches", json!([["main", "v2"]]))] {
+        let mut d = doc();
+        d["versions"][part] = later;
+        let was = d.clone();
+        assert!(commit(&mut d, "Mine", 500).is_err(), "{part}");
+        assert_eq!(d, was);
+    }
+}

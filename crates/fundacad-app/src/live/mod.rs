@@ -417,7 +417,17 @@ fn take(
             )
         })
     };
-    let refused = refused.or_else(lost);
+    let foreign = || {
+        let key = crate::home::versions::REPO;
+        let sent = p.get("document")?.get(key).filter(|r| !r.is_null());
+        let open = viewport.read(cx).doc()?.get(key).filter(|r| !r.is_null());
+        let replaces = p.get("replaces") == Some(&Value::Bool(true));
+        ((replaces || sent.is_some()) && sent != open).then(|| {
+            "the two documents have different saved histories, nothing was applied; open the file in the FundaCAD window instead"
+                .to_string()
+        })
+    };
+    let refused = refused.or_else(foreign).or_else(lost);
     let edited = match refused {
         Some(why) => Err(why),
         None => {

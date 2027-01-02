@@ -1043,6 +1043,7 @@ impl FundaCad {
         st.unread_sections = unread;
         fundacad_core::body_ids::settle_opened(&mut st.doc);
         model::fill_defaults(&mut st.doc);
+        fundacad_core::migrate::define_parameters(&mut st.doc);
         st.path = Some(path.clone());
         st.invalidate();
         st.reported = None;
@@ -1277,6 +1278,10 @@ note: left out of the file, because this build cannot read them and a .funda has
         }
         model::forget_stale_joins(&st.doc, &mut next);
         model::keep_unnamed_keys(&st.doc, &mut next);
+        // With a table a missing definition is a parameter taken out, without one the document is from before it.
+        if !next.contains_key("paramDefs") {
+            fundacad_core::migrate::define_parameters(&mut next);
+        }
         st.doc = next;
         model::fill_defaults(&mut st.doc);
         fundacad_core::body_ids::ensure_map(&mut st.doc);

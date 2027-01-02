@@ -79,3 +79,18 @@ fn another_document_ends_the_engine_of_the_one_before(app: &mut gpui::TestAppCon
     cx.run_until_parked();
     assert!(first.upgrade().is_none(), "what still holds it keeps its process");
 }
+
+#[test]
+fn a_failed_edit_leaves_no_half_version_of_the_document() {
+    if WorkerCommand::locate().is_err() {
+        return eprintln!("skipped: no fundacad-engine");
+    }
+    let mut session = start(crate::files::new_document(), || {}).unwrap();
+    let was = session.doc.clone();
+    let half = |d: &mut fundacad_client::Doc| {
+        d.insert("rollback".into(), serde_json::json!(0));
+        Err("no".to_string())
+    };
+    assert_eq!(session.edit(half), Err("no".into()));
+    assert_eq!(session.doc, was);
+}

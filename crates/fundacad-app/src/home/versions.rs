@@ -87,7 +87,10 @@ fn read_tree(repo: &Value, id: &str, skip: &HashSet<&str>) -> Result<Doc, String
     let object = |hash: &str| objects.and_then(|o| o.get(hash)).and_then(Value::as_str);
     let tree = v.get("tree");
     let rest = tree.and_then(|t| t.get("rest")).and_then(Value::as_str).filter(|h| !skip.contains(h));
-    let rest = rest.and_then(object).unwrap_or("{}");
+    let rest = match rest {
+        Some(hash) => object(hash).ok_or_else(|| crate::i18n::tr!("versions.error.missingSettings", id = id))?,
+        None => "{}",
+    };
     let mut doc: Doc = serde_json::from_str(rest).map_err(|e| format!("version {id} is damaged: {e}"))?;
     let hashes = tree.and_then(|t| t.get("features")).and_then(Value::as_array).cloned().unwrap_or_default();
     let mut features = Vec::with_capacity(hashes.len());
@@ -109,6 +112,7 @@ fn read_tree(repo: &Value, id: &str, skip: &HashSet<&str>) -> Result<Doc, String
 pub fn restore(doc: &mut Doc, id: &str) -> Result<(), String> {
     let repo = doc.get(REPO).ok_or_else(|| format!("no version {id}"))?;
     let mut next = snapshot_of(repo, id)?;
+    fundacad_core::body_ids::settle_opened(&mut next);
     fundacad_core::migrate::migrate(&mut next).map_err(|e| e.to_string())?;
     let (repo, geometry) = (doc.remove(REPO), doc.remove("geometry"));
     *doc = next;
@@ -151,7 +155,11 @@ pub fn unread(doc: &Doc) -> bool {
                 r.get("versions").is_none_or(|v| v.as_array().is_some_and(Vec::is_empty))
                     && r.get("objects").is_none_or(|o| o.as_object().is_some_and(Map::is_empty))
             });
-            !empty && live_summary(doc).versions.is_empty()
+            let odd = |key: &str, ours: fn(&Value) -> bool| repo.get(key).is_some_and(|v| !v.is_null() && !ours(v));
+            odd("versions", Value::is_array)
+                || odd("objects", Value::is_object)
+                || odd("branches", Value::is_object)
+                || (!empty && live_summary(doc).versions.is_empty())
         }
     }
 }
@@ -393,10 +401,15 @@ pub fn branch_name(s: &Summary, typed: &str) -> Result<String, String> {
 
 /// Starts branch `name` at version `from` and moves `doc` onto it.
 pub fn start_branch(doc: &mut Doc, name: &str, from: &str) -> Result<(), String> {
-    version(doc.get(REPO).ok_or_else(|| format!("no version {from}"))?, from)?;
-    let branches = doc.get_mut(REPO).and_then(|r| r.get_mut("branches")).and_then(Value::as_object_mut);
-    branches.ok_or_else(|| format!("no version {from}"))?.insert(name.into(), json!(from));
-    switch_branch(doc, name)
+    if !doc.get(REPO).and_then(|r| r.get("branches")).is_some_and(Value::is_object) {
+        return Err(format!("no version {from}"));
+    }
+    restore(doc, from)?;
+    if let Some(repo) = doc.get_mut(REPO) {
+        repo["branches"][name] = json!(from);
+        repo["current"] = json!(name);
+    }
+    Ok(())
 }
 
 /// Puts the document back to `step`, one `lighten` made.

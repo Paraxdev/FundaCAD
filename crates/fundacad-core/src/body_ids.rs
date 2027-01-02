@@ -241,6 +241,10 @@ fn take(
 /// learned since is added to it, and a feature that joins other targets now loses the record it had before.
 pub fn settle_edit(before: &serde_json::Map<String, Value>, doc: &mut serde_json::Map<String, Value>) {
     let Some(known) = before.get("bodyIds").and_then(Value::as_object) else { return };
+    // An older document that was put in place numbers by place, see `settle_opened`.
+    if doc.get("bodyIds").is_some_and(Value::is_null) {
+        return;
+    }
     let was = by_id(features(before));
     let stale: HashSet<String> = by_id(features(doc))
         .into_iter()

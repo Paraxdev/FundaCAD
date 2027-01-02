@@ -102,7 +102,10 @@ impl Session {
             fundacad_core::body_ids::settle_edit(&before, d);
             Ok(())
         });
-        f(&mut self.doc)?;
+        if let Err(why) = f(&mut self.doc) {
+            self.doc = Arc::unwrap_or_clone(before);
+            return Err(why);
+        }
         let edited = match held {
             true => self.client.edit_held(move |d| f(d)),
             false => self.client.edit(move |d| f(d)),
