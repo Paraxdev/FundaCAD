@@ -192,6 +192,16 @@ impl UndoStack {
         Some(doc)
     }
 
+    /// The key of the step the undo or redo right before this took.
+    pub fn stepped_key(&self, undo: bool) -> Option<&str> {
+        if undo { self.undone.last() } else { self.done.last() }?.key.as_deref()
+    }
+
+    /// Lets the step a redo just brought back be taken back again under its own key, see `take_open`.
+    pub fn reopen_last(&mut self) {
+        self.open = self.done.last().and_then(|s| s.key.clone());
+    }
+
     /// Called before an undo or a redo that can go: the turn the room goes to when that step turned it. The step then
     /// holds `now` for the way back.
     pub fn swap_turn(&mut self, undo: bool, now: f32) -> Option<f32> {

@@ -173,6 +173,48 @@ fn an_ok_the_build_refuses_opens_its_tool_again_and_says_why(app: &mut TestAppCo
     }
 }
 
+/// Accepts the running shell at `thickness` and undoes it, before a build of either can answer.
+fn accept_and_undo(v: &Entity<Viewport>, cx: &mut VisualTestContext, thickness: f64) {
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            let typed = move |d: &mut Doc| {
+                d["features"][1]["thickness"] = json!(thickness);
+                Ok(())
+            };
+            v.edit_in_tool(typed, cx).unwrap();
+            v.finish(true, cx);
+            assert!(v.running().is_none() && v.can_undo());
+            v.undo(cx);
+        })
+    });
+    settled(v, cx);
+}
+
+#[gpui::test]
+fn a_step_undone_before_its_build_answers_is_still_proved_on_redo(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    let top = json!({"kind": "face", "by": "nearest", "point": [0.0, 0.0, 10.0], "body": "body1"});
+    let step = json!({"id": "f2", "type": "shell", "thickness": 2.0, "faces": [top]});
+    let redo = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| v.update(cx, |v, cx| v.redo(cx)));
+        settled(&v, cx);
+    };
+    begun(&v, cx, &step);
+    accept_and_undo(&v, cx, 40.0);
+    assert!(same_but_map(&doc(&v, cx), &box_and(step.clone())));
+    assert!(!open_tool(&v, cx), "the undo stays");
+    redo(cx);
+    assert_eq!(doc(&v, cx)["features"][1]["thickness"], json!(40.0));
+    assert!(open_tool(&v, cx) && !can_undo(&v, cx), "the refused step went in");
+    assert_eq!(refusal(&v, cx), Some(t("tool.refused.wallSolid")));
+
+    begun(&v, cx, &step);
+    accept_and_undo(&v, cx, 3.0);
+    redo(cx);
+    assert!(!open_tool(&v, cx) && can_undo(&v, cx));
+    assert_eq!(doc(&v, cx)["features"][1]["thickness"], json!(3.0));
+}
+
 #[gpui::test]
 fn a_refused_step_is_taken_once_its_value_builds(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };

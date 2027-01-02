@@ -1211,6 +1211,7 @@ impl Viewport {
         let label = self.undo.label(undo, &session.doc);
         let taken = if undo { self.undo.undo(session.doc.clone()) } else { self.undo.redo(session.doc.clone()) };
         let Some(doc) = taken else { return };
+        let stepped = self.undo.stepped_key(undo).map(str::to_owned);
         self.said = label.map(|l| crate::timeline::labels::stepped(undo, &l));
         if let Err(e) = session.edit(move |d| {
             d.clone_from(&doc);
@@ -1218,6 +1219,7 @@ impl Viewport {
         }) {
             self.message = Some(e);
         }
+        self.unproved_stepped(undo, stepped.as_deref());
         self.fade_said(cx);
         self.win.changes += 1;
         self.follow_edited_faces();

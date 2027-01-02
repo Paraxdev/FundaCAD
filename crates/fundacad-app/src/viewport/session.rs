@@ -587,7 +587,8 @@ impl Viewport {
         crate::diag::trail::tool("run", if ok { "kept" } else { "canceled" });
         let lent = run.as_ref().filter(|_| !ok).map(|t| t.lent.clone()).unwrap_or_default();
         let revision = self.session.as_ref().map_or(0, |s| s.sent);
-        self.unproved = run.zip(unproved).map(|(run, key)| super::refusal::Unproved { run, revision, key });
+        let committed = run.zip(unproved).map(|(run, key)| super::refusal::Unproved { run, revision, key });
+        self.unproved = committed.or(self.unproved.take());
         self.before_model = None;
         self.drive = None;
         if let Some(s) = self.session.as_mut() {
