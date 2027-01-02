@@ -1,14 +1,10 @@
 //! Datum planes and axes, `_handle_datum_plane` and `_handle_datum_axis` of builder.py. A datum follows its face
 //! or edge, and a reference that stops resolving is not an error: the datum keeps its cached placement.
 
-use fundacad_core::schema::{DatumAxis, DatumPlane, OneOrMany};
-use opencascade::primitives::Shape;
-use opencascade::select_access::CurveType;
+use fundacad_core::schema::{DatumAxis, DatumPlane};
 use serde_json::json;
 
 use glam::{DMat3, DQuat, DVec3};
-
-use crate::select::{entity::EdgeEnt, Resolver};
 
 use super::face_anchor::face_anchor_plane;
 use crate::builder::plane::{plane_of, PlaneRecord, PlaneRef};
@@ -86,35 +82,14 @@ fn clean(v: DVec3) -> DVec3 {
 }
 
 /// `_handle_datum_axis`: an axis anchored to an edge re-resolves it every
-/// rebuild, `origin` and `dir` being the fallback cache. Resolution is global
-/// across bodies, a body id can come to name a different piece.
+/// rebuild, `origin` and `dir` being the fallback cache.
 pub fn datum_axis(ctx: &mut Ctx, f: &DatumAxis) -> FResult {
-    if let Some(t) = &f.through {
-        if let Some((o, d)) = super::datum_refs::axis_through(ctx, f, t)? {
-            ctx.datum_marks.insert(f.id.clone(), json!({"kind": "axis", "origin": o.to_array(), "dir": d.to_array()}));
-        }
-        return Ok(());
-    }
-    let Some(sel) = f.axis_edge.clone() else {
-        return Ok(());
+    let line = match &f.through {
+        Some(t) => super::datum_refs::axis_through(ctx, f, t)?,
+        None => super::datum_refs::axis_edge(ctx, f),
     };
-    let shapes: Vec<Shape> = ctx.shapes().into_iter().cloned().collect();
-    for shape in &shapes {
-        let mut diag = std::mem::take(&mut ctx.diagnostics);
-        let found = Resolver::new(Some(&mut diag), Some(&f.id)).edge_selectors(shape, &OneOrMany::One(sel.clone()));
-        ctx.diagnostics = diag;
-        let Ok(edges) = found else { continue };
-        for e in edges {
-            let Ok(ent) = EdgeEnt::new(e) else { continue };
-            if ent.curve != CurveType::Line {
-                continue;
-            }
-            ctx.datum_marks.insert(
-                f.id.clone(),
-                json!({"kind": "axis", "origin": ent.mid.to_array(), "dir": ent.dir().to_array()}),
-            );
-            return Ok(());
-        }
+    if let Some((o, d)) = line {
+        ctx.datum_marks.insert(f.id.clone(), json!({"kind": "axis", "origin": o.to_array(), "dir": d.to_array()}));
     }
     Ok(())
 }

@@ -19,6 +19,16 @@ use crate::select::{entity::EdgeEnt, Resolver};
 /// Below this, two lines count as parallel or as meeting, in mm or as a sine.
 const TOL: f64 = 1e-6;
 
+pub(super) fn axis_edge(ctx: &mut Ctx, f: &DatumAxis) -> Option<(DVec3, DVec3)> {
+    let edge = f.axis_edge.as_ref()?;
+    let mut look = Look::new(ctx, &f.id);
+    let line = look.line(edge);
+    if line.is_none() {
+        lost(ctx, &f.id, look.done(), "Axis");
+    }
+    line
+}
+
 pub(super) struct Look<'c> {
     ctx: &'c Ctx,
     id: &'c str,
