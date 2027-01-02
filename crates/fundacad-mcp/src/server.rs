@@ -338,7 +338,16 @@ fn parts(d: &Doc) -> Vec<Part<'_>> {
 /// that cannot be told it is, since a `doc_save` that asks for a path is better than one over the opened file.
 fn went_back(was: &Doc, seen: &Doc, now: &Doc) -> bool {
     use fundacad_core::body_ids::same_but_map as same;
-    if same(was, seen) || same(seen, now) {
+    if seen == now {
+        return false;
+    }
+    if was == now {
+        return true;
+    }
+    if same(was, seen) {
+        return was != seen && was.get("bodyIds") == now.get("bodyIds");
+    }
+    if same(seen, now) {
         return false;
     }
     if same(was, now) {

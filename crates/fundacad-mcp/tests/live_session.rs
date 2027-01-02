@@ -539,6 +539,35 @@ async fn an_undone_doc_open_of_a_document_that_differs_in_a_parameter_alone_leav
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_undone_open_that_changed_only_body_numbers_leaves_the_file_alone() {
+    let engine = RealEngine::start();
+    let mut host = Host::new(engine.socket().await);
+    host.session = Some("doc-a".into());
+    host.doc["version"] = json!(10);
+    host.doc["bodyIds"] = json!({"f0:0": "body1"});
+    host.tick().await;
+    let mine = host.doc.clone();
+    let dir = tempfile::Builder::new().prefix("live-body-open-").tempdir().unwrap();
+    let theirs = dir.path().join("theirs.funda");
+    let mut other = mine.clone();
+    other["bodyIds"] = json!({"f0:0": "body7"});
+    let bytes = serde_json::to_vec(&other).unwrap();
+    std::fs::write(&theirs, &bytes).unwrap();
+
+    let mcp = Mcp::start(&engine.mcp_env("auto", true), dir.path());
+    let open = json!({"path": theirs.to_string_lossy()});
+    let (mcp, opened) = while_pumping(mcp, &mut host, "doc_open", open, 3.0).await;
+    assert!(!opened.is_error, "{}", opened.text);
+    assert_eq!(host.doc["bodyIds"], other["bodyIds"]);
+
+    host.doc = mine;
+    host.rev += 1;
+    let (_mcp, bare) = while_pumping(mcp, &mut host, "doc_save", json!({}), 3.0).await;
+    assert!(bare.is_error && bare.text.contains("No path given"), "{}", bare.text);
+    assert_eq!(std::fs::read(&theirs).unwrap(), bytes);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_refused_private_edit_does_not_keep_the_assistant_from_the_app_that_opens_next() {
     let engine = RealEngine::start();
     let mut host = Host::new(engine.socket().await);
