@@ -222,3 +222,41 @@ fn a_bridge_leaves_a_corner_of_the_body_and_asks_again_beside_everything(app: &m
     b.keys("enter");
     assert_eq!(b.read(|v| (v.running().is_none(), v.feature_issues().to_vec())), (true, Vec::new()));
 }
+
+#[gpui::test]
+fn a_bridge_takes_no_end_of_a_piece_it_could_not_name(app: &mut TestAppContext) {
+    let Some(mut b) = Bench::new(app, 0) else { return };
+    let top = json!({"kind": "face", "by": "nearest", "point": [-20, 10, 3], "body": "body1"});
+    let list = json!([
+        {"id": "bx", "type": "box", "length": 60, "width": 40, "height": 6},
+        {"id": "cy", "type": "cylinder", "radius": 4, "height": 20},
+        {"id": "mv", "type": "move", "bodies": ["body2"], "dx": 18},
+        {"id": "bo", "type": "boolean", "operation": "subtract", "target": "body1", "tools": ["body2"]},
+        {"id": "x1", "type": "curve", "kind": "cross", "first": {"face": top}, "second": {"plane": "XZ"}}
+    ]);
+    let v = b.v.clone();
+    b.cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            let mut doc = crate::files::new_document();
+            doc.insert("features".into(), list);
+            v.open_doc(doc, cx).unwrap();
+            v.win.motion = Default::default();
+            v.win.camera.fit(glam::Vec3::ZERO, 50.0);
+        })
+    });
+    wait("both pieces", b.cx, |cx| {
+        let marks = v.read(cx).datum_marks();
+        marks.iter().any(|m| matches!(m, Mark::Curve { lines, .. } if lines.len() == 2))
+    });
+    b.run("curve-bridge", Vec::new());
+    for short in [23.0, 29.0] {
+        b.click(glam::vec3(short, 0.0, 3.0));
+        assert!(b.last().get("from").is_none(), "at {short}: {}", b.last());
+    }
+    b.click(glam::vec3(12.0, 0.0, 3.0));
+    let end = b.last()["from"].clone();
+    assert_eq!(end["curve"], "x1");
+    let line = b.read(|v| v.curve_line("x1")).unwrap();
+    let at = if end["end"] == "end" { line.last() } else { line.first() }.unwrap();
+    assert!((at.x - 14.0).abs() < 1e-3, "{at}");
+}
