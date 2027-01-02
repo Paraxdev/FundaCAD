@@ -587,15 +587,22 @@ async fn opening_an_identical_file_without_a_replacement_cannot_redirect_a_save(
     host.tick().await;
     let dir = tempfile::Builder::new().prefix("live-identical-open-").tempdir().unwrap();
     let path = dir.path().join("other.funda");
-    let bytes = serde_json::to_vec(&host.doc).unwrap();
-    std::fs::write(&path, &bytes).unwrap();
+    let jpeg = [255, 216, 255, 224, 18];
+    fundacad_format::json_doc::write_json_document(&path, &host.doc.to_string(), &Default::default(), Some(&jpeg))
+        .unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(fundacad_mcp::docfile::read_document_full(&path).unwrap().2.picture.is_some());
     let mcp = Mcp::start(&engine.mcp_env("auto", true), dir.path());
     let (mcp, opened) = while_pumping(mcp, &mut host, "doc_open", json!({"path": path}), 3.0).await;
     assert!(!opened.is_error, "{}", opened.text);
     assert!(host.proposals.is_empty());
-    let (_mcp, bare) = while_pumping(mcp, &mut host, "doc_save", json!({}), 3.0).await;
+    let (mcp, bare) = while_pumping(mcp, &mut host, "doc_save", json!({}), 3.0).await;
     assert!(bare.is_error && bare.text.contains("provide the path"), "{}", bare.text);
     assert_eq!(std::fs::read(path).unwrap(), bytes);
+    let copy = dir.path().join("copy.funda");
+    let (_, saved) = while_pumping(mcp, &mut host, "doc_save", json!({"path": copy}), 3.0).await;
+    assert!(!saved.is_error, "{}", saved.text);
+    assert!(fundacad_mcp::docfile::read_document_full(&copy).unwrap().2.picture.is_none());
 }
 
 #[tokio::test(flavor = "multi_thread")]

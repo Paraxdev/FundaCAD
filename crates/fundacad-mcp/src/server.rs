@@ -867,6 +867,7 @@ impl FundaCad {
                 let mut st = self.state.lock().await;
                 if st.path != before.path {
                     st.path = None;
+                    st.extras = before.extras;
                 }
             }
             return Ok(Ok(CallToolResponse::Complete(result)));
