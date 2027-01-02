@@ -83,4 +83,8 @@ fn a_cancelled_export_of_separate_bodies_leaves_no_folder_in_the_way_of_the_next
     let paths = export()["paths"].as_array().unwrap().clone();
     assert!(paths.len() == 2 && paths.iter().all(|p| Path::new(p.as_str().unwrap()).is_file()), "{paths:?}");
     assert_eq!(files(dir.path()).len(), 1);
+    let folder = dir.path().join("parts");
+    let before = files(&folder);
+    assert!(export().contains_key("error"));
+    assert_eq!(files(&folder), before);
 }

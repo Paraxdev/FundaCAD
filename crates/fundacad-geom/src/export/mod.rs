@@ -566,14 +566,10 @@ fn export_inner(
         if !crate::cancel::commit() {
             return Err(cancelled());
         }
-        std::fs::create_dir(&outdir).map_err(failed)?;
-        let publish = std::fs::read_dir(stage.path()).and_then(|mut files| {
-            files.try_for_each(|f| f.and_then(|f| std::fs::rename(f.path(), outdir.join(f.file_name()))))
-        });
-        if let Err(e) = publish {
-            let _ = std::fs::remove_dir_all(&outdir);
-            return Err(Failure(format!("could not write {base}: {e}")));
+        if outdir.symlink_metadata().is_ok() {
+            return Err(taken());
         }
+        std::fs::rename(stage.path(), &outdir).map_err(failed)?;
         out.insert("path".into(), Value::String(base.to_string()));
         out.insert("paths".into(), Value::Array(written));
         return Ok(out);
