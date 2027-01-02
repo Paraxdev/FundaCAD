@@ -85,6 +85,24 @@ impl<'c> Look<'c> {
         found.or_else(|| self.miss("face", sel))
     }
 
+    fn curved_face(&mut self, sel: &Selector) -> Option<Shape> {
+        let found = self.part(sel).and_then(|part| {
+            let curved: Vec<_> = faces_of(&part)
+                .into_iter()
+                .filter(|face| sa::face_probe(face).is_some_and(|p| p.surface != SurfaceType::Plane))
+                .collect();
+            if curved.is_empty() {
+                return None;
+            }
+            let v = serde_json::to_value(sel).ok()?;
+            let faces =
+                Resolver::new(Some(&mut self.notes), Some(self.id)).faces(&kernel::compound(&curved), &v).ok()?;
+            let [one] = faces.as_slice() else { return None };
+            Some(one.clone())
+        });
+        found.or_else(|| self.miss("face", sel))
+    }
+
     fn line(&mut self, sel: &Selector) -> Option<(DVec3, DVec3)> {
         let ent = EdgeEnt::new(self.edge(sel)?).ok()?;
         match unit(ent.dir()) {
@@ -336,7 +354,7 @@ pub fn touching(ctx: &mut Ctx, f: &DatumPlane) -> FResult<Option<Placement>> {
     let cached = plane_of(PlaneRef::from(&f.plane), &ctx.datums)?;
     let at = DVec3::new(at[0].get(), at[1].get(), at[2].get());
     let mut look = Look::new(&*ctx, &f.id);
-    let found = look.face(face).and_then(|s| foot(&s.as_face()?, at)).and_then(|(p, n)| {
+    let found = look.curved_face(face).and_then(|s| foot(&s.as_face()?, at)).and_then(|(p, n)| {
         let on = with_x_dir(plane_from_point_normal(p, n)?, DVec3::from(cached.x));
         Some(Placement { origin: p.to_array(), ..on })
     });
