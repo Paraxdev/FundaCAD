@@ -80,6 +80,14 @@ fn enter_sets_what_was_typed_and_escape_drops_it() {
         super::begin(entry(&got), cx);
         keys(cx, "x enter");
         assert_eq!(got.get(), None, "text that is no number leaves the value");
+
+        super::begin(entry(&got), cx);
+        keys(cx, "enter");
+        assert!(!super::is_active(cx, "f"));
+        assert_eq!(got.get(), None, "the value shown is rounded, so left alone it sets nothing");
+        super::begin(entry(&got), cx);
+        keys(cx, "0 . 3 0 enter");
+        assert_eq!(got.get(), Some(0.3), "typed out it does");
     });
 }
 

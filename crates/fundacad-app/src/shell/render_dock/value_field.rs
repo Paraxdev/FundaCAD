@@ -105,9 +105,13 @@ pub fn is_active(cx: &App, id: &str) -> bool {
     active(cx).is_some_and(|e| e.id == id)
 }
 
-/// Sets what was typed and ends the entry. Text that is no number leaves the value as it was and says so.
+/// Sets what was typed and ends the entry. What it opened with is rounded, or stands for several values, so that sets
+/// nothing. Text that is no number leaves the value as it was and says so.
 pub fn commit(cx: &mut App) {
     let Some(e) = cx.has_global::<Typing>().then(|| cx.global_mut::<Typing>().0.take()).flatten() else { return };
+    if e.fresh {
+        return cx.refresh_windows();
+    }
     if let Some(v) = e.value() {
         (e.commit)(v, cx);
     } else if !e.text.trim().is_empty() {
