@@ -762,11 +762,11 @@ impl IosWindowState {
     }
 
     pub fn show_keyboard(&self) {
-        self.text_input_view.set_keyboard_visible(true);
+        self.text_input_view.ask();
     }
 
     pub fn hide_keyboard(&self) {
-        self.text_input_view.set_keyboard_visible(false);
+        self.text_input_view.rest();
     }
 
     pub(super) fn with_input_handler<R>(

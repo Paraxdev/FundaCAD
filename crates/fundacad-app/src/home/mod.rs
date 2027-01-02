@@ -550,6 +550,8 @@ pub fn view(t: &Theme, window: &mut Window, cx: &mut App) -> Option<Stateful<Div
         window.focus(drawer, cx);
     } else if searchable && claim {
         search.update(cx, |s, cx| s.focus(window, cx));
+        // A keyboard with keys searches at once, the on screen one waits for a tap.
+        window.dismiss_virtual_keyboard();
     } else if !searchable && (claim || search_focused) {
         window.focus(&focus, cx);
     }

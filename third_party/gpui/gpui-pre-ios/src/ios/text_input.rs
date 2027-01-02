@@ -1,4 +1,4 @@
-// Modified by FundaCAD: the return key is a key press, and `hold_virtual_keyboard` keeps the keyboard shut.
+// Modified by FundaCAD: the return key is a key press, and the keyboard waits for a tap as on Android.
 use super::window::{IosWindowState, WindowReference};
 use gpui::{
     Autocapitalize, PlatformInputHandler, TextInputAction, TextInputConfiguration,
@@ -119,6 +119,12 @@ pub(super) struct TextInputIvars {
     marked_style: RefCell<Option<Retained<NSDictionary<NSAttributedStringKey, AnyObject>>>>,
     keyboard_desired: Cell<bool>,
     keyboard_eligible: Cell<bool>,
+    /// As in Android's `Keyboard`: the app asked for it, also for values that have no field.
+    asked: Cell<bool>,
+    /// The app gave the focus to a field on its own, so the keyboard waits until it is asked for.
+    quiet: Cell<bool>,
+    /// A field has had the focus since.
+    met: Cell<bool>,
     reconciling_responder: Cell<bool>,
     update_pending: Cell<bool>,
     configuration_changed: Cell<bool>,
@@ -159,6 +165,13 @@ define_class!(
         #[unsafe(method(reconcileTextInput))]
         fn reconcile_text_input(&self) {
             self.ivars().update_pending.set(false);
+            let field = self.has_field();
+            if field {
+                self.ivars().met.set(true);
+            } else if self.ivars().met.take() {
+                self.ivars().asked.set(false);
+                self.ivars().quiet.set(false);
+            }
             let eligible = self.ivars().keyboard_desired.get()
                 && !gpui::virtual_keyboard_held()
                 && self.with_handler(|handler| {
@@ -166,7 +179,7 @@ define_class!(
                     let Some(document) = document_range(handler) else { return false; };
                     handler.selected_text_range(false)
                         .is_some_and(|selection| contains_range(&document, &selection.range))
-                }).unwrap_or(false);
+                }).unwrap_or(self.ivars().asked.get());
             self.ivars().keyboard_eligible.set(eligible);
             if self.canBecomeFirstResponder() {
                 if !self.isFirstResponder() { self.becomeFirstResponder(); }
@@ -198,24 +211,24 @@ define_class!(
     unsafe impl UIKeyInput for TextInputView {
         #[unsafe(method(hasText))]
         fn has_text(&self) -> bool {
-            self.document_range().is_some_and(|range| !range.is_empty())
+            !self.has_field() || self.document_range().is_some_and(|range| !range.is_empty())
         }
         #[unsafe(method(insertText:))]
         fn insert_text(&self, text: &NSString) {
             let text = text.to_string();
-            if text == "\n" {
-                // The return key acts on the field, as it does on a keyboard with keys.
-                self.ivars().window.with_window(|window| {
-                    for event in super::events::key("enter", Some("\n")) {
-                        window.dispatch(event);
-                    }
-                });
+            // The return key acts on the field, as it does on a keyboard with keys.
+            if text == "\n" || !self.has_field() {
+                self.press(super::events::typed(&text));
                 return;
             }
             self.edit(|handler| handler.replace_text_in_range(None, &text));
         }
         #[unsafe(method(deleteBackward))]
         fn delete_backward(&self) {
+            if !self.has_field() {
+                self.press(super::events::key("backspace", None).into());
+                return;
+            }
             self.edit(|handler| {
                 let Some(selection) = handler.selected_text_range(false) else { return; };
                 let mut range = selection.range;
@@ -500,6 +513,9 @@ impl TextInputView {
             marked_style: RefCell::new(None),
             keyboard_desired: Cell::new(false),
             keyboard_eligible: Cell::new(false),
+            asked: Cell::new(false),
+            quiet: Cell::new(false),
+            met: Cell::new(false),
             reconciling_responder: Cell::new(false),
             update_pending: Cell::new(false),
             configuration_changed: Cell::new(false),
@@ -594,6 +610,35 @@ impl TextInputView {
         .flatten()
     }
 
+    fn has_field(&self) -> bool {
+        self.with_handler(|_| ()).is_some()
+    }
+
+    fn press(&self, keys: Vec<gpui::PlatformInput>) {
+        self.ivars().window.with_window(|window| {
+            for event in keys {
+                window.dispatch(event);
+            }
+        });
+    }
+
+    pub(super) fn ask(&self) {
+        self.ivars().asked.set(true);
+        self.ivars().quiet.set(false);
+        self.set_keyboard_visible(true);
+    }
+
+    /// Takes back what was asked for. With nothing asked for, the field that has or gets the focus stays without it.
+    pub(super) fn rest(&self) {
+        if self.ivars().asked.take() {
+            self.refresh_keyboard();
+        } else {
+            self.ivars().quiet.set(true);
+            self.ivars().met.set(false);
+            self.set_keyboard_visible(false);
+        }
+    }
+
     pub(super) fn set_keyboard_visible(&self, visible: bool) {
         self.ivars().keyboard_desired.set(visible);
         self.refresh_keyboard();
@@ -607,7 +652,7 @@ impl TextInputView {
             if field.is_some() {
                 self.ivars().content_changed.set(true);
                 self.ivars().selection_changed.set(true);
-                self.set_keyboard_visible(true);
+                self.set_keyboard_visible(!self.ivars().quiet.get());
             }
         }
     }
@@ -638,7 +683,7 @@ impl TextInputView {
             TextInputStateChange::FocusGained => {
                 self.ivars().content_changed.set(true);
                 self.ivars().selection_changed.set(true);
-                self.set_keyboard_visible(true);
+                self.set_keyboard_visible(!self.ivars().quiet.get());
             }
             TextInputStateChange::FocusLost => {
                 self.invalidate_session();

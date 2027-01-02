@@ -121,7 +121,20 @@ pub fn modifiers(flags: UIKeyModifierFlags) -> Modifiers {
 }
 
 pub fn key(name: &str, text: Option<&str>) -> [PlatformInput; 2] {
-    let keystroke = Keystroke { modifiers: Modifiers::default(), key: name.into(), key_char: text.map(Into::into) };
+    let shift = text.is_some_and(|t| t.chars().any(char::is_uppercase));
+    let modifiers = Modifiers { shift, ..Modifiers::default() };
+    let keystroke = Keystroke { modifiers, key: name.into(), key_char: text.map(Into::into) };
     let down = KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false };
     [PlatformInput::KeyDown(down), PlatformInput::KeyUp(KeyUpEvent { keystroke })]
+}
+
+/// The keys that would have typed `text` on a keyboard with keys.
+pub fn typed(text: &str) -> Vec<PlatformInput> {
+    text.chars()
+        .flat_map(|c| match c {
+            '\n' => key("enter", Some("\n")),
+            ' ' => key("space", Some(" ")),
+            c => key(&c.to_lowercase().to_string(), Some(c.encode_utf8(&mut [0; 4]))),
+        })
+        .collect()
 }
