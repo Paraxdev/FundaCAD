@@ -4,7 +4,7 @@ use std::f64::consts::PI;
 
 use common::{cuboid, matte, place};
 use fundacad_tracer::lobes::{chalk, chalk_out, coat_f0, sheen_albedo, sheen_exp, sheen_lobe, stretch_ab};
-use fundacad_tracer::{Camera, Estimator, Lights, Look, PageMaterial, Tracer, TracerOptions};
+use fundacad_tracer::{Camera, Estimator, Lights, Look, Mesh, PageMaterial, Tracer, TracerOptions};
 
 const W: u32 = 32;
 const AT: [f32; 3] = [3.0, -2.0, 1.5];
@@ -78,14 +78,20 @@ fn white() -> Look {
 
 /// What a square plate `thick` through shows of a white room seen at the cosine `c`.
 fn seen_in(t: &mut Tracer, look: Look, mat: &PageMaterial, c: f32, thick: f32, spp: u32) -> [f64; 3] {
+    seen_of(t, look, mat, c, cuboid(6.0, 6.0, thick), spp)
+}
+
+fn seen_of(t: &mut Tracer, look: Look, mat: &PageMaterial, c: f32, mesh: Mesh, spp: u32) -> [f64; 3] {
     let s = (1.0 - c * c).sqrt();
     let eye = [AT[0] + 40.0 * s * 0.8, AT[1] + 40.0 * s * 0.6, AT[2] + 40.0 * c];
     t.resize(W, W);
     t.set_camera(Camera { eye, target: AT, up: [0.6, -0.8, 0.0], fov: 0.2, ..Default::default() });
     t.set_look(look);
+    // The tracer keeps a mesh it was given under a key.
+    let key = format!("plate.{}.{:?}", mesh.indices.len(), mesh.positions[0]);
     t.set_bodies(vec![]);
-    for key in t.set_bodies(vec![place("plate", "plate.1", 1.0, AT, mat.clone())]) {
-        t.add_mesh(&key, cuboid(6.0, 6.0, thick));
+    for key in t.set_bodies(vec![place("plate", &key, 1.0, AT, mat.clone())]) {
+        t.add_mesh(&key, mesh.clone());
     }
     t.apply();
     t.set_cap(spp);
@@ -244,6 +250,35 @@ fn scattering_forward_carries_more_light_through_a_wall() {
     let (back, even, forward) = (by(-0.8), by(0.0), by(0.8));
     println!("back {back:.4} even {even:.4} forward {forward:.4}");
     assert!(even > 0.0 && forward > 1.1 * even && back < 0.95 * even, "{back} {even} {forward}");
+}
+
+/// A scan or a surface with no thickness: light that goes under it and gets out where the mesh is open stands for
+/// plain diffuse light.
+#[test]
+fn light_that_leaves_an_open_mesh_under_the_surface_is_not_lost() {
+    let Some(mut t) = tracer() else { return };
+    let plain = |color| PageMaterial { specular_intensity: Some(0.0), ..matte(color) };
+    let waxy = |color| PageMaterial {
+        subsurface: Some(1.0),
+        subsurface_radius: Some([1.0, 0.2, 0.1]),
+        subsurface_scale: Some(1.0),
+        ..plain(color)
+    };
+    let closed = cuboid(6.0, 6.0, 1.0);
+    // A quad has six indices, the last face is the top and the one before it the bottom.
+    let part = |faces: &[usize]| {
+        let indices = faces.iter().flat_map(|f| closed.indices[f * 6..f * 6 + 6].to_vec()).collect();
+        Mesh { indices, ..closed.clone() }
+    };
+    let (sheet, bowl) = (part(&[5]), part(&[0, 1, 2, 3, 5]));
+    for (name, mesh) in [("sheet", sheet), ("no floor", bowl)] {
+        let mut by = |m: &PageMaterial| seen_of(&mut t, white(), m, 0.9, mesh.clone(), 2048);
+        let color = [0.8, 0.5, 0.3];
+        let (got, want, full) = (by(&waxy(color)), by(&plain(color)), by(&waxy([1.0; 3])));
+        println!("{name}: {got:.3?} for {want:.3?}, white {full:.3?}");
+        assert!((0..3).all(|k| (got[k] - want[k]).abs() < 0.06), "{name}: {got:?} for {want:?}");
+        assert!(full.iter().all(|f| (0.75..1.02).contains(f)), "{name}: {full:?}");
+    }
 }
 
 /// What follows the color under it takes the one a graph paints there.

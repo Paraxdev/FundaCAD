@@ -69,6 +69,13 @@ struct Aim {
     hint: Option<&'static str>,
 }
 
+impl Aim {
+    fn short_in(&self, f: &Map<String, Value>) -> bool {
+        let picks = |v: &Value| v.as_array().map_or(1, Vec::len);
+        self.least > 1 && f.get(self.field).is_none_or(|v| blank(Some(v)) || picks(v) < self.least)
+    }
+}
+
 struct Repeat {
     field: &'static str,
     key: String,
@@ -282,8 +289,11 @@ impl Form {
 
     /// A picked target that still holds fewer picks than its `min`.
     fn lacking(&self, f: &Map<String, Value>) -> Option<&Aim> {
-        let picks = |v: &Value| v.as_array().map_or(1, Vec::len);
-        self.targets.iter().find(|t| t.least > 1 && f.get(t.field).is_none_or(|v| blank(Some(v)) || picks(v) < t.least))
+        self.targets.iter().find(|t| t.short_in(f))
+    }
+
+    pub fn lacks(&self, f: &Map<String, Value>, field: &str) -> bool {
+        self.targets.iter().any(|t| t.field == field && t.short_in(f))
     }
 
     /// Short while every target that may not stay empty is empty, saying the first one's `hint`; then while a target

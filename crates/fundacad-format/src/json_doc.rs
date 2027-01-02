@@ -75,7 +75,7 @@ pub fn write_json_document(
     let body = trimmed[..trimmed.len() - 1].trim_end();
     let preview = preview.filter(|p| crate::preview::fits(p) && body != "{" && !obj.contains_key(PREVIEW_KEY));
     let preview = preview.map(|p| format!(",\n  \"{PREVIEW_KEY}\": {}", crate::preview::value(body, p)));
-    let mut text_len = body.len() as u64 + 64 + preview.as_ref().map_or(0, |p| p.len() as u64);
+    let mut text_len = body.len() as u64 + 64;
     for (hash, src) in blob_paths {
         if !is_hash(hash) {
             return Err(format!("not a geometry hash: {hash}"));
@@ -89,6 +89,7 @@ pub fn write_json_document(
             MAX_DOC_TEXT >> 20
         ));
     }
+    let preview = preview.filter(|p| text_len + p.len() as u64 <= MAX_DOC_TEXT);
 
     if let Some(parent) = dest.parent() {
         if !parent.as_os_str().is_empty() {
@@ -137,18 +138,28 @@ pub fn write_json_document(
     Ok(())
 }
 
+const NOT_TEXT: &str = "This document is not valid UTF-8 text.";
+
 pub fn read_text_capped(path: &Path, cap: u64) -> Result<String, String> {
+    String::from_utf8(read_capped(path, cap)?).map_err(|_| NOT_TEXT.to_string())
+}
+
+fn read_capped(path: &Path, cap: u64) -> Result<Vec<u8>, String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
-    read_text_within(file, len, cap)
+    read_within(file, len, cap)
 }
 
 pub(crate) fn too_big(cap: u64) -> String {
     format!("This document is larger than {} MiB and was refused.", cap >> 20)
 }
 
-/// `len` is the size the file system reports. The read is capped too, as a file can grow after the check.
 pub fn read_text_within(src: impl Read, len: u64, cap: u64) -> Result<String, String> {
+    String::from_utf8(read_within(src, len, cap)?).map_err(|_| NOT_TEXT.to_string())
+}
+
+/// `len` is the size the file system reports. The read is capped too, as a file can grow after the check.
+fn read_within(src: impl Read, len: u64, cap: u64) -> Result<Vec<u8>, String> {
     if len > cap {
         return Err(too_big(cap));
     }
@@ -157,14 +168,17 @@ pub fn read_text_within(src: impl Read, len: u64, cap: u64) -> Result<String, St
     if bytes.len() as u64 > cap {
         return Err(too_big(cap));
     }
-    String::from_utf8(bytes).map_err(|_| "This document is not valid UTF-8 text.".to_string())
+    Ok(bytes)
 }
 
 /// Open a JSON document: publish its geometry into `blob_dir`, each blob verified against its hash, and return the
 /// document without the map and without its picture. Text that is not a JSON object comes back untouched for the
 /// frontend to report.
 pub fn read_json_document(path: &Path, blob_dir: &Path) -> Result<String, String> {
-    let text = read_text_capped(path, MAX_DOC_TEXT)?;
+    let mut text = match String::from_utf8(read_capped(path, MAX_DOC_TEXT)?) {
+        Ok(text) => text,
+        Err(e) => crate::preview::cut_broken(e.as_bytes()).ok_or(NOT_TEXT)?,
+    };
     let names = |key: &str| text.contains(&format!("\"{key}\""));
     let (geometry, preview) = (names(EMBEDDED_GEOMETRY_KEY), names(PREVIEW_KEY));
     if !geometry && !preview {
@@ -175,7 +189,14 @@ pub fn read_json_document(path: &Path, blob_dir: &Path) -> Result<String, String
     }
     let mut value: serde_json::Value = match serde_json::from_str(&text) {
         Ok(v) => v,
-        Err(_) => return Ok(text),
+        Err(_) => {
+            let without = crate::preview::cut_broken(text.as_bytes());
+            let Some((t, v)) = without.and_then(|t| serde_json::from_str(&t).ok().map(|v| (t, v))) else {
+                return Ok(text);
+            };
+            text = t;
+            v
+        }
     };
     let Some(document) = value.as_object_mut() else { return Ok(text) };
     let preview = document.shift_remove(PREVIEW_KEY).is_some();

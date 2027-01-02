@@ -52,9 +52,13 @@ pub struct Floor {
 
 impl Floor {
     pub fn new(on: V, n: V) -> Option<Floor> {
-        let n = unit(n.map(|c| if c.abs() < 1e-5 { 0.0 } else { c }))?;
-        let x = unit(along([1.0, 0.0, 0.0], n, -n[0])).filter(|_| n[0].abs() < 1.0 - 1e-9);
-        let x = x.or_else(|| unit(along([0.0, 1.0, 0.0], n, -n[1])))?;
+        let n = unit(n)?;
+        // `perp_frame` of the geometry, which reads the places along the same axes.
+        let mut x = along([1.0, 0.0, 0.0], n, -n[0]);
+        if dot(x, x).sqrt() < 1e-6 {
+            x = along([0.0, 1.0, 0.0], n, -n[1]);
+        }
+        let x = unit(x)?;
         Some(Floor { o: n.map(|c| c * dot(on, n)), x, y: cross(n, x), n })
     }
 

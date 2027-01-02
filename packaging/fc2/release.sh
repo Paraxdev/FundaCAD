@@ -16,7 +16,8 @@ trap 'rm -rf "$tmp"' EXIT
 die() { echo "::error::$*" >&2; exit 1; }
 feed_py() { "$py" "$here/update-feed.py" "$@"; }
 
-# Sets TAG, LATEST, own (none, draft or published) and rc_release, rc_feed (the version people on v2-rc are offered).
+# Sets TAG, LATEST, own (none, draft or published), rc_release, rc_feed (the version people on v2-rc are offered) and
+# before, the tags $VERSION comes after that are out with a feed.
 preflight() {
   [ "$REF" = refs/heads/main ] || die "a release is built from main only, not from $REF"
   local n='(0|[1-9][0-9]*)'
@@ -34,7 +35,7 @@ preflight() {
   gh api --paginate "repos/$R/releases?per_page=100" \
     --jq '.[] | [.tag_name, .draft, ([.assets[].name] | index("latest.json") != null)] | @tsv' > "$tmp/releases.tsv" \
     || die "the list of releases could not be read"
-  own=none rc_release=no rc_feed=
+  own=none rc_release=no rc_feed= before=()
   local tag draft has_feed
   while IFS=$'\t' read -r tag draft has_feed; do
     has_feed=${has_feed%$'\r'}
@@ -53,6 +54,8 @@ preflight() {
     # A finished 2.0.1 may follow 2.1.0-rc.1, a candidate has to be newer than everything.
     elif [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { [ "$KIND" = rc ] && [[ $tag =~ ^v[0-9.]+-rc\.[0-9]+$ ]]; }; then
       feed_py --after "$VERSION" "$tag" || die "$tag is already out, $VERSION has to be newer"
+      # FundaCAD 1's releases never had an Android app.
+      [ "$has_feed" != true ] || [[ $tag == v[01].* ]] || before+=("$tag")
     fi
   done < "$tmp/releases.tsv"
   if [ "$KIND" = rc ] && [ -n "$rc_feed" ] && [ "$rc_feed" != "$VERSION" ]; then
@@ -137,6 +140,12 @@ refresh_rc() {
   gh release upload "$RC_TAG" --repo "$R" --clobber "$tmp/out/latest.json"
 }
 
+# Dies when the APK's version code is not above the one in the feed $2, which people on $1 may have installed.
+android_rises() {
+  feed_py --android-after latest.json "$2" \
+    || die "the version code of the Android app is not above the one $1 has, Android would refuse it. Start a new run"
+}
+
 publish() {
   cd "$1"
   preflight
@@ -153,8 +162,15 @@ publish() {
   sha256sum "${files[@]}" > SHA256SUMS.txt
   feed_py . "$VERSION" "https://github.com/$R/releases/download/$TAG" latest.json
   if [ -n "$rc_feed" ] && feed_py --after "$VERSION" "$rc_feed"; then
-    feed_py --android-after latest.json "$tmp/rc/latest.json" \
-      || die "the version code of the Android app is not above the one $RC_TAG has, Android would refuse it. Start a new run"
+    android_rises "$RC_TAG" "$tmp/rc/latest.json"
+  fi
+  if [ -f fundacad-2-experimental-android-arm64.apk ] && [ "$own" != published ]; then
+    local tag
+    mkdir -p "$tmp/before"
+    for tag in "${before[@]}"; do
+      gh release download "$tag" --repo "$R" --pattern latest.json --dir "$tmp/before" --clobber
+      android_rises "$tag" "$tmp/before/latest.json"
+    done
   fi
   notes > "$tmp/notes.md"
   if [ "$DRY_RUN" != false ]; then

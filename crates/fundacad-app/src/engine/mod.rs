@@ -55,6 +55,13 @@ pub struct Link {
     pub blob_dir: PathBuf,
 }
 
+impl Link {
+    /// What tells the document from every other, its file or the folder of its session.
+    pub fn document(&self) -> &Path {
+        self.path.as_deref().unwrap_or(&self.blob_dir)
+    }
+}
+
 impl Drop for Session {
     fn drop(&mut self) {
         remove_blobs(&self.blob_dir);

@@ -121,7 +121,7 @@ public final class Installer {
         }
     }
 
-    /** The version code of the APK at `path` and whether this app and its key are the same, null for no APK. */
+    /** The version code of the APK at `path`, whether it is this app with its key, and its version, null for no APK. */
     public String inspect(String path) {
         PackageManager packages = activity.getPackageManager();
         try {
@@ -137,7 +137,7 @@ public final class Installer {
             HashSet<Signature> theirs = new HashSet<>(Arrays.asList(signers(apk)));
             HashSet<Signature> ours = new HashSet<>(Arrays.asList(signers(own)));
             boolean same = activity.getPackageName().equals(apk.packageName) && !ours.isEmpty() && ours.equals(theirs);
-            return apk.getLongVersionCode() + "\n" + same;
+            return apk.getLongVersionCode() + "\n" + same + "\n" + apk.versionName;
         } catch (PackageManager.NameNotFoundException e) {
             throw new IllegalStateException(e);
         }

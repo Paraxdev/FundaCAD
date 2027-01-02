@@ -254,6 +254,10 @@ pub struct State {
     settings_bytes: usize,
     settings_dirty: bool,
     saved_at: Option<Instant>,
+    /// The old value of each setting touched by this call.
+    undo: BTreeMap<String, Option<String>>,
+    /// The keys this call forgets once it returns.
+    forget: Vec<String>,
     commands: BTreeSet<String>,
     next_timer: u64,
     next_request: u64,
@@ -290,6 +294,33 @@ impl State {
             Some(Some(ty)) if self.view_types.contains(&ty) => Ok(()),
             None => Ok(()),
             _ => Err(Failure::Failed("none of the plugin's tools is running".into())),
+        }
+    }
+
+    /// Keeps the settings and forgets the keys the call asked for, or undoes both when it was stopped halfway.
+    fn settle(&mut self, commit: bool, bytes_before: usize) {
+        let undo = std::mem::take(&mut self.undo);
+        let forget = std::mem::take(&mut self.forget);
+        if !commit {
+            self.settings_bytes = bytes_before;
+            for (key, was) in undo {
+                match was {
+                    Some(v) => self.settings.insert(key, v),
+                    None => self.settings.remove(&key),
+                };
+            }
+            return;
+        }
+        self.settings_dirty |= !undo.is_empty();
+        for name in forget {
+            lock(&self.setup.ledger).keep_key(&name, None);
+            let id = self.setup.id.clone();
+            // The keychain may wait for the person, which a call must not.
+            std::thread::spawn(move || {
+                if let Err(e) = crate::plugins::onshape::keystore::erase(&id, &name) {
+                    log::warn!("plugin {id}: its key {name} stays in the keychain: {e}");
+                }
+            });
         }
     }
 
@@ -448,8 +479,8 @@ impl wit::fundacad::app::host::Host for State {
             return Err(Failure::Failed("a plugin keeps at most 1 MB of settings".into()));
         }
         self.settings_bytes = total;
-        self.settings.insert(key, value);
-        self.settings_dirty = true;
+        let was = self.settings.insert(key.clone(), value);
+        self.undo.entry(key).or_insert(was);
         Ok(())
     }
 
@@ -705,7 +736,8 @@ impl wit::fundacad::app::host::Host for State {
         }
         let origin = self.target(&origin)?.origin();
         let ledger = lock(&self.setup.ledger);
-        if ledger.key(&name).is_none() && ledger.keys().len() >= ledger::MAX_KEYS {
+        let kept = ledger.keys().iter().filter(|(n, _)| !self.forget.contains(n)).count();
+        if ledger.key(&name).is_none() && kept >= ledger::MAX_KEYS {
             return Err(Failure::Failed(format!("a plugin keeps at most {} keys", ledger::MAX_KEYS)));
         }
         drop(ledger);
@@ -713,24 +745,16 @@ impl wit::fundacad::app::host::Host for State {
     }
 
     fn secret_has(&mut self, name: String) -> bool {
-        self.has(ledger::SECRETS) && lock(&self.setup.ledger).key(&name).is_some()
+        self.has(ledger::SECRETS) && !self.forget.contains(&name) && lock(&self.setup.ledger).key(&name).is_some()
     }
 
     fn secret_forget(&mut self, name: String) -> Result<(), Failure> {
         if !self.has(ledger::SECRETS) {
             return Err(refused(ledger::SECRETS));
         }
-        if !self.secret_has(name.clone()) {
-            return Ok(());
+        if self.secret_has(name.clone()) {
+            self.forget.push(name);
         }
-        lock(&self.setup.ledger).keep_key(&name, None);
-        let id = self.setup.id.clone();
-        // The keychain may wait for the person, which a call must not.
-        std::thread::spawn(move || {
-            if let Err(e) = crate::plugins::onshape::keystore::erase(&id, &name) {
-                log::warn!("plugin {id}: its key {name} stays in the keychain: {e}");
-            }
-        });
         Ok(())
     }
 
@@ -952,6 +976,8 @@ impl Logic {
             settings_bytes,
             settings_dirty: false,
             saved_at: None,
+            undo: BTreeMap::new(),
+            forget: Vec::new(),
             commands: BTreeSet::new(),
             next_timer: 0,
             next_request: 0,
@@ -1013,6 +1039,7 @@ impl Logic {
     fn call<R>(
         &mut self,
         budget: Duration,
+        commit: impl FnOnce(&R) -> bool,
         f: impl FnOnce(&World, &mut Store<State>) -> wasmtime::Result<R>,
     ) -> Result<R, String> {
         if let Some(why) = &self.dead {
@@ -1020,12 +1047,14 @@ impl Logic {
         }
         let _t = Ticking::start();
         arm(&mut self.store, budget);
+        let bytes_before = self.store.data().settings_bytes;
         let result = f(&self.world, &mut self.store);
         let ran = self.store.data().ran();
         let overran = ran > budget;
         let id = self.store.data().setup.id.clone();
         // Written once the call returns, so the disk's pace never counts against the plugin's budget.
         let s = self.store.data_mut();
+        s.settle(result.as_ref().is_ok_and(commit), bytes_before);
         if s.settings_dirty && s.saved_at.is_none_or(|t| t.elapsed() >= SAVE_EVERY) {
             s.save_settings();
         }
@@ -1076,20 +1105,20 @@ impl Logic {
     }
 
     pub fn activate(&mut self, locale: &str) -> Result<(), String> {
-        self.call(EVENT_BUDGET, |w, s| w.call_activate(s, locale))?
+        self.call(EVENT_BUDGET, Result::is_ok, |w, s| w.call_activate(s, locale))?
     }
 
     /// What the plugin asks of the app while it renders is dropped, a render only draws.
     pub fn render(&mut self, surface: &str) -> Result<String, String> {
         let pending = self.take_outbox();
-        let tree = self.call(EVENT_BUDGET, |w, s| w.call_render(s, surface));
+        let tree = self.call(EVENT_BUDGET, |_| false, |w, s| w.call_render(s, surface));
         self.store.data_mut().out = pending;
         tree
     }
 
     pub fn on_event(&mut self, event: &Event) -> Result<(), String> {
         self.unasked = matches!(event, Event::Timer(_) | Event::Reply(_));
-        let r = self.call(EVENT_BUDGET, |w, s| w.call_on_event(s, event));
+        let r = self.call(EVENT_BUDGET, |_| true, |w, s| w.call_on_event(s, event));
         if self.unasked {
             self.stop_when_too_busy();
         }
@@ -1099,13 +1128,13 @@ impl Logic {
     pub fn on_view(&mut self, event: &Event) -> Result<(), String> {
         self.unasked = false;
         self.store.data_mut().in_view = true;
-        let r = self.call(VIEW_BUDGET, |w, s| w.call_on_event(s, event));
+        let r = self.call(VIEW_BUDGET, |_| true, |w, s| w.call_on_event(s, event));
         self.store.data_mut().in_view = false;
         r
     }
 
     pub fn deactivate(&mut self) {
-        let _ = self.call(EVENT_BUDGET, |w, s| w.call_deactivate(s));
+        let _ = self.call(EVENT_BUDGET, |_| true, |w, s| w.call_deactivate(s));
         self.flush();
     }
 

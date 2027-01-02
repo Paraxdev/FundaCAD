@@ -268,6 +268,9 @@ public:
   std::vector<TopoDS_Shape> roots;
   std::vector<Note> notes;
   bool is_assembly = false;
+  // Solids of a STEP file given to other threads, and how many of them the result has from there.
+  size_t ahead_planned = 0;
+  size_t ahead_kept = 0;
 };
 
 struct StepAssemblyWalk {
@@ -777,14 +780,22 @@ inline std::unique_ptr<StepAssembly> step_assembly_read(rust::Str path, int32_t 
   // shows it is alive and stops on a cancel.
   Message_ProgressScope whole(progress, "STEP", 20);
   double rest = 19;
+  size_t ahead_planned = 0, ahead_kept = 0;
   {
-    StepAhead ahead(reader->ChangeReader());
-    if (ahead.planned() > 0) {
+    if (whole.UserBreak()) {
+      throw std::runtime_error("cancelled");
+    }
+    StepAhead ahead(reader->ChangeReader(), whole);
+    ahead_planned = ahead.planned();
+    if (ahead_planned > 0) {
       const double planned = secs(t0);
-      size_t kept = ahead.run(whole.Next(16)) ? ahead.bind() : 0;
+      if (!ahead.run(whole.Next(16))) {
+        throw std::runtime_error("cancelled");
+      }
+      ahead_kept = ahead.bind();
       rest = 3;
       if (timed) {
-        std::fprintf(stderr, "[bench] step ahead %zu of %zu solids, %.3f s, plan %.3f s\n", kept, ahead.planned(),
+        std::fprintf(stderr, "[bench] step ahead %zu of %zu solids, %.3f s, plan %.3f s\n", ahead_kept, ahead_planned,
                      secs(t0), planned);
       }
     }
@@ -805,6 +816,8 @@ inline std::unique_ptr<StepAssembly> step_assembly_read(rust::Str path, int32_t 
   if (timed) {
     std::fprintf(stderr, "[bench] step walk %.3f s\n", secs(t0));
   }
+  walked->ahead_planned = ahead_planned;
+  walked->ahead_kept = ahead_kept;
   return walked;
 }
 
@@ -915,6 +928,8 @@ inline std::unique_ptr<TopoDS_Shape> step_assembly_root_shape(const StepAssembly
   return std::unique_ptr<TopoDS_Shape>(new TopoDS_Shape(a.roots.at(i)));
 }
 inline bool step_assembly_is_assembly(const StepAssembly &a) { return a.is_assembly; }
+inline size_t step_assembly_ahead_planned(const StepAssembly &a) { return a.ahead_planned; }
+inline size_t step_assembly_ahead_kept(const StepAssembly &a) { return a.ahead_kept; }
 inline int32_t step_edges_away(const TopoDS_Shape &shape, double limit, rust::Slice<double> widest) {
   double w = 0.0;
   int32_t n = step_heal_edges_away(shape, limit, w);

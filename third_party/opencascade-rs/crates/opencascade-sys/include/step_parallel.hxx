@@ -59,16 +59,17 @@
 #include <XSControl_WorkSession.hxx>
 #include <algorithm>
 #include <set>
+#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 class StepAhead {
 public:
-  explicit StepAhead(STEPControl_Reader &reader) : m_session(reader.WS()) {
+  StepAhead(STEPControl_Reader &reader, const Message_ProgressScope &progress) : m_session(reader.WS()) {
     try {
       OCC_CATCH_SIGNALS
-      plan();
+      plan(progress);
     } catch (const Standard_Failure &) {
       m_jobs.clear();
     }
@@ -91,7 +92,9 @@ public:
     // OCCT fills some tables on their first use and without a lock, a light solid alone does that.
     transfer(m_jobs.back(), ranges.back());
     OSD_Parallel::For(0, static_cast<int>(m_jobs.size()) - 1, [&](int i) { transfer(m_jobs[i], ranges[i]); });
-    return !whole.UserBreak();
+    return !whole.UserBreak() && std::all_of(m_jobs.begin(), m_jobs.end(), [](const Job &job) {
+      return !job.done.IsNull();
+    });
   }
 
   size_t bind() {
@@ -140,6 +143,9 @@ private:
   }
 
   void transfer(Job &job, const Message_ProgressRange &range) const {
+    if (range.UserBreak()) {
+      return;
+    }
     job.done = new Transfer_TransientProcess(std::max(100, job.faces * 8));
     Handle(Message_Messenger) quiet = new Message_Messenger();
     quiet->ChangePrinters().Clear();
@@ -205,11 +211,13 @@ private:
            (!exact.IsNull() && !exact->GlobalUnitAssignedContext().IsNull());
   }
 
-  static std::vector<Handle(StepShape_Face)> faces_of(const Handle(StepRepr_RepresentationItem) & item) {
-    std::vector<Handle(StepShape_Face)> faces;
-    auto add = [&faces](const Handle(StepShape_ConnectedFaceSet) & shell) {
-      for (int i = 1; !shell.IsNull() && !shell->CfsFaces().IsNull() && i <= shell->NbCfsFaces(); ++i) {
-        faces.push_back(shell->CfsFacesValue(i));
+  static std::set<Handle(StepShape_ConnectedFaceSet)> shells_of(const Handle(StepRepr_RepresentationItem) & item) {
+    std::set<Handle(StepShape_ConnectedFaceSet)> shells;
+    auto add = [&shells](const Handle(StepShape_ConnectedFaceSet) & shell) {
+      const auto turned = Handle(StepShape_OrientedClosedShell)::DownCast(shell);
+      const Handle(StepShape_ConnectedFaceSet) faces = turned.IsNull() ? shell : turned->ClosedShellElement();
+      if (!faces.IsNull() && !faces->CfsFaces().IsNull()) {
+        shells.insert(faces);
       }
     };
     if (const auto solid = Handle(StepShape_ManifoldSolidBrep)::DownCast(item)) {
@@ -225,7 +233,45 @@ private:
       add(shell.OpenShell());
       add(shell.ClosedShell());
     }
-    return faces;
+    return shells;
+  }
+
+  // The jobs whose solids have a shell or a face in common, each would build all of it again.
+  std::set<const Job *> sharing() {
+    std::set<const Job *> found;
+    std::unordered_map<Key, const Job *> owner;
+    const auto claim = [&](Key part, const Job &job) {
+      const auto first = owner.emplace(part, &job);
+      if (first.first->second != &job) {
+        found.insert({&job, first.first->second});
+      }
+      return first.second;
+    };
+    for (Job &job : m_jobs) {
+      int faces = 0;
+      for (const Handle(StepShape_ConnectedFaceSet) & shell : shells_of(job.item)) {
+        if (!claim(shell.get(), job)) {
+          continue;
+        }
+        faces += shell->NbCfsFaces();
+        for (int i = 1; i <= shell->NbCfsFaces(); ++i) {
+          claim(shell->CfsFacesValue(i).get(), job);
+        }
+      }
+      job.faces = std::max(1, faces);
+    }
+    return found;
+  }
+
+  bool faces_only_checked(const Job &job) const {
+    for (const Handle(StepShape_ConnectedFaceSet) & shell : shells_of(job.item)) {
+      for (int i = 1; i <= shell->NbCfsFaces(); ++i) {
+        if (!only_checked(shell->CfsFacesValue(i).get(), job)) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   static bool is_ideas(const Handle(StepData_StepModel) & model) {
@@ -240,7 +286,7 @@ private:
     return false;
   }
 
-  void plan() {
+  void plan(const Message_ProgressScope &progress) {
     const auto model = Handle(StepData_StepModel)::DownCast(m_session->Model());
     if (model.IsNull() || OSD_ThreadPool::DefaultPool()->NbThreads() < 2 || is_ideas(model)) {
       return;
@@ -278,17 +324,35 @@ private:
     }
 
     // What a product, its relationships and its mapped items lead to is what the serial transfer reaches.
+    // Many products on one much related representation reach every pair of the two, a real file stays far below.
+    size_t left = 4 * static_cast<size_t>(model->NbEntities());
+    const auto too_many = [&left](size_t steps) {
+      left -= std::min(left, steps);
+      return left == 0;
+    };
     while (!open.empty()) {
+      if (progress.UserBreak()) {
+        throw std::runtime_error("cancelled");
+      }
       const auto at = open.back();
       open.pop_back();
       std::vector<Handle(StepShape_ShapeRepresentation)> own{at.first};
       const auto others = related.find(at.first.get());
       if (others != related.end()) {
+        if (too_many(others->second.size())) {
+          return;
+        }
         own.insert(own.end(), others->second.begin(), others->second.end());
       }
       for (const Handle(StepShape_ShapeRepresentation) & rep : own) {
         if (!m_shapes[rep.get()].insert(at.second).second && rep != at.first) {
           continue;
+        }
+        if (progress.UserBreak()) {
+          throw std::runtime_error("cancelled");
+        }
+        if (too_many(1 + (rep->Items().IsNull() ? 0 : rep->NbItems()))) {
+          return;
         }
         for (int i = 1; !rep->Items().IsNull() && i <= rep->NbItems(); ++i) {
           const auto copy = Handle(StepRepr_MappedItem)::DownCast(rep->ItemsValue(i));
@@ -356,13 +420,9 @@ private:
       }
     }
     // A mesh of a solid can name its faces, such a one is left to the serial transfer before it costs time.
-    for (Job &job : m_jobs) {
-      const std::vector<Handle(StepShape_Face)> faces = faces_of(job.item);
-      job.faces = std::max<int>(1, static_cast<int>(faces.size()));
-      const bool free = only_checked(job.item.get(), job) &&
-                        std::all_of(faces.begin(), faces.end(), [&](const Handle(StepShape_Face) & face) {
-                          return only_checked(face.get(), job);
-                        });
+    const std::set<const Job *> shared = sharing();
+    for (const Job &job : m_jobs) {
+      const bool free = shared.count(&job) == 0 && only_checked(job.item.get(), job) && faces_only_checked(job);
       if (!free && taken.erase(job.item.get()) != 0) {
         m_met.erase(job.item.get());
         meet(job.item, nullptr, taken);

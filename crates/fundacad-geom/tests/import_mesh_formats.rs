@@ -1035,9 +1035,16 @@ fn a_mesh_leaves_as_glb_and_obj_with_the_materials_and_coordinates_it_came_with(
     let beside = |name: &str| std::fs::read(dir().join("out").join(name)).ok();
     assert_eq!(beside("my_box.mtl").as_deref(), Some(&b"someone else's"[..]));
     assert!(beside("my_box_2.mtl").is_some());
+    let library = beside("my_box_2.mtl").unwrap();
+    write("out/other.obj", &beside("my box.obj").unwrap());
+    write("out/my_box_1.png", &png(9));
     for (fmt, glows) in [("glb", true), ("obj", false)] {
         let wood = &back(&apart, fmt)["materials"][0];
         assert_eq!((&wood["metalness"], &wood["roughness"]), (&json!(0.1), &json!(0.55)), "{fmt}");
         assert_eq!(wood["emissive"].as_f64().unwrap_or(0.0) > 0.0, glows, "{fmt}: {wood}");
     }
+    assert_eq!(beside("my_box.mtl").as_deref(), Some(&b"someone else's"[..]), "exported again");
+    assert_eq!(beside("my_box_2.mtl").unwrap(), library, "another model still uses this library");
+    assert_eq!(beside("my_box_1.png").unwrap(), png(9), "an edited picture survives");
+    assert!(beside("my_box_3.mtl").is_some());
 }

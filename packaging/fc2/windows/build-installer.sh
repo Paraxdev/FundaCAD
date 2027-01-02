@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Packs the portable folder into FundaCAD 2's per user setup.exe, on Windows under Git Bash.
-# Usage: build-installer.sh <folder with the three programs, LICENSE and README.txt> <out.exe> [version]
+# Usage: build-installer.sh <folder with the three programs, fundacad-thumbs.dll, LICENSE and README.txt> <out.exe> [version]
 # The NSIS in nsis.sha256 is fetched into $TOOLS (default a temp dir).
 set -euo pipefail
 

@@ -103,6 +103,8 @@ pub struct StepAssembly {
     pub roots: Vec<Shape>,
     pub notes: Vec<StepNote>,
     pub is_assembly: bool,
+    /// Solids of a STEP file given to other threads, and how many of them the result has from there.
+    pub ahead: (usize, usize),
     raw: UniquePtr<ffi::StepAssembly>,
 }
 
@@ -269,7 +271,8 @@ fn assembly_from(raw: UniquePtr<ffi::StepAssembly>) -> Result<StepAssembly, Erro
         });
     }
     let is_assembly = ffi::step_assembly_is_assembly(a);
-    Ok(StepAssembly { nodes, leaves, roots, notes, is_assembly, raw })
+    let ahead = (ffi::step_assembly_ahead_planned(a), ffi::step_assembly_ahead_kept(a));
+    Ok(StepAssembly { nodes, leaves, roots, notes, is_assembly, ahead, raw })
 }
 
 /// How many edges of `shape` lie more than `limit` from a face they bound, and

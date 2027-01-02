@@ -34,7 +34,7 @@ Surface Patch closes a loop of edges with a surface. Where the loop lies in one 
 
 An edge can differ from the others: click the row **Touch only**, **Tangent** or **Curvature** below **Edges** and pick it there. Around a hole in a solid the patch meets the face that has the hole in it.
 
-Where an edge cannot meet its face as asked, for example at a corner where two faces ask for two directions, the patch is still made and its step in History says so. Choose Touch for that edge, or a milder continuity.
+Where an edge cannot meet its face as asked, for example at a corner where two faces ask for two directions, the patch is still made and its step in History says so. While the step is open the edge is marked in the view, with how many degrees it is off or that its curvature is not reached. Choose Touch for that edge, or a milder continuity.
 
 Join to body makes a solid once nothing is left open. It is refused on a body that is a solid already, because a face there has nothing to close.
 

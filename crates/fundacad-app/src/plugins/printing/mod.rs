@@ -622,14 +622,15 @@ impl Printing {
     /// still open on that file from the last send.
     fn send_to_slicer(&mut self, install: slicer::Install, prefs: slicer::Prefs, name: String, cx: &mut Context<Self>) {
         use fundacad_client::transfer::export::{
-            export_fields, BodyScope, Colors, ExportFormat, ExportSettings, ExportStart,
+            export_fields, export_warnings, BodyScope, Colors, ExportFormat, ExportSettings, ExportStart,
         };
         if self.slicing {
             return;
         }
         let Some(vp) = self.viewport.upgrade() else { return };
         let vp = vp.read(cx);
-        let Some(link) = vp.session_link(None) else {
+        let files = crate::files::current(cx);
+        let Some(link) = vp.session_link(files.as_ref().and_then(|f| f.read(cx).path())) else {
             return fail_toast(cx, i18n::t("files.openDocumentFirst"));
         };
         if vp.bodies().is_empty() {
@@ -651,6 +652,7 @@ impl Printing {
         let dir =
             plugin_dir.as_ref().map_or_else(|| std::env::temp_dir().join("FundaCAD-slicer"), |d| d.join("staging"));
         let file = slicer::staging_name(&name, ExportFormat::ThreeMfProject.ext());
+        let document = link.document().to_path_buf();
         let mut settings = ExportSettings { format: ExportFormat::ThreeMfProject, ..Default::default() };
         settings.pick_refinement(prefs.mesh);
         let orca = install.kind.takes_orca_presets();
@@ -661,7 +663,7 @@ impl Printing {
         overlay::toast(cx, Toast::info(tr!("printing.slicer.exporting", program = &install.label)));
         let client = link.client.clone();
         let task = cx.background_spawn(async move {
-            let path = slicer::staging_path(&dir, &file)
+            let staged = slicer::Staged::new(&dir, &document, &file)
                 .map_err(|e| tr!("printing.slicer.exportFailed", reason = &e.to_string()))?;
             let presets = if orca {
                 let datadir = slicer::datadir(plugin_dir.as_deref(), dirs::config_dir().as_deref()).unwrap_or_default();
@@ -672,20 +674,30 @@ impl Printing {
                 None
             };
             let colors = Some(Colors { palette: &palette, body_colors: &body_colors });
-            let mut fields = export_fields(&settings, &scope, &start, None, &path.to_string_lossy(), colors);
+            let mut fields = export_fields(&settings, &scope, &start, None, &staged.path.to_string_lossy(), colors);
             if let Some(p) = &presets {
                 fields.insert("settings".into(), serde_json::Value::Object(p.iter().cloned().collect()));
             }
             fields.extend(running);
             let result = client.export(fields).map_err(|r| tr!("printing.slicer.exportFailed", reason = &r.message))?;
-            let written = fundacad_client::transfer::export::written_paths(&result);
-            Ok::<_, String>((written.first().map_or(path, PathBuf::from), presets.is_some()))
+            Ok::<_, String>((staged, presets.is_some(), export_warnings(&result)))
         });
         cx.spawn(async move |this, cx| {
             let out = task.await;
+            if let Ok((_, _, missing)) = &out {
+                if !slicer::accepted(missing, cx).await {
+                    let _ = this.update(cx, |this, _| this.slicing = false);
+                    return;
+                }
+            }
             let _ = this.update(cx, |this, cx| {
                 this.slicing = false;
-                match out.and_then(|(model, preset)| this.open_model(&install, &model, preset)) {
+                let opened = out.and_then(|(staged, preset, _)| {
+                    let model =
+                        staged.publish().map_err(|e| tr!("printing.slicer.exportFailed", reason = &e.to_string()))?;
+                    this.open_model(&install, &model, preset)
+                });
+                match opened {
                     Ok(line) => overlay::toast(cx, Toast::info(line)),
                     Err(line) => fail_toast(cx, line),
                 }

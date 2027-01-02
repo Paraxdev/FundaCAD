@@ -31,15 +31,22 @@ fn with_realtime_while_moving_off_a_move_keeps_tracing() {
 
 #[test]
 fn the_trace_is_rendered_smaller_on_dense_or_tall_screens() {
-    assert_eq!(render_scale(1.0, 900.0, 0.0), 0.75);
-    assert_eq!(render_scale(2.0, 700.0, 0.0), 0.5);
-    assert_eq!(render_scale(1.0, 1500.0, 0.0), 0.5);
+    assert_eq!(render_scale(1.0, 900.0, 0.0, false), 0.75);
+    assert_eq!(render_scale(2.0, 700.0, 0.0, false), 0.5);
+    assert_eq!(render_scale(1.0, 1500.0, 0.0, false), 0.5);
 }
 
 #[test]
 fn a_stored_trace_scale_replaces_the_automatic_one() {
-    assert_eq!(render_scale(2.0, 700.0, 0.9), 0.9);
-    assert_eq!(render_scale(1.0, 900.0, 0.3), 0.3);
+    assert_eq!(render_scale(2.0, 700.0, 0.9, false), 0.9);
+    assert_eq!(render_scale(1.0, 900.0, 0.3, false), 0.3);
+}
+
+#[test]
+fn a_print_is_traced_at_every_pixel_of_the_view() {
+    assert_eq!(render_scale(1.0, 900.0, 0.0, true), 1.0);
+    assert_eq!(render_scale(2.0, 700.0, 0.0, true), 1.0);
+    assert_eq!(render_scale(1.0, 900.0, 0.5, true), 0.5);
 }
 
 #[test]

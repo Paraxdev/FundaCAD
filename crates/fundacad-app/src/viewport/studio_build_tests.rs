@@ -30,6 +30,23 @@ fn now<F: std::future::Future>(f: F) -> F::Output {
     }
 }
 
+/// Serial on the driver, including when several tests build the same large pipelines for the first time.
+pub(super) fn on_backends(mut check: impl FnMut(wgpu::Adapter, wgpu::Device, wgpu::Queue)) {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    for backends in [wgpu::Backends::VULKAN, wgpu::Backends::GL] {
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.backends = backends;
+        let instance = wgpu::Instance::new(desc);
+        let Ok(adapter) = now(instance.request_adapter(&Default::default())) else {
+            eprintln!("skipped: no {backends:?} adapter");
+            continue;
+        };
+        let (device, queue) = now(adapter.request_device(&Default::default())).expect("device");
+        check(adapter, device, queue);
+    }
+}
+
 pub(super) fn renderer() -> Renderer {
     renderer_with(wgpu::Backends::VULKAN | wgpu::Backends::METAL, |a| a.limits())
 }

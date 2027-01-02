@@ -647,7 +647,7 @@ fn built_payloads(
     };
     let made: Vec<(usize, Option<(FullBody, std::time::Duration)>)> = if crate::par::worth_it(misses.len()) {
         let shapes: Vec<&Shape> = misses.iter().filter_map(|&i| bodies[i].shape).collect();
-        let groups = crate::bench::phase("share_groups", || crate::par::share_groups(&shapes));
+        let groups = crate::bench::phase("share_groups", || crate::par::touch_groups(&shapes));
         crate::bench::note("mesh_groups", groups.len());
         crate::bench::note("mesh_largest_group", groups.iter().map(Vec::len).max().unwrap_or(0));
         let work = crate::par::Shared(&mesh_one);

@@ -436,6 +436,11 @@ pub fn waiting(f: &serde_json::Map<String, serde_json::Value>) -> bool {
     f.get("type").and_then(serde_json::Value::as_str).and_then(forms::form).is_some_and(|form| form.waiting(f))
 }
 
+/// Whether `field` of a plugin's step holds fewer picks than its form needs.
+pub fn lacks(f: &serde_json::Map<String, serde_json::Value>, field: &str) -> bool {
+    f.get("type").and_then(serde_json::Value::as_str).and_then(forms::form).is_some_and(|form| form.lacks(f, field))
+}
+
 /// Whether a plugin tool's clicks in the view now place things, so its filled pick has to let go of them.
 pub fn placing(f: &serde_json::Map<String, serde_json::Value>) -> bool {
     f.get("type").and_then(serde_json::Value::as_str).and_then(forms::form).is_some_and(|form| form.placing(f))

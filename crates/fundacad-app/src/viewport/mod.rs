@@ -50,6 +50,7 @@ mod dispose_tests;
 mod doc_list;
 mod drag;
 mod drag_chip;
+mod drive_play;
 pub(crate) mod dwell;
 mod edge_band;
 mod edge_drag;
@@ -112,6 +113,7 @@ pub use gizmo::feel::move_step;
 pub use gizmo::parts::snap_scale_factor;
 pub use gizmo::typed::Typed;
 mod bounce;
+pub mod box_press;
 mod bvh;
 #[cfg(test)]
 #[path = "empty_click_tests.rs"]
@@ -160,6 +162,7 @@ mod over_trace;
 pub mod paint;
 pub mod panorama;
 mod pass_time;
+mod patch_marks;
 #[cfg(test)]
 #[path = "path_pattern_tests.rs"]
 mod path_pattern_tests;
@@ -1024,6 +1027,7 @@ impl Viewport {
         if self.blend.is_some() {
             return Err(i18n::t("viewport.edgeDragged"));
         }
+        let failed = self.failed_beside();
         let session = self.session.as_mut().ok_or_else(|| i18n::t("files.openDocumentFirst"))?;
         let before = session.doc.clone();
         let moved = self.tool.as_ref().and_then(|t| t.moved.clone());
@@ -1044,7 +1048,10 @@ impl Viewport {
             // A running tool's own edits are one step, recorded when it finishes.
             match (self.tool.as_mut(), aside) {
                 (None, _) => self.undo.record(before, key, label),
-                (Some(t), Some(aside)) => self.undo.record(t.take_beside(aside), key, label),
+                (Some(t), Some(aside)) => {
+                    self.undo.record(t.take_beside(aside), key, label);
+                    self.edited_beside(failed);
+                }
                 (Some(_), None) => {}
             }
             self.settle_tool(cx);
@@ -1071,6 +1078,7 @@ impl Viewport {
             return false;
         };
         let Some(before) = self.undo.take_open(&key) else { return false };
+        let failed = self.failed_beside();
         let Some(session) = self.session.as_mut() else { return false };
         let back = match self.tool.as_mut() {
             Some(t) => {
@@ -1086,6 +1094,7 @@ impl Viewport {
         }) {
             log::info!("the canceled drag did not go back: {why}");
         }
+        self.edited_beside(failed);
         self.win.changes += 1;
         self.show_built();
         cx.notify();
@@ -1425,6 +1434,7 @@ impl Viewport {
         if let Some(mesh) = latest.filter(|m| !self.stream_hold(m, cx)) {
             self.apply_mesh(mesh, cx);
         }
+        self.settle_beside();
         self.prove_commit(cx);
         self.next_pull_go(cx);
         self.len_tick(cx);
@@ -1453,8 +1463,8 @@ impl Viewport {
         let before = std::mem::replace(&mut self.built, mesh.bodies.clone());
         self.faces.builds += 1;
         let failed = mesh.bodies.is_empty() || self.issues.iter().any(|i| !i.warning && !i.note);
-        let parted = self.parted(&before, &mesh.result, failed);
-        let lost = self.follow_faces(failed, parted);
+        let parted = self.parted(&mesh.result, failed);
+        let lost = self.follow_faces(&before, parted, failed);
         // A rolled back timeline hides later faces on purpose, so it says nothing.
         if lost > 0 && !self.doc().is_some_and(|d| d.contains_key("rollback")) {
             crate::overlay::toast(cx, crate::overlay::Toast::warning(tr!("rebuild.faceMaterialsLost", n = lost)));
@@ -1824,6 +1834,7 @@ impl Viewport {
                 || self.gizmo_dragging()
                 || self.revolve_held()
                 || self.joint_held()
+                || self.drive_playing()
                 || self.radial_held()
                 || self.prop_dragging(),
             size: size(
@@ -2660,6 +2671,7 @@ impl Render for Viewport {
                         let (picked, hover) = (Hsla::from(t.accent), Hsla::from(t.accent_hot));
                         let bg = Hsla::from(t.bg);
                         let t_error = t.error;
+                        let warn = Hsla::from(t.warn);
                         let [accent, error, pick_line, ink] =
                             [t.accent, t.error, t.pick_line, t.text].map(crate::theme::Rgb::number);
                         let select = t.select.map(crate::theme::Rgb::number);
@@ -2724,6 +2736,7 @@ impl Render for Viewport {
                             this.paint_area(bounds, picked, window);
                             this.paint_point_pick([picked, hover, bg], window);
                             this.paint_curve([picked, hover, bg], window);
+                            this.paint_patch_misses(warn, window);
                             this.paint_freeform([sculpted, hover, bg], window);
                             this.paint_section([picked, hover, bg], window);
                             this.paint_len([picked, hover, bg], window);
@@ -2771,6 +2784,7 @@ impl Render for Viewport {
             .children(self.freeform_gizmo_layer(cx))
             .children(self.prop_gizmo_layer(cx))
             .children(self.stress_layer(crate::theme::ActiveTheme::theme(&**cx)))
+            .children(self.patch_layer())
             .children(self.stress_rim_layer(crate::theme::ActiveTheme::theme(&**cx)))
             .children(self.stress_arrow_layer(crate::theme::ActiveTheme::theme(&**cx)))
             .children(self.hook_layers(cx))
