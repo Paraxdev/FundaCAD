@@ -15,7 +15,7 @@ use crate::kernel::Kind;
 mod tests;
 
 /// OCCT readers are const and its handle counters atomic. The one writer, BRepMesh, writes into the
-/// faces it is given, and callers pass shapes that share no face, so no two threads reach one TShape.
+/// faces and edges it is given, and callers pass it shapes that share none of them.
 pub struct Shared<T>(pub T);
 
 unsafe impl<T> Send for Shared<T> {}
@@ -99,19 +99,19 @@ fn tshapes(shape: &Shape, kind: Kind) -> Vec<u64> {
     crate::kernel::subshapes(shape, kind).iter().map(|s| fq::FQ_tshape(s.raw())).collect()
 }
 
-/// Groups that share no face, each in index order, ordered by first member. A placed copy keeps its
-/// product's TShape, so copies mesh in order on one thread while the rest run beside them.
+/// Groups that share no face, each in index order, ordered by first member. For work that only reads.
 pub fn share_groups(shapes: &[&Shape]) -> Vec<Vec<usize>> {
     groups_by(shapes, face_tshapes)
 }
 
-/// [`share_groups`] for work that heals, which writes into the edges and vertices of what it is given:
-/// groups that share none of those either.
+/// [`share_groups`] for work that heals or meshes, which writes into the edges and vertices of what it is
+/// given: groups that share none of those either. A placed copy keeps its product's TShape, so copies mesh
+/// in order on one thread while the rest run beside them.
 pub fn touch_groups(shapes: &[&Shape]) -> Vec<Vec<usize>> {
     groups_by(shapes, |s| [Kind::Face, Kind::Edge, Kind::Vertex].iter().flat_map(|&kind| tshapes(s, kind)).collect())
 }
 
-fn groups_by(shapes: &[&Shape], parts: impl Fn(&Shape) -> Vec<u64>) -> Vec<Vec<usize>> {
+fn groups_by(shapes: &[&Shape], parts: impl Fn(&Shape) -> Vec<u64> + Sync + Send) -> Vec<Vec<usize>> {
     let mut parent: Vec<usize> = (0..shapes.len()).collect();
     fn find(parent: &mut [usize], mut i: usize) -> usize {
         while parent[i] != i {
@@ -120,9 +120,11 @@ fn groups_by(shapes: &[&Shape], parts: impl Fn(&Shape) -> Vec<u64>) -> Vec<Vec<u
         }
         i
     }
+    let work = Shared(shapes);
+    let listed = map_indexed(shapes.len(), |i| parts(work.get()[i]));
     let mut owner: HashMap<u64, usize> = HashMap::new();
-    for (i, s) in shapes.iter().enumerate() {
-        for t in parts(s) {
+    for (i, parts) in listed.into_iter().enumerate() {
+        for t in parts {
             match owner.entry(t) {
                 std::collections::hash_map::Entry::Occupied(e) => {
                     let (a, b) = (find(&mut parent, *e.get()), find(&mut parent, i));

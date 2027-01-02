@@ -177,7 +177,7 @@ pub fn welded_triangle(remap: &[u32], t: &[u32]) -> Option<[u32; 3]> {
     (a != b && b != c && a != c).then_some([a, b, c])
 }
 
-/// Which group each index belongs to, the inverse of `par::share_groups`.
+/// Which group each index belongs to, the inverse of `par::touch_groups`.
 fn group_index(groups: &[Vec<usize>], n: usize) -> Vec<usize> {
     let mut out = vec![0; n];
     for (g, members) in groups.iter().enumerate() {
@@ -230,7 +230,7 @@ impl Exporter<'_> {
     ) -> Result<(), Failure> {
         let mut ntri = 0;
         let shapes: Vec<&Shape> = bodies.iter().map(|b| b.shape).collect();
-        let groups = crate::par::share_groups(&shapes);
+        let groups = crate::par::touch_groups(&shapes);
         let of_group: Vec<usize> = group_index(&groups, bodies.len());
         // A batch at a time in body order: the triangle budget refuses at the body that passes it, and meshing the
         // whole document up front would hold the very mesh it refuses. The refusal names the same body and count.
