@@ -147,6 +147,7 @@ impl Persist<'_> {
             "errors": snap.errors.iter().map(FeatureError::wire_full).collect::<Vec<_>>(),
             "diagnostics": snap.diagnostics,
             "ids": snap.id_events.iter().map(|e| json!([e.key, e.inherit, e.id, e.part_of, e.slot])).collect::<Vec<_>>(),
+            "sources": snap.bodies.iter().filter(|b| !b.sources.is_empty()).map(|b| (&b.id, &b.sources)).collect::<std::collections::BTreeMap<_,_>>(),
             "owners": owners,
             "face_owners": face_owners,
             "fps": fps,
@@ -241,6 +242,9 @@ pub(super) fn restore_watched(
                 scan: entry.scan,
             },
         );
+        if let Some(sources) = state.get("sources").and_then(|o| o.get(&entry.body_id)) {
+            body.sources = serde_json::from_value(sources.clone()).ok()?;
+        }
         body.mesh_passes = entry.mesh_passes.clone();
         modified.insert(entry.body_id.clone(), (body.identity(), entry.blob_key.clone()));
         bodies.push(body);

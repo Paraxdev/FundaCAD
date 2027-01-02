@@ -141,19 +141,24 @@ pub fn face_anchor_plane(
     let PlaneSpec::Def(cached) = plane else {
         return None;
     };
+    let body = sel.body();
     let sel = serde_json::to_value(sel).ok()?;
     if sel.is_null() || sel.as_object().is_some_and(serde_json::Map::is_empty) {
         return None;
     }
-    let shapes = ctx.shapes();
-    if shapes.is_empty() {
+    let shapes: Vec<_> = ctx.reference_bodies(body).map(|(_, b)| b.shape()).collect();
+    if shapes.is_empty() && body.is_none() {
         return None;
     }
-    let part = if shapes.len() == 1 { shapes[0].clone() } else { kernel::compound(shapes.iter().copied()) };
+    let part = match shapes.as_slice() {
+        [] => None,
+        [one] => Some((*one).clone()),
+        many => Some(kernel::compound(many.iter().copied())),
+    };
     let cached_normal = v3(&cached.normal);
     let mut scratch = Vec::new();
     let found =
-        Resolver::new(Some(&mut scratch), Some(id)).face_on_plane(Some(&part), &sel, cached_normal.to_array(), label);
+        Resolver::new(Some(&mut scratch), Some(id)).face_on_plane(part.as_ref(), &sel, cached_normal.to_array(), label);
     if let Some(f) = found {
         let probe = sa::face_probe(&f);
         let centre = probe.and_then(|p| p.centre).map(DVec3::from_array)?;
@@ -162,8 +167,8 @@ pub fn face_anchor_plane(
         let p = with_x_dir(p, v3(&cached.xdir));
         return Some(agree_with(p, cached_normal));
     }
-    if let Some(at) = at.filter(|_| CYLINDER_ARM) {
-        if let Some(cyl) = nearest_cylinder_face(&part, &sel) {
+    if let (Some(at), Some(part)) = (at.filter(|_| CYLINDER_ARM), &part) {
+        if let Some(cyl) = nearest_cylinder_face(part, &sel) {
             if let Some((loc, dir, r)) = cylinder_axis(&cyl) {
                 if let Some(p) = tangent_plane_on_cylinder(loc, dir, r, v3(at)) {
                     return Some(agree_with(p, cached_normal));

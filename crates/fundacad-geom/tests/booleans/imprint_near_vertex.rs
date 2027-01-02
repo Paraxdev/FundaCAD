@@ -31,3 +31,27 @@ fn a_line_ending_just_off_a_corner_divides_the_face_at_that_corner() {
     let shortest = kernel::subshapes(shape, Kind::Edge).iter().map(kernel::length).fold(f64::INFINITY, f64::min);
     assert!(shortest > 1.0, "the shortest edge is {shortest}mm");
 }
+
+#[test]
+fn a_divide_cuts_the_body_its_sketch_lies_on() {
+    let cube = |id: &str| json!({"id": id, "type": "box", "length": 20, "width": 20, "height": 20, "operation": "new"});
+    let raw = json!({"parameters": {}, "features": [
+        cube("a"),
+        cube("b"),
+        {"id": "m", "type": "move", "bodies": ["body2"], "dx": 30, "dy": 0, "dz": 0},
+        {"id": "s", "type": "sketch",
+         "plane": {"origin": [0, 0, 10], "normal": [0, 0, 1], "xdir": [1, 0, 0]},
+         "face": {"kind": "face", "by": "nearest", "point": [30, 0, 10], "body": "body2"},
+         "entities": [line("l", [30.0, -15.0], [30.0, 15.0])]},
+        {"id": "i", "type": "imprint", "sketch": "s"},
+    ]});
+    let doc: CadDocument = serde_json::from_value(raw.clone()).expect("a document");
+    let r = builder::rebuild(&doc, &raw, &NoWatch).expect("not cancelled");
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    assert_eq!(
+        r.bodies.iter().map(|b| kernel::count(&b.shape, Kind::Face)).collect::<Vec<_>>(),
+        [6, 7],
+        "{:?}",
+        r.diagnostics
+    );
+}

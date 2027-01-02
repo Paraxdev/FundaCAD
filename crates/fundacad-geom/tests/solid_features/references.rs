@@ -60,3 +60,87 @@ fn split_and_duplicate_keep_each_part_with_its_source_after_reordering_or_suppre
         assert!(without.bodies.iter().all(|b| b.id != "body3"), "nothing stands in for the missing half");
     }
 }
+
+fn at3(v: &Value) -> [f64; 3] {
+    [0, 1, 2].map(|i| v[i].as_f64().unwrap_or(f64::NAN))
+}
+
+fn told(r: &Rebuild, id: &str, code: &str) -> bool {
+    r.diagnostics.iter().any(|d| d["feature_id"] == id && d["code"] == code)
+}
+
+fn on_top_of(body: &str, point: [f64; 3]) -> Value {
+    json!({"id": "s", "type": "sketch",
+        "plane": {"origin": [0, 0, point[2]], "normal": [0, 0, 1], "xdir": [1, 0, 0]},
+        "face": {"kind": "face", "by": "nearest", "point": point, "body": body},
+        "entities": [{"type": "circle", "id": "c", "x": point[0], "y": point[1], "radius": 2}]})
+}
+
+fn sketch_z(r: &Rebuild) -> f64 {
+    r.sketch_planes.get("s").map_or(f64::NAN, |p| at3(&p["origin"])[2])
+}
+
+#[test]
+fn a_sketch_on_a_face_follows_its_own_body_past_a_neighbour_that_stayed() {
+    let doc = |h: f64| {
+        [
+            cube("a", [20.0, 20.0, h]),
+            cube("b", [20.0, 20.0, 30.0]),
+            moved("m", "body2", [21.0, 0.0, 0.0]),
+            on_top_of("body1", [5.0, 0.0, 15.0]),
+        ]
+    };
+    assert_eq!(sketch_z(&built(&json!({}), &doc(30.0))), 15.0);
+    assert_eq!(sketch_z(&built(&json!({}), &doc(10.0))), 5.0);
+}
+
+#[test]
+fn a_sketch_whose_body_is_gone_stays_and_says_so() {
+    let doc = [
+        cube("b", [20.0, 20.0, 40.0]),
+        moved("m", "body1", [100.0, 0.0, 0.0]),
+        cube("a", [20.0, 20.0, 20.0]),
+        on_top_of("body2", [5.0, 0.0, 10.0]),
+    ];
+    let first = built(&json!({}), &doc);
+    assert_eq!(sketch_z(&first), 10.0);
+    let map = serde_json::to_value(&first.body_ids).unwrap();
+    let r = built(&map, &[doc[0].clone(), doc[1].clone(), doc[3].clone()]);
+    assert!(sketch_z(&r).is_nan() && told(&r, "s", "referenceNotFound"), "{:?} {:?}", r.sketch_planes, r.diagnostics);
+}
+
+#[test]
+fn a_removed_body_does_not_hand_its_sketch_to_a_coincident_face() {
+    let r = built(
+        &json!({}),
+        &[
+            cube("a", [20.0; 3]),
+            cube("b", [20.0; 3]),
+            json!({"id":"gone", "type":"removeBody", "bodies":["body2"]}),
+            on_top_of("body2", [5.0, 0.0, 10.0]),
+        ],
+    );
+    assert!(told(&r, "s", "referenceNotFound"), "{:?}", r.diagnostics);
+}
+
+#[test]
+fn a_sketch_follows_its_face_into_the_body_or_part_that_took_it() {
+    let cut =
+        json!({"id": "cut", "type": "split", "plane": "YZ", "keep": "both", "groupSides": true, "bodies": ["body1"]});
+    for x in [-5.0, 5.0] {
+        let r = built(&json!({}), &[cube("a", [20.0, 20.0, 10.0]), cut.clone(), on_top_of("body1", [x, 0.0, 15.0])]);
+        assert_eq!(sketch_z(&r), 5.0, "{x}");
+    }
+    let join = json!({"id": "j", "type": "boolean", "operation": "union", "target": "body1", "tools": ["body2"]});
+    let r = built(
+        &json!({}),
+        &[
+            cube("a", [20.0, 20.0, 10.0]),
+            cube("b", [20.0, 20.0, 10.0]),
+            moved("m", "body2", [20.0, 0.0, 0.0]),
+            join,
+            on_top_of("body2", [20.0, 0.0, 15.0]),
+        ],
+    );
+    assert_eq!(sketch_z(&r), 5.0);
+}

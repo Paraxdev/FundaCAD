@@ -137,6 +137,8 @@ pub struct Body {
     uid: u64,
     generation: u64,
     pub id: String,
+    /// Earlier bodies whose faces this one can carry after a split or union.
+    pub(crate) sources: HashSet<String>,
     pub name: String,
     shape: Shape,
     pub owners: Owners,
@@ -223,6 +225,7 @@ impl Body {
         Body {
             uid,
             generation,
+            sources: HashSet::new(),
             id,
             name,
             shape,
@@ -400,6 +403,7 @@ impl Ctx {
             self.new_body_from(shape, name, from, ImportedMeta::default())
         };
         self.ids.part_of(&self.bodies[from].id);
+        self.bodies[at].sources = self.sources_of(&[from]);
         at
     }
 
@@ -436,6 +440,7 @@ impl Ctx {
         self.bodies.push(Body {
             uid,
             generation,
+            sources: HashSet::new(),
             id,
             name,
             shape,
@@ -550,6 +555,23 @@ impl Ctx {
     /// warning line in the MCP build reply.
     pub fn advise(&mut self, feature_id: &str, kind: &str, reason: String) {
         self.diagnostics.push(advisory(feature_id, kind, reason));
+    }
+
+    pub fn sources_of(&self, indices: &[usize]) -> HashSet<String> {
+        indices
+            .iter()
+            .flat_map(|&i| {
+                let b = &self.bodies[i];
+                b.sources.iter().chain(std::iter::once(&b.id)).cloned()
+            })
+            .collect()
+    }
+
+    pub fn reference_bodies<'a>(&'a self, body: Option<&'a str>) -> impl Iterator<Item = (usize, &'a Body)> {
+        self.bodies.iter().enumerate().filter(move |(_, b)| match body {
+            None | Some("") => true,
+            Some(id) => b.id == id || b.sources.contains(id),
+        })
     }
 
     pub fn shapes(&self) -> Vec<&Shape> {

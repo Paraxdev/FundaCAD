@@ -234,12 +234,15 @@ fn imprint_target(ctx: &Ctx, f: &Imprint) -> FResult<Option<usize>> {
     }
     if let Some(sel) = ctx.sketches.get(&f.sketch).and_then(|e| e.face.clone()) {
         let v = serde_json::to_value(&sel).map_err(|_| Fail::Internal("TypeError".into()))?;
-        for (i, b) in ctx.bodies.iter().enumerate() {
-            let found = Resolver::new(None, Some(&f.id)).faces(b.shape(), &v);
-            if found.is_ok_and(|faces| !faces.is_empty()) {
-                return Ok(Some(i));
-            }
-        }
+        let bodies = ctx.reference_bodies(sel.body());
+        let part = kernel::compound(bodies.map(|(_, b)| b.shape()));
+        let faces = Resolver::new(None, Some(&f.id)).faces(&part, &v)?;
+        let [face] = faces.as_slice() else { return Ok(None) };
+        let mut found = ctx
+            .reference_bodies(sel.body())
+            .filter(|(_, b)| kernel::subshapes(b.shape(), Kind::Face).iter().any(|f| kernel::is_equal(f, face)));
+        let first = found.next().map(|(i, _)| i);
+        return Ok(first.filter(|_| found.next().is_none()));
     }
     ctx.require_active("Divide").map(Some)
 }
