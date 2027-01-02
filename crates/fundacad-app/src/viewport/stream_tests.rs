@@ -226,3 +226,34 @@ fn an_older_mesh_keeps_the_failure_of_a_newer_build() {
         })
     });
 }
+
+#[test]
+fn stopping_a_newer_edit_takes_the_bodies_an_older_build_streamed_with_it() {
+    let mut app = gpui::TestAppContext::single();
+    let (cx, _overlay) = crate::overlay::test_window(&mut app);
+    let v = cx.update(|_, cx| cx.new(|_| crate::viewport::Viewport::new()));
+    cx.update(|_, cx| {
+        v.update(cx, |v, cx| {
+            v.stream_partial(7, vec![slanted(0, "b0")], cx);
+            v.stream_drop(Some(6));
+            assert!(v.stream.is_some(), "what stopped came before it");
+            v.scene.append_or_stash(vec![SceneBody::new(slanted(1, "b1"))]);
+            v.stream_drop(Some(8));
+            assert!(v.stream.is_none());
+            assert_eq!(ids(&v.scene), Vec::<String>::new());
+
+            v.stream_partial(9, vec![slanted(0, "b0")], cx);
+            let done = fundacad_client::Mesh {
+                revision: 9,
+                bodies: vec![slanted(0, "b0")],
+                fresh: 1,
+                computed_all: true,
+                result: Default::default(),
+                timing: Default::default(),
+            };
+            assert!(v.stream_hold(&Arc::new(done), cx));
+            v.stream_drop(Some(10));
+            assert!(v.stream.is_some(), "a finished build still shows");
+        })
+    });
+}

@@ -72,6 +72,20 @@ fn main() {
             "a_size_search_the_old_engine_never_gave_up_leaves_the_new_one_alone",
             a_size_search_the_old_engine_never_gave_up_leaves_the_new_one_alone,
         ),
+        ("an_insert_keeps_what_its_source_could_not_build", an_insert_keeps_what_its_source_could_not_build),
+        (
+            "a_document_over_the_frame_limit_fails_and_the_next_edit_builds",
+            a_document_over_the_frame_limit_fails_and_the_next_edit_builds,
+        ),
+        (
+            "a_worker_that_stops_reading_holds_up_neither_an_edit_nor_a_stop",
+            a_worker_that_stops_reading_holds_up_neither_an_edit_nor_a_stop,
+        ),
+        ("a_worker_that_stops_reading_is_replaced", a_worker_that_stops_reading_is_replaced),
+        (
+            "an_engine_that_will_not_start_fails_the_build_until_it_is_back",
+            an_engine_that_will_not_start_fails_the_build_until_it_is_back,
+        ),
     ];
     let only = std::env::args().skip(1).find(|a| !a.starts_with('-'));
     let mut ran = 0;
@@ -215,12 +229,15 @@ fn one_shot(req: &Value, out: &mut impl std::io::Write) {
         write_message(out, &Message::Text(v.to_string())).unwrap();
     }
     match req["op"].as_str().unwrap() {
-        "export" => say(
-            out,
-            json!({"id": id, "ok": true, "result": {
+        "export" => {
+            let mut result = json!({
                 "path": req["path"], "features": req["document"]["features"].as_array().map(Vec::len),
-            }}),
-        ),
+            });
+            if req["document"]["features"][0]["type"] == "broken" {
+                result["warnings"] = json!([{"feature_id": "f1", "message": "no such step"}]);
+            }
+            say(out, json!({"id": id, "ok": true, "result": result}));
+        }
         "import" => {
             say(out, json!({"id": id, "status": "queued"}));
             say(out, json!({"id": id, "status": "importing", "phase": "read", "label": "Reading", "pct": 37}));
@@ -247,11 +264,14 @@ struct Fake {
 }
 
 fn fake(script: &str) -> Fake {
+    fake_of(&std::env::current_exe().unwrap(), script, Options::default())
+}
+
+fn fake_of(exe: &std::path::Path, script: &str, options: Options) -> Fake {
     let log = std::env::temp_dir().join(format!("fc-fake-{}-{}.log", std::process::id(), rand_tag()));
     let _ = std::fs::remove_file(&log);
-    let cmd =
-        WorkerCommand::new(std::env::current_exe().unwrap()).env("FC_FAKE_SCRIPT", script).env("FC_FAKE_LOG", &log);
-    let (client, rx) = Client::spawn(cmd, Options::default()).unwrap();
+    let cmd = WorkerCommand::new(exe).env("FC_FAKE_SCRIPT", script).env("FC_FAKE_LOG", &log);
+    let (client, rx) = Client::spawn(cmd, options).unwrap();
     Fake { client, rx, log }
 }
 
@@ -602,6 +622,11 @@ fn one_shot_requests_answer_beside_rebuilds() {
     flat.insert("sketch".into(), json!("f2"));
     let out = f.client.export(flat).unwrap();
     assert_eq!(out["features"], json!(2));
+    let mut face = Map::new();
+    face.insert("path".into(), json!("C:/out/b.dxf"));
+    face.insert("face".into(), json!({"body": "body1"}));
+    let out = f.client.export(face).unwrap();
+    assert_eq!(out["features"], json!(1), "a face is cut from the bodies on screen");
     f.client.of(Requests::default()).cancel();
     let mut imp = Map::new();
     imp.insert("path".into(), json!("s.ply"));
@@ -1003,4 +1028,107 @@ fn a_request_pauses_the_size_search_and_an_edit_drops_it() {
     std::thread::sleep(Duration::from_millis(400));
     assert!(f.rx.try_recv().is_err());
     let _ = std::fs::remove_file(f.log.with_extension("cx"));
+}
+
+fn an_insert_keeps_what_its_source_could_not_build() {
+    use fundacad_client::transfer::{export::export_warnings, insert};
+    let f = fake("ok");
+    let baked = |step: &str| {
+        let text = json!({"features": [{"id": "f1", "type": step}]}).to_string();
+        let source = insert::Source { path: "C:/lid.funda", text: &text, stat: insert::LinkStat::Unknown };
+        insert::bake(&f.client.of(Requests::default()), &source, "C:/out/lid.step", || false).unwrap()
+    };
+    assert_eq!(export_warnings(&baked("broken")), [(Some("f1".into()), "no such step".into())]);
+    assert!(export_warnings(&baked("box")).is_empty());
+}
+
+fn a_document_over_the_frame_limit_fails_and_the_next_edit_builds() {
+    let f = fake("ok,ok");
+    let mut d = doc("a");
+    d.insert("note".into(), json!("x".repeat(129 << 20)));
+    f.client.load(d).unwrap();
+    match f.event() {
+        Event::Failed { revision, message, .. } => assert!(revision == 1 && message.contains("too large"), "{message}"),
+        e => panic!("expected a failure, got {e:?}"),
+    }
+    f.client.edit(|d| Ok(drop(d.remove("note")))).unwrap();
+    assert_eq!(f.mesh().revision, 2);
+}
+
+/// Runs `f` on a thread of its own, so a link that hangs fails the test instead of hanging it.
+fn within(limit: Duration, f: impl FnOnce() + Send + 'static) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        f();
+        let _ = tx.send(());
+    });
+    rx.recv_timeout(limit).expect("the link goes on while its worker reads nothing");
+}
+
+/// More than a pipe holds.
+fn big_request() -> Map<String, Value> {
+    Map::from_iter([("path".to_owned(), json!("x".repeat(4 << 20)))])
+}
+
+fn a_worker_that_stops_reading_holds_up_neither_an_edit_nor_a_stop() {
+    within(Duration::from_secs(40), || {
+        let f = fake("deaf,deaf");
+        f.client.load(doc("a")).unwrap();
+        f.wait_sent(1);
+        std::thread::scope(|s| {
+            let asked = s.spawn(|| f.client.request("import", big_request()));
+            std::thread::sleep(Duration::from_millis(300));
+            let t = Instant::now();
+            assert_eq!(f.grow(), Some(2));
+            f.client.cancel_build();
+            assert!(matches!(f.event(), Event::Stopped { revision: 2 }));
+            assert!(t.elapsed() < Duration::from_secs(8), "{:?}", t.elapsed());
+            f.client.shut_down();
+            assert!(asked.join().unwrap().is_err());
+        });
+    });
+}
+
+fn a_worker_that_stops_reading_is_replaced() {
+    within(Duration::from_secs(20), || {
+        let options = Options { write_grace: Duration::from_secs(1), ..Options::default() };
+        let f = fake_of(&std::env::current_exe().unwrap(), "deaf,ok", options);
+        f.client.load(doc("a")).unwrap();
+        f.wait_sent(1);
+        assert!(f.client.request("import", big_request()).unwrap_err().message.contains("stopped"));
+        assert!(matches!(f.event(), Event::WorkerRestarted { .. }));
+        assert_eq!(f.mesh().revision, 1);
+    });
+}
+
+fn an_engine_that_will_not_start_fails_the_build_until_it_is_back() {
+    let dir = std::env::temp_dir().join(format!("fc-gone-{}-{}", std::process::id(), rand_tag()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (exe, away) = (dir.join("engine.exe"), dir.join("away.exe"));
+    std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
+    let f = fake_of(&exe, "ok,hold,ok", Options::default());
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    f.grow();
+    f.wait_sent(2);
+    std::fs::rename(&exe, &away).unwrap();
+    f.client.kill_worker();
+    let mut starts = 0;
+    let failed = loop {
+        match f.event() {
+            Event::WorkerStartFailed(_) if starts < 8 => starts += 1,
+            Event::WorkerRestarted { .. } => {}
+            Event::Failed { revision, .. } => break revision,
+            e => panic!("the build is never given up, got {e:?}"),
+        }
+    };
+    assert_eq!(failed, 2);
+    std::thread::sleep(Duration::from_secs(3));
+    let after = f.rx.try_iter().filter(|e| matches!(e, Event::WorkerStartFailed(_))).count();
+    assert!(after <= 1, "it is not tried again on its own");
+    std::fs::rename(&away, &exe).unwrap();
+    f.grow();
+    assert_eq!(f.mesh().revision, 3);
+    drop(f);
+    let _ = std::fs::remove_dir_all(&dir);
 }

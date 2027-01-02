@@ -234,22 +234,12 @@ fn now<F: std::future::Future>(f: F) -> F::Output {
 }
 
 /// Builds the studio with its reflections and records the march, the floor's mirror and their clears on every
-/// backend found, DX12 once with FXC and once with the compiler wgpu picks itself.
+/// backend found.
 #[test]
-#[ignore = "needs a GPU"]
 fn the_reflections_build_and_draw_on_every_backend() {
     use super::super::shadow::{StudioGpu, Targets};
-    let mut ran = 0;
-    for (backends, fxc) in [(wgpu::Backends::VULKAN, false), (wgpu::Backends::GL, false)] {
-        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        desc.backends = backends;
-        if fxc {
-            desc.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::Fxc;
-        }
-        let instance = wgpu::Instance::new(desc);
-        let Ok(adapter) = now(instance.request_adapter(&Default::default())) else { continue };
+    crate::viewport::studio_build_tests::on_backends(|adapter, device, queue| {
         let info = adapter.get_info();
-        let Ok((device, queue)) = now(adapter.request_device(&Default::default())) else { continue };
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
         let uniform = wgpu::BindGroupLayoutEntry {
@@ -313,12 +303,10 @@ fn the_reflections_build_and_draw_on_every_backend() {
             device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
         }
         let error = now(internal.pop()).or(now(validation.pop()));
-        assert!(error.is_none(), "{:?} fxc {fxc}: {error}", info.backend, error = error.unwrap());
-        assert!(built, "{:?} fxc {fxc}: the reflections did not build", info.backend);
-        eprintln!("reflections drew on {:?} {} fxc {fxc}", info.backend, info.name);
-        ran += 1;
-    }
-    assert!(ran > 0, "no adapter");
+        assert!(error.is_none(), "{:?}: {error}", info.backend, error = error.unwrap());
+        assert!(built, "{:?}: the reflections did not build", info.backend);
+        eprintln!("reflections drew on {:?} {}", info.backend, info.name);
+    });
 }
 
 /// Times the march at 1440x900 over the floor and wall scene, every pixel a surface, on the first adapter found.

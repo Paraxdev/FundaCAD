@@ -116,6 +116,21 @@ fn a_midplane_asks_for_both_faces_shows_itself_and_is_one_step(app: &mut TestApp
 }
 
 #[gpui::test]
+fn a_midplane_of_planes_barely_out_of_parallel_shows_what_gets_built(app: &mut TestAppContext) {
+    let Some((_, v, cx)) = open(app, None) else { return };
+    let flat = json!({"origin": [0.0, 0.0, 0.0], "normal": [0.0, 0.0, 1.0], "xdir": [1.0, 0.0, 0.0]});
+    boxed(&v, cx, &[json!({"id": "f2", "type": "datumPlane", "plane": flat, "offset": 10.0, "tiltX": 0.07})]);
+    begin(&v, cx, "midplane", vec![Pick::Plane { id: "f2".into() }]);
+    cx.update(|_, cx| v.update(cx, |v, _| v.picking.hover_plane = Some("XY".into())));
+    let ghost = cx.update(|_, cx| v.read(cx).datum_ghost());
+    let Some(Mark::Plane { plane, .. }) = ghost else { panic!("{ghost:?}") };
+    take(&v, cx, Pick::Plane { id: "XY".into() });
+    let built = cx.update(|_, cx| v.read(cx).plane_of("f3")).expect("the engine places it");
+    let off = (built.origin - plane.origin).dot(plane.n).abs();
+    assert!(built.n.cross(plane.n).length() < 1e-4 && off < 1e-3, "shown {plane:?}, built {built:?}");
+}
+
+#[gpui::test]
 fn a_plane_through_edges_refuses_a_skew_one_and_shows_the_one_it_would_make(app: &mut TestAppContext) {
     let Some((_, v, cx)) = open(app, None) else { return };
     boxed(&v, cx, &[]);

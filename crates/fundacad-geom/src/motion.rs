@@ -24,7 +24,7 @@ const TURN: f64 = 360.0;
 const SLOW: Duration = Duration::from_secs(300);
 
 /// One direction, as far as it is known.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Side {
     /// The furthest value found clear.
     at: f64,
@@ -33,6 +33,8 @@ struct Side {
     /// What `past` ran into: `contact`, or `stuck` where the linkage locks. `free` with nothing in the way.
     end: &'static str,
     done: bool,
+    /// What is left of a full step, less after other parts outran the driven one.
+    slow: f64,
     pair: Option<[(String, String); 2]>,
 }
 
@@ -45,6 +47,7 @@ impl Side {
             past: v["past"].as_f64(),
             end,
             done: v["done"] == true,
+            slow: v["slow"].as_f64().filter(|v| *v > 0.0 && *v <= 1.0).unwrap_or(1.0),
             pair: v["a"].is_string().then(|| [(id("a"), id("aName")), (id("b"), id("bName"))]),
         }
     }
@@ -53,6 +56,9 @@ impl Side {
         let mut out = json!({"at": self.at, "end": self.end, "done": self.done});
         if let Some(p) = self.past.filter(|_| !self.done) {
             out["past"] = json!(p);
+        }
+        if self.slow < 1.0 && !self.done {
+            out["slow"] = json!(self.slow);
         }
         if let Some([a, b]) = &self.pair {
             for (k, v) in [("a", &a.0), ("aName", &a.1), ("b", &b.0), ("bName", &b.1)] {
@@ -101,6 +107,10 @@ fn gap(a: &[f64; 6], b: &[f64; 6]) -> f64 {
 
 fn thin(b: &[f64; 6]) -> f64 {
     (0..3).map(|i| b[i + 3] - b[i]).fold(f64::INFINITY, f64::min)
+}
+
+fn large(b: &[f64; 6]) -> f64 {
+    DVec3::new(b[3] - b[0], b[4] - b[1], b[5] - b[2]).length()
 }
 
 /// Whether nothing in box `a` can meet box `b` however far it turns about or slides along the axis.
@@ -191,7 +201,7 @@ impl Search<'_> {
         apart
             .map(|(i, j)| gap(&boxes[i], &boxes[j]).max(thin(&boxes[i]).min(thin(&boxes[j]))) / 2.0)
             .fold(self.size / 8.0, f64::min)
-            .max(self.size / 400.0)
+            .max(DEEP)
     }
 
     /// The change of the value that takes the parts `travel` mm at most, as far as the driven one tells.
@@ -251,7 +261,6 @@ impl Search<'_> {
     /// Walks one side on from where the motion starts until it ends or `late`.
     fn walk(&mut self, side: &mut Side, way: f64, from: f64, late: &dyn Fn(usize) -> bool) -> Result<(), JobResult> {
         let bound = from + way * if self.turns { TURN } else { self.size * 2.0 };
-        let mut slow = 1.0;
         let mut here: Option<Vec<BuiltBody>> = None;
         while !side.done && !late(self.checks) {
             if let Some(past) = side.past {
@@ -274,7 +283,7 @@ impl Search<'_> {
             };
             let boxes: Vec<[f64; 6]> = bodies.iter().map(|b| bbox(&b.shape)).collect();
             let travel = self.travel(&bodies, &boxes);
-            let step = self.change(&bodies, &boxes, travel) * slow;
+            let step = self.change(&bodies, &boxes, travel) * side.slow;
             let next = if way > 0.0 { (side.at + step).min(bound) } else { (side.at - step).max(bound) };
             let was = side.at;
             if let Some(after) = self.settle(side, next)? {
@@ -283,11 +292,12 @@ impl Search<'_> {
                     let (a, b) = (bbox(&a.shape), bbox(&b.shape));
                     (0..6).map(move |i| (a[i] - b[i]).abs())
                 });
-                if ran.fold(0.0, f64::max) > travel * 2.0 && slow > 0.05 {
-                    (side.at, slow) = (was, slow / 2.0);
+                let ran = ran.fold(0.0, f64::max);
+                if ran > travel * 2.0 && step > FINE {
+                    (side.at, side.slow) = (was, side.slow * (travel / ran));
                     here = Some(bodies);
                 } else {
-                    slow = f64::min(slow * 1.5, 1.0);
+                    side.slow = f64::min(side.slow * 1.5, 1.0);
                     here = Some(after);
                 }
             }
@@ -397,7 +407,7 @@ fn range(req: &Map<String, Value>, watch: &dyn Watch) -> Result<Map<String, Valu
         .iter()
         .map(|b| bbox(&b.shape))
         .reduce(|a, b| std::array::from_fn(|i| if i < 3 { a[i].min(b[i]) } else { a[i].max(b[i]) }));
-    s.size = all.map_or(1.0, |b| DVec3::new(b[3] - b[0], b[4] - b[1], b[5] - b[2]).length()).max(1e-3);
+    s.size = all.map_or(1.0, |b| large(&b)).max(1e-3);
     let value = given.or(held).or_else(|| mark["value"].as_f64()).unwrap_or(0.0);
     s.rest = r.bodies;
     if let Some(d) = s.rest.iter().find(|b| b.id == s.driven).map(|b| bbox(&b.shape)) {

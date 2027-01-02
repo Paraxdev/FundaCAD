@@ -735,6 +735,9 @@ On the desktop the running tool's settings float over the view (`shell/tool_floa
 - The caret at the end of the title folds it to the title and the buttons.
 - A tool with a value box shows only what the box leaves out, without Cancel and OK, as the box ends the tool. The gear
   on the box puts the card away and back, and the choice holds for every such tool.
+- Under a finger or a pen the value box stands beside its handle, off the handle and off the way it is pulled
+  (`shell/value_popup/aside.rs`), and stays there while it covers neither. A drag on the box moves it, or pulls the
+  handle it lies over. A tap goes to what it lands on.
 
 ## 7. Component recipes
 

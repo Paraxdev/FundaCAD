@@ -6,8 +6,13 @@
 #[path = "face_prints_tests.rs"]
 mod tests;
 
+mod follower;
 mod parts;
+mod rims;
+pub use follower::{Bodies, Follower, Parted};
 pub use parts::{follow_parted, Parting};
+
+use rims::{rims, turned, Rim};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -488,6 +493,21 @@ fn map_body(old: &[Print], g: &BodyGeom) -> Vec<Vec<Claim>> {
             map[i] = vec![Claim { face, rank: 2, hits: 0 }];
         }
     }
+    // Of several faces that moved onto one, it is the one nearest to it in size.
+    let apart = |i: usize, face: usize| {
+        let (a, b) = (old[i].area.max(1e-9), g.faces[face].print.area.max(1e-9));
+        (a / b).ln().abs()
+    };
+    let mut fits: HashMap<usize, f64> = HashMap::new();
+    for (i, claims) in map.iter().enumerate() {
+        for c in claims.iter().filter(|c| c.rank == 2) {
+            let least = fits.entry(c.face).or_insert(f64::INFINITY);
+            *least = least.min(apart(i, c.face));
+        }
+    }
+    for (i, claims) in map.iter_mut().enumerate() {
+        claims.retain(|c| c.rank < 2 || apart(i, c.face) <= fits[&c.face]);
+    }
     map
 }
 
@@ -496,6 +516,8 @@ fn map_body(old: &[Print], g: &BodyGeom) -> Vec<Vec<Claim>> {
 #[derive(Debug, Clone, Default)]
 pub struct FaceTrack {
     bodies: HashMap<String, (Option<String>, Vec<Print>)>,
+    /// What stands round each dressed flat face, by body id.
+    rims: HashMap<String, HashMap<usize, Rim>>,
     refs: HashMap<String, (Value, Option<Print>, Vec<usize>)>,
 }
 
@@ -512,6 +534,7 @@ struct Located<'a> {
     refs: Vec<Ref<'a>>,
     foreign: Vec<&'a String>,
     bodies: Vec<(&'a str, Option<String>, Vec<Print>)>,
+    rims: HashMap<String, HashMap<usize, Rim>>,
 }
 
 /// resolveFaceRefs: per body, an unchanged etag keeps every face, a key the track knows goes where its faces went,
@@ -550,6 +573,7 @@ fn locate<'a>(
         }
     }
     let mut bodies = vec![];
+    let mut all_rims = HashMap::new();
     for id in ids {
         let Some(body) = mesh.iter().find(|b| b.id() == id) else { continue };
         let etag = body.etag().map(str::to_owned);
@@ -558,6 +582,8 @@ fn locate<'a>(
         let mut geom: Option<BodyGeom> = None;
         let mut moved: Option<Vec<Vec<Claim>>> = None;
         let mut claims: Vec<(usize, Claim)> = vec![];
+        // Claims by resemblance alone, each with the face it was before.
+        let mut alike: Vec<(usize, usize, Claim)> = vec![];
         for (i, r) in refs.iter().enumerate().filter(|(_, r)| r.body == id) {
             let was = track
                 .and_then(|t| t.refs.get(r.key))
@@ -568,7 +594,10 @@ fn locate<'a>(
                 (Some(faces), Some((_, old))) => {
                     let g = geom.get_or_insert_with(|| measure(body));
                     let moved = moved.get_or_insert_with(|| map_body(old, g));
-                    faces.iter().flat_map(|f| moved.get(*f).cloned().unwrap_or_default()).collect()
+                    let now = faces.iter().flat_map(|f| moved.get(*f).into_iter().flatten().map(move |c| (*f, *c)));
+                    let (put, rest): (Vec<_>, Vec<_>) = now.partition(|(_, c)| c.rank == 0);
+                    alike.extend(rest.into_iter().map(|(f, c)| (i, f, c)));
+                    put.into_iter().map(|(_, c)| c).collect()
                 }
                 _ => {
                     let g = geom.get_or_insert_with(|| measure(body));
@@ -581,6 +610,19 @@ fn locate<'a>(
             };
             claims.extend(mine.into_iter().map(|c| (i, c)));
         }
+        if let (false, Some(g), Some((_, old))) = (alike.is_empty(), &geom, prev) {
+            let now = rims(body, |f| &g.faces[f].print, &alike.iter().map(|(.., c)| c.face).collect());
+            let was = track.and_then(|t| t.rims.get(id));
+            for (i, f, c) in alike {
+                let (was, is) = (was.and_then(|r| r.get(&f)), now.get(&c.face));
+                if turned((&old[f], was), (&g.faces[c.face].print, is)) {
+                    // Note: no body has 0 faces, so its number does not lead it back to that face either.
+                    refs[i].at.iter_mut().for_each(|at| at.faces = 0);
+                } else {
+                    claims.push((i, c));
+                }
+            }
+        }
         claims.sort_by(|(_, a), (_, b)| a.rank.cmp(&b.rank).then(b.hits.cmp(&a.hits)));
         let mut taken = HashSet::new();
         for (i, c) in claims {
@@ -592,12 +634,15 @@ fn locate<'a>(
             Some((_, p)) if same => p.clone(),
             _ => geom.unwrap_or_else(|| measure(body)).faces.into_iter().map(|f| f.print).collect(),
         };
+        let on: HashSet<usize> = refs.iter().filter(|r| r.body == id).flat_map(|r| r.on.iter().copied()).collect();
+        let kept = track.and_then(|t| t.rims.get(id)).filter(|r| same && on.iter().all(|f| r.contains_key(f)));
+        all_rims.insert(id.to_owned(), kept.cloned().unwrap_or_else(|| rims(body, |f| &face_prints[f], &on)));
         bodies.push((id, etag, face_prints));
     }
     for r in &mut refs {
         r.on.sort_unstable();
     }
-    Located { refs, foreign, bodies }
+    Located { refs, foreign, bodies, rims: all_rims }
 }
 
 /// One saved face and the faces of `mesh` it draws on, none when it is lost.
@@ -684,10 +729,10 @@ pub fn follow_held(
     mesh: &[impl FaceMesh],
     track: Option<&FaceTrack>,
 ) -> Followed {
-    let Located { refs, foreign, bodies } = locate(materials, prints, Some(held), mesh, track);
+    let Located { refs, foreign, bodies, rims } = locate(materials, prints, Some(held), mesh, track);
     let mut out_materials = Map::new();
     let mut out_prints = Map::new();
-    let mut next = FaceTrack::default();
+    let mut next = FaceTrack { rims, ..Default::default() };
     let mut lost = vec![];
     let mut out_held = Held::default();
     let found: HashSet<String> = refs.iter().flat_map(|r| r.on.iter().map(|f| face_key(r.body, *f as u64))).collect();

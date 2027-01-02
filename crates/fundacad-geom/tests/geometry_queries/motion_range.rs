@@ -150,3 +150,70 @@ fn a_linkage_that_locks_ends_there_and_a_step_that_is_no_motion_is_refused() {
     let r = ask(&f[..2], "angle", json!({}));
     assert!(r["error"]["message"].as_str().unwrap().contains("not a joint"), "{r}");
 }
+
+#[test]
+fn a_part_a_later_step_takes_further_still_ends_when_asked_in_pieces() {
+    let f = [
+        json!({"id": "block", "type": "box", "length": 20, "width": 20, "height": 10}),
+        json!({"id": "m", "type": "joint", "moving": "body1", "mode": "slider", "offset": 0,
+            "mate": {"origin": [0, 0, 0]}, "to": {"origin": [0, 0, 0]}}),
+        json!({"id": "big", "type": "scale", "factor": 3, "about": [0, 0, 0], "bodies": ["body1"]}),
+    ];
+    let mut so_far = ask(&f, "offset", json!({"budget": 0}));
+    let mut calls = 1;
+    while so_far["done"] != true {
+        so_far = ask(&f, "offset", json!({"budget": 0, "value": 0, "so_far": so_far}));
+        calls += 1;
+        assert!(calls < 200, "{so_far}");
+    }
+    assert_eq!((&so_far["low"]["end"], &so_far["high"]["end"]), (&json!("free"), &json!("free")), "{so_far}");
+}
+
+#[test]
+fn a_thin_block_on_a_long_rail_does_not_jump_over_a_thin_stop() {
+    let mut f = Vec::new();
+    f.extend(part("rail", [10000.0, 20.0, 10.0], [0.0, 0.0, -5.0], "body1"));
+    f.extend(part("block", [1.0, 20.0, 10.0], [0.0, 0.0, 5.0], "body2"));
+    f.extend(part("stop", [1.0, 20.0, 10.0], [10.0, 0.0, 5.0], "body3"));
+    f.extend(part("far", [1.0, 20.0, 10.0], [-3000.0, 0.0, 5.0], "body4"));
+    f.push(mechanism("slider", [1.0, 0.0, 0.0], json!({})));
+    let r = ask(&f, "offset", json!({}));
+    side(&r, "high", "contact", 9.0);
+    side(&r, "low", "contact", -2999.0);
+    assert!(r["checks"].as_u64().unwrap() < 200, "{r}");
+
+    // A stop spanning the rail is still only 1 mm thick along the travel.
+    f[4]["width"] = json!(10000);
+    let r = ask(&f, "offset", json!({}));
+    side(&r, "high", "contact", 9.0);
+    side(&r, "low", "contact", -2999.0);
+}
+
+#[test]
+fn a_bad_retry_multiplier_cannot_stall_the_search() {
+    let f = slide();
+    let mut so_far = ask(&f, "offset", json!({"budget": 0}));
+    let at = so_far["high"]["at"].as_f64().unwrap();
+    so_far["high"]["slow"] = json!(0);
+    let r = ask(&f, "offset", json!({"budget": 0, "so_far": so_far}));
+    assert!(r["high"]["at"].as_f64().unwrap() > at, "{r}");
+}
+
+#[test]
+fn a_scaled_slider_does_not_skip_the_stop_on_its_smallest_retry() {
+    let mut f = Vec::new();
+    f.extend(part("block", [0.01, 0.1, 0.1], [0.0; 3], "body1"));
+    f.extend(part("stop", [1.0, 10.0, 10.0], [10.0, 0.0, 0.0], "body2"));
+    f.push(json!({"id": "m", "type": "joint", "moving": "body1", "mode": "slider", "offset": 0,
+        "mate": {"origin": [0, 0, 0], "zdir": [1, 0, 0]}, "to": {"origin": [0, 0, 0], "zdir": [1, 0, 0]}}));
+    f.push(json!({"id": "big", "type": "scale", "factor": 100, "about": [0, 0, 0], "bodies": ["body1"]}));
+    let mut r = ask(&f, "offset", json!({"budget": 0}));
+    for _ in 0..30 {
+        if r["high"]["done"] == true {
+            break;
+        }
+        r = ask(&f, "offset", json!({"budget": 0, "so_far": r}));
+    }
+    assert_eq!(r["high"]["done"], true, "{r}");
+    side(&r, "high", "contact", 0.09);
+}

@@ -478,6 +478,21 @@ fn posts_up_to_a_lid_reach_it_and_drill_it() {
 }
 
 #[test]
+fn a_hollow_lid_that_shuts_the_screws_in_is_said() {
+    if !component_built() {
+        return;
+    }
+    let mut hollow = plain_box(FLAT, 10.);
+    hollow.extend(FLAT.solid("hollow", 23., json!(4), rect(60., 40.), "cut", "body2"));
+    let mut s = boss(FLAT, true, json!({}));
+    s["faces"][1] = FLAT.face("body2", 0., 0., 30.);
+    let (d, r) = change(hollow, s);
+    near(d[1], -4. * PI * 1.7 * 1.7 * 3.);
+    let a = advice(&r);
+    assert!(a.iter().any(|a| a.contains("has more material above a screw hole")), "{a:?}");
+}
+
+#[test]
 fn a_boss_that_cannot_be_made_says_why_and_changes_nothing() {
     if !component_built() {
         return;
@@ -566,6 +581,24 @@ fn a_hook_bent_too_far_is_built_and_says_the_strain() {
     let (_, r) = change(plain_box(FLAT, 4.), snap(FLAT, &[-20.], json!({"armLength": 10, "armThickness": 2})));
     let a = advice(&r);
     assert!(a.iter().any(|a| a.contains("1.8 % strain") && a.contains("PLA (1.2 %)") && !a.contains("PETG")), "{a:?}");
+}
+
+#[test]
+fn a_pocket_that_runs_into_the_walls_edge_is_said() {
+    if !component_built() {
+        return;
+    }
+    let held = |edge: f64| {
+        let mut f = plain_box(FLAT, 4.);
+        let notch = vec![json!({"type": "rectangle", "width": 30, "height": 6, "x": 0, "y": -22})];
+        f.extend(FLAT.solid("notch", edge, json!(20. - edge), notch, "cut", "body1"));
+        let mut s = snap(FLAT, &[], json!({"release": "stays"}));
+        s["faces"].as_array_mut().unwrap().push(FLAT.face("body1", 0., -20., 5.));
+        let a = advice(&change(f, s).1);
+        !a.iter().any(|a| a.contains("of the wall is left beside the pocket"))
+    };
+    // The pocket starts 11.8 down the arm, at 8.2.
+    assert!(held(9.) && !held(8.3) && !held(8.2));
 }
 
 #[test]

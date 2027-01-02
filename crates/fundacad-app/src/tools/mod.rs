@@ -51,9 +51,9 @@ pub struct Start {
 }
 
 impl Start {
-    /// The first needed field the selection left empty.
+    /// The first needed field the selection left short of picks.
     pub fn arm(&self) -> Option<Target> {
-        self.need.iter().copied().find(|t| empty(&self.feature, t.field))
+        self.need.iter().copied().find(|t| wanting(&self.feature, t.field))
     }
 }
 
@@ -87,6 +87,11 @@ pub fn empty(feature: &Value, field: &str) -> bool {
         Some(Value::String(s)) => s.is_empty(),
         Some(_) => false,
     }
+}
+
+/// Whether a feature's field still needs a pick, a plugin's tool often more than one.
+pub fn wanting(feature: &Value, field: &str) -> bool {
+    empty(feature, field) || feature.as_object().is_some_and(|f| crate::plugins::lacks(f, field))
 }
 
 /// What a field holds, a single value as a list of one.

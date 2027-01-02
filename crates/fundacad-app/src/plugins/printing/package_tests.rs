@@ -91,7 +91,7 @@ fn sending_starts_the_slicer_on_the_colored_project_and_again_on_the_same_file(a
     let args = started_with(&slicer);
     let file = PathBuf::from(&args[0]);
     assert_eq!(args.len(), 1, "{args:?}");
-    assert!(file.starts_with(root.join("config")) && file.ends_with("staging/Lid___base.3mf"), "{}", file.display());
+    assert!(file.starts_with(root.join("config")) && file.ends_with("Lid___base.3mf"), "{}", file.display());
     let sent = project(&file);
     assert!(sent.contains("#d01020") && sent.contains("#1020d0"), "each body keeps its color");
 

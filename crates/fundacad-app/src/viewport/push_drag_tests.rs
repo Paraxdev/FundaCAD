@@ -666,3 +666,48 @@ fn a_round_push_opened_again_reads_the_radius_the_face_has_by_then(app: &mut Tes
     b.built();
     assert_eq!(base(&mut b), 6.3);
 }
+
+/// The size of the round that the press-pull `pp1`, opened again, would read and take.
+fn reopened(b: &mut Bench) -> Option<f64> {
+    b.act(|v, _| {
+        let before = v.doc().unwrap().clone();
+        v.tool = Some(ToolRun::new(before, "Push".into(), "Push".into(), "pp1".into(), vec![]));
+        let size = v.radial_size();
+        v.tool = None;
+        v.radial_frame();
+        size.map(|s| s.base)
+    })
+}
+
+fn pushed_and(more: Value) -> Value {
+    let mut f = json!([
+        {"id": "cy", "type": "cylinder", "radius": 6, "height": 12},
+        {"id": "pp1", "type": "press-pull", "distance": 1, "body": "body1",
+            "face": {"kind": "face", "by": "nearest", "point": [6, 0, 0], "body": "body1"}}
+    ]);
+    f.as_array_mut().unwrap().push(more);
+    f
+}
+
+#[gpui::test]
+fn a_round_push_scaled_later_offers_no_diameter_to_type(app: &mut TestAppContext) {
+    let scale = json!({"id": "sc", "type": "scale", "factor": 1.05, "about": [0, 0, 0], "bodies": ["body1"]});
+    let Some(mut b) = bench(app, pushed_and(scale)) else { return };
+    assert_eq!(reopened(&mut b), None, "the face shown is no longer the one the step made");
+    b.act(|v, cx| {
+        let off = |d: &mut Doc| {
+            d.insert("suppressed".into(), json!(["sc"]));
+            Ok::<_, String>(())
+        };
+        v.edit(off, cx).unwrap()
+    });
+    b.built();
+    assert_eq!(reopened(&mut b), Some(6.0));
+}
+
+#[gpui::test]
+fn a_round_push_whose_axis_left_offers_no_diameter_to_type(app: &mut TestAppContext) {
+    let off = json!({"id": "mv", "type": "move", "bodies": ["body1"], "dx": 3, "dy": 2});
+    let Some(mut b) = bench(app, pushed_and(off)) else { return };
+    assert_eq!(reopened(&mut b), None, "the radius before the step cannot be read there");
+}

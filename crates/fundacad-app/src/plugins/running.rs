@@ -327,6 +327,9 @@ impl Running {
             return tree.clone();
         }
         let json = self.logic.borrow_mut().as_mut().and_then(|l| l.render(surface).ok());
+        if self.stopped() {
+            self.calls.stop();
+        }
         let tree = json.filter(|j| !j.trim().is_empty()).and_then(|j| {
             ui_tree::parse(&j).map_err(|e| log::warn!("plugin {}: its {surface} tree is refused: {e}", self.id)).ok()
         });
@@ -587,6 +590,7 @@ pub(super) fn applied(r: &Rc<Running>, result: Result<(), String>, out: Outbox, 
     }
     apply(r, out, cx);
     if r.stopped() {
+        r.calls.stop();
         sheet::host::drop_of(&r.id, cx);
         cx.refresh_windows();
     }
@@ -974,6 +978,7 @@ pub fn generate_request(ins: &Insert) -> Map<String, Value> {
 /// Runs the generator in the engine, inserts its solid as one undo step, then tells the plugin how it went.
 fn insert_shape(r: &Rc<Running>, ins: Insert, cx: &mut App) {
     let weak = Rc::downgrade(r);
+    let asked = weak.clone();
     let reply = move |request: u64, result: Result<String, String>, cx: &mut App| {
         let Some(r) = live(&weak) else { return };
         let (ok, body) = match result {
@@ -1009,6 +1014,9 @@ fn insert_shape(r: &Rc<Running>, ins: Insert, cx: &mut App) {
             let request = ins.request;
             if v.read(cx).opened() != opened {
                 return reply(request, Err(NO_DOCUMENT.into()), cx);
+            }
+            if live(&asked).is_none() {
+                return v.update(cx, |v, cx| v.settle(cx));
             }
             let made = match answer {
                 Ok(m) => m,

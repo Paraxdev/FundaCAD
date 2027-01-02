@@ -269,3 +269,56 @@ fn a_sweep_refuses_nan_and_infinity_given_as_text() {
     let s = sweep_of(&json!({"param": "a", "from": "0", "to": " 2 ", "steps": "3"})).unwrap();
     assert_eq!(s.values, vec![0.0, 1.0, 2.0]);
 }
+
+#[test]
+fn a_step_with_something_missing_does_not_vouch_for_clear() {
+    let at = |reply| Step { value: 1.0, reply };
+    let asked = ["Block".to_string(), "Pin".to_string()];
+    let both = json!([{"id": "body1", "name": "Block"}, {"id": "body2", "name": "Pin"}]);
+    let clash = at(Ok(json!({"pairs": [{"a": "body1", "b": "body2"}], "checked": both,
+                             "errors": [{"feature_id": "old", "message": "x"}]})));
+    let why = |r| unsure(&at(r), &clash, &asked);
+    assert_eq!(why(Ok(json!({"pairs": [], "checked": both}))), None);
+    assert_eq!(why(Ok(json!({"pairs": [], "checked": both, "errors": [{"feature_id": "old", "message": "y"}]}))), None);
+    for (r, said) in [
+        (json!({"pairs": [], "checked": [{"id": "body1", "name": "Block"}]}), "Pin was not built"),
+        (
+            json!({"pairs": [], "checked": both, "errors": [{"feature_id": "cy1", "message": "x"}]}),
+            "the feature cy1 failed",
+        ),
+        (json!({"pairs": [], "checked": both, "truncated": true}), "the check stopped early"),
+        (
+            json!({"pairs": [], "checked": both, "unchecked": [{"id": "body2", "name": "Pin", "reason": "x"}]}),
+            "body2 \"Pin\" could not be judged",
+        ),
+    ] {
+        assert_eq!(why(Ok(r)).as_deref(), Some(said));
+    }
+    assert_eq!(why(Err("no engine".into())).as_deref(), Some("no engine"));
+}
+
+#[test]
+fn halving_ends_where_the_numbers_hold_nothing_between() {
+    let next = 2f64.powi(52);
+    assert_eq!(between(next, next + 1.0), None);
+    assert_eq!(between(next + 1.0, next), None);
+    assert_eq!(between(f64::MAX / 2.0, f64::MAX), None);
+    assert_eq!(between(1.0, 0.0), Some(0.5));
+    assert_eq!(between(1.0, 1.005), None);
+}
+
+#[test]
+fn the_contact_report_distinguishes_consecutive_large_values() {
+    let clear = 2f64.powi(52);
+    let pair = json!({"a": "body1", "b": "body2"});
+    let steps = [
+        Step { value: clear, reply: Ok(json!({"pairs": []})) },
+        Step { value: clear + 1., reply: Ok(json!({"pairs": [pair]})) },
+    ];
+    let line = contact_line("drive", "mm", clear, &steps[1], &pair);
+    assert!(line.contains("still clear at drive = 4503599627370496 mm, overlapping at 4503599627370497 mm."), "{line}");
+    assert!(line.contains("precision"), "{line}");
+    let report = sweep_report("drive", "mm", &steps, 0., &[]);
+    assert!(report.contains("drive = 4503599627370496: clear"), "{report}");
+    assert!(report.contains("drive = 4503599627370497: CLASH"), "{report}");
+}

@@ -291,12 +291,7 @@ impl Shell {
                             crate::diag::trail::file("exported", Path::new(path));
                         }
                         overlay::toast(cx, Toast::info(written_summary(&written)));
-                        let warnings = export_warnings(&result);
-                        if let Some((_, first)) = warnings.first() {
-                            let n = warnings.len();
-                            let text = tr!("export.failedFeatures", n = n, first = first);
-                            overlay::toast(cx, Toast::error(text));
-                        }
+                        tell_missing(&export_warnings(&result), cx);
                     }
                     Err(r) if r.cancelled => overlay::toast(cx, Toast::info(tr!("export.cancelled"))),
                     Err(r) => overlay::toast(cx, Toast::error(tr!("export.failed", error = r.message))),
@@ -340,5 +335,13 @@ fn export_group(g: &items::TreeGroup) -> TreeGroup {
         label: g.label.clone(),
         bodies: g.bodies.iter().map(|b| b.id.clone()).collect(),
         children: g.children.iter().map(export_group).collect(),
+    }
+}
+
+/// Says which features failed while a file was written, as their bodies are not in it.
+fn tell_missing(warnings: &[(Option<String>, String)], cx: &mut App) {
+    if let Some((_, first)) = warnings.first() {
+        let text = tr!("export.failedFeatures", n = warnings.len(), first = first);
+        overlay::toast(cx, Toast::error(text));
     }
 }

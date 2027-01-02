@@ -198,3 +198,39 @@ fn a_broken_file_gives_the_true_picture_or_none() {
     assert_eq!(read_text(&"\n,".repeat(17 << 20)), None);
     assert_eq!(read_text(""), None);
 }
+
+#[test]
+fn a_document_opens_whole_whatever_is_broken_in_its_picture() {
+    let dir = tmpdir("opens");
+    for geometry in [0, 200] {
+        let blobs = blobs(&dir, geometry);
+        let path = dir.join("part.funda");
+        write_file(&path, DOC, &blobs, Some(&jpeg(30)));
+        let whole = std::fs::read(&path).unwrap();
+        let find = |what: &[u8]| whole.windows(what.len()).position(|w| w == what).unwrap();
+        let start = find(b"\"preview\": ") + b"\"preview\": ".len();
+        let end = start + whole[start..].iter().position(|b| *b == b'}').unwrap() + 1;
+        for at in start..end {
+            for bad in [b'"', b'\\', b'\n', b'{', b'}', b'!', 0, 0xFF] {
+                let mut bytes = whole.clone();
+                bytes[at] = bad;
+                std::fs::write(&path, &bytes).unwrap();
+                let store = dir.join("store");
+                let _ = std::fs::remove_dir_all(&store);
+                let opened = read_json_document(&path, &store).unwrap_or_else(|e| panic!("{bad} at {at}: {e}"));
+                assert_eq!(serde_json::from_str::<serde_json::Value>(&opened).ok(), Some(value(DOC)), "{bad} at {at}");
+                assert!(blobs.keys().all(|h| store.join(format!("{h}.bbrep")).exists()), "{bad} at {at}");
+            }
+        }
+    }
+
+    let path = dir.join("part.fundab");
+    write_file(&path, DOC, &BTreeMap::new(), Some(&jpeg(300)));
+    let mut bytes = std::fs::read(&path).unwrap();
+    let at = bytes.windows(3).position(|w| w == [0xFF, 0xD8, 0xFF]).unwrap();
+    bytes[at..at + 300].fill(0);
+    std::fs::write(&path, &bytes).unwrap();
+    assert_eq!(shown(&path), None);
+    let opened = open_document_full(&path, &dir.join("store"), Some(&dir.join("carry"))).unwrap();
+    assert_eq!(value(&opened.document), value(DOC));
+}

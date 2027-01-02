@@ -1,7 +1,9 @@
 //! Finite element analysis: the tetrahedral mesher, the TET10 solver and their shared types.
 
 pub mod adapt;
+mod background;
 pub mod elastic;
+pub mod needs;
 pub mod refine;
 pub mod solve;
 pub mod tetmesh;
@@ -20,6 +22,14 @@ pub struct SurfaceMesh {
 pub struct MeshOptions {
     pub size: f64,
     pub max_tets: usize,
+}
+
+/// Elements no larger than `size` wherever the ball of radius `reach` around `at` touches the part.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Need {
+    pub at: [f64; 3],
+    pub reach: f64,
+    pub size: f64,
 }
 
 /// Linear tetrahedra, positively oriented (det > 0), plus the boundary triangles (outward) with the face index each lies on.

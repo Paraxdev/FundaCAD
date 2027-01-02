@@ -91,6 +91,9 @@ impl Hand {
     }
 }
 
+#[path = "value_box_tests.rs"]
+mod value_box;
+
 fn settled(v: &Entity<Viewport>, cx: &mut VisualTestContext) {
     wait("built", cx, |cx| {
         let v = v.read(cx);

@@ -23,7 +23,7 @@ sys.path.insert(0, str(TOOL))
 import capture  # noqa: E402
 
 # Shown by the website's front page only, see SHOTS in manual/tools/build_home.py.
-FRONT_PAGE = {"social-card.jpg", "export-3mf-fc2.jpg", "parameters-fc2.jpg"}
+FRONT_PAGE = {"social-gearbox.jpg", "export-3mf-fc2.jpg", "parameters-fc2.jpg"}
 # Drawn or taken by hand, so there is no entry for them.
 # material-layers.jpg is two pictures of a_sheet_of_materials_on_the_object (studio_ball_tests.rs) side by side.
 WITHOUT_ENTRY = FRONT_PAGE | {"ui-overview.png", "material-layers.jpg"}

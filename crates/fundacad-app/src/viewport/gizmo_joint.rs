@@ -22,6 +22,7 @@ pub(super) struct Handles {
     grab: Option<Grab>,
     hot: Option<Part>,
     pub(super) stops: super::contact_stop::Stops,
+    pub(super) play: super::drive_play::Play,
 }
 
 struct Grab {
@@ -150,7 +151,7 @@ impl Viewport {
         self.axis_screen(arc)
     }
 
-    fn joint_shapes(&self, f: &Frame) -> (Option<ax::Arrow>, Option<Vec<Vec2>>) {
+    pub(super) fn joint_shapes(&self, f: &Frame) -> (Option<ax::Arrow>, Option<Vec<Vec2>>) {
         let has = |part| f.only.is_none_or(|p| p == part);
         let arrow = has(Part::Arrow).then(|| (f.at.as_vec3(), f.dir.as_vec3()));
         (arrow, has(Part::Arc).then(|| self.joint_dial(f)).flatten())
@@ -172,6 +173,7 @@ impl Viewport {
         let grab = Some(Grab { from, last: from, held });
         self.joint.feature = tool.feature.clone();
         (self.joint.grab, self.joint.hot) = (grab, Some(part));
+        self.joint.stops.ok = false;
         self.hover = None;
         self.stops_look(cx);
         cx.notify();

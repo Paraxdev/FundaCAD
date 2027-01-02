@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
-use fundacad_core::schema::{FillRule, Num, ProjectedCurve, SketchEntity, SketchFeature, SketchPattern, Text};
+use fundacad_core::schema::{FillRule, Num, ProjectedCurve, Real, SketchEntity, SketchFeature, SketchPattern, Text};
 use opencascade::primitives::Shape;
 
 use super::face_anchor::{face_anchor_plane, Placement};
@@ -709,6 +709,7 @@ struct Parts {
     faces: Vec<Shape>,
     edges: Vec<Shape>,
     all_edges: Vec<Shape>,
+    edge_of: Vec<Option<String>>,
     text_local: Vec<Shape>,
     curves: Vec<Curve>,
 }
@@ -735,6 +736,7 @@ fn parts(ctx: &Ctx, f: &SketchFeature) -> FResult<Parts> {
     let mut faces: Vec<Shape> = Vec::new();
     let mut edges: Vec<Shape> = Vec::new();
     let mut all_edges: Vec<Shape> = Vec::new();
+    let mut edge_of: Vec<Option<String>> = Vec::new();
     let mut text_local: Vec<Shape> = Vec::new();
     let mut curves: Vec<Curve> = Vec::new();
     for it in &items {
@@ -809,9 +811,10 @@ fn parts(ctx: &Ctx, f: &SketchFeature) -> FResult<Parts> {
             }
             Ent::Point { .. } | Ent::Other => {}
         }
+        edge_of.resize(all_edges.len(), it.id.clone());
     }
 
-    Ok(Parts { items, faces, edges, all_edges, text_local, curves })
+    Ok(Parts { items, faces, edges, all_edges, edge_of, text_local, curves })
 }
 
 /// The curves a sketch draws, and its text as faces, in the sketch's own XY.
@@ -828,7 +831,7 @@ pub fn build(ctx: &Ctx, f: &SketchFeature, followed: Option<Placement>) -> FResu
     };
     let plane = plane_of(plane_ref, &ctx.datums)?;
 
-    let Parts { items, mut faces, edges, all_edges, text_local, curves } = parts(ctx, f)?;
+    let Parts { items, mut faces, edges, all_edges, edge_of, text_local, curves } = parts(ctx, f)?;
 
     let mut open = Vec::new();
     if !edges.is_empty() {
@@ -887,6 +890,7 @@ pub fn build(ctx: &Ctx, f: &SketchFeature, followed: Option<Placement>) -> FResu
         wire: path_wire(&edges, &plane),
         plane,
         edges: tool_edges,
+        edge_of,
         face: f.face.clone(),
         curves,
     })
@@ -939,13 +943,20 @@ fn spots(items: &[Item], plane: &Frame) -> HashMap<String, Vec<[f64; 3]>> {
                 out
             }
             Ent::Spline(p) => p.first().into_iter().chain(p.last()).copied().collect(),
-            Ent::Bspline { poles: p, closed: false, .. } => p.first().into_iter().chain(p.last()).copied().collect(),
+            Ent::Bspline { poles: p, .. } => {
+                let inner = p.get(1..p.len().saturating_sub(1)).unwrap_or_default();
+                p.first().into_iter().chain(p.last()).chain(inner).copied().collect()
+            }
             Ent::Projected(ProjectedCurve::Line(l)) => {
                 vec![[l.x1.get(), l.y1.get()], [l.x2.get(), l.y2.get()]]
             }
             Ent::Projected(ProjectedCurve::Circle(c)) => vec![[c.x.get(), c.y.get()]],
             Ent::Projected(ProjectedCurve::Arc(a)) => {
                 arc([a.x1.get(), a.y1.get()], [a.mx.get(), a.my.get()], [a.x2.get(), a.y2.get()])
+            }
+            Ent::Projected(ProjectedCurve::Poly(p)) => {
+                let at = |q: &[Real; 2]| [q[0].get(), q[1].get()];
+                p.pts.first().into_iter().chain(p.pts.last()).map(at).collect()
             }
             _ => Vec::new(),
         }
