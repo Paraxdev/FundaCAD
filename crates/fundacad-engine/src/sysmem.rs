@@ -22,6 +22,10 @@ pub fn available_bytes() -> Option<u64> {
     if sys.total_memory() == 0 {
         return None;
     }
+    // sysinfo takes a Mac's compressed pages off what is available, which arrives at 0 on a busy one.
+    if cfg!(target_os = "macos") {
+        return Some(sys.total_memory().saturating_sub(sys.used_memory()));
+    }
     Some(sys.available_memory())
 }
 
