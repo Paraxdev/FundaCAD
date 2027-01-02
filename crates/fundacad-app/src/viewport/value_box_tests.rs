@@ -185,6 +185,15 @@ fn a_finger_on_the_number_moves_the_box_or_the_handle_under_it_and_a_tap_types(a
     assert_eq!(value_box(cx).origin, clear.origin);
     assert!(!typing(cx));
 
+    let chip = cx.debug_bounds("popup-chip-0").unwrap().center();
+    let on = number(&v, cx);
+    hand.drag(cx, on, knob - chip);
+    assert!(cx.debug_bounds("popup-chip-0").unwrap().contains(&knob));
+    let was = radius(&v, cx);
+    hand.drag(cx, knob, (tip - root) * 0.6);
+    settled(&v, cx);
+    assert!(radius(&v, cx) > was, "the profile chip kept the finger from the handle");
+
     let on = number(&v, cx);
     hand.tap(cx, on);
     cx.run_until_parked();

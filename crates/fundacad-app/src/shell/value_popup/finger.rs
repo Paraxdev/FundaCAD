@@ -33,17 +33,19 @@ pub(super) struct Top {
     chips: RefCell<Vec<Bounds<Pixels>>>,
 }
 
-/// Keeps the drag of the chip it covers the chip's own.
+/// Keeps the drag of the chip it covers the chip's own unless a handle lies under it.
 pub(super) fn own(top: Rc<Top>) -> impl IntoElement {
     canvas(move |b, window, _| top.chips.borrow_mut().push(window.from_area(b)), |_, _, _, _| {}).absolute().size_full()
 }
 
 /// Goes before the box, as its listeners have to hear a press before the fields do.
 pub(super) fn guard(state: Entity<Placement>, view: WeakEntity<Viewport>, top: Rc<Top>) -> impl IntoElement {
-    let on_box = move |at: Point<Pixels>, window: &Window| {
+    let handles = view.clone();
+    let on_box = move |at: Point<Pixels>, window: &Window, cx: &mut App| {
         let at = window.press_lands(at);
         top.hit.borrow().as_ref().is_some_and(|h| h.is_hovered_at(at, window))
-            && !top.chips.borrow().iter().any(|b| b.contains(&at))
+            && (!top.chips.borrow().iter().any(|b| b.contains(&at))
+                || handles.update(cx, |v, _| v.handle_at(at).is_some()).unwrap_or(false))
     };
     canvas(
         |_, _, _| (),
@@ -51,12 +53,12 @@ pub(super) fn guard(state: Entity<Placement>, view: WeakEntity<Viewport>, top: R
             let events = state.read(cx).gesture.clone();
             let drag = events.clone();
             let started = on_box.clone();
-            window.on_mouse_event(move |e: &TouchDragEvent, phase, window, _| {
+            window.on_mouse_event(move |e: &TouchDragEvent, phase, window, cx| {
                 if phase != DispatchPhase::Capture {
                     return;
                 }
                 match e.phase {
-                    TouchPhase::Started if started(e.start_position, window) => {
+                    TouchPhase::Started if started(e.start_position, window, cx) => {
                         drag.drag.set(Some(e.start_position));
                         window.prevent_default();
                     }
@@ -69,7 +71,7 @@ pub(super) fn guard(state: Entity<Placement>, view: WeakEntity<Viewport>, top: R
                 if phase != DispatchPhase::Capture || down_events.replay.get() {
                     return;
                 }
-                let pen = last_pointer() == PointerKind::Pen && on_box(e.position, window);
+                let pen = last_pointer() == PointerKind::Pen && on_box(e.position, window, cx);
                 let down = window.pressed_beside().unwrap_or(e.position);
                 let from = down_events.drag.take().or(pen.then_some(down)).filter(|_| e.button == MouseButton::Left);
                 down_events.held.set(from.map(|at| (at, Pull::Unsure)));
