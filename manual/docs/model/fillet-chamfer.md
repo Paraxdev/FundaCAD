@@ -49,9 +49,10 @@ G2 and G3 build on:
 1. a line between two flat faces, at any angle, inside or outside
 2. a line where a face curves across it and keeps its shape along it, such as the straight edges of a half round post
 3. a full round rim, of a cylinder, a cone, a dome or a ring
-4. the corner where three square faces meet with equal radii
+4. an edge where the faces change along it, such as the rim of a hole through a pipe
+5. the corner where three square faces meet with equal radii
 
-Beside a face that curves across the edge only smaller sizes fit, and a size that is too large says the largest that does. Where the faces change along the edge, such as a hole through a pipe, G2 and G3 are refused, use G1 there. Where such rounds meet at a corner they cross in a crease, and the step says so.
+Beside a face that curves across the edge only smaller sizes fit, and a size that is too large says the largest that does. If the round cannot keep the chosen continuity along the edge, try G1. Where rounds meet at a corner beside a curved face they cross in a crease, and the step says so.
 
 ## Rows of the step
 

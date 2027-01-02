@@ -4601,7 +4601,7 @@
   "tool.fillet.continuity.g1": "G1, circular round",
   "tool.fillet.continuity.g2": "G2, curvature continuous",
   "tool.fillet.continuity.g3": "G3, curvature rate continuous",
-  "tool.fillet.continuityBlocked": "{level} needs faces that keep one shape along the edge, and one here changes. Use G1 there",
+  "tool.fillet.continuityBlocked": "{level} cannot maintain continuity along this edge. Use G1 here",
   "tool.fillet.continuityKept": "{why}, so the fillet is G1 now",
   "tool.fillet.drag": "{kind}, {n, plural, one {# edge} other {# edges}} · drag or type {field, select, distance {a distance} other {a radius}} · Up or Down steps{profile, select, yes { · profile {value}} other {}}{param, select, yes { · sets parameter \"{name}\"} other {}} · Tab · Enter · Esc",
   "tool.fillet.dragOut": "Drag out for a {kind}, back for a {other} · Esc",

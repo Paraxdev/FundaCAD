@@ -4601,7 +4601,7 @@
   "tool.fillet.continuity.g1": "G1, redondeo circular",
   "tool.fillet.continuity.g2": "G2, continuidad de curvatura",
   "tool.fillet.continuity.g3": "G3, continuidad de la variación de curvatura",
-  "tool.fillet.continuityBlocked": "{level} necesita caras que mantengan su forma a lo largo de la arista, y aquí una cambia. Use G1 ahí",
+  "tool.fillet.continuityBlocked": "No se puede mantener la continuidad {level} a lo largo de esta arista. Use G1 aquí",
   "tool.fillet.continuityKept": "{why}, así que el redondeo es G1 ahora",
   "tool.fillet.drag": "{kind}, {n, plural, one {# arista} other {# aristas}} · arrastre o escriba {field, select, distance {una distancia} other {un radio}} · Arriba o Abajo avanza por pasos{profile, select, yes { · perfil {value}} other {}}{param, select, yes { · establece el parámetro \"{name}\"} other {}} · Tab · Intro · Esc",
   "tool.fillet.dragOut": "Arrastre hacia fuera para un {kind}, hacia atrás para un {other} · Esc",

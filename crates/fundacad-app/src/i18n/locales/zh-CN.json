@@ -4601,7 +4601,7 @@
   "tool.fillet.continuity.g1": "G1，圆弧圆角",
   "tool.fillet.continuity.g2": "G2，曲率连续",
   "tool.fillet.continuity.g3": "G3，曲率变化率连续",
-  "tool.fillet.continuityBlocked": "{level} 要求两侧的面沿边保持同一形状，而这里有一个面在变化。请在此使用 G1",
+  "tool.fillet.continuityBlocked": "无法沿这条边保持 {level} 连续性。请在此使用 G1",
   "tool.fillet.continuityKept": "{why}，因此圆角现在为 G1",
   "tool.fillet.drag": "{kind}，{n, plural, =1 {1 条边} other {# 条边}} · 拖动或输入{field, select, distance {距离} other {半径}} · 按上下方向键逐步调整{profile, select, yes { · 轮廓 {value}} other {}}{param, select, yes { · 设置参数\"{name}\"} other {}} · Tab · Enter · Esc",
   "tool.fillet.dragOut": "向外拖动为{kind}，向回拖动为{other} · Esc",

@@ -4601,7 +4601,7 @@
   "tool.fillet.continuity.g1": "G1、円形のフィレット",
   "tool.fillet.continuity.g2": "G2、曲率連続",
   "tool.fillet.continuity.g3": "G3、曲率変化率連続",
-  "tool.fillet.continuityBlocked": "{level} にはエッジに沿って形の変わらない面が必要ですが、ここでは変わる面があります。そこでは G1 を使ってください",
+  "tool.fillet.continuityBlocked": "このエッジに沿って {level} の連続性を保てません。ここでは G1 を使ってください",
   "tool.fillet.continuityKept": "{why}。そのためフィレットは G1 になりました",
   "tool.fillet.drag": "{kind}、{n, plural, =1 {1 本} other {# 本}}のエッジ · ドラッグするか{field, select, distance {距離} other {半径}}を入力 · ↑↓ キーで刻み移動{profile, select, yes { · プロファイル {value}} other {}}{param, select, yes { · パラメーター \"{name}\" を設定} other {}} · Tab · Enter · Esc",
   "tool.fillet.dragOut": "外へドラッグすると{kind}、戻すと{other} · Esc",

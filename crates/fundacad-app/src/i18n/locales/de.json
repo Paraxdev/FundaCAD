@@ -4601,7 +4601,7 @@
   "tool.fillet.continuity.g1": "G1, kreisförmige Verrundung",
   "tool.fillet.continuity.g2": "G2, krümmungsstetig",
   "tool.fillet.continuity.g3": "G3, krümmungsänderungsstetig",
-  "tool.fillet.continuityBlocked": "{level} braucht Flächen, die entlang der Kante ihre Form behalten, hier ändert sich eine. Nutzen Sie dort G1",
+  "tool.fillet.continuityBlocked": "Die Stetigkeit {level} lässt sich entlang dieser Kante nicht einhalten. Verwenden Sie hier G1",
   "tool.fillet.continuityKept": "{why}, daher ist die Verrundung jetzt G1",
   "tool.fillet.drag": "{kind}, {n, plural, one {# Kante} other {# Kanten}} · ziehen oder {field, select, distance {einen Abstand} other {einen Radius}} eingeben · Pfeil hoch oder runter schaltet schrittweise{profile, select, yes { · Profil {value}} other {}}{param, select, yes { · setzt den Parameter \"{name}\"} other {}} · Tab · Enter · Esc",
   "tool.fillet.dragOut": "Nach außen ziehen für eine {kind}, zurück für eine {other} · Esc",
