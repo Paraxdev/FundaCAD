@@ -219,6 +219,7 @@ fn a_document_opens_whole_whatever_is_broken_in_its_picture() {
                 let _ = std::fs::remove_dir_all(&store);
                 let opened = read_json_document(&path, &store).unwrap_or_else(|e| panic!("{bad} at {at}: {e}"));
                 assert_eq!(serde_json::from_str::<serde_json::Value>(&opened).ok(), Some(value(DOC)), "{bad} at {at}");
+                assert!(fundacad_format::container::keeps_versions(&path, None, true), "{bad} at {at}");
                 assert!(blobs.keys().all(|h| store.join(format!("{h}.bbrep")).exists()), "{bad} at {at}");
             }
         }

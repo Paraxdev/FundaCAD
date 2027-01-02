@@ -392,8 +392,19 @@ pub fn keeps_versions(path: &Path, next: Option<&serde_json::Value>, in_place: b
         Ok(None) => return true,
         Err(_) => return false,
     };
-    let Some(old) = old else {
-        return in_place || next.is_none_or(Value::is_null);
+    let empty = |repo: &Value| {
+        repo.is_null()
+            || repo.as_object().is_some_and(|r| {
+                r.iter().all(|(key, value)| match (key.as_str(), value) {
+                    ("current", _) => true,
+                    ("versions", Value::Array(rows)) => rows.is_empty(),
+                    ("branches" | "objects", Value::Object(map)) => map.is_empty(),
+                    _ => false,
+                })
+            })
+    };
+    let Some(old) = old.filter(|repo| !empty(repo)) else {
+        return in_place || next.is_none_or(empty);
     };
     if Some(&old) == next {
         return true;
@@ -440,11 +451,18 @@ fn saved_versions(path: &Path) -> Result<Option<History>, String> {
         let cap = crate::json_doc::MAX_DOC_TEXT;
         match serde_json::from_reader(BufReader::new(file.take(cap))) {
             Ok(history) => history,
-            // An approved overwrite can replace a truncated geometry map if no history could be lost.
-            Err(e) if e.is_eof() && !crate::json_doc::read_text_capped(path, cap)?.contains("\"versions\"") => {
-                return Ok(None);
+            Err(e) => {
+                let bytes = crate::json_doc::read_capped(path, cap)?;
+                if let Some(text) = crate::preview::cut_broken(&bytes) {
+                    return serde_json::from_str(&text).map(Some).map_err(|e| e.to_string());
+                }
+                // An approved overwrite can replace a truncated geometry map if no history could be lost.
+                let key = b"\"versions\"";
+                if e.is_eof() && !bytes.windows(key.len()).any(|w| w == key) {
+                    return Ok(None);
+                }
+                return Err(e.to_string());
             }
-            Err(e) => return Err(e.to_string()),
         }
     };
     Ok(Some(history))

@@ -408,6 +408,14 @@ fn save_as_cannot_put_another_documents_versions_into_a_file_with_none() {
     assert!(!keeps_versions(&path, Some(&cap), false));
     assert!(keeps_versions(&path, Some(&cap), true));
     assert!(keeps_versions(&path, None, false));
+    for empty in
+        [serde_json::json!({}), serde_json::json!({"versions":[], "objects":{}, "branches":{}, "current":"main"})]
+    {
+        std::fs::write(&path, serde_json::json!({"features": [], "versions": empty}).to_string()).unwrap();
+        assert!(!keeps_versions(&path, Some(&cap), false));
+        assert!(keeps_versions(&path, Some(&cap), true));
+        assert!(keeps_versions(&path, None, false));
+    }
     std::fs::write(&path, r#"{"features":[],"geometry":{"#).unwrap();
     assert!(keeps_versions(&path, None, false));
     std::fs::write(&path, r#"{"versions":{"versions":[{"id":"plate"}]},"geometry":{"#).unwrap();
