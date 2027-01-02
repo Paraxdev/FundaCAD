@@ -122,3 +122,32 @@ fn a_document_whose_material_lost_its_picture_is_taken_as_it_is(app: &mut TestAp
     });
     std::fs::remove_dir_all(&store).unwrap();
 }
+
+/// A proposal to put `doc` in the place of the open one, as `doc_open` sends it.
+fn replacement(id: &str, base: i64, doc: serde_json::Map<String, Value>) -> serde_json::Map<String, Value> {
+    let p =
+        json!({"id": id, "doc": "part", "baseRevision": base, "document": doc, "name": "doc_open", "replaces": true});
+    p.as_object().cloned().unwrap()
+}
+
+#[gpui::test]
+fn a_document_an_assistant_opens_numbers_its_bodies_by_its_own_map(app: &mut TestAppContext) {
+    let Some((_files, viewport, cx)) = open(app, None) else { return };
+    let boxes = |ids: [&str; 2]| {
+        let mut doc = new_document();
+        let size = |id| json!({"id": id, "type": "box", "length": 11.0, "width": 7.0, "height": 3.5});
+        doc.insert("features".into(), ids.into_iter().map(size).collect());
+        doc
+    };
+    let ids = |cx: &gpui::App| viewport.read(cx).doc().unwrap()["bodyIds"].clone();
+    cx.update(|_, cx| viewport.update(cx, |v, cx| v.open_doc(boxes(["f1", "f2"]), cx)).unwrap());
+    wait("the numbers", cx, |cx| ids(cx) == json!({"f1:0": "body1", "f2:0": "body2"}));
+    cx.update(|_, cx| {
+        cx.set_global(Live::default());
+        let doc = viewport.read(cx).doc().unwrap().clone();
+        cx.global_mut::<Live>().state.show("part", &doc, "part", true);
+        take(replacement("open", 1, boxes(["f2", "f1"])), Mode::Edit, Some("part"), None, &viewport, cx);
+        assert_eq!(ids(cx), json!({}), "the closed document's numbers");
+    });
+    wait("its numbers", cx, |cx| ids(cx) == json!({"f2:0": "body1", "f1:0": "body2"}));
+}

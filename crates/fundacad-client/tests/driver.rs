@@ -26,6 +26,7 @@ fn main() {
         ("a_crash_resends_once_and_keeps_the_last_stderr", a_crash_resends_once_and_keeps_the_last_stderr),
         ("a_second_crash_fails_that_revision_only", a_second_crash_fails_that_revision_only),
         ("a_reply_for_a_replaced_document_is_dropped", a_reply_for_a_replaced_document_is_dropped),
+        ("a_build_of_a_replaced_document_teaches_no_body_ids", a_build_of_a_replaced_document_teaches_no_body_ids),
         ("a_corrupt_frame_fails_and_the_next_edit_goes_whole", a_corrupt_frame_fails_and_the_next_edit_goes_whole),
         ("an_engine_error_names_its_revision_and_feature", an_engine_error_names_its_revision_and_feature),
         (
@@ -534,6 +535,24 @@ fn a_reply_for_a_replaced_document_is_dropped() {
     assert_eq!(f.client.load(doc("b")).unwrap(), 3);
     assert_eq!(f.mesh().revision, 3);
     assert_eq!(f.sent()[2], (3, None, true, false), "document b went out without a's bodyIds");
+}
+
+fn a_build_of_a_replaced_document_teaches_no_body_ids() {
+    let f = fake("ok,slow,deaf");
+    f.client.load(doc("a")).unwrap();
+    f.mesh();
+    assert_eq!(f.grow(), Some(2));
+    f.wait_sent(2);
+    let own = json!({"f1:0": "body7"});
+    let mut other = doc("b");
+    other.insert("bodyIds".into(), own.clone());
+    let put = move |d: &mut Doc| {
+        *d = other;
+        Ok(())
+    };
+    assert_eq!(f.client.replace(put).unwrap(), Some(3));
+    f.wait_sent(3);
+    assert_eq!(f.client.body_ids(), Some(own));
 }
 
 fn a_corrupt_frame_fails_and_the_next_edit_goes_whole() {

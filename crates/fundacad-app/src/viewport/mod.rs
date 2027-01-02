@@ -499,6 +499,17 @@ impl ViewWindow {
     }
 }
 
+/// What makes an edit: the window or an assistant, the running tool on its own step, or a whole document coming in.
+#[derive(Clone, Copy, PartialEq)]
+enum By {
+    Window,
+    Tool,
+    Replacing,
+}
+
+/// The undo key of a step that put another document in the place of the open one.
+const REPLACED: &str = "replaced";
+
 /// The view of the open document. Everything outside `win` is that document's own, and the next one starts it anew.
 pub struct Viewport {
     pub(crate) win: ViewWindow,
@@ -996,7 +1007,17 @@ impl Viewport {
         f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
         cx: &mut Context<Self>,
     ) -> Result<Option<u64>, String> {
-        self.edit_beside(true, key, label, f, cx)
+        self.edit_by(By::Window, key, label, f, cx)
+    }
+
+    /// Another document in the place of the open one, as one undo step.
+    pub fn replace_doc(
+        &mut self,
+        label: String,
+        f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
+        cx: &mut Context<Self>,
+    ) -> Result<Option<u64>, String> {
+        self.edit_by(By::Replacing, Some(REPLACED.into()), Some(label), f, cx)
     }
 
     /// `edit` of what the running tool writes beside its own step, which goes with the tool when it is cancelled.
@@ -1005,12 +1026,12 @@ impl Viewport {
         f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
         cx: &mut Context<Self>,
     ) -> Result<Option<u64>, String> {
-        self.edit_beside(false, None, None, f, cx)
+        self.edit_by(By::Tool, None, None, f, cx)
     }
 
-    fn edit_beside(
+    fn edit_by(
         &mut self,
-        beside: bool,
+        by: By,
         key: Option<String>,
         label: Option<String>,
         f: impl Fn(&mut Doc) -> Result<(), String> + Send + Sync + 'static,
@@ -1027,9 +1048,9 @@ impl Viewport {
         let session = self.session.as_mut().ok_or_else(|| i18n::t("files.openDocumentFirst"))?;
         let before = session.doc.clone();
         let moved = self.tool.as_ref().and_then(|t| t.moved.clone());
-        let aside = self.tool.as_ref().filter(|_| beside).and_then(|t| t.beside(&before, &f));
+        let aside = self.tool.as_ref().filter(|_| by != By::Tool).and_then(|t| t.beside(&before, &f));
         let now = aside.as_ref().map(|a| a.now.clone());
-        let edited = session.edit(move |d| {
+        let put = move |d: &mut Doc| {
             match &now {
                 Some(now) => d.clone_from(now),
                 None => f(d)?,
@@ -1038,7 +1059,11 @@ impl Viewport {
                 m.apply(d);
             }
             Ok(())
-        })?;
+        };
+        let edited = match by {
+            By::Replacing => session.replace(put),
+            _ => session.edit(put),
+        }?;
         if edited.is_some() {
             self.win.changes += 1;
             // A running tool's own edits are one step, recorded when it finishes.
@@ -1213,10 +1238,15 @@ impl Viewport {
         let Some(doc) = taken else { return };
         let stepped = self.undo.stepped_key(undo).map(str::to_owned);
         self.said = label.map(|l| crate::timeline::labels::stepped(undo, &l));
-        if let Err(e) = session.edit(move |d| {
+        let put = move |d: &mut Doc| {
             d.clone_from(&doc);
             Ok(())
-        }) {
+        };
+        let edited = match stepped.as_deref() {
+            Some(REPLACED) => session.replace(put),
+            _ => session.edit(put),
+        };
+        if let Err(e) = edited {
             self.message = Some(e);
         }
         self.unproved_stepped(undo, stepped.as_deref());

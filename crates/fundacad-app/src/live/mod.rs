@@ -417,6 +417,7 @@ fn take(
             )
         })
     };
+    let replaces = p.get("replaces").and_then(Value::as_bool) == Some(true);
     let refused = refused.or_else(lost);
     let edited = match refused {
         Some(why) => Err(why),
@@ -427,15 +428,14 @@ fn take(
             let label = note.map_or_else(|| name.to_string(), |n| format!("{name}: {n}"));
             viewport.update(cx, |vp, cx| {
                 vp.close_step();
-                let out = vp.edit_step(
-                    None,
-                    Some(label),
-                    move |d| {
-                        crate::home::versions::put_back(d, &doc);
-                        Ok(())
-                    },
-                    cx,
-                );
+                let put = move |d: &mut fundacad_client::Doc| {
+                    crate::home::versions::put_back(d, &doc);
+                    Ok(())
+                };
+                let out = match replaces {
+                    true => vp.replace_doc(label, put, cx),
+                    false => vp.edit_step(None, Some(label), put, cx),
+                };
                 vp.close_step();
                 out
             })
