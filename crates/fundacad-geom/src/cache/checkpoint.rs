@@ -146,7 +146,7 @@ impl Persist<'_> {
             "tracked_faces": snap.tracked_faces,
             "errors": snap.errors.iter().map(FeatureError::wire_full).collect::<Vec<_>>(),
             "diagnostics": snap.diagnostics,
-            "ids": snap.id_events.iter().map(|e| json!([e.key, e.inherit, e.id, e.part_of])).collect::<Vec<_>>(),
+            "ids": snap.id_events.iter().map(|e| json!([e.key, e.inherit, e.id, e.part_of, e.slot])).collect::<Vec<_>>(),
             "owners": owners,
             "face_owners": face_owners,
             "fps": fps,
@@ -177,6 +177,7 @@ fn parse_event(v: &Value) -> Option<Event> {
         inherit: a.get(1).and_then(Value::as_str).map(str::to_owned),
         id: a.get(2)?.as_str()?.to_owned(),
         part_of: a.get(3).and_then(Value::as_str).map(str::to_owned),
+        slot: a.get(4).and_then(Value::as_str).map(str::to_owned),
     })
 }
 

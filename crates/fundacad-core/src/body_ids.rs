@@ -14,24 +14,29 @@ pub fn number(bid: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// One assignment: the key, the id a join asked to inherit, the id given and the body a split took this one out of.
+/// One assignment: the key, the id a join asked to inherit, the id given, the body a split took this one out of, and
+/// for a body made from another one its `BodyIds::slot`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
     pub key: String,
     pub inherit: Option<String>,
     pub id: String,
     pub part_of: Option<String>,
+    pub slot: Option<String>,
 }
 
 #[derive(Debug, Clone)]
 pub struct BodyIds {
     recorded: Option<IndexMap<String, String>>,
+    /// The features `recorded` holds slots of.
+    slotted: HashSet<String>,
     floor: u64,
     events: Vec<Event>,
     taken: HashSet<String>,
     top: u64,
     feature: String,
     made: usize,
+    per_source: HashMap<String, usize>,
     keys: HashSet<String>,
 }
 
@@ -39,14 +44,18 @@ impl BodyIds {
     /// `recorded` is the document's `bodyIds`, `None` for a document without one.
     pub fn new(recorded: Option<IndexMap<String, String>>) -> Self {
         let floor = recorded.iter().flat_map(|m| m.values()).map(|v| number(v)).max().unwrap_or(0);
+        let slots = recorded.iter().flat_map(|m| m.keys()).filter(|k| is_slot(k));
+        let slotted = slots.filter_map(|k| maker(k)).map(str::to_owned).collect();
         BodyIds {
             recorded,
+            slotted,
             floor,
             events: Vec::new(),
             taken: HashSet::new(),
             top: 0,
             feature: String::new(),
             made: 0,
+            per_source: HashMap::new(),
             keys: HashSet::new(),
         }
     }
@@ -54,6 +63,7 @@ impl BodyIds {
     pub fn start_feature(&mut self, feature_id: &str) {
         feature_id.clone_into(&mut self.feature);
         self.made = 0;
+        self.per_source.clear();
     }
 
     /// The key of the feature's next body: its assembly node ref when it has
@@ -71,11 +81,30 @@ impl BodyIds {
         key
     }
 
+    /// The key of the feature's next body made from `source`, `<featureId>:<n>@<source>`. It outlives the order the
+    /// sources are named in and the loss of one, which move the plain key onto another source's body.
+    pub fn slot(&mut self, source: &str) -> String {
+        let n = self.per_source.entry(source.to_owned()).or_default();
+        let slot = format!("{}:{n}@{source}", self.feature);
+        *n += 1;
+        slot
+    }
+
+    pub fn has_slots(&self) -> bool {
+        self.slotted.contains(&self.feature)
+    }
+
     /// The id for `key`. A join passes the id of the body it merges into as
     /// `inherit` and keeps it, unless the map recorded a different id for it.
     pub fn assign(&mut self, key: &str, inherit: Option<&str>) -> String {
+        self.assign_slot(key, None, inherit)
+    }
+
+    /// The id for a body made from another one. Its slot decides, the plain key only in a map from before slots.
+    pub fn assign_slot(&mut self, key: &str, slot: Option<&str>, inherit: Option<&str>) -> String {
         let inherit = inherit.filter(|i| !i.is_empty());
-        let chosen = self.recorded.as_ref().and_then(|rec| match (inherit, rec.get(key)) {
+        let known = slot.filter(|s| maker(s).is_some_and(|f| self.slotted.contains(f))).unwrap_or(key);
+        let chosen = self.recorded.as_ref().and_then(|rec| match (inherit, rec.get(known)) {
             (Some(i), None) => Some(i.to_owned()),
             (Some(i), Some(r)) if r == i => Some(i.to_owned()),
             (_, Some(r)) if !r.is_empty() && !self.taken.contains(r) => Some(r.clone()),
@@ -85,8 +114,15 @@ impl BodyIds {
         self.top = self.top.max(number(&id));
         self.taken.insert(id.clone());
         self.keys.insert(key.to_owned());
+        self.keys.extend(slot.map(str::to_owned));
         let inherit = inherit.map(str::to_owned);
-        self.events.push(Event { key: key.to_owned(), inherit, id: id.clone(), part_of: None });
+        self.events.push(Event {
+            key: key.to_owned(),
+            inherit,
+            id: id.clone(),
+            part_of: None,
+            slot: slot.map(str::to_owned),
+        });
         id
     }
 
@@ -114,7 +150,7 @@ impl BodyIds {
     /// would now number that prefix differently, so the cache cannot be used.
     pub fn restore(&mut self, events: &[Event]) -> bool {
         events.iter().all(|e| {
-            let same = self.assign(&e.key, e.inherit.as_deref()) == e.id;
+            let same = self.assign_slot(&e.key, e.slot.as_deref(), e.inherit.as_deref()) == e.id;
             if let Some(body) = &e.part_of {
                 self.part_of(body);
             }
@@ -126,6 +162,9 @@ impl BodyIds {
         let mut out = self.recorded.clone().unwrap_or_default();
         for e in &self.events {
             out.insert(e.key.clone(), e.id.clone());
+            if let Some(slot) = &e.slot {
+                out.insert(slot.clone(), e.id.clone());
+            }
         }
         out
     }
@@ -139,7 +178,7 @@ fn join_targets(f: &Value) -> Option<&Value> {
 pub fn is_feature_key(key: &str, feature_id: &str) -> bool {
     key.strip_prefix(feature_id)
         .and_then(|rest| rest.strip_prefix(':'))
-        .map(|n| n.trim_end_matches('#'))
+        .map(|n| n.split_once('@').map_or(n, |(n, _)| n).trim_end_matches('#'))
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
@@ -179,6 +218,12 @@ pub fn forget_feature(map: &mut serde_json::Map<String, Value>, feature_id: &str
     let n = map.len();
     map.retain(|k, _| !is_feature_key(k, feature_id));
     map.len() != n
+}
+
+fn is_slot(key: &str) -> bool {
+    key.rsplit_once(':')
+        .and_then(|(_, n)| n.split_once('@'))
+        .is_some_and(|(n, source)| !source.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The feature a `bodyIds` key belongs to, `<id>:<n>` or `<id>/<node>` for a part of an imported assembly.

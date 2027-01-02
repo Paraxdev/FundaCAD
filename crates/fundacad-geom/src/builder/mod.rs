@@ -391,11 +391,22 @@ impl Ctx {
         self.new_body_with(shape, name, inherit, ImportedMeta::default())
     }
 
-    /// `new_body` for a piece split off the body at `from`.
-    pub fn new_part(&mut self, shape: Shape, name: String, from: usize) -> usize {
-        let at = self.new_body(shape, Some(name), None);
+    /// `new_body` for a piece split off the body at `from`. `plain` where a feature parts that body alone, as an
+    /// import can come apart into thousands.
+    pub fn new_part(&mut self, shape: Shape, name: String, from: usize, plain: bool) -> usize {
+        let at = if plain && !self.ids.has_slots() {
+            self.new_body(shape, Some(name), None)
+        } else {
+            self.new_body_from(shape, name, from, ImportedMeta::default())
+        };
         self.ids.part_of(&self.bodies[from].id);
         at
+    }
+
+    /// `new_body` for a body made from the one at `from`, which its id is remembered by.
+    pub fn new_body_from(&mut self, shape: Shape, name: String, from: usize, meta: ImportedMeta) -> usize {
+        let slot = self.ids.slot(&self.bodies[from].id);
+        self.push_body(shape, Some(name), None, Some(&slot), meta)
     }
 
     /// `new_body` with the import metadata, whose node ref also keys the body id.
@@ -406,8 +417,19 @@ impl Ctx {
         inherit: Option<&str>,
         meta: ImportedMeta,
     ) -> usize {
+        self.push_body(shape, name, inherit, None, meta)
+    }
+
+    fn push_body(
+        &mut self,
+        shape: Shape,
+        name: Option<String>,
+        inherit: Option<&str>,
+        slot: Option<&str>,
+        meta: ImportedMeta,
+    ) -> usize {
         let key = self.ids.key(meta.node_ref.as_deref());
-        let id = self.ids.assign(&key, inherit);
+        let id = self.ids.assign_slot(&key, slot, inherit);
         let name = name.unwrap_or_else(|| format!("Body{}", number(&id)));
         let uid = self.bump();
         let generation = self.bump();

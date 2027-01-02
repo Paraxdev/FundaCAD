@@ -181,7 +181,7 @@ pub const GEOMETRY_VERSION: u32 = 6;
 
 /// Bump when what a checkpoint holds, or how `checkpoint.rs` reads one back,
 /// changes: a field it lacks comes back empty without an error.
-pub const CACHE_FORMAT: u32 = 2;
+pub const CACHE_FORMAT: u32 = 3;
 
 /// `_env_sig`: everything outside the document that shapes geometry, so an app update finds the last one's
 /// checkpoints. Plugins are keyed per feature in `chain_keys`. `FUNDACAD_ENV_SIG` overrides it.

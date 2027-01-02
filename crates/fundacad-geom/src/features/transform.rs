@@ -62,7 +62,7 @@ pub fn duplicate(ctx: &mut Ctx, m: &Move) -> FResult {
         let sh = placed(&copy, r, d)?;
         let name = format!("{} copy", ctx.bodies[i].name);
         let meta = ImportedMeta { scan: ctx.bodies[i].scan, ..Default::default() };
-        ctx.new_body_with(sh, Some(name), None, meta);
+        ctx.new_body_from(sh, name, i, meta);
     }
     Ok(())
 }

@@ -202,13 +202,13 @@ pub fn split(ctx: &mut Ctx, f: &Split) -> FResult {
                 } else {
                     ctx.set_shape(target, one_or_compound(&groups[0]));
                     for g in &groups[1..] {
-                        ctx.new_part(one_or_compound(g), "Split".into(), target);
+                        ctx.new_part(one_or_compound(g), "Split".into(), target, false);
                     }
                 }
             } else {
                 ctx.set_shape(target, pieces[0].clone());
                 for p in &pieces[1..] {
-                    ctx.new_part(p.clone(), "Split".into(), target);
+                    ctx.new_part(p.clone(), "Split".into(), target, false);
                 }
             }
         } else if pieces.is_empty() {
@@ -365,7 +365,7 @@ pub fn separate(ctx: &mut Ctx, f: &Separate) -> FResult {
                 ctx.set_shape(target, solid);
                 target
             } else {
-                let at = ctx.new_part(solid, free_name(ctx, &name, n + 1), target);
+                let at = ctx.new_part(solid, free_name(ctx, &name, n + 1), target, single);
                 ctx.bodies[at].part_color = part_color.clone();
                 at
             };
