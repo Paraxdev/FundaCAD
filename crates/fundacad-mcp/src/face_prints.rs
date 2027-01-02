@@ -69,7 +69,14 @@ impl Looks {
 
     /// A save can come straight after an edit, before a build. Leave an untouched file as it came in.
     pub fn pending(&self, doc: &Map<String, Value>) -> bool {
-        Self::dressed(doc)
+        if !Self::dressed(doc) {
+            return false;
+        }
+        // Only a split or separation can pass a whole body's look to another body.
+        let faces = doc.get("faceMaterials").and_then(Value::as_object).is_some_and(|m| !m.is_empty());
+        let parts =
+            || crate::model::features(doc).iter().any(|f| matches!(f["type"].as_str(), Some("split" | "separate")));
+        (faces || parts())
             && self.opened.as_ref().is_none_or(|d| ["features", "parameters"].iter().any(|k| d.get(*k) != doc.get(*k)))
     }
 
