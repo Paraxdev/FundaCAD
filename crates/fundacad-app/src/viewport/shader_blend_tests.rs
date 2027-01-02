@@ -681,3 +681,24 @@ fn deep_layers_take_no_more_work_than_they_have_nodes() {
         assert!(near(f.roughness, 0.25), "{sides:?}: {}", f.roughness);
     }
 }
+
+#[test]
+fn what_a_layer_covers_moves_as_the_top_does_and_the_rest_as_the_base() {
+    let up = |id: &str, strength: f32| {
+        let mut nodes = displaced(json!({"strength": strength, "middle": 0.0, "height": 1.0}), json!({}));
+        let all = nodes.as_array_mut().unwrap();
+        all.push(json!({"id": "bsdf", "type": "principled", "in": {"displacement": "d"}}));
+        made(id, all.clone(), "bsdf")
+    };
+    let lib = [up("high", 3.0), up("low", -1.0), red()];
+    let height = |top: &str, base: &str, cover: Value, mask: f32| {
+        let f = finish_in(&layer_of(top, base, cover, 0.2), &lib).unwrap();
+        run(f.graph.2.as_ref().unwrap(), mask)[&23][0]
+    };
+    for (mask, want) in [(0.0, -1.0), (0.5, 1.0), (1.0, 3.0)] {
+        assert!(near(height("high", "low", json!("n"), mask), want), "{mask}");
+        assert!(near(height("high", "red", json!("n"), mask), 3.0 * mask), "{mask}");
+        assert!(near(height("red", "low", json!("n"), mask), -1.0), "a top without one lies on the base as it moves");
+    }
+    assert!(near(height("high", "low", json!(1.0), 0.5), 3.0));
+}

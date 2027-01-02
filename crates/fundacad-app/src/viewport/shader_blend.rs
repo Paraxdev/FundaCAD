@@ -962,9 +962,13 @@ impl<'a> Compiler<'a> {
                 };
                 self.mix(t, a, b).map(Some)
             }
-            Tree::Layer(_, top, base) if key == "displacement" => {
-                let side = if self.any(top, key) { top } else { base };
-                self.sides(side, key, reach, skipped)
+            Tree::Layer(_, top, base) if key == "displacement" && !self.any(top, key) => {
+                self.sides(base, key, reach, skipped)
+            }
+            Tree::Layer(n, top, base) if key == "displacement" => {
+                let (top, base) = (self.sides(top, key, reach, skipped)??, self.sides(base, key, reach, skipped)??);
+                let cover = self.input(n, "cover")?;
+                self.mix(cover, base, top).map(Some)
             }
             Tree::Layer(n, top, base) => {
                 let hide = self.hides(n, top)?;
