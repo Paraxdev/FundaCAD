@@ -177,12 +177,14 @@ fn a_narrow_face_asks_for_two_rows_when_the_study_needs_it() {
     let s = finned_slab(1.2);
     let (tip, bottom) = (4, 0);
     assert_eq!(narrow_faces(&s, [tip], 1.6, &mut || false), Err(MeshError::Cancelled));
-    let needs = narrow_faces(&s, [bottom, tip, tip], 1.6, &mut || true).unwrap();
+    let mut needs = narrow_faces(&s, [bottom, tip, tip], 1.6, &mut || true).unwrap();
     assert_eq!(needs, narrow_faces(&s, [tip], 1.6, &mut || true).unwrap());
     assert!(!needs.is_empty() && needs.iter().all(|n| n.size > 0.5 && n.size < 0.6), "{needs:?}");
     assert!(narrow_faces(&s, [bottom], 1.6, &mut || true).unwrap().is_empty());
     assert!(narrow_faces(&s, [tip], 0.5, &mut || true).unwrap().is_empty());
-    let (m, _) = graded(&s, 1.6, &needs).unwrap();
+    needs.extend(walls(&s, 1.6));
+    let (m, stats) = graded(&s, 1.6, &needs).unwrap();
+    audit(&m, &stats, 1).unwrap();
     let held = m.node_faces.iter().filter(|n| n.1 == tip).map(|n| m.nodes[n.0 as usize]);
     let (middle, side) = (slanted([0.0, 0.0, 0.0]), slanted([1.0, 0.0, 0.0]));
     let across = held.map(|p| (0..3).map(|a| (p[a] - middle[a]) * (side[a] - middle[a])).sum::<f64>());
