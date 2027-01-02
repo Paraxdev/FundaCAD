@@ -1,9 +1,9 @@
-# The system's file picker opens the recent document from the app's own folder.
+# Reopen the example that the picker just saved to the app's folder.
 wait 10
 tap 165 137
 wait 45
 shot 10-open
 tree 10-open
-find wall-bracket
+document Untitled
 wait 15
 shot 11-opened

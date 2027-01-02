@@ -29,12 +29,32 @@ final class Touch: XCTestCase {
         case "pinch": app.windows.firstMatch.pinch(withScale: Double(words[1])!, velocity: Double(words[1])! > 1 ? 1 : -1)
         case "type": app.typeText(words.dropFirst().joined(separator: " "))
         // The file picker is another program's view and can take a minute to show on a slow machine.
-        case "find":
-            let name = words.dropFirst().joined(separator: " ")
-            let found = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] %@", name))
-            XCTAssertTrue(found.firstMatch.waitForExistence(timeout: 90), "no \(name) in sight")
-            found.allElementsBoundByIndex.last(where: \.isHittable)?.tap()
-        case "button": app.buttons[words.dropFirst().joined(separator: " ")].firstMatch.tap()
+        case "document":
+            func cell(_ name: String) -> XCUIElement {
+                app.cells.matching(NSPredicate(format: "label BEGINSWITH[c] %@", name)).firstMatch
+            }
+            let file = cell(words[1])
+            let folder = cell("FundaCAD 2")
+            let browse = app.buttons["Browse"].firstMatch
+            XCTAssertTrue(browse.waitForExistence(timeout: 90))
+            if !file.exists {
+                browse.tap()
+                if !file.waitForExistence(timeout: 5) && !folder.exists {
+                    let local = app.staticTexts["On My iPhone"].firstMatch
+                    XCTAssertTrue(local.waitForExistence(timeout: 30))
+                    local.tap()
+                }
+                if !file.exists {
+                    XCTAssertTrue(folder.waitForExistence(timeout: 30))
+                    folder.tap()
+                }
+            }
+            XCTAssertTrue(file.waitForExistence(timeout: 30))
+            file.tap()
+        case "button":
+            let button = app.buttons[words.dropFirst().joined(separator: " ")].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 90))
+            button.tap()
         case "turn": XCUIDevice.shared.orientation = words[1] == "left" ? .landscapeLeft : .portrait
         case "shot":
             let picture = XCUIScreen.main.screenshot().pngRepresentation

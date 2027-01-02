@@ -19,11 +19,26 @@ print([d["udid"] for _, some in systems for d in some if all(w in d["name"] for 
   echo "$name: $(xcrun simctl list devices | grep "$device")"
   xcrun simctl bootstatus "$device" -b > /dev/null
   bash "$here/start-app.sh" "$app" "$shots/$name" "$here/../../../examples/templates/wall-bracket.funda" || failed=1
-  # Saving adds a second recent document and moves the examples down.
-  for steps in "$here/touch/$name.txt" "$here/touch/$name-"*.txt; do
-    [ -f "$steps" ] || continue
-    bash "$here/touch.sh" "$device" "$steps" "$shots/$name" || failed=1
-  done
+  bash "$here/touch.sh" "$device" "$here/touch/$name.txt" "$shots/$name" || failed=1
+  if [ "$name" = iphone ]; then
+    bash "$here/touch.sh" "$device" "$here/touch/iphone-save.txt" "$shots/$name" || failed=1
+    local data
+    data=$(xcrun simctl get_app_container "$device" dev.fundacad.Experimental data)
+    python3 -c '
+import json, sys
+with open(sys.argv[1]) as f:
+    features = json.load(f)["features"]
+assert any(feature["type"] == "fillet" for feature in features), "the saved bracket has no fillet"
+' "$data/Documents/Untitled.funda" || failed=1
+    bash "$here/touch.sh" "$device" "$here/touch/iphone-open.txt" "$shots/$name" || failed=1
+    # Each launch appends to the same log. Only the last one opened the picked file.
+    if ! awk '/\[INFO\] FundaCAD .* log in / { built=0 }
+              /mesh rebuild .*, 1 bodies .* [1-9][0-9]* tris/ { built=1 }
+              END { exit !built }' "$shots/$name/iphone-open.app.txt"; then
+      echo "The picked bracket did not rebuild."
+      failed=1
+    fi
+  fi
   xcrun simctl shutdown "$device"
 }
 

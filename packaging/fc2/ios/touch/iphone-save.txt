@@ -14,6 +14,6 @@ tap 220 152
 wait 45
 shot 14-save
 tree 14-save
-find Save
+button Save
 wait 15
 shot 15-saved
