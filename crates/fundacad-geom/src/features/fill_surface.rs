@@ -29,6 +29,8 @@ const GAP: f64 = 0.02;
 const SLOPE: f64 = 0.01;
 /// The largest miss in bend a curvature edge may have, as a part of the bend it meets.
 const BEND: f64 = 0.05;
+/// How long the kernel may look for a surface, a dozen curvature edges take most of a minute.
+const SLOW: std::time::Duration = std::time::Duration::from_secs(300);
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Meet {
@@ -197,10 +199,11 @@ fn bent(ctx: &mut Ctx, id: &str, body: usize, edges: &[Shape], meets: &[Meet], b
     let copy = kernel::copy_topology(&kernel::compound([&kernel::compound(&ordered), &kernel::compound(&held)]))?;
     let [loop_, held] = kernel::children(&copy).try_into().map_err(|_| Fail::msg(NO_FILL))?;
     let order: Vec<i32> = around.iter().map(|i| meets[*i] as i32).collect();
-    let (face, off) = kernel::fill_loop(&loop_, &held, &order).map_err(|_| Fail::msg(NO_FILL))?;
+    let filled = crate::heartbeat::while_running(SLOW, || kernel::fill_loop(&loop_, &held, &order));
     if crate::cancel::requested() {
         return Err(Fail::msg("cancelled"));
     }
+    let (face, off) = filled.map_err(|_| Fail::msg(NO_FILL))?;
     let area = face.surface_area();
     let whole = kernel::shape_type(&face) == Some(kernel::ShapeType::Face) && face.is_valid().unwrap_or(false);
     if !whole || !area.is_finite() || area <= 1e-14 || off.iter().any(|o| o[0] > GAP) {

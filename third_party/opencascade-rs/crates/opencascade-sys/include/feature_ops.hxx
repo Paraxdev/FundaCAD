@@ -551,6 +551,7 @@ inline BoShape fo_fill_loop_impl(const TopoDS_Shape &loop, const TopoDS_Shape &b
   std::vector<double> found;
   for (const Try &t : tries) {
     if (t.lift == 0.0 && holds && !bends) continue;
+    fc_range();
     try {
       BRepOffsetAPI_MakeFilling mk(bends ? 4 : 3, t.points, t.rounds, false, 1e-5, 1e-4, 1e-2, 0.1, 8, 15);
       if (t.lift > 0.0) {

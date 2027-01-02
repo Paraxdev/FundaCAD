@@ -3,10 +3,13 @@
 use fundacad_core::CadDocument;
 use fundacad_geom::builder::{self, NoWatch, Rebuild};
 use fundacad_geom::features::blend::ops::contact_jumps;
+use fundacad_geom::heartbeat;
 use fundacad_geom::kernel::{self, Kind};
 use fundacad_geom::opencascade::primitives::{Shape, ShapeType};
 use fundacad_isolated_test::isolated_test as test;
 use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 fn cube() -> Value {
     json!({"id": "block", "type": "box", "length": 10, "width": 10, "height": 10})
@@ -322,4 +325,20 @@ fn a_patch_over_a_rising_rim_leaves_every_wall_as_asked_and_never_folds_back() {
         assert!(curved.crease_deg < 0.1 && curved.curvature < bowl.curvature + 0.01, "{curved:?}");
         assert!(tangent.curvature > curved.curvature + 0.1, "{tangent:?}");
     }
+}
+
+/// The engine ends a job that shows no life for a minute, and a dozen curvature edges can take longer on a slow PC.
+#[test(alone)]
+fn a_slow_patch_shows_it_is_alive() {
+    let rim = open_edges(&rebuild(vec![bowl(5, 4.0, 1.0)]).bodies[0].shape);
+    let beats = Arc::new(Mutex::new(vec![Instant::now()]));
+    let seen = beats.clone();
+    let _beat = heartbeat::install(Some(Arc::new(move || seen.lock().unwrap().push(Instant::now()))));
+    let r = rebuild(vec![bowl(5, 4.0, 1.0), patch(rim, json!({"continuity": "curvature"}))]);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    let mut beats = beats.lock().unwrap().clone();
+    beats.push(Instant::now());
+    let silence = beats.windows(2).map(|w| w[1] - w[0]).max().unwrap();
+    let whole = beats[beats.len() - 1] - beats[0];
+    assert!(silence < whole / 2, "{silence:?} of {whole:?}");
 }
