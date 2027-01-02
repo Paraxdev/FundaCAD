@@ -173,12 +173,13 @@ fn doc_save_keeps_what_someone_else_saved_into_the_opened_file() {
     let r = mcp.call("feature_add", json!({"feature": {"type": "box", "length": 10, "width": 10, "height": 10}}));
     assert!(!r.is_error, "{}", r.text);
 
-    let theirs = format!("{}\n", std::fs::read_to_string(&file).unwrap());
+    let mut theirs = std::fs::read(&file).unwrap();
+    theirs.push(b'\n');
     std::fs::write(&file, &theirs).unwrap();
     for args in [json!({}), json!({"path": slash(&file)})] {
         let r = mcp.call("doc_save", args);
         assert!(r.is_error && r.text.contains("changed since"), "{}", r.text);
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
+        assert_eq!(std::fs::read(&file).unwrap(), theirs);
     }
 
     let r = mcp.call("doc_save", json!({"overwrite": true}));
