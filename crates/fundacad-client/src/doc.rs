@@ -27,6 +27,10 @@ impl Held {
         &self.features
     }
 
+    pub fn body_ids(&self) -> Option<&Value> {
+        self.side[2].as_ref()
+    }
+
     /// The `ops` of a delta from this copy to `doc`, None when a key the delta cannot clear was removed.
     pub fn delta_to(&self, doc: &Map<String, Value>) -> Option<Value> {
         let features = doc.get("features").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
