@@ -652,7 +652,7 @@ impl Files {
     /// Says so and is true while a sketch or a tool is at work on the document.
     fn held(&self, cx: &mut Context<Self>) -> bool {
         let v = self.viewport.read(cx);
-        let held = v.busy() || v.freeform_step().is_some();
+        let held = v.busy() || v.editing_step().is_some();
         if held {
             overlay::toast(cx, Toast::warning(t("document.version.finishFirst")));
         }
