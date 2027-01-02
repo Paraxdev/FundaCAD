@@ -327,6 +327,11 @@ fn begin_with(
         let curved = matches!(sel.picks.first(), Some(p @ Pick::Face { .. }) if !v.flat_face(p));
         tools::datum::touch(&mut start.feature, curved);
     }
+    if tool.id == "hole" {
+        if let Some(p) = sel.of(PickKind::Face).first().filter(|p| v.flat_face(p)) {
+            tools::build::track_hole_face(&mut start.feature, p);
+        }
+    }
     if tool.id == "thread" && !tools::empty(&start.feature, "face") {
         let round = sel.of(PickKind::Face).first().and_then(|p| v.round_face(p));
         tools::thread::seat_or_drop(&mut start.feature, round.as_ref());

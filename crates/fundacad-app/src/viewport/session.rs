@@ -492,7 +492,11 @@ impl Viewport {
                     tools::cutters::first_picked(r, d);
                 }
                 tools::build::after_pick(d, &feature, field, &picked);
-                tools::datum::touch(tools::value_mut(d, &feature)?, curved);
+                let f = tools::value_mut(d, &feature)?;
+                tools::datum::touch(f, curved);
+                if field == "face" && !curved {
+                    tools::build::track_hole_face(f, &picked);
+                }
                 if threading {
                     tools::thread::picked(d, &feature, round.as_ref())?;
                 }
