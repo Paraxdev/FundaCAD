@@ -513,12 +513,19 @@ pub(crate) fn read_index_within<R: Read + Seek>(
     f.read_exact(&mut tail).map_err(io)?;
 
     // A later format may lay its header out another way, so one that does not check out counts when none does.
-    let whole = [(&head, MAGIC), (&tail, TAIL_MAGIC)].into_iter().find(|(h, magic)| parse_header(h, magic).is_some());
-    let told = whole.map(|(h, _)| h).or_else(|| (&head[0..8] == MAGIC).then_some(&head));
-    if let Some(major) = told.map(|h| major_of(h)).filter(|m| *m > MAJOR) {
+    let headers = [parse_header(&head, MAGIC), parse_header(&tail, TAIL_MAGIC)];
+    let major = match &headers {
+        [None, None] if &head[0..8] == MAGIC => major_of(&head),
+        _ => headers
+            .iter()
+            .zip([&head, &tail])
+            .filter_map(|(h, bytes)| h.as_ref().map(|_| major_of(bytes)))
+            .max()
+            .unwrap_or(0),
+    };
+    if major > MAJOR {
         return Err(format!("This document uses a newer FundaCAD file format (v{major}). Update FundaCAD to open it."));
     }
-    let headers = [parse_header(&head, MAGIC), parse_header(&tail, TAIL_MAGIC)];
     for (hi, h) in headers.iter().enumerate() {
         let Some(h) = h else { continue };
         if h.table_len > max_table {

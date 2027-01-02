@@ -153,6 +153,15 @@ fn a_damaged_version_in_the_header_leaves_the_trailer_to_open_the_file() {
     std::fs::write(&path, &bytes).unwrap();
     let err = read_file(&path, &dir.join("blobs"), None).err().unwrap();
     assert!(err.contains("newer"), "only the trailer says so: {err}");
+
+    // A valid header whose tables cannot be read leaves the trailer to supply the index.
+    bytes[..64].copy_from_slice(&whole[..64]);
+    bytes[16..32].fill(255);
+    let crc = crc32fast::hash(&bytes[..56]);
+    bytes[56..60].copy_from_slice(&crc.to_le_bytes());
+    std::fs::write(&path, &bytes).unwrap();
+    let err = read_file(&path, &dir.join("blobs"), None).err().unwrap();
+    assert!(err.contains("newer"), "the backup index belongs to a newer file: {err}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
