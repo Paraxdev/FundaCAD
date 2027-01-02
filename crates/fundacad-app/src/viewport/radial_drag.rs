@@ -16,6 +16,7 @@ use super::round_face::{self as rf, Fit};
 use super::scene::SceneBody;
 use super::Viewport;
 use crate::edgedrag as ed;
+use crate::items;
 use crate::tools;
 
 #[derive(Default)]
@@ -23,8 +24,9 @@ pub(super) struct Radial {
     /// The run the grab belongs to.
     feature: String,
     cache: FitCache,
-    /// The radius before the press-pull, by feature and face, read once while the mesh shows the document.
-    base: RefCell<Option<(String, f64)>>,
+    /// The radius before the press-pull, by feature and face, read once while the mesh shows the document. None when
+    /// a later step left the face elsewhere or of another size.
+    base: RefCell<Option<(String, Option<f64>)>>,
     grab: Option<Grab>,
     hot: bool,
 }
@@ -101,6 +103,15 @@ pub(super) fn eligible(f: &Value) -> Option<(DVec3, String)> {
     let point = DVec3::new(p.first()?.as_f64()?, p.get(1)?.as_f64()?, p.get(2)?.as_f64()?);
     let body = face.get("body").or_else(|| f.get("body"))?.as_str()?;
     Some((point, body.to_owned()))
+}
+
+/// Whether a step after `push` scales `body`, so its rounds no longer grow by the distance a push has.
+fn scaled_after(doc: &tools::Doc, push: &str, body: &str) -> bool {
+    let later = items::reached(doc).iter().skip_while(|f| f["id"] != push);
+    let on = |f: &Value| f["bodies"].as_array().is_none_or(|b| b.is_empty() || b.iter().any(|b| b == body));
+    later
+        .filter(|f| f["type"] == "scale" && on(f))
+        .any(|f| !items::suppressed(doc, f["id"].as_str().unwrap_or_default()))
 }
 
 fn point_triangle(p: Vec3, [a, b, c]: [Vec3; 3]) -> f32 {
@@ -186,8 +197,9 @@ impl Viewport {
         if self.sketch.is_some() || tool.arm.is_some() {
             return None;
         }
-        let f = tools::feature(self.doc()?, &tool.feature)?;
-        let (point, id) = eligible(f)?;
+        let doc = self.doc()?;
+        let f = tools::feature(doc, &tool.feature)?;
+        let (point, id) = eligible(f).filter(|(_, body)| !scaled_after(doc, &tool.feature, body))?;
         let body = self.scene.bodies.iter().find(|b| b.source.id == id)?;
         let mesh = std::sync::Arc::as_ptr(&body.source) as usize;
         let key = format!("{} {}", tool.feature, f.get("face")?);
@@ -196,9 +208,12 @@ impl Viewport {
         let mut base = self.radial.base.borrow_mut();
         if base.as_ref().is_none_or(|(of, _)| *of != key) {
             let shown = !self.building() && !self.tool_refused();
-            *base = shown.then(|| rf::exact_base(fit, point, grown(fit, distance))).flatten().map(|r| (key, r));
+            *base = shown.then(|| (key, rf::exact_base(fit, point, grown(fit, distance))));
         }
-        frame_of(fit, point, distance, base.as_ref().map(|(_, r)| *r))
+        match base.as_ref() {
+            Some((_, None)) => None,
+            read => frame_of(fit, point, distance, read.and_then(|(_, r)| *r)),
+        }
     }
 
     /// A Press/Pull on a round face only resizes it, as pressPullTool.ts `resizing`: no normal arrow, follow or T, and a Ctrl-click face ends it.
