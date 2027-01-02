@@ -143,15 +143,15 @@ fn an_edit_of_an_assistant_leaves_the_saved_versions(app: &mut gpui::TestAppCont
             guests: Vec::new(),
         });
         vp.update(cx, |v, cx| v.open_doc(mine, cx)).unwrap();
-        for sent in [doc(2), other] {
-            let n = sent["features"][0]["n"].clone();
+        for (sent, taken) in [(doc(2), true), (other, false)] {
             let open = vp.read(cx).doc().unwrap().clone();
             let state = &mut cx.global_mut::<super::Live>().state;
             state.show("d", &open, "", true);
             let edit = json!({"id": "e", "doc": "d", "baseRevision": state.revision, "document": sent});
             super::take(edit.as_object().unwrap().clone(), Mode::Edit, Some("d"), None, &vp, cx);
             let now = vp.read(cx).doc().unwrap();
-            assert_eq!(now["features"][0]["n"], n);
+            assert_eq!(now["features"][0]["n"], json!(2), "the file with versions of its own was put in place");
+            assert_eq!(cx.global::<super::Live>().state.refused.is_empty(), taken);
             let kept: Vec<String> = live_summary(now).versions.into_iter().map(|v| v.message).collect();
             assert_eq!(kept, ["Mine"]);
         }
