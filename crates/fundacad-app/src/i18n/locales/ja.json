@@ -5300,6 +5300,7 @@
   "versions.create": "作成",
   "versions.error.branchExists": "{name} という名前のブランチはすでにあります",
   "versions.error.missingFeature": "バージョン {id} にステップが欠けています",
+  "versions.error.missingSettings": "バージョン {id} の設定がありません",
   "versions.error.needsName": "ブランチには名前が必要です",
   "versions.error.noBranch": "{name} という名前のブランチはありません",
   "versions.error.noVersion": "バージョン {id} はありません",

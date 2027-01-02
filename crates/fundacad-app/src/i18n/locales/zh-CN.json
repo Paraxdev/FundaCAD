@@ -5300,6 +5300,7 @@
   "versions.create": "创建",
   "versions.error.branchExists": "已有名为 {name} 的分支",
   "versions.error.missingFeature": "版本 {id} 缺少一个步骤",
+  "versions.error.missingSettings": "版本 {id} 缺少设置",
   "versions.error.needsName": "分支需要一个名称",
   "versions.error.noBranch": "没有名为 {name} 的分支",
   "versions.error.noVersion": "没有版本 {id}",

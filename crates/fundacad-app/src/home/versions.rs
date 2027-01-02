@@ -88,7 +88,7 @@ fn read_tree(repo: &Value, id: &str, skip: &HashSet<&str>) -> Result<Doc, String
     let tree = v.get("tree");
     let rest = tree.and_then(|t| t.get("rest")).and_then(Value::as_str).filter(|h| !skip.contains(h));
     let rest = match rest {
-        Some(hash) => object(hash).ok_or_else(|| format!("version {id} is missing its settings"))?,
+        Some(hash) => object(hash).ok_or_else(|| crate::i18n::tr!("versions.error.missingSettings", id = id))?,
         None => "{}",
     };
     let mut doc: Doc = serde_json::from_str(rest).map_err(|e| format!("version {id} is damaged: {e}"))?;

@@ -5300,6 +5300,7 @@
   "versions.create": "Erstellen",
   "versions.error.branchExists": "es gibt bereits einen Zweig namens {name}",
   "versions.error.missingFeature": "in Version {id} fehlt ein Schritt",
+  "versions.error.missingSettings": "in Version {id} fehlen die Einstellungen",
   "versions.error.needsName": "ein Zweig braucht einen Namen",
   "versions.error.noBranch": "kein Zweig namens {name}",
   "versions.error.noVersion": "keine Version {id}",

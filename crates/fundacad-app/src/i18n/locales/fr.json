@@ -5300,6 +5300,7 @@
   "versions.create": "Créer",
   "versions.error.branchExists": "il existe déjà une branche nommée {name}",
   "versions.error.missingFeature": "il manque une étape à la version {id}",
+  "versions.error.missingSettings": "il manque les paramètres de la version {id}",
   "versions.error.needsName": "une branche a besoin d'un nom",
   "versions.error.noBranch": "aucune branche nommée {name}",
   "versions.error.noVersion": "aucune version {id}",
