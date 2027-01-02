@@ -84,6 +84,9 @@ fn android_is_offered_only_an_apk_it_takes() {
         assert!(got.reached() && got.message("").contains("without an app for Android"), "{}", got.message(""));
     }
 
+    // Going back to a release without an app for Android is no news that this build is the latest.
+    assert_eq!(judge(Channel::Stable, &feed("2.0.0", "{}")), Outcome::NoApk("2.0.0".into()));
+
     // Another channel can name an older version, which installs only when it was built later.
     assert!(matches!(judge(Channel::Stable, &feed("2.0.0", &apk(100_301))), Outcome::Newer(r) if r.downgrade));
     for code in [100_300, 100_299] {

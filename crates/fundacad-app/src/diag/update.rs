@@ -325,8 +325,9 @@ pub fn judge(
                     code: number("version_code"),
                 })
             });
-            // Going back is only worth offering when it can be installed here.
-            if downgrade && asset.is_none() {
+            // Going back is only worth offering when it can be installed here. Android says what the release lacks.
+            let android = platform.is_some_and(|key| key.starts_with("fc2-android-"));
+            if downgrade && asset.is_none() && !android {
                 return Outcome::UpToDate;
             }
             let version = version.trim_start_matches('v').to_string();
