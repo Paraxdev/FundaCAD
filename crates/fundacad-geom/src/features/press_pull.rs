@@ -659,7 +659,7 @@ pub fn press_pull(ctx: &mut Ctx, f: &PressPull) -> FResult {
     };
     let imported = owners().any(|(_, kind)| kind == "import");
     let read = f.read_blends.unwrap_or(false) && imported;
-    let modeled = |(k, kind)| (!matches!(kind, "import" | "press-pull" | "offset-face" | "joint")).then_some(k);
+    let modeled = |(k, kind)| (!matches!(kind, "import" | "press-pull" | "offsetFace" | "joint")).then_some(k);
     let mut owned = keep_blends::Owned::new(
         owners().filter_map(made).collect(),
         read.then(|| owners().filter_map(modeled).collect()),

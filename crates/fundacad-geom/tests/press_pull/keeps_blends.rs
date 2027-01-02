@@ -415,3 +415,16 @@ fn a_mixed_ring_without_the_lift_is_pushed_inside_its_blends() {
     assert!((kernel::volume(&kept) - kernel::volume(&plain)).abs() < 1e-6);
     assert_eq!(kernel::count(&kept, Kind::Face), kernel::count(&plain, Kind::Face));
 }
+
+/// The offset face stretches the fillet and owns it from then on, it stays a fillet of the file.
+#[test]
+fn an_imported_fillet_stretched_by_an_offset_face_still_moves() {
+    let round = json!({"id": "round", "type": "fillet", "radius": 2.0, "edges": &top_edges()[..1]});
+    let mut features = imported(cube_with(round));
+    features.push(json!({"id": "off", "type": "offsetFace", "faces": tracked([TOP, 0.0, 0.0], [1.0, 0.0, 0.0]),
+        "distance": 2.0, "body": "body1"}));
+    let after = build(&read(features, 5.0));
+    let rounds = cylinders(&after);
+    assert_eq!(rounds.len(), 1, "{rounds:?}");
+    assert!((rounds[0].1 - (TOP + 5.0)).abs() < 1e-6, "the fillet stayed behind at {}", rounds[0].1);
+}
