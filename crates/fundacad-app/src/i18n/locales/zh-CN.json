@@ -5475,6 +5475,7 @@
   "viewport.engineRestarted": "引擎已重启：{cause}",
   "viewport.engineCause.cancel": "未按要求停止",
   "viewport.engineCause.stalled": "因任务卡住而自行结束",
+  "viewport.engineCause.reading": "不再接收请求",
   "viewport.engineCause.code": "以代码 {code} 结束",
   "viewport.engineCause.signal": "被信号 {code} 终止",
   "viewport.engineStopped": "引擎在处理此操作时停止了",

@@ -5475,6 +5475,7 @@
   "viewport.engineRestarted": "el motor se reinició: {cause}",
   "viewport.engineCause.cancel": "no se detuvo cuando se le pidió",
   "viewport.engineCause.stalled": "se cerró solo porque un trabajo se quedó atascado",
+  "viewport.engineCause.reading": "dejó de aceptar solicitudes",
   "viewport.engineCause.code": "terminó con el código {code}",
   "viewport.engineCause.signal": "terminó por la señal {code}",
   "viewport.engineStopped": "El motor se detuvo mientras trabajaba en esto",

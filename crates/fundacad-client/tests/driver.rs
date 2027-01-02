@@ -76,6 +76,11 @@ fn main() {
             "a_document_over_the_frame_limit_fails_and_the_next_edit_builds",
             a_document_over_the_frame_limit_fails_and_the_next_edit_builds,
         ),
+        (
+            "a_worker_that_stops_reading_holds_up_neither_an_edit_nor_a_stop",
+            a_worker_that_stops_reading_holds_up_neither_an_edit_nor_a_stop,
+        ),
+        ("a_worker_that_stops_reading_is_replaced", a_worker_that_stops_reading_is_replaced),
     ];
     let only = std::env::args().skip(1).find(|a| !a.starts_with('-'));
     let mut ran = 0;
@@ -251,11 +256,14 @@ struct Fake {
 }
 
 fn fake(script: &str) -> Fake {
+    fake_of(&std::env::current_exe().unwrap(), script, Options::default())
+}
+
+fn fake_of(exe: &std::path::Path, script: &str, options: Options) -> Fake {
     let log = std::env::temp_dir().join(format!("fc-fake-{}-{}.log", std::process::id(), rand_tag()));
     let _ = std::fs::remove_file(&log);
-    let cmd =
-        WorkerCommand::new(std::env::current_exe().unwrap()).env("FC_FAKE_SCRIPT", script).env("FC_FAKE_LOG", &log);
-    let (client, rx) = Client::spawn(cmd, Options::default()).unwrap();
+    let cmd = WorkerCommand::new(exe).env("FC_FAKE_SCRIPT", script).env("FC_FAKE_LOG", &log);
+    let (client, rx) = Client::spawn(cmd, options).unwrap();
     Fake { client, rx, log }
 }
 
@@ -1025,4 +1033,50 @@ fn a_document_over_the_frame_limit_fails_and_the_next_edit_builds() {
     }
     f.client.edit(|d| Ok(drop(d.remove("note")))).unwrap();
     assert_eq!(f.mesh().revision, 2);
+}
+
+/// Runs `f` on a thread of its own, so a link that hangs fails the test instead of hanging it.
+fn within(limit: Duration, f: impl FnOnce() + Send + 'static) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        f();
+        let _ = tx.send(());
+    });
+    rx.recv_timeout(limit).expect("the link goes on while its worker reads nothing");
+}
+
+/// More than a pipe holds.
+fn big_request() -> Map<String, Value> {
+    Map::from_iter([("path".to_owned(), json!("x".repeat(4 << 20)))])
+}
+
+fn a_worker_that_stops_reading_holds_up_neither_an_edit_nor_a_stop() {
+    within(Duration::from_secs(40), || {
+        let f = fake("deaf,deaf");
+        f.client.load(doc("a")).unwrap();
+        f.wait_sent(1);
+        std::thread::scope(|s| {
+            let asked = s.spawn(|| f.client.request("import", big_request()));
+            std::thread::sleep(Duration::from_millis(300));
+            let t = Instant::now();
+            assert_eq!(f.grow(), Some(2));
+            f.client.cancel_build();
+            assert!(matches!(f.event(), Event::Stopped { revision: 2 }));
+            assert!(t.elapsed() < Duration::from_secs(8), "{:?}", t.elapsed());
+            f.client.shut_down();
+            assert!(asked.join().unwrap().is_err());
+        });
+    });
+}
+
+fn a_worker_that_stops_reading_is_replaced() {
+    within(Duration::from_secs(20), || {
+        let options = Options { write_grace: Duration::from_secs(1), ..Options::default() };
+        let f = fake_of(&std::env::current_exe().unwrap(), "deaf,ok", options);
+        f.client.load(doc("a")).unwrap();
+        f.wait_sent(1);
+        assert!(f.client.request("import", big_request()).unwrap_err().message.contains("stopped"));
+        assert!(matches!(f.event(), Event::WorkerRestarted { .. }));
+        assert_eq!(f.mesh().revision, 1);
+    });
 }

@@ -5475,6 +5475,7 @@
   "viewport.engineRestarted": "die Engine wurde neu gestartet: {cause}",
   "viewport.engineCause.cancel": "sie hat auf die Aufforderung nicht angehalten",
   "viewport.engineCause.stalled": "sie hat sich wegen eines festhängenden Auftrags beendet",
+  "viewport.engineCause.reading": "sie hat keine Aufträge mehr angenommen",
   "viewport.engineCause.code": "sie endete mit Code {code}",
   "viewport.engineCause.signal": "sie wurde durch Signal {code} beendet",
   "viewport.engineStopped": "Die Engine wurde beendet, während sie daran arbeitete",

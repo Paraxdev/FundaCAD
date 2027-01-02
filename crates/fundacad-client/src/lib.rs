@@ -105,13 +105,15 @@ pub struct Options {
     /// Where an opened document's blobs are unpacked, also handed to the worker. None uses a folder of this client's
     /// own in the temp dir, removed when the client drops.
     pub blob_dir: Option<PathBuf>,
+    /// How long the worker may leave what it is sent unread before it is replaced.
+    pub write_grace: Duration,
     /// Called after every event is queued, so a UI loop can wake without polling.
     pub notify: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl Default for Options {
     fn default() -> Options {
-        Options { tolerance: 0.1, blob_dir: None, notify: None }
+        Options { tolerance: 0.1, blob_dir: None, write_grace: Duration::from_secs(60), notify: None }
     }
 }
 
@@ -209,6 +211,7 @@ pub struct Client {
 }
 
 const STOPPED: &str = "the engine link stopped";
+const ENDED_OVER: &str = "the geometry kernel stopped while working on this";
 
 impl Client {
     /// Starts the worker and the thread that drives it. Fails only when the first worker cannot start.
@@ -230,6 +233,7 @@ impl Client {
             events: etx,
             notify: opts.notify,
             tolerance: opts.tolerance,
+            write_grace: opts.write_grace,
             worker: Some(worker),
             worker_started: Instant::now(),
             generation: 1,
@@ -478,6 +482,7 @@ struct Driver {
     events: Sender<Event>,
     notify: Option<Arc<dyn Fn() + Send + Sync>>,
     tolerance: f64,
+    write_grace: Duration,
     worker: Option<Worker>,
     worker_started: Instant,
     generation: u64,
@@ -539,6 +544,7 @@ impl Driver {
                 .chain(self.fit_at)
                 .chain(self.overrun_at())
                 .chain(self.cancelled.values().copied().min())
+                .chain(self.stalled_at())
                 .min()
             {
                 Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
@@ -551,6 +557,9 @@ impl Driver {
                         }
                         if self.cancelled.values().any(|t| *t <= now) {
                             self.worker_ended("it did not answer a cancel".into(), Some("it did not stop when asked"));
+                        }
+                        if self.stalled_at().is_some_and(|t| t <= now) {
+                            self.worker_stalled();
                         }
                         self.pump();
                         if self.refine_at.is_some_and(|t| t <= now) {
@@ -1227,6 +1236,19 @@ impl Driver {
         }
     }
 
+    fn stalled_at(&self) -> Option<Instant> {
+        self.worker.as_ref()?.stalled_at(self.write_grace)
+    }
+
+    /// One of the requests may be what it stopped over, so none goes to the next worker.
+    fn worker_stalled(&mut self) {
+        for (id, r) in self.requests.drain() {
+            let message = ENDED_OVER.to_owned();
+            let _ = r.asked.reply.send(Err(Refused { message, cancelled: self.cancelled.contains_key(&id) }));
+        }
+        self.worker_ended("it left its input unread".into(), Some("it stopped taking requests"));
+    }
+
     /// `cause` is told in place of how the process ended, for one this ends itself.
     fn worker_ended(&mut self, why: String, cause: Option<&str>) {
         let Some(w) = self.worker.take() else { return };
@@ -1245,7 +1267,7 @@ impl Driver {
                 self.requests.insert(id, r);
                 continue;
             }
-            let message = "the geometry kernel stopped while working on this".to_owned();
+            let message = ENDED_OVER.to_owned();
             let _ = r.asked.reply.send(Err(Refused { message, cancelled: stopped }));
         }
         if let Some(f) = self.flight.take().filter(|f| !f.refine || f.stopped.is_some()) {

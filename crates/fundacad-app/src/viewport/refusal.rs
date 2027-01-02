@@ -11,9 +11,10 @@ use crate::i18n::sentences::{said, Known};
 use crate::i18n::{t, tr};
 use crate::tools;
 
-const CAUSES: [Known; 5] = [
+const CAUSES: [Known; 6] = [
     ("it did not stop when asked", "viewport.engineCause.cancel"),
     ("it ended itself over a stalled job", "viewport.engineCause.stalled"),
+    ("it stopped taking requests", "viewport.engineCause.reading"),
     ("exit code: {code}", "viewport.engineCause.code"),
     ("exit status: {code}", "viewport.engineCause.code"),
     ("signal: {code}", "viewport.engineCause.signal"),

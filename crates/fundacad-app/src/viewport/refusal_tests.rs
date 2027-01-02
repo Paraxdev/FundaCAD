@@ -92,6 +92,7 @@ fn a_geometry_kernel_that_ended_says_why_in_the_readers_words() {
         "signal: 11 (SIGSEGV)",
         "it did not stop when asked",
         "it ended itself over a stalled job",
+        "it stopped taking requests",
         "the geometry kernel stopped while working on this",
         "the geometry kernel crashed on this operation",
         "one operation stalled for over 30 s, the geometry kernel was restarted",

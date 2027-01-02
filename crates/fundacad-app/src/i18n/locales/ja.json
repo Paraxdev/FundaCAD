@@ -5475,6 +5475,7 @@
   "viewport.engineRestarted": "エンジンを再起動しました: {cause}",
   "viewport.engineCause.cancel": "停止の要求に応答しませんでした",
   "viewport.engineCause.stalled": "処理が止まったため自動的に終了しました",
+  "viewport.engineCause.reading": "要求を受け付けなくなりました",
   "viewport.engineCause.code": "コード {code} で終了しました",
   "viewport.engineCause.signal": "シグナル {code} で終了しました",
   "viewport.engineStopped": "この処理の途中でエンジンが停止しました",

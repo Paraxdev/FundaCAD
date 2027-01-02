@@ -5475,6 +5475,7 @@
   "viewport.engineRestarted": "the engine restarted: {cause}",
   "viewport.engineCause.cancel": "it did not stop when asked",
   "viewport.engineCause.stalled": "it ended itself because a job was stuck",
+  "viewport.engineCause.reading": "it stopped taking requests",
   "viewport.engineCause.code": "it ended with code {code}",
   "viewport.engineCause.signal": "it was ended by signal {code}",
   "viewport.engineStopped": "The engine stopped while working on this",
