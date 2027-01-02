@@ -19,7 +19,9 @@ print([d["udid"] for _, some in systems for d in some if all(w in d["name"] for 
   echo "$name: $(xcrun simctl list devices | grep "$device")"
   xcrun simctl bootstatus "$device" -b > /dev/null
   bash "$here/start-app.sh" "$app" "$shots/$name" "$here/../../../examples/templates/wall-bracket.funda" || failed=1
-  bash "$here/touch.sh" "$device" "$here/touch/$name.txt" "$shots/$name" || failed=1
+  for steps in "$here/touch/$name"*.txt; do
+    bash "$here/touch.sh" "$device" "$steps" "$shots/$name" || failed=1
+  done
   xcrun simctl shutdown "$device"
 }
 

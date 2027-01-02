@@ -37,7 +37,3 @@ wait 3
 tap 26 84
 wait 4
 shot 9-home
-tap 165 137
-wait 8
-shot 10-open
-tree 10-open

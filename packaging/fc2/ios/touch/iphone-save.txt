@@ -1,0 +1,19 @@
+# The example saved as a new file through the system's file picker, after a tap that had the keyboard up.
+wait 10
+tap 150 185
+wait 3
+shot 12-search
+tap 327 545
+wait 15
+tap 27 135
+wait 3
+type save as
+wait 3
+shot 13-command
+tap 220 152
+wait 45
+shot 14-save
+tree 14-save
+find Save
+wait 15
+shot 15-saved

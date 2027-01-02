@@ -28,6 +28,12 @@ final class Touch: XCTestCase {
         case "drag": at(1).press(forDuration: 0.05, thenDragTo: at(3))
         case "pinch": app.windows.firstMatch.pinch(withScale: Double(words[1])!, velocity: Double(words[1])! > 1 ? 1 : -1)
         case "type": app.typeText(words.dropFirst().joined(separator: " "))
+        // The file picker is another program's view and can take a minute to show on a slow machine.
+        case "find":
+            let name = words.dropFirst().joined(separator: " ")
+            let found = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] %@", name))
+            XCTAssertTrue(found.firstMatch.waitForExistence(timeout: 90), "no \(name) in sight")
+            found.allElementsBoundByIndex.last(where: \.isHittable)?.tap()
         case "button": app.buttons[words.dropFirst().joined(separator: " ")].firstMatch.tap()
         case "turn": XCUIDevice.shared.orientation = words[1] == "left" ? .landscapeLeft : .portrait
         case "shot":
