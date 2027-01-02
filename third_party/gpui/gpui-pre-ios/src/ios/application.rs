@@ -17,7 +17,7 @@ use objc2_quartz_core::CADisplayLink;
 use objc2_ui_kit::{
     UIApplication, UIApplicationDelegate, UIApplicationLaunchOptionsKey, UIOpenURLContext, UIScene,
     UISceneConfiguration, UISceneConnectionOptions, UISceneDelegate, UISceneSession, UIWindowScene,
-    UIWindowSceneDelegate,
+    UIUserInterfaceStyle, UIWindowSceneDelegate,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -38,6 +38,7 @@ pub(super) struct IosApplicationState {
     // The link retains its delegate target, which only weakly references this state.
     display_link: RefCell<Option<Retained<CADisplayLink>>>,
     windows: RefCell<Vec<Weak<IosWindowState>>>,
+    pub(super) look: Cell<Option<UIUserInterfaceStyle>>,
 }
 
 thread_local! {
@@ -101,6 +102,10 @@ impl IosApplicationState {
         self.windows
             .borrow_mut()
             .retain(|entry| !entry.ptr_eq(&window));
+    }
+
+    pub(super) fn show_look(&self) {
+        self.with_windows(|window| window.set_look(self.look.get()));
     }
 
     pub(super) fn with_windows(&self, mut callback: impl FnMut(&IosWindowState)) {

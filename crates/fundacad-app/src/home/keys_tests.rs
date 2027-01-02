@@ -281,3 +281,13 @@ fn undo_and_redo_wait_while_home_covers_the_document(app: &mut TestAppContext) {
     key(cx, crate::primary!("y"));
     assert_eq!(width(cx), json!(-12.25));
 }
+
+#[gpui::test]
+fn a_finger_opens_an_example_while_the_search_has_the_focus(app: &mut TestAppContext) {
+    let Some((files, v, _, _, cx)) = home(app, "keys-finger") else { return };
+    let at = cx.debug_bounds("plate").map(|b| b.center());
+    let at = at.expect("the example is on the page");
+    crate::viewport::finger_tests::Hand::new().tap(cx, at);
+    settle(cx);
+    assert!(!self::at(&files, &v, cx).2, "Home closes over the example");
+}

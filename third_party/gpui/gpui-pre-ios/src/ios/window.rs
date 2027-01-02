@@ -32,7 +32,7 @@ use objc2::{
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{
-    NSArray, NSNotification, NSNotificationCenter, NSObjectProtocol, NSSet, NSValue,
+    NSArray, NSNotification, NSNotificationCenter, NSObjectProtocol, NSProcessInfo, NSSet, NSValue,
 };
 use objc2_quartz_core::CAMetalLayer;
 use objc2_ui_kit::{
@@ -55,7 +55,7 @@ use std::{
     ptr::NonNull,
     rc::{Rc, Weak},
     sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 /// A contact wider than this beside a pencil is the hand that holds it.
@@ -92,7 +92,7 @@ define_class!(
             if style == 1 {
                 UIStatusBarStyle::LightContent
             } else {
-                UIStatusBarStyle::DarkContent
+                UIStatusBarStyle::Default
             }
         }
 
@@ -279,7 +279,7 @@ pub(crate) struct IosWindowState {
     insets_changed_callback: CallbackSlot<Box<dyn FnMut(WindowInsets)>>,
     fingers: RefCell<Fingers>,
     tip: RefCell<Tip>,
-    started: Instant,
+    press_due: Cell<bool>,
     /// The size of the drawable in points.
     full_size: Cell<Size<Pixels>>,
     /// What the keyboard covers since a finger came down, which moves nothing from under that finger.
@@ -443,7 +443,7 @@ impl IosWindow {
             insets_changed_callback: CallbackSlot::default(),
             fingers: RefCell::default(),
             tip: RefCell::default(),
-            started: Instant::now(),
+            press_due: Cell::new(false),
             full_size: Cell::new(screen_bounds.size),
             late_keyboard: Cell::new(None),
             back_gesture_start: Cell::new(None),
@@ -461,6 +461,7 @@ impl IosWindow {
     pub(crate) fn register(&self) {
         if let Some(platform) = self.platform.upgrade() {
             platform.application.register_window(&self.state);
+            self.set_look(platform.application.look.get());
         }
 
         let window = Rc::downgrade(&self.state);
@@ -532,7 +533,7 @@ impl IosWindowState {
     }
 
     fn now(&self) -> Duration {
-        self.started.elapsed()
+        Duration::from_secs_f64(NSProcessInfo::processInfo().systemUptime())
     }
 
     pub(super) fn dispatch(&self, event: PlatformInput) -> Option<DispatchEventResult> {
@@ -550,29 +551,34 @@ impl IosWindowState {
         let modifiers = event.map(|event| modifiers(event.modifierFlags())).unwrap_or_default();
         self.modifiers.set(modifiers);
         let mut moves = Vec::new();
+        // When the screen felt it: a slow frame keeps a touch waiting, and would make a tap a long press.
+        let mut felt = Duration::ZERO;
         for touch in touches {
+            let now = Duration::from_secs_f64(touch.timestamp().max(0.));
+            felt = felt.max(now);
             let id = touch_id(&touch).0;
             let position = touch_location_in_view(&touch, &self.view);
             let phase = touch_phase(&touch);
             match touch.r#type() {
                 UITouchType::Pencil => {
                     gpui::note_pointer(PointerKind::Pen);
-                    self.handle_tip(id, phase, position, MouseButton::Left);
+                    self.handle_tip(id, phase, position, MouseButton::Left, now);
                 }
                 UITouchType::IndirectPointer => {
                     gpui::note_pointer(PointerKind::Mouse);
                     let right = event.is_some_and(|e| e.buttonMask().contains(UIEventButtonMask::Secondary));
-                    self.handle_tip(id, phase, position, if right { MouseButton::Right } else { MouseButton::Left });
+                    let button = if right { MouseButton::Right } else { MouseButton::Left };
+                    self.handle_tip(id, phase, position, button, now);
                 }
                 _ if phase == TouchPhase::Moved => moves.push((id, position)),
-                _ => self.handle_finger(id, phase, position, touch.majorRadius()),
+                _ => self.handle_finger(id, phase, position, touch.majorRadius(), now),
             }
         }
         let Ok(mut fingers) = self.fingers.try_borrow_mut() else { return };
         moves.retain(|(id, _)| fingers.tracks(*id));
         if let Some((_, position)) = moves.first() {
             self.mouse_position.set(*position);
-            fingers.moved(&moves, self.now(), &mut |event| self.answer(event));
+            fingers.moved(&moves, felt, &mut |event| self.answer(event));
         }
         let touching = fingers.touching();
         drop(fingers);
@@ -581,9 +587,9 @@ impl IosWindowState {
         }
     }
 
-    fn handle_finger(&self, id: u64, phase: TouchPhase, position: Point<Pixels>, radius: f64) {
+    fn handle_finger(&self, id: u64, phase: TouchPhase, position: Point<Pixels>, radius: f64, now: Duration) {
         let Ok(mut fingers) = self.fingers.try_borrow_mut() else { return };
-        let (now, send) = (self.now(), &mut |event| self.answer(event));
+        let send = &mut |event| self.answer(event);
         match phase {
             TouchPhase::Started => {
                 if self.tip.borrow().held() || gpui::recent_pen() && radius > PALM_RADIUS {
@@ -600,14 +606,14 @@ impl IosWindowState {
     }
 
     /// A pencil or a mouse, which both press as a mouse does.
-    fn handle_tip(&self, id: u64, phase: TouchPhase, position: Point<Pixels>, button: MouseButton) {
+    fn handle_tip(&self, id: u64, phase: TouchPhase, position: Point<Pixels>, button: MouseButton, now: Duration) {
         if phase == TouchPhase::Started {
             if let Ok(mut fingers) = self.fingers.try_borrow_mut() {
-                fingers.cancel(self.now(), &mut |event| self.answer(event));
+                fingers.cancel(now, &mut |event| self.answer(event));
             }
         }
         self.mouse_position.set(position);
-        let events = self.tip.borrow_mut().step(id, phase, position, button, self.modifiers.get(), self.now());
+        let events = self.tip.borrow_mut().step(id, phase, position, button, self.modifiers.get(), now);
         for event in events {
             self.dispatch(event);
         }
@@ -668,10 +674,16 @@ impl IosWindowState {
             .with(|callback| callback(PlatformInput::BackGesture(event)));
     }
 
+    /// The status bar, the keyboard and the file picker follow the app's look, not the system's.
+    pub(super) fn set_look(&self, look: Option<UIUserInterfaceStyle>) {
+        self.window.setOverrideUserInterfaceStyle(look.unwrap_or(UIUserInterfaceStyle::Unspecified));
+    }
+
     pub(super) fn request_frame(&self) {
         if let Ok(mut fingers) = self.fingers.try_borrow_mut() {
             let now = self.now();
-            if fingers.due(now).is_some_and(|wait| wait.is_zero()) {
+            // One frame late, so a lift that waited behind a slow frame comes first.
+            if self.press_due.replace(fingers.due(now).is_some_and(|wait| wait.is_zero())) {
                 fingers.tick(now, &mut |event| self.answer(event));
             }
         }

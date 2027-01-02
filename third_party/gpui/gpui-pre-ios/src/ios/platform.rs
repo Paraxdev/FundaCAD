@@ -292,6 +292,21 @@ impl Platform for IosPlatform {
         }
     }
 
+    fn set_window_appearance(&self, appearance: Option<WindowAppearance>) {
+        self.0.application.look.set(appearance.map(|appearance| match appearance {
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => UIUserInterfaceStyle::Dark,
+            WindowAppearance::Light | WindowAppearance::VibrantLight => UIUserInterfaceStyle::Light,
+        }));
+        // UIKit reports the change at once, and the app that asked for it is still borrowed.
+        let platform = Rc::downgrade(&self.0);
+        let show = async move {
+            if let Some(platform) = platform.upgrade() {
+                platform.application.show_look();
+            }
+        };
+        self.0.foreground_executor.spawn(show).detach();
+    }
+
     fn open_url(&self, url: &str) {
         unsafe {
             let Some(native_url) = NSURL::URLWithString(&NSString::from_str(url)) else {
