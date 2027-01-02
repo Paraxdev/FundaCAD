@@ -34,6 +34,10 @@ const DOCUMENT_NAME: &str = "document.json";
 /// ratio: sparse blobs and pretty JSON deflate ~1000x legitimately, and the expanded size is what makes a bomb harmful.
 const MAX_TOTAL_UNCOMPRESSED: u64 = 8 << 30; // 8 GiB
 
+/// A save that stored geometry under a hash it does not have would leave a file no open accepts.
+pub(crate) const GEOMETRY_DAMAGED: &str =
+    "The imported geometry of this document is damaged, so the file was not written.";
+
 type Blake2b128 = Blake2b<U16>;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -70,6 +74,17 @@ pub fn hash_bytes(data: &[u8]) -> String {
     let mut h = Blake2b128::new();
     h.update(data);
     hex(&h.finalize())
+}
+
+/// `hash_bytes` of a file, read a piece at a time.
+pub fn hash_file(path: &Path) -> std::io::Result<String> {
+    hash_reader(&mut File::open(path)?)
+}
+
+fn hash_reader(file: &mut File) -> std::io::Result<String> {
+    let mut h = Blake2b128::new();
+    std::io::copy(file, &mut h)?;
+    Ok(hex(&h.finalize()))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -145,9 +160,7 @@ pub fn write_container(
     let meshes: BTreeMap<String, PathBuf> =
         mesh_paths.iter().filter(|(k, p)| is_safe_key(k) && p.exists()).map(|(k, p)| (k.clone(), p.clone())).collect();
     let carried: Vec<(crate::fnda::Carried, PathBuf)> = carried.iter().filter(|(_, p)| p.exists()).cloned().collect();
-    for src in blob_paths.values() {
-        std::fs::metadata(src).map_err(|e| format!("could not read geometry {}: {e}", src.display()))?;
-    }
+    crate::fnda::check_writable(&document, blob_paths)?;
     if let Some(parent) = dest.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -167,6 +180,9 @@ pub fn write_container(
         let entries = crate::fnda::write(&mut file, &sections)?;
         let file = file.into_inner().map_err(|e| e.to_string())?;
         file.sync_all().map_err(|e| e.to_string())?;
+        if entries.iter().any(|e| e.kind == crate::fnda::KIND_GEOMETRY && e.name != hex(&e.raw_hash)) {
+            return Err(GEOMETRY_DAMAGED.into());
+        }
         Ok(entries)
     };
     let entries = match build() {
@@ -312,10 +328,7 @@ pub fn write_document(
 /// Open any document, whatever its extension says: the format is read from the
 /// bytes, so a binary file renamed to `.funda` still opens.
 pub fn open_document_checked(path: &Path, blob_dir: &Path) -> Result<(String, crate::fnda::RepairReport), String> {
-    if looks_like_container(path) {
-        return read_container_checked(path, blob_dir).map(|(doc, _, report)| (doc, report));
-    }
-    crate::json_doc::read_json_document(path, blob_dir).map(|doc| (doc, crate::fnda::RepairReport::default()))
+    open_document_full(path, blob_dir, None).map(|o| (o.document, o.report))
 }
 
 pub struct OpenedFile {
@@ -327,12 +340,51 @@ pub struct OpenedFile {
 /// `open_document_checked`, also copying the sections of a kind this version
 /// does not read into `carry_dir`, so a save can write them back.
 pub fn open_document_full(path: &Path, blob_dir: &Path, carry_dir: Option<&Path>) -> Result<OpenedFile, String> {
-    if crate::fnda::looks_like_fnda(path) {
-        let o = crate::fnda::read_file(path, blob_dir, carry_dir)?;
+    open_from(File::open(path).map_err(|e| e.to_string())?, blob_dir, carry_dir, None)
+}
+
+/// A rename during an open must not change the fingerprint of the document being read.
+pub fn open_document_hashed(
+    file: File,
+    blob_dir: &Path,
+    carry_dir: Option<&Path>,
+) -> Result<(OpenedFile, String), String> {
+    let mut hash = String::new();
+    let opened = open_from(file, blob_dir, carry_dir, Some(&mut hash))?;
+    Ok((opened, hash))
+}
+
+fn open_from(
+    mut file: File,
+    blob_dir: &Path,
+    carry_dir: Option<&Path>,
+    hash: Option<&mut String>,
+) -> Result<OpenedFile, String> {
+    use crate::json_doc;
+    let binary = crate::fnda::has_header(&mut file);
+    file.rewind().map_err(|e| e.to_string())?;
+    let mut magic = [0; 2];
+    let zip = !binary && file.read_exact(&mut magic).is_ok() && &magic == b"PK";
+    file.rewind().map_err(|e| e.to_string())?;
+    if !binary && !zip {
+        let len = file.metadata().map_err(|e| e.to_string())?.len();
+        let bytes = json_doc::read_within(file, len, json_doc::MAX_DOC_TEXT)?;
+        if let Some(hash) = hash {
+            *hash = hash_bytes(&bytes);
+        }
+        let document = json_doc::unpack(bytes, blob_dir)?;
+        return Ok(OpenedFile { document, report: Default::default(), carried: Vec::new() });
+    }
+    if let Some(hash) = hash {
+        *hash = hash_reader(&mut file).map_err(|e| e.to_string())?;
+        file.rewind().map_err(|e| e.to_string())?;
+    }
+    if binary {
+        let o = crate::fnda::read_from(file, blob_dir, carry_dir, &Default::default())?;
         return Ok(OpenedFile { document: o.document_json, report: o.report, carried: o.carried });
     }
-    let (document, report) = open_document_checked(path, blob_dir)?;
-    Ok(OpenedFile { document, report, carried: Vec::new() })
+    let (document, _) = read_zip_container(file, blob_dir)?;
+    Ok(OpenedFile { document, report: Default::default(), carried: Vec::new() })
 }
 
 pub struct OpenedBytes {
@@ -359,9 +411,8 @@ fn copy_into<W: Write + Seek>(z: &mut zip::ZipWriter<W>, src: &Path) -> Result<(
     Ok(())
 }
 
-fn open_archive(path: &Path) -> Result<zip::ZipArchive<File>, String> {
+fn open_archive(f: File) -> Result<zip::ZipArchive<File>, String> {
     let damaged = |_| "This document is damaged and cannot be opened.".to_string();
-    let f = File::open(path).map_err(|e| e.to_string())?;
     let mut z = zip::ZipArchive::new(f).map_err(damaged)?;
     // Local headers that disagree with the central directory, duplicate names or overlapping entries let another
     // reader see a different document in the same file.
@@ -387,8 +438,11 @@ fn guard(z: &mut zip::ZipArchive<File>) -> Result<(), String> {
 /// The manifest alone, without inflating any geometry. The error strings are
 /// user-facing.
 pub fn read_manifest(path: &Path) -> Result<Manifest, String> {
-    let mut z = open_archive(path)?;
-    guard(&mut z)?;
+    manifest_in(&mut open_archive(File::open(path).map_err(|e| e.to_string())?)?)
+}
+
+fn manifest_in(z: &mut zip::ZipArchive<File>) -> Result<Manifest, String> {
+    guard(z)?;
     let mut raw = String::new();
     z.by_name(MANIFEST_NAME)
         .map_err(|_| "This document is missing its manifest and cannot be opened.".to_string())?
@@ -427,17 +481,18 @@ pub fn read_container_checked(
         let manifest = manifest_of(&opened.entries, "");
         return Ok((opened.document_json, manifest, opened.report));
     }
-    read_zip_container(path, blob_dir).map(|(doc, manifest)| (doc, manifest, crate::fnda::RepairReport::default()))
+    read_zip_container(File::open(path).map_err(|e| e.to_string())?, blob_dir)
+        .map(|(doc, manifest)| (doc, manifest, crate::fnda::RepairReport::default()))
 }
 
-fn read_zip_container(path: &Path, blob_dir: &Path) -> Result<(String, Manifest), String> {
-    let manifest = read_manifest(path)?;
+fn read_zip_container(file: File, blob_dir: &Path) -> Result<(String, Manifest), String> {
+    let mut z = open_archive(file)?;
+    let manifest = manifest_in(&mut z)?;
     if !manifest.blobs.iter().all(|row| crate::json_doc::is_hash(&row.hash)) || rows_share_an_entry(&manifest.blobs) {
         return Err("This document is damaged and cannot be opened.".to_string());
     }
     std::fs::create_dir_all(blob_dir).map_err(|e| e.to_string())?;
 
-    let mut z = open_archive(path)?;
     let mut document_json = String::new();
     z.by_name(DOCUMENT_NAME)
         .map_err(|_| "This document is missing its contents and cannot be opened.".to_string())?

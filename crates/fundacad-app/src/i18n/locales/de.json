@@ -788,6 +788,7 @@
   "files.saveFailed": "{path} konnte nicht gespeichert werden: {error}",
   "files.saved": "{name} gespeichert",
   "files.savedWithoutGeometry": "Gespeichert, aber die Geometrie von {names} ist in dieser Sitzung nicht mehr vorhanden, die Datei wird also ohne sie geöffnet. Importieren Sie sie erneut und speichern Sie dann.",
+  "files.geometryUnread": "Die Geometrie von {names} ließ sich nicht wieder aus der Datei lesen, sie blieb daher unverändert. Geben Sie Speicherplatz frei oder nutzen Sie Speichern unter.",
   "files.showInFolder": "Im Ordner anzeigen",
   "files.startedWhileRead": "{name} wurde nicht geöffnet, während des Lesens wurde ein anderes Dokument begonnen.",
   "files.startedWhileSaving": "{name} wurde nicht gespeichert, während der Rückfrage zum Speichern wurde ein anderes Dokument geöffnet.",

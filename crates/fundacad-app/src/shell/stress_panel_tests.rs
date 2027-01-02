@@ -91,6 +91,20 @@ fn a_meshs_new_facing_alone_is_no_change_of_the_setup() {
     assert!(same_setup(&a, &b));
 }
 
+#[gpui::test]
+fn a_window_closed_right_after_a_change_of_the_study_asks_to_save(app: &mut TestAppContext) {
+    let Some((files, _, cx)) = crate::shell::test_app::open(app, None) else { return };
+    cx.update(|_, cx| {
+        super::with_panel(cx, |p, cx| {
+            p.toggle(cx);
+            p.edit(|s| s.gravity.on = !s.gravity.on, cx);
+        })
+    });
+    assert!(!cx.update(|window, cx| crate::files::should_close(&files, window, cx)));
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| crate::overlay::asking(cx)).is_some());
+}
+
 #[test]
 fn what_the_engine_says_of_a_load_names_the_row_it_has_in_the_panel() {
     let mut app = TestAppContext::single();

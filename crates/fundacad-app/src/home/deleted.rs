@@ -37,6 +37,9 @@ pub fn dir() -> Option<PathBuf> {
 
 /// Moves the document at `path` into a new folder in `dir`. On an error it is still where it was.
 pub fn take(dir: &Path, path: &Path, opened_at: Option<u64>, now: u64) -> io::Result<Deleted> {
+    if !fs::metadata(path)?.is_file() {
+        return Err(io::ErrorKind::IsADirectory.into());
+    }
     let from = From { path: Some(super::thumbs::spelled(path)), opened_at };
     let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     let note = serde_json::to_vec(&from)?;
@@ -150,13 +153,25 @@ fn reserve(folder: &Path, file: &Path) -> io::Result<PathBuf> {
 
 /// Deletes it for good.
 pub fn forget(d: &Deleted) -> io::Result<()> {
-    d.file.parent().map_or(Ok(()), |held| fs::remove_dir_all(held))
+    d.file.parent().map_or(Ok(()), remove)
+}
+
+/// Removes a folder `take` made. One with a folder inside is not as `take` leaves it and stays whole.
+fn remove(held: &Path) -> io::Result<()> {
+    let files = fs::read_dir(held)?.collect::<io::Result<Vec<_>>>()?;
+    for f in &files {
+        if f.file_type()?.is_dir() {
+            return Err(io::ErrorKind::IsADirectory.into());
+        }
+    }
+    files.iter().try_for_each(|f| fs::remove_file(f.path()))?;
+    fs::remove_dir(held)
 }
 
 /// Deletes for good what was deleted `KEEP_DAYS` ago.
 pub fn sweep(dir: &Path, now: u64) {
     for (at, _) in held(dir).into_iter().filter(|(_, at)| now.saturating_sub(*at) >= KEEP_DAYS * DAY) {
-        if let Err(e) = fs::remove_dir_all(&at) {
+        if let Err(e) = remove(&at) {
             log::warn!("{} could not be deleted: {e}", at.display());
         }
     }

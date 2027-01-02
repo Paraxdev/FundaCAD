@@ -128,6 +128,44 @@ fn only_a_whole_header_or_trailer_makes_a_file_binary() {
 }
 
 #[test]
+fn a_damaged_version_in_the_header_leaves_the_trailer_to_open_the_file() {
+    let dir = tmpdir("major");
+    let (path, doc, _) = sample(&dir);
+    let whole = std::fs::read(&path).unwrap();
+    let mut bytes = whole.clone();
+    bytes[8] ^= 1;
+    std::fs::write(&path, &bytes).unwrap();
+    let opened = read_file(&path, &dir.join("blobs"), None).unwrap();
+    assert!(same_json(&opened.document_json, &doc));
+    assert!(opened.report.used_backup_index);
+
+    let newer = |at: usize| {
+        let mut h = whole[at..at + 64].to_vec();
+        h[8] = 3;
+        let crc = crc32fast::hash(&h[..56]);
+        h[56..60].copy_from_slice(&crc.to_le_bytes());
+        h
+    };
+    let end = whole.len() - 64;
+    let mut bytes = whole.clone();
+    bytes[end..].copy_from_slice(&newer(end));
+    bytes[0] ^= 1;
+    std::fs::write(&path, &bytes).unwrap();
+    let err = read_file(&path, &dir.join("blobs"), None).err().unwrap();
+    assert!(err.contains("newer"), "only the trailer says so: {err}");
+
+    // A valid header whose tables cannot be read leaves the trailer to supply the index.
+    bytes[..64].copy_from_slice(&whole[..64]);
+    bytes[16..32].fill(255);
+    let crc = crc32fast::hash(&bytes[..56]);
+    bytes[56..60].copy_from_slice(&crc.to_le_bytes());
+    std::fs::write(&path, &bytes).unwrap();
+    let err = read_file(&path, &dir.join("blobs"), None).err().unwrap();
+    assert!(err.contains("newer"), "the backup index belongs to a newer file: {err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn refuses_damage_beyond_the_parity() {
     let dir = tmpdir("beyond");
     let (path, _, _) = sample(&dir);
@@ -516,4 +554,20 @@ fn a_document_section_past_the_json_cap_is_refused_before_it_is_read() {
     let err = read_section_of_kind(&path, KIND_DOCUMENT).unwrap_err();
     assert!(err.contains("1024 MiB"), "{err}");
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_save_past_what_an_open_reads_is_refused_before_writing() {
+    let dir = tmpdir("toobig");
+    let path = dir.join("part.fundab");
+    std::fs::rename(sample(&dir).0, &path).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let big = dir.join("big.bin");
+    File::create(&big).unwrap().set_len(1 << 30).unwrap();
+    let blobs: BTreeMap<String, PathBuf> = (0..9).map(|i| (format!("{i:032x}"), big.clone())).collect();
+    let err =
+        fundacad_format::container::write_document(&path, "{}", &blobs, &BTreeMap::new(), &[], "test").unwrap_err();
+    assert!(err.contains("8 GiB"), "{err}");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let _ = std::fs::remove_dir_all(&dir);
 }

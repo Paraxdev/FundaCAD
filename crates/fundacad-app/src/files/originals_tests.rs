@@ -13,6 +13,8 @@ pub struct Cloud {
     pub writes: Mutex<u32>,
     released: Mutex<Vec<String>>,
     nameless: Mutex<bool>,
+    /// The next this many writes stop half way, as in a cloud that is full.
+    halves: Mutex<u32>,
 }
 
 impl Place for Arc<Cloud> {
@@ -26,7 +28,14 @@ impl Place for Arc<Cloud> {
         if let Some(why) = *self.refuses.lock().unwrap() {
             return Err(why.into());
         }
-        self.holds.lock().unwrap().insert(uri.into(), std::fs::read(from).unwrap());
+        let bytes = std::fs::read(from).unwrap();
+        let mut halves = self.halves.lock().unwrap();
+        if *halves > 0 {
+            *halves -= 1;
+            self.holds.lock().unwrap().insert(uri.into(), bytes[..bytes.len() / 2].into());
+            return Err("it is full".into());
+        }
+        self.holds.lock().unwrap().insert(uri.into(), bytes);
         Ok(())
     }
     fn name(&self, uri: &str) -> Option<String> {
@@ -184,6 +193,38 @@ fn a_write_the_end_of_the_app_cut_off_is_done_again() {
         let _ = phone.save(&path, b"mine, and long");
         phone.refuse(None);
     }
+}
+
+#[test]
+fn a_write_that_stops_half_way_gives_the_original_back_what_it_had() {
+    let phone = Phone::new("half", b"one, from the PC");
+    let path = phone.pick();
+    *phone.cloud.halves.lock().unwrap() = 1;
+    assert_eq!(phone.save(&path, b"mine, and long"), Err(Failed::Deliver("it is full".into())));
+    assert_eq!(phone.original(), b"one, from the PC");
+    assert_eq!(std::fs::read_dir(&phone.root).unwrap().count(), 2, "the folder and its link");
+    assert!(!phone.originals.changed(&path, None));
+
+    *phone.cloud.halves.lock().unwrap() = 2;
+    assert_eq!(phone.save(&path, b"mine, and longer"), Err(Failed::Deliver("it is full".into())));
+    assert_eq!(phone.original(), b"one, fro", "not even what it had fits any more");
+    assert!(!phone.originals.changed(&path, None), "nobody else wrote that half");
+    phone.originals.refresh(&path);
+    assert_eq!((phone.original(), phone.heard()), (b"mine, and longer".to_vec(), vec![]));
+    assert_eq!(std::fs::read_dir(&phone.root).unwrap().count(), 2);
+}
+
+#[test]
+fn a_failed_replace_restores_the_latest_original_after_a_cut_off_save() {
+    let phone = Phone::new("newer", b"one, from the PC");
+    let path = phone.pick();
+    *phone.cloud.halves.lock().unwrap() = 2;
+    phone.save(&path, b"mine, and long").unwrap_err();
+    phone.change(b"new work from the PC");
+    assert!(phone.originals.changed(&path, None));
+    *phone.cloud.halves.lock().unwrap() = 1;
+    phone.save(&path, b"mine, and longer").unwrap_err();
+    assert_eq!(phone.original(), b"new work from the PC");
 }
 
 #[test]

@@ -179,7 +179,7 @@ fn an_edit_made_while_a_save_writes_stays_unsaved_and_another_file_waits(app: &m
     super::write(&other, &super::new_document(), None).unwrap();
     let Some((files, _, cx)) = open(app, Some(path.clone())) else { return };
     widen(&files, cx);
-    let started = cx.update(|_, cx| files.update(cx, |f, cx| f.start_write(path.clone(), cx)));
+    let started = cx.update(|_, cx| files.update(cx, |f, cx| f.start_write(path.clone(), None, cx)));
     let (mut write, ends) = started.unwrap();
     widen_again(&files, cx);
     cx.update(|window, cx| super::open_recent_path(other, window, cx));
@@ -187,7 +187,7 @@ fn an_edit_made_while_a_save_writes_stays_unsaved_and_another_file_waits(app: &m
     assert!(cx.update(|_, cx| overlay::asking(cx).is_none() && files.read(cx).is_at(&path)), "it waits for the save");
 
     let wrote = write.run();
-    assert!(cx.update(|window, cx| files.update(cx, |f, cx| f.end_write(write, wrote, window, cx))));
+    assert!(cx.update(|window, cx| files.update(cx, |f, cx| f.end_write(write, wrote, window, cx))).unwrap());
     assert!(cx.update(|_, cx| files.read(cx).dirty()));
     assert_eq!(whole(&path, &dir.join("again")).0["parameters"], json!({"width": 40.0}));
     drop(ends);

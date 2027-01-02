@@ -39,7 +39,18 @@ pub(crate) fn is_hash(s: &str) -> bool {
 fn hash_hex(data: &[u8]) -> String {
     let mut h = Blake2b128::new();
     h.update(data);
-    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    crate::fnda::hex(&h.finalize())
+}
+
+/// Hashes what is read through it.
+struct Hashed<R>(R, Blake2b128);
+
+impl<R: Read> Read for Hashed<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.0.read(buf)?;
+        self.1.update(&buf[..n]);
+        Ok(n)
+    }
 }
 
 fn temp_sibling(target: &Path) -> PathBuf {
@@ -109,12 +120,16 @@ pub fn write_json_document(
             w(&mut out, &format!("\n  \"{EMBEDDED_GEOMETRY_KEY}\": {{"))?;
             for (i, (hash, src)) in blob_paths.iter().enumerate() {
                 w(&mut out, &format!("{}\n    \"{hash}\": \"", if i == 0 { "" } else { "," }))?;
-                let mut f = File::open(src).map_err(|e| format!("{}: {e}", src.display()))?;
+                let f = File::open(src).map_err(|e| format!("{}: {e}", src.display()))?;
+                let mut f = Hashed(f, Blake2b128::new());
                 {
                     let mut enc =
                         base64::write::EncoderWriter::new(&mut out, &base64::engine::general_purpose::STANDARD);
                     std::io::copy(&mut f, &mut enc).map_err(|e| e.to_string())?;
                     enc.finish().map_err(|e| e.to_string())?;
+                }
+                if crate::fnda::hex(&f.1.finalize()) != *hash {
+                    return Err(crate::container::GEOMETRY_DAMAGED.into());
                 }
                 w(&mut out, "\"")?;
             }
@@ -159,7 +174,7 @@ pub fn read_text_within(src: impl Read, len: u64, cap: u64) -> Result<String, St
 }
 
 /// `len` is the size the file system reports. The read is capped too, as a file can grow after the check.
-fn read_within(src: impl Read, len: u64, cap: u64) -> Result<Vec<u8>, String> {
+pub(crate) fn read_within(src: impl Read, len: u64, cap: u64) -> Result<Vec<u8>, String> {
     if len > cap {
         return Err(too_big(cap));
     }
@@ -175,7 +190,11 @@ fn read_within(src: impl Read, len: u64, cap: u64) -> Result<Vec<u8>, String> {
 /// document without the map and without its picture. Text that is not a JSON object comes back untouched for the
 /// frontend to report.
 pub fn read_json_document(path: &Path, blob_dir: &Path) -> Result<String, String> {
-    let mut text = match String::from_utf8(read_capped(path, MAX_DOC_TEXT)?) {
+    unpack(read_capped(path, MAX_DOC_TEXT)?, blob_dir)
+}
+
+pub(crate) fn unpack(bytes: Vec<u8>, blob_dir: &Path) -> Result<String, String> {
+    let mut text = match String::from_utf8(bytes) {
         Ok(text) => text,
         Err(e) => crate::preview::cut_broken(e.as_bytes()).ok_or(NOT_TEXT)?,
     };

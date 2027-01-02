@@ -788,6 +788,7 @@
   "files.saveFailed": "Impossible d'enregistrer {path} : {error}",
   "files.saved": "{name} enregistré",
   "files.savedWithoutGeometry": "Enregistré, mais la géométrie de {names} n'est plus dans cette session, le fichier s'ouvrira donc sans elle. Importez-la de nouveau, puis enregistrez.",
+  "files.geometryUnread": "la géométrie de {names} n'a pas pu y être relue, il a donc été laissé tel quel. Libérez de l'espace disque ou utilisez Enregistrer sous.",
   "files.showInFolder": "Afficher dans le dossier",
   "files.startedWhileRead": "{name} n'a pas été ouvert, un autre document a été commencé pendant sa lecture.",
   "files.startedWhileSaving": "{name} n'a pas été enregistré, un autre document a été ouvert pendant la question d'enregistrement.",

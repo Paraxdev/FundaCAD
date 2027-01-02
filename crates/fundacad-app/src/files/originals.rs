@@ -75,7 +75,7 @@ pub struct Originals {
     picked: Mutex<HashSet<String>>,
 }
 
-fn hash(path: &Path) -> Result<String, String> {
+pub(super) fn hash(path: &Path) -> Result<String, String> {
     let mut file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut hasher = Sha256::new();
     std::io::copy(&mut file, &mut hasher).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -102,6 +102,11 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 impl Originals {
     pub fn new(root: PathBuf, place: Box<dyn Place>, hear: Hear) -> Self {
         Self { root, place, hear, turns: Mutex::default(), picked: Mutex::default() }
+    }
+
+    /// What the original had before a write to it that is not done yet.
+    fn old_path(&self, folder: &str) -> PathBuf {
+        self.root.join(format!("{folder}.old"))
     }
 
     fn link_path(&self, folder: &str) -> PathBuf {
@@ -197,12 +202,10 @@ impl Originals {
     ) -> Result<(), String> {
         if let Ok(ours) = hash(copy) {
             if ours == original {
-                link.same = Some(original);
-                link.unsent = false;
-                return self.store(folder, link);
+                return self.agree(folder, link, original);
             }
             let same = link.same.as_ref();
-            if same == Some(&original) || link.unsent && starts(copy, theirs) {
+            if same == Some(&original) || self.cut_off(folder, link, copy, theirs) {
                 if let Err(error) = self.deliver(folder, link) {
                     (self.hear)(News::NotWritten { name: link.name.clone(), error });
                 }
@@ -214,8 +217,20 @@ impl Originals {
             }
         }
         std::fs::rename(theirs, copy).map_err(|e| format!("{}: {e}", copy.display()))?;
-        *link = Link { same: Some(original), unsent: false, refused: None, ..link.clone() };
+        self.agree(folder, link, original)
+    }
+
+    /// Both places hold `same` now.
+    fn agree(&self, folder: &str, link: &mut Link, same: String) -> Result<(), String> {
+        let _ = std::fs::remove_file(self.old_path(folder));
+        *link = Link { same: Some(same), unsent: false, refused: None, ..link.clone() };
         self.store(folder, link)
+    }
+
+    /// Whether `theirs` is no work of another app but the part a write got to, of the app's copy or of what was there
+    /// before, when that was being put back.
+    fn cut_off(&self, folder: &str, link: &Link, copy: &Path, theirs: &Path) -> bool {
+        link.unsent && (starts(copy, theirs) || starts(&self.old_path(folder), theirs))
     }
 
     /// Moves the app's copy to a folder without an original.
@@ -236,13 +251,43 @@ impl Originals {
         let ours = hash(&copy)?;
         link.unsent = true;
         self.store(folder, link)?;
-        if let Err(e) = self.place.write(&link.uri, &copy) {
+        // A write empties the original first, so without a copy of it a place that is full ends with neither.
+        let sent = self
+            .hold(folder, link)
+            .and_then(|()| self.place.write(&link.uri, &copy).inspect_err(|_| self.put_back(folder, link)));
+        if let Err(e) = sent {
             link.refused = Some(ours);
             let _ = self.store(folder, link);
             return Err(e);
         }
-        *link = Link { same: Some(ours), unsent: false, refused: None, ..link.clone() };
-        self.store(folder, link)
+        self.agree(folder, link, ours)
+    }
+
+    /// Keeps what the original has, unless an earlier write that left it cut off did already.
+    fn hold(&self, folder: &str, link: &Link) -> Result<(), String> {
+        let old = self.old_path(folder);
+        let part = self.root.join(format!("{folder}.new"));
+        let held = self.place.read(&link.uri, &part).and_then(|()| {
+            let copy = self.root.join(folder).join(&link.name);
+            if old.is_file() && (starts(&old, &part) || starts(&copy, &part)) {
+                return Ok(());
+            }
+            std::fs::rename(&part, &old).map_err(|e| format!("{}: {e}", old.display()))
+        });
+        let _ = std::fs::remove_file(&part);
+        held
+    }
+
+    /// Gives the original what it had before a write that failed. What was held stays until it is there again.
+    fn put_back(&self, folder: &str, link: &Link) {
+        let old = self.old_path(folder);
+        let Ok(had) = hash(&old) else { return };
+        let now = self.root.join(format!("{folder}.new"));
+        let whole = || self.place.read(&link.uri, &now).and_then(|()| hash(&now)).is_ok_and(|h| h == had);
+        if whole() || self.place.write(&link.uri, &old).is_ok() && whole() {
+            let _ = std::fs::remove_file(&old);
+        }
+        let _ = std::fs::remove_file(&now);
     }
 
     /// Writes the copy at `path` through `write`, then the original.
@@ -291,7 +336,7 @@ impl Originals {
         let theirs = self.root.join(format!("{folder}.new"));
         // An original that cannot be read shows as a failed write.
         let original = self.place.read(&link.uri, &theirs).and_then(|()| hash(&theirs)).ok();
-        let cut_off = link.unsent && starts(path, &theirs);
+        let cut_off = self.cut_off(&folder, &link, path, &theirs);
         let _ = std::fs::remove_file(&theirs);
         !cut_off && original.is_some_and(|o| base.or(link.same.as_deref()) != Some(o.as_str()))
     }

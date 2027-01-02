@@ -788,6 +788,7 @@
   "files.saveFailed": "{path} を保存できませんでした: {error}",
   "files.saved": "{name} を保存しました",
   "files.savedWithoutGeometry": "保存しましたが、{names} のジオメトリがこのセッションから失われているため、ファイルはそれなしで開きます。もう一度インポートしてから保存してください。",
+  "files.geometryUnread": "{names} のジオメトリをファイルから読み戻せなかったため、ファイルは元のままです。ディスクの空き容量を増やすか、「名前を付けて保存」を使用してください。",
   "files.showInFolder": "フォルダーで表示",
   "files.startedWhileRead": "{name} は開かれませんでした。読み込み中に別のドキュメントが開始されました。",
   "files.startedWhileSaving": "保存の確認中に別のドキュメントが開かれたため、{name} は保存されませんでした。",

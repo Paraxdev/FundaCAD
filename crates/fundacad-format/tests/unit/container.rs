@@ -357,3 +357,27 @@ fn mesh_keys_that_name_a_windows_device_are_refused_on_every_os() {
         assert!(is_safe_key(key), "{key} is an ordinary name");
     }
 }
+
+#[test]
+fn the_open_document_and_its_hash_come_from_the_same_file_after_a_rename() {
+    let dir = tmpdir("opened-hash");
+    let empty = BTreeMap::new();
+    let doc = r#"{"version":9,"features":[]}"#;
+    for name in ["part.funda", "part.fundab", "legacy.zip"] {
+        let path = dir.join(name);
+        if name == "legacy.zip" {
+            write_zip_container(&path, doc, &empty, &empty, "test").unwrap();
+        } else {
+            write_document(&path, doc, &empty, &empty, &[], "test").unwrap();
+        }
+        let hash = hash_file(&path).unwrap();
+        let file = File::open(&path).unwrap();
+        std::fs::rename(&path, path.with_extension(format!("{name}.old"))).unwrap();
+        std::fs::write(&path, doc.replace('9', "8")).unwrap();
+        let (opened, seen) = open_document_hashed(file, &dir.join("store"), None).unwrap();
+        assert_eq!(seen, hash);
+        assert_ne!(seen, hash_file(&path).unwrap());
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&opened.document).unwrap()["version"], 9);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

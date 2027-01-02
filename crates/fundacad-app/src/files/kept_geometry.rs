@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use fundacad_client::Doc;
-use fundacad_format::container::open_document_full;
+use fundacad_format::container::{hash_file, open_document_full};
 use fundacad_format::fnda::Carried;
 use serde_json::Value;
 
@@ -123,24 +123,84 @@ fn copy_until(from: &Path, to: &Path, stop: &AtomicBool) -> std::io::Result<()> 
     done
 }
 
-/// Unpacks what `doc` needs and `dir` lost from the file `from` again, before a save writes over it. The names of what
-/// is in neither.
-pub fn bring_back(doc: &Doc, dir: Option<&Path>, carried: &[(Carried, PathBuf)], from: Option<&Path>) -> Vec<String> {
-    let Some(dir) = dir else { return Vec::new() };
-    let mut needed = needed(doc);
-    let mut gone = || {
-        needed.retain(|hash, _| !refimage::blob_path(dir, hash).is_file());
-        !needed.is_empty()
+/// Unpacks what `doc` needs and `dir` lost from the files `from` again, before a save writes over one. The names of
+/// what is in none of them, as an error when one could not be unpacked and may still hold it.
+pub fn bring_back(
+    doc: &Doc,
+    dir: Option<&Path>,
+    carried: &[(Carried, PathBuf)],
+    from: &[&Path],
+) -> Result<Vec<String>, Vec<String>> {
+    let Some(dir) = dir else { return Ok(Vec::new()) };
+    let needed = needed(doc);
+    let gone = || {
+        let blobs = needed.iter().filter(|(hash, _)| !refimage::blob_path(dir, hash).is_file()).map(|(_, name)| name);
+        let sections = carried.iter().filter(|(_, p)| !p.is_file()).map(|(c, _)| &c.name);
+        let mut names: Vec<String> = blobs.chain(sections).cloned().collect();
+        names.sort();
+        names.dedup();
+        names
     };
-    let missing = gone() || carried.iter().any(|(_, p)| !p.is_file());
-    if let Some(from) = from.filter(|p| missing && p.is_file()) {
-        if let Err(e) = open_document_full(from, dir, Some(&dir.join("sections"))) {
-            log::warn!("the geometry lost from {} is not in {}: {e}", dir.display(), from.display());
+    let (mut names, mut unread) = (gone(), false);
+    for from in from.iter().filter(|p| p.is_file()) {
+        if names.is_empty() {
+            break;
         }
-        gone();
+        // The last file is the one about to be replaced. A readable snapshot can rule out a missing blob
+        // even when the source document is unavailable.
+        unread = match open_document_full(from, dir, Some(&dir.join("sections"))) {
+            Ok(opened) => opened.report.dropped_sections != 0 && carried.iter().any(|(_, p)| !p.is_file()),
+            Err(e) => {
+                log::warn!("the geometry lost from {} was not read from {}: {e}", dir.display(), from.display());
+                true
+            }
+        };
+        names = gone();
     }
-    let mut names: Vec<String> = needed.into_values().collect();
-    names.sort();
-    names.dedup();
-    names
+    match unread && !names.is_empty() {
+        true => Err(names),
+        false => Ok(names),
+    }
+}
+
+/// Runs `save`, and once more when it failed and the session held a damaged blob, which is taken away first so the
+/// whole one can come back.
+pub fn mending<T>(
+    doc: &Doc,
+    dir: Option<&Path>,
+    carried: &[(Carried, PathBuf)],
+    from: &[&Path],
+    mut save: impl FnMut() -> Result<T, String>,
+) -> Result<T, String> {
+    save().or_else(|e| {
+        let Some(dir) = dir else { return Err(e) };
+        let blobs = needed(doc).into_keys().map(|hash| (refimage::blob_path(dir, &hash), hash));
+        let sections = carried.iter().map(|(c, p)| (p.clone(), c.hash.clone()));
+        let damaged = blobs.chain(sections).filter(|(p, hash)| hash_file(p).is_ok_and(|h| h != *hash));
+        let mut taken = Vec::new();
+        for (p, hash) in damaged {
+            let backup = p.with_extension("damaged");
+            if !backup.exists() && std::fs::rename(&p, &backup).is_ok() {
+                taken.push((p, hash, backup));
+            }
+        }
+        if taken.is_empty() {
+            return Err(e);
+        }
+        let _ = bring_back(doc, Some(dir), carried, from);
+        let mut restored = true;
+        for (p, hash, backup) in taken {
+            if hash_file(&p).is_ok_and(|h| h == hash) {
+                let _ = std::fs::remove_file(backup);
+            } else {
+                restored = false;
+                let _ = std::fs::rename(backup, p);
+            }
+        }
+        if restored {
+            save()
+        } else {
+            Err(e)
+        }
+    })
 }

@@ -32,10 +32,11 @@ fn a_save_puts_the_picture_in_the_file_and_goes_on_without_one(app: &mut TestApp
         return;
     }
     let save = |to: &Path, cx: &mut gpui::VisualTestContext| {
-        let started = cx.update(|_, cx| files.update(cx, |f, cx| f.start_write(to.to_path_buf(), cx)));
+        let started =
+            cx.update(|_, cx| files.update(cx, |f, cx| f.start_write(to.to_path_buf(), Some(super::Seen::at(to)), cx)));
         let (mut write, ends) = started.unwrap();
         let wrote = write.run();
-        assert!(cx.update(|window, cx| files.update(cx, |f, cx| f.end_write(write, wrote, window, cx))));
+        assert!(cx.update(|window, cx| files.update(cx, |f, cx| f.end_write(write, wrote, window, cx))).unwrap());
         drop(ends);
         cx.update(|_, cx| assert!(!files.read(cx).dirty()));
     };

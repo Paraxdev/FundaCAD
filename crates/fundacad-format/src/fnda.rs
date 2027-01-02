@@ -109,7 +109,10 @@ pub fn hex(bytes: &[u8]) -> String {
 }
 
 pub fn looks_like_fnda(path: &Path) -> bool {
-    let Ok(mut f) = File::open(path) else { return false };
+    File::open(path).is_ok_and(|mut f| has_header(&mut f))
+}
+
+pub(crate) fn has_header(f: &mut File) -> bool {
     let mut magic = [0u8; 8];
     if f.read_exact(&mut magic).is_ok() && &magic == MAGIC {
         return true;
@@ -508,17 +511,24 @@ pub(crate) fn read_index_within<R: Read + Seek>(
     let mut head = vec![0u8; HEADER_LEN as usize];
     f.seek(SeekFrom::Start(0)).map_err(io)?;
     f.read_exact(&mut head).map_err(io)?;
-    if &head[0..8] == MAGIC && major_of(&head) > MAJOR {
-        return Err(format!(
-            "This document uses a newer FundaCAD file format (v{}). Update FundaCAD to open it.",
-            major_of(&head)
-        ));
-    }
     let mut tail = vec![0u8; HEADER_LEN as usize];
     f.seek(SeekFrom::Start(len - HEADER_LEN)).map_err(io)?;
     f.read_exact(&mut tail).map_err(io)?;
 
+    // A later format may lay its header out another way, so one that does not check out counts when none does.
     let headers = [parse_header(&head, MAGIC), parse_header(&tail, TAIL_MAGIC)];
+    let major = match &headers {
+        [None, None] if &head[0..8] == MAGIC => major_of(&head),
+        _ => headers
+            .iter()
+            .zip([&head, &tail])
+            .filter_map(|(h, bytes)| h.as_ref().map(|_| major_of(bytes)))
+            .max()
+            .unwrap_or(0),
+    };
+    if major > MAJOR {
+        return Err(format!("This document uses a newer FundaCAD file format (v{major}). Update FundaCAD to open it."));
+    }
     for (hi, h) in headers.iter().enumerate() {
         let Some(h) = h else { continue };
         if h.table_len > max_table {
@@ -690,6 +700,22 @@ fn check_document_len(entry: &Entry) -> Result<(), String> {
     Ok(())
 }
 
+/// Refuses a document that `read_file` would not open again, before any of it is written.
+pub(crate) fn check_writable(document: &[u8], blobs: &BTreeMap<String, PathBuf>) -> Result<(), String> {
+    if document.len() as u64 > crate::json_doc::MAX_DOC_TEXT {
+        return Err(crate::json_doc::too_big(crate::json_doc::MAX_DOC_TEXT));
+    }
+    let mut total = 0u64;
+    for src in blobs.values() {
+        let meta = std::fs::metadata(src).map_err(|e| format!("could not read geometry {}: {e}", src.display()))?;
+        total = total.saturating_add(meta.len());
+    }
+    if total > MAX_RAW {
+        return Err(format!("The imported geometry is larger than the {} GiB a document can hold.", MAX_RAW >> 30));
+    }
+    Ok(())
+}
+
 fn decode_section<S: Write>(
     mut reader: SectionReader,
     entry: &Entry,
@@ -805,7 +831,15 @@ pub fn read_file_with(
     carry_dir: Option<&Path>,
     o: &ReadOptions,
 ) -> Result<Opened, String> {
-    let mut f = File::open(path).map_err(io)?;
+    read_from(File::open(path).map_err(io)?, blob_dir, carry_dir, o)
+}
+
+pub(crate) fn read_from(
+    mut f: File,
+    blob_dir: &Path,
+    carry_dir: Option<&Path>,
+    o: &ReadOptions,
+) -> Result<Opened, String> {
     let mut report = RepairReport::default();
     let entries = read_index(&mut f, &mut report)?;
     let doc = entries.iter().find(|e| e.kind == KIND_DOCUMENT).ok_or_else(|| DAMAGED.to_string())?;
