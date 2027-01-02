@@ -278,17 +278,29 @@ private:
     }
 
     // What a product, its relationships and its mapped items lead to is what the serial transfer reaches.
+    // Many products on one much related representation reach every pair of the two, a real file stays far below.
+    size_t left = 4 * static_cast<size_t>(model->NbEntities());
+    const auto too_many = [&left](size_t steps) {
+      left -= std::min(left, steps);
+      return left == 0;
+    };
     while (!open.empty()) {
       const auto at = open.back();
       open.pop_back();
       std::vector<Handle(StepShape_ShapeRepresentation)> own{at.first};
       const auto others = related.find(at.first.get());
       if (others != related.end()) {
+        if (too_many(others->second.size())) {
+          return;
+        }
         own.insert(own.end(), others->second.begin(), others->second.end());
       }
       for (const Handle(StepShape_ShapeRepresentation) & rep : own) {
         if (!m_shapes[rep.get()].insert(at.second).second && rep != at.first) {
           continue;
+        }
+        if (too_many(1 + (rep->Items().IsNull() ? 0 : rep->NbItems()))) {
+          return;
         }
         for (int i = 1; !rep->Items().IsNull() && i <= rep->NbItems(); ++i) {
           const auto copy = Handle(StepRepr_MappedItem)::DownCast(rep->ItemsValue(i));

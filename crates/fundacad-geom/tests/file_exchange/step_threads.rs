@@ -199,6 +199,21 @@ fn solids_listed_twice_or_sharing_a_shell_are_read_as_before() {
 }
 
 #[test]
+fn many_products_on_one_much_related_shape_are_left_to_one_thread() {
+    let mut file = File::new();
+    let solids = file.solids(4);
+    file.rep(10, BREP, &solids, MM);
+    for i in 0..300 {
+        file.product(1_000_000 + 5 * i, 10).rep(2_000_000 + i, "SHAPE_REPRESENTATION", &[], MM).add(format!(
+            "#{} = SHAPE_REPRESENTATION_RELATIONSHIP('','',#10,#{});",
+            3_000_000 + i,
+            2_000_000 + i
+        ));
+    }
+    assert_eq!(ahead(&file.write("related")), (0, 0), "300 products by 300 relationships were followed");
+}
+
+#[test]
 fn mapped_solids_and_surface_models_are_read_as_before() {
     let mut file = File::new();
     let solids = file.solids(6);
